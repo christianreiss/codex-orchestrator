@@ -127,11 +127,17 @@ export function toAdminProviderKey(row: ProviderKeyMeta | ProviderKeyView) {
  * soonest reset, then keys without a credit from the stored current key on,
  * then used-up credits. The first is the key the next request starts with.
  */
-export function providerKeyOrder(rows: readonly (ProviderKeyMeta | ProviderKeyView)[], provider: ProviderId, stored: number | null, now = new Date()): number[] {
+export function providerKeyOrder(
+  rows: readonly (ProviderKeyMeta | ProviderKeyView)[],
+  provider: ProviderId,
+  stored: number | null,
+  now = new Date(),
+  preferred: number | null = null,
+): number[] {
   const usable = rows
     .filter((row) => row.provider === provider && row.state === 'active' && row.verificationState !== 'invalid')
     .map((row) => ({ id: row.id, sortOrder: row.sortOrder, credit: creditRank('credit' in row ? row.credit : creditView(row, null, now)) }));
-  return requestOrder(usable, stored).map((key) => key.id);
+  return requestOrder(usable, stored, null, preferred).map((key) => key.id);
 }
 
 /** The key the next request starts with, ignoring cooldowns; null without a usable key. */
@@ -165,19 +171,22 @@ export async function registerAdminProviderKeyRoutes(
   // `/admin/provider-keys` is also the Provider keys page: a browser navigation
   // (text/html) gets the SPA shell, the client's JSON call keeps this contract.
   app.get('/admin/provider-keys', { preHandler: [adminSpaHtmlPreHandler(ctx), app.requireAdmin] }, async () => {
-    const [rows, counts, engines, surfaces, current, keyPins] = await Promise.all([
+    const [rows, counts, engines, surfaces, current, keyPins, preferredIds] = await Promise.all([
       keys.list(),
       keys.counts(),
       readFleetEngineState(ctx.db),
       listApiSurfaces(ctx.db),
       keys.currentKeyIds(),
       gatewayKeyPinCounts(ctx.db),
+      keys.preferredKeyIds(),
     ]);
     return ok({
       providers: PROVIDER_IDS.map((id) => {
         const provider = PROVIDERS[id];
         const surface = surfaces.find((row) => row.provider === id);
-        const order = providerKeyOrder(rows, id, current[id]);
+        // A stored preference that names a key of another provider or a deleted key reads as none.
+        const preferredRow = rows.find((row) => row.id === preferredIds[id] && row.provider === id) ?? null;
+        const order = providerKeyOrder(rows, id, current[id], undefined, preferredRow?.id ?? null);
         return {
           provider: id,
           label: provider.label,
@@ -192,6 +201,9 @@ export async function registerAdminProviderKeyRoutes(
           credit_supported: isCreditProvider(id),
           key_order: order,
           current_key_id: order[0] ?? null,
+          preferred_key_id: preferredRow?.id ?? null,
+          // The preferred key leads the order now; false while its credit is used up (or it is paused/invalid).
+          preferred_leads: preferredRow !== null && order[0] === preferredRow.id,
         };
       }),
       // Where a key is pinned: as its API's default and by how many gateway keys.
@@ -279,6 +291,12 @@ export async function registerAdminProviderKeyRoutes(
     const id = parseId(req.params);
     const { provider } = await keys.setCurrent(id, { reason: 'admin' });
     return ok({ provider, current_key_id: id });
+  });
+
+  // The provider's preferred key: `{provider, key_id}` sets it, `key_id: null` clears it.
+  app.post('/admin/provider-keys/preferred', { preHandler: app.requireAdmin }, async (req: FastifyRequest) => {
+    const body = objectBody(req.body);
+    return ok(await keys.setPreferred(body.provider, body.key_id === undefined ? undefined : body.key_id));
   });
 
   app.delete('/admin/provider-keys/:id', { preHandler: app.requireAdmin }, async (req: FastifyRequest) => {

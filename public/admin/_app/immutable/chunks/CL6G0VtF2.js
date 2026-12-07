@@ -1,1 +1,0 @@
-import{c as e,s as t}from"./D6Zcd1Pp.js";import"./xihTtKlq.js";import{Bn as n}from"./BL5DXibn.js";function r(r,i){let a=t(i,[`$$slots`,`$$events`,`$$legacy`]),o=[[`path`,{d:`M9 14 4 9l5-5`}],[`path`,{d:`M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11`}]];n(r,e({name:`undo-2`},()=>a,{get iconNode(){return o}}))}export{r as t};

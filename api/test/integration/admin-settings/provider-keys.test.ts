@@ -424,6 +424,53 @@ describe('/admin/provider-keys', () => {
       expect((await h.app.inject('/admin/provider-keys')).json().data.providers[0].key_order).toEqual([late.id, plain.id, soon.id]);
     });
 
+    it('uses a preferred key first while its credit lasts, then the normal order, and clears it', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-04T12:00:00Z'));
+      const h = await harness();
+      const create = async (key: string, extra: Record<string, unknown> = {}) =>
+        (await h.app.inject({ method: 'POST', url: '/admin/provider-keys', payload: { provider: 'openai', label: 'k', key, ...extra } })).json()
+          .data;
+      const soon = await create(KEY, { credit_cents: 20_000, credit_reset_day: 12 });
+      const late = await create(KEY_2, { credit_cents: 20_000, credit_reset_day: 20 });
+      const plain = await create(KEY_3);
+      const openai = async () => (await h.app.inject('/admin/provider-keys')).json().data.providers[0];
+      const prefer = (payload: Record<string, unknown>) => h.app.inject({ method: 'POST', url: '/admin/provider-keys/preferred', payload });
+      expect(await openai()).toMatchObject({ key_order: [soon.id, late.id, plain.id], preferred_key_id: null, preferred_leads: false });
+
+      const set = await prefer({ provider: 'openai', key_id: late.id });
+      expect(set.statusCode, set.body).toBe(200);
+      expect(set.json().data).toEqual({ provider: 'openai', preferred_key_id: late.id });
+      expect(await openai()).toMatchObject({ key_order: [late.id, soon.id, plain.id], current_key_id: late.id, preferred_key_id: late.id, preferred_leads: true });
+      expect(persisted(h.fake, schema.adminEvents)).toContainEqual(expect.objectContaining({ type: 'provider_key.preferred' }));
+      expect(h.published.at(-1)).toEqual({ type: 'provider_key.changed', payload: { id: late.id, provider: 'openai', action: 'preferred' } });
+
+      // Used up: the normal order applies and the choice stays for after the renewal.
+      await h.app.inject({ method: 'POST', url: `/admin/provider-keys/${late.id}/credit`, payload: { remaining_cents: 0 } });
+      expect(await openai()).toMatchObject({ key_order: [soon.id, plain.id, late.id], current_key_id: soon.id, preferred_key_id: late.id, preferred_leads: false });
+      await h.app.inject({ method: 'POST', url: `/admin/provider-keys/${late.id}/credit`, payload: { remaining_cents: 5_000 } });
+      expect(await openai()).toMatchObject({ key_order: [late.id, soon.id, plain.id], preferred_leads: true });
+
+      // A paused key cannot be chosen; another provider's key and bad bodies are refused.
+      await h.app.inject({ method: 'POST', url: `/admin/provider-keys/${plain.id}/state`, payload: { state: 'paused' } });
+      const paused = await prefer({ provider: 'openai', key_id: plain.id });
+      expect(paused.statusCode).toBe(409);
+      expect(paused.json().code).toBe('provider_key_not_usable');
+      expect((await prefer({ provider: 'anthropic', key_id: soon.id })).statusCode).toBe(404);
+      expect((await prefer({ provider: 'openai', key_id: 'x' })).statusCode).toBe(400);
+      expect((await prefer({ provider: 'openai' })).statusCode).toBe(400);
+
+      const cleared = await prefer({ provider: 'openai', key_id: null });
+      expect(cleared.json().data).toEqual({ provider: 'openai', preferred_key_id: null });
+      expect(await openai()).toMatchObject({ key_order: [soon.id, late.id], preferred_key_id: null, preferred_leads: false });
+
+      // Deleting the preferred key clears the choice.
+      await prefer({ provider: 'openai', key_id: soon.id });
+      expect((await h.app.inject({ method: 'DELETE', url: `/admin/provider-keys/${soon.id}` })).statusCode).toBe(200);
+      expect(h.state.snapshot().setting('provider_key_preferred_openai')).toBe('none');
+      expect((await openai()).preferred_key_id).toBeNull();
+    });
+
     it('validates credit fields and refuses providers without a price table', async () => {
       const h = await harness();
       const post = (payload: Record<string, unknown>) => h.app.inject({ method: 'POST', url: '/admin/provider-keys', payload });

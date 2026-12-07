@@ -193,19 +193,24 @@
     if (next) $orderMutation.mutate({ provider: key.provider, ids: next, key });
   }
 
-  // Choosing the key in use saves immediately (INT-3); the mark moves only on the server's answer.
-  const useMutation = createMutation<{ provider: ProviderId; current_key_id: number }, Error, ProviderKey>({
-    mutationFn: (key) => providerKeysApi.setCurrent(key.id),
-    onMutate: (key) => {
-      busyProvider = key.provider;
-      actionErrors = { ...actionErrors, [key.provider]: null };
+  // Choosing or clearing the preferred key saves immediately (INT-3); the mark moves only on the server's answer.
+  type Preference = { provider: ProviderId; key: ProviderKey | null; previous: ProviderKey | null };
+  const useMutation = createMutation<{ provider: ProviderId; preferred_key_id: number | null }, Error, Preference>({
+    mutationFn: ({ provider, key }) => providerKeysApi.setPreferred(provider, key?.id ?? null),
+    onMutate: ({ provider }) => {
+      busyProvider = provider;
+      actionErrors = { ...actionErrors, [provider]: null };
     },
-    onSuccess: (result, key) => {
-      announcement = `${key.label} is now the key in use`;
-      toast.success(`${key.label} is now in use`);
+    onSuccess: (_result, { key, previous }) => {
+      const text = key
+        ? `${key.label} is now used first while its credit lasts`
+        : `${previous?.label ?? "The key"} is no longer used first; the normal order applies`;
+      announcement = text;
+      toast.success(text);
     },
-    onError: (err, key) => {
-      actionErrors = { ...actionErrors, [key.provider]: `Could not use ${key.label}. ${describe(err, providerOf(key.provider))}` };
+    onError: (err, { provider, key, previous }) => {
+      const what = key ? `Could not use ${key.label} first.` : `Could not stop using ${previous?.label ?? "the key"} first.`;
+      actionErrors = { ...actionErrors, [provider]: `${what} ${describe(err, providerOf(provider))}` };
     },
     onSettled: () => {
       busyProvider = null;
@@ -281,7 +286,8 @@
         onToggle={toggle}
         onDelete={(key) => { deleteError = null; deleteTarget = key; deleteOpen = true; }}
         onMove={move}
-        onUse={(key) => $useMutation.mutate(key)}
+        onUse={(key) => $useMutation.mutate({ provider: key.provider, key, previous: keysOf(key.provider).find((k) => k.id === row.preferred_key_id) ?? null })}
+        onStopPreferring={(key) => $useMutation.mutate({ provider: key.provider, key: null, previous: key })}
         onCorrectCredit={(key) => { creditTarget = key; creditOpen = true; }}
       />
     {/if}

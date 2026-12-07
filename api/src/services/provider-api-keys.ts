@@ -103,6 +103,11 @@ export function currentKeySetting(provider: ProviderId): string {
   return `provider_key_current_${provider}`;
 }
 
+/** The admin's preferred key of a provider: tried first while its credit is not used up. */
+export function preferredKeySetting(provider: ProviderId): string {
+  return `provider_key_preferred_${provider}`;
+}
+
 function parseCurrentKeyId(raw: string | null | undefined): number | null {
   const text = raw?.trim() ?? '';
   const id = /^\d+$/.test(text) ? Number(text) : NaN;
@@ -286,18 +291,34 @@ export class ProviderApiKeyService {
    * at the top of the failover order.
    */
   async currentKeyIds(): Promise<Record<ProviderId, number | null>> {
+    return this.keySettings(currentKeySetting);
+  }
+
+  /**
+   * The admin's preferred key per provider, or null. Like the current key it
+   * may name a key that is no longer a candidate; the order then ignores it.
+   */
+  async preferredKeyIds(): Promise<Record<ProviderId, number | null>> {
+    return this.keySettings(preferredKeySetting);
+  }
+
+  async preferredKeyId(provider: ProviderId): Promise<number | null> {
+    return (await this.preferredKeyIds())[provider];
+  }
+
+  private async keySettings(name: (provider: ProviderId) => string): Promise<Record<ProviderId, number | null>> {
     const owner = ownerRuntimeFor(this.deps.db);
     let read: (provider: ProviderId) => string | null | undefined;
     if (owner) {
       owner.assertOwner();
       const snapshot = owner.state.snapshot();
-      read = (provider) => snapshot.setting(currentKeySetting(provider));
+      read = (provider) => snapshot.setting(name(provider));
     } else {
       const rows = await this.deps.db
         .select({ name: versions.name, version: versions.version })
         .from(versions)
-        .where(inArray(versions.name, PROVIDER_IDS.map(currentKeySetting)));
-      read = (provider) => rows.find((row) => row.name === currentKeySetting(provider))?.version;
+        .where(inArray(versions.name, PROVIDER_IDS.map(name)));
+      read = (provider) => rows.find((row) => row.name === name(provider))?.version;
     }
     return Object.fromEntries(PROVIDER_IDS.map((provider) => [provider, parseCurrentKeyId(read(provider))])) as Record<
       ProviderId,
@@ -367,6 +388,49 @@ export class ProviderApiKeyService {
     await (failover ? withOwnerBackgroundScope(run) : run());
     if (changed && provider) this.changed(id, provider, 'current');
     return { provider, changed };
+  }
+
+  /**
+   * Choose the provider's preferred key (`keyId`), or clear it (`null`). The
+   * preferred key is tried first, ahead of the credit order and the key in
+   * use, while its monthly credit is not used up; a used-up credit (estimate or
+   * provider refusal) leaves the normal order in force until it renews, and
+   * the choice stays. Only an active key of that provider that is not invalid
+   * can be chosen (`409 provider_key_not_usable`). Audited as
+   * `provider_key.preferred`.
+   */
+  async setPreferred(providerValue: unknown, keyIdValue: unknown): Promise<{ provider: ProviderId; preferred_key_id: number | null }> {
+    const provider = parseProvider(providerValue);
+    if (keyIdValue !== null && !(Number.isSafeInteger(keyIdValue) && (keyIdValue as number) > 0))
+      throw invalid('key_id must be a key id or null', 'key_id');
+    const keyId = keyIdValue as number | null;
+    const owner = requireOwnerRuntime(this.deps.db);
+    let changed = false;
+    await mutateOwnerState(owner, {
+      kind: 'provider_key.preferred',
+      payload: { provider, key_id: keyId },
+      prepare: (ctx) => {
+        if (keyId !== null) {
+          const key = ctx.snapshot.table('providerApiKeys').get(keyId);
+          if (!key || key.provider !== provider) throw new NotFoundError('Provider key not found', 'provider_key_not_found');
+          if (key.state !== 'active' || key.verificationState === 'invalid')
+            throw new ConflictError('Only an active key that is not invalid can be the preferred key', 'provider_key_not_usable');
+        }
+        const name = preferredKeySetting(provider);
+        const previous = parseCurrentKeyId(ctx.snapshot.setting(name));
+        if (previous === keyId) return null;
+        const row = { name, version: keyId === null ? 'none' : String(keyId), updatedAt: nowIso() };
+        ctx.draft.upsert('versions', row);
+        ctx.write(async (tx) =>
+          tx.insert(versions).values(row).onDuplicateKeyUpdate({ set: { version: row.version, updatedAt: row.updatedAt } }),
+        );
+        adminAudit(ctx, 'provider_key.preferred', { provider, key_id: keyId, previous_key_id: previous });
+        changed = true;
+        return null;
+      },
+    });
+    if (changed) this.changed(keyId, provider, 'preferred');
+    return { provider, preferred_key_id: keyId };
   }
 
   /** One decrypted key for an admin verification, or null when it does not exist. */
@@ -788,6 +852,16 @@ export class ProviderApiKeyService {
           );
           clearedSurfaces.push(surface);
         }
+        // A preferred key goes with it too: the provider returns to the normal order.
+        const preferredName = preferredKeySetting(current.provider as ProviderId);
+        const clearedPreferred = parseCurrentKeyId(ctx.snapshot.setting(preferredName)) === id;
+        if (clearedPreferred) {
+          const row = { name: preferredName, version: 'none', updatedAt: now };
+          ctx.draft.upsert('versions', row);
+          ctx.write(async (tx) =>
+            tx.insert(versions).values(row).onDuplicateKeyUpdate({ set: { version: row.version, updatedAt: row.updatedAt } }),
+          );
+        }
         const clearedKeys: number[] = [];
         for (const key of ctx.snapshot.table('openaiApiKeys').all()) {
           if ((key.providerKeyId ?? null) !== id) continue;
@@ -796,7 +870,7 @@ export class ProviderApiKeyService {
         }
         adminAudit(ctx, 'provider_key.deleted', {
           key_id: id, provider: current.provider, label: current.label,
-          cleared_surface_pins: clearedSurfaces, cleared_gateway_key_pins: clearedKeys,
+          cleared_surface_pins: clearedSurfaces, cleared_gateway_key_pins: clearedKeys, cleared_preferred: clearedPreferred,
         });
         return true;
       },

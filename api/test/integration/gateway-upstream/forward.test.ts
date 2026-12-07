@@ -980,6 +980,38 @@ describe('monthly credit on provider keys', () => {
     await vi.waitFor(async () => expect((await creditOf(h, b)).exhausted).toBe(true));
   });
 
+  it('starts with the preferred key and falls back to the normal order once its credit is refused', async () => {
+    const refusing = new Set<string>();
+    const provider = await fakeProvider((seen, res) => {
+      if (refusing.has(keyOf(seen) ?? '')) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(REFUSAL);
+        return;
+      }
+      ok('{"type":"message","model":"claude-sonnet-4-5","usage":{"input_tokens":1,"output_tokens":1}}')(seen, res);
+    });
+    const h = await harness();
+    const dayA = (new Date().getUTCDate() % 28) + 1;
+    await creditKey(h, 'anthropic', ANT_A, provider.base, dayA);
+    const b = await creditKey(h, 'anthropic', ANT_B, provider.base, (dayA % 28) + 1);
+    // B resets later, so it would go second; preferred, it goes first.
+    await h.upstream.keys.setPreferred('anthropic', b);
+    expect((await sendAnthropic(h)).statusCode).toBe(200);
+    expect(provider.seen.map(keyOf)).toEqual([ANT_B]);
+
+    // B's credit runs out: this request fails over to A, and the next starts with A.
+    refusing.add(ANT_B);
+    provider.seen.length = 0;
+    expect((await sendAnthropic(h)).statusCode).toBe(200);
+    expect(provider.seen.map(keyOf)).toEqual([ANT_B, ANT_A]);
+    await vi.waitFor(async () => expect((await creditOf(h, b)).exhausted).toBe(true));
+    provider.seen.length = 0;
+    expect((await sendAnthropic(h)).statusCode).toBe(200);
+    expect(provider.seen.map(keyOf)).toEqual([ANT_A]);
+    // The choice stays for after the renewal.
+    expect(await h.upstream.keys.preferredKeyId('anthropic')).toBe(b);
+  });
+
   const auditOf = (h: Harness, type: string) =>
     h.fake.inserts
       .filter((insert) => insert.table === adminEvents)

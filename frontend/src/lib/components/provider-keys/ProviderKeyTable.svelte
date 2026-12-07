@@ -5,7 +5,9 @@
    * last use; the endpoint, verification reason, last error, order and credit
    * details sit in the row's detail (the Accounts row pattern). Keys with
    * credit left are tried first, soonest reset first; then keys without a
-   * credit, sticky round robin from the key in use; used-up credits last. The
+   * credit, sticky round robin from the key in use; used-up credits last. A
+   * preferred key, chosen with "Use this key first", leads that order while its
+   * credit is not used up, and the normal order applies again once it is. The
    * summary above the table names that order from the server's `key_order`.
    * Every row action is a separate labelled control (INT-1); without
    * `keys.manage` the table is read-only.
@@ -20,6 +22,7 @@
   import Pencil from "@lucide/svelte/icons/pencil";
   import Play from "@lucide/svelte/icons/play";
   import LocateFixed from "@lucide/svelte/icons/locate-fixed";
+  import LocateOff from "@lucide/svelte/icons/locate-off";
   import Plus from "@lucide/svelte/icons/plus";
   import ShieldCheck from "@lucide/svelte/icons/shield-check";
   import Trash2 from "@lucide/svelte/icons/trash-2";
@@ -52,10 +55,13 @@
     onDelete: (key: ProviderKey) => void;
     /** Move a key without a credit among the keys without a credit. */
     onMove: (key: ProviderKey, delta: -1 | 1) => void;
+    /** Make this key the provider's preferred key. */
     onUse: (key: ProviderKey) => void;
+    /** Clear the preferred key (this key): back to the normal order. */
+    onStopPreferring: (key: ProviderKey) => void;
     onCorrectCredit: (key: ProviderKey) => void;
   };
-  let { provider, keys, canManage, verifying, busy, error = null, onAdd, onEdit, onVerify, onToggle, onDelete, onMove, onUse, onCorrectCredit }: Props = $props();
+  let { provider, keys, canManage, verifying, busy, error = null, onAdd, onEdit, onVerify, onToggle, onDelete, onMove, onUse, onStopPreferring, onCorrectCredit }: Props = $props();
 
   const rows = $derived(displayOrder(keys));
   const usable = $derived(keys.filter(isUsable).length);
@@ -64,6 +70,8 @@
   const api = $derived(provider.base_path ?? "its API");
   const order = $derived(tryOrder(keys, provider));
   const inUse = $derived(keys.find((k) => k.id === provider.current_key_id) ?? null);
+  const preferred = $derived(keys.find((k) => k.id === provider.preferred_key_id) ?? null);
+  const preferredLeads = $derived(preferred !== null && (provider.preferred_leads ?? false));
   const creditColumn = $derived(provider.credit_supported ?? false);
   const anyCredit = $derived(keys.some((k) => k.credit));
   /** Keys without a credit, in manual order: the ones Move up/down reorders. */
@@ -100,6 +108,15 @@
           Keys with monthly credit left go first, the one that resets soonest first; then keys without a credit, staying on the key that last answered; a used-up credit is tried last.
         {:else if inUse}
           When the provider refuses a key (401, 403, 429) or cannot be reached, the next key takes over and stays in use.
+        {/if}
+      </p>
+    {/if}
+    {#if preferred}
+      <p class="text-body-sm text-muted-foreground" data-testid="preferred-summary">
+        {#if preferredLeads}
+          {preferred.label} is used first, ahead of this order, while its credit lasts. When it is used up, the order above applies by itself.
+        {:else}
+          {preferred.label} is chosen to be used first, but {preferred.credit?.exhausted ? "its credit is used up" : "it cannot be used now"}: the order above applies until it can be used again.
         {/if}
       </p>
     {/if}
@@ -150,6 +167,7 @@
                 <div class="break-words font-medium [overflow-wrap:anywhere]">
                   {entry.label}
                   {#if entry.id === provider.current_key_id}<Badge class="ml-1 align-middle">In use</Badge>{/if}
+                  {#if entry.id === provider.preferred_key_id}<Badge variant={preferredLeads ? "info" : "outline"} class="ml-1 align-middle" title={preferredLeads ? "Used first while its credit lasts." : "Chosen to be used first; the normal order applies while it cannot be used."}>{preferredLeads ? "Preferred" : "Preferred, on hold"}</Badge>{/if}
                   {#if pinnedWhere(entry, provider.base_path)}<Badge variant="secondary" class="ml-1 align-middle" title={`Tried first for ${pinnedWhere(entry, provider.base_path)}, ahead of the failover order.`}>Pinned</Badge>{/if}
                 </div>
                 <code class="whitespace-nowrap font-mono text-caption text-muted-foreground">{entry.key_hint}</code>
@@ -193,9 +211,11 @@
               <RowActions
                 label={`Actions for ${entry.label}`}
                 actions={[
-                  ...(isUsable(entry) && !entry.credit && entry.id !== provider.current_key_id
-                    ? [{ label: "Use this key now", icon: LocateFixed, disabled: busy, onClick: () => onUse(entry) }]
-                    : []),
+                  ...(entry.id === provider.preferred_key_id
+                    ? [{ label: "Stop using this key first", icon: LocateOff, disabled: busy, onClick: () => onStopPreferring(entry) }]
+                    : isUsable(entry)
+                      ? [{ label: "Use this key first", icon: LocateFixed, disabled: busy, onClick: () => onUse(entry) }]
+                      : []),
                   ...(!entry.credit && plain.length > 1
                     ? [
                         { label: "Move up", icon: ArrowUp, disabled: busy || plainIndex <= 0, onClick: () => onMove(entry, -1) },

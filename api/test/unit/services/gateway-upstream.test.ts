@@ -374,6 +374,36 @@ describe('provider key pin', () => {
   });
 });
 
+describe('preferred provider key', () => {
+  const keys = [
+    { id: 1, sortOrder: 0, credit: { resetAt: 10, exhausted: false } },
+    { id: 2, sortOrder: 1 },
+    { id: 3, sortOrder: 2 },
+    { id: 4, sortOrder: 3, credit: { resetAt: 20, exhausted: false } },
+    { id: 5, sortOrder: 4, credit: { resetAt: 5, exhausted: true } },
+  ];
+
+  it('leads ahead of the credit tier while its credit lasts', () => {
+    expect(requestOrder(keys, 3).map((k) => k.id)).toEqual([1, 4, 3, 2, 5]);
+    expect(requestOrder(keys, 3, null, 4).map((k) => k.id)).toEqual([4, 1, 3, 2, 5]);
+    // A key without a credit can be preferred too.
+    expect(requestOrder(keys, 3, null, 2).map((k) => k.id)).toEqual([2, 1, 4, 3, 5]);
+  });
+
+  it('falls back to the normal order while its credit is used up, and when it is no candidate', () => {
+    expect(requestOrder(keys, 3, null, 5).map((k) => k.id)).toEqual([1, 4, 3, 2, 5]);
+    expect(requestOrder(keys, 3, null, 99).map((k) => k.id)).toEqual([1, 4, 3, 2, 5]);
+  });
+
+  it('yields to a route pin, and a cooling preferred key waits behind the ready ones', () => {
+    expect(requestOrder(keys, 3, 2, 4).map((k) => k.id)).toEqual([2, 4, 1, 3, 5]);
+    const cooldowns = new KeyCooldowns();
+    const now = 1_000_000;
+    cooldowns.set(4, 30, now);
+    expect(orderCandidates(keys, cooldowns, now, 3, null, 4).map((k) => k.id)).toEqual([1, 3, 2, 5, 4]);
+  });
+});
+
 describe('reason vocabulary', () => {
   it('redacts key-like tokens and caps at 255 characters', () => {
     expect(safeReason('failed for sk-proj-abcdefghijklmnop and xai-ABCDEFGHIJ')).toBe('failed for [redacted] and [redacted]');

@@ -121,20 +121,35 @@ const bySortOrder = (a: OrderedKey, b: OrderedKey) => a.sortOrder - b.sortOrder 
  *  3. Keys whose credit is used up (by this server's estimate, or because the
  *     provider refused for it this cycle): still a fallback, in `sort_order`.
  *
- * A pinned key (`pinnedId`, the route's `provider_key_id`) leads ahead of all
- * three tiers, credit or not; the others keep their order behind it. A pin that
- * is not among `keys` (paused, rejected, deleted) changes nothing.
+ * The provider's preferred key (`preferredId`, chosen by the admin) leads ahead
+ * of the three tiers while its credit is not used up; once it is (by the
+ * estimate or because the provider refused), it stays in its tier and the
+ * normal order applies until the credit renews. A pinned key (`pinnedId`, the
+ * route's `provider_key_id`) leads ahead of everything, credit or not; the
+ * others keep their order behind it. A preferred or pinned key that is not
+ * among `keys` (paused, rejected, deleted) changes nothing.
  */
-export function requestOrder<T extends OrderedKey>(keys: readonly T[], currentId: number | null = null, pinnedId: number | null = null): T[] {
+export function requestOrder<T extends OrderedKey>(
+  keys: readonly T[],
+  currentId: number | null = null,
+  pinnedId: number | null = null,
+  preferredId: number | null = null,
+): T[] {
   const credit = keys
     .filter((key) => key.credit && !key.credit.exhausted)
     .sort((a, b) => a.credit!.resetAt - b.credit!.resetAt || bySortOrder(a, b));
   const plain = keys.filter((key) => !key.credit).sort(bySortOrder);
   const start = Math.max(0, plain.findIndex((key) => key.id === currentId));
   const exhausted = keys.filter((key) => key.credit?.exhausted).sort(bySortOrder);
-  const ordered = [...credit, ...plain.slice(start), ...plain.slice(0, start), ...exhausted];
-  const pinned = pinnedId === null ? -1 : ordered.findIndex((key) => key.id === pinnedId);
-  return pinned <= 0 ? ordered : [ordered[pinned]!, ...ordered.slice(0, pinned), ...ordered.slice(pinned + 1)];
+  const tiers = [...credit, ...plain.slice(start), ...plain.slice(0, start), ...exhausted];
+  const preferred = preferredId === null ? -1 : tiers.findIndex((key) => key.id === preferredId && !key.credit?.exhausted);
+  const ordered = lead(tiers, preferred);
+  return lead(ordered, pinnedId === null ? -1 : ordered.findIndex((key) => key.id === pinnedId));
+}
+
+/** `keys` with the entry at `index` moved to the front; unchanged for -1 or 0. */
+function lead<T>(keys: T[], index: number): T[] {
+  return index <= 0 ? keys : [keys[index]!, ...keys.slice(0, index), ...keys.slice(index + 1)];
 }
 
 /**
@@ -149,8 +164,9 @@ export function orderCandidates<T extends OrderedKey>(
   now = Date.now(),
   currentId: number | null = null,
   pinnedId: number | null = null,
+  preferredId: number | null = null,
 ): T[] {
-  const ordered = requestOrder(keys, currentId, pinnedId);
+  const ordered = requestOrder(keys, currentId, pinnedId, preferredId);
   const ready = ordered.filter((key) => cooldowns.coolingUntil(key.id, now) === null);
   const cooling = ordered
     .filter((key) => cooldowns.coolingUntil(key.id, now) !== null)

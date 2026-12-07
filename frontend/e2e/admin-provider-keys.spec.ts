@@ -47,6 +47,7 @@ async function providerKeys(page: Page, options: Options = {}) {
   let nextId = 100;
   const disabled = new Set(options.disabledEngines ?? []);
   const current: Record<string, number | undefined> = { ...options.current };
+  const preferred: Record<string, number | null> = {};
   const usableKey = (k: Key) => k.state === "active" && k.verification_state !== "invalid";
   type Credit = { exhausted: boolean; next_reset_at: string } | null | undefined;
   const creditOf = (k: Key) => k.credit as Credit;
@@ -57,7 +58,10 @@ async function providerKeys(page: Page, options: Options = {}) {
     const plain = usable.filter((k) => !creditOf(k));
     const start = Math.max(0, plain.findIndex((k) => k.id === current[provider]));
     const used = usable.filter((k) => creditOf(k)?.exhausted);
-    return [...left, ...plain.slice(start), ...plain.slice(0, start), ...used].map((k) => k.id);
+    const order = [...left, ...plain.slice(start), ...plain.slice(0, start), ...used].map((k) => k.id);
+    // The preferred key leads while its credit is not used up.
+    const lead = keys.find((k) => k.id === preferred[provider] && usableKey(k) && !creditOf(k)?.exhausted);
+    return lead ? [lead.id, ...order.filter((id) => id !== lead.id)] : order;
   };
   const providers = () =>
     PROVIDER_KEYS_FIXTURE.providers.map((p) => {
@@ -71,6 +75,8 @@ async function providerKeys(page: Page, options: Options = {}) {
         counts: { total: own.length, active: active.length, usable: active.filter((k) => k.verification_state !== "invalid").length },
         key_order: keyOrder(p.provider),
         current_key_id: keyOrder(p.provider)[0] ?? null,
+        preferred_key_id: preferred[p.provider] ?? null,
+        preferred_leads: preferred[p.provider] != null && keyOrder(p.provider)[0] === preferred[p.provider],
       };
     });
 
@@ -115,6 +121,12 @@ async function providerKeys(page: Page, options: Options = {}) {
         });
         keys.push(created);
         return json(created, 201);
+      }
+      if (path === "/admin/provider-keys/preferred") {
+        const target = payload.key_id === null ? null : keys.find((k) => k.id === payload.key_id);
+        if (target && !usableKey(target)) return fail({ status: 409, code: "provider_key_not_usable", message: "Only an active key that is not invalid can be the preferred key" });
+        preferred[String(payload.provider)] = target ? target.id : null;
+        return json({ provider: payload.provider, preferred_key_id: preferred[String(payload.provider)] });
       }
       if (path === "/admin/provider-keys/order") {
         const ids = payload.ids as number[];
@@ -465,7 +477,7 @@ test("deleting names the failover consequence before it runs", async ({ page }) 
   expect(mutating(state.writes)).toEqual([{ method: "DELETE", path: "/admin/provider-keys/1", body: null }]);
 });
 
-test("marks the key in use and switches it immediately", async ({ page }) => {
+test("uses a chosen key first and stops on request", async ({ page }) => {
   const state = await providerKeys(page, {
     keys: [makeKey(1, "openai", "Primary", 0), makeKey(5, "openai", "Second", 1), makeKey(6, "openai", "Paused one", 2, { state: "paused" })],
   });
@@ -474,24 +486,32 @@ test("marks the key in use and switches it immediately", async ({ page }) => {
   await expect(inUse).toHaveCount(1);
   await expect(rowOf(page, "Primary")).toContainText("In use");
 
-  // The key in use and a paused key offer no switch.
-  await page.getByRole("button", { name: "Actions for Primary", exact: true }).click();
-  await expect(page.getByRole("menuitem", { name: "Use this key now", exact: true })).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  // A paused key cannot be chosen.
   await page.getByRole("button", { name: "Actions for Paused one", exact: true }).click();
-  await expect(page.getByRole("menuitem", { name: "Use this key now", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Use this key first", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
-  await rowAction(page, "Second", "Use this key now");
+  await rowAction(page, "Second", "Use this key first");
   await expect(rowOf(page, "Second")).toContainText("In use");
+  await expect(rowOf(page, "Second")).toContainText("Preferred");
   await expect(rowOf(page, "Primary")).not.toContainText("In use");
   await expect(page.locator("#provider-openai")).toContainText("Requests go to Second, then Primary.");
-  await expect(page.getByText("Second is now the key in use")).toBeAttached();
-  expect(mutating(state.writes)).toEqual([{ method: "POST", path: "/admin/provider-keys/5/current", body: {} }]);
+  await expect(page.getByTestId("preferred-summary")).toContainText("Second is used first, ahead of this order, while its credit lasts.");
+  await expect(page.getByRole("tabpanel", { name: "OpenAI keys" }).getByRole("status").filter({ hasText: "Second is now used first while its credit lasts" })).toBeAttached();
 
   // Deleting a key that is not in use says nothing changes for traffic.
   await rowAction(page, "Primary", "Delete key");
   await expect(page.getByRole("dialog")).toContainText("It is not the key in use, so requests still go to Second");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
+
+  await rowAction(page, "Second", "Stop using this key first");
+  await expect(rowOf(page, "Second")).not.toContainText("Preferred");
+  await expect(rowOf(page, "Primary")).toContainText("In use");
+  await expect(page.getByTestId("preferred-summary")).toHaveCount(0);
+  expect(mutating(state.writes)).toEqual([
+    { method: "POST", path: "/admin/provider-keys/preferred", body: { provider: "openai", key_id: 5 } },
+    { method: "POST", path: "/admin/provider-keys/preferred", body: { provider: "openai", key_id: null } },
+  ]);
 });
 
 test("pausing the last usable key of an upstream API asks first", async ({ page }) => {
@@ -534,9 +554,9 @@ test("a key's monthly credit: bar, reset order, no pointer, and a correction", a
   await expect(rowOf(page, "Team org")).toContainText("$143 of $200 left · resets 20 Dec");
   await expect(rowOf(page, "Pay as you go")).toContainText("No monthly credit");
 
-  // A key with a credit is used in reset order: it cannot be made the key in use.
+  // A key with a credit is used in reset order: it cannot be moved, only chosen to go first.
   await page.getByRole("button", { name: "Actions for Team org", exact: true }).click();
-  await expect(page.getByRole("menuitem", { name: "Use this key now", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Use this key first", exact: true })).toHaveCount(1);
   await expect(page.getByRole("menuitem", { name: "Move up", exact: true })).toHaveCount(0);
   await page.getByRole("menuitem", { name: "Correct credit left…", exact: true }).click();
   const dialog = page.getByRole("dialog");
@@ -549,6 +569,24 @@ test("a key's monthly credit: bar, reset order, no pointer, and a correction", a
 
   const axe = await new AxeBuilder({ page }).include("main").analyze();
   expect(axe.violations.filter((v) => ["critical", "serious"].includes(v.impact ?? ""))).toEqual([]);
+});
+
+test("a preferred key whose credit is used up is on hold and the normal order applies", async ({ page }) => {
+  const state = await providerKeys(page, {
+    keys: [
+      makeKey(1, "anthropic", "Team org", 0, { credit: makeCredit(20_000, 20, { spent_cents: 18_652, remaining_cents: 0, exhausted: true, provider_refused_at: "2026-12-07T11:19:31Z" }) }),
+      makeKey(2, "anthropic", "Max plan", 1, { credit: makeCredit(20_000, 12) }),
+    ],
+  });
+  await page.goto(tabPage("anthropic"));
+  await expect(rowOf(page, "Max plan")).toContainText("In use");
+  await rowAction(page, "Team org", "Use this key first");
+  await expect(rowOf(page, "Team org")).toContainText("Preferred, on hold");
+  await expect(rowOf(page, "Max plan")).toContainText("In use");
+  await expect(page.getByTestId("preferred-summary")).toContainText(
+    "Team org is chosen to be used first, but its credit is used up: the order above applies until it can be used again.",
+  );
+  expect(mutating(state.writes)).toEqual([{ method: "POST", path: "/admin/provider-keys/preferred", body: { provider: "anthropic", key_id: 1 } }]);
 });
 
 test("entering a credit in the key dialog sends cents and the reset day", async ({ page }) => {

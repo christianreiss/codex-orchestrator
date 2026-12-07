@@ -12,7 +12,8 @@
  *     the surface kill switch and the surface default source on every chunk,
  *     so flipping any of them cuts an open stream.
  *  2. Candidates are the provider's `active`, not-`invalid` keys in request
- *     order (`requestOrder` in `failover.ts`): keys with monthly credit left,
+ *     order (`requestOrder` in `failover.ts`): the route's pinned key, then the
+ *     provider's preferred key unless its credit is used up, then keys with monthly credit left,
  *     soonest reset first; then keys without a credit, rotated to start at the
  *     provider's current key (sticky round robin); then keys whose credit is
  *     used up; cooling keys last (503 `upstream_unconfigured` when none). A
@@ -271,8 +272,9 @@ export function createGatewayUpstream(
       });
     const path = upstreamPath(req.raw.url ?? '', surface.basePath);
     const currentId = await keys.currentKeyId(provider.id);
+    const preferredId = await keys.preferredKeyId(provider.id);
     const now = Date.now();
-    const candidates = orderCandidates(await keys.candidates(provider.id), cooldowns, now, currentId, pinnedKeyId);
+    const candidates = orderCandidates(await keys.candidates(provider.id), cooldowns, now, currentId, pinnedKeyId, preferredId);
     if (candidates.length === 0) {
       throw new UpstreamNotSentError('upstream_unconfigured', `No usable ${provider.label} API key is configured for the ${surface.label} API`, {
         status: 503,

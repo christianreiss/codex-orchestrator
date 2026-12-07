@@ -511,7 +511,8 @@
       "POST /admin/provider-keys/:id/current",
       "POST /admin/provider-keys/:id/state",
       "POST /admin/provider-keys/:id/verify",
-      "POST /admin/provider-keys/order"
+      "POST /admin/provider-keys/order",
+      "POST /admin/provider-keys/preferred"
     ]
   }
 }

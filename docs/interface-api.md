@@ -533,7 +533,15 @@ provider API key stored server-side in `provider_api_keys` (see
   because the provider refused for it this cycle, in `sort_order` (still a
   fallback, so a wrong estimate never locks a working key out). Keys cooling
   down then move last. Without any credit configured the order is exactly the
-  sticky round robin. A **pinned key** goes first, ahead of the credit tiers:
+  sticky round robin. The provider's **preferred key**, chosen by an admin
+  (`versions` row `provider_key_preferred_<provider>`, any usable key, with or
+  without a credit), goes ahead of the three tiers while its credit is not used
+  up; once it is (by the estimate or the provider's refusal), it stays in its
+  tier and the normal order applies by itself, and after the credit renews (a
+  new cycle, a correction or a renewal the probe or traffic sees) it leads again;
+  the choice stays until an admin clears it or the key is deleted. A paused or
+  invalid preferred key is no candidate and changes nothing; a cooling one moves
+  last like any other. A **pinned key** goes first, ahead of the preferred key and the credit tiers:
   the route's `provider_key_id` (the gateway key's own beside its own `upstream`
   source, otherwise the surface's `api_surface_provider_key_<surface>`). It is a
   start, not a limit: on failure the order continues with the remaining keys as
@@ -615,7 +623,8 @@ credit*).
 - `GET /admin/provider-keys` (`auth.read_metadata`) →
   `{providers:[{provider, label, engine, engine_enabled, default_base_url,
   surface, base_path, source, fallback, counts:{total, active, usable},
-  credit_supported, key_order, current_key_id}], keys:[ProviderKey &
+  credit_supported, key_order, current_key_id, preferred_key_id,
+  preferred_leads}], keys:[ProviderKey &
   {pinned_by:{surface, gateway_keys}}]}`. `source` and `fallback` are the
   provider's surface defaults (see `GET /admin/api/surfaces`). `pinned_by` says
   where a key goes first: `surface` is true while the surface's `upstream`
@@ -625,6 +634,10 @@ credit*).
   provider, then `sort_order`. `key_order` lists the provider's usable key ids
   in the order the next request tries them, ignoring cooldowns (the three tiers
   above); `current_key_id` is its first entry, null without a usable key.
+  `preferred_key_id` is the provider's preferred key (null without one, or when
+  the stored id names no key of that provider); `preferred_leads` is true while
+  it is the first entry of `key_order`, false while its credit is used up or it
+  is paused or rejected.
 - `POST /admin/provider-keys` (`keys.manage`) with
   `{provider: "openai"|"anthropic"|"xai"|"moonshot", label, key, base_url?,
   credit_cents?, credit_reset_day?}` →
@@ -676,6 +689,18 @@ credit*).
   is `409 provider_key_credit_ordered` (it is used in reset order); an unknown id is
   `404 provider_key_not_found`. It makes no provider call and works while the
   provider's engine is suspended. Reordering keeps the current key.
+- `POST /admin/provider-keys/preferred` (`keys.manage`) with
+  `{provider, key_id: number|null}` → `{provider, preferred_key_id}`: chooses
+  the provider's preferred key (see *Keys and failover*), any usable key with or
+  without a credit, or clears it with `null`. It writes
+  `provider_key_preferred_<provider>` (an id or `none`), the audit row
+  `provider_key.preferred {provider, key_id, previous_key_id}` and WS
+  `provider_key.changed` with `action:"preferred"` (`id` is the new key or
+  null); choosing the stored key again changes nothing. A paused or invalid key
+  is `409 provider_key_not_usable`, an unknown key or one of another provider
+  `404 provider_key_not_found`, a missing or malformed `key_id` or an unknown
+  provider `400 invalid_request`. No provider call; works while the provider's
+  engine is suspended. It does not move the current key.
 - `POST /admin/provider-keys/{id}/credit` (`keys.manage`) with exactly one of
   `{spent_cents}` or `{remaining_cents}` (whole cents, 0–100 000 000) →
   `ProviderKey`: replaces this cycle's estimate with a reading from the
@@ -689,7 +714,8 @@ credit*).
 - `DELETE /admin/provider-keys/{id}` (`keys.manage`) → `{id, message}`. It
   clears every pin on the key in the same change (the surface's
   `api_surface_provider_key_<surface>` becomes `none`, gateway keys get
-  `provider_key_id: null`), so those routes use any key in failover order again.
+  `provider_key_id: null`), so those routes use any key in failover order again,
+  and a preference for it (`provider_key_preferred_<provider>` becomes `none`).
 - `POST /admin/api/surfaces/{surface}/source` (`keys.manage`) with
   `{source: "emulated"|"upstream", fallback?: "emulated"|null,
   provider_key_id?: number|null}` → the surface's
@@ -719,13 +745,13 @@ credit*).
   `provider_key.state {key_id, provider, state}`,
   `provider_key.reordered {provider, ids}`,
   `provider_key.deleted {key_id, provider, label, cleared_surface_pins,
-  cleared_gateway_key_pins}`,
+  cleared_gateway_key_pins, cleared_preferred}`, `provider_key.preferred`,
   `provider_key.verified` and `provider_key.invalidated`
   `{key_id, provider, verification_state, reason}`. The request path's
   invalidation runs as principal `system:provider-key-verify`.
 - WS: `provider_key.changed {id, provider, action}`, where `action` is one of
-  `created|updated|state|credit|reordered|deleted|verified|invalidated` (`id` is
-  null for `reordered`). Use, error and spend telemetry publishes nothing; it is
+  `created|updated|state|credit|reordered|current|preferred|deleted|verified|invalidated`
+  (`id` is null for `reordered` and a cleared preference). Use, error and spend telemetry publishes nothing; it is
   flushed every 30 s, and `GET /admin/provider-keys` folds the unflushed part in.
 
 #### Monthly API credit

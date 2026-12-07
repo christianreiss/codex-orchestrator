@@ -1174,6 +1174,13 @@ export interface ProviderKeyProvider {
   key_order?: number[];
   /** The key the next request starts with: the first of `key_order`; null without a usable key. */
   current_key_id: number | null;
+  /**
+   * The admin's preferred key: tried first, ahead of the credit order, while its
+   * credit is not used up. Null without one; absent from older servers.
+   */
+  preferred_key_id?: number | null;
+  /** The preferred key leads the order now; false while its credit is used up or it is paused or rejected. */
+  preferred_leads?: boolean;
 }
 
 export interface ProviderKeysValue {

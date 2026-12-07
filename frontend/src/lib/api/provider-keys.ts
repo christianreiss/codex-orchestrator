@@ -57,11 +57,12 @@ export const providerKeysApi = {
     api.post<ProviderKey>(`/admin/provider-keys/${id}/credit`, correction),
 
   /**
-   * Make this key without a credit its provider's key in use; 409 `provider_key_not_usable`
-   * when paused or rejected, `provider_key_credit_ordered` for a key with a credit.
+   * Make `keyId` the provider's preferred key (tried first while its credit
+   * lasts), or clear the choice with `null`. 409 `provider_key_not_usable` for
+   * a paused or rejected key.
    */
-  setCurrent: (id: number) =>
-    api.post<{ provider: ProviderId; current_key_id: number }>(`/admin/provider-keys/${id}/current`, {}),
+  setPreferred: (provider: ProviderId, keyId: number | null) =>
+    api.post<{ provider: ProviderId; preferred_key_id: number | null }>(`/admin/provider-keys/preferred`, { provider, key_id: keyId }),
 
   remove: (id: number) => api.delete<{ id: number; message?: string }>(`/admin/provider-keys/${id}`),
 
