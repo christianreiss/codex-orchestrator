@@ -14,6 +14,8 @@ import {
 import { mutateOwnerState, type OwnerMutationContext } from '../state/runtime.js';
 import { stageUpdate } from '../state/rows.js';
 import { adminAudit } from '../state/admin.js';
+import { offerPending, offerCapacity, offerDeadline, offerReceipt } from '../../services/host-daemon/offer-receipt.js';
+import type { OwnerStateSnapshot } from '../state/store.js';
 import { DaemonState } from './daemon-state.js';
 import { daemonAccepting } from '../../services/host-daemon/policy.js';
 import { isInternalHost } from '../../services/internal-hosts.js';
@@ -34,6 +36,11 @@ import { daemonExecutionEnabled } from '../../services/host-daemon/policy.js';
 import { assertPermissionMode, planModePrompt, storedPermissionMode, type DaemonPermissionMode } from '../../services/host-daemon/permission-mode.js';
 const now = () => new Date().toISOString();
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+function snapshotCapacity(snapshot: OwnerStateSnapshot, hostId: number) {
+  const work = snapshot.table('hostDaemonSessions').by('hostId', hostId);
+  return offerCapacity(snapshot.daemons.get(hostId)?.settings, work.filter(s => ['running', 'stopping'].includes(s.status)).length);
+}
 
 export class DaemonOperations extends DaemonState {
   portalEvent(c: OwnerMutationContext, sessionId: string, operationId: string, input: PortalDaemonInput) {
@@ -131,7 +138,7 @@ export class DaemonOperations extends DaemonState {
     });
     this.changed(input.host_id);
     wsPublisher.publish('host.daemon.operation.queued', { host_id: input.host_id });
-    return result as { operation_id: string; session_id: string };
+    return result as ReturnType<DaemonOperations['stageStart']>;
   }
   stageStart(
     c: OwnerMutationContext,
@@ -153,6 +160,11 @@ export class DaemonOperations extends DaemonState {
     // the host may have become busy, closed or disabled since it was accepted.
     const clientKey = `${actor}:${input.client_message_id}`,
       requestHash = hash(input);
+    const receipt = (op: Pick<StateRow<'hostDaemonOperations'>, 'id' | 'sessionId' | 'status' | 'createdAt'>) => {
+      const ids = { operation_id: op.id, session_id: op.sessionId };
+      if (portalInput || options.internal) return ids;
+      return { ...ids, ...offerReceipt(op, offerPending(op) ? snapshotCapacity(c.snapshot, input.host_id) : null) };
+    };
     const existing = c.snapshot
       .table('hostDaemonOperations')
       .all()
@@ -161,7 +173,7 @@ export class DaemonOperations extends DaemonState {
       if (existing.requestHash !== requestHash)
         throw new ConflictError('Idempotency key reused with different input');
       if (portalInput) this.follow(c, portalInput.deviceId, existing.sessionId);
-      return { operation_id: existing.id, session_id: existing.sessionId };
+      return receipt(existing);
     }
     const host = this.workAccess(c.snapshot, input.host_id, input.engine);
     if (isInternalHost(host) !== Boolean(options.internal)) throw new NotFoundError('Host not found');
@@ -221,7 +233,7 @@ export class DaemonOperations extends DaemonState {
       input.host_id,
     );
     if (portalInput) this.follow(c, portalInput.deviceId, id);
-    return { operation_id: opId, session_id: id };
+    return receipt(operation);
   }
   async session(id: string, actor?: string) {
     this.owner.assertOwner();
@@ -233,6 +245,7 @@ export class DaemonOperations extends DaemonState {
     const ops = [...s.table('hostDaemonOperations').by('sessionId', id)].sort((a, b) =>
       a.createdAt.localeCompare(b.createdAt),
     );
+    const capacity = ops.some(offerPending) ? snapshotCapacity(s, row.hostId) : null;
     const results = ops.length
       ? await this.ctx.db
           .select({ id: hostDaemonOperations.id, resultEnc: hostDaemonOperations.resultEnc })
@@ -249,7 +262,7 @@ export class DaemonOperations extends DaemonState {
       address: row.addressId ? `agent:${row.addressId}` : null,
       operations: ops.map((op) => {
         const enc = results.find((r) => r.id === op.id)?.resultEnc;
-        return { ...op, result: enc ? (JSON.parse(decrypt(enc, this.ctx.keyring)) as unknown) : null };
+        return { ...op, ...offerReceipt(op, capacity), result: enc ? (JSON.parse(decrypt(enc, this.ctx.keyring)) as unknown) : null };
       }),
     };
   }
@@ -282,7 +295,7 @@ export class DaemonOperations extends DaemonState {
         const work = c.snapshot.table('hostDaemonSessions').by('hostId', id),
           session = work.find((s) => s.id === row.sessionId);
         if (!session) throw new ConflictError('Daemon session unavailable');
-        if (Date.now() - Date.parse(row.createdAt) >= 600000) {
+        if (Date.now() >= offerDeadline(row.createdAt)) {
           stageUpdate(c, 'hostDaemonOperations', row.id, { status: 'expired', updatedAt: now() });
           stageUpdate(c, 'hostDaemonSessions', session.id, { status: 'failed' });
           return null;
@@ -864,7 +877,7 @@ export class DaemonOperations extends DaemonState {
     const overdue = snapshot
       .table('hostDaemonOperations')
       .by('hostId', hostId)
-      .filter((o) => ['queued', 'offered'].includes(o.status) && at - Date.parse(o.createdAt) >= 600000);
+      .filter((o) => ['queued', 'offered'].includes(o.status) && at >= offerDeadline(o.createdAt));
     if (retire.length || overdue.length)
       await mutateOwnerState(this.owner, {
         kind: 'daemon.operations.expire',
@@ -887,7 +900,7 @@ export class DaemonOperations extends DaemonState {
               row &&
               ['queued', 'offered'].includes(row.status) &&
               session?.status === 'queued' &&
-              Date.now() - Date.parse(row.createdAt) >= 600000
+              Date.now() >= offerDeadline(row.createdAt)
             ) {
               stageUpdate(c, 'hostDaemonOperations', row.id, { status: 'expired', updatedAt: now() });
               stageUpdate(c, 'hostDaemonSessions', session.id, { status: 'failed', lastActivityAt: now() });

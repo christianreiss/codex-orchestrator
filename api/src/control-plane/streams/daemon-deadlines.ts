@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { OwnerStateSnapshot } from '../state/store.js';
 import type { OwnerWorkObligation } from '../../ops/owner-worker.js';
+import { offerDeadline } from '../../services/host-daemon/offer-receipt.js';
 import { daemonAccepting } from '../../services/host-daemon/policy.js';
 
 /** Exact deadlines consumed by DaemonOperations.sweep; no idle scan obligation. */
@@ -27,7 +28,7 @@ export function daemonSweepObligations(
       const session = work.find((s) => s.id === op.sessionId);
       if (!session) continue;
       if (['queued', 'offered'].includes(op.status) && session.status === 'queued')
-        add(Date.parse(op.createdAt) + 600000);
+        add(offerDeadline(op.createdAt));
       if (terminal.includes(op.status) && ['closed', 'failed', 'unknown'].includes(session.status))
         add(Date.parse(session.lastActivityAt) + retentionHours * 3600000 + 1);
     }

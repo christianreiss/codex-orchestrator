@@ -276,6 +276,48 @@ describe('connection-owned daemon commands', () => {
       }),
     ).rejects.toThrow('already stored');
   });
+  it('shows current slot occupancy and the original offer deadline on start, replay and status', async () => {
+    const at = Date.parse('2026-12-07T08:00:00Z');
+    vi.useFakeTimers();
+    vi.setSystemTime(at);
+    const daemonDeadline = new Date(at + 300_000).toISOString();
+    const h = harness({ hostDaemons: [{
+      hostId: 1, runtime: null, enabledAt: new Date(at).toISOString(), updatedAt: new Date(at).toISOString(),
+      settings: daemonSettingsSchema.parse({ enabled: true, username: 'user', max_parallel: 1, expires_at: daemonDeadline }),
+    }] });
+    const hello = await h.service.connect(1, {
+      instance_id: 'daemon', username: 'user', version: 'test', engines: ['codex'], error: null,
+    });
+    const input = { host_id: 1, engine: 'codex' as const, title: 'Helper', prompt: 'hello', client_message_id: randomUUID() };
+    const first = await h.service.start(input, 'other');
+    const offer = (await h.service.offer(1, hello.generation))!;
+    await h.service.accept(1, offer.operation_id, offer.claim_id);
+    const request = { ...input, client_message_id: randomUUID() };
+    const second = await h.service.start(request, 'creator');
+    const deadline = new Date(at + 600_000).toISOString();
+    const full = { stage: 'awaiting_offer', used_slots: 1, max_slots: 1, daemon_expires_at: daemonDeadline };
+    expect(second).toMatchObject({ status: 'queued', offer_expires_at: deadline, wait: full });
+    expect(await h.service.start(request, 'creator')).toEqual(second);
+    expect(await h.service.offer(1, hello.generation)).toBeNull();
+    await expect(h.service.session(second.session_id, 'other')).rejects.toThrow('creating agent');
+    const pending = await h.service.session(second.session_id, 'creator');
+    expect(pending.operations[0]).toMatchObject({ offer_expires_at: deadline, wait: full });
+    expect(JSON.stringify(pending)).not.toContain(first.session_id);
+    await h.service.complete(1, offer.operation_id, offer.claim_id, { status: 'completed', reply: 'done' });
+    vi.setSystemTime(at + 60_000);
+    const available = { ...full, used_slots: 0 };
+    expect(await h.service.start(request, 'creator')).toMatchObject({ offer_expires_at: deadline, wait: available });
+    await h.service.offer(1, hello.generation);
+    expect((await h.service.session(second.session_id, 'creator')).operations[0]).toMatchObject({
+      status: 'offered', wait: { ...available, stage: 'awaiting_acceptance' },
+    });
+    vi.setSystemTime(at + 300_000);
+    expect((await h.service.session(second.session_id, 'creator')).operations[0]).toMatchObject({
+      status: 'offered', wait: { ...available, stage: 'daemon_deadline_elapsed' },
+    });
+    await h.service.sweep(1);
+    expect(await h.service.start(request, 'creator')).toMatchObject({ status: 'canceled', offer_expires_at: deadline, wait: null });
+  });
   it('has no empty sweep deadline, and preserves an exact deadline across its due instant', async () => {
     const h = harness();
     expect(daemonSweepObligations(h.state.snapshot(), Date.now(), 24)).toEqual([]);
@@ -288,10 +330,14 @@ describe('connection-owned daemon commands', () => {
     expect(daemonSweepObligations(h.state.snapshot(), before.dueAt, 24)[0]?.dueAt).toBe(before.dueAt);
     vi.useFakeTimers();
     vi.setSystemTime(before.dueAt);
+    const deadline = new Date(before.dueAt).toISOString();
+    expect((await h.service.session(started.session_id)).operations[0]).toMatchObject({
+      status: 'queued', offer_expires_at: deadline, wait: { stage: 'offer_deadline_elapsed' },
+    });
     await h.service.sweep(1);
-    expect(h.state.snapshot().table('hostDaemonOperations').get(started.operation_id)?.status).toBe(
-      'expired',
-    );
+    expect((await h.service.session(started.session_id)).operations[0]).toMatchObject({
+      status: 'expired', offer_expires_at: deadline, wait: null,
+    });
   });
   it('requires a live exact relay instance and refuses replacing unresolved work', async () => {
     const h = harness();

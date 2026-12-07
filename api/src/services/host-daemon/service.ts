@@ -35,6 +35,7 @@ import { messagingHostEligible } from '../agent-messaging.js';
 import { advisorSessionStopped, advisorTurnCompleted } from '../advisor-delivery.js';
 import { isInternalHost } from '../internal-hosts.js';
 
+import { offerPending, offerCapacity, offerDeadline, offerReceipt } from './offer-receipt.js';
 import { daemonAccess, renewDaemonWindow, type DaemonDb } from './access.js';
 import { assertPermissionMode, planModePrompt, storedPermissionMode, type DaemonPermissionMode } from './permission-mode.js';
 export interface PortalDaemonInput {
@@ -435,6 +436,11 @@ export class HostDaemonService {
       this.changed(id);
     }
   }
+  private async capacity(db: DaemonDb, hostId: number, settings: DaemonSettings | undefined) {
+    const active = await db.select({ status: sessions.status }).from(sessions)
+      .where(and(eq(sessions.hostId, hostId), inArray(sessions.status, ['running', 'stopping'])));
+    return offerCapacity(settings, active.length);
+  }
   async start(
     input: {
       host_id: number;
@@ -473,6 +479,12 @@ export class HostDaemonService {
         .where(eq(hostDaemons.hostId, input.host_id))
         .for('update');
       if (!locked || !daemonAccepting(locked.settings)) throw new ForbiddenError('Host daemon disabled');
+      const receipt = async (op: Pick<typeof operations.$inferSelect, 'id' | 'sessionId' | 'status' | 'createdAt'>) => {
+        const ids = { operation_id: op.id, session_id: op.sessionId };
+        if (portalInput || options.internal) return ids;
+        const capacity = offerPending(op) ? await this.capacity(tx, input.host_id, locked.settings) : null;
+        return { ...ids, ...offerReceipt(op, capacity) };
+      };
       const [existing] = await tx.select().from(operations).where(eq(operations.clientKey, clientKey));
       if (existing) {
         if (existing.requestHash !== requestHash)
@@ -482,7 +494,7 @@ export class HostDaemonService {
             .insert(companionDaemonFollows)
             .values({ deviceId: portalInput.deviceId, daemonSessionId: existing.sessionId })
             .onDuplicateKeyUpdate({ set: { daemonSessionId: existing.sessionId } });
-        return { operation_id: existing.id, session_id: existing.sessionId };
+        return receipt(existing);
       }
       if (portalInput) await this.assertMobileReady(tx, input.host_id, input.engine, locked);
       assertPermissionMode(input.engine, input.permission_mode, locked.runtime);
@@ -502,7 +514,7 @@ export class HostDaemonService {
         lastActivityAt: now(),
         createdAt: now(),
       });
-      await tx.insert(operations).values({
+      const operation = {
         id: opId,
         sessionId: id,
         hostId: input.host_id,
@@ -513,7 +525,8 @@ export class HostDaemonService {
         status: 'queued',
         createdAt: now(),
         updatedAt: now(),
-      });
+      };
+      await tx.insert(operations).values(operation);
       await tx.insert(adminEvents).values({
         type: 'host.daemon.start_requested',
         hostId: input.host_id,
@@ -525,7 +538,7 @@ export class HostDaemonService {
           .insert(companionDaemonFollows)
           .values({ deviceId: portalInput.deviceId, daemonSessionId: id });
       this.changed(input.host_id);
-      return { operation_id: opId, session_id: id };
+      return receipt(operation);
     });
     // Wake only after commit: a pre-commit peek could miss this operation.
     wsPublisher.publish('host.daemon.operation.queued', { host_id: input.host_id });
@@ -533,23 +546,31 @@ export class HostDaemonService {
   }
   async session(id: string, owner?: string) {
     if(this.owned)return this.owned.session(id,owner);
-    const [row] = await this.db.select().from(sessions).where(eq(sessions.id, id));
-    if (!row) throw new NotFoundError('Remote session not found');
-    if (owner && row.owner !== owner)
-      throw new ForbiddenError('Only the creating agent may control this helper');
-    const ops = await this.db
-      .select()
-      .from(operations)
-      .where(eq(operations.sessionId, id))
-      .orderBy(asc(operations.createdAt));
-    return {
-      ...row,
-      address: row.addressId ? `agent:${row.addressId}` : null,
-      operations: ops.map(({ promptEnc: _prompt, portalContentEnc: _portalContent, resultEnc, ...op }) => ({
-        ...op,
-        result: resultEnc ? (JSON.parse(decrypt(resultEnc, this.ctx.keyring)) as unknown) : null,
-      })),
-    };
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx.select().from(sessions).where(eq(sessions.id, id));
+      if (!row) throw new NotFoundError('Remote session not found');
+      if (owner && row.owner !== owner)
+        throw new ForbiddenError('Only the creating agent may control this helper');
+      const ops = await tx
+        .select()
+        .from(operations)
+        .where(eq(operations.sessionId, id))
+        .orderBy(asc(operations.createdAt));
+      let capacity: ReturnType<typeof offerCapacity> | null = null;
+      if (ops.some(offerPending)) {
+        const [config] = await tx.select({ settings: hostDaemons.settings }).from(hostDaemons).where(eq(hostDaemons.hostId, row.hostId));
+        capacity = await this.capacity(tx, row.hostId, config?.settings);
+      }
+      return {
+        ...row,
+        address: row.addressId ? `agent:${row.addressId}` : null,
+        operations: ops.map(({ promptEnc: _prompt, portalContentEnc: _portalContent, resultEnc, ...op }) => ({
+          ...op,
+          ...offerReceipt(op, capacity),
+          result: resultEnc ? (JSON.parse(decrypt(resultEnc, this.ctx.keyring)) as unknown) : null,
+        })),
+      };
+    });
   }
   async turn(id: string, prompt: string, clientId: string, owner?: string, portalInput?: PortalDaemonInput) {
     if(this.owned)return this.owned.turn(id,prompt,clientId,owner,portalInput);
@@ -727,7 +748,7 @@ export class HostDaemonService {
         .for('update');
       if (!op) return null;
       const session = work.find((s) => s.id === op.sessionId)!;
-      if (Date.now() - Date.parse(op.createdAt) >= 600_000) {
+      if (Date.now() >= offerDeadline(op.createdAt)) {
         await tx
           .update(operations)
           .set({ status: 'expired', updatedAt: now() })
@@ -1096,7 +1117,7 @@ export class HostDaemonService {
             )
             .for('update');
           for (const op of pending) {
-            if (Date.now() - Date.parse(op.createdAt) < 600_000) continue;
+            if (Date.now() < offerDeadline(op.createdAt)) continue;
             await tx
               .update(operations)
               .set({ status: 'expired', updatedAt: now() })
