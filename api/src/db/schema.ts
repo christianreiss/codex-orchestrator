@@ -1594,6 +1594,12 @@ export const providerApiKeys = mysqlTable(
     creditUnpricedModel: varchar('credit_unpriced_model', { length: 128 }),
     creditExhaustedAt: varchar('credit_exhausted_at', { length: 100 }),
     creditAdjustedAt: varchar('credit_adjusted_at', { length: 100 }),
+    // Calibration and renewal (`0181_provider_key_credit_calibration.sql`): since when the current
+    // configuration is metered, the estimate at the provider's first refusal this cycle, and the
+    // last time a refused credit was seen working again.
+    creditMeteredFrom: varchar('credit_metered_from', { length: 100 }),
+    creditRefusedSpentMicros: bigint('credit_refused_spent_micros', { mode: 'number', unsigned: true }),
+    creditRenewedAt: varchar('credit_renewed_at', { length: 100 }),
   },
   (t) => ({
     hashUnique: uniqueIndex('uq_provider_api_keys_hash').on(t.provider, t.keyHash),

@@ -139,8 +139,14 @@ function freshCredit(cents: number | null, day: number | null, now: Date) {
     creditUnpricedModel: null,
     creditExhaustedAt: null,
     creditAdjustedAt: now.toISOString(),
+    creditMeteredFrom: cents === null ? null : now.toISOString(),
+    creditRefusedSpentMicros: null,
+    creditRenewedAt: null,
   };
 }
+
+/** Where a renewal of a refused credit was seen: the background probe or a forwarded answer. */
+export type CreditRenewalSource = 'probe' | 'traffic';
 
 /** `failover`: the forward moved on to a key that answered. `admin`: chosen on the Provider keys page. */
 export type CurrentKeyReason = 'failover' | 'admin';
@@ -575,7 +581,9 @@ export class ProviderApiKeyService {
         creditUnmetered: before?.unmetered ?? 0,
         creditUnpricedModel: before?.unpricedModel ?? null,
         creditExhaustedAt: null,
+        creditRefusedSpentMicros: null,
         creditAdjustedAt: now.toISOString(),
+        creditMeteredFrom: now.toISOString(),
       },
     };
   }
@@ -616,7 +624,9 @@ export class ProviderApiKeyService {
           creditUnmetered: 0,
           creditUnpricedModel: null,
           creditExhaustedAt: null,
+          creditRefusedSpentMicros: null,
           creditAdjustedAt: now.toISOString(),
+          creditMeteredFrom: now.toISOString(),
           updatedAt: now.toISOString(),
         });
         saved = meta(next);
@@ -632,6 +642,71 @@ export class ProviderApiKeyService {
     });
     this.changed(id, provider!, 'credit');
     return saved!;
+  }
+
+  /**
+   * A credit the provider refused this cycle works again: a probe or a
+   * forwarded answer succeeded on the key after the refusal. The renewal starts
+   * a new cycle on the UTC day it was seen and that day becomes the key's
+   * reset day (credits renew on the plan's own date, not on the 1st). The new
+   * cycle counts as metered from its start, because the key was empty until
+   * then; spend still buffered from before is dropped (`credit_adjusted_at`
+   * moves). Runs in the background scope as a system principal, does nothing
+   * when the key has no refusal any more, and is audited as
+   * `provider_key.credit_renewed`.
+   */
+  async recordCreditRenewal(id: number, options: { at?: Date; source: CreditRenewalSource }): Promise<boolean> {
+    const owner = requireOwnerRuntime(this.deps.db);
+    const at = options.at ?? new Date();
+    let provider: ProviderId | null = null;
+    let renewed = false;
+    await withOwnerBackgroundScope(() =>
+      mutateOwnerState(owner, {
+        kind: 'provider_key.credit_renew',
+        principal: 'system:provider-key-credit',
+        payload: { id, source: options.source, at: at.toISOString() },
+        prepare: (ctx) => {
+          const current = ctx.snapshot.table('providerApiKeys').get(id);
+          if (!current || !isProviderId(current.provider)) return null;
+          const before = creditView(current, pendingProviderKeyTelemetry(owner, id)?.spend, at);
+          if (!before?.exhaustedAt) return null;
+          provider = current.provider;
+          const day = at.getUTCDate();
+          const period = billingPeriod(at, day);
+          const now = nowIso();
+          stageUpdate(ctx, 'providerApiKeys', id, {
+            creditResetDay: day,
+            creditPeriodStart: period.start,
+            creditSpentMicros: 0,
+            creditUnmetered: 0,
+            creditUnpricedModel: null,
+            creditExhaustedAt: null,
+            creditRefusedSpentMicros: null,
+            creditAdjustedAt: now,
+            creditMeteredFrom: period.start,
+            creditRenewedAt: at.toISOString(),
+            updatedAt: now,
+          });
+          adminAudit(ctx, 'provider_key.credit_renewed', {
+            key_id: id,
+            provider: current.provider,
+            source: options.source,
+            renewed_at: at.toISOString(),
+            refused_at: before.exhaustedAt,
+            previous_period_start: before.periodStart,
+            previous_reset_day: before.resetDay,
+            previous_spent_micros: before.spentMicros,
+            estimated_spent_micros_at_refusal: before.refusedSpentMicros,
+            reset_day: day,
+            period_start: period.start,
+          });
+          renewed = true;
+          return null;
+        },
+      }),
+    );
+    if (renewed && provider) this.changed(id, provider, 'credit');
+    return renewed;
   }
 
   async setState(id: number, value: unknown): Promise<ProviderKeyMeta> {

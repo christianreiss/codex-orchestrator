@@ -491,6 +491,9 @@ describe('migrations against the test baseline', () => {
       'provider_accounts.reserve_percent',
       'external_clients.project_repository_key',
       'openai_api_keys.provider_key_id',
+      'provider_api_keys.credit_metered_from',
+      'provider_api_keys.credit_refused_spent_micros',
+      'provider_api_keys.credit_renewed_at',
     ]);
   });
 

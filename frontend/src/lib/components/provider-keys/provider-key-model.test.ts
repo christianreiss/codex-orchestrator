@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import type { ProviderKey } from "../../api/types";
 
 const mod: string = "./provider-key-model.ts";
-const { creditBar, displayOrder, errorField, failoverOrder, formatCents, isUsable, keyErrorText, moveAmong, moveIds, ordinal, parseDollars, pinnedWhere, pinsClearedText, removalConsequence, rotationFrom, tryOrder, validateKeyValue, VERIFICATION } =
+const { creditBar, creditCalibrationNotes, displayOrder, errorField, failoverOrder, formatCents, isUsable, keyErrorText, moveAmong, moveIds, ordinal, parseDollars, pinnedWhere, pinsClearedText, removalConsequence, rotationFrom, tryOrder, validateKeyValue, VERIFICATION } =
   (await import(mod)) as typeof import("./provider-key-model");
 
 const key = (id: number, sort_order: number, patch: Partial<ProviderKey> = {}): ProviderKey => ({
@@ -146,6 +146,25 @@ describe("provider key model", () => {
     assert.equal(refused.tone, "destructive");
     assert.equal(refused.state, "Used up (refused by provider)");
     assert.equal(refused.text, "$0 of $200 left · resets 12 Dec");
+  });
+
+  it("explains the estimate at a refusal, the renewal check and a seen renewal", () => {
+    const base = {
+      amount_cents: 20_000, reset_day: 1, period_start: "2026-12-01T00:00:00.000Z", next_reset_at: "2027-01-01T00:00:00.000Z",
+      spent_cents: 18_652, remaining_cents: 1_348, exhausted: true, provider_refused_at: "2026-12-07T11:19:31.142Z", unmetered_requests: 0,
+      unpriced_model: null, adjusted_at: null, refused_estimate_cents: 18_652, fully_metered: false, estimate_error_percent: null, renewed_at: null,
+    };
+    const partial = creditCalibrationNotes(base);
+    assert.equal(partial[0], "When the provider refused, this server had estimated $186 spent.");
+    assert.match(partial[1]!, /not metered from its start/);
+    assert.match(partial[2]!, /every 30 minutes/);
+    const full = creditCalibrationNotes({ ...base, fully_metered: true, estimate_error_percent: -6.7 });
+    assert.equal(full[1], "The estimate was 6.7 % below the credit.");
+    assert.equal(creditCalibrationNotes({ ...base, fully_metered: true, estimate_error_percent: 2 })[1], "The estimate was 2 % above the credit.");
+    const renewed = creditCalibrationNotes({ ...base, exhausted: false, provider_refused_at: null, refused_estimate_cents: null, renewed_at: "2026-12-14T09:30:00.000Z" });
+    assert.deepEqual(renewed, ["Renewal seen on 14 Dec; the reset day was taken from it."]);
+    // An older server sends none of the calibration fields.
+    assert.deepEqual(creditCalibrationNotes({ ...base, exhausted: false, provider_refused_at: null, refused_estimate_cents: undefined, renewed_at: undefined }), []);
   });
 
   it("formats and parses dollar amounts", () => {

@@ -392,6 +392,12 @@ describe('/admin/provider-keys', () => {
         unmetered_requests: 0,
         unpriced_model: null,
         adjusted_at: null,
+        // Entered mid-cycle: metered from its creation, so this cycle does not measure the estimate.
+        metered_from: '2026-12-04T12:00:00.000Z',
+        fully_metered: false,
+        refused_estimate_cents: null,
+        estimate_error_percent: null,
+        renewed_at: null,
       });
 
       const patched = await h.app.inject({

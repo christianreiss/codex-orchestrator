@@ -32,6 +32,7 @@ import { startAgentMessagingWorker } from './ops/agent-messaging-worker.js';
 import { startGrokUsageWorker } from './ops/grok-usage-worker.js';
 import { startKimiUsageWorker } from './ops/kimi-usage-worker.js';
 import { startClaudeUsageReadWorker } from './ops/claude-usage-read-worker.js';
+import { startProviderCreditProbeWorker } from './ops/provider-credit-probe-worker.js';
 import { attachShutdown } from './ops/shutdown.js';
 import { initTracing, shutdownTracing } from './observability/tracing.js';
 import { MattPocockSkillsService } from './services/mattpocock-skills.js';
@@ -170,6 +171,7 @@ export async function buildServer() {
   startKimiUsageWorker(app, db, env, keyring);
   startChatGptUsageWorker(app, db, env);
   startClaudeUsageReadWorker(app, db);
+  startProviderCreditProbeWorker(app, db, env, keyring);
   startFeedbackWorker(app, { db, env, keyring });
 
   } catch (error) { await app.close(); throw error; }

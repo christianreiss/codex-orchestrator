@@ -47,7 +47,7 @@ import { PROVIDERS, PROVIDER_IDS, isProviderId, type ProviderId } from '../../..
 import { requestOrder } from '../../../services/gateway-upstream/failover.js';
 import type { ProviderKeyMeta, ProviderKeyView } from '../../../services/provider-api-keys.js';
 import { isCreditProvider } from '../../../services/provider-credit/pricing.js';
-import { creditRank, creditView, type CreditView } from '../../../services/provider-credit/state.js';
+import { creditRank, creditView, estimateErrorPercent, type CreditView } from '../../../services/provider-credit/state.js';
 import { SettingsService } from '../../../services/settings.js';
 import { nowIso } from '../../../util/timestamp.js';
 
@@ -85,6 +85,11 @@ function toAdminCredit(view: CreditView) {
     unmetered_requests: view.unmetered,
     unpriced_model: view.unpricedModel,
     adjusted_at: view.adjustedAt,
+    metered_from: view.meteredFrom,
+    fully_metered: view.fullyMetered,
+    refused_estimate_cents: view.refusedSpentMicros === null ? null : centsSpent(view.refusedSpentMicros),
+    estimate_error_percent: estimateErrorPercent(view),
+    renewed_at: view.renewedAt,
   };
 }
 

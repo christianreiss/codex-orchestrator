@@ -11,7 +11,7 @@
   import type { ProviderKeyCredit } from "$lib/api/types";
   import { InfoTip } from "$lib/components/ui/tooltip";
   import { cn } from "$lib/utils/cn";
-  import { creditBar, formatCents } from "./provider-key-model";
+  import { creditBar, creditCalibrationNotes, formatCents } from "./provider-key-model";
 
   type Props = { credit: ProviderKeyCredit | null | undefined; keyName: string };
   let { credit, keyName }: Props = $props();
@@ -20,6 +20,7 @@
   const fill = $derived(bar?.tone === "destructive" ? "bg-destructive" : bar?.tone === "warning" ? "bg-warning" : "bg-primary");
   const onFill = $derived(bar?.tone === "destructive" ? "text-destructive-foreground" : bar?.tone === "warning" ? "text-warning-foreground" : "text-primary-foreground");
   const figure = $derived(bar ? `${bar.percentLeft}%` : "");
+  const notes = $derived(credit ? creditCalibrationNotes(credit) : []);
 </script>
 
 <div class="w-full sm:w-52" data-testid="credit-cell">
@@ -47,6 +48,7 @@
           {#if credit.unmetered_requests > 0}<p>{credit.unmetered_requests} {credit.unmetered_requests === 1 ? "answer" : "answers"} without readable usage: the spend is at least this.</p>{/if}
           {#if credit.unpriced_model}<p>{credit.unpriced_model} is not in the price table and was priced at the provider's most expensive rate.</p>{/if}
           {#if credit.provider_refused_at}<p>The provider refused a request because the credit is used up.</p>{/if}
+          {#each notes as note (note)}<p>{note}</p>{/each}
         </div>
       {/snippet}
     </InfoTip>

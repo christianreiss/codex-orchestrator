@@ -7,6 +7,13 @@
  * spent, nothing flagged), so no job has to reset rows at the boundary. Spend
  * that was buffered before a manual correction (`credit_adjusted_at` changed)
  * is not counted: the correction replaces it.
+ *
+ * Calibration: a cycle is *fully metered* when this server metered the key's
+ * credit configuration from before the cycle began (`credit_metered_from` at
+ * or before the cycle start). The provider's refusal of a used-up credit is the
+ * only provider reading there is, so the estimate at that moment
+ * (`credit_refused_spent_micros`) against the credit is the estimate's error,
+ * but only for a fully metered cycle.
  */
 import { billingPeriod, isCycleDay } from './period.js';
 
@@ -24,6 +31,12 @@ export interface CreditRow {
   creditUnpricedModel: string | null;
   creditExhaustedAt: string | null;
   creditAdjustedAt: string | null;
+  /** Since when the current credit configuration is metered (0181); absent on older fixtures. */
+  creditMeteredFrom?: string | null;
+  /** The estimate when the provider first refused this cycle (0181). */
+  creditRefusedSpentMicros?: number | null;
+  /** When a refused credit was last seen working again (0181). */
+  creditRenewedAt?: string | null;
 }
 
 /** Spend observed since the last flush, for one key and one cycle. */
@@ -35,6 +48,8 @@ export interface PendingSpend {
   unmetered: number;
   unpricedModel: string | null;
   exhaustedAt: string | null;
+  /** Pending micros at the moment of the refusal (`exhaustedAt`); the stored cycle's spend is added at flush. */
+  refusedAtMicros?: number | null;
 }
 
 export interface CreditView {
@@ -55,6 +70,21 @@ export interface CreditView {
   /** Last model this cycle that was priced with the fallback rate. */
   unpricedModel: string | null;
   adjustedAt: string | null;
+  /** Since when the current credit configuration is metered; null when unknown. */
+  meteredFrom: string | null;
+  /** This server metered the whole cycle: the estimate at a refusal measures its error. */
+  fullyMetered: boolean;
+  /** The estimate of this cycle's spend when the provider first refused; null without a refusal. */
+  refusedSpentMicros: number | null;
+  /** When a refused credit was last seen working again (the reset day is learned from it). */
+  renewedAt: string | null;
+}
+
+/** The estimate's error in percent of the credit at a refusal of a fully metered cycle: negative = estimated too low. */
+export function estimateErrorPercent(view: CreditView): number | null {
+  if (!view.exhaustedAt || view.refusedSpentMicros === null || !view.fullyMetered) return null;
+  const credit = view.amountCents * MICROS_PER_CENT;
+  return Math.round(((view.refusedSpentMicros - credit) / credit) * 1000) / 10;
 }
 
 export function creditView(row: CreditRow, pending: PendingSpend | null | undefined, now = new Date()): CreditView | null {
@@ -66,6 +96,12 @@ export function creditView(row: CreditRow, pending: PendingSpend | null | undefi
   const spentMicros = (storedCurrent ? row.creditSpentMicros : 0) + (pendingCurrent ? pending!.micros : 0);
   const exhaustedAt = (pendingCurrent ? pending!.exhaustedAt : null) ?? (storedCurrent ? row.creditExhaustedAt : null);
   const remainingMicros = row.creditCents * MICROS_PER_CENT - spentMicros;
+  const storedRefusal = storedCurrent && row.creditExhaustedAt ? (row.creditRefusedSpentMicros ?? null) : null;
+  const pendingRefusal =
+    pendingCurrent && pending!.exhaustedAt && !(storedCurrent && row.creditExhaustedAt)
+      ? (storedCurrent ? row.creditSpentMicros : 0) + (pending!.refusedAtMicros ?? pending!.micros)
+      : null;
+  const meteredFrom = row.creditMeteredFrom ?? null;
   return {
     amountCents: row.creditCents,
     resetDay,
@@ -78,6 +114,10 @@ export function creditView(row: CreditRow, pending: PendingSpend | null | undefi
     unmetered: (storedCurrent ? row.creditUnmetered : 0) + (pendingCurrent ? pending!.unmetered : 0),
     unpricedModel: (pendingCurrent ? pending!.unpricedModel : null) ?? (storedCurrent ? row.creditUnpricedModel : null),
     adjustedAt: row.creditAdjustedAt ?? null,
+    meteredFrom,
+    fullyMetered: meteredFrom !== null && Date.parse(meteredFrom) <= Date.parse(period.start),
+    refusedSpentMicros: exhaustedAt ? (storedRefusal ?? pendingRefusal) : null,
+    renewedAt: row.creditRenewedAt ?? null,
   };
 }
 
@@ -86,10 +126,14 @@ export interface CreditRank {
   exhausted: boolean;
   /** Milliseconds epoch of the next reset. */
   resetAt: number;
+  /** Milliseconds epoch of the provider's refusal this cycle; a later success on the key is a renewal. */
+  refusedAt?: number | null;
 }
 
 export function creditRank(view: CreditView | null): CreditRank | null {
-  return view ? { exhausted: view.exhausted, resetAt: Date.parse(view.periodEnd) } : null;
+  return view
+    ? { exhausted: view.exhausted, resetAt: Date.parse(view.periodEnd), refusedAt: view.exhaustedAt ? Date.parse(view.exhaustedAt) : null }
+    : null;
 }
 
 /**

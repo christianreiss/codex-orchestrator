@@ -559,7 +559,8 @@ provider API key stored server-side in `provider_api_keys` (see
   returned, and the key gets `last_error_reason` `credit_exhausted (HTTP …)`, a
   300 s cooldown and, with a credit configured, `credit.provider_refused_at` for
   the rest of the cycle. Anthropic documents the message but not the status;
-  this path has not been seen against a real exhausted key. Only a failure to open the connection (refused, DNS, TLS, blocked
+  production saw it as HTTP 400 on 2026-12-07 (a Claude Max key's monthly
+  credit, at this server's estimate of $186.52 of $200). Only a failure to open the connection (refused, DNS, TLS, blocked
   address, connect timeout) counts as a connection failure; any later transport
   error (reset, close, unparsable answer) may follow a request the provider
   already acted on and is never repeated on another key. A `429` cools the key for
@@ -607,7 +608,9 @@ provider body. `credit_supported` is true for OpenAI and Anthropic keys.
 `credit` is null without a monthly credit, otherwise
 `{amount_cents, reset_day, period_start, next_reset_at, spent_cents,
 remaining_cents, exhausted, provider_refused_at, unmetered_requests,
-unpriced_model, adjusted_at}` (see *Monthly API credit*).
+unpriced_model, adjusted_at, metered_from, fully_metered,
+refused_estimate_cents, estimate_error_percent, renewed_at}` (see *Monthly API
+credit*).
 
 - `GET /admin/provider-keys` (`auth.read_metadata`) →
   `{providers:[{provider, label, engine, engine_enabled, default_base_url,
@@ -764,6 +767,39 @@ estimates the spend itself (`api/src/services/provider-credit/`,
   key telemetry into `provider_api_keys.credit_*`.
 - **Order.** See *Keys and failover* above: credit left by soonest reset,
   then keys without a credit, then used-up credits as a fallback.
+- **Calibration.** The provider's refusal of a used-up credit is the only
+  reading of the real balance. The first refusal of a cycle keeps this
+  server's estimate at that moment (`credit_refused_spent_micros`, wire
+  `refused_estimate_cents`) and is audited as `provider_key.credit_refused
+  {key_id, provider, period_start, refused_at, credit_cents,
+  estimated_spent_micros, fully_metered, metered_from, renewed_at}`. A cycle
+  is *fully metered* when this server metered the credit configuration from
+  before the cycle started (`credit_metered_from` ≤ cycle start; a new
+  credit, a new reset day and a manual correction move it to that moment).
+  Only then is `estimate_error_percent` set: (estimate − credit) / credit in
+  percent, negative when the estimate was too low. A cycle the credit was
+  entered in, or one with traffic outside this gateway, does not measure it.
+- **Renewal.** Plans renew their credit on their own date, not on the 1st.
+  A key with a refusal this cycle is checked again: the
+  `provider-credit-probe` owner worker sends its smallest billable request
+  (`POST {base}/messages`, `claude-haiku-5-5`, `max_tokens: 1`, a
+  one-character prompt; a few millionths of a dollar, not metered) 10 minutes
+  after the refusal and then every 30 minutes, through the forward's guarded
+  agent; and a forwarded 2xx answer to a metered path on that key, from a
+  request whose candidate list already carried the refusal, counts the same.
+  Success records a renewal (`provider_key.credit_renewed {key_id, provider,
+  source: probe|traffic, renewed_at, refused_at, previous_period_start,
+  previous_reset_day, previous_spent_micros,
+  estimated_spent_micros_at_refusal, reset_day, period_start}`): a new cycle
+  starts on the UTC day it was seen, that day becomes `credit_reset_day`, the
+  cycle counts as fully metered (the key was empty until then), and spend
+  still buffered from before is dropped. Another refusal, a 404 for a retired
+  probe model, a 429, a 5xx or a timeout leaves the refusal in place for the
+  next probe. Anthropic only: it is the provider whose refusal is recognised.
+  The Claude engine master switch suspends the probes. Limits: a credit that
+  renews while it still has money left is not seen (it shows as spent until
+  the configured reset day; the learned day then fixes the next months), and
+  a success cannot tell a monthly renewal from bought credits.
 
 Credits belong to a provider organisation, not to one key: two keys of the
 same organisation share one balance, so give the credit to one of them. The

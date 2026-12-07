@@ -1140,6 +1140,16 @@ export interface ProviderKeyCredit {
   unpriced_model: string | null;
   /** Last manual correction or credit change. */
   adjusted_at: string | null;
+  /** Since when this server meters the current credit configuration; absent from older servers. */
+  metered_from?: string | null;
+  /** This server metered the whole cycle, so an estimate at a refusal measures its error. */
+  fully_metered?: boolean;
+  /** This server's estimate of the cycle's spend when the provider refused; null without a refusal. */
+  refused_estimate_cents?: number | null;
+  /** The estimate's error at the refusal in percent of the credit (negative: estimated too low); only for a fully metered cycle. */
+  estimate_error_percent?: number | null;
+  /** When a refused credit was last seen working again; the reset day was taken from it. */
+  renewed_at?: string | null;
 }
 
 /** One provider row of `GET /admin/provider-keys`, in surface order. */

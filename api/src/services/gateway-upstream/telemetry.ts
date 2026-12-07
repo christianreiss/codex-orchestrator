@@ -14,8 +14,12 @@
  * (`recordProviderKeySpend`): USD micros, unreadable answers, the last
  * fallback-priced model and the provider's own "credit used up" refusal, per
  * key and cycle. A flush adds them to the stored cycle (or starts the new
- * cycle); spend buffered before a manual correction is dropped. No request
- * body, token text or provider answer is ever recorded.
+ * cycle); spend buffered before a manual correction is dropped. The first
+ * refusal of a cycle also keeps this server's estimate at that moment
+ * (`credit_refused_spent_micros`) and is audited as
+ * `provider_key.credit_refused`: the provider's refusal is the only reading of
+ * the real balance, so the estimate beside it measures the estimate's error.
+ * No request body, token text or provider answer is ever recorded.
  */
 import { eq, sql } from 'drizzle-orm';
 import {
@@ -25,10 +29,11 @@ import {
   type OwnerRuntime,
 } from '../../control-plane/state/runtime.js';
 import { stageUpdate } from '../../control-plane/state/rows.js';
+import { adminAudit } from '../../control-plane/state/admin.js';
 import type { Database } from '../../db/client.js';
 import { providerApiKeys, type ProviderApiKey } from '../../db/schema.js';
 import { billingPeriod } from '../provider-credit/period.js';
-import type { PendingSpend } from '../provider-credit/state.js';
+import { creditView, type PendingSpend } from '../provider-credit/state.js';
 
 export type UpstreamReason =
   | 'ok'
@@ -180,7 +185,10 @@ export function recordProviderKeySpend(db: Database, id: number, observed: Spend
   entry.spend.micros += Math.max(0, Math.ceil(observed.micros));
   if (observed.unmetered) entry.spend.unmetered += 1;
   if (observed.unpricedModel) entry.spend.unpricedModel = observed.unpricedModel.slice(0, 128);
-  if (observed.exhausted) entry.spend.exhaustedAt ??= at.toISOString();
+  if (observed.exhausted && entry.spend.exhaustedAt === null) {
+    entry.spend.exhaustedAt = at.toISOString();
+    entry.spend.refusedAtMicros = entry.spend.micros;
+  }
 }
 
 /** Owner-less databases (fixture tests): one atomic SQL update per observation. */
@@ -197,7 +205,13 @@ async function legacySpend(db: Database, id: number, observed: SpendObservation,
         creditSpentMicros: sql`CASE WHEN ${same} THEN ${providerApiKeys.creditSpentMicros} + ${micros} ELSE ${micros} END`,
         creditUnmetered: sql`CASE WHEN ${same} THEN ${providerApiKeys.creditUnmetered} + ${observed.unmetered ? 1 : 0} ELSE ${observed.unmetered ? 1 : 0} END`,
         ...(observed.unpricedModel ? { creditUnpricedModel: observed.unpricedModel.slice(0, 128) } : {}),
-        ...(observed.exhausted ? { creditExhaustedAt: at.toISOString() } : {}),
+        ...(observed.exhausted
+          ? {
+              // MySQL assigns left to right: the snapshot must read the refusal state before it is set.
+              creditRefusedSpentMicros: sql`CASE WHEN ${same} AND ${providerApiKeys.creditExhaustedAt} IS NOT NULL THEN ${providerApiKeys.creditRefusedSpentMicros} WHEN ${same} THEN ${providerApiKeys.creditSpentMicros} ELSE 0 END`,
+              creditExhaustedAt: sql`CASE WHEN ${same} AND ${providerApiKeys.creditExhaustedAt} IS NOT NULL THEN ${providerApiKeys.creditExhaustedAt} ELSE ${at.toISOString()} END`,
+            }
+          : {}),
         creditPeriodStart: periodStart,
       })
       .where(eq(providerApiKeys.id, id));
@@ -252,8 +266,10 @@ export async function flushProviderKeyTelemetry(owner: OwnerRuntime): Promise<vo
               patch.lastErrorStatus = row.errorStatus ?? null;
               patch.lastErrorReason = row.errorReason ?? null;
             }
-            Object.assign(patch, spendPatch(current, row.spend));
+            const spend = spendPatch(current, row.spend);
+            Object.assign(patch, spend);
             if (Object.keys(patch).length) stageUpdate(ctx, 'providerApiKeys', id, patch);
+            if (spend.creditExhaustedAt) auditRefusal(ctx, { ...current, ...patch });
           }
           return null;
         },
@@ -276,6 +292,23 @@ export async function flushProviderKeyTelemetry(owner: OwnerRuntime): Promise<vo
   }
 }
 
+/** The first provider refusal of a cycle, with the estimate it measures (`provider_key.credit_refused`). */
+function auditRefusal(ctx: Parameters<typeof adminAudit>[0], row: Omit<ProviderApiKey, 'keyEnc'>): void {
+  const view = creditView(row, null, new Date(row.creditExhaustedAt!));
+  if (!view) return;
+  adminAudit(ctx, 'provider_key.credit_refused', {
+    key_id: row.id,
+    provider: row.provider,
+    period_start: view.periodStart,
+    refused_at: row.creditExhaustedAt,
+    credit_cents: view.amountCents,
+    estimated_spent_micros: row.creditRefusedSpentMicros ?? null,
+    fully_metered: view.fullyMetered,
+    metered_from: view.meteredFrom,
+    renewed_at: row.creditRenewedAt ?? null,
+  });
+}
+
 /** The row patch that adds buffered spend to the stored cycle, or starts the new one. */
 function spendPatch(current: Omit<ProviderApiKey, 'keyEnc'>, spend: PendingSpend | undefined): Partial<ProviderApiKey> {
   if (!spend || current.creditCents === null || current.creditCents === undefined) return {};
@@ -287,7 +320,9 @@ function spendPatch(current: Omit<ProviderApiKey, 'keyEnc'>, spend: PendingSpend
       creditSpentMicros: current.creditSpentMicros + spend.micros,
       creditUnmetered: current.creditUnmetered + spend.unmetered,
       ...(spend.unpricedModel ? { creditUnpricedModel: spend.unpricedModel } : {}),
-      ...(spend.exhaustedAt && !current.creditExhaustedAt ? { creditExhaustedAt: spend.exhaustedAt } : {}),
+      ...(spend.exhaustedAt && !current.creditExhaustedAt
+        ? { creditExhaustedAt: spend.exhaustedAt, creditRefusedSpentMicros: current.creditSpentMicros + (spend.refusedAtMicros ?? spend.micros) }
+        : {}),
     };
   }
   // An older cycle's leftovers are moot once the stored cycle moved on.
@@ -298,6 +333,7 @@ function spendPatch(current: Omit<ProviderApiKey, 'keyEnc'>, spend: PendingSpend
     creditUnmetered: spend.unmetered,
     creditUnpricedModel: spend.unpricedModel,
     creditExhaustedAt: spend.exhaustedAt,
+    creditRefusedSpentMicros: spend.exhaustedAt ? (spend.refusedAtMicros ?? spend.micros) : null,
   };
 }
 
@@ -312,5 +348,6 @@ function mergeSpend(failed: PendingSpend | undefined, newer: PendingSpend | unde
     unmetered: failed.unmetered + newer.unmetered,
     unpricedModel: newer.unpricedModel ?? failed.unpricedModel,
     exhaustedAt: failed.exhaustedAt ?? newer.exhaustedAt,
+    refusedAtMicros: failed.exhaustedAt ? (failed.refusedAtMicros ?? null) : newer.exhaustedAt ? failed.micros + (newer.refusedAtMicros ?? newer.micros) : null,
   };
 }

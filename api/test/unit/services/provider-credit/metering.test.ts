@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { lookupPrice, normalizeModel, priceUsage, type MeteredUsage } from '../../../../src/services/provider-credit/pricing.js';
 import { UsageReader, isMeteredPath, meteredUsage } from '../../../../src/services/provider-credit/usage.js';
-import { creditRank, creditView, isCreditExhaustedBody, type CreditRow } from '../../../../src/services/provider-credit/state.js';
+import { creditRank, creditView, estimateErrorPercent, isCreditExhaustedBody, type CreditRow } from '../../../../src/services/provider-credit/state.js';
+import { classifyCreditProbe } from '../../../../src/services/gateway-upstream/credit-probe.js';
 import { requestOrder } from '../../../../src/services/gateway-upstream/failover.js';
 
 const usage = (partial: Partial<MeteredUsage>): MeteredUsage => ({
@@ -174,6 +175,46 @@ describe('credit cycle', () => {
     const view = creditView(row({ creditResetDay: 31 }), null, new Date('2027-02-15T00:00:00Z'))!;
     expect(view.periodStart).toBe('2027-01-31T00:00:00.000Z');
     expect(view.periodEnd).toBe('2027-02-28T00:00:00.000Z');
+  });
+
+  it('measures the estimate at a refusal only for a cycle metered from its start', () => {
+    const refused = row({
+      creditPeriodStart: '2026-11-12T00:00:00.000Z',
+      creditSpentMicros: 190_000_000,
+      creditExhaustedAt: '2026-12-01T10:00:00.000Z',
+      creditRefusedSpentMicros: 186_000_000,
+      creditMeteredFrom: '2026-11-01T08:00:00.000Z',
+    });
+    const view = creditView(refused, null, now)!;
+    expect(view).toMatchObject({ fullyMetered: true, refusedSpentMicros: 186_000_000 });
+    // $186 estimated when the provider said $200 were spent: 7 % too low.
+    expect(estimateErrorPercent(view)).toBe(-7);
+    // Configured mid-cycle: the gap says nothing about the estimate.
+    const partial = creditView({ ...refused, creditMeteredFrom: '2026-11-20T08:00:00.000Z' }, null, now)!;
+    expect(partial.fullyMetered).toBe(false);
+    expect(estimateErrorPercent(partial)).toBeNull();
+    // An unflushed refusal reads the stored spend plus what was pending at the refusal.
+    const pending = creditView(
+      row({ creditPeriodStart: '2026-11-12T00:00:00.000Z', creditSpentMicros: 100_000_000, creditAdjustedAt: 'a1' }),
+      { periodStart: '2026-11-12T00:00:00.000Z', adjustedAt: 'a1', micros: 5_000_000, unmetered: 0, unpricedModel: null, exhaustedAt: '2026-12-04T11:00:00.000Z', refusedAtMicros: 4_000_000 },
+      now,
+    )!;
+    expect(pending.refusedSpentMicros).toBe(104_000_000);
+    expect(creditRank(pending)).toMatchObject({ exhausted: true, refusedAt: Date.parse('2026-12-04T11:00:00.000Z') });
+    // The refusal belongs to its cycle: after the reset it is gone.
+    expect(creditView(refused, null, new Date('2026-12-12T00:00:00Z'))!.refusedSpentMicros).toBeNull();
+  });
+
+  it('classifies a renewal probe answer', () => {
+    expect(classifyCreditProbe(200, '').outcome).toBe('renewed');
+    expect(classifyCreditProbe(400, '{"error":{"message":"Your credit balance is too low to access the Anthropic API."}}')).toEqual({
+      outcome: 'refused',
+      reason: 'credit_exhausted (HTTP 400)',
+      status: 400,
+    });
+    expect(classifyCreditProbe(404, '{"error":{"type":"not_found_error"}}').outcome).toBe('inconclusive');
+    expect(classifyCreditProbe(429, '').outcome).toBe('inconclusive');
+    expect(classifyCreditProbe(529, 'credit balance is too low').outcome).toBe('inconclusive');
   });
 
   it('has no view without a credit', () => {

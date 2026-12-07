@@ -148,6 +148,37 @@ export function creditBar(credit: ProviderKeyCredit): { percentLeft: number; ton
   };
 }
 
+/**
+ * What the provider's own signals say about a credit, as tooltip sentences:
+ * the estimate at the provider's refusal (and, for a cycle this server metered
+ * from its start, how far off it was), the renewal check while refused, and a
+ * renewal seen earlier. Empty when there is nothing to say.
+ */
+export function creditCalibrationNotes(credit: ProviderKeyCredit): string[] {
+  const notes: string[] = [];
+  if (credit.provider_refused_at) {
+    if (credit.refused_estimate_cents !== null && credit.refused_estimate_cents !== undefined) {
+      notes.push(`When the provider refused, this server had estimated ${formatCents(credit.refused_estimate_cents)} spent.`);
+      const error = credit.estimate_error_percent;
+      if (credit.fully_metered && error !== null && error !== undefined) {
+        notes.push(
+          error === 0
+            ? "The estimate matched the credit."
+            : `The estimate was ${Math.abs(error).toLocaleString("en-US", { maximumFractionDigits: 1 })} % ${error < 0 ? "below" : "above"} the credit.`,
+        );
+      } else {
+        notes.push("This cycle was not metered from its start, so the gap does not measure the estimate's accuracy.");
+      }
+    }
+    notes.push("This server tries the key every 30 minutes; once it works again a new cycle starts and the reset day is taken from that date.");
+  }
+  if (credit.renewed_at) {
+    const day = resetDay(credit.renewed_at);
+    if (day) notes.push(`Renewal seen on ${day}; the reset day was taken from it.`);
+  }
+  return notes;
+}
+
 /** Dollars typed in a form ("200", "199.50", "$200") as whole cents, or null when it is not an amount. */
 export function parseDollars(value: string): number | null {
   const text = value.trim().replace(/^\$/, "").replace(/,/g, "");

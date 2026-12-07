@@ -291,5 +291,11 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!/'ALTER TABLE openai_api_keys ADD COLUMN provider_key_id BIGINT UNSIGNED NULL'/.test(keyPin))
     throw new Error('Migration 0180 gateway provider key pin inventory changed; cannot project the bootstrap schema');
   tables.get('openai_api_keys')!.add('provider_key_id');
+  // Migration 0181 adds credit calibration (metered-from, estimate at refusal) and renewal.
+  const calibration = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0181_provider_key_credit_calibration.sql'), 'utf8');
+  const calibrationColumns = [...calibration.matchAll(/'ALTER TABLE provider_api_keys ADD COLUMN ([a-z_]+) /g)].map((m) => m[1]!);
+  if (calibrationColumns.join() !== 'credit_metered_from,credit_refused_spent_micros,credit_renewed_at')
+    throw new Error('Migration 0181 provider key credit calibration inventory changed; cannot project the bootstrap schema');
+  for (const column of calibrationColumns) tables.get('provider_api_keys')!.add(column);
   return tables;
 }

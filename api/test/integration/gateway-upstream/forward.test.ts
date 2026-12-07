@@ -29,6 +29,10 @@ import { sha256 } from '../../../src/security/hash.js';
 import { SettingsService } from '../../../src/services/settings.js';
 import { memoryOwner, type MemoryOwner } from '../../helpers/memory-owner.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
+import { flushProviderKeyTelemetry } from '../../../src/services/gateway-upstream/telemetry.js';
+import { CREDIT_PROBE_MODEL } from '../../../src/services/gateway-upstream/credit-probe.js';
+import { createCreditProbeRunner, creditProbeObligations } from '../../../src/ops/provider-credit-probe-worker.js';
+import { adminEvents } from '../../../src/db/schema.js';
 
 const GW = `sk-cdx-${'1'.repeat(64)}`; // unpinned: follows the surface default
 const GW_UP = `sk-cdx-${'2'.repeat(64)}`; // pinned upstream
@@ -974,6 +978,102 @@ describe('monthly credit on provider keys', () => {
     expect(last.statusCode).toBe(400);
     expect(last.payload).toBe(REFUSAL);
     await vi.waitFor(async () => expect((await creditOf(h, b)).exhausted).toBe(true));
+  });
+
+  const auditOf = (h: Harness, type: string) =>
+    h.fake.inserts
+      .filter((insert) => insert.table === adminEvents)
+      .flatMap((insert) => (Array.isArray(insert.values) ? insert.values : [insert.values]))
+      .filter((row) => row.type === type)
+      .map((row) => row.payload as Record<string, unknown>);
+
+  it('keeps the estimate at the first refusal of a cycle and audits it', async () => {
+    let refusing = false;
+    const provider = await fakeProvider((seen, res) => {
+      if (refusing) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(REFUSAL);
+        return;
+      }
+      ok('{"type":"message","model":"claude-sonnet-4-5","usage":{"input_tokens":1000,"output_tokens":0}}')(seen, res);
+    });
+    const h = await harness();
+    const id = await creditKey(h, 'anthropic', ANT_A, provider.base, 1);
+    await sendAnthropic(h);
+    await vi.waitFor(async () => expect((await creditOf(h, id)).spentMicros).toBe(3_000));
+    refusing = true;
+    await sendAnthropic(h);
+    await vi.waitFor(async () => expect((await creditOf(h, id)).refusedSpentMicros).toBe(3_000));
+    // Created mid-cycle: the estimate is not a measure of its error.
+    expect((await creditOf(h, id)).fullyMetered).toBe(false);
+    await flushProviderKeyTelemetry(h.owner);
+    const stored = h.state.snapshot().table('providerApiKeys').get(id)!;
+    expect(stored.creditRefusedSpentMicros).toBe(3_000);
+    const [event] = auditOf(h, 'provider_key.credit_refused');
+    expect(event).toMatchObject({ key_id: id, provider: 'anthropic', credit_cents: 20_000, estimated_spent_micros: 3_000, fully_metered: false });
+    // A second refusal in the same cycle keeps the first estimate and is not audited again.
+    await sendAnthropic(h);
+    await flushProviderKeyTelemetry(h.owner);
+    expect(auditOf(h, 'provider_key.credit_refused')).toHaveLength(1);
+  });
+
+  it('records a renewal when a refused key answers again and learns the reset day', async () => {
+    let refusing = true;
+    const provider = await fakeProvider((seen, res) => {
+      if (refusing) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(REFUSAL);
+        return;
+      }
+      ok('{"type":"message","model":"claude-sonnet-4-5","usage":{"input_tokens":1,"output_tokens":1}}')(seen, res);
+    });
+    const h = await harness();
+    const otherDay = (new Date().getUTCDate() % 28) + 1;
+    const id = await creditKey(h, 'anthropic', ANT_A, provider.base, otherDay);
+    expect((await sendAnthropic(h)).statusCode).toBe(400);
+    await vi.waitFor(async () => expect((await creditOf(h, id)).exhaustedAt).not.toBeNull());
+    refusing = false;
+    expect((await sendAnthropic(h)).statusCode).toBe(200);
+    await vi.waitFor(async () => expect((await creditOf(h, id)).renewedAt).not.toBeNull());
+    const credit = await creditOf(h, id);
+    expect(credit).toMatchObject({ exhausted: false, exhaustedAt: null, refusedSpentMicros: null, resetDay: new Date().getUTCDate(), fullyMetered: true });
+    expect(auditOf(h, 'provider_key.credit_renewed')[0]).toMatchObject({ key_id: id, source: 'traffic', previous_reset_day: otherDay, reset_day: new Date().getUTCDate() });
+  });
+
+  it('probes a refused credit with a one-token request until it works again', async () => {
+    let refusing = true;
+    const provider = await fakeProvider((seen, res) => {
+      if (refusing) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(REFUSAL);
+        return;
+      }
+      ok('{"type":"message","model":"claude-haiku-5-5","usage":{"input_tokens":8,"output_tokens":1}}')(seen, res);
+    });
+    const h = await harness();
+    const id = await creditKey(h, 'anthropic', ANT_A, provider.base, 1);
+    expect(creditProbeObligations(h.state.snapshot(), Date.now())).toEqual([]);
+    await sendAnthropic(h);
+    await vi.waitFor(async () => expect((await creditOf(h, id)).exhaustedAt).not.toBeNull());
+    await flushProviderKeyTelemetry(h.owner);
+    const [obligation] = creditProbeObligations(h.state.snapshot(), Date.now());
+    expect(obligation).toMatchObject({ key: `credit-probe:${id}` });
+    expect(obligation!.dueAt).toBeGreaterThan(Date.now());
+
+    const runner = createCreditProbeRunner(h.db, testKeyring(), { GATEWAY_UPSTREAM_PRIVATE_HOSTS: '127.0.0.1' } as never, {});
+    cleanups.push(() => runner.close());
+    provider.seen.length = 0;
+    expect(await runner.run(obligation!)).toEqual({ retryAfterMs: 30 * 60_000 });
+    expect(provider.seen).toHaveLength(1);
+    expect(provider.seen[0]!.url).toBe('/v1/messages');
+    expect(JSON.parse(provider.seen[0]!.body.toString())).toEqual({ model: CREDIT_PROBE_MODEL, max_tokens: 1, messages: [{ role: 'user', content: '.' }] });
+    expect((await creditOf(h, id)).exhausted).toBe(true);
+
+    refusing = false;
+    expect(await runner.run(obligation!)).toBeUndefined();
+    expect(await creditOf(h, id)).toMatchObject({ exhausted: false, resetDay: new Date().getUTCDate() });
+    expect(auditOf(h, 'provider_key.credit_renewed')[0]).toMatchObject({ key_id: id, source: 'probe' });
+    expect(creditProbeObligations(h.state.snapshot(), Date.now())).toEqual([]);
   });
 
   it('commits any other Anthropic 400 without failover', async () => {

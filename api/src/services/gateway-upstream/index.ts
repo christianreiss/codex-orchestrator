@@ -174,6 +174,17 @@ export function createGatewayUpstream(
     })();
   }
 
+  /**
+   * A key the provider refused for a used-up credit answered a billable
+   * request that started after the refusal: the credit works again. Recorded
+   * in the background (new cycle, learned reset day); never delays the answer.
+   */
+  function noteRenewal(id: number): void {
+    void keys.recordCreditRenewal(id, { source: 'traffic' }).catch((err) => {
+      options.log?.warn?.({ provider_key_id: id, error: (err as Error)?.name ?? 'Error' }, 'provider key credit renewal failed');
+    });
+  }
+
   /** Move the provider's current key in the background; never delays or fails the answer. */
   function stick(id: number, expected: number | null): void {
     void keys.setCurrent(id, { reason: 'failover', expected }).catch((err) => {
@@ -344,6 +355,15 @@ export function createGatewayUpstream(
         // key (sticky round robin); keys with a credit are ordered by reset.
         // A pinned route never moves it: its order is its own, not the provider's.
         if (pinnedKeyId === null && !candidate.credit && candidate.id !== currentId) stick(candidate.id, currentId);
+        // The candidate list was read after the refusal, so this request started after it.
+        if (
+          candidate.credit?.refusedAt != null &&
+          response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          isCreditProvider(provider.id) &&
+          isMeteredPath(provider.id, req.method, path)
+        )
+          noteRenewal(candidate.id);
       }
       if (signal.aborted) {
         answerBody.destroy();
