@@ -1,5 +1,6 @@
 # 2026-12-07
 
+- Helper launch receipts now show when the offer expires. While a helper is waiting, its status shows whether the daemon has offered it for acceptance, how many host slots are occupied, and whether the daemon itself expires sooner.
 - Claude’s resume picker warns when another session is writing to the selected conversation. It blocks prompts and tool calls on that transcript until the writer releases it. You can also pick a different conversation.
 - Peer digest pages fit within 12,000 bytes of UTF-8 JSON. An oversized message includes a direct `agent_message_get` lookup for its complete original, and the next page resumes after the last entry shown.
 - The supervisor stops reminding the worker once a handoff has a stored result. A requester who was offline gets one result notice after reconnecting. Reminders for address-only waits say when there is no shared work message.
