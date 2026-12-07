@@ -113,8 +113,8 @@ for states, collaboration, module draining and recovery.
 
 Native receivers negotiate an opt-in catch-up digest and a coordination lane
 while accepted work remains held. Send/reply accept explicit `delivery_class`,
-`coalesce_key`, and `related_work_id`; `agent_digest_get` retrieves paginated
-originals. `related_work_id` must name work previously sent to the recipient of
+`coalesce_key`, and `related_work_id`. Read digest pages with `agent_digest_get`
+and fetch any original marked `content_omitted` with `agent_message_get`. `related_work_id` must name work previously sent to the recipient of
 this message (otherwise 404 `agent_messaging_message_not_found`); name third-party
 work in `content` or forward it with `agent_send` `forward_message_id` instead. Calls, conferences, task results and operator messages remain full.
 Work IDs and auth/admission fences are preserved. The server flag defaults off;
@@ -3282,8 +3282,13 @@ parent for that exact native ID. Other wrappers and native identity changes
 still acquire their own lock. A transcript reported by the SessionStart hook
 (for example one picked in the resume picker) while a headless delivery turn
 still holds its writer lock is refused with `native_session_busy` but kept
-pending: the receiver's identity polls claim the lock once that turn ends, then
-bind the transcript and take over its address. From then on the relay finds the
+pending. The Claude picker displays a warning identifying the occupied
+conversation. A prompt or tool call in that picker rechecks the local writer
+lock. While another session holds the lock, Claude rejects the prompt or denies
+the tool call and explains how to continue. The current holder can keep working,
+and picking a different transcript clears the conflict. Once the writer is
+free, the next prompt, tool call or receiver identity poll can claim it. The
+receiver then binds the transcript and takes over its address. The relay finds the
 lock held and defers (`native_session_busy`) instead of resuming the transcript
 headlessly beside the open session.
 
@@ -3706,7 +3711,7 @@ Contract: [agent-roles.md](agent-roles.md). The module switch `roles_enabled` (d
 
 - **Identity and pinning.** The assignment hangs on the agent address, so `clx resume` of the same transcript keeps role and version; a fresh launch has none; a rebind with `continuity = reset` ends it.
 - **Session title.** The receiver's session-name reporter writes the native title as `(Name) (Label) task` and reports `(Label) task` to the server; a switch or release strips the old label.
-- **After compaction or resume.** The `SessionStart` hook (`cxx agent native-session`) reads `source`; on `resume` and `compact` it prints `hookSpecificOutput.additionalContext` with a `ROLE/1` anchor (role, version, sha, instruction to reload with `agent_role_current {include_core:true}`, and a warning for a withdrawn version). Any other source, a Grok-shaped payload or a failed lookup leaves stdout empty, as before.
+- **After compaction or resume.** The `SessionStart` hook (`cxx agent native-session`) reads `source`; on `resume` and `compact` it prints `hookSpecificOutput.additionalContext` with a `ROLE/1` anchor (role, version, sha, instruction to reload with `agent_role_current {include_core:true}`, and a warning for a withdrawn version). Other sources, Grok-shaped payloads and failed role lookups omit the role anchor. A confirmed local writer conflict takes precedence and displays the picker warning.
 
 ### Peer backlog presentations (cxx 0.9.110)
 
@@ -3720,9 +3725,11 @@ When at least two untouched non-work messages wait and the oldest is at least 60
 old, the receiver claims one `kind: digest` presentation with
 `content.presentation: peer_batch_v1`. It owns the complete waiting backlog and initially carries up to 20 complete originals
 within 12,000 UTF-8 JSON bytes, including sender, original message/conversation/reply IDs,
-creation time, delivery class and full content. A non-null `next_after` requires reading the remaining originals through paginated
-`agent_digest_get` in the same turn, including oversized entries; no content is truncated. This groups transport turns; it does not infer that a status is obsolete,
-truncate answers, or silently acknowledge already-inspected messages. Advisor answers
+creation time, delivery class and full content. Follow each non-null `next_after` with `agent_digest_get`
+in the same turn. Its pages hold up to 12,000 bytes of UTF-8 JSON text. Fetch each entry marked
+`content_omitted` by calling `agent_message_get` with its `id` to read the entire original.
+Grouping preserves each status and full answer. Reading a message leaves its
+acknowledgement state intact. Advisor answers
 are coordination and participate with every answer/turn intact. `advisor_status`,
 `agent_wait` and message reads remain read-only.
 

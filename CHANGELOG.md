@@ -1,3 +1,11 @@
+# 2026-12-07
+
+- Claude’s resume picker warns when another session is writing to the selected conversation. It blocks prompts and tool calls on that transcript until the writer releases it. You can also pick a different conversation.
+- Peer digest pages fit within 12,000 bytes of UTF-8 JSON. An oversized message includes a direct `agent_message_get` lookup for its complete original, and the next page resumes after the last entry shown.
+- The supervisor stops reminding the worker once a handoff has a stored result. A requester who was offline gets one result notice after reconnecting. Reminders for address-only waits say when there is no shared work message.
+- The MySQL quota-emulation test now keeps its usage readings and simulated resets in chronological order even when database setup is slow.
+- The forwarded-message test stops its lease renewals when it finishes. Its two receive paths can now run under Go’s race detector without interfering with later tests.
+
 # 2026-12-06
 
 - **Tool turns on the Claude subscription end at the model's last call.** The model sometimes kept writing after its tool calls for minutes, either inventing their results or writing call after call as if each had been answered: 10,240 output tokens in 92 s, ~190 calls in 88 s, and runs cut off by the 300 s request limit with nothing returned (2 of 12 replays of Hermes' Amazon turn; the runner log showed 81,585 characters of answer for one of them; Hermes' Sonderresets cron at 16:07 UTC). The runner now streams the answer and stops the CLI as soon as the model starts writing a tool result (which only the client may write) or writes anything but another call after a finished call. An answer in Claude's own `<invoke>` call format, the format of every runaway observed (the model then behaves as in its own harness and chains calls endlessly), ends after its first call. The calls up to there are answered at once. The usage of such a stopped turn is reported as unknown.

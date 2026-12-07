@@ -2,7 +2,6 @@ package agentbus
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -37,7 +36,9 @@ func forwardClient(requests *[]recordedRequest, delivery map[string]any) *sessio
 		raw, _ := io.ReadAll(req.Body)
 		var body map[string]any
 		_ = json.Unmarshal(raw, &body)
-		*requests = append(*requests, recordedRequest{path: req.URL.Path, body: body})
+		if requests != nil {
+			*requests = append(*requests, recordedRequest{path: req.URL.Path, body: body})
+		}
 		payload := map[string]any{}
 		if strings.HasSuffix(req.URL.Path, "/ack") {
 			payload["message"] = map[string]any{"status": body["outcome"]}
@@ -81,9 +82,8 @@ func TestForwardMessageIDIsAnAgentSendField(t *testing.T) {
 
 	requests := []recordedRequest{}
 	client := forwardClient(&requests, nil)
-	ctx := context.Background()
 	state := newChannelTracker(client)
-	if _, err := callMCPTool(ctx, client, state, "agent_send", map[string]any{"to": "agent:recipient", "content": "see forwarded", "forward_message_id": forwardedOriginalID}); err != nil {
+	if _, err := callMCPTool(t.Context(), client, state, "agent_send", map[string]any{"to": "agent:recipient", "content": "see forwarded", "forward_message_id": forwardedOriginalID}); err != nil {
 		t.Fatalf("agent_send: %v", err)
 	}
 	var sent map[string]any
@@ -128,10 +128,8 @@ func TestForwardedDeliveryIsQuotedContextInEveryLane(t *testing.T) {
 	}
 
 	// Manual agent_listen returns the attested copy.
-	requests := []recordedRequest{}
-	client := forwardClient(&requests, forwardedDelivery())
-	ctx := context.Background()
-	listened, err := callMCPTool(ctx, client, newChannelTracker(client), "agent_listen", map[string]any{"wait_seconds": 0})
+	listenClient := forwardClient(nil, forwardedDelivery())
+	listened, err := callMCPTool(t.Context(), listenClient, newChannelTracker(listenClient), "agent_listen", map[string]any{"wait_seconds": 0})
 	if err != nil {
 		t.Fatalf("agent_listen: %v", err)
 	}
@@ -141,10 +139,9 @@ func TestForwardedDeliveryIsQuotedContextInEveryLane(t *testing.T) {
 	}
 
 	// The Claude channel carries flat meta and points at agent_message_get.
-	requests = nil
-	client = forwardClient(&requests, forwardedDelivery())
+	channelClient := forwardClient(nil, forwardedDelivery())
 	var notification bytes.Buffer
-	if err := channelPumpOnce(ctx, client, &mcpWriter{w: &notification}, newChannelTracker(client)); err != nil {
+	if err := channelPumpOnce(t.Context(), channelClient, &mcpWriter{w: &notification}, newChannelTracker(channelClient)); err != nil {
 		t.Fatalf("channel pump: %v", err)
 	}
 	for _, want := range []string{`"forwarded_message_id":"` + forwardedOriginalID + `"`, `"forwarded_sender":"agent:author"`, `"forwarded_created_at":"2026-12-03T13:00:00Z"`, "agent_message_get"} {

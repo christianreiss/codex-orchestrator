@@ -1143,6 +1143,9 @@ func reportNativeSession(stdin io.Reader, stdout io.Writer) error {
 		return err
 	}
 	if err := client.receiver(context.Background(), "native", map[string]string{"native_session_id": input.SessionID}, nil); err != nil {
+		if claude && nativeSessionBusy(err) {
+			return writeJSON(stdout, map[string]string{"systemMessage": claudeWriterBusyMessage})
+		}
 		return err
 	}
 	if claude || os.Getenv("CXX_AGENT_PORTAL_ENGINE") == "kimi" {
@@ -1159,6 +1162,13 @@ func reportNativeSession(stdin io.Reader, stdout io.Writer) error {
 		}
 	}
 	return nil
+}
+
+const claudeWriterBusyMessage = "Another managed session is using this conversation. Continue there, choose a different conversation, or retry after the other session releases it."
+
+func nativeSessionBusy(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.Status == http.StatusConflict && apiErr.Code == "native_session_busy"
 }
 
 // roleAnchor is the short ROLE/1 reminder, not the role core: the core can be

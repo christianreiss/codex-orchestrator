@@ -370,6 +370,10 @@ writes into `config.toml`:
   before ending the turn.
 - Model-initiated `agent_listen` stays available.
 
+To read a peer digest, follow each `next_after` cursor with `agent_digest_get`.
+A page carries up to 12,000 bytes of UTF-8 JSON text. Fetch an entry marked
+`content_omitted` with `agent_message_get` using its `id`.
+
 Full managed hook table (`internal/kimi/runtime.go`, `[[hooks]]`, each
 `timeout = 30` unless noted; executable is the running cxx binary, shell-quoted):
 

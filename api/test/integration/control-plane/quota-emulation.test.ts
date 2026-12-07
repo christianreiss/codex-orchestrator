@@ -26,7 +26,10 @@ describe.skipIf(!config)('emulated quota ownership on MySQL', () => {
       const pool = mysql.createPool({ ...config!, connectionLimit: 4 }),
         db = drizzle(pool, { schema, mode: 'default' }),
         keyring = testKeyring();
-      const now = new Date().toISOString(),
+      // Keep all observations and short-window resets in order and in the past for the real admission clock.
+      const startMs = Date.now() - 5_000;
+      const at = (seconds: number) => new Date(startMs + seconds * 1_000).toISOString();
+      const now = at(0),
         suffix = randomUUID(),
         ids: string[] = [],
         addresses: string[] = [],
@@ -141,10 +144,8 @@ describe.skipIf(!config)('emulated quota ownership on MySQL', () => {
             createdAt: time,
             primaryUsedPercent: used,
             primaryLimitSeconds: 604800,
-            primaryResetAt: new Date(Date.now() + 86400000).toISOString(),
+            primaryResetAt: at(86_400),
           };
-          // Keep the provider reset fixed across samples.
-          values.primaryResetAt = new Date(Date.parse(now) + 86400000).toISOString();
           await mutateOwnerState(owner!.runtime, {
             kind: 'fixture.observation',
             payload: { used, time },
@@ -162,8 +163,8 @@ describe.skipIf(!config)('emulated quota ownership on MySQL', () => {
             },
           });
         };
-        await observe(20, new Date(Date.parse(now) - 1000).toISOString());
-        await observe(24, now);
+        await observe(20, at(0));
+        await observe(24, at(1));
         expect((await quotaSnapshot(db, accountId, 'codex'))?.short?.used_percent).toBeGreaterThan(100);
         const [persisted] = await db
           .select()
@@ -184,7 +185,7 @@ describe.skipIf(!config)('emulated quota ownership on MySQL', () => {
         await expect(retryEmulatedWork(db, messageId, 'fixture')).rejects.toMatchObject({
           code: 'quota_emulation_limit',
         });
-        const reset = new Date(Date.now() - 1000).toISOString();
+        const reset = at(2);
         await mutateOwnerState(owner.runtime, {
           kind: 'fixture.reset',
           payload: { reset },
@@ -224,7 +225,7 @@ describe.skipIf(!config)('emulated quota ownership on MySQL', () => {
           outcome: 'completed',
           taskResult: { status: 'succeeded', summary: 'Verified fixture action' },
         });
-        await observe(28, new Date(Date.parse(now) + 1000).toISOString());
+        await observe(28, at(3));
         const next = await bus.sendMessage(ids[0]!, tokens[0]!, {
           to: `agent:${addresses[1]}`,
           content: 'Next authorized fixture task',
@@ -243,14 +244,15 @@ describe.skipIf(!config)('emulated quota ownership on MySQL', () => {
         });
         expect(await bus.claimForSession(ids[1]!, tokens[1]!, randomUUID())).toBeNull();
         const nextWait = owner.runtime.state.snapshot().messages.get(nextId)!.quotaEmulationWait!;
+        const manualReset = at(4);
         await mutateOwnerState(owner.runtime, {
           kind: 'fixture.manual-reset',
           payload: {},
           prepare(ctx) {
-            stageUpdate(ctx, 'quotaEmulationStates', accountId, { resetsAt: reset });
+            stageUpdate(ctx, 'quotaEmulationStates', accountId, { resetsAt: manualReset });
             stageUpdate(ctx, 'agentBusMessages', nextId, {
-              nextAttemptAt: reset,
-              quotaEmulationWait: { ...nextWait, reset_at: reset },
+              nextAttemptAt: manualReset,
+              quotaEmulationWait: { ...nextWait, reset_at: manualReset },
             });
             return null;
           },
@@ -303,7 +305,7 @@ describe.skipIf(!config)('emulated quota ownership on MySQL', () => {
           outcome: 'completed',
           taskResult: { status: 'succeeded', summary: 'Manually resumed only the held work' },
         });
-        await observe(32, new Date(Date.parse(now) + 2000).toISOString());
+        await observe(32, at(5));
         const last = await bus.sendMessage(ids[0]!, tokens[0]!, {
           to: `agent:${addresses[1]}`,
           content: 'A final task that the operator cancels',

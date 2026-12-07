@@ -353,6 +353,57 @@ func TestPickedTranscriptClaimsWriterAfterHeadlessTurn(t *testing.T) {
 	}
 }
 
+func TestClaudePickerRefusesWorkOnAnotherLiveTranscript(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CXX_AGENT_MESSAGING_MESSAGE_ID", "")
+	const picked = "33333333-3333-4333-8333-333333333333"
+	const fork = "44444444-4444-4444-8444-444444444444"
+	newBroker := func() *Broker {
+		b := &Broker{session: &Session{ID: "session", Engine: "claude", receiverAllowed: true}, ctx: context.Background()}
+		t.Cleanup(func() {
+			if b.nativeLock != nil {
+				b.nativeLock.Release()
+			}
+		})
+		return b
+	}
+	post := func(b *Broker, op, id, event string, status int, code string) {
+		t.Helper()
+		data, _ := json.Marshal(ActivityHook{NativeID: id, Event: event})
+		rec := httptest.NewRecorder()
+		b.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/host/agent-sessions/session/receiver/"+op, strings.NewReader(string(data))))
+		if rec.Code != status || !strings.Contains(rec.Body.String(), code) {
+			t.Fatalf("%s %s %s: got %d %s, want %d %q", op, id, event, rec.Code, rec.Body, status, code)
+		}
+	}
+	holder, picker := newBroker(), newBroker()
+	post(holder, "native", picked, "", 200, picked)
+	post(picker, "activity-hook", picked, "UserPromptSubmit", 409, "native_session_busy")
+	post(picker, "native", picked, "", 409, "native_session_busy")
+	post(picker, "activity-hook", "", "UserPromptSubmit", 409, "native_session_busy")
+	for _, event := range []string{"UserPromptSubmit", "PreToolUse"} {
+		post(picker, "activity-hook", picked, event, 409, "native_session_busy")
+		post(holder, "activity-hook", picked, event, 200, "working")
+	}
+	post(picker, "activity-hook", picked, "Stop", 409, "activity_hook_stale")
+	post(picker, "native", fork, "", 200, fork)
+	post(picker, "activity-hook", fork, "UserPromptSubmit", 200, "working")
+	post(picker, "native", picked, "", 409, "native_session_busy")
+	delivery := httptest.NewRecorder()
+	picker.channelDeliver(delivery, httptest.NewRequest(http.MethodPost, "/", nil), []byte(`{"native_session_id":"`+fork+`","message_id":"fixture","content":"fixture","delivery_timing":"immediate"}`))
+	if delivery.Code != 409 || !strings.Contains(delivery.Body.String(), "native_boundary_changed") {
+		t.Fatalf("delivery for the old transcript reached the picker: %d %s", delivery.Code, delivery.Body)
+	}
+	holder.nativeLock.Release()
+	holder.nativeLock = nil
+	// With the previous writer gone, the first prompt can take over even if
+	// the receiver hasn't run its next identity poll yet.
+	post(picker, "activity-hook", picked, "UserPromptSubmit", 200, "working")
+	if picker.nativeID != picked || picker.pendingNativeID != "" {
+		t.Fatalf("picker did not bind the released transcript: %q, pending %q", picker.nativeID, picker.pendingNativeID)
+	}
+}
+
 func TestClaudeHeadlessPluginRetainsFailureHooksWithoutReceiver(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv(envSocket, filepath.Join(dir, "portal.sock"))
@@ -447,7 +498,11 @@ func TestClaudePluginHooksCombineActivityAndFailureLifecycle(t *testing.T) {
 			if receiver {
 				expected["SessionStart"] = []string{"native-session"}
 				for _, event := range []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "Elicitation", "ElicitationResult", "Stop", "SubagentStop", "StopFailure", "SessionEnd"} {
-					expected[event] = append(expected[event], "activity-event")
+					cmd := "activity-event"
+					if event == "UserPromptSubmit" || event == "PreToolUse" {
+						cmd += " " + event
+					}
+					expected[event] = append(expected[event], cmd)
 				}
 			}
 			if len(parsed.Hooks) != len(expected) {

@@ -15,7 +15,7 @@ import { adminAudit } from '../control-plane/state/admin.js';
 import { ownerPresence } from '../control-plane/presence.js';
 import { activityView } from './agent-activity.js';
 import { WatchdogsService, WATCHDOG_LIVE } from './watchdogs.js';
-import { stageSupervisorDependencies } from './agent-supervisor/dependencies.js';
+import { stageExplicitResultNotice, stageSupervisorDependencies } from './agent-supervisor/dependencies.js';
 import { watchdogProgressAt } from '../control-plane/progress.js';
 
 /** Newest of ISO timestamps, compared as instants (formats with and without milliseconds mix). */
@@ -48,6 +48,7 @@ import { wsPublisher } from '../ws/publisher.js';
 import {
   SUPERVISOR,
   WORK_LIVE,
+  hasHandoffResult,
   recoveryBudget,
   supervisorEnabled,
   supervisorCanMonitor,
@@ -569,34 +570,12 @@ export class AgentSupervisor {
           if (work.state === 'waiting_user') continue;
           if (work.state === 'working' && (!session || !supervisorCanMonitor(ctx.draft.view(), session)))
             continue;
+          const dependency = work.waitingForMessageId
+            ? ctx.draft.table('agentBusMessages').get(work.waitingForMessageId)
+            : undefined;
           if (work.state === 'waiting_agent') {
-            const dependency = work.waitingForMessageId
-              ? ctx.draft.table('agentBusMessages').get(work.waitingForMessageId)
-              : undefined;
-            const done = dependency?.taskResultStatus && dependency.taskResultStatus !== 'unknown';
-            if (
-              done &&
-              !work.reminderAt &&
-              ctx.draft.table('agentWorkDependencies').get(work.waitingForMessageId!)?.status === 'notified'
-            ) {
-              stageUpdate(ctx, 'agentWorkStates', work.addressId, {
-                reminderAt: timestamp,
-                version: work.version + 1,
-              });
-              continue;
-            }
-            if (done && !work.reminderAt && session && !session.endedAt) {
-              stageCoordinationNotice(
-                ctx,
-                this.keyring,
-                session,
-                `SUPERVISOR/1: Work ${work.waitingForMessageId} has a durable result (${dependency.taskResultStatus}). Read the original result, notify your dependents and update agent_work_state. Do not repeat completed work.`,
-                { deliveryClass: 'coordination' },
-              );
-              stageUpdate(ctx, 'agentWorkStates', work.addressId, {
-                reminderAt: timestamp,
-                version: work.version + 1,
-              });
+            if (dependency && hasHandoffResult(dependency.taskResultStatus)) {
+              stageExplicitResultNotice(ctx, this.keyring, work, dependency, session, timestamp);
               continue;
             }
             if (work.reminderAt && now.getTime() - Date.parse(work.reminderAt) >= 300000) {
@@ -649,11 +628,14 @@ export class AgentSupervisor {
               .some((p) => p.status === 'open')
           )
             continue;
+          const sharedRequest =
+            dependency && (dependency.senderAddressId === recipientId || dependency.targetAddressId === recipientId);
+          const handoff = sharedRequest ? `work ${dependency.id}` : 'no shared work message';
           reminders.remind(
             recipientSession,
             work.state === 'waiting_agent' ? `${work.addressId}:${work.waitingForMessageId ?? ''}` : 'self',
             work.state === 'waiting_agent'
-              ? `Agent ${work.addressId} is waiting for your handoff`
+              ? `Agent ${work.addressId} is waiting for your handoff (${handoff})`
               : 'No task progress has been observed for ten minutes',
             () => {
               const current = ctx.draft.table('agentWorkStates').get(work.addressId);

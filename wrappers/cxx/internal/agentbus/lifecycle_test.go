@@ -3,6 +3,7 @@ package agentbus
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -12,6 +13,92 @@ import (
 	"testing"
 	"time"
 )
+
+func TestClaudeWriterConflictHookDecisions(t *testing.T) {
+	for _, tc := range []struct {
+		event  string
+		status int
+		code   string
+	}{
+		{"SessionStart", 409, "native_session_busy"},
+		{"UserPromptSubmit", 409, "native_session_busy"},
+		{"PreToolUse", 409, "native_session_busy"},
+		{"UserPromptSubmit", 409, "activity_hook_stale"},
+		{"UserPromptSubmit", 503, "native_writer_unavailable"},
+		{"PreToolUse", 503, "broker_unavailable"},
+		{"UserPromptSubmit", 200, ""},
+	} {
+		t.Run(tc.event+"/"+tc.code, func(t *testing.T) {
+			t.Setenv("CXX_AGENT_PORTAL_ENGINE", "claude")
+			commandBroker(t, func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+				_ = json.NewEncoder(w).Encode(map[string]string{"code": tc.code})
+			})
+			cmd := "activity-event"
+			if tc.event == "SessionStart" {
+				cmd = "native-session"
+			}
+			agentID := ""
+			if tc.event == "PreToolUse" {
+				agentID = "child"
+			}
+			in := fmt.Sprintf(`{"session_id":"fixture","hook_event_name":%q,"source":"resume","agent_id":%q}`, tc.event, agentID)
+			var out, stderr strings.Builder
+			if exit := RunCommand([]string{cmd}, strings.NewReader(in), &out, &stderr, "test"); exit != 0 {
+				t.Fatalf("exit %d: %s", exit, stderr.String())
+			}
+			if tc.code != "native_session_busy" {
+				if out.Len() != 0 {
+					t.Fatalf("ordinary hook changed the turn: %s", out.String())
+				}
+				return
+			}
+			var result struct {
+				SystemMessage      string
+				Decision           string
+				Reason             string
+				HookSpecificOutput struct {
+					HookEventName, PermissionDecision, PermissionDecisionReason string
+				}
+			}
+			if err := json.Unmarshal([]byte(out.String()), &result); err != nil {
+				t.Fatal(err)
+			}
+			switch tc.event {
+			case "SessionStart":
+				if !strings.Contains(result.SystemMessage, "Another managed session") {
+					t.Fatal("missing picker warning", result)
+				}
+			case "UserPromptSubmit":
+				if result.Decision != "block" || result.Reason == "" {
+					t.Fatal("prompt was not refused", result)
+				}
+			case "PreToolUse":
+				decision := result.HookSpecificOutput
+				if decision.HookEventName != tc.event || decision.PermissionDecision != "deny" || decision.PermissionDecisionReason == "" {
+					t.Fatal("tool call was not refused", result)
+				}
+			}
+		})
+	}
+}
+
+func TestOversizedClaudeWorkHookStillChecksThePendingWriter(t *testing.T) {
+	const event = "UserPromptSubmit"
+	commandBroker(t, func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil || len(body) > 256 || !strings.Contains(string(body), `"event":"UserPromptSubmit"`) {
+			t.Errorf("expected a metadata-only writer check, got %d bytes: %v", len(body), err)
+		}
+		w.WriteHeader(http.StatusConflict)
+		_, _ = io.WriteString(w, `{"code":"native_session_busy"}`)
+	})
+	input := `{"prompt":"` + strings.Repeat("x", 1<<20) + `","hook_event_name":"UserPromptSubmit","session_id":"fixture"}`
+	var out strings.Builder
+	if code := RunCommand([]string{"activity-event", event}, strings.NewReader(input), &out, io.Discard, "test"); code != 0 || !strings.Contains(out.String(), `"decision":"block"`) {
+		t.Fatalf("oversized prompt bypassed the writer: %d %s", code, out.String())
+	}
+}
 
 func TestNativeSessionHookDecodesBothEngineSpellings(t *testing.T) {
 	for _, payload := range []string{

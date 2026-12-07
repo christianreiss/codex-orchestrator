@@ -140,6 +140,17 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
       ...extra,
     })) as { message: { id: string } };
   }
+  async function retainedMessages(target: Peer, digestId: string) {
+    const messages: Array<Record<string, unknown>> = [];
+    let after = 0;
+    for (;;) {
+      const page = await service.getDigest(target.id, target.token, digestId, after);
+      messages.push(...page.messages as Array<Record<string, unknown>>);
+      if (page.next_after === null) return messages;
+      expect(page.next_after).toBeGreaterThan(after);
+      after = page.next_after as number;
+    }
+  }
   async function claim(p: Peer, id = randomUUID(), info = false) {
     return service.claimForSession(p.id, p.token, id, p.generation, info);
   }
@@ -310,7 +321,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     await ack(target, d, 'accepted');
     await service.replyMessage(target.id, target.token, ids[4]!, { content: 'Review main.', clientMessageId: randomUUID() });
     await ack(target, d, 'completed');
-    expect((await service.getDigest(target.id, target.token, d.message_id)).messages).toHaveLength(9);
+    expect(await retainedMessages(target, d.message_id)).toHaveLength(9);
     expect(await claim(target)).toBeNull();
     const originals = await db.select().from(schema.agentBusMessages).where(inArray(schema.agentBusMessages.id, ids));
     expect(originals.every(row => row.status === 'digested' && row.deliveryTiming === 'immediate' && row.attempts === 0 && !row.acceptedAt)).toBe(true);
@@ -333,7 +344,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     expect(body.entries.map((entry: { message_id: string }) => entry.message_id)).toEqual(ids);
     expect(body.entries.filter((entry: { kind: string }) => entry.kind === 'presence_notice')).toHaveLength(5);
     await ack(target, d, 'accepted'); await ack(target, d, 'completed');
-    expect((await service.getDigest(target.id, target.token, d.message_id)).messages).toHaveLength(9);
+    expect(await retainedMessages(target, d.message_id)).toHaveLength(9);
     expect(await claim(target)).toBeNull();
     const originals = await db.select().from(schema.agentBusMessages).where(inArray(schema.agentBusMessages.id, ids));
     expect(originals.every(row => row.status === 'digested' && row.attempts === 0 && !row.acceptedAt)).toBe(true);
@@ -349,7 +360,12 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     const batch = (await claim(target))!;
     expect(JSON.parse(batch.content)).toMatchObject({ entries: [], total: 3, next_after: 0 });
     const retained = await service.getDigest(target.id, target.token, batch.message_id);
-    expect((retained.messages as Array<Record<string, unknown>>)[0]).toMatchObject({ id: large.message.id, content: 'x'.repeat(13000) });
+    expect((retained.messages as Array<Record<string, unknown>>)[0]).toEqual({
+      id: large.message.id, content_omitted: true,
+      read_original: { tool: 'agent_message_get', arguments: { message_id: large.message.id } },
+    });
+    expect((await service.getMessage(target.id, target.token, large.message.id)).message)
+      .toMatchObject({ id: large.message.id, content: 'x'.repeat(13000) });
     await db.update(schema.agentBusMessages).set({ status: 'queued', leaseOwner: null, claimId: null, leaseUntil: null }).where(eq(schema.agentBusMessages.id, batch.message_id));
     env.CXX_PEER_BATCH_V1_ENABLED = false;
     try {
@@ -385,7 +401,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
         expect(e.content).toContain('Which target needs verification?');
       });
       await ack(target, d, 'accepted'); await ack(target, d, 'completed');
-      expect((await service.getDigest(target.id, target.token, d.message_id)).messages).toHaveLength(8);
+      expect(await retainedMessages(target, d.message_id)).toHaveLength(8);
       expect(await claim(target)).toBeNull();
     } finally { await db.delete(schema.advisorSessions).where(eq(schema.advisorSessions.id, advisorId)); }
   });
@@ -447,7 +463,12 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     const batch = (await claim(target))!; expect(batch.kind).toBe('digest');
     expect(JSON.parse(batch.content)).toMatchObject({ entries: [], total: 3, next_after: 0 });
     const retained = await service.getDigest(target.id, target.token, batch.message_id);
-    expect((retained.messages as Array<Record<string, unknown>>)[0]).toMatchObject({ id: large.message.id, content: 'x'.repeat(13000) });
+    expect((retained.messages as Array<Record<string, unknown>>)[0]).toEqual({
+      id: large.message.id, content_omitted: true,
+      read_original: { tool: 'agent_message_get', arguments: { message_id: large.message.id } },
+    });
+    expect((await service.getMessage(target.id, target.token, large.message.id)).message)
+      .toMatchObject({ id: large.message.id, content: 'x'.repeat(13000) });
     // Certainly unpresented lease expiration, then turn the new presentation policy off.
     await db.update(schema.agentBusMessages).set({ status: 'queued', leaseOwner: null, claimId: null, leaseUntil: null }).where(eq(schema.agentBusMessages.id, batch.message_id));
     env.CXX_PEER_BATCH_V1_ENABLED = false;
@@ -458,7 +479,8 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
       const second = (await claim(target))!; expect(second.message_id).toBe(two.message.id);
       await ack(target, second, 'accepted'); await ack(target, second, 'completed');
       const last = (await claim(target))!;
-      expect(((await service.getDigest(target.id, target.token, last.message_id)).messages as Array<Record<string, unknown>>)[0]).toMatchObject({ content: 'x'.repeat(13000) });
+      expect(((await service.getDigest(target.id, target.token, last.message_id)).messages as Array<Record<string, unknown>>)[0])
+        .toMatchObject({ id: large.message.id, content_omitted: true });
       await ack(target, last, 'accepted'); await ack(target, last, 'completed');
       expect(await claim(target)).toBeNull();
     } finally { env.CXX_PEER_BATCH_V1_ENABLED = true; }
@@ -494,7 +516,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
       await ack(target, d, 'accepted');
       // Reply to the original actionable question while the single presentation is held.
       await service.replyMessage(target.id, target.token, ids[5]!, { content: 'Verify staging.', clientMessageId: randomUUID() });
-      expect((await service.getDigest(target.id, target.token, d.message_id)).messages).toHaveLength(11);
+      expect(await retainedMessages(target, d.message_id)).toHaveLength(11);
       await ack(target, d, 'completed');
       expect(await claim(target)).toBeNull();
       const rows = await db.select().from(schema.agentBusMessages).where(inArray(schema.agentBusMessages.id, ids));
@@ -541,7 +563,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
       expect(body.entries.map((e: { message_id: string }) => e.message_id)).toEqual(ids);
       expect(body.remaining).toBe(0);
       await ack(target, d, 'accepted');
-      expect((await service.getDigest(target.id, target.token, d.message_id)).messages).toHaveLength(7);
+      expect(await retainedMessages(target, d.message_id)).toHaveLength(7);
       await expect(service.getDigest(source.id, source.token, d.message_id)).rejects.toMatchObject({
         status: 404,
       });

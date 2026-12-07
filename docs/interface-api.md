@@ -195,9 +195,10 @@ does not zero the live admission proof; engine refresh ownership is unchanged.
 
 Native receivers negotiate an opt-in catch-up digest and a coordination lane
 while accepted work remains held. Send/reply accept explicit `delivery_class`,
-`coalesce_key`, and `related_work_id`; `agent_digest_get` retrieves paginated
-originals. `related_work_id` must name work previously sent to the recipient of
-this message (otherwise 404 `agent_messaging_message_not_found`); name third-party
+`coalesce_key`, and `related_work_id`. Read digest pages with `agent_digest_get`
+and fetch any original marked `content_omitted` with `agent_message_get`.
+`related_work_id` must name work previously sent to the recipient of this message
+(otherwise 404 `agent_messaging_message_not_found`); name third-party
 work in `content` or forward it with `agent_send` `forward_message_id` instead. Calls, conferences, task results and operator messages remain full.
 Work IDs and auth/admission fences are preserved. The server flag defaults off;
 see [Smart queue](smart-queue.md) for limits, canary setup and rollback.
@@ -6653,9 +6654,11 @@ When at least two untouched non-work messages (including presence notices) wait
 and the oldest is at least 60 seconds old, the receiver claims one `kind: digest` presentation with
 `content.presentation: peer_batch_v1`. It owns the complete waiting backlog and initially carries up to 20 complete originals
 within 12,000 UTF-8 JSON bytes, including sender, original message/conversation/reply IDs,
-creation time, delivery class and full content. A non-null `next_after` requires reading the remaining originals through paginated
-`agent_digest_get` in the same turn, including oversized entries; no content is truncated. This groups transport turns; it does not infer that a status is obsolete,
-truncate answers, or silently acknowledge already-inspected messages. Presence notices
+creation time, delivery class and full content. Follow each non-null `next_after` with `agent_digest_get`
+in the same turn. Its pages hold up to 12,000 bytes of UTF-8 JSON text. Fetch each entry marked
+`content_omitted` by calling `agent_message_get` with its `id` to read the entire original.
+Grouping preserves each status and full answer. Reading a message leaves its
+acknowledgement state intact. Presence notices
 retain their original kind and must not receive a peer reply; they share the presentation
 rather than causing separate continuation turns. Advisor answers
 are coordination and participate with every answer/turn intact. `advisor_status`,
@@ -6921,11 +6924,14 @@ the final response boundary. Room history additionally rechecks current membersh
 after awaited cold reads and before disclosure. A removed or replaced participant
 cannot finish an already started private-history read. These checks use owner RAM.
 
-Wait, digest and shared-room history pages are bounded by serialized complete-item
-size (512 KiB before MCP embedding), in addition to their count limit. A page may
-therefore contain fewer entries than requested; continue with its returned cursor.
-No message text is truncated and no cursor skips an omitted entry. Delivery
-metadata is included in the room-page budget.
+Wait and shared-room history pages carry up to 512 KiB of serialized items and metadata
+before MCP embedding. Digest pages carry up to 12,000 UTF-8 bytes for the complete
+`{digest_id, messages, next_after}` JSON text, including the additional escapes used by
+the Go MCP wrapper. Its outer JSON-RPC envelope and second, structured copy are separate.
+An original too large for a page is returned as `{id, content_omitted: true, read_original:
+{tool: "agent_message_get", arguments: {message_id: id}}}`. That call returns the complete
+original. To continue, pass `next_after` as `after` until it is null. Each cursor identifies
+the last original or reference returned on the page.
 
 Group room history uses immutable room-event group IDs, never a reused topic slug.
 Unbound legacy publications are no longer reconstructed into shared-room history;
@@ -7029,6 +7035,9 @@ receives at most one per ten-minute interval, naming every reason due in that sc
 whose sender still waits). A work-state report by that agent cancels reminders its
 receiver has not claimed yet (`last_error_code: supervisor_reminder_answered`) and
 counts as progress even with an unchanged body while a reminder is outstanding.
+A known result on the awaited `message_id` ends handoff reminders and
+`handoff_unanswered` escalation even while the requester is offline. The notice
+for a pending handoff names the shared message ID when its recipient is a participant.
 A handoff reminder is not due while the awaited agent showed progress in the
 interval; a worker that keeps reporting progress is deliberately not nudged.
 
