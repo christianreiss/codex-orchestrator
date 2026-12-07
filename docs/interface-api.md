@@ -5174,8 +5174,10 @@ transport alone returns `receiver_unavailable`, with `peer_source_unavailable`.
 include the same result and completes work atomically with the reply. A claimed reply
 with `delivery_class: progress` and no `task_result` is a non-terminal status update:
 the work stays `accepted` and held, so later progress and the real result still succeed
-(the wrapper sends `progress` even without negotiated `queue_delivery_v1`). Any other
-reply without `task_result` finishes the work as `unknown`. Only `agent_request`
+(the wrapper sends `progress` even without negotiated `queue_delivery_v1`). An explicit
+`coordination` reply without a result is refused before sending on held work (session API
+returns 422). Send the question with `agent_send` to the requester using the same
+`conversation_id` and `delivery_class: coordination`. Other result-less replies finish as `unknown`. Only `agent_request`
 (kind `request`), `task` and schedule messages create work; a plain `agent_send` message
 carries a delivery claim but no work, so `task_result` on its reply answers 422
 `validation_failed` ("Task result requires claimed work ...") and the sender must resend the
