@@ -29,8 +29,7 @@ function fixture(engine = 'codex') {
 type Fixture = ReturnType<typeof fixture>;
 const at = (seconds: number) => vi.setSystemTime(BASE + seconds * 1000);
 
-/** An accepted work request, the durable dependency of `waiter` on `worker`. */
-async function acceptedRequest(f: Fixture, waiter: number, worker: number) {
+async function workRequest(f: Fixture, waiter: number, worker: number, status: 'accepted' | 'queued' = 'accepted') {
   const id = randomUUID(),
     from = f.agents[waiter]!,
     to = f.agents[worker]!,
@@ -71,20 +70,25 @@ async function acceptedRequest(f: Fixture, waiter: number, worker: number) {
           expiresAt: '2099-01-01T00:00:00Z',
           now,
         }),
-        status: 'accepted',
-        acceptedAt: now,
+        status,
+        acceptedAt: status === 'accepted' ? now : null,
       });
       return null;
     },
   });
   return id;
 }
-async function patchSession(f: Fixture, id: string, value: Record<string, unknown>) {
+async function patch(
+  f: Fixture,
+  table: 'agentSessions' | 'agentBusAddresses' | 'agentBusMessages',
+  id: string,
+  value: Record<string, unknown>,
+) {
   await mutateOwnerState(f.owner, {
     kind: 'test.patch',
     payload: { id },
     prepare: (ctx) => {
-      stageUpdate(ctx, 'agentSessions', id, value);
+      stageUpdate(ctx, table, id, value);
       return null;
     },
   });
@@ -116,7 +120,7 @@ describe('supervisor reminders reach one agent once per interval', () => {
     const f = fixture(),
       a = f.agents[waiter]!,
       b = f.agents[worker]!;
-    const request = await acceptedRequest(f, waiter, worker);
+    const request = await workRequest(f, waiter, worker);
     await f.service.tick();
     await f.service.report(a.id, f.token, { task_key: 'wait', state: 'waiting_agent', message_id: request });
     await f.service.tick();
@@ -135,6 +139,120 @@ describe('supervisor reminders reach one agent once per interval', () => {
     expect(notices(f, worker)).toHaveLength(1);
   });
 
+  it.each([true, false])('stops chasing a completed request (requester online: %s)', async (online) => {
+    const f = fixture();
+    const requester = f.agents[0]!, worker = f.agents[1]!;
+    const request = await workRequest(f, 0, 1);
+    await f.service.report(requester.id, f.token, { state: 'waiting_agent', message_id: request });
+    await f.service.tick();
+    await f.service.report(worker.id, f.token, { state: 'completed', message_id: request });
+    if (!online) await patch(f, 'agentBusAddresses', requester.addressId, { currentSessionId: null });
+    at(1);
+    await patch(f, 'agentBusMessages', request, {
+      status: 'completed',
+      taskResultStatus: 'blocked',
+      completedAt: new Date().toISOString(),
+    });
+    for (const seconds of [1, 602, 905]) {
+      at(seconds);
+      await f.service.tick();
+    }
+    expect(notices(f, 1)).toEqual([]);
+    expect(work(f, 0).escalation).toBeNull();
+    expect(notices(f, 0)).toHaveLength(online ? 1 : 0);
+
+    if (!online) await patch(f, 'agentBusAddresses', requester.addressId, { currentSessionId: requester.id });
+    at(906);
+    await f.service.tick();
+    at(1508);
+    await f.service.tick();
+    expect(notices(f, 0).map((notice) => notice.text)).toEqual([
+      expect.stringContaining(`Work ${request} has a durable result (blocked)`),
+    ]);
+    expect(work(f, 0).escalation).toBeNull();
+    expect(notices(f, 1)).toEqual([]);
+    expect(f.state.snapshot().table('agentChatNotices').all()).toHaveLength(0);
+  });
+
+  it('keeps an independent address wait active after the message in the other direction settles', async () => {
+    const f = fixture();
+    const requester = f.agents[0]!, worker = f.agents[1]!;
+    const request = await workRequest(f, 0, 1);
+    await f.service.report(requester.id, f.token, { state: 'waiting_agent', message_id: request });
+    await f.service.tick();
+    at(1);
+    await patch(f, 'agentBusMessages', request, {
+      status: 'completed', taskResultStatus: 'failed', completedAt: new Date().toISOString(),
+    });
+    await f.service.report(worker.id, f.token, {
+      state: 'waiting_agent', task_key: 'next handoff', waiting_for: `agent:${requester.addressId}`,
+    });
+    await f.service.tick();
+    expect(work(f, 1).escalation).toBeNull();
+    at(602);
+    await f.service.tick();
+    expect(notices(f, 0).map((notice) => notice.text)).toContainEqual(
+      expect.stringContaining(`Agent ${worker.addressId} is waiting for your handoff (no shared work message)`),
+    );
+    expect(notices(f, 1)).toEqual([]);
+  });
+
+  it.each([1, 2])('identifies work with an unknown outcome only to a participant (recipient %i)', async (recipient) => {
+    const f = fixture();
+    const requester = f.agents[0]!, peer = f.agents[recipient]!;
+    const request = await workRequest(f, 0, 1);
+    await patch(f, 'agentBusMessages', request, {
+      status: 'completed', taskResultStatus: 'unknown', completedAt: new Date().toISOString(),
+    });
+    await f.service.report(requester.id, f.token, {
+      state: 'waiting_agent', task_key: 'private task label', message_id: request,
+      waiting_for: `agent:${peer.addressId}`,
+    });
+    await f.service.tick();
+    at(601);
+    await f.service.tick();
+    const [notice] = notices(f, recipient);
+    expect(notice!.text).toContain(`Agent ${requester.addressId} is waiting for your handoff`);
+    expect(notice!.text).not.toContain('private task label');
+    if (recipient === 1) expect(notice!.text).toContain(request);
+    else {
+      expect(notice!.text).not.toContain(request);
+      expect(notice!.text).toContain('no shared work message');
+    }
+  });
+
+  it.each([[0, 1], [1, 0]])('delivers the result once after a worker reminder (waiter %i, worker %i)', async (waiter, worker) => {
+    const f = fixture();
+    const requester = f.agents[waiter]!;
+    const request = await workRequest(f, 0, 1, 'queued');
+    await f.service.report(requester.id, f.token, { state: 'waiting_agent', message_id: request });
+    await f.service.tick();
+    at(601);
+    await f.service.tick();
+    expect(notices(f, worker)[0]!.text).toContain(request);
+    expect(work(f, waiter).reminderAt).not.toBeNull();
+    expect(f.state.snapshot().table('agentWorkDependencies').get(request)).toBeUndefined();
+    // The work was accepted and finished between scans. The old reminder was for the worker.
+    await patch(f, 'agentBusMessages', request, {
+      status: 'completed', taskResultStatus: 'succeeded',
+      acceptedAt: new Date().toISOString(), completedAt: new Date().toISOString(),
+    });
+    await patch(f, 'agentSessions', requester.id, { endedAt: new Date().toISOString() });
+    at(905);
+    await f.service.tick();
+    expect(notices(f, waiter)).toEqual([]);
+    expect(work(f, waiter).escalation).toBeNull();
+    await patch(f, 'agentSessions', requester.id, { endedAt: null });
+    at(906);
+    await f.service.tick();
+    at(1508);
+    await f.service.tick();
+    expect(notices(f, waiter).map((notice) => notice.text)).toEqual([
+      expect.stringContaining(`Work ${request} has a durable result (succeeded)`),
+    ]);
+    expect(work(f, waiter).escalation).toBeNull();
+  });
+
   it.each(['codex', 'claude', 'grok', 'kimi'])(
     'does not add a second %s notice when the first one starts the turn that makes the agent observable',
     async (engine) => {
@@ -149,14 +267,14 @@ describe('supervisor reminders reach one agent once per interval', () => {
       });
       await f.service.tick();
       // The worker waits on native subagents: no running turn, so its own task is not observed.
-      await patchSession(f, b.id, { activeTurnId: null });
+      await patch(f, 'agentSessions', b.id, { activeTurnId: null });
       at(601);
       await f.service.tick();
       expect(notices(f, 1).map((n) => n.text)).toEqual([
-        expect.stringContaining('is waiting for your handoff'),
+        expect.stringContaining(`Agent ${a.addressId} is waiting for your handoff (no shared work message)`),
       ]);
       // The delivered handoff reminder starts a turn; three seconds later the session is observable.
-      await patchSession(f, b.id, { activeTurnId: randomUUID() });
+      await patch(f, 'agentSessions', b.id, { activeTurnId: randomUUID() });
       at(604);
       await f.service.tick();
       expect(notices(f, 1)).toHaveLength(1);
