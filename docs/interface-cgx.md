@@ -116,8 +116,8 @@ for states, collaboration, module draining and recovery.
 
 Native receivers negotiate an opt-in catch-up digest and a coordination lane
 while accepted work remains held. Send/reply accept explicit `delivery_class`,
-`coalesce_key`, and `related_work_id`; `agent_digest_get` retrieves paginated
-originals. `related_work_id` must name work previously sent to the recipient of
+`coalesce_key`, and `related_work_id`. Read digest pages with `agent_digest_get`
+and fetch any original marked `content_omitted` with `agent_message_get`. `related_work_id` must name work previously sent to the recipient of
 this message (otherwise 404 `agent_messaging_message_not_found`); name third-party
 work in `content` or forward it with `agent_send` `forward_message_id` instead. Calls, conferences, task results and operator messages remain full.
 Work IDs and auth/admission fences are preserved. The server flag defaults off;
@@ -2380,9 +2380,11 @@ When at least two untouched non-work messages wait and the oldest is at least 60
 old, the receiver claims one `kind: digest` presentation with
 `content.presentation: peer_batch_v1`. It owns the complete waiting backlog and initially carries up to 20 complete originals
 within 12,000 UTF-8 JSON bytes, including sender, original message/conversation/reply IDs,
-creation time, delivery class and full content. A non-null `next_after` requires reading the remaining originals through paginated
-`agent_digest_get` in the same turn, including oversized entries; no content is truncated. This groups transport turns; it does not infer that a status is obsolete,
-truncate answers, or silently acknowledge already-inspected messages. Advisor answers
+creation time, delivery class and full content. Follow each non-null `next_after` with `agent_digest_get`
+in the same turn. Its pages hold up to 12,000 bytes of UTF-8 JSON text. Fetch each entry marked
+`content_omitted` by calling `agent_message_get` with its `id` to read the entire original.
+Grouping preserves each status and full answer. Reading a message leaves its
+acknowledgement state intact. Advisor answers
 are coordination and participate with every answer/turn intact. `advisor_status`,
 `agent_wait` and message reads remain read-only.
 

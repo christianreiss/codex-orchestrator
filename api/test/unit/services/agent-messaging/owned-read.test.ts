@@ -17,6 +17,7 @@ import {
 } from '../../../../src/control-plane/state/runtime.js';
 import { installOwnerResponseBoundary } from '../../../../src/http/plugins/owner-response.js';
 import { AgentMessagingService } from '../../../../src/services/agent-messaging.js';
+import { readDigestPage } from '../../../../src/services/agent-messaging/read-page.js';
 import { newQueuedMessage } from '../../../../src/services/agent-messaging/views.js';
 import { createDbFake } from '../../../helpers/db-fake.js';
 
@@ -177,11 +178,11 @@ function fixture(
     read,
     revoke,
     db,
-    historyAfter(after: number) {
+    historyAfter(after: number, order: 'sequence' | 'dispatchOrder' = 'sequence') {
       // The common DB fake implements equality, but not SQL's gt predicate.
       (db as unknown as ReturnType<typeof createDbFake>).tables.set(
         schema.agentBusMessages,
-        structuredClone(rows.filter((row) => row.sequence! > after)),
+        structuredClone(rows.filter((row) => row[order]! > after)),
       );
     },
   };
@@ -275,7 +276,7 @@ describe.each(engines.flatMap((engine) => [true, false].map((owned) => ({ engine
   ({ engine, owned }) => {
     for (const operation of ['wait', 'digest'] as const)
       it.each(['plain', 'json-escaped'])(
-        '%s ' + operation + ' keeps every body within transport bounds',
+        '%s ' + operation + ' accounts for every original within its page budget',
         async (representation) => {
           const content = (representation === 'plain' ? 'x' : '\u0001').repeat(32 * 1024);
           const h = fixture(engine, 100, content, owned);
@@ -291,16 +292,23 @@ describe.each(engines.flatMap((engine) => [true, false].map((owned) => ({ engine
             const page = await (operation === 'wait'
               ? h.service.waitForMessages(h.sessionId, h.token, h.conversationId, after)
               : h.service.getDigest(h.sessionId, h.token, h.conversationId, after, 20));
-            const messages = page.messages as Array<{ id: string; content: string; sequence: number }>;
+            const messages = page.messages as Array<{ id: string; content?: string }>;
             const serialized = JSON.stringify(page);
-            expect(Buffer.byteLength(serialized)).toBeLessThanOrEqual(512 * 1024);
+            expect(Buffer.byteLength(serialized)).toBeLessThanOrEqual(operation === 'digest' ? 12_000 : 512 * 1024);
             expect(
               Buffer.byteLength(
                 JSON.stringify({ content: [{ type: 'text', text: serialized }], structuredContent: page }),
               ),
             ).toBeLessThan(2 * 1024 * 1024);
             expect(messages.length).toBeGreaterThan(0);
-            expect(messages.every((row) => row.content === content)).toBe(true);
+            for (const row of messages) {
+              if (operation === 'wait') expect(row.content).toBe(content);
+              else expect(row).toEqual({
+                id: row.id,
+                content_omitted: true,
+                read_original: { tool: 'agent_message_get', arguments: { message_id: row.id } },
+              });
+            }
             seen.push(...messages.map((row) => row.id));
             const next = operation === 'wait' ? (page.has_more ? page.next_sequence : null) : page.next_after;
             if (next === null) break;
@@ -312,6 +320,67 @@ describe.each(engines.flatMap((engine) => [true, false].map((owned) => ({ engine
       );
   },
 );
+
+it('retains a complete original at the exact byte limit of the final digest page', () => {
+  const digestId = randomUUID();
+  const row = { id: randomUUID(), dispatchOrder: 57 };
+  const empty = { digest_id: digestId, messages: [{ id: row.id, content: '' }], next_after: null };
+  const content = 'x'.repeat(12_000 - Buffer.byteLength(JSON.stringify(empty)));
+  const page = (text: string) => readDigestPage(digestId, [row], 1, () => ({ id: row.id, content: text }));
+  expect(page(content)).toEqual({ ...empty, messages: [{ id: row.id, content }] });
+  expect(page(content + 'x')).toEqual({
+    ...empty,
+    messages: [{
+      id: row.id, content_omitted: true,
+      read_original: { tool: 'agent_message_get', arguments: { message_id: row.id } },
+    }],
+  });
+});
+
+it('pages digest originals in dispatch order and references a single oversized original', async () => {
+  const bodies = ['🧯'.repeat(1500), '"'.repeat(3200), '<>&\u2028\u2029'.repeat(290), '<'.repeat(2200), 'last'];
+  const h = fixture('claude', bodies.length);
+  const getMessage = h.service.getMessage.bind(h.service);
+  Object.assign(h.service, { getMessage: async () => ({ message: { kind: 'digest' } }) });
+  for (const [i, row] of h.rows.entries()) {
+    row.contentEnc = encrypt(bodies[i]!, keyring);
+    row.contentBytes = Buffer.byteLength(bodies[i]!);
+    row.dispatchOrder = 7 + 11 * i;
+  }
+  const seen: string[] = [];
+  let after = 0;
+  for (;;) {
+    h.historyAfter(after, 'dispatchOrder');
+    const page = await h.service.getDigest(h.sessionId, h.token, h.conversationId, after);
+    const messages = page.messages as Array<{ id: string; content?: string }>;
+    // Go's encoding/json used by the MCP text block also escapes markup and line separators.
+    const serialized = JSON.stringify(page).replace(/[<>&\u2028\u2029]/g, '\\u0000');
+    expect(Buffer.byteLength(serialized)).toBeLessThanOrEqual(12_000);
+    expect(messages.length).toBeGreaterThan(0);
+    for (const row of messages) {
+      const index = seen.length;
+      expect(row.id).toBe(h.rows[index]!.id);
+      if (index === 3) {
+        expect(row).toEqual({
+          id: row.id,
+          content_omitted: true,
+          read_original: { tool: 'agent_message_get', arguments: { message_id: row.id } },
+        });
+        const original = await getMessage(h.sessionId, h.token, row.id);
+        expect(original.message).toMatchObject({ id: row.id, content: bodies[index] });
+      } else {
+        expect(row.content).toBe(bodies[index]);
+      }
+      seen.push(row.id);
+    }
+    if (page.next_after === null) break;
+    expect(page.next_after).toBe(h.rows[seen.length - 1]!.dispatchOrder);
+    expect(page.next_after).toBeGreaterThan(after);
+    after = page.next_after as number;
+  }
+  expect(after).toBeGreaterThan(0);
+  expect(seen).toEqual(h.rows.map((row) => row.id));
+});
 
 describe.each(engines)('%s conference read authority', (engine) => {
   for (const operation of ['roster', 'list', 'open'] as const)

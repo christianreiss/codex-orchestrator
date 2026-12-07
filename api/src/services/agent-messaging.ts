@@ -2,7 +2,7 @@ import { assertHeadlessPrompt } from './headless-prompt.js';
 import { portalMailboxEntry } from './agent-messaging/portal-mailbox.js';
 import { emulationBlocks } from './quota-emulation.js';
 import { conferenceAdmissionOpenSql } from './agent-messaging/conference-protocol.js';
-import { readMessagePage } from './agent-messaging/read-page.js';
+import { readDigestPage, readMessagePage } from './agent-messaging/read-page.js';
 import {persistAuditLog} from './audit-log.js';
 import {ownedSelf} from './agent-messaging/owned-discovery.js';
 import { cancelOwnedConversation, stageCancelOwnedConversation } from './agent-messaging/owned-cancel.js';
@@ -830,10 +830,11 @@ export class AgentMessagingService {
     const message = root.message as Record<string, unknown>;
     if (message.kind !== 'digest') throw new NotFoundError('Digest not found', 'agent_messaging_message_not_found');
     const members = await this.db.select().from(agentBusMessages).where(and(or(eq(agentBusMessages.digestId, id), sql`${agentBusMessages.supersededById} IN (SELECT member.id FROM agent_bus_messages member WHERE member.digest_id = ${id})`), eq(agentBusMessages.targetAddressId, auth.session.agentBusAddressId!), gt(agentBusMessages.dispatchOrder, after))).orderBy(asc(agentBusMessages.dispatchOrder)).limit(limit + 1);
-    const page = members.slice(0, limit);
-    const addresses = await this.addressMap(page.flatMap(m => [m.senderAddressId, m.targetAddressId]));
-    const bounded = readMessagePage(page, m => ({ ...messageForParticipant(m, this.decodeContent(m), addresses.get(m.senderAddressId)!, addresses.get(m.targetAddressId)!), ...forwardedView(m, this.keyring) }), { digest_id: id, next_after: after });
-    return { digest_id: id, messages: bounded.messages, next_after: members.length > bounded.count ? page[bounded.count - 1]!.dispatchOrder : null };
+    const addresses = await this.addressMap(members.slice(0, limit).flatMap(m => [m.senderAddressId, m.targetAddressId]));
+    return readDigestPage(id, members, limit, m => ({
+      ...messageForParticipant(m, this.decodeContent(m), addresses.get(m.senderAddressId)!, addresses.get(m.targetAddressId)!),
+      ...forwardedView(m, this.keyring),
+    }));
   }
 
   async cancelConversation(sessionId: string, bridgeToken: string, conversationId: string, reason?: string | null): Promise<Record<string, unknown>> {

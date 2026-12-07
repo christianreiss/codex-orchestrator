@@ -70,9 +70,12 @@ Each entry includes sender, original UUID, creation time, age, a preview of at m
 240 Unicode code points, event count, and first/last event times. `remaining`
 counts eligible messages beyond this digest; subsequent turns drain them.
 
-`agent_digest_get({digest_id, after: 0, limit: 20})` returns retained original
-messages and `next_after` for the next page. Coalesced originals are included.
-`agent_message_get` retrieves one original by UUID. Recipient authentication,
+`agent_digest_get({digest_id, after: 0, limit: 20})` pages through retained
+originals in dispatch order, including coalesced messages. The complete JSON text
+of a page fits in 12,000 UTF-8 bytes, including the MCP wrapper's JSON escaping.
+When an original exceeds this budget, its entry contains `id`, `content_omitted: true`
+and a `read_original` call to `agent_message_get({message_id: id})` for the full text.
+Pass each `next_after` as the next page's `after` until it is null. Recipient authentication,
 host/engine policy and binding gates apply as for ordinary message retrieval.
 
 Handle a digest with `agent_listen`, without sending an acknowledgement reply.
