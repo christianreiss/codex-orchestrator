@@ -64,6 +64,15 @@ export const TASK_RESULT_CLAIM_REQUIRED =
 export const TASK_RESULT_NOT_WORK =
   'Task result requires claimed work, and this message is not work: only messages sent with agent_request (kind request) or a schedule create work. A plain agent_send message cannot carry a task result; reply without task_result, or ask the sender to resend it with agent_request';
 
+/** Only the caller's explicit class signals a question. Completed receipts remain replayable. */
+export function assertWorkReplyIntent(status: string, result: TaskResult | undefined, queue?: QueuePolicy) {
+  if (status === 'accepted' && !result && queue?.delivery_class === 'coordination')
+    throw new ValidationError(
+      'For a question on accepted work, use agent_send to the requester with the same conversation_id and delivery_class coordination. To finish the work, include an explicit task_result.',
+      { param: 'task_result' },
+    );
+}
+
 export async function replyOwnedMessage(
   db: Database,
   runtime: OwnerRuntime,
@@ -201,6 +210,7 @@ export async function replyOwnedMessage(
       // message.task_result_status stays null (feedback 706ceff7).
       let recorded: Json | undefined;
       if (parent.workKind && !progress) {
+        if (session) assertWorkReplyIntent(parent.status, input.taskResult, input.queue);
         const report = stageOwnedTaskResult(ctx, parent, input.taskResult ?? unknownTaskResult, keyring, now);
         recorded = ownedTaskResultReceipt(ctx, parent, report, now);
         if (parent.status !== 'completed')

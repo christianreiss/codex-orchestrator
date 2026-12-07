@@ -12,7 +12,7 @@ import { queueOwnedPresenceNotices } from '../control-plane/state/presence-notic
 import { sendOwnedMessage } from './agent-messaging/owned-send.js';
 import { acknowledgeOwnedDelivery, renewOwnedDelivery } from './agent-messaging/owned-delivery.js';
 import { claimOwnedDelivery, explicitClaimBlocker, type ExplicitClaimBlocker, type OwnedClaimOptions } from './agent-messaging/owned-claim.js';
-import { replyOwnedMessage, TASK_RESULT_CLAIM_REQUIRED, TASK_RESULT_NOT_WORK } from './agent-messaging/owned-reply.js';
+import { assertWorkReplyIntent, replyOwnedMessage, TASK_RESULT_CLAIM_REQUIRED, TASK_RESULT_NOT_WORK } from './agent-messaging/owned-reply.js';
 import { getOwnedMessage, peekOwnedMailbox, waitOwnedMessages } from './agent-messaging/owned-read.js';
 import { maintainOwnedMessaging } from './agent-messaging/owned-maintenance.js';
 import { stageCoordinationNotice, type CoordinationNoticeOptions } from '../control-plane/state/coordination-notices.js';
@@ -669,7 +669,7 @@ export class AgentMessagingService {
       const progressOnly = !!parent.workKind && !input.taskResult && policy.deliveryClass === 'progress';
       if (parent.workKind && input.claimId) {
         if (progressOnly) await this.assertTaskProgressLocked(tx, parent, input.claimId, `session:${sessionId}`);
-        else await this.finishTaskLocked(tx, parent, input.claimId, `session:${sessionId}`, input.taskResult);
+        else await this.finishTaskLocked(tx, parent, input.claimId, `session:${sessionId}`, input.taskResult, input.queue);
       }
       if (input.claimId && !parent.workKind && (
         parent.claimId !== input.claimId || parent.leaseOwner !== `session:${sessionId}` ||
@@ -1156,8 +1156,9 @@ export class AgentMessagingService {
     if (message.status !== 'accepted') throw taskNotAcceptedError(message, 'Progress replies require accepted, unfinished work');
   }
 
-  private async finishTaskLocked(tx: Parameters<Parameters<Database['transaction']>[0]>[0], message: AgentBusMessage, claimId: string, leaseOwner: string, result?: TaskResult) {
+  private async finishTaskLocked(tx: Parameters<Parameters<Database['transaction']>[0]>[0], message: AgentBusMessage, claimId: string, leaseOwner: string, result?: TaskResult, queue?: QueuePolicy) {
     await this.assertTaskLeaseLocked(tx, message, claimId, leaseOwner);
+    assertWorkReplyIntent(message.status, result, queue);
     const report = await storeTaskResult(tx, message, result ?? unknownTaskResult, this.keyring, nowIso());
     // Receipt replay verifies the immutable result without changing when work ended.
     if (message.status === 'completed') return;

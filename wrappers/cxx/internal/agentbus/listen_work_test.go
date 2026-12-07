@@ -193,6 +193,16 @@ func TestProgressReplyKeepsAcceptedWorkHeld(t *testing.T) {
 	defer cancel()
 	work := tracker.track(ctx, "work-1", "claim-work", map[string]any{"work_kind": "request"})
 
+	// Even a negotiated legacy receiver which drops queue metadata must refuse the question locally.
+	tracker.receiver = &autoReceiver{client: c, tracker: tracker, connected: true}
+	_, err := callMCPTool(ctx, c, tracker, "agent_reply", map[string]any{"message_id": "work-1", "content": "Which target?", "delivery_class": "coordination"})
+	if err == nil || !strings.Contains(err.Error(), "agent_send") || !strings.Contains(err.Error(), "task_result") {
+		t.Fatalf("expected guidance before sending the question, got %v; requests %v", err, posted)
+	}
+	if len(posted) != 0 || tracker.get("work-1") != work || work.reply() != nil || work.completion() != nil {
+		t.Fatalf("question changed held work or sent a request: %v", posted)
+	}
+
 	for _, text := range []string{"accepted, deploying", "half done"} {
 		out, err := callMCPTool(ctx, c, tracker, "agent_reply", map[string]any{"message_id": "work-1", "content": text, "delivery_class": "progress"})
 		if err != nil {
@@ -221,7 +231,23 @@ func TestProgressReplyKeepsAcceptedWorkHeld(t *testing.T) {
 	}
 }
 
-// A reply that is not progress stays the terminal answer to the work.
+func TestCoordinationReplyWithoutLocalClaimStateCarriesExplicitClass(t *testing.T) {
+	var posted []string
+	var bodies []map[string]any
+	c := heldWorkClient(t, &posted, &bodies)
+	tracker := newChannelTracker(c)
+	tracker.receiver = &autoReceiver{client: c, tracker: tracker, connected: true}
+	claim := "11111111-1111-4111-8111-111111111111"
+	_, err := callMCPTool(context.Background(), c, tracker, "agent_reply", map[string]any{
+		"message_id": "work-1", "claim_id": claim, "content": "Which target?", "delivery_class": "coordination",
+	})
+	if err != nil || len(posted) != 1 || posted[0] != "reply" ||
+		bodies[0]["delivery_class"] != "coordination" || bodies[0]["claim_id"] != claim {
+		t.Fatalf("recovered claim must retain the class for broker validation: %v %v %v", err, posted, bodies)
+	}
+}
+
+// Omitted delivery_class retains the legacy terminal answer.
 func TestPlainReplyWithoutResultStillFinishesWork(t *testing.T) {
 	var posted []string
 	var bodies []map[string]any

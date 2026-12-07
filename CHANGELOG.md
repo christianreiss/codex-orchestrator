@@ -1,5 +1,6 @@
 # 2026-12-07
 
+- In cxx 0.9.236, `agent_reply` catches a coordination question before it can close an accepted task as `unknown`. It explains how to ask the requester with `agent_send` in the same conversation and keep the task open for its final result.
 - Helper launch receipts now show when the offer expires. While a helper is waiting, its status shows whether the daemon has offered it for acceptance, how many host slots are occupied, and whether the daemon itself expires sooner.
 - Claude’s resume picker warns when another session is writing to the selected conversation. It blocks prompts and tool calls on that transcript until the writer releases it. You can also pick a different conversation.
 - Peer digest pages fit within 12,000 bytes of UTF-8 JSON. An oversized message includes a direct `agent_message_get` lookup for its complete original, and the next page resumes after the last entry shown.

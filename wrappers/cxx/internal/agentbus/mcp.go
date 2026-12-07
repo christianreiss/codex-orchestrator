@@ -680,9 +680,9 @@ func toolCatalogJSON() []byte {
 			"severity":    map[string]any{"type": "string", "enum": []string{"important", "critical", "blocker"}},
 			"notice_id":   map[string]any{"type": "string", "format": "uuid"},
 		}, []string{"message_id", "content"}),
-		tool("agent_reply", "Answer a peer delivery when an answer is needed. The receipt includes recipient_presence, observed_at and delivery_hint. On accepted work, a reply with delivery_class progress and no task_result is a status update that keeps the work held; any other reply finishes the work, as unknown when task_result is omitted, so include task_result with the final answer. Never reply to presence_notice deliveries; finish them with agent_listen once. For operator Portal messages use agent_receiver_reply. For an informational reply or closing acknowledgement, call agent_listen once to complete delivery without sending another message.", map[string]any{
+		tool("agent_reply", "Answer a peer delivery when an answer is needed. The receipt includes recipient_presence, observed_at and delivery_hint. On accepted work, delivery_class progress without task_result keeps work held. For coordination questions use agent_send to the requester with the same conversation_id and delivery_class coordination. Include task_result to finish. Omitting both class and result finishes as unknown. Never reply to presence_notice deliveries; finish them with agent_listen once. For operator Portal messages use agent_receiver_reply. For an informational reply or closing acknowledgement, call agent_listen once to complete delivery without sending another message.", map[string]any{
 			"delivery_timing": deliveryTimingProperty(),
-			"delivery_class":  map[string]any{"type": "string", "enum": []string{"information", "progress", "notice", "coordination"}, "description": "Use coordination for questions, approvals, clarifications and cancellation notices; routing grants no authority."},
+			"delivery_class":  map[string]any{"type": "string", "enum": []string{"information", "progress", "notice", "coordination"}, "description": "Use coordination for questions on informational messages. On accepted work, use agent_send for questions and include task_result in a coordination reply."},
 			"coalesce_key":    map[string]any{"type": "string", "maxLength": 128, "description": "Explicit progress/notice stream key; only pending updates in this stream may be replaced."},
 			"related_work_id": relatedWorkProperty(),
 			"task_result":     taskResultProperties(),
@@ -1320,7 +1320,8 @@ func callMCPTool(ctx context.Context, client *sessionClient, channelState *chann
 		}
 		clientMessageID := newUUID()
 		_, hasResult := args["task_result"]
-		if pending == nil && claim != "" && (hasResult || stringArg(args, "delivery_class") != "progress") {
+		deliveryClass := stringArg(args, "delivery_class")
+		if pending == nil && claim != "" && (hasResult || deliveryClass != "progress") {
 			// Stable reconciliation identity, not a new work claim. A changed body
 			// under this identity is rejected by the server's idempotency contract.
 			sum := sha256.Sum256([]byte("accepted-reply:" + messageID + ":" + claim))
@@ -1330,7 +1331,7 @@ func callMCPTool(ctx context.Context, client *sessionClient, channelState *chann
 		// A progress reply without task_result is a status update on accepted
 		// work that is still running: it must not end the claim, or the real
 		// outcome can no longer be stored (feedback bad0e24b, 2026-10-16).
-		progressOnly := pending != nil && pending.workKind != "" && !hasResult && stringArg(args, "delivery_class") == "progress"
+		progressOnly := pending != nil && pending.workKind != "" && !hasResult && deliveryClass == "progress"
 		if pending != nil {
 			pending.opMu.Lock()
 			defer pending.opMu.Unlock()
@@ -1339,6 +1340,9 @@ func callMCPTool(ctx context.Context, client *sessionClient, channelState *chann
 			}
 			if pending.admissionPending() {
 				return nil, errors.New("delivery acceptance is still pending; no work has been exposed")
+			}
+			if pending.workKind != "" && !hasResult && deliveryClass == "coordination" {
+				return nil, errors.New("for a question on accepted work, use agent_send to the requester with the same conversation_id and delivery_class coordination. To finish the work, include an explicit task_result")
 			}
 			if !progressOnly {
 				clientMessageID = pending.replyClientID
@@ -1351,6 +1355,10 @@ func callMCPTool(ctx context.Context, client *sessionClient, channelState *chann
 		defaultCoordinationImmediate(args, body, hasResult || pending != nil && pending.workKind != "")
 		copyQueuePolicy(args, body, channelState)
 		if claim != "" {
+			// Without local state only the server knows whether this claim holds work.
+			if pending == nil && !hasResult && deliveryClass == "coordination" {
+				body["delivery_class"] = deliveryClass
+			}
 			body["claim_id"] = claim
 		}
 		if progressOnly {
