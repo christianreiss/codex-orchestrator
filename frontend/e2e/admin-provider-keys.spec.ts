@@ -76,7 +76,7 @@ async function providerKeys(page: Page, options: Options = {}) {
         key_order: keyOrder(p.provider),
         current_key_id: keyOrder(p.provider)[0] ?? null,
         preferred_key_id: preferred[p.provider] ?? null,
-        preferred_leads: preferred[p.provider] != null && keyOrder(p.provider)[0] === preferred[p.provider],
+        preferred_leads: keys.some((k) => k.id === preferred[p.provider] && usableKey(k) && !creditOf(k)?.exhausted),
       };
     });
 
@@ -496,8 +496,8 @@ test("uses a chosen key first and stops on request", async ({ page }) => {
   await expect(rowOf(page, "Second")).toContainText("Preferred");
   await expect(rowOf(page, "Primary")).not.toContainText("In use");
   await expect(page.locator("#provider-openai")).toContainText("Requests go to Second, then Primary.");
-  await expect(page.getByTestId("preferred-summary")).toContainText("Second is used first, ahead of this order, while its credit lasts.");
-  await expect(page.getByRole("tabpanel", { name: "OpenAI keys" }).getByRole("status").filter({ hasText: "Second is now used first while its credit lasts" })).toBeAttached();
+  await expect(page.getByTestId("preferred-summary")).toContainText("Second is used first, ahead of this order. When the provider refuses it, the next key takes over until it works again.");
+  await expect(page.getByRole("tabpanel", { name: "OpenAI keys" }).getByRole("status").filter({ hasText: "Second is now used first" })).toBeAttached();
 
   // Deleting a key that is not in use says nothing changes for traffic.
   await rowAction(page, "Primary", "Delete key");

@@ -202,8 +202,9 @@ export async function registerAdminProviderKeyRoutes(
           key_order: order,
           current_key_id: order[0] ?? null,
           preferred_key_id: preferredRow?.id ?? null,
-          // The preferred key leads the order now; false while its credit is used up (or it is paused/invalid).
-          preferred_leads: preferredRow !== null && order[0] === preferredRow.id,
+          // The same test requestOrder applies: a usable preferred key leads unless its credit is used up.
+          preferred_leads:
+            preferredRow !== null && order.includes(preferredRow.id) && !(preferredRow.credit?.exhausted ?? false),
         };
       }),
       // Where a key is pinned: as its API's default and by how many gateway keys.

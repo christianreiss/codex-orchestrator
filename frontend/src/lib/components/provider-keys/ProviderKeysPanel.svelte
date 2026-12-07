@@ -203,7 +203,7 @@
     },
     onSuccess: (_result, { key, previous }) => {
       const text = key
-        ? `${key.label} is now used first while its credit lasts`
+        ? `${key.label} is now used first${key.credit ? " while its credit lasts" : ""}`
         : `${previous?.label ?? "The key"} is no longer used first; the normal order applies`;
       announcement = text;
       toast.success(text);

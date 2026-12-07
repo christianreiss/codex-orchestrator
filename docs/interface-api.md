@@ -541,7 +541,8 @@ provider API key stored server-side in `provider_api_keys` (see
   new cycle, a correction or a renewal the probe or traffic sees) it leads again;
   the choice stays until an admin clears it or the key is deleted. A paused or
   invalid preferred key is no candidate and changes nothing; a cooling one moves
-  last like any other. A **pinned key** goes first, ahead of the preferred key and the credit tiers:
+  last like any other. A preferred key without a credit has no used-up state, so
+  it leads whenever it is not cooling; a provider refusal only cools it. A **pinned key** goes first, ahead of the preferred key and the credit tiers:
   the route's `provider_key_id` (the gateway key's own beside its own `upstream`
   source, otherwise the surface's `api_surface_provider_key_<surface>`). It is a
   start, not a limit: on failure the order continues with the remaining keys as

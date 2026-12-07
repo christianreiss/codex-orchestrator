@@ -113,8 +113,10 @@
     {/if}
     {#if preferred}
       <p class="text-body-sm text-muted-foreground" data-testid="preferred-summary">
-        {#if preferredLeads}
+        {#if preferredLeads && preferred.credit}
           {preferred.label} is used first, ahead of this order, while its credit lasts. When it is used up, the order above applies by itself.
+        {:else if preferredLeads}
+          {preferred.label} is used first, ahead of this order. When the provider refuses it, the next key takes over until it works again.
         {:else}
           {preferred.label} is chosen to be used first, but {preferred.credit?.exhausted ? "its credit is used up" : "it cannot be used now"}: the order above applies until it can be used again.
         {/if}
@@ -167,7 +169,7 @@
                 <div class="break-words font-medium [overflow-wrap:anywhere]">
                   {entry.label}
                   {#if entry.id === provider.current_key_id}<Badge class="ml-1 align-middle">In use</Badge>{/if}
-                  {#if entry.id === provider.preferred_key_id}<Badge variant={preferredLeads ? "info" : "outline"} class="ml-1 align-middle" title={preferredLeads ? "Used first while its credit lasts." : "Chosen to be used first; the normal order applies while it cannot be used."}>{preferredLeads ? "Preferred" : "Preferred, on hold"}</Badge>{/if}
+                  {#if entry.id === provider.preferred_key_id}<Badge variant={preferredLeads ? "info" : "outline"} class="ml-1 align-middle" title={preferredLeads ? (entry.credit ? "Used first while its credit lasts." : "Used first.") : "Chosen to be used first; the normal order applies while it cannot be used."}>{preferredLeads ? "Preferred" : "Preferred, on hold"}</Badge>{/if}
                   {#if pinnedWhere(entry, provider.base_path)}<Badge variant="secondary" class="ml-1 align-middle" title={`Tried first for ${pinnedWhere(entry, provider.base_path)}, ahead of the failover order.`}>Pinned</Badge>{/if}
                 </div>
                 <code class="whitespace-nowrap font-mono text-caption text-muted-foreground">{entry.key_hint}</code>

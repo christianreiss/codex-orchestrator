@@ -451,6 +451,13 @@ describe('/admin/provider-keys', () => {
       await h.app.inject({ method: 'POST', url: `/admin/provider-keys/${late.id}/credit`, payload: { remaining_cents: 5_000 } });
       expect(await openai()).toMatchObject({ key_order: [late.id, soon.id, plain.id], preferred_leads: true });
 
+      // Used up and first anyway (every other key paused): still on hold, not leading.
+      await h.app.inject({ method: 'POST', url: `/admin/provider-keys/${late.id}/credit`, payload: { remaining_cents: 0 } });
+      for (const id of [soon.id, plain.id]) await h.app.inject({ method: 'POST', url: `/admin/provider-keys/${id}/state`, payload: { state: 'paused' } });
+      expect(await openai()).toMatchObject({ key_order: [late.id], current_key_id: late.id, preferred_leads: false });
+      for (const id of [soon.id, plain.id]) await h.app.inject({ method: 'POST', url: `/admin/provider-keys/${id}/state`, payload: { state: 'active' } });
+      await h.app.inject({ method: 'POST', url: `/admin/provider-keys/${late.id}/credit`, payload: { remaining_cents: 5_000 } });
+
       // A paused key cannot be chosen; another provider's key and bad bodies are refused.
       await h.app.inject({ method: 'POST', url: `/admin/provider-keys/${plain.id}/state`, payload: { state: 'paused' } });
       const paused = await prefer({ provider: 'openai', key_id: plain.id });
