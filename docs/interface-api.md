@@ -7029,6 +7029,9 @@ receives at most one per ten-minute interval, naming every reason due in that sc
 whose sender still waits). A work-state report by that agent cancels reminders its
 receiver has not claimed yet (`last_error_code: supervisor_reminder_answered`) and
 counts as progress even with an unchanged body while a reminder is outstanding.
+A known result on the awaited `message_id` ends handoff reminders and
+`handoff_unanswered` escalation even while the requester is offline. The notice
+for a pending handoff names the shared message ID when its recipient is a participant.
 A handoff reminder is not due while the awaited agent showed progress in the
 interval; a worker that keeps reporting progress is deliberately not nudged.
 

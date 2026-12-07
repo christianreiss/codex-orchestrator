@@ -1,12 +1,59 @@
+import { randomUUID } from 'node:crypto';
 import type { OwnerMutationContext } from '../../control-plane/state/runtime.js';
+import type { StateRow } from '../../control-plane/state/catalog.js';
 import type { Keyring } from '../../security/keyring.js';
 import { agentWorkDependencies } from '../../db/schema.js';
 import { stageUpdate } from '../../control-plane/state/rows.js';
 import { stageCoordinationNotice } from '../../control-plane/state/coordination-notices.js';
 import { stageSupervisorAttention } from './notices.js';
 import type { SupervisorRemind } from './reminders.js';
-import { SUPERVISOR } from './policy.js';
+import { hasHandoffResult, SUPERVISOR } from './policy.js';
 import { isEngine } from '../../util/engine.js';
+
+function insertDependency(ctx: OwnerMutationContext, row: StateRow<'agentWorkDependencies'>) {
+  ctx.draft.upsert('agentWorkDependencies', row);
+  ctx.write(async (tx) => tx.insert(agentWorkDependencies).values(row));
+}
+
+/** Work can be accepted and finished between scans, before an accepted-work edge exists. */
+export function stageExplicitResultNotice(
+  ctx: OwnerMutationContext,
+  keyring: Keyring,
+  work: StateRow<'agentWorkStates'>,
+  message: StateRow<'agentBusMessages'>,
+  session: StateRow<'agentSessions'> | undefined,
+  now: string,
+) {
+  const edges = ctx.draft.table('agentWorkDependencies');
+  const notified = edges.by('messageId', message.id).some(
+    (edge) => edge.waiterAddressId === work.addressId && edge.status === 'notified',
+  );
+  if (!notified) {
+    if (!session) return;
+    const notice = stageCoordinationNotice(
+      ctx,
+      keyring,
+      session,
+      `SUPERVISOR/1: Work ${message.id} has a durable result (${message.taskResultStatus}). Read the original result, notify your dependents and update agent_work_state. Do not repeat completed work.`,
+      { deliveryClass: 'coordination' },
+    );
+    if (!notice) return;
+    const requester = message.senderAddressId === work.addressId;
+    insertDependency(ctx, {
+      id: requester && !edges.get(message.id) ? message.id : randomUUID(),
+      waiterAddressId: work.addressId,
+      dependencyAddressId: requester ? message.targetAddressId : message.senderAddressId,
+      messageId: message.id,
+      workflowTaskId: null,
+      status: 'notified',
+      reminderAt: null,
+      createdAt: message.acceptedAt ?? message.createdAt,
+      updatedAt: now,
+    });
+  }
+  if (!work.reminderAt)
+    stageUpdate(ctx, 'agentWorkStates', work.addressId, { reminderAt: now, version: work.version + 1 });
+}
 
 export function stageSupervisorDependencies(
   ctx: OwnerMutationContext,
@@ -53,8 +100,7 @@ export function stageSupervisorDependencies(
       createdAt,
       updatedAt: timestamp,
     };
-    ctx.draft.upsert('agentWorkDependencies', row);
-    ctx.write(async (tx) => tx.insert(agentWorkDependencies).values(row));
+    insertDependency(ctx, row);
   };
   for (const message of ctx.draft.table('agentBusMessages').all()) {
     if (
@@ -110,7 +156,7 @@ export function stageSupervisorDependencies(
       stageUpdate(ctx, 'agentWorkDependencies', edge.id, { status: 'canceled', updatedAt: timestamp });
       continue;
     }
-    if (result && result !== 'unknown') {
+    if (hasHandoffResult(result)) {
       if (
         waiterSession &&
         stageCoordinationNotice(

@@ -64,7 +64,13 @@ whose subagents run for hours answers a reminder by reporting `working` again,
 with a `reason` if it helps the operator. `waiting_agent` needs a fleet agent or a
 work message and must not be used for native children.
 
-Durable results notify their dependents without repeating the task.
+A stored `succeeded`, `failed` or `blocked` result ends handoff reminders and
+unanswered-handoff escalation for an explicit wait on that message. The requester
+receives its result notice when its session can receive mail and updates its own
+work state.
+A wait registered by agent address alone continues until the requester updates
+it. Handoff reminders identify the requester and the shared work message, or
+say that the wait has no shared work message.
 A handoff unanswered for another five minutes creates operator attention. Explicit
 wait cycles create attention and notify the named coordinator. User-input waits,
 open questions and observed idle sessions do not authorize process termination.

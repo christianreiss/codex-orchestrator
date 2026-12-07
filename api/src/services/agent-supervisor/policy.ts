@@ -38,6 +38,9 @@ export function supervisorEnabled(s: OwnerStateSnapshot) {
     s.setting('agent_messaging_enabled') === '1'
   );
 }
+export function hasHandoffResult(status: string | null | undefined): boolean {
+  return !!status && status !== 'unknown';
+}
 export function waitCycle(s: OwnerStateSnapshot, start: string): boolean {
   const seen = new Set<string>();
   let id: string | null = start;
@@ -45,7 +48,10 @@ export function waitCycle(s: OwnerStateSnapshot, start: string): boolean {
     if (seen.has(id)) return id === start;
     seen.add(id);
     const work = s.table('agentWorkStates').get(id);
-    id = work?.state === 'waiting_agent' && !work.paused ? work.waitingForAddressId : null;
+    if (work?.state !== 'waiting_agent' || work.paused) return false;
+    const message = work.waitingForMessageId ? s.messages.get(work.waitingForMessageId) : undefined;
+    if (hasHandoffResult(message?.taskResultStatus)) return false;
+    id = work.waitingForAddressId;
   }
   return false;
 }
