@@ -110,7 +110,13 @@ func claudePluginArgs(args []string, receiver bool) ([]string, error) {
 		hook := map[string]any{"type": "command", "command": command, "timeout": 5}
 		hooks["SessionStart"] = []any{map[string]any{"hooks": []any{hook}}}
 		for _, event := range []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "SubagentStop", "Elicitation", "ElicitationResult", "Stop", "StopFailure", "SessionEnd"} {
-			entry := map[string]any{"hooks": []any{map[string]any{"type": "command", "command": quote(binary) + " agent activity-event", "timeout": 1}}}
+			activityCommand := quote(binary) + " agent activity-event"
+			timeout := 1
+			if ClaudeWriterHook(event) {
+				activityCommand += " " + event
+				timeout = 6 // Outlast the five-second local decision.
+			}
+			entry := map[string]any{"hooks": []any{map[string]any{"type": "command", "command": activityCommand, "timeout": timeout}}}
 			prior, _ := hooks[event].([]any)
 			hooks[event] = append(prior, entry)
 		}

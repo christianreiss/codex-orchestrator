@@ -3282,8 +3282,13 @@ parent for that exact native ID. Other wrappers and native identity changes
 still acquire their own lock. A transcript reported by the SessionStart hook
 (for example one picked in the resume picker) while a headless delivery turn
 still holds its writer lock is refused with `native_session_busy` but kept
-pending: the receiver's identity polls claim the lock once that turn ends, then
-bind the transcript and take over its address. From then on the relay finds the
+pending. The Claude picker displays a warning identifying the occupied
+conversation. A prompt or tool call in that picker rechecks the local writer
+lock. While another session holds the lock, Claude rejects the prompt or denies
+the tool call and explains how to continue. The current holder can keep working,
+and picking a different transcript clears the conflict. Once the writer is
+free, the next prompt, tool call or receiver identity poll can claim it. The
+receiver then binds the transcript and takes over its address. The relay finds the
 lock held and defers (`native_session_busy`) instead of resuming the transcript
 headlessly beside the open session.
 
@@ -3706,7 +3711,7 @@ Contract: [agent-roles.md](agent-roles.md). The module switch `roles_enabled` (d
 
 - **Identity and pinning.** The assignment hangs on the agent address, so `clx resume` of the same transcript keeps role and version; a fresh launch has none; a rebind with `continuity = reset` ends it.
 - **Session title.** The receiver's session-name reporter writes the native title as `(Name) (Label) task` and reports `(Label) task` to the server; a switch or release strips the old label.
-- **After compaction or resume.** The `SessionStart` hook (`cxx agent native-session`) reads `source`; on `resume` and `compact` it prints `hookSpecificOutput.additionalContext` with a `ROLE/1` anchor (role, version, sha, instruction to reload with `agent_role_current {include_core:true}`, and a warning for a withdrawn version). Any other source, a Grok-shaped payload or a failed lookup leaves stdout empty, as before.
+- **After compaction or resume.** The `SessionStart` hook (`cxx agent native-session`) reads `source`; on `resume` and `compact` it prints `hookSpecificOutput.additionalContext` with a `ROLE/1` anchor (role, version, sha, instruction to reload with `agent_role_current {include_core:true}`, and a warning for a withdrawn version). Other sources, Grok-shaped payloads and failed role lookups omit the role anchor. A confirmed local writer conflict takes precedence and displays the picker warning.
 
 ### Peer backlog presentations (cxx 0.9.110)
 

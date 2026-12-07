@@ -55,8 +55,9 @@ func RunCommand(args []string, stdin io.Reader, stdout, stderr io.Writer, versio
 	case "poll":
 		err = runPoll(args[1:], stdin, stdout, stderr)
 	case "activity-event":
-		// Observation is best effort and must never block a native hook.
-		_ = reportActivityHook(stdin)
+		// Telemetry is best effort. Only a confirmed transcript conflict
+		// produces a native hook decision.
+		_ = reportActivityHook(args[1:], stdin, stdout)
 	case "account-gate":
 		// Holds the hook while the scope's account is switched; it reports
 		// nothing and never fails (internal/accountgate).

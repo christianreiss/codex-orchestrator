@@ -215,7 +215,7 @@ func (r *autoReceiver) observeActivity(ctx context.Context, engine, nativeID, ge
 	}
 }
 
-func reportActivityHook(stdin io.Reader) error {
+func reportActivityHook(args []string, stdin io.Reader, stdout io.Writer) error {
 	var h struct {
 		SessionID string `json:"session_id"`
 		Event     string `json:"hook_event_name"`
@@ -224,24 +224,43 @@ func reportActivityHook(stdin io.Reader) error {
 		AgentID   string `json:"agent_id"`
 		ToolUseID string `json:"tool_use_id"`
 	}
-	if err := json.NewDecoder(io.LimitReader(stdin, 1<<20)).Decode(&h); err != nil {
-		return err
+	err := json.NewDecoder(io.LimitReader(stdin, 1<<20)).Decode(&h)
+	hook := agentportal.ActivityHook{NativeID: h.SessionID, Event: h.Event, Tool: h.Tool, Source: h.Source, AgentID: h.AgentID, ToolUseID: h.ToolUseID}
+	if err != nil {
+		if len(args) != 1 || !agentportal.ClaudeWriterHook(args[0]) {
+			return err
+		}
+		// Native supplies the event in the installed command too. Even a
+		// large paste or tool argument that exceeds our telemetry budget
+		// must check the launch's pending writer. Send no partial identity.
+		hook = agentportal.ActivityHook{Event: args[0]}
 	}
-	if subagentHook(h.AgentID) {
-		switch h.Event {
-		case "PermissionRequest", "PostToolUse", "PostToolUseFailure", "PermissionDenied", "Stop", "StopFailure", "SubagentStop":
+	if subagentHook(hook.AgentID) {
+		switch hook.Event {
+		case "PreToolUse", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "PostToolUseFailure", "PermissionDenied", "Stop", "StopFailure", "SubagentStop":
 		default:
 			return nil
 		}
 	}
-	timeout := activityHookTimeout(h.Event)
+	timeout := activityHookTimeout(hook.Event)
 	client, err := sessionClientFromEnv(timeout)
 	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	return client.receiver(ctx, "activity-hook", agentportal.ActivityHook{NativeID: h.SessionID, Event: h.Event, Tool: h.Tool, Source: h.Source, AgentID: h.AgentID, ToolUseID: h.ToolUseID}, nil)
+	err = client.receiver(ctx, "activity-hook", hook, nil)
+	if nativeSessionBusy(err) {
+		switch hook.Event {
+		case "UserPromptSubmit":
+			return writeJSON(stdout, map[string]string{"decision": "block", "reason": claudeWriterBusyMessage})
+		case "PreToolUse":
+			return writeJSON(stdout, map[string]any{"hookSpecificOutput": map[string]string{
+				"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": claudeWriterBusyMessage,
+			}})
+		}
+	}
+	return err
 }
 
 // subagentHook reports a hook that fired inside a subagent. Claude Code runs
@@ -256,7 +275,7 @@ func subagentHook(agentID string) bool {
 // Turn boundaries must outlive the broker's bounded serialized channel callback.
 // Other telemetry hooks keep their existing half-second budget.
 func activityHookTimeout(event string) time.Duration {
-	if event == "UserPromptSubmit" || event == "Stop" {
+	if agentportal.ClaudeWriterHook(event) || event == "Stop" {
 		return 5 * time.Second
 	}
 	return 500 * time.Millisecond

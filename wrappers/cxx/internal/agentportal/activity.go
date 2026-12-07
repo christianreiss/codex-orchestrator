@@ -36,6 +36,12 @@ type ActivityHook struct {
 	Observer bool `json:"observer,omitempty"`
 }
 
+// ClaudeWriterHook identifies the native decisions that can refuse work on
+// an occupied transcript before the model or tool runs.
+func ClaudeWriterHook(event string) bool {
+	return event == "UserPromptSubmit" || event == "PreToolUse"
+}
+
 func ClaudeActivity(h ActivityHook) ActivityObservation {
 	a := ActivityObservation{State: "unknown", Source: "claude-hooks"}
 	waiting := func(reason string) { a.State = "waiting"; a.WaitReason = &reason }
@@ -66,6 +72,21 @@ func (b *Broker) activityHook(w http.ResponseWriter, raw []byte) {
 	}
 	b.nativeMu.Lock()
 	defer b.nativeMu.Unlock()
+	// SessionStart can only warn. Recheck a picked transcript before native
+	// work begins so an occupied writer is fenced and a finished turn can
+	// hand over immediately, without waiting for the next receiver poll.
+	if b.session.Engine == "claude" && ClaudeWriterHook(h.Event) {
+		if b.nativeID == "" && b.pendingNativeID == "" && h.AgentID == "" && needsNativeWriter(h.NativeID) {
+			// A prompt can arrive before its concurrent SessionStart report.
+			b.pendingNativeID = h.NativeID
+		}
+		if b.pendingNativeID != "" && (h.NativeID == b.pendingNativeID || h.NativeID == "") {
+			if err := b.claimPendingWriterLocked(); err != nil {
+				writeNativeWriterError(w, err)
+				return
+			}
+		}
+	}
 	if b.approvals.native != b.nativeID {
 		b.approvals = claudeApprovals{native: b.nativeID}
 	}
@@ -286,7 +307,7 @@ func (b *Broker) channelDeliver(w http.ResponseWriter, request *http.Request, ra
 	if !b.hookActivityAt.IsZero() && b.hookActivityNativeID == b.nativeID {
 		evidenceAge = time.Since(b.hookActivityAt)
 	}
-	if b.session.Engine != "claude" || input.NativeID != b.nativeID ||
+	if b.session.Engine != "claude" || b.pendingNativeID != "" || input.NativeID != b.nativeID ||
 		(input.Timing == "after_turn" && ClaudeTurnBusy(&proof, evidenceAge)) {
 		writeBrokerError(w, 409, "native_boundary_changed", "Native turn boundary changed before submission")
 		return
