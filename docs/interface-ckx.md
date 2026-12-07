@@ -1135,7 +1135,9 @@ accepts new work nor renews or reconstructs a lost lease. `agent_task_result`
 retries the same result tuple; explicit terminal replies use a stable
 message/claim reconciliation identity. This does not recover the random reply
 identity from a different, lost local tracker; reconcile that stored work result
-with `agent_task_result`. Lost responses never trigger work replay.
+with `agent_task_result`. Lost responses never trigger work replay. For a question
+on accepted work, use `agent_send` to the requester with the same `conversation_id`
+and `delivery_class: coordination`. An explicit coordination reply requires a result.
 
 Replacement of an ordinary delivery with a missing transcript requires the signed-in admin action or `agent_fresh_start_approve` with the MCP operator bearer plus a host credential. A peer or wake cannot grant a replacement.
 

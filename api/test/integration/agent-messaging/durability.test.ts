@@ -657,8 +657,13 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     await expect(service.replyMessage(target.sessionId, target.bridgeToken, messageId, { ...reply, claimId }))
       .rejects.toMatchObject({ code: 'agent_task_result_not_accepted' });
     await service.acknowledgeSessionDelivery(target.sessionId, target.bridgeToken, messageId, { claimId, outcome: 'accepted' });
+    // Legacy receipts store the effective class. Recreate one via inheritance, then replay its persisted fields.
+    await db.update(agentBusMessages).set({ deliveryClass: 'coordination' }).where(eq(agentBusMessages.id, messageId));
     await expect(service.replyMessage(target.sessionId, target.bridgeToken, messageId, { ...reply, claimId }))
       .resolves.toMatchObject({ created: true });
+    await expect(service.replyMessage(target.sessionId, target.bridgeToken, messageId, {
+      ...reply, claimId, queue: { delivery_class: 'coordination' },
+    })).resolves.toMatchObject({ created: false });
     expect((await db.select().from(agentBusMessages).where(eq(agentBusMessages.id, messageId)))[0])
       .toMatchObject({ status: 'completed', taskResultStatus: 'unknown' });
   });
@@ -675,6 +680,15 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     const claimId = randomUUID();
     await service.claimForSession(target.sessionId, target.bridgeToken, claimId);
     await service.acknowledgeSessionDelivery(target.sessionId, target.bridgeToken, messageId, { claimId, outcome: 'accepted' });
+    const question = { claimId, clientMessageId: randomUUID(), content: 'Which target?', queue: { delivery_class: 'coordination' as const } };
+    await expect(service.replyMessage(target.sessionId, target.bridgeToken, messageId, { ...question, claimId: randomUUID() }))
+      .rejects.toMatchObject({ code: 'agent_messaging_lease_lost' });
+    await expect(service.replyMessage(target.sessionId, target.bridgeToken, messageId, question))
+      .rejects.toMatchObject({ status: 422, message: expect.stringMatching(/agent_send.*task_result/) });
+    const conversationId = String((sent.message as Record<string, unknown>).conversation_id);
+    await expect(service.sendMessage(target.sessionId, target.bridgeToken, {
+      to: source.address, content: question.content, queue: question.queue, clientMessageId: randomUUID(), conversationId,
+    })).resolves.toMatchObject({ created: true, message: { conversation_id: conversationId, delivery_class: 'coordination', kind: 'message' } });
     for (const content of ['accepted, deploying', 'half done']) {
       await expect(service.replyMessage(target.sessionId, target.bridgeToken, messageId, {
         content, clientMessageId: randomUUID(), claimId, queue: { delivery_class: 'progress' },
@@ -704,7 +718,7 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     const claimId = randomUUID();
     await service.claimForSession(target.sessionId, target.bridgeToken, claimId);
     await db.update(agentBusMessages).set({ leaseUntil: '2000-01-01T00:00:00Z' }).where(eq(agentBusMessages.id, id));
-    const reply = { claimId, content: 'reply', clientMessageId: randomUUID() };
+    const reply = { claimId, content: 'reply', clientMessageId: randomUUID(), queue: { delivery_class: 'coordination' as const } };
     await expect(service.replyMessage(target.sessionId, target.bridgeToken, id, { content: reply.content, clientMessageId: reply.clientMessageId }))
       .rejects.toMatchObject({ code: 'agent_messaging_lease_lost' });
     await expect(service.replyMessage(target.sessionId, target.bridgeToken, id, reply))

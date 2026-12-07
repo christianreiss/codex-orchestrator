@@ -344,6 +344,17 @@ describe.skipIf(!handle)('owned messaging lifecycle on MySQL', () => {
           claimId: nextClaim,
           outcome: 'accepted',
         });
+        const question = {
+          claimId: nextClaim, clientMessageId: randomUUID(), content: 'Which target?',
+          queue: { delivery_class: 'coordination' as const },
+        };
+        await expect(bus.replyMessage(peerId, peerToken, nextId, { ...question, claimId: randomUUID() }))
+          .rejects.toMatchObject({ code: 'agent_messaging_lease_lost' });
+        await expect(bus.replyMessage(peerId, peerToken, nextId, question))
+          .rejects.toMatchObject({ status: 422, message: expect.stringMatching(/agent_send.*task_result/) });
+        expect(store.snapshot().messages.get(nextId)?.status).toBe('accepted');
+        expect(store.snapshot().messages.by('replyToMessageId', nextId)).toHaveLength(0);
+        expect(store.snapshot().table('agentTaskResults').by('messageId', nextId)).toHaveLength(0);
         const progress = {
           claimId: nextClaim,
           clientMessageId: randomUUID(),
@@ -356,7 +367,8 @@ describe.skipIf(!handle)('owned messaging lifecycle on MySQL', () => {
         expect((await bus.replyMessage(peerId, peerToken, nextId, progress)).created).toBe(false);
         const finalReply = {
           claimId: nextClaim,
-          clientMessageId: randomUUID(),
+          clientMessageId: question.clientMessageId,
+          queue: question.queue,
           content: 'Finished with evidence',
           taskResult: { status: 'succeeded' as const, summary: 'Verified final result' },
         };

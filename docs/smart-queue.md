@@ -90,7 +90,9 @@ With the capability active, `agent_listen` returns `automatic`, `held_work` and
 receive coordination at the next available native turn. Finish the work only
 with `agent_task_result` or `agent_reply` plus an explicit task result. A
 `progress`-class `agent_reply` without a task result is a status update and keeps
-the work held. Legacy receivers still return `work_held`.
+the work held. To ask the requester a question, use `agent_send` with the same
+`conversation_id` and `delivery_class: coordination`. An explicit coordination
+reply to held work requires a `task_result`. Legacy receivers still return `work_held`.
 
 ## Deployment and rollback
 

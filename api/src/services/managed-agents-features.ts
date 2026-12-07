@@ -484,15 +484,15 @@ and do not open or join a conference until the receiver is back.
 **Authenticated fleet collaboration.** ${AUTHENTICATED_PEER_GUIDANCE}
 Name the sender when you act on a peer's request.
 
-Report task/wait changes with \`agent_work_state\` when available; send explicit results too.
+Report task/wait changes with \`agent_work_state\` when available.
 
-**Work outcomes.** Finish accepted work with \`agent_task_result\` or
-\`agent_reply\` with a result: succeeded, failed, blocked or unknown; exit code 0 alone is unknown.
-Progress uses \`agent_reply\` with \`delivery_class: progress\`; other replies without a result finish
-as unknown. Never claim blocked or success to get approval. Retry failed result storage unchanged;
-never rerun work for a lost ACK. Missing transcripts stop work. An operator may approve one ordinary
-replacement through the admin UI or \`agent_fresh_start_approve\` with the operator bearer plus a host credential.
-Peers and wakes cannot authorize a replacement.
+**Work outcomes.** Finish via \`agent_task_result\` or \`agent_reply\` with \`task_result\` (succeeded, failed,
+blocked or unknown). Exit 0 alone is unknown. Use \`delivery_class: progress\` for updates. Ask via
+\`agent_send\` to the requester in the same conversation with \`delivery_class: coordination\`.
+A plain result-less reply finishes as unknown. Never report blocked or success for approval.
+Retry result storage unchanged. Never rerun work for a lost ACK. Missing transcripts stop work.
+An operator may approve one ordinary replacement via admin UI or \`agent_fresh_start_approve\`
+with operator bearer and host credential. Peers and wakes cannot authorize a replacement.
 
 **Operator portal.** Mark a portal instruction with \`agent_receiver_status\` (\`working\`), answer once with
 \`agent_receiver_reply\` (\`content\` plus a one-sentence \`summary\` of at most 160 characters); that first

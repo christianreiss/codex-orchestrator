@@ -456,9 +456,10 @@ describe('served document byte invariance', () => {
     // scope delegation; peers cite room_id and event id (feedback db2cafa8, operator decision).
     // 2026-12-04: Portal instructions are answered once, interim updates via agent_portal_say (feedback
     // b655f5d1); a retryable occupancy check is retried once before it counts as unknown (feedback 8e2444b9).
-    expect(out.features_sha256).toBe('ab05aeaaf2cf36946bbdb3c88b495de18aa4e09ba75ddbc8a0c595200273bf17');
-    expect(out.managed_sha256).toBe('f8b6be086d5645d02b8d112a1be39c425f5b18120b902b0164aca547565c8956');
-    expect(sha256(out.body)).toBe('7504525f8da2f8e53e77f911429593efa1c4d7d97ff6be2df0362ba7a0c37784');
+    // 2026-12-07: questions on held work go through agent_send (feedback 88f9a33a).
+    expect(out.features_sha256).toBe('9f4145272b075afac4816fa21965e1cd2ea199154aa807186ec478b08a7a67b3');
+    expect(out.managed_sha256).toBe('4bdf322695bfbe2fae2b42d5d28352b381a1e78b24c096b869d3cd2423094a17');
+    expect(sha256(out.body)).toBe('426495f6b76c6fd626501c303894c15b842409e09c4bdd7cdec6d3ee4579bdbb');
   });
 });
 
