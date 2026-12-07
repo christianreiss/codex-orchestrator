@@ -235,18 +235,18 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// delivery turn held its writer stays pending, and the receiver's
 			// identity polls claim it once that turn ends.
 			b.nativeMu.Lock()
-			if pending := b.pendingNativeID; pending != "" && b.claimNativeWriterLocked(pending) {
-				b.nativeID, b.pendingNativeID = pending, ""
+			if b.pendingNativeID != "" {
+				_ = b.claimPendingWriterLocked()
 			}
 			b.nativeMu.Unlock()
 		} else if needsNativeWriter(identity.NativeID) {
 			b.nativeMu.Lock()
-			if !b.claimNativeWriterLocked(identity.NativeID) {
+			if err := b.claimNativeWriterLocked(identity.NativeID); err != nil {
 				if report {
 					b.pendingNativeID = identity.NativeID
 				}
 				b.nativeMu.Unlock()
-				writeBrokerError(w, 409, "native_session_busy", "Another wrapper owns this native session")
+				writeNativeWriterError(w, err)
 				return
 			}
 			if report {
@@ -791,18 +791,34 @@ func needsNativeWriter(nativeID string) bool {
 // claimNativeWriterLocked takes the transcript's writer lock, releasing the
 // previous one: a /clear changes native identity but retains this wrapper
 // owner. The caller holds nativeMu.
-func (b *Broker) claimNativeWriterLocked(nativeID string) bool {
+func (b *Broker) claimNativeWriterLocked(nativeID string) error {
 	if b.lockedNativeID == nativeID {
-		return true
+		return nil
 	}
 	lock, err := nativewriter.Acquire(b.session.Engine, nativeID)
 	if err != nil {
-		return false
+		return err
 	}
 	if b.nativeLock != nil {
 		b.nativeLock.Release()
 	}
 	b.nativeLock = lock
 	b.lockedNativeID = nativeID
-	return true
+	return nil
+}
+
+func (b *Broker) claimPendingWriterLocked() error {
+	if err := b.claimNativeWriterLocked(b.pendingNativeID); err != nil {
+		return err
+	}
+	b.nativeID, b.pendingNativeID = b.pendingNativeID, ""
+	return nil
+}
+
+func writeNativeWriterError(w http.ResponseWriter, err error) {
+	if errors.Is(err, ipc.ErrHeld) {
+		writeBrokerError(w, http.StatusConflict, "native_session_busy", "Another wrapper owns this native session")
+		return
+	}
+	writeBrokerError(w, http.StatusServiceUnavailable, "native_writer_unavailable", "Could not acquire the native session writer lock")
 }
