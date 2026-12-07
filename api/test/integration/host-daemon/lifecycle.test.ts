@@ -75,6 +75,29 @@ describe.skipIf(!handle)('durable host daemon lifecycle', () => {
     prompt: 'Return hello',
     client_message_id: randomUUID(),
   });
+  it('reports the active slot and fixed queue deadline for each agent spawn', async () => {
+    await service.configure(id, daemonSettingsSchema.parse({ enabled: true, max_parallel: 1 }));
+    const request = input();
+    await service.start(input(), 'other');
+    const offer = (await service.offer(id, generation))!;
+    await service.accept(id, offer.operation_id, offer.claim_id);
+    const started = await service.start(request, 'creator');
+    const status = await service.session(started.session_id, 'creator');
+    const expiry = new Date(Date.parse(status.operations[0]!.createdAt) + 600_000).toISOString();
+    const full = { stage: 'awaiting_offer', used_slots: 1, max_slots: 1, daemon_expires_at: null };
+    expect(started).toMatchObject({ status: 'queued', offer_expires_at: expiry, wait: full });
+    expect(status.operations[0]).toMatchObject({ offer_expires_at: expiry, wait: full });
+    await service.stop(offer.session_id, 'other');
+    expect(await service.start(request, 'creator')).toEqual(started);
+    await service.complete(id, offer.operation_id, offer.claim_id, { status: 'stopped', reply: '' });
+    expect(await service.start(request, 'creator')).toMatchObject({ offer_expires_at: expiry, wait: { ...full, used_slots: 0 } });
+    const offered = (await service.offer(id, generation))!;
+    expect((await service.session(started.session_id, 'creator')).operations[0]).toMatchObject({
+      status: 'offered', wait: { ...full, stage: 'awaiting_acceptance', used_slots: 0 },
+    });
+    await service.accept(id, offered.operation_id, offered.claim_id);
+    expect(await service.start(request, 'creator')).toMatchObject({ status: 'accepted', offer_expires_at: expiry, wait: null });
+  });
   it('checkpoints unchanged secure daemon beats without a transaction or retention scan', async () => {
     const connection = vi.spyOn(handle!.pool, 'getConnection');
     const sweep = vi.spyOn(service, 'sweep');
@@ -261,14 +284,20 @@ describe.skipIf(!handle)('durable host daemon lifecycle', () => {
     expect((await service.session(first.session_id)).status).toBe('closed');
   });
   it('expires a queued operation after ten minutes', async () => {
-    const start = await service.start(input(), 'agent:owner');
+    const request = input();
+    const start = await service.start(request, 'agent:owner');
+    const createdAt = new Date(Date.now() - 600_001).toISOString();
+    const deadline = new Date(Date.parse(createdAt) + 600_000).toISOString();
     await handle!.db
       .update(hostDaemonOperations)
-      .set({ createdAt: new Date(Date.now() - 600_001).toISOString() })
+      .set({ createdAt })
       .where(eq(hostDaemonOperations.id, start.operation_id));
     await service.disconnect(id, generation);
+    expect((await service.session(start.session_id)).operations[0]).toMatchObject({
+      status: 'queued', offer_expires_at: deadline, wait: { stage: 'offer_deadline_elapsed' },
+    });
     await service.sweep(id);
-    expect((await service.session(start.session_id)).operations[0]!.status).toBe('expired');
+    expect(await service.start(request, 'agent:owner')).toMatchObject({ status: 'expired', offer_expires_at: deadline, wait: null });
   });
   it('fences old sockets without allowing their disconnect to evict the new generation', async () => {
     const original = (await service.settings(id)).runtime!;

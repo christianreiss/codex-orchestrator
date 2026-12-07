@@ -5618,8 +5618,22 @@ without reporting it. A changed mailbox/native binding rejects completion.
 
 MCP tools: `agent_spawn` takes `host_id`, `engine`, optional absolute `cwd`,
 `title`, `prompt`, and stable UUID `client_message_id`. It returns
-`operation_id` and logical `session_id`. `agent_spawn_status` reads that session
-and its eventual agent address; omit `session_id` to discover enabled hosts and readiness. Use direct messaging for conversation.
+`operation_id`, logical `session_id`, the operation's stored `status`, and
+`offer_expires_at` (ten minutes after creation). A successful replay keeps
+the IDs and deadline and reports the current state. `agent_spawn_status`
+returns the same status, deadline and `wait` fields per operation, along with
+the session's eventual agent address. Omit `session_id` to discover enabled
+hosts and readiness. Use direct messaging for conversation.
+
+While queued or offered, `wait.stage` is `awaiting_offer` or
+`awaiting_acceptance`. Compare `wait.used_slots` with `wait.max_slots` to
+see whether the host is full at this observation. Running and stopping
+sessions occupy slots. Queued and offered work can also wait for a daemon
+or engine to become ready. A timed host's `wait.daemon_expires_at` can
+end admission before the offer deadline. After the first deadline passes,
+a pending operation shows `daemon_deadline_elapsed` or `offer_deadline_elapsed`
+until its stored status changes. Accepted and terminal operations have
+`wait: null`.
 `agent_stop` stops only helpers created by the calling agent; operators may
 stop any remote session. Stop is cooperative, followed after 30 seconds by
 SIGTERM and ten seconds later by SIGKILL to the owned process group. Offline

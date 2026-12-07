@@ -2582,8 +2582,10 @@ for the receiver's identity polls.)
 
 MCP tools: `agent_spawn` takes `host_id`, `engine`, optional absolute `cwd`,
 `title`, `prompt`, and stable UUID `client_message_id`. It returns
-`operation_id` and logical `session_id`. `agent_spawn_status` reads that session
-and its eventual agent address. Use existing messaging/calls for conversation.
+`operation_id`, logical `session_id`, operation `status`, the fixed
+`offer_expires_at` and the current `wait` snapshot. `agent_spawn_status`
+reads the session, its eventual agent address, and each operation's deadline,
+wait stage and occupied/maximum slots. See the [daemon API fields](interface-api.md#optional-host-execution-daemon). Use existing messaging/calls for conversation.
 `agent_stop` stops only helpers created by the calling agent; operators may
 stop any remote session. Stop is cooperative, followed after 30 seconds by
 SIGTERM and ten seconds later by SIGKILL to the owned process group. Offline
