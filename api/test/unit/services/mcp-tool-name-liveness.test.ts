@@ -74,6 +74,7 @@ const NON_TOOL_TOKENS: Record<string, string> = {
   author_role: 'agent_chat_read event field the server stamps "owner" for the fleet owner, not a tool.',
   tier_check: 'advisor_ask kind value, not a tool.',
   delivery_class: 'Explicit queue routing argument.',
+  task_result: 'Explicit outcome argument on agent_reply for accepted work.',
   include_core: 'agent_role_current argument that returns the pinned role instructions, not a tool.',
   allow_implicit_invocation: 'skill_list listing field gating implicit Skill use, not a tool.',
   coalesce_key: 'Explicit pending event stream key.',
