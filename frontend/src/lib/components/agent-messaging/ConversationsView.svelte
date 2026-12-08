@@ -9,11 +9,12 @@
   import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
   import * as Table from "$lib/components/ui/table";
   import MessageSquare from "@lucide/svelte/icons/message-square";
-  import { DataTable, ListDetail } from "$lib/components/page";
+  import { DataTable, ListDetail, StateBlock } from "$lib/components/page";
   import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
   import { authStore } from "$lib/stores/auth";
-  import { agentConversationCancelMutation, agentMessagingConversationsQuery } from "$lib/api/agentMessaging";
+  import { agentConversationCancelMutation, agentMessagingConversationsQuery, agentMessagingTranscriptQuery } from "$lib/api/agentMessaging";
   import type { AgentConversation } from "$lib/api/agentMessaging";
+  import MessageThread from "./MessageThread.svelte";
   import { routeLabel } from "./messaging-labels";
   import type { MessagingFilters } from "./messaging-filters.svelte";
 
@@ -29,9 +30,16 @@
   );
   const cancel = agentConversationCancelMutation();
   const canMutate = $derived($authStore.can("agent_messaging.manage"));
+  const canReveal = $derived($authStore.can("agent_messaging.reveal_content"));
 
   let selected = $state<AgentConversation | null>(null);
   let detailOpen = $state(false);
+  // The open conversation, decoded. Newest 250 messages, shown oldest first.
+  const transcript = createQuery(
+    reactiveOptions(() =>
+      agentMessagingTranscriptQuery({ conversationId: selected?.id, limit: 250, enabled: detailOpen && canReveal && selected !== null }),
+    ),
+  );
   let cancelTarget = $state<AgentConversation | null>(null);
 
   function inspect(item: AgentConversation) {
@@ -92,17 +100,25 @@
   {/snippet}
   {#snippet detail()}
     {#if selected}
-      <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-body-sm">
-        <dt class="text-muted-foreground">Status</dt><dd>{selected.status}</dd>
-        <dt class="text-muted-foreground">Messages</dt><dd>{selected.next_sequence - 1}</dd>
-        <dt class="text-muted-foreground">Started</dt><dd><Timestamp value={selected.created_at} /></dd>
-        <dt class="text-muted-foreground">Last activity</dt><dd><Timestamp value={selected.last_activity_at} /></dd>
-        {#if selected.canceled_at}
-          <dt class="text-muted-foreground">Canceled</dt><dd><Timestamp value={selected.canceled_at} />{selected.canceled_by ? ` by ${selected.canceled_by}` : ""}{selected.cancel_reason ? ` · ${selected.cancel_reason}` : ""}</dd>
+      <div class="flex h-full min-h-0 flex-col gap-3">
+        <p class="text-caption text-muted-foreground">
+          <Badge variant={selected.status === "open" ? "success" : "secondary"}>{selected.status}</Badge>
+          · {selected.next_sequence - 1} messages · started <Timestamp value={selected.created_at} />
+          {#if selected.canceled_at} · canceled <Timestamp value={selected.canceled_at} />{selected.canceled_by ? ` by ${selected.canceled_by}` : ""}{selected.cancel_reason ? ` · ${selected.cancel_reason}` : ""}{/if}
+          <span class="inline-flex items-center gap-1 font-mono">· {selected.id.slice(0, 8)}<CopyButton value={selected.id} variant="ghost" size="icon" class="h-7 w-7 shrink-0" aria-label="Copy conversation ID" toastMessage="Conversation ID copied" /></span>
+        </p>
+        {#if !canReveal}
+          <StateBlock state="denied" capability="agent_messaging.reveal_content" message="Message text is hidden" />
+        {:else if $transcript.isPending}
+          <StateBlock state="loading" />
+        {:else if $transcript.isError}
+          <StateBlock state="error" cause={$transcript.error} message={$transcript.error.message} onRetry={() => $transcript.refetch()} />
+        {:else if !$transcript.data?.messages.length}
+          <StateBlock state="empty" message="No messages in this conversation yet." />
+        {:else}
+          <MessageThread messages={$transcript.data.messages} label={`Messages between ${title(selected)}`} follow class="min-h-0 flex-1" />
         {/if}
-        <dt class="text-muted-foreground">ID</dt><dd class="flex items-center gap-1 font-mono text-caption"><span class="min-w-0 break-all">{selected.id}</span><CopyButton value={selected.id} variant="ghost" size="icon" class="h-7 w-7 shrink-0" aria-label="Copy conversation ID" toastMessage="Conversation ID copied" /></dd>
-      </dl>
-      <p class="mt-3 text-body-sm text-muted-foreground">Open until a participant, an administrator, or the master switch cancels it.</p>
+      </div>
     {/if}
   {/snippet}
   {#snippet footer()}

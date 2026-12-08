@@ -165,6 +165,10 @@ export interface AgentMessageMetadata {
   canceled_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Decoded body; only present on the reveal-gated transcript read. */
+  content?: string;
+  /** The agent's explicit task reports, oldest first; only on the transcript read. */
+  task_results?: Array<{ claim_id: string; created_at: string; task_result: { status: string; summary: string } }>;
 }
 
 export interface AgentMessagingToggleResult {
@@ -283,6 +287,38 @@ export function agentMessagingMessagesQuery(
     queryFn: () =>
       api.get<{ messages: AgentMessageMetadata[] }>(`/admin/agent-messaging/messages${query}`),
     enabled,
+  };
+}
+
+/**
+ * The same selection as `agentMessagingMessagesQuery`, each message with its
+ * decoded body (`agent_messaging.reveal_content`). The server writes one audit
+ * row per read. `gcTime: 0` keeps decoded text out of the cache once no view
+ * shows it any more.
+ */
+export function agentMessagingTranscriptQuery(
+  filters: AgentMessageFilters = {},
+): CreateQueryOptions<{ messages: AgentMessageMetadata[] }, Error> {
+  const conversationId = normalizedText(filters.conversationId);
+  const messageId = normalizedText(filters.messageId);
+  const status = normalizedText(filters.status) as AgentMessageStatus | undefined;
+  const limit = normalizedLimit(filters.limit);
+  const enabled = filters.enabled !== false;
+  return {
+    queryKey: [
+      ...agentMessagingKeys.messages,
+      "transcript",
+      { conversation_id: conversationId ?? null, message_id: messageId ?? null, status: status ?? null, limit, enabled },
+    ] as const,
+    queryFn: () =>
+      api.post<{ messages: AgentMessageMetadata[] }>("/admin/agent-messaging/messages/read", {
+        conversation_id: conversationId,
+        message_id: messageId,
+        status,
+        limit,
+      }),
+    enabled,
+    gcTime: 0,
   };
 }
 

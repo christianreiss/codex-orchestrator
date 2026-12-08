@@ -1490,6 +1490,21 @@ export class AgentMessagingService {
     return this.admin.listAdminMessages(options);
   }
 
+  async readAdminMessages(options: { conversationId?: string; messageId?: string; status?: string; limit?: number }): Promise<Record<string, unknown>> {
+    const read = await this.admin.readAdminMessages(options) as { messages: Array<Record<string, unknown> & { id: string }> };
+    const ids = read.messages.map((message) => message.id);
+    const reports = ids.length
+      ? await this.db.select().from(agentTaskResults).where(inArray(agentTaskResults.messageId, ids)).orderBy(asc(agentTaskResults.createdAt))
+      : [];
+    const byMessage = new Map<string, Array<Record<string, unknown>>>();
+    for (const r of reports) {
+      const list = byMessage.get(r.messageId) ?? [];
+      list.push({ claim_id: r.claimId, created_at: r.createdAt, task_result: taskResultSchema.parse(JSON.parse(decrypt(r.bodyEnc, this.keyring))) });
+      byMessage.set(r.messageId, list);
+    }
+    return { messages: read.messages.map((message) => ({ ...message, task_results: byMessage.get(message.id) ?? [] })) };
+  }
+
   async revealMessage(messageId: string): Promise<Record<string, unknown>> {
     const revealed = await this.admin.revealMessage(messageId);
     const results = await this.db.select().from(agentTaskResults).where(eq(agentTaskResults.messageId, normalizeUuid(messageId, 'message_id'))).orderBy(asc(agentTaskResults.createdAt));

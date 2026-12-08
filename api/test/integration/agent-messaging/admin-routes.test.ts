@@ -5,6 +5,7 @@ import {
   adminEvents,
   agentBusAddresses,
   agentBusMessages,
+  agentTaskResults,
 } from '../../../src/db/schema.js';
 import { envelopePlugin } from '../../../src/http/plugins/envelope.js';
 import { requestIdPlugin } from '../../../src/http/plugins/request-id.js';
@@ -18,6 +19,9 @@ import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 const MESSAGE_ID = '11111111-1111-4111-8111-111111111111';
 const ADDRESS_ID = '22222222-2222-4222-8222-222222222222';
 const PLAINTEXT = 'private agent message';
+const CONVERSATION_ID = '33333333-3333-4333-8333-333333333333';
+const OTHER_CONVERSATION_ID = '44444444-4444-4444-8444-444444444444';
+const OTHER_MESSAGE_ID = '55555555-5555-4555-8555-555555555555';
 const keyring = testKeyring();
 const apps: Array<ReturnType<typeof Fastify>> = [];
 
@@ -102,6 +106,58 @@ describe('Agent Messaging admin route presentation', () => {
     } finally {
       unsubscribe();
     }
+  });
+
+  it('reads a conversation transcript with decoded bodies and one audit row per read', async () => {
+    const db = seedDb();
+    db.tables.set(agentBusMessages, [
+      { id: MESSAGE_ID, conversationId: CONVERSATION_ID, sequence: 1, senderAddressId: ADDRESS_ID, targetAddressId: ADDRESS_ID, kind: 'message', status: 'completed', createdAt: '2026-07-31T00:00:01.000Z', contentEnc: encrypt(PLAINTEXT, keyring) },
+      { id: OTHER_MESSAGE_ID, conversationId: OTHER_CONVERSATION_ID, sequence: 1, senderAddressId: ADDRESS_ID, targetAddressId: ADDRESS_ID, kind: 'message', status: 'completed', createdAt: '2026-07-31T00:00:02.000Z', contentEnc: encrypt('other conversation', keyring) },
+    ]);
+    db.tables.set(agentTaskResults, [
+      { messageId: MESSAGE_ID, claimId: 'claim-1', createdAt: '2026-07-31T00:00:03.000Z', bodyEnc: encrypt(JSON.stringify({ status: 'succeeded', summary: 'done' }), keyring) },
+    ]);
+    const { app } = await buildApp(db);
+    const observed: string[] = [];
+    const unsubscribe = wsPublisher.subscribe((event) => observed.push(event.type));
+
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/admin/agent-messaging/messages/read',
+        payload: { conversation_id: CONVERSATION_ID, limit: 50 },
+      });
+
+      expect(response.statusCode).toBe(200);
+      const messages = response.json().messages as Array<Record<string, unknown>>;
+      expect(messages).toEqual([expect.objectContaining({
+        id: MESSAGE_ID,
+        content: PLAINTEXT,
+        task_results: [expect.objectContaining({ claim_id: 'claim-1', task_result: { status: 'succeeded', summary: 'done' } })],
+      })]);
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(observed).not.toContain('agent_messaging.messages.revealed');
+      expect(db.tables.get(adminEvents)).toEqual([
+        expect.objectContaining({
+          type: 'agent_messaging.messages.revealed',
+          payload: { conversation_id: CONVERSATION_ID, message_id: null, count: 1, admin_user_id: 7 },
+        }),
+      ]);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('keeps the listing content-free and rejects unknown read fields', async () => {
+    const { app, db } = await buildApp();
+
+    const listing = await app.inject({ method: 'GET', url: '/admin/agent-messaging/messages' });
+    expect(listing.statusCode).toBe(200);
+    expect(JSON.stringify(listing.json())).not.toContain(PLAINTEXT);
+
+    const unknown = await app.inject({ method: 'POST', url: '/admin/agent-messaging/messages/read', payload: { include: 'all' } });
+    expect(unknown.statusCode).toBe(422);
+    expect(db.tables.get(adminEvents) ?? []).toEqual([]);
   });
 
   it('keeps the service event as the single live event while persisting the route audit', async () => {

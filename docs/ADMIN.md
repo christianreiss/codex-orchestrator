@@ -272,9 +272,11 @@ that window rather than instantly; no restart is needed.
 - Any authenticated active admin role may inspect that metadata. Address alias
   and enable changes, global/host switches, conversation cancellation, redrive,
   and reveal require `owner` or `admin`. Message rows never include content.
-  **Reveal content** is an explicit audited POST whose response is `no-store`
-  and `no-cache`; the page keeps one closeable plaintext reveal at a time and
-  clears it when the caller's role, filters, or loaded result set changes.
+  With `agent_messaging.reveal_content` the conversation sidebar and the
+  Delivery log show the messages decoded, as chat bubbles with their time, with
+  no reveal click: each load is one audited `POST /admin/agent-messaging/messages/read`
+  (`no-store`, `no-cache`), and the decoded text is not cached once no view
+  shows it. Without that grant the views stay metadata-only.
 - Delivery is ordered at least once and per-target FIFO. One target has at most
   one leased/accepted delivery, a delayed retry blocks later rows, attempts stop
   at 12, UTF-8 content is capped at 32 KiB, and TTL defaults to 24 hours (range

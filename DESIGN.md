@@ -302,7 +302,7 @@ This is a source audit, not a live visual acceptance report. All 45 `+page.svelt
 | `/admin/projects/[slug]/slop` | Inspect agents' design-review (slop) jobs, runs and findings, shown as “Design review”; read-only | Project shell, `DataTable`, `EventRow` detail, `StateBlock` | Long finding lists, many runs per job, 320 px file table scroll region |
 | `/admin/projects/[slug]/activity` | Inspect project events; history | Project shell, `EventFeed`, `DataTable`, diagnostics | Pagination, timestamp context, long JSON |
 | `/admin/project-changelog` | Read every project's changelog; history list | `PageShell`, shared changelog timeline (`Toolbar`, `DataTable`, `EventRow`) | Project filter, cross-project search, links back to project and card |
-| `/admin/agent-messaging` (Messaging) | Inspect coordination; list/history | `PageShell`, domain toolbar, address/conversation/delivery/group/conference views | Every subview, unreadable raw payloads, action scope |
+| `/admin/agent-messaging` (Messaging) | Inspect coordination; list/history | `PageShell`, domain toolbar, address/conversation/delivery/group/conference views; `MessageThread` (decoded chat bubbles with time, first speaker left, in the conversation sheet and the Delivery log) | Every subview, unreadable raw payloads, action scope; without `agent_messaging.reveal_content` (denied state in the sheet, "Content hidden" bubbles in the log), failed delivery (ring + status), mixed conversations in an unfiltered log (sender → target names), 390 px |
 | `/admin/workflows` | Find reusable instructions; list | `PageShell`, `Toolbar`, `DataTable`, module switch | Disabled versus empty, search, pagination, stale/denied |
 | `/admin/workflows/new` | Author one reusable goal; editor | Structured `WorkflowEditor`, `FormField`, `SaveState`, `DraftGuard` | Validation, retained drafts, typed inputs, accessible task ordering/dependencies; opt-in required source receipts and applicability validation |
 | `/admin/workflows/definitions/[slug]` | Inspect/edit versioned instructions; detail/editor | Goal/tasks/knowledge, version comparison, run preparation | CAS conflict retains draft; historical pinning; revert publishes a new version |
@@ -416,6 +416,20 @@ For UI implementation, run `npm run check` and `npm run test:e2e` from `frontend
 For step 1, verify documentation links/anchors, route inventory coverage, source citations, rule/check mappings and a documentation-only diff. Do not report unrun browser or production checks as passing.
 
 ## 10. Exception register
+
+Messaging transcript slice (2026-12-08): the conversation sheet and the Delivery
+log render agent messages as a chat (`agent-messaging/MessageThread.svelte`):
+decoded text in `bg-muted` (first speaker, left) and `bg-info-muted` (other, right)
+bubbles through the shared `MessageContent`, time under each bubble, the name
+where the speaker changes, `DaySeparator` between days. The sheet's thread owns
+its scrolling, opens at the newest message and follows only a reader already at
+the bottom (INT-8). Delivery plumbing stays visible where it needs action
+(status, error code, task report, Redrive, fresh start) and the rest folds behind
+**Delivery details**. The per-message **Reveal content** confirm is replaced by
+one audited read per load, at the owner's request. Applicable rules: NAV-4,
+VIS-1/3/4, INT-6/8, ACC-1/3/4. No exception. Evidence:
+`admin-agent-messaging.spec.ts` (chat render, sides, no reveal call, no read
+without the grant, 390 px reflow, Axe on the sheet).
 
 Message timing slice (2026-10-25): the existing Agent Messaging group publisher
 offers a persistent Delivery timing label, default after-turn, with non-cancellation

@@ -627,6 +627,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'GET /admin/agent-messaging/conversations': cap('agent_messaging.read'),
   'GET /admin/agent-messaging/messages': cap('agent_messaging.read'),
   'POST /admin/agent-messaging/messages/:id/reveal': cap('agent_messaging.reveal_content'),
+  'POST /admin/agent-messaging/messages/read': cap('agent_messaging.reveal_content'),
   'POST /admin/agent-messaging/state': cap('agent_messaging.manage'),
   'PATCH /admin/agent-messaging/addresses/:id': cap('agent_messaging.manage'),
   'POST /admin/agent-messaging/addresses/:id/enabled': cap('agent_messaging.manage'),

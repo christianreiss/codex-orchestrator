@@ -3107,8 +3107,15 @@ that metadata; every mutation and plaintext reveal requires `owner` or `admin`:
   conversation.
 - `GET /admin/agent-messaging/messages` — metadata-only listing, optionally
   filtered by conversation UUID/status and bounded to 1..500.
+- `POST /admin/agent-messaging/messages/read` — the transcript read behind the
+  console's conversation sidebar and Delivery log (`agent_messaging.reveal_content`).
+  Body `{conversation_id?, message_id?, status?, limit?}` (strict; same selection
+  as the metadata listing, newest first, 1..500). Each message carries its decoded
+  `content` and its `task_results` (oldest first). One audit row
+  `agent_messaging.messages.revealed` per read (scope and count, never plaintext),
+  not broadcast; `Cache-Control: no-store`, `Pragma: no-cache`.
 - `POST /admin/agent-messaging/messages/{id}/reveal` — explicit audited
-  plaintext reveal. Responses set `Cache-Control: no-store` and
+  plaintext reveal of one message. Responses set `Cache-Control: no-store` and
   `Pragma: no-cache`, and reveal events are audit-only rather than broadcast.
 - `POST /admin/agent-messaging/messages/{id}/redrive` — explicitly create a new
   delivery from a `dead` or `ambiguous` row.

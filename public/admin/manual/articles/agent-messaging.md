@@ -550,10 +550,15 @@ roles, may inspect this metadata. Message bodies are not included in any list.
 Only `owner` and `admin` may change the fleet/host/address switches, edit an
 alias, cancel a conversation, redrive a delivery, or reveal plaintext.
 
-**Reveal content** is intentionally explicit. It is an audited POST, its
-response sets `Cache-Control: no-store` and `Pragma: no-cache`, and it does not
-broadcast a reveal event. The **Delivery log** holds one closeable message reveal at a time and clears it
-when the caller's role, filters, or loaded result set changes.
+**Reading messages.** Click a conversation: the sidebar shows it as a chat, the
+messages decoded in bubbles with their time, oldest first. The agent that spoke
+first sits on the left, the other on the right. The **Delivery log** shows the
+same bubbles with each message's status, errors, task report and actions
+underneath, and the raw plumbing (sequence, kind, size, attempts) behind
+**Delivery details**. This needs the content permission
+(`agent_messaging.reveal_content`); without it both views show metadata only.
+Each load is one audited POST whose response sets `Cache-Control: no-store` and
+`Pragma: no-cache`; it does not broadcast an event.
 
 Conferences are not a Messaging view: open and past conferences, their members, the
 combined timeline and **End conference** live in **Agents → Chats** (History shows

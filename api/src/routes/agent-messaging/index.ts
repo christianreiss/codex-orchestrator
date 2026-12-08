@@ -170,6 +170,45 @@ export async function registerAgentMessagingRoutes(
       limit: optionalPositiveInt(query.limit),
     });
   });
+  // The transcript read behind the console's conversation and delivery views:
+  // the listing's selection with decoded bodies, one audit row per read (as the
+  // room-chat read), which names the scope and how many bodies it returned.
+  app.post(
+    '/admin/agent-messaging/messages/read',
+    { preHandler: app.requireAdmin },
+    async (req, reply) => {
+      const body = z
+        .object({
+          conversation_id: z.string().trim().min(1).optional(),
+          message_id: z.string().trim().min(1).optional(),
+          status: z.string().trim().min(1).optional(),
+          limit: z.number().int().positive().optional(),
+        })
+        .strict()
+        .parse(req.body ?? {});
+      const result = await messaging.readAdminMessages({
+        conversationId: body.conversation_id,
+        messageId: body.message_id,
+        status: body.status,
+        limit: body.limit,
+      });
+      await events.record(
+        {
+          type: 'agent_messaging.messages.revealed',
+          payload: {
+            conversation_id: body.conversation_id ?? null,
+            message_id: body.message_id ?? null,
+            count: (result.messages as unknown[]).length,
+            admin_user_id: actor(req),
+          },
+        },
+        { broadcast: false },
+      );
+      reply.header('cache-control', 'no-store');
+      reply.header('pragma', 'no-cache');
+      return result;
+    },
+  );
   app.post(
     '/admin/agent-messaging/messages/:id/reveal',
     { preHandler: app.requireAdmin },

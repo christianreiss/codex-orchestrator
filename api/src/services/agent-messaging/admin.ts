@@ -497,6 +497,18 @@ export class AgentMessagingAdmin {
   }
 
   async listAdminMessages(options: { conversationId?: string; messageId?: string; status?: string; limit?: number } = {}): Promise<Record<string, unknown>> {
+    return this.adminMessages(options, false);
+  }
+
+  /**
+   * The same selection as the listing (newest first, at most 500), each message
+   * with its decoded body. Only for the reveal-gated transcript read.
+   */
+  async readAdminMessages(options: { conversationId?: string; messageId?: string; status?: string; limit?: number }): Promise<Record<string, unknown>> {
+    return this.adminMessages(options, true);
+  }
+
+  private async adminMessages(options: { conversationId?: string; messageId?: string; status?: string; limit?: number }, withContent: boolean): Promise<Record<string, unknown>> {
     const limit = Math.max(1, Math.min(500, Math.trunc(options.limit ?? 100)));
     const predicates = [];
     if (options.conversationId) predicates.push(eq(agentBusMessages.conversationId, normalizeUuid(options.conversationId, 'conversation_id')));
@@ -510,7 +522,10 @@ export class AgentMessagingAdmin {
       : await this.core.db.select().from(agentBusMessages).orderBy(desc(agentBusMessages.createdAt)).limit(limit);
     const addresses = await this.core.addressMap(rows.flatMap((row) => [row.senderAddressId, row.targetAddressId]));
     return {
-      messages: rows.map((row) => messageMetadata(row, addresses.get(row.senderAddressId), addresses.get(row.targetAddressId))),
+      messages: rows.map((row) => ({
+        ...messageMetadata(row, addresses.get(row.senderAddressId), addresses.get(row.targetAddressId)),
+        ...(withContent ? { content: this.core.decodeContent(row) } : {}),
+      })),
     };
   }
 

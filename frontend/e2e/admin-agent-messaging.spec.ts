@@ -270,3 +270,70 @@ test("managed workflow group explains run-owned membership and hides generic pub
   await expect(page.getByRole("link",{name:"Run report and membership"})).toHaveAttribute("href","/admin/workflows/runs/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
   await expect(page.getByText("Closed run group; history is retained.")).toBeVisible();await expect(page.getByRole("heading",{name:"Publish from Server",exact:true})).toHaveCount(0);await expect(page.getByText("Generic subscription changes cannot change run participation.",{exact:false})).toBeVisible();
 });
+
+const CONVERSATION = "66666666-6666-4666-8666-666666666666";
+function transcriptFixture(reveal: boolean) {
+  const at = (minutes: number) => new Date(Date.now() - (60 - minutes) * 60_000).toISOString();
+  const codex = { ...peer(CODEX, "codex"), name: "Ada" };
+  const claude = { ...peer(CLAUDE, "claude"), name: "Therese" };
+  const base = { conversation_id: CONVERSATION, reply_to_message_id: null, redrive_of_message_id: null, delivery_class: "coordination", delivery_timing: "after_turn", content_bytes: 64, attempts: 1, expires_at: at(600), last_error_code: null, accepted_at: null, completed_at: null, ambiguous_at: null, dead_at: null, expired_at: null, canceled_at: null };
+  const messages = [
+    { ...base, id: "70000000-0000-4000-8000-000000000003", sequence: 3, sender: codex, target: claude, kind: "message", status: "dead", last_error_code: "receiver_gone", created_at: at(20), updated_at: at(20), content: "Thanks — **merged** into main." },
+    { ...base, id: "70000000-0000-4000-8000-000000000002", sequence: 2, sender: claude, target: codex, kind: "reply", status: "completed", created_at: at(10), updated_at: at(10), content: "Tests are green, ready to merge." },
+    { ...base, id: "70000000-0000-4000-8000-000000000001", sequence: 1, sender: codex, target: claude, kind: "request", work_kind: "task", status: "completed", created_at: at(0), updated_at: at(0), content: "Can you run the API suite on the transcript branch?", task_results: [{ claim_id: "c1", created_at: at(9), task_result: { status: "succeeded", summary: "suite passed" } }] },
+  ];
+  const conversation = { id: CONVERSATION, address_a: codex, address_b: claude, status: "open", next_sequence: 4, created_at: at(0), last_activity_at: at(20), canceled_at: null, canceled_by: null, cancel_reason: null };
+  return { messages, conversation, reveal };
+}
+async function transcriptRoutes(page: Page, reveal: boolean) {
+  const state = await fixtures(page);
+  const data = transcriptFixture(reveal);
+  await page.route("**/admin/auth/status", (route) => route.fulfill({ json: { authenticated: true, enforced: true, user: { id: 1, username: "operator", roles: ["owner"] }, capabilities: ["admin.read", "agent_messaging.read", "agent_messaging.manage", ...(reveal ? ["agent_messaging.reveal_content"] : [])] } }));
+  await page.route("**/admin/agent-messaging/conversations*", (route) => route.fulfill({ json: { conversations: [data.conversation] } }));
+  await page.route("**/admin/agent-messaging/messages?*", (route) => route.fulfill({ json: { messages: data.messages.map(({ content: _content, task_results: _tasks, ...rest }) => rest) } }));
+  await page.route("**/admin/agent-messaging/messages/read", (route) => route.fulfill({ json: { messages: data.messages } }));
+  return state;
+}
+
+test("conversations and the delivery log show decoded messages as a chat without a reveal click", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const state = await transcriptRoutes(page, true);
+  await page.goto("/admin/agent-messaging");
+  await page.getByRole("button", { name: "Ada ↔ Therese" }).click();
+  const thread = page.getByRole("region", { name: "Messages between Ada ↔ Therese" });
+  await expect(thread).toContainText("Can you run the API suite on the transcript branch?");
+  await expect(thread).toContainText("Tests are green, ready to merge.");
+  await expect(thread.locator("strong", { hasText: "merged" })).toBeVisible();
+  const items = thread.locator("li").filter({ hasText: /\S/ });
+  await expect(items.filter({ hasText: "Can you run the API suite" })).toHaveClass(/items-start/);
+  await expect(items.filter({ hasText: "Tests are green" })).toHaveClass(/items-end/);
+  await expect(page.getByRole("button", { name: "Reveal content" })).toHaveCount(0);
+  const axe = await new AxeBuilder({ page }).include("[role=dialog]").analyze();
+  expect(axe.violations.filter((violation) => ["serious", "critical"].includes(violation.impact ?? ""))).toEqual([]);
+  await page.screenshot({ path: "/tmp/agents/5208f2e1-285a-49c8-96dc-f64186f831a7/messaging-sidebar.png" });
+
+  await page.getByRole("button", { name: "Open delivery log" }).click();
+  const log = page.getByRole("list", { name: "Delivery log messages" });
+  await expect(log).toContainText("Tests are green, ready to merge.");
+  await expect(log).toContainText("Task: succeeded · suite passed");
+  await expect(log).toContainText("receiver_gone");
+  await expect(log.getByRole("button", { name: "Redrive" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reveal content" })).toHaveCount(0);
+  await page.screenshot({ path: "/tmp/agents/5208f2e1-285a-49c8-96dc-f64186f831a7/messaging-delivery-log.png", fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(state.calls.some((call) => call.includes("/reveal"))).toBe(false);
+  expect(state.errors).toEqual([]);
+});
+
+test("without the content grant no message text is requested", async ({ page }) => {
+  const state = await transcriptRoutes(page, false);
+  await page.goto(`/admin/agent-messaging?view=deliveries&conversation_id=${CONVERSATION}`);
+  const log = page.getByRole("list", { name: "Delivery log messages" });
+  await expect(log).toContainText("Content hidden");
+  await expect(log).not.toContainText("Tests are green");
+  await page.goto("/admin/agent-messaging");
+  await page.getByRole("button", { name: "Ada ↔ Therese" }).click();
+  await expect(page.getByText("Message text is hidden")).toBeVisible();
+  expect(state.calls.some((call) => call.includes("/messages/read"))).toBe(false);
+});

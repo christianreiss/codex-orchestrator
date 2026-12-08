@@ -746,6 +746,7 @@ Default spec section: [Agent Messaging](interface-api.md#agent-messaging); lines
 - `GET /admin/agent-messaging/conversations` — admin session, `agent_messaging.read`: metadata listing (`status`, `limit` query filters)
 - `POST /admin/agent-messaging/conversations/{id}/cancel` — admin session, `agent_messaging.manage`: cancel a conversation
 - `GET /admin/agent-messaging/messages` — admin session, `agent_messaging.read`: metadata-only listing (`conversation_id`, `status`, `limit` query filters)
+- `POST /admin/agent-messaging/messages/read` — admin session, `agent_messaging.reveal_content`: the listing's selection (`conversation_id`, `message_id`, `status`, `limit` in the body) with decoded `content` and `task_results`; one audit row per read, `Cache-Control: no-store`
 - `POST /admin/agent-messaging/messages/{id}/reveal` — admin session, `agent_messaging.reveal_content`: owner/admin audited plaintext reveal with `Cache-Control: no-store` and `Pragma: no-cache`
 - `POST /admin/agent-messaging/messages/{id}/redrive` — admin session, `agent_messaging.manage`: create a fresh queued message from a `dead` or `ambiguous` original
 - `GET /admin/agent-sessions` — admin session, `agent_portal.read`: every wrapper the fleet can see, with derived `presence` (`working`/`listening`/`idle`/`offline`/`ended`) ([spec](interface-api.md#admin-admin-session-cookie))
