@@ -68,10 +68,7 @@ func Detect(ctx context.Context) Host {
 		if !valid {
 			continue
 		}
-		probe, cancel := context.WithTimeout(ctx, 2*time.Second)
-		out, err := exec.CommandContext(probe, p, "--version").CombinedOutput()
-		cancel()
-		if err == nil && (strings.Contains(string(out), "GLIBC") || strings.Contains(string(out), "GNU libc")) {
+		if out, ok := identifyGNU(ctx, p); ok {
 			real, _ := filepath.EvalSymlinks(p)
 			info, statErr := os.Stat(p)
 			if statErr != nil {
@@ -85,6 +82,33 @@ func Detect(ctx context.Context) Host {
 	sum := sha256.Sum256([]byte(runtime.GOOS + "/" + runtime.GOARCH + "/" + strings.Join(evidence, "/")))
 	h.Fingerprint = hex.EncodeToString(sum[:])
 	return h
+}
+
+// identifyGNU asks the loader for its version. A loader older than glibc 2.18
+// (CentOS 7, XCP-ng 8.3 dom0: glibc 2.17) has no --version and reads it as a
+// program name, so the libc.so.6 beside the loader's real file, which every
+// glibc can execute to print its banner, is asked next.
+func identifyGNU(ctx context.Context, loader string) (string, bool) {
+	gnu := func(out []byte) bool {
+		s := string(out)
+		return strings.Contains(s, "GLIBC") || strings.Contains(s, "GNU libc") || strings.Contains(s, "GNU C Library")
+	}
+	run := func(name string, args ...string) ([]byte, error) {
+		probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		return exec.CommandContext(probe, name, args...).CombinedOutput()
+	}
+	if out, err := run(loader, "--version"); err == nil && gnu(out) {
+		return string(out), true
+	}
+	real, err := filepath.EvalSymlinks(loader)
+	if err != nil {
+		return "", false
+	}
+	if out, err := run(filepath.Join(filepath.Dir(real), "libc.so.6")); err == nil && gnu(out) {
+		return string(out), true
+	}
+	return "", false
 }
 
 // Inspect never calls a provider CLI. A static ELF without provider evidence is unknown.

@@ -2188,6 +2188,14 @@ fleet suspension and disabled binary updates remain authoritative. Kimi retains
 its existing provider-manifest installation; this change targets the three named
 engines. macOS selection is unchanged.
 
+A GNU loader is usable when `ld-linux-* --version` names glibc. From cxx 0.9.237,
+a loader older than glibc 2.18, which has no `--version` (CentOS 7, XCP-ng 8.3
+dom0 with glibc 2.17), is recognised by executing the `libc.so.6` beside the
+loader's real file, which prints the GNU C Library banner. Before, such a host
+was treated as having no glibc and fell back to musl alone; Claude's musl build
+needs `/lib/ld-musl-x86_64.so.1`, which these hosts lack, so Claude did not
+install at all.
+
 - Codex selects the release's `*-linux-gnu` CLI and matching code-mode host when
   published, otherwise its musl pair. No source builds or version changes are used
   to obtain glibc. Releases with only musl assets legitimately retain musl.
