@@ -303,6 +303,14 @@ func validateCodexPackageFor(ctx context.Context, goos, dir, version, target str
 	return nil
 }
 
+// voiceUnsupported reports a glibc too old for the glibc-linked Voice helper
+// (glibc 2.17 on CentOS 7 / XCP-ng dom0). In the musl attempt there is no
+// further variant to try, so the CLI installs without Voice, as on a host
+// without glibc. The glibc attempt keeps failing so the musl one runs.
+func voiceUnsupported(requested string, err error) bool {
+	return requested == libcselect.Musl && libcselect.MayFallback(err)
+}
+
 func installCodexPackage(ctx context.Context, rel Release, asset Asset, dir string, logger *slog.Logger) error {
 	expected, err := hex.DecodeString(strings.TrimPrefix(asset.Digest, "sha256:"))
 	if err != nil || len(expected) != 32 || !strings.HasPrefix(asset.Digest, "sha256:") {
@@ -341,14 +349,17 @@ func installCodexPackage(ctx context.Context, rel Release, asset Asset, dir stri
 			return err
 		}
 		out, err := libcselect.Probe(ctx, filepath.Join(dir, filepath.FromSlash(packageLayoutFor(runtime.GOOS).voiceHost)), "--build-commit")
-		if err != nil {
+		switch {
+		case err != nil && voiceUnsupported(libcselect.Requested(ctx), err):
+			logger.Info("Codex Voice needs a newer glibc than this host provides; CLI remains available", "err", err)
+		case err != nil:
 			return fmt.Errorf("validate Voice host: %w", err)
-		}
-		if strings.TrimSpace(string(out)) != manifest.BuildCommit {
+		case strings.TrimSpace(string(out)) != manifest.BuildCommit:
 			return fmt.Errorf("%w: Voice helper build mismatch", libcselect.ErrIntegrity)
-		}
-		if err := probeVoiceRuntime(ctx, filepath.Join(dir, filepath.FromSlash(packageLayoutFor(runtime.GOOS).voiceHost)), manifest.BuildCommit); err != nil {
-			return err
+		default:
+			if err := probeVoiceRuntime(ctx, filepath.Join(dir, filepath.FromSlash(packageLayoutFor(runtime.GOOS).voiceHost)), manifest.BuildCommit); err != nil {
+				return err
+			}
 		}
 	} else {
 		logger.Info("Codex Voice requires a glibc runtime; CLI remains available")

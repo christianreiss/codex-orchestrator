@@ -270,3 +270,19 @@ func TestPackageDigestFailureDoesNotFallbackToStandalone(t *testing.T) {
 		t.Fatal("corrupt package fell back to standalone")
 	}
 }
+
+func TestVoiceUnsupportedOnlyInMuslAttempt(t *testing.T) {
+	tooOld := libcselect.Incompatible(errors.New("/lib64/libc.so.6: version `GLIBC_2.27' not found"))
+	if !voiceUnsupported(libcselect.Musl, fmt.Errorf("probe: %w", tooOld)) {
+		t.Fatal("musl attempt must install the CLI without Voice on an old glibc")
+	}
+	if voiceUnsupported(libcselect.GNU, tooOld) {
+		t.Fatal("glibc attempt must fail so the musl attempt runs")
+	}
+	if voiceUnsupported("", tooOld) {
+		t.Fatal("outside libc selection the failure must surface")
+	}
+	if voiceUnsupported(libcselect.Musl, errors.New("staged executable probe failed: exit status 1")) {
+		t.Fatal("an ordinary Voice failure must not be hidden")
+	}
+}
