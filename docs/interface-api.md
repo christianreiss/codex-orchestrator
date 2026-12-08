@@ -3102,15 +3102,22 @@ that metadata; every mutation and plaintext reveal requires `owner` or `admin`:
 - `POST /admin/agent-messaging/addresses/{id}/enabled` — enable/disable one
   address; enabling rechecks every upstream gate.
 - `GET /admin/agent-messaging/conversations` — metadata listing, optionally
-  filtered by status and bounded to 1..500.
+  filtered by status and bounded to 1..500. Conversations with the reserved
+  Server address (`agent:00000000-0000-4000-8000-000000000001`: Git Director,
+  claim and room notices, publications) are left out unless
+  `include_service=1`; `participant` keeps those where either side's launch
+  name, alias, address or id contains the text (case-insensitive). External
+  clients are ordinary participants and always listed.
 - `POST /admin/agent-messaging/conversations/{id}/cancel` — cancel an open
   conversation.
 - `GET /admin/agent-messaging/messages` — metadata-only listing, optionally
-  filtered by conversation UUID/status and bounded to 1..500.
+  filtered by conversation UUID/status and bounded to 1..500. Takes the same
+  `include_service` and `participant` filters; a named `conversation_id` or
+  `message_id` always includes service messages.
 - `POST /admin/agent-messaging/messages/read` — the transcript read behind the
   console's conversation sidebar and Delivery log (`agent_messaging.reveal_content`).
-  Body `{conversation_id?, message_id?, status?, limit?}` (strict; same selection
-  as the metadata listing, newest first, 1..500). Each message carries its decoded
+  Body `{conversation_id?, message_id?, status?, limit?, include_service?, participant?}`
+  (strict; same selection as the metadata listing, newest first, 1..500). Each message carries its decoded
   `content` and its `task_results` (oldest first). One audit row
   `agent_messaging.messages.revealed` per read (scope and count, never plaintext),
   not broadcast; `Cache-Control: no-store`, `Pragma: no-cache`.

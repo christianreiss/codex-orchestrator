@@ -44,6 +44,8 @@
         messageId,
         status: filters.messageStatus === "all" ? undefined : filters.messageStatus,
         limit: filters.limit,
+        participant: filters.participant,
+        includeService: filters.includeService,
         enabled: filters.conversationIdValid,
       }),
     ),

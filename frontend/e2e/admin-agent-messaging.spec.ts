@@ -337,3 +337,25 @@ test("without the content grant no message text is requested", async ({ page }) 
   await expect(page.getByText("Message text is hidden")).toBeVisible();
   expect(state.calls.some((call) => call.includes("/messages/read"))).toBe(false);
 });
+
+test("service traffic is hidden by default and the agent search covers both sides", async ({ page }) => {
+  await transcriptRoutes(page, true);
+  const serverSide = { ...peer("00000000-0000-4000-8000-000000000001", "codex"), address: "agent:00000000-0000-4000-8000-000000000001", name: null, alias: null };
+  const urls: string[] = [];
+  await page.route("**/admin/agent-messaging/conversations*", (route) => {
+    const url = new URL(route.request().url());
+    urls.push(url.search);
+    const conversations = [transcriptFixture(true).conversation];
+    if (url.searchParams.get("include_service") === "1") conversations.push({ ...conversations[0], id: "88888888-8888-4888-8888-888888888888", address_a: serverSide });
+    return route.fulfill({ json: { conversations } });
+  });
+  await page.goto("/admin/agent-messaging");
+  await expect(page.getByRole("button", { name: "Ada ↔ Therese" })).toBeVisible();
+  expect(urls.at(-1)).not.toContain("include_service");
+  await page.getByLabel("Show service messages").click();
+  await expect(page.getByRole("button", { name: "Server ↔ Therese" })).toBeVisible();
+  await expect(page).toHaveURL(/service=1/);
+  await page.getByLabel("Find an agent (from or to)").fill("Alissa");
+  await expect.poll(() => urls.at(-1)).toContain("participant=Alissa");
+  await expect(page).toHaveURL(/participant=Alissa/);
+});

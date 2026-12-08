@@ -154,6 +154,7 @@ import { SessionRegistry } from './agent-messaging/session.js';
 import { agentSessionFinishedError } from './agent-session-finished.js';
 import { ConferenceCoordinator } from './agent-messaging/conference.js';
 import { AgentMessagingGroups, SERVER_ADDRESS_ID } from './agent-messaging/groups.js';
+import type { AdminListFilters } from './agent-messaging/participant-filter.js';
 import {
   conversationIncludes,
   messagingHostEligible,
@@ -1482,15 +1483,15 @@ export class AgentMessagingService {
     return this.admin.setAddressEnabled(addressId, enabled);
   }
 
-  async listAdminConversations(options: { status?: string; limit?: number } = {}): Promise<Record<string, unknown>> {
+  async listAdminConversations(options: { status?: string; limit?: number } & AdminListFilters = {}): Promise<Record<string, unknown>> {
     return this.admin.listAdminConversations(options);
   }
 
-  async listAdminMessages(options: { conversationId?: string; messageId?: string; status?: string; limit?: number } = {}): Promise<Record<string, unknown>> {
+  async listAdminMessages(options: { conversationId?: string; messageId?: string; status?: string; limit?: number } & AdminListFilters = {}): Promise<Record<string, unknown>> {
     return this.admin.listAdminMessages(options);
   }
 
-  async readAdminMessages(options: { conversationId?: string; messageId?: string; status?: string; limit?: number }): Promise<Record<string, unknown>> {
+  async readAdminMessages(options: { conversationId?: string; messageId?: string; status?: string; limit?: number } & AdminListFilters): Promise<Record<string, unknown>> {
     const read = await this.admin.readAdminMessages(options) as { messages: Array<Record<string, unknown> & { id: string }> };
     const ids = read.messages.map((message) => message.id);
     const reports = ids.length

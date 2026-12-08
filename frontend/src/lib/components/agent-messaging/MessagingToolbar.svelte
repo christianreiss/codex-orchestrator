@@ -6,6 +6,7 @@
   import { Input } from "$lib/components/ui/input";
   import { Label } from "$lib/components/ui/label";
   import { Select, SelectContent, SelectItem, SelectTrigger } from "$lib/components/ui/select";
+  import { Switch } from "$lib/components/ui/switch";
   import {
     CONVERSATION_STATUSES,
     LIMITS,
@@ -26,10 +27,15 @@
   ];
   const segment = $derived(VIEW_OPTIONS.some((option) => option.value === model.view) ? model.view : "");
   const conversationLabel = $derived(CONVERSATION_STATUSES.find((option) => option.value === model.conversationStatus)?.label ?? "All conversations");
+  const traffic = $derived(model.view === "conversations" || model.view === "deliveries");
   const messageLabel = $derived(model.messageStatus === "all" ? "All deliveries" : model.messageStatus.charAt(0).toUpperCase() + model.messageStatus.slice(1));
 </script>
 
-<Toolbar class="items-end">
+<Toolbar
+  class="items-end"
+  bind:search={() => (traffic ? model.search : undefined), (next) => { if (next !== undefined) model.search = next; }}
+  searchPlaceholder="Find an agent (from or to)"
+>
   {#snippet filters()}
     <SegmentedControl
       options={VIEW_OPTIONS}
@@ -93,6 +99,13 @@
         {#if model.conversationId.trim() !== "" && !model.validConversationId}
           <p id="message-conversation-id-error" class="mt-1 text-caption text-destructive">Enter a complete conversation UUID.</p>
         {/if}
+      </div>
+    {/if}
+    {#if traffic}
+      <div class="flex min-h-9 items-center gap-2 pointer-coarse:min-h-11">
+        <Switch id="message-include-service" checked={model.includeService} onCheckedChange={(next) => (model.includeService = Boolean(next))} aria-describedby="message-include-service-hint" />
+        <Label for="message-include-service" class="font-normal">Show service messages</Label>
+        <span id="message-include-service-hint" class="sr-only">Git Director, claim and room notices and other messages the server sends itself</span>
       </div>
     {/if}
   {/snippet}

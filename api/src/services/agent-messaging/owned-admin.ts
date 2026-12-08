@@ -29,6 +29,7 @@ import {
 import { nowIso, isoOffsetSeconds } from '../../util/timestamp.js';
 import { publicAddress, conversationMetadata, messageMetadata } from './views.js';
 import type { AdminCore } from './admin.js';
+import { addressMatchesParticipant, type AdminListFilters } from './participant-filter.js';
 import type { Json } from '../../control-plane/commands.js';
 import type { Engine } from '../../util/engine.js';
 const json = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
@@ -192,14 +193,21 @@ export class OwnedMessagingAdmin {
       },
     });
   }
-  conversations(options: { status?: string; limit?: number }) {
+  conversations(options: { status?: string; limit?: number } & AdminListFilters) {
     const snapshot = this.runtime.state.snapshot(),
       limit = Math.max(1, Math.min(500, Math.trunc(options.limit ?? 100)));
+    const term = options.participant?.trim() ?? '';
+    const matches = (id: string) => {
+      const address = snapshot.addresses.get(id);
+      return !!address && addressMatchesParticipant(address, term);
+    };
     return {
       conversations: snapshot
         .table('agentBusConversations')
         .all()
         .filter((row) => !options.status || row.status === options.status)
+        .filter((row) => options.includeService || (row.addressAId !== SERVER_ADDRESS_ID && row.addressBId !== SERVER_ADDRESS_ID))
+        .filter((row) => !term || matches(row.addressAId) || matches(row.addressBId))
         .sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt))
         .slice(0, limit)
         .map((row) => ({

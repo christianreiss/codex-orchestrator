@@ -51,6 +51,7 @@ import {
 } from './constants.js';
 import { addressIneligibleReason, messagingHostEligible } from './eligibility.js';
 import { SERVER_ADDRESS_ID } from './groups.js';
+import { addressMatchesParticipant, type AdminListFilters } from './participant-filter.js';
 import { normalizeAgentAlias, normalizeUuid } from './normalize.js';
 import { isDuplicateKeyError } from './internals.js';
 import type { AgentMessagingDb } from './types.js';
@@ -480,12 +481,22 @@ export class AgentMessagingAdmin {
     return { address_id: id, enabled, ...result };
   }
 
-  async listAdminConversations(options: { status?: string; limit?: number } = {}): Promise<Record<string, unknown>> {
+  async listAdminConversations(options: { status?: string; limit?: number } & AdminListFilters = {}): Promise<Record<string, unknown>> {
     if(ownerRuntimeFor(this.core.db))return new OwnedMessagingAdmin(this.core).conversations(options);
     const limit = Math.max(1, Math.min(500, Math.trunc(options.limit ?? 100)));
-    const rows = options.status
-      ? await this.core.db.select().from(agentBusConversations).where(eq(agentBusConversations.status, options.status)).orderBy(desc(agentBusConversations.lastActivityAt)).limit(limit)
-      : await this.core.db.select().from(agentBusConversations).orderBy(desc(agentBusConversations.lastActivityAt)).limit(limit);
+    const predicates = [];
+    if (options.status) predicates.push(eq(agentBusConversations.status, options.status));
+    if (!options.includeService) {
+      predicates.push(ne(agentBusConversations.addressAId, SERVER_ADDRESS_ID), ne(agentBusConversations.addressBId, SERVER_ADDRESS_ID));
+    }
+    if (options.participant?.trim()) {
+      const ids = await this.participantAddressIds(options.participant);
+      if (ids.length === 0) return { conversations: [] };
+      predicates.push(or(inArray(agentBusConversations.addressAId, ids), inArray(agentBusConversations.addressBId, ids)));
+    }
+    const rows = await this.core.db.select().from(agentBusConversations)
+      .where(predicates.length ? and(...predicates) : undefined)
+      .orderBy(desc(agentBusConversations.lastActivityAt)).limit(limit);
     const addresses = await this.core.addressMap(rows.flatMap((row) => [row.addressAId, row.addressBId]));
     return {
       conversations: rows.map((row) => ({
@@ -496,19 +507,27 @@ export class AgentMessagingAdmin {
     };
   }
 
-  async listAdminMessages(options: { conversationId?: string; messageId?: string; status?: string; limit?: number } = {}): Promise<Record<string, unknown>> {
+  async listAdminMessages(options: { conversationId?: string; messageId?: string; status?: string; limit?: number } & AdminListFilters = {}): Promise<Record<string, unknown>> {
     return this.adminMessages(options, false);
+  }
+
+  /** Address ids whose name, alias, address or id contains `term` (the fleet's address book is small). */
+  private async participantAddressIds(term: string): Promise<string[]> {
+    const rows = await this.core.db
+      .select({ id: agentBusAddresses.id, address: agentBusAddresses.address, launchName: agentBusAddresses.launchName, displayAlias: agentBusAddresses.displayAlias })
+      .from(agentBusAddresses);
+    return rows.filter((row) => addressMatchesParticipant(row, term)).map((row) => row.id);
   }
 
   /**
    * The same selection as the listing (newest first, at most 500), each message
    * with its decoded body. Only for the reveal-gated transcript read.
    */
-  async readAdminMessages(options: { conversationId?: string; messageId?: string; status?: string; limit?: number }): Promise<Record<string, unknown>> {
+  async readAdminMessages(options: { conversationId?: string; messageId?: string; status?: string; limit?: number } & AdminListFilters): Promise<Record<string, unknown>> {
     return this.adminMessages(options, true);
   }
 
-  private async adminMessages(options: { conversationId?: string; messageId?: string; status?: string; limit?: number }, withContent: boolean): Promise<Record<string, unknown>> {
+  private async adminMessages(options: { conversationId?: string; messageId?: string; status?: string; limit?: number } & AdminListFilters, withContent: boolean): Promise<Record<string, unknown>> {
     const limit = Math.max(1, Math.min(500, Math.trunc(options.limit ?? 100)));
     const predicates = [];
     if (options.conversationId) predicates.push(eq(agentBusMessages.conversationId, normalizeUuid(options.conversationId, 'conversation_id')));
@@ -517,6 +536,14 @@ export class AgentMessagingAdmin {
       predicates.push(or(eq(agentBusMessages.id, id), eq(agentBusMessages.digestId, id), eq(agentBusMessages.supersededById, id)));
     }
     if (options.status) predicates.push(eq(agentBusMessages.status, options.status));
+    if (!options.includeService && !options.conversationId && !options.messageId) {
+      predicates.push(ne(agentBusMessages.senderAddressId, SERVER_ADDRESS_ID), ne(agentBusMessages.targetAddressId, SERVER_ADDRESS_ID));
+    }
+    if (options.participant?.trim()) {
+      const ids = await this.participantAddressIds(options.participant);
+      if (ids.length === 0) return { messages: [] };
+      predicates.push(or(inArray(agentBusMessages.senderAddressId, ids), inArray(agentBusMessages.targetAddressId, ids)));
+    }
     const rows = predicates.length > 0
       ? await this.core.db.select().from(agentBusMessages).where(and(...predicates)).orderBy(desc(agentBusMessages.createdAt)).limit(limit)
       : await this.core.db.select().from(agentBusMessages).orderBy(desc(agentBusMessages.createdAt)).limit(limit);

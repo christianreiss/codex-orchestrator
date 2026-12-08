@@ -25,6 +25,8 @@
       agentMessagingConversationsQuery({
         status: filters.conversationStatus === "all" ? undefined : filters.conversationStatus,
         limit: filters.limit,
+        participant: filters.participant,
+        includeService: filters.includeService,
       }),
     ),
   );
@@ -74,8 +76,8 @@
       emptyTitle="No conversations"
       emptyDescription="Conversations start when one agent messages another."
       emptyIcon={MessageSquare}
-      filtered={filters.conversationStatus !== "all"}
-      onClearFilters={() => (filters.conversationStatus = "all")}
+      filtered={filters.conversationStatus !== "all" || filters.participant !== ""}
+      onClearFilters={() => { filters.conversationStatus = "all"; filters.search = ""; }}
       caption="Conversations"
     >
       {#snippet head()}

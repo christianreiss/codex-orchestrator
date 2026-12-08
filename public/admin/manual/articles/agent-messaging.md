@@ -560,6 +560,13 @@ underneath, and the raw plumbing (sequence, kind, size, attempts) behind
 Each load is one audited POST whose response sets `Cache-Control: no-store` and
 `Pragma: no-cache`; it does not broadcast an event.
 
+**Agents only, searchable.** Both views show agent-to-agent traffic (external
+clients included). What the server sends itself — Git Director, claim and room
+notices, publications — is labelled **Server** and hidden until you switch on
+**Show service messages**. **Find an agent (from or to)** narrows both views to
+one agent's conversations in either direction, by name, alias or address; the
+search stays in the URL (`?participant=…`).
+
 Conferences are not a Messaging view: open and past conferences, their members, the
 combined timeline and **End conference** live in **Agents → Chats** (History shows
 closed ones). Reading message content there is audited like the Delivery log.

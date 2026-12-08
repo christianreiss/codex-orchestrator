@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   adminEvents,
   agentBusAddresses,
+  agentBusConversations,
   agentBusMessages,
   agentTaskResults,
 } from '../../../src/db/schema.js';
@@ -140,7 +141,7 @@ describe('Agent Messaging admin route presentation', () => {
       expect(db.tables.get(adminEvents)).toEqual([
         expect.objectContaining({
           type: 'agent_messaging.messages.revealed',
-          payload: { conversation_id: CONVERSATION_ID, message_id: null, count: 1, admin_user_id: 7 },
+          payload: { conversation_id: CONVERSATION_ID, message_id: null, participant: null, count: 1, admin_user_id: 7 },
         }),
       ]);
     } finally {
@@ -158,6 +159,44 @@ describe('Agent Messaging admin route presentation', () => {
     const unknown = await app.inject({ method: 'POST', url: '/admin/agent-messaging/messages/read', payload: { include: 'all' } });
     expect(unknown.statusCode).toBe(422);
     expect(db.tables.get(adminEvents) ?? []).toEqual([]);
+  });
+
+  it('hides service conversations unless asked and returns nothing for an unknown participant', async () => {
+    const SERVER = '00000000-0000-4000-8000-000000000001';
+    const ALISSA = '66666666-6666-4666-8666-666666666666';
+    const MARIETTA = '77777777-7777-4777-8777-777777777777';
+    const db = seedDb();
+    const address = (id: string, launchName: string | null, engine = 'claude') => ({
+      ...(db.tables.get(agentBusAddresses)![0] as Record<string, unknown>),
+      id, address: `agent:${id}`, launchName, displayAlias: null, engine,
+    });
+    db.tables.set(agentBusAddresses, [address(SERVER, null, 'server'), address(ALISSA, 'Alissa'), address(MARIETTA, 'Marietta', 'codex')]);
+    const conversation = (id: string, a: string, b: string, at: string) => ({
+      id, addressAId: a, addressBId: b, status: 'open', nextSequence: 2, createdAt: at, lastActivityAt: at, canceledAt: null, canceledBy: null, cancelReason: null,
+    });
+    db.tables.set(agentBusConversations, [
+      conversation(CONVERSATION_ID, ALISSA, MARIETTA, '2026-07-31T00:00:03.000Z'),
+      conversation(OTHER_CONVERSATION_ID, SERVER, MARIETTA, '2026-07-31T00:00:02.000Z'),
+    ]);
+    db.tables.set(agentBusMessages, [
+      { id: MESSAGE_ID, conversationId: CONVERSATION_ID, sequence: 1, senderAddressId: MARIETTA, targetAddressId: ALISSA, kind: 'message', status: 'completed', createdAt: '2026-07-31T00:00:03.000Z', contentEnc: encrypt(PLAINTEXT, keyring) },
+      { id: OTHER_MESSAGE_ID, conversationId: OTHER_CONVERSATION_ID, sequence: 1, senderAddressId: SERVER, targetAddressId: MARIETTA, kind: 'notice', status: 'completed', createdAt: '2026-07-31T00:00:02.000Z', contentEnc: encrypt('lease expired', keyring) },
+    ]);
+    const { app } = await buildApp(db);
+    const ids = async (url: string) => ((await app.inject({ method: 'GET', url })).json().conversations as Array<{ id: string }>).map((c) => c.id);
+
+    expect(await ids('/admin/agent-messaging/conversations')).toEqual([CONVERSATION_ID]);
+    expect(await ids('/admin/agent-messaging/conversations?include_service=1')).toEqual([CONVERSATION_ID, OTHER_CONVERSATION_ID]);
+    // The DB fake cannot evaluate `or(...)`, so the either-side match is covered by the
+    // matcher unit test; here only the no-match short circuit.
+    expect(await ids('/admin/agent-messaging/conversations?participant=nobody')).toEqual([]);
+
+    const read = async (payload: Record<string, unknown>) =>
+      ((await app.inject({ method: 'POST', url: '/admin/agent-messaging/messages/read', payload })).json().messages as Array<{ id: string }>).map((m) => m.id);
+    expect(await read({ participant: 'nobody' })).toEqual([]);
+    expect(await read({})).toEqual([MESSAGE_ID]);
+    expect(await read({ include_service: true })).toEqual([MESSAGE_ID, OTHER_MESSAGE_ID]);
+    expect(await read({ conversation_id: OTHER_CONVERSATION_ID })).toEqual([OTHER_MESSAGE_ID]);
   });
 
   it('keeps the service event as the single live event while persisting the route audit', async () => {

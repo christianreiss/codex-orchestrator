@@ -142,7 +142,7 @@ describe("Agent Messaging query builders", () => {
     assert.deepEqual(query.queryKey, [
       "agent-messaging",
       "conversations",
-      { status: "canceled", limit: 250 },
+      { status: "canceled", limit: 250, participant: null, includeService: false },
     ]);
     await query.queryFn();
     assert.deepEqual(calls, [
@@ -172,6 +172,8 @@ describe("Agent Messaging query builders", () => {
         message_id: null,
         status: "ambiguous",
         limit: 500,
+        participant: null,
+        includeService: false,
         enabled: true,
       },
     ]);
@@ -209,9 +211,20 @@ describe("Agent Messaging query builders", () => {
     assert.deepEqual(query.queryKey, [
       "agent-messaging",
       "messages",
-      { conversation_id: null, message_id: null, status: "queued", limit: 100, enabled: false },
+      { conversation_id: null, message_id: null, status: "queued", limit: 100, participant: null, includeService: false, enabled: false },
     ]);
     assert.deepEqual(calls, []);
+  });
+
+  it("sends the agent search and the service switch to the server", async () => {
+    const conversations = asQuery(messaging.agentMessagingConversationsQuery({ participant: " Alissa ", includeService: true }));
+    await conversations.queryFn();
+    const transcript = asQuery(messaging.agentMessagingTranscriptQuery({ participant: "Alissa" }));
+    await transcript.queryFn();
+    assert.equal(calls[0].path, "/admin/agent-messaging/conversations?limit=100&participant=Alissa&include_service=1");
+    assert.equal(calls[1].path, "/admin/agent-messaging/messages/read");
+    // The wire body is JSON, which drops the unset filters.
+    assert.deepEqual(JSON.parse(JSON.stringify(calls[1].body)), { limit: 100, participant: "Alissa" });
   });
 });
 

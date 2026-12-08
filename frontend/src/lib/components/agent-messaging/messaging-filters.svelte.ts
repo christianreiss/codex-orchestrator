@@ -39,6 +39,16 @@ export function createMessagingFilters() {
   );
   let messageStatus = $state<MessageStatusFilter>(MESSAGE_STATUSES.includes(initialMessage as MessageStatusFilter) ? (initialMessage as MessageStatusFilter) : "all");
   let conversationId = $state(param("conversation_id") ?? "");
+  // `search` follows the input; `participant` is what the server is asked, after typing pauses.
+  let search = $state(param("participant") ?? "");
+  let participant = $state(search.trim());
+  let includeService = $state(param("service") === "1");
+  $effect(() => {
+    const next = search.trim();
+    if (next === participant) return;
+    const timer = setTimeout(() => { participant = next; }, 300);
+    return () => clearTimeout(timer);
+  });
   let limit = $state<number>((LIMITS as readonly number[]).includes(initialLimit) ? initialLimit : 100);
   let lastObservedUrl = page.url.href;
 
@@ -65,6 +75,8 @@ export function createMessagingFilters() {
     setOrDelete("conversation_status", conversationStatus, "all");
     setOrDelete("message_status", messageStatus, "all");
     setOrDelete("conversation_id", conversationId.trim());
+    setOrDelete("participant", participant);
+    setOrDelete("service", includeService ? "1" : "");
     setOrDelete("limit", String(limit), "100");
     if (url.search !== page.url.search) void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
   });
@@ -78,6 +90,12 @@ export function createMessagingFilters() {
     set messageStatus(next: MessageStatusFilter) { messageStatus = next; },
     get conversationId() { return conversationId; },
     set conversationId(next: string) { conversationId = next; },
+    get search() { return search; },
+    set search(next: string) { search = next; },
+    /** The settled search sent to the server. */
+    get participant() { return participant; },
+    get includeService() { return includeService; },
+    set includeService(next: boolean) { includeService = next; },
     get limit() { return limit; },
     set limit(next: number) { limit = next; },
     get validConversationId() { return validConversationId; },

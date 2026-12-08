@@ -142,6 +142,8 @@ export async function registerAgentMessagingRoutes(
     return await messaging.listAdminConversations({
       status: optionalString(query.status),
       limit: optionalPositiveInt(query.limit),
+      includeService: query.include_service === '1' || query.include_service === 'true',
+      participant: optionalString(query.participant),
     });
   });
   app.post(
@@ -168,6 +170,8 @@ export async function registerAgentMessagingRoutes(
       messageId: optionalString(query.message_id),
       status: optionalString(query.status),
       limit: optionalPositiveInt(query.limit),
+      includeService: query.include_service === '1' || query.include_service === 'true',
+      participant: optionalString(query.participant),
     });
   });
   // The transcript read behind the console's conversation and delivery views:
@@ -183,6 +187,8 @@ export async function registerAgentMessagingRoutes(
           message_id: z.string().trim().min(1).optional(),
           status: z.string().trim().min(1).optional(),
           limit: z.number().int().positive().optional(),
+          include_service: z.boolean().optional(),
+          participant: z.string().trim().max(96).optional(),
         })
         .strict()
         .parse(req.body ?? {});
@@ -191,6 +197,8 @@ export async function registerAgentMessagingRoutes(
         messageId: body.message_id,
         status: body.status,
         limit: body.limit,
+        includeService: body.include_service,
+        participant: body.participant,
       });
       await events.record(
         {
@@ -198,6 +206,7 @@ export async function registerAgentMessagingRoutes(
           payload: {
             conversation_id: body.conversation_id ?? null,
             message_id: body.message_id ?? null,
+            participant: body.participant || null,
             count: (result.messages as unknown[]).length,
             admin_user_id: actor(req),
           },

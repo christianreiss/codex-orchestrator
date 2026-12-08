@@ -183,6 +183,10 @@ export interface AgentMessagingToggleResult {
 export interface AgentConversationFilters {
   status?: AgentConversationStatus;
   limit?: number;
+  /** Include the server's own service traffic (hidden by default). */
+  includeService?: boolean;
+  /** Agent name, alias or address on either side. */
+  participant?: string;
 }
 
 export interface AgentMessageFilters {
@@ -190,6 +194,8 @@ export interface AgentMessageFilters {
   conversationId?: string;
   status?: AgentMessageStatus;
   limit?: number;
+  includeService?: boolean;
+  participant?: string;
   /** TanStack query gate; false is used for an invalid non-empty UUID filter. */
   enabled?: boolean;
 }
@@ -260,9 +266,11 @@ export function agentMessagingConversationsQuery(
 ): CreateQueryOptions<{ conversations: AgentConversation[] }, Error> {
   const status = normalizedText(filters.status) as AgentConversationStatus | undefined;
   const limit = normalizedLimit(filters.limit);
-  const query = queryString({ status, limit });
+  const participant = normalizedText(filters.participant);
+  const includeService = filters.includeService === true;
+  const query = queryString({ status, limit, participant, include_service: includeService ? 1 : undefined });
   return {
-    queryKey: [...agentMessagingKeys.conversations, { status: status ?? null, limit }] as const,
+    queryKey: [...agentMessagingKeys.conversations, { status: status ?? null, limit, participant: participant ?? null, includeService }] as const,
     queryFn: () =>
       api.get<{ conversations: AgentConversation[] }>(
         `/admin/agent-messaging/conversations${query}`,
@@ -278,11 +286,13 @@ export function agentMessagingMessagesQuery(
   const status = normalizedText(filters.status) as AgentMessageStatus | undefined;
   const limit = normalizedLimit(filters.limit);
   const enabled = filters.enabled !== false;
-  const query = queryString({ conversation_id: conversationId, message_id: messageId, status, limit });
+  const participant = normalizedText(filters.participant);
+  const includeService = filters.includeService === true;
+  const query = queryString({ conversation_id: conversationId, message_id: messageId, status, limit, participant, include_service: includeService ? 1 : undefined });
   return {
     queryKey: [
       ...agentMessagingKeys.messages,
-      { conversation_id: conversationId ?? null, message_id: messageId ?? null, status: status ?? null, limit, enabled },
+      { conversation_id: conversationId ?? null, message_id: messageId ?? null, status: status ?? null, limit, participant: participant ?? null, includeService, enabled },
     ] as const,
     queryFn: () =>
       api.get<{ messages: AgentMessageMetadata[] }>(`/admin/agent-messaging/messages${query}`),
@@ -304,11 +314,13 @@ export function agentMessagingTranscriptQuery(
   const status = normalizedText(filters.status) as AgentMessageStatus | undefined;
   const limit = normalizedLimit(filters.limit);
   const enabled = filters.enabled !== false;
+  const participant = normalizedText(filters.participant);
+  const includeService = filters.includeService === true;
   return {
     queryKey: [
       ...agentMessagingKeys.messages,
       "transcript",
-      { conversation_id: conversationId ?? null, message_id: messageId ?? null, status: status ?? null, limit, enabled },
+      { conversation_id: conversationId ?? null, message_id: messageId ?? null, status: status ?? null, limit, participant: participant ?? null, includeService, enabled },
     ] as const,
     queryFn: () =>
       api.post<{ messages: AgentMessageMetadata[] }>("/admin/agent-messaging/messages/read", {
@@ -316,6 +328,8 @@ export function agentMessagingTranscriptQuery(
         message_id: messageId,
         status,
         limit,
+        participant,
+        include_service: includeService || undefined,
       }),
     enabled,
     gcTime: 0,
