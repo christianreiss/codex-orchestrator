@@ -21,6 +21,9 @@ import {
   daemonSessionNeedsOperator,
 } from '../../../src/services/host-daemon/standing.js';
 import { deliveryHint, deliveryReceiptFields } from '../../../src/services/agent-messaging/presence-feedback.js';
+import { claimOwnedDelivery } from '../../../src/services/agent-messaging/owned-claim.js';
+import { encrypt } from '../../../src/security/secret-box.js';
+import { recordMessagingRowChange } from '../../../src/control-plane/state/messaging-totals.js';
 
 const queues: DeadlineQueue[] = [];
 afterEach(() => {
@@ -148,6 +151,7 @@ function standingFixture(status: string, standingName: string | null, extra: Rec
         currentSessionId: null,
         launchName: 'Daniele',
         lastUpstreamSessionId: randomUUID(),
+        continuity: 'native',
         bindingGeneration: 1,
       },
       ...(extra.agentBusAddresses ?? []),
@@ -256,6 +260,94 @@ describe('standing agent delivery (owner runtime)', () => {
     const relay = await relayFor(h);
     await queueFor(h, address);
     expect(ownedRelayTargets(h.runtime, relay.id, relay.token)).toBeNull();
+  });
+  async function claimVia(h: ReturnType<typeof harness>, address: string, ageMs: number) {
+    const relay = await relayFor(h);
+    const generation = h.state.snapshot().table('agentBusRelays').get(relay.id)!.generation;
+    const sender = randomUUID(),
+      message = randomUUID(),
+      created = new Date(Date.now() - ageMs).toISOString();
+    await mutateOwnerState(h.runtime, {
+      kind: 'fixture.mail',
+      payload: {},
+      prepare(c) {
+        c.draft.upsert('agentBusAddresses', {
+          id: sender, address: `agent:${sender}`, hostId: 1, engine: 'claude', username: 'other', enabled: 1,
+          archivedAt: null, displayAlias: null, currentSessionId: null, bindingGeneration: 1,
+        } as never);
+        const row = {
+          id: message, kind: 'request', senderAddressId: sender, targetAddressId: address, conversationId: randomUUID(),
+          sequence: 1, status: 'queued', attempts: 0, dispatchOrder: 1, executionContractVersion: 1,
+          contentEnc: encrypt('Auftrag #7 liegt bereit', h.ctx.keyring), contentBytes: 23,
+          deliveryClass: 'information', deliveryTiming: 'after_turn',
+          nextAttemptAt: created, expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+          createdAt: created, updatedAt: created,
+        };
+        recordMessagingRowChange(c.draft, 'agentBusMessages', null, row as never);
+        c.draft.upsert('agentBusMessages', row as never);
+        // The body is cold: the claim reads it from the database, not the owner snapshot.
+        const cold = h.fake.tables.get(schema.agentBusMessages) ?? [];
+        cold.push({ ...row, forwardedEnc: null });
+        h.fake.tables.set(schema.agentBusMessages, cold);
+        return null;
+      },
+    });
+    const delivery = await claimOwnedDelivery(h.fake as never, h.runtime, h.ctx.keyring, {
+      claimId: randomUUID(),
+      targetAddressIds: [address],
+      leaseOwner: `relay:${relay.id}:${generation}`,
+      relayGeneration: generation,
+      skipReceiveCapable: true,
+      informationalOnly: false,
+      smartQueue: true,
+      peerBatch: true,
+    });
+    return { delivery, message: h.state.snapshot().messages.get(message)! };
+  }
+  it('claims mail for a closed standing session, runs it and leaves it idle after the turn', async () => {
+    const { h, address, daemonSession } = standingFixture('closed', 'Daniele');
+    const { delivery, message } = await claimVia(h, address, 0);
+    expect(delivery?.target.daemon_session_id).toBe(daemonSession);
+    expect(message.status).toBe('leased');
+    expect(h.state.snapshot().table('hostDaemonSessions').get(daemonSession)).toMatchObject({
+      status: 'running',
+      activeMessageId: message.id,
+    });
+    // The turn ends: the daemon reports the slot free and the session rests idle again.
+    await mutateOwnerState(h.runtime, {
+      kind: 'fixture.completed',
+      payload: {},
+      prepare(c) {
+        const row = c.draft.table('agentBusMessages').get(message.id)!;
+        const next = { ...row, status: 'completed' };
+        recordMessagingRowChange(c.draft, 'agentBusMessages', row as never, next as never);
+        c.draft.upsert('agentBusMessages', next as never);
+        return null;
+      },
+    });
+    await h.service.peerFinished(1, daemonSession, message.id);
+    expect(h.state.snapshot().table('hostDaemonSessions').get(daemonSession)).toMatchObject({
+      status: 'idle',
+      activeMessageId: null,
+      standingName: 'Daniele',
+    });
+  });
+  it('keeps mail that waited longer than ten minutes for a standing agent, and expires it for a helper', async () => {
+    const standing = standingFixture('idle', 'Daniele');
+    const kept = await claimVia(standing.h, standing.address, 11 * 60_000);
+    expect(kept.delivery).not.toBeNull();
+    expect(kept.message.status).toBe('leased');
+    const helper = standingFixture('idle', null);
+    const dropped = await claimVia(helper.h, helper.address, 11 * 60_000);
+    expect(dropped.delivery).toBeNull();
+    expect(dropped.message.status).toBe('expired');
+  });
+  it('never claims mail for an ordinary closed helper', async () => {
+    const { h, address, daemonSession } = standingFixture('closed', null);
+    const { delivery, message } = await claimVia(h, address, 0);
+    expect(delivery).toBeNull();
+    expect(message.status).toBe('queued');
+    expect(h.state.snapshot().table('hostDaemonSessions').get(daemonSession)?.status).toBe('closed');
   });
   it('never closes an idle standing session for inactivity, but still closes an ordinary one', async () => {
     const standing = standingFixture('idle', 'Daniele');

@@ -5796,6 +5796,9 @@ workshop agent. Ordinary helpers keep the rules above unchanged.
 - **Timeouts never close it.** The idle and question timeouts skip a standing session.
   A disabled or expired daemon still closes it, and the next delivery after
   re-enabling wakes it again.
+- **Stop ends the turn, not the agent.** `POST /admin/daemon-sessions/:id/stop` (or the
+  Stop dialog) ends the running turn; the next message or schedule run wakes a standing
+  agent again. To stop it for good, switch Standing agent off first, then stop it.
 - **Mail waits for its own expiry.** An ordinary helper's queued delivery older than
   ten minutes expires at claim time. A standing agent's waits until the message's own
   `expires_at`, so mail that arrives during a long turn is not dropped.

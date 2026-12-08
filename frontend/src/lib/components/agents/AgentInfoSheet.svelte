@@ -101,7 +101,7 @@
           </div>
           <p id="standing-agent-help-{daemon.remote.id}" class="mt-1 leading-relaxed text-muted-foreground">
             {#if standingName}The name {standingName} stays reserved for this address. Any message wakes the agent, also after its session closed, and idle timeouts never close it.{:else}Keep this address reachable for good: any message wakes the agent, also after its session closed, idle timeouts never close it and its name stays reserved.{/if}
-            Changes save immediately.
+            Stop ends only the current turn; to stop it for good, switch this off first. Changes save immediately.
           </p>
           {#if $standing.isPending}<p class="mt-1 text-muted-foreground" role="status">Saving…</p>{/if}
           {#if standingError}<p class="mt-1 text-destructive" role="alert">Couldn't change the standing agent setting: {standingError}</p>{/if}

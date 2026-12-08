@@ -321,6 +321,12 @@ Daemon continuations register one shared Portal/Messaging session with the origi
 `peer_delivery` invocation kind; the resumed native transcript and its chat history
 remain bound to the same logical Android conversation.
 
+A daemon session an operator marks as a **standing agent**
+(`PUT /admin/daemon-sessions/:id/standing`, Agent info → Standing agent) keeps its
+address and launch name for good: every message or schedule run wakes it, also after
+its session closed, and timeouts and retention never end it. See
+[interface-api.md → Standing agents](interface-api.md#standing-agents).
+
 ## Primary use cases
 
 Wrapper quota bars mark elapsed time in fresh windows with known timing.
