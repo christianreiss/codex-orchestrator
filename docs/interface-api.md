@@ -2225,7 +2225,8 @@ A call the gateway cannot use (invalid JSON, an unknown tool, an `input` that is
 not an object, a call in a made-up tag, a required call missing, a call under
 `none`) gets one corrected retry: the gateway runs the turn again on the same
 transcript, with a correction note in the instructions that says what was wrong,
-that none of the rejected calls ran, and which tool names exist. The rejected
+that none of the rejected calls ran, and which tool names exist (for invalid
+JSON also how to escape a string). The rejected
 answer is not shown again (a transcript ending in calls without results made the
 model report that its tools had returned nothing). Each retry is logged
 (`gateway tool turn: corrected retry`, with the reason, never the content). If the retry fails too, the
@@ -2233,11 +2234,32 @@ request fails with **502 `tool_call_invalid`** (`api_error`) instead of handing
 the client a broken call; a streaming request gets it as the stream's error
 event. `usage` of a retried turn is the sum of both attempts.
 
+Call JSON is parsed strictly first. When that fails, control characters inside
+a string (a raw newline or tab) are escaped, because they have one reading, and
+the call is parsed again. A backslash that starts no escape (`\d`) or an
+unescaped quote is never guessed: next to the string's other escapes it has no
+single reading, and a wrong guess would hand the client a silently different
+argument. A call that still fails is `a tool call was not valid JSON (<parser
+reason and position>)`, without its content, in the retry log and in the 502.
+
+A call's arguments are opaque: result and call markup inside the call tag (a
+file the model writes may contain `</invoke>` or `<function_results>`) neither
+cuts the answer nor ends the run. The gateway sends its call tag to the runner
+as `quoted_tags` for that. Before 2026-12-08 the runner stopped such an answer
+mid-JSON, and both attempts failed as invalid JSON (Hermes writing a plugin
+that filters tool markup).
+
 Claude's own call format: a long context sometimes pulls the model back to
 `<invoke name="…"><parameter name="…">…</parameter></invoke>` (optionally
-inside `<function_calls>`), although the instruction forbids it. An answer
-without the protocol tag that has such blocks is read as calls when they name
-provided tools (an unknown name or an unclosed block gets the corrected retry).
+inside `<function_calls>`), although the instruction forbids it, and two
+variants of it: `<invoke X>` and `<invoke_name>X</invoke_name>`, the latter
+closed by `</invoke_name>`. An answer without the protocol tag that has such
+blocks is read as calls when they name provided tools (an unknown name or an
+unclosed block gets the corrected retry). A native call left in an answer's
+text that no rule above reads (an `invoke` head followed by a `<parameter
+name=…>`) is never handed to the client as text: it gets the corrected retry,
+then the 502. Markup the answer only shows, inside a code span or fence, or XML
+that is no call, stays text and is never read as a call.
 Parameter values are text; a property whose schema type is not `string` is
 parsed as JSON when it can be. Text after the first run of blocks is dropped,
 because it can only be results the model made up.

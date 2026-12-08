@@ -1,3 +1,9 @@
+# 2026-12-08
+
+- Client tools on the emulated gateways no longer break a call whose arguments contain tool markup. A file the model writes (Hermes was writing a plugin that filters tool markup) may contain `</invoke>` or `<function_results>`. The runner used to stop the answer there, mid-JSON, so both attempts failed as "not valid JSON" and the turn ended in 502. Markup inside a call's arguments now neither stops the run nor cuts the answer (new runner field `quoted_tags`).
+- A tool call written as `<invoke X>` or `<invoke_name>X</invoke_name>` is now read as a call. A native call the gateway cannot read never reaches the client as text: the turn gets the corrected retry, then 502 `tool_call_invalid`. Hermes had twice delivered such raw markup to Matrix. Markup an answer only shows, in a code span or fence, stays text.
+- A raw newline or tab inside a call's JSON string is now accepted. Other invalid JSON is not guessed. The corrected retry tells the model how to escape strings, and the error names the parser's reason and position.
+
 # 2026-12-07
 
 - Any provider API key can now be put first: **Use this key first** on API keys → OpenAI or Anthropic (and xAI, Moonshot AI) makes a key the provider's preferred key, a key with a monthly credit included. Requests go to it ahead of the credit order while its credit lasts. When the credit is used up, by the estimate or because the provider refuses it, the normal order takes over by itself and the key shows **Preferred, on hold**; after the credit renews it goes first again. **Stop using this key first** clears the choice, and deleting the key clears it too. API: `POST /admin/provider-keys/preferred` with `{provider, key_id}` (`null` clears), audited as `provider_key.preferred`.

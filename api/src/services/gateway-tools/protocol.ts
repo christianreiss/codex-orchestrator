@@ -157,6 +157,17 @@ export function toolCallTags(p: ToolProtocol): [string, string][] {
   return [[`<${callTag(p)}>`, `</${callTag(p)}>`], native(''), native('antml:')];
 }
 
+/**
+ * The call tags whose content is the call's arguments: the gateway's own tag,
+ * whose JSON may hold any text. A tool argument (a file the model writes) can
+ * contain `</invoke>` or a result tag; the runner must not end the answer
+ * there, and the parser must not cut there (Hermes 2026-12-08: a plugin that
+ * filters tool markup lost three turns to a cut mid-JSON).
+ */
+export function toolQuotedTags(p: ToolProtocol): [string, string][] {
+  return [[`<${callTag(p)}>`, `</${callTag(p)}>`]];
+}
+
 /** An earlier call, rendered into the transcript as the model would write it. */
 export function renderToolCall(p: ToolProtocol, call: { id?: string; name: string; input: unknown }): string {
   const body = { ...(call.id ? { id: call.id } : {}), name: call.name, input: call.input ?? {} };
@@ -182,7 +193,7 @@ export function parseToolTurn(p: ToolProtocol, full: string): ParsedToolTurn {
   const tag = callTag(p);
   // A result in the model's own answer is one it made up (only the caller
   // sends results): keep what came before it, drop what was built on it.
-  const invented = full.search(new RegExp(`<${resultTag(p)}\\b|<(?:antml:)?function_results>`));
+  const invented = searchOutsideCalls(full, tag, new RegExp(`<${resultTag(p)}\\b|<(?:antml:)?function_results>`, 'g'));
   const output = invented === -1 ? full : full.slice(0, invented);
   if (invented !== -1 && !output.includes(`<${tag}>`) && output.search(INVOKE_START) === -1) {
     return { ok: false, problem: 'you wrote a tool result yourself; results come only from the caller, so call the tool and end your reply' };
@@ -204,9 +215,10 @@ export function parseToolTurn(p: ToolProtocol, full: string): ParsedToolTurn {
   }
   text.push(output.slice(last));
   const prose = text.join('').trim();
-  // A call in a tag the model made up (no nonce, a typo) would otherwise reach
-  // the client as text that looks like a call.
-  if (/<\/?tool_call\b/i.test(prose)) {
+  // A call in a tag the model made up (no nonce, a typo) or native markup the
+  // parser does not read would otherwise reach the client as text that looks
+  // like a call (Hermes delivered such text to Matrix, 2026-12-07/08).
+  if (/<\/?tool_call\b/i.test(prose) || LEFTOVER_CALL.test(maskCode(prose))) {
     return { ok: false, problem: `a tool call must use exactly the tag <${tag}>…</${tag}>` };
   }
   return withChoice(p, prose, calls);
@@ -222,21 +234,52 @@ function withChoice(p: ToolProtocol, text: string, calls: GatewayToolCall[]): Pa
   return { ok: true, text, calls: p.parallel ? calls : calls.slice(0, 1) };
 }
 
-const INVOKE_START = /<(?:antml:)?invoke\s+name="/;
-const INVOKE_AT = /<(?:antml:)?invoke\s+name="/y;
-const INVOKE_BLOCK = /<(?:antml:)?invoke\s+name="([^"]*)"\s*>([\s\S]*?)<\/(?:antml:)?invoke>/y;
+/**
+ * The head of a native call: `<invoke name="X">`, and two variants the model
+ * also writes (Hermes 2026-12-07/08): `<invoke X>` and
+ * `<invoke_name>X</invoke_name>`, the latter closed by `</invoke_name>`.
+ */
+const INVOKE_HEAD = String.raw`<(?:antml:)?invoke(?:\s+name="([^"]*)"|\s+([A-Za-z0-9_-]+))\s*>|<(?:antml:)?invoke_name>\s*([^<]*?)\s*<\/(?:antml:)?invoke_name>`;
+const INVOKE_START = new RegExp(INVOKE_HEAD);
+const INVOKE_AT = new RegExp(INVOKE_HEAD, 'y');
+const INVOKE_CLOSE = /<\/(?:antml:)?invoke(?:_name)?>/g;
+/**
+ * A native call left in an answer's text that no rule here reads (an invoke
+ * head followed by a parameter): never handed to the client as prose. Markup
+ * the answer merely shows (in a code span or fence, or XML that is no call)
+ * stays text.
+ */
+const LEFTOVER_CALL = /<(?:antml:)?invoke(?:_name)?\b[^>]*>[\s\S]*?<(?:antml:)?parameter\s+name=/;
+
+/** The text with code fences and spans blanked out (same length, so positions hold). */
+function maskCode(text: string): string {
+  const blank = (code: string) => code.replace(/[^\n]/g, ' ');
+  return text.replace(/```[\s\S]*?(?:```|$)/g, blank).replace(/`[^`\n]*`/g, blank);
+}
+
+/** The first match of a global `pattern` that lies outside the content of a call tag, or -1. */
+function searchOutsideCalls(text: string, tag: string, pattern: RegExp): number {
+  for (const match of text.matchAll(pattern)) {
+    const open = text.lastIndexOf(`<${tag}>`, match.index);
+    const close = open === -1 ? -1 : text.indexOf(`</${tag}>`, open);
+    if (open === -1 || (close !== -1 && close < match.index!)) return match.index!;
+  }
+  return -1;
+}
 const BETWEEN_INVOKES = /(?:\s|<\/?(?:antml:)?function_calls>)*/y;
 const PARAMETER = /<(?:antml:)?parameter\s+name="([^"]*)"\s*>([\s\S]*?)<\/(?:antml:)?parameter>/g;
 
 /**
  * Claude's own tool call format, which a long context sometimes pulls the
  * model back to (`<invoke name="…"><parameter name="…">…</parameter></invoke>`,
- * optionally inside `<function_calls>`). Read as calls when it names the
+ * optionally inside `<function_calls>`; heads per `INVOKE_HEAD`). Read as calls when it names the
  * caller's tools; text after the first run of calls is dropped, because it can
- * only be results the model made up. Null when the answer has no such call.
+ * only be results the model made up. Markup inside code spans and fences is
+ * text the answer shows, not a call. Null when the answer has no such call.
  */
 function parseInvokeTurn(p: ToolProtocol, output: string): ParsedToolTurn | null {
-  const start = output.search(INVOKE_START);
+  // A call the answer only shows (in a code span or fence) is text.
+  const start = maskCode(output).search(INVOKE_START);
   if (start === -1) return null;
   const prose = output.slice(0, start).replace(/<(?:antml:)?function_calls>\s*$/, '').trim();
   const calls: GatewayToolCall[] = [];
@@ -246,16 +289,18 @@ function parseInvokeTurn(p: ToolProtocol, output: string): ParsedToolTurn | null
     BETWEEN_INVOKES.exec(output);
     at = BETWEEN_INVOKES.lastIndex;
     INVOKE_AT.lastIndex = at;
-    if (!INVOKE_AT.test(output)) break;
-    INVOKE_BLOCK.lastIndex = at;
-    const match = INVOKE_BLOCK.exec(output);
-    if (!match) return { ok: false, problem: 'a tool call was not closed' };
-    at = INVOKE_BLOCK.lastIndex;
-    const name = match[1]!;
+    const head = INVOKE_AT.exec(output);
+    if (!head) break;
+    INVOKE_CLOSE.lastIndex = INVOKE_AT.lastIndex;
+    const close = INVOKE_CLOSE.exec(output);
+    if (!close) return { ok: false, problem: 'a tool call was not closed' };
+    const body = output.slice(INVOKE_AT.lastIndex, close.index);
+    at = INVOKE_CLOSE.lastIndex;
+    const name = head[1] ?? head[2] ?? head[3]!;
     const tool = p.tools.find((t) => t.name === name);
     if (!tool) return { ok: false, problem: `"${name}" is not one of the provided tools` };
     const input: Record<string, unknown> = {};
-    for (const param of match[2]!.matchAll(PARAMETER)) input[param[1]!] = parameterValue(tool, param[1]!, param[2]!);
+    for (const param of body.matchAll(PARAMETER)) input[param[1]!] = parameterValue(tool, param[1]!, param[2]!);
     calls.push({ name, input });
   }
   return withChoice(p, prose, calls);
@@ -279,12 +324,9 @@ function parseCall(p: ToolProtocol, raw: string): GatewayToolCall | string {
   let body = raw.trim();
   const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(body);
   if (fenced) body = fenced[1]!;
-  let value: unknown;
-  try {
-    value = JSON.parse(body);
-  } catch {
-    return 'a tool call was not valid JSON';
-  }
+  const parsed = parseCallJson(body);
+  if ('error' in parsed) return `${JSON_PROBLEM} (${parsed.error})`;
+  const value = parsed.value;
   if (!value || typeof value !== 'object' || Array.isArray(value)) return 'a tool call must be a JSON object with "name" and "input"';
   const { name, input } = value as Record<string, unknown>;
   if (typeof name !== 'string' || !p.tools.some((tool) => tool.name === name)) {
@@ -294,6 +336,58 @@ function parseCall(p: ToolProtocol, raw: string): GatewayToolCall | string {
     return `the input of "${name}" must be a JSON object`;
   }
   return { name, input: (input as Record<string, unknown> | undefined) ?? {} };
+}
+
+const JSON_PROBLEM = 'a tool call was not valid JSON';
+
+/**
+ * A call's JSON, strict first. Large arguments (a file's code) may carry a raw
+ * newline or tab inside a string, which has one reading, so it is escaped and
+ * the call parsed again. The error names the parser's reason and position,
+ * never the content.
+ */
+function parseCallJson(body: string): { value: unknown } | { error: string } {
+  try {
+    return { value: JSON.parse(body) };
+  } catch (err) {
+    const repaired = repairJsonStrings(body);
+    if (repaired !== body) {
+      try {
+        return { value: JSON.parse(repaired) };
+      } catch {
+        // Report the original error: it points at what the model wrote.
+      }
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    return { error: message.replace(/,\s*"[\s\S]*" is not valid JSON$/, '') };
+  }
+}
+
+/**
+ * Escape control characters inside JSON strings (a raw newline is a newline).
+ * Nothing else is touched: a backslash that starts no escape (`\d`) or an
+ * unescaped quote has no single reading next to the string's other escapes,
+ * and a guessed one could hand the client a silently wrong argument, which is
+ * worse than the corrected retry.
+ */
+export function repairJsonStrings(text: string): string {
+  let out = '';
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (inString && c === '\\') {
+      out += c + (text[i + 1] ?? '');
+      i++;
+    } else if (c === '"') {
+      out += c;
+      inString = !inString;
+    } else if (inString && c.charCodeAt(0) < 0x20) {
+      out += c === '\n' ? '\\n' : c === '\r' ? '\\r' : c === '\t' ? '\\t' : `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`;
+    } else {
+      out += c;
+    }
+  }
+  return out;
 }
 
 /**
@@ -307,6 +401,9 @@ export function correctionNote(p: ToolProtocol, problem: string): string {
     '',
     `A first attempt at this reply was discarded because ${problem}. None of its tool calls were run, so nothing is missing and no result is pending: write this reply anew.`,
     `Call only these tools, by their exact names: ${p.tools.map((tool) => tool.name).join(', ')}. Use exactly the <${callTag(p)}>…</${callTag(p)}> format from the instructions.`,
+    ...(problem.startsWith(JSON_PROBLEM)
+      ? ['Keep each call\'s JSON on one line: inside a string write a newline as \\n, a tab as \\t, a double quote as \\" and a backslash as \\\\.']
+      : []),
   ].join('\n');
 }
 

@@ -80,6 +80,7 @@ describe('/v1/chat/completions with function tools', () => {
     // The runner stops the CLI where a result the model made up would begin.
     expect((sent.stop_texts as string[])[0]).toBe(`<tool_result_${nonce}`);
     expect((sent.call_tags as string[][])[0]).toEqual([`<tool_call_${nonce}>`, `</tool_call_${nonce}>`]);
+    expect(sent.quoted_tags).toEqual([[`<tool_call_${nonce}>`, `</tool_call_${nonce}>`]]);
     expect(sent.end_texts as string[]).toContain('</invoke>');
     expect(String(sent.system)).toMatch(/^You are terse\.\n# Tools/);
     expect(String(sent.system)).toContain('"name": "get_weather"');

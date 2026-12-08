@@ -1212,6 +1212,7 @@ describe('custom tools on the emulated path (gateway tool protocol)', () => {
     // The runner stops the CLI where a result the model made up would begin.
     expect((sent.stop_texts as string[])[0]).toBe(`<tool_result_${nonce}`);
     expect((sent.call_tags as string[][])[0]).toEqual([`<tool_call_${nonce}>`, `</tool_call_${nonce}>`]);
+    expect(sent.quoted_tags).toEqual([[`<tool_call_${nonce}>`, `</tool_call_${nonce}>`]]);
     expect(sent.end_texts as string[]).toContain('</invoke>');
     expect(String(sent.system)).toContain('You are Hermes.');
     expect(String(sent.system)).toContain('"name": "read_file"');
@@ -1258,7 +1259,8 @@ describe('custom tools on the emulated path (gateway tool protocol)', () => {
     expect(fixed.dispatched).toHaveLength(2);
     // The correction goes into the instructions; the rejected answer is not shown again,
     // so the model does not read its own unanswered calls as tools that returned nothing.
-    expect(String(fixed.dispatched[1]!.system)).toContain('A first attempt at this reply was discarded because a tool call was not valid JSON. None of its tool calls were run');
+    expect(String(fixed.dispatched[1]!.system)).toContain('A first attempt at this reply was discarded because a tool call was not valid JSON (Unexpected end of JSON input). None of its tool calls were run');
+    expect(String(fixed.dispatched[1]!.system)).toContain('inside a string write a newline as \\n');
     expect(String(fixed.dispatched[1]!.system)).toContain('by their exact names: read_file');
     expect(fixed.dispatched[1]!.prompt).toBe(fixed.dispatched[0]!.prompt);
     expect(JSON.parse(r.payload).usage).toMatchObject({ input_tokens: 20, output_tokens: 10 });

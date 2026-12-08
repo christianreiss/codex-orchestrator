@@ -20,6 +20,12 @@ format, not the gateway's call tag: there the model acts as in its own
 harness, where each call is answered before the next, and never stops. An
 `end_texts` entry (a native call's closing tag) ends the answer right after
 it: a native answer carries one call.
+
+None of these markers counts inside an open `quoted_tags` call (the gateway's
+own call tag, whose content is the call's JSON arguments): a tool argument may
+hold any text, and a file the model writes can contain `</invoke>` or a
+`function_results` tag. Cutting there broke the call's JSON (Hermes
+2026-12-08: a plugin that filters tool markup, three turns lost).
 """
 
 import json
@@ -30,10 +36,11 @@ class StopWatch:
     """Feed it stdout chunks; `feed` turns True once the answer holds a stop text."""
 
     def __init__(self, stop_texts: list[str], call_tags: Optional[list[tuple[str, str]]] = None,
-                 end_texts: Optional[list[str]] = None):
+                 end_texts: Optional[list[str]] = None, quoted_tags: Optional[list[tuple[str, str]]] = None):
         self.stops = [text for text in stop_texts if text]
         self.ends = [text for text in end_texts or [] if text]
         self.calls = [(opening, closing) for opening, closing in call_tags or [] if opening and closing]
+        self.quoted = [(opening, closing) for opening, closing in quoted_tags or [] if opening and closing]
         self.longest = max((len(text) for text in self.stops + self.ends), default=0)
         self.pending = b""
         self.text = ""
@@ -82,11 +89,11 @@ class StopWatch:
             return False
         start = max(0, len(self.text) - self.longest)
         self.text += delta["text"]
-        hits = [at for at in (self.text.find(stop, start) for stop in self.stops) if at != -1]
+        hits = [at for at in (self._find(stop, start) for stop in self.stops) if at != -1]
         if hits:
             self.cut = min(hits)
             return True
-        ends = [at + len(text) for at, text in ((self.text.find(text, start), text) for text in self.ends) if at != -1]
+        ends = [at + len(text) for at, text in ((self._find(text, start), text) for text in self.ends) if at != -1]
         if ends:
             self.cut = min(ends)
             return True
@@ -98,10 +105,35 @@ class StopWatch:
                 return True
         return False
 
+    def _quoted(self, at: int) -> bool:
+        """Whether `at` lies inside an open quoted call (its arguments)."""
+        for opening, closing in self.quoted:
+            begin = self.text.rfind(opening, 0, at)
+            if begin == -1:
+                continue
+            close = self.text.find(closing, begin + len(opening))
+            if close == -1 or close > at:
+                return True
+        return False
+
+    def _find(self, text: str, start: int) -> int:
+        """The first occurrence of `text` from `start` outside a quoted call, or -1."""
+        at = self.text.find(text, start)
+        while at != -1 and self._quoted(at):
+            at = self.text.find(text, at + 1)
+        return at
+
+    def _rfind(self, text: str) -> int:
+        """The last occurrence of `text` outside a quoted call, or -1."""
+        at = self.text.rfind(text)
+        while at != -1 and self._quoted(at):
+            at = self.text.rfind(text, 0, at)
+        return at
+
     def _last_call_end(self) -> Optional[int]:
         """Where the last closed call ends, when no call is open after it."""
         ends = [at + len(closing) for at, closing in
-                ((self.text.rfind(closing), closing) for _, closing in self.calls) if at != -1]
+                ((self._rfind(closing), closing) for _, closing in self.calls) if at != -1]
         if not ends:
             return None
         end = max(ends)

@@ -144,6 +144,8 @@ export interface RunnerTurnOptions {
   callTags?: [string, string][];
   /** End texts of a tool turn (`toolEndTexts`); see `RunnerClaudeAdapter`. */
   endTexts?: string[];
+  /** Quoted call tags of a tool turn (`toolQuotedTags`); see `RunnerClaudeAdapter`. */
+  quotedTags?: [string, string][];
 }
 
 export interface RunnerOpenAiConfig {
@@ -329,6 +331,7 @@ export class RunnerOpenAiAdapter {
       if (options.stopTexts?.length) body.stop_texts = options.stopTexts;
       if (options.callTags?.length) body.call_tags = options.callTags;
       if (options.endTexts?.length) body.end_texts = options.endTexts;
+      if (options.quotedTags?.length) body.quoted_tags = options.quotedTags;
 
       const headers: Record<string, string> = { 'content-type': 'application/json' };
       if (this.config.sharedSecret.trim()) {

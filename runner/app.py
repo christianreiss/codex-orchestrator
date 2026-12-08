@@ -1549,6 +1549,14 @@ class ExecRequest(BaseModel):
             "(claude_stream.StopWatch). Other engines ignore them."
         ),
     )
+    quoted_tags: Optional[list[list[str]]] = Field(
+        None,
+        max_length=8,
+        description=(
+            "Call tags whose content is the call's arguments (the gateway's own call tag): no stop "
+            "text, end text or other call tag inside an open one counts. Other engines ignore them."
+        ),
+    )
 
 
 def _write_exec_file(home_dir: str, name: str, text: str) -> str:
@@ -1714,8 +1722,9 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
             )
             if payload.stop_texts or payload.call_tags or payload.end_texts:
                 pairs = [(pair[0][:200], pair[1][:200]) for pair in payload.call_tags or [] if len(pair) == 2]
+                quoted = [(pair[0][:200], pair[1][:200]) for pair in payload.quoted_tags or [] if len(pair) == 2]
                 watch = claude_stream.StopWatch([text[:200] for text in payload.stop_texts or []], pairs,
-                                                [text[:200] for text in payload.end_texts or []])
+                                                [text[:200] for text in payload.end_texts or []], quoted)
         elif engine in ("grok", "kimi"):
             cmd = (grok if engine == "grok" else kimi).build_command(prompt, home_dir, payload.model, payload.system)
         elif engine == "codex":

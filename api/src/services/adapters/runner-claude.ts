@@ -116,6 +116,8 @@ export interface ClaudeTurnOptions {
   callTags?: [string, string][];
   /** End texts of a tool turn (`toolEndTexts`): the answer ends right after the first one. */
   endTexts?: string[];
+  /** Quoted call tags of a tool turn (`toolQuotedTags`): no stop, end or call tag counts inside an open one. */
+  quotedTags?: [string, string][];
 }
 
 export interface RunnerClaudeAdapter {
@@ -243,6 +245,7 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
         if (options?.stopTexts?.length) payload.stop_texts = options.stopTexts;
         if (options?.callTags?.length) payload.call_tags = options.callTags;
         if (options?.endTexts?.length) payload.end_texts = options.endTexts;
+        if (options?.quotedTags?.length) payload.quoted_tags = options.quotedTags;
 
         const headers: Record<string, string> = { 'content-type': 'application/json' };
         if (secret) headers['x-runner-auth'] = secret;

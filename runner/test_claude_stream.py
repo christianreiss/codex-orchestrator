@@ -129,3 +129,26 @@ def test_a_native_call_ends_the_answer_right_after_it():
     stream = text_start() + text_delta(first[:40]) + text_delta(first[40:] + '\n<invoke name="read_file">')
     assert watch.feed(stream.encode()) is True
     assert watch.answer() == first
+
+
+def test_markers_inside_an_open_quoted_call_are_its_arguments():
+    # Hermes 2026-12-08: a plugin that filters tool markup carries the markers in its code.
+    pairs = [CALL, ("<function_calls>", "</function_calls>")]
+    watch = claude_stream.StopWatch([STOP, "<function_results>"], pairs, ["</invoke>"], [CALL])
+    code = 'MARKERS = (\\"</invoke>\\", \\"<function_results>\\", \\"</function_calls>\\", \\"<tool_result_ab12\\")'
+    call = '<tool_call_ab12>{"name": "write_file", "input": {"content": "' + code + '"}}</tool_call_ab12>'
+    stream = text_start() + text_delta("Writing the plugin.\n" + call[:60]) + text_delta(call[60:120])
+    assert watch.feed(stream.encode()) is False
+    assert watch.feed(text_delta(call[120:]).encode()) is False
+    assert watch.feed(text_delta("\nDone, the plugin").encode()) is True
+    assert watch.answer() == "Writing the plugin.\n" + call
+
+
+def test_markers_outside_a_quoted_call_still_stop():
+    watch = claude_stream.StopWatch([STOP], [CALL], ["</invoke>"], [CALL])
+    stream = text_start() + text_delta('<tool_call_ab12>{"name": "a"}</tool_call_ab12>\n<tool_result_ab12>x')
+    assert watch.feed(stream.encode()) is True
+    assert watch.answer() == '<tool_call_ab12>{"name": "a"}</tool_call_ab12>\n'
+    native = claude_stream.StopWatch([STOP], [CALL], ["</invoke>"], [CALL])
+    assert native.feed((text_start() + text_delta('<invoke name="a">\n</invoke>\nmore')).encode()) is True
+    assert native.answer() == '<invoke name="a">\n</invoke>'
