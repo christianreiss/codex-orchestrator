@@ -36,7 +36,8 @@ are excluded from deferred digests; coalescing remains timing-specific.
 Receipts expose `requested_delivery_timing`, `effective_delivery_timing` (nullable)
 and `timing_fallback_reason`; publication eligibility is per recipient. Missing
 `delivery_timing_v1` receiver capability means queued/null with
-`receiver_capability_missing`, not an immediate success. This receipt describes
+`receiver_capability_missing`, not an immediate success. An external REST client
+(engine `external`) counts as capable: its poll takes immediate mail in FIFO order. This receipt describes
 supported policy, not reading or actual current-turn consumption.
 
 Receiver registration negotiates `delivery_timing_v1`; busy claims use optional

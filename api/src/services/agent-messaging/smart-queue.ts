@@ -13,6 +13,8 @@ import { ConflictError, NotFoundError, ValidationError } from '../../http/errors
 import { encrypt, decrypt } from '../../security/secret-box.js';
 import type { Keyring } from '../../security/keyring.js';
 import { nowIso } from '../../util/timestamp.js';
+import { ENGINE_EXTERNAL } from '../../util/engine.js';
+import { receiverState } from '../agent-receiver-state.js';
 import type { AgentMessagingDb } from './types.js';
 import { newQueuedMessage } from './views.js';
 
@@ -448,6 +450,15 @@ export function isImmediateInformation(
   return row.deliveryTiming === 'immediate' && !row.workKind &&
     (['message', 'reply', 'publication'].includes(row.kind) ||
       (immediateClaimNotice && row.kind === 'presence_notice' && row.deliveryClass === 'coordination'));
+}
+
+/**
+ * Whether the recipient takes `immediate` mail as such. An external REST client
+ * (`/external/v1`, engine `external`) has no native turn: its poll fetches every
+ * message as it comes, so immediate is what it always gets (feedback bc801c25).
+ */
+export function receivesImmediately(engine: string | null | undefined, receiver: unknown): boolean {
+  return engine === ENGINE_EXTERNAL || receiverState(receiver)?.delivery_timing_v1 === true;
 }
 
 /** Effective timing is current eligibility policy, never proof of native acceptance. */

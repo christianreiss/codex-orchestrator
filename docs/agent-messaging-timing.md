@@ -113,6 +113,11 @@ eligibility is reconsidered when receiver state changes. Updating an installed
 binary does not replace an already loaded receiver: a fresh capable session is needed.
 No automatic restart of accepted native work is implied.
 
+An external REST client (engine `external`, `/external/v1`) needs no capability: its
+poll has no native turn and fetches every message as it comes, so its receipts report
+`effective_delivery_timing: "immediate"` and its claim (`pollReceiver`) never refuses an
+immediate message (feedback bc801c25).
+
 Receipts distinguish requested policy from current eligibility. An effective mode
 describes a supported policy, not actual model awareness. Queued, transport/actor
 admission, native consumption and read acknowledgement are different events. A

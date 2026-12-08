@@ -47,6 +47,12 @@ export interface OwnedClaimOptions {
   smartQueue: boolean;
   peerBatch: boolean;
   explicitMessageId?: string;
+  /**
+   * The claimer is an external REST poll (`/external/v1/inbox`), not a native
+   * receiver. It has no turn, so every delivery is immediate and a message's
+   * `immediate` timing never needs `delivery_timing_v1` proof (feedback bc801c25).
+   */
+  pollReceiver?: boolean;
 }
 const isWork = isWorkMessage;
 const inFlight = isInFlightMessage;
@@ -368,7 +374,7 @@ export async function claimOwnedDelivery(
       if (selected) {
         if (!connectorMessageAllowed(snapshot,selected.id,selected.connectorGrantId)) throw new ConflictError('Connector authority changed before delivery', 'connector_authority_revoked');
         ownedAddress(snapshot, selected.targetAddressId);
-        if (selected.deliveryTiming === 'immediate' && (options.relayGeneration !== null ||
+        if (selected.deliveryTiming === 'immediate' && options.pollReceiver !== true && (options.relayGeneration !== null ||
             receiverState(snapshot.sessions.get(options.leaseOwner.slice(8))?.receiver)?.delivery_timing_v1 !== true))
           throw new ConflictError('Receiver does not support immediate delivery', 'delivery_timing_unsupported');
         if (selected.expiresAt <= new Date().toISOString())

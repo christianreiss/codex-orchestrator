@@ -1,5 +1,5 @@
-import { deliveryTimingReceipt } from './smart-queue.js';
-import { receiverState, receiverView } from '../agent-receiver-state.js';
+import { deliveryTimingReceipt, receivesImmediately } from './smart-queue.js';
+import { receiverView } from '../agent-receiver-state.js';
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { agentBusAddresses, agentBusConversations, agentBusMessages, agentSessions, type AgentBusAddress, type AgentBusMessage } from '../../db/schema.js';
@@ -72,7 +72,7 @@ export async function recipientSnapshot(tx: AgentMessagingDb, address: AgentBusA
       inArray(agentBusMessages.status, ['leased', 'accepted', 'reboot_hold']))), message, now.getTime())
     : undefined;
   const { delivery_hint, ...fields } = deliveryReceiptFields(presence, { claimGate, ...(heldWork ? { heldWork } : {}) });
-  return { ...(requestedTiming === undefined ? {} : deliveryTimingReceipt(requestedTiming, receiverState(session?.receiver)?.delivery_timing_v1 === true)), ...fields, observed_at: now.toISOString(), delivery_hint };
+  return { ...(requestedTiming === undefined ? {} : deliveryTimingReceipt(requestedTiming, !!session && receivesImmediately(address.engine, session.receiver))), ...fields, observed_at: now.toISOString(), delivery_hint };
 }
 
 /** Called under the bus gate, before FIFO selection. Session-scoped mail must never wake a replacement. */

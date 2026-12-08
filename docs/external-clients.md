@@ -128,6 +128,13 @@ message in flight: a polled message is returned again on every poll (same
 follows. There is no `limit`, no lease and no head-of-line bypass; `message_id`
 is the dedupe key. An empty `messages` array after `wait` is a normal `200`.
 
+**Delivery timing does not gate the inbox.** A poll has no native turn, so a
+message an agent sent with `delivery_timing: "immediate"` (the default for
+`coordination`) is fetched in its FIFO place like any other. The sender's
+receipt shows `effective_delivery_timing: "immediate"` for an external
+recipient. Before 2026-12-08 such a message made every poll fail with
+"Receiver does not support immediate delivery" until the sender cancelled it.
+
 **One poller per client; the newer poll wins.** A second concurrent
 `GET /inbox` takes over: the older poll ends at once with an empty `200`.
 

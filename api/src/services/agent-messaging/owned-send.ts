@@ -1,7 +1,6 @@
 import { connectorWorkAllowed, type ConnectorWork } from '../connectors/work.js';
 import { ConnectorStore } from '../connectors/store.js';
-import { deliveryTimingReceipt, captureQueuePolicy } from './smart-queue.js';
-import { receiverState } from '../agent-receiver-state.js';
+import { deliveryTimingReceipt, captureQueuePolicy, receivesImmediately } from './smart-queue.js';
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
@@ -373,7 +372,7 @@ export async function sendOwnedMessage(
     created,
     ...result,
     ...deliveryTimingReceipt(String(result.message.delivery_timing ?? 'after_turn'), !!target?.currentSessionId &&
-      receiverState(current.sessions.get(target.currentSessionId)?.receiver)?.delivery_timing_v1 === true),
+      receivesImmediately(target.engine, current.sessions.get(target.currentSessionId)?.receiver)),
     ...deliveryReceiptFields(presence, target ? ownedDeliveryHintContext(runtime, current, target, presence, message) : {}),
     observed_at: nowIso(),
   };

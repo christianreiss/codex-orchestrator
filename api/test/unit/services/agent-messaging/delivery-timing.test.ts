@@ -4,6 +4,7 @@ import {
   queuePolicy,
   captureQueuePolicy,
   deliveryTimingReceipt,
+  receivesImmediately,
   assertQueuePolicyReplay,
 } from '../../../../src/services/agent-messaging/smart-queue.js';
 import {
@@ -36,6 +37,13 @@ describe('explicit message delivery timing', () => {
     expect(deliveryTimingReceipt('immediate', true)).toMatchObject({
       effective_delivery_timing: 'immediate',
     });
+  });
+  it('treats an external REST poll as immediate and native receivers by their capability (feedback bc801c25)', () => {
+    expect(receivesImmediately('external', null)).toBe(true);
+    expect(receivesImmediately('claude', null)).toBe(false);
+    const receiver = (capable: boolean) => ({ generation: 'g', heartbeat_at: '2026-12-08T00:00:00Z', probes: {}, delivery_timing_v1: capable });
+    expect(receivesImmediately('codex', receiver(false))).toBe(false);
+    expect(receivesImmediately('claude', receiver(true))).toBe(true);
   });
   it('keeps coordination priority within the immediate lane independently of deferred rows', () => {
     const target = randomUUID(),

@@ -290,6 +290,8 @@ export class ExternalBridge {
       skipReceiveCapable: false,
       informationalOnly: false,
       deliveryTimingEnabled: true,
+      // A poll has no turn: immediate mail is fetched like any other (feedback bc801c25).
+      pollReceiver: true,
       smartQueue: false,
       peerBatch: false,
     });

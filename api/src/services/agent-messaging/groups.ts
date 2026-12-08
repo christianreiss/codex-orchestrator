@@ -44,8 +44,7 @@ import {
 } from './normalize.js';
 import type { AgentMessagingDb } from './types.js';
 import { resolveWorkflowRunGroup, rejectManagedWorkflowGroupMutation, ownedWorkflowRunGroup } from '../workflow-run-group.js';
-import { receiverState } from '../agent-receiver-state.js';
-import { queuePolicy, deliveryTimingReceipt } from './smart-queue.js';
+import { queuePolicy, deliveryTimingReceipt, receivesImmediately } from './smart-queue.js';
 import { newQueuedMessage } from './views.js';
 
 export const SERVER_ADDRESS_ID = '00000000-0000-4000-8000-000000000001';
@@ -489,7 +488,7 @@ export class AgentMessagingGroups {
         const address = snapshot ? snapshot.addresses.get(delivery.address_id) : (await tx.select().from(agentBusAddresses).where(eq(agentBusAddresses.id, delivery.address_id)))[0];
         if (address?.currentSessionId) {
           const session = snapshot ? snapshot.sessions.get(address.currentSessionId) : (await tx.select().from(agentSessions).where(eq(agentSessions.id, address.currentSessionId)))[0];
-          capable = receiverState(session?.receiver)?.delivery_timing_v1 === true;
+          capable = !!session && receivesImmediately(address.engine, session.receiver);
         }
       }
       return { ...delivery, ...deliveryTimingReceipt(timing, capable) };

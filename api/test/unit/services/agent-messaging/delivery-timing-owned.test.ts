@@ -784,3 +784,33 @@ describe.each(['codex', 'claude', 'grok', 'kimi'])('%s peer batch newer_queued s
     } finally { await f.close(); }
   });
 });
+
+describe('external REST poll receiver (feedback bc801c25)', () => {
+  /** The bridge's virtual session: engine external, no native receiver, so no delivery_timing_v1. */
+  function external() {
+    const f = fixture('external', 2);
+    const draft = f.state.begin();
+    draft.upsert('agentSessions', { ...f.state.snapshot().sessions.get(f.sessionId)!, receiver: null });
+    f.state.publish(draft.seal({ ...f.state.revision(), sequence: f.state.revision().sequence + 1n }));
+    return f;
+  }
+  // The exact options ExternalBridge.claimOnce passes, minus pollReceiver.
+  const poll: Partial<OwnedClaimOptions> = {
+    receiverGeneration: undefined, informationalOnly: false, immediateOnly: false, deliveryTimingEnabled: true,
+  };
+
+  it('fetches queued immediate mail in FIFO order instead of failing every poll', async () => {
+    const f = external();
+    try {
+      const first = await f.claim(randomUUID(), { ...poll, pollReceiver: true });
+      expect(first?.message_id).toBe(f.messages[0]!.id);
+    } finally { await f.close(); }
+  });
+
+  it('still refuses immediate mail to a claimer that is neither capable nor a poll', async () => {
+    const f = external();
+    try {
+      await expect(f.claim(randomUUID(), poll)).rejects.toMatchObject({ code: 'delivery_timing_unsupported' });
+    } finally { await f.close(); }
+  });
+});
