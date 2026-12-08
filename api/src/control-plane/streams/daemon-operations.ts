@@ -1,3 +1,5 @@
+import { isStanding } from '../../services/host-daemon/standing.js';
+import { assertStandingNameFree } from '../state/names.js';
 import { assertHeadlessPrompt } from '../../services/headless-prompt.js';
 import { stagePortalEvent } from '../state/portal-events.js';
 import { randomUUID, createHash } from 'node:crypto';
@@ -204,6 +206,7 @@ export class DaemonOperations extends DaemonState {
       addressId: null,
       sessionId: null,
       activeMessageId: null,
+      standingName: null,
     };
     const operation = {
       id: opId,
@@ -547,6 +550,42 @@ export class DaemonOperations extends DaemonState {
     })) as boolean;
     if (changed) this.changed(hostId);
     return { session_id: id, permission_mode: mode, changed };
+  }
+  /**
+   * Mark or unmark a session as a standing agent (operator only). It keeps the
+   * address's current launch name; see services/host-daemon/standing.ts.
+   */
+  async setStanding(id: string, standing: boolean, actor: string) {
+    let hostId = 0;
+    const result = (await mutateOwnerState(this.owner, {
+      kind: 'daemon.session.standing',
+      payload: { id, standing, actor },
+      prepare: (c) => {
+        const current = c.snapshot.table('hostDaemonSessions').get(id);
+        if (!current) throw new NotFoundError('Remote session not found');
+        hostId = current.hostId;
+        if (!standing) {
+          if (!current.standingName) return { standing_name: null, changed: false };
+          stageUpdate(c, 'hostDaemonSessions', id, { standingName: null });
+          adminAudit(c, 'host.daemon.standing_changed', { session_id: id, standing: false, name: current.standingName, actor }, now(), hostId);
+          return { standing_name: null, changed: true };
+        }
+        if (current.standingName) return { standing_name: current.standingName, changed: false };
+        const address = current.addressId ? c.snapshot.addresses.get(current.addressId) : undefined;
+        if (!address || !current.addressId)
+          throw new ConflictError('Session has no agent identity yet; wait for its first turn', 'standing_agent_identity_missing');
+        if (!address.lastUpstreamSessionId)
+          throw new ConflictError('Native transcript missing', 'standing_agent_identity_missing');
+        const name = address.launchName?.trim();
+        if (!name) throw new ConflictError('The agent has no launch name to reserve', 'standing_agent_name_missing');
+        assertStandingNameFree(c.snapshot, current.addressId, name, now());
+        stageUpdate(c, 'hostDaemonSessions', id, { standingName: name });
+        adminAudit(c, 'host.daemon.standing_changed', { session_id: id, standing: true, name, address_id: current.addressId, actor }, now(), hostId);
+        return { standing_name: name, changed: true };
+      },
+    })) as { standing_name: string | null; changed: boolean };
+    if (result.changed) this.changed(hostId);
+    return { session_id: id, standing, ...result };
   }
   stageStop(
     c: OwnerMutationContext,
@@ -935,6 +974,7 @@ export class DaemonOperations extends DaemonState {
           }
         }
         if (
+          !isStanding(session) &&
           prompts.some(
             (p) => Date.now() - Date.parse(p.createdAt) >= config.settings.question_minutes * 60000,
           )
@@ -953,9 +993,10 @@ export class DaemonOperations extends DaemonState {
         continue;
       const minutes =
         session.status === 'waiting' ? config.settings.question_minutes : config.settings.idle_minutes;
+      // A standing agent rests idle for as long as it takes; only a disabled daemon closes it.
       if (
         !daemonAccepting(config.settings) ||
-        Date.now() - Date.parse(session.lastActivityAt) >= minutes * 60000
+        (!isStanding(session) && Date.now() - Date.parse(session.lastActivityAt) >= minutes * 60000)
       )
         await this.stop(session.id, undefined, session, 'timeout');
     }

@@ -1,3 +1,4 @@
+import { daemonSessionDeliverable } from '../../services/host-daemon/standing.js';
 import { legacyDrainFor } from '../legacy-drain.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { agentBusRelays, type Host } from '../../db/schema.js';
@@ -312,7 +313,7 @@ export function ownedRelayTargets(owner: OwnerRuntime, id: string, token: string
         !a.currentSessionId &&
         engines.includes(a.engine as Engine) &&
         (daemon
-          ? remote.some((r) => r.addressId === a.id && ['idle', 'waiting'].includes(r.status))
+          ? remote.some((r) => r.addressId === a.id && daemonSessionDeliverable(r))
           : !remote.some((r) => r.addressId === a.id)),
     )
     .map((a) => a.id);

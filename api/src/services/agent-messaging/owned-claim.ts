@@ -1,3 +1,4 @@
+import { daemonSessionDeliverable, isStanding } from '../host-daemon/standing.js';
 import { connectorMessageAllowed } from '../connectors/work.js';
 import { ownedEmulation, assertEmulationAdmission } from '../quota-emulation.js';
 import { isEngine } from '../../util/engine.js';
@@ -535,11 +536,16 @@ export async function claimOwnedDelivery(
             if (
               !daemon ||
               !daemonAccepting(daemon.settings) ||
-              !['idle', 'waiting'].includes(remote.status) ||
+              !daemonSessionDeliverable(remote) ||
               working.length >= daemon.settings.max_parallel
             )
               continue;
-            if (!candidate.quotaEmulationWait && Date.now() - Date.parse(candidate.createdAt) >= 600_000) {
+            // A standing agent's mail waits for its own expiry: a long turn must not drop what arrived meanwhile.
+            if (
+              !candidate.quotaEmulationWait &&
+              !isStanding(remote) &&
+              Date.now() - Date.parse(candidate.createdAt) >= 600_000
+            ) {
               stageUpdate(ctx, 'agentBusMessages', candidate.id, {
                 status: 'expired',
                 expiredAt: now,

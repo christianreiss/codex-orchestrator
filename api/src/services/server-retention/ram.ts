@@ -227,6 +227,8 @@ export function ownerHistoryCandidates(
         (d) =>
           d.lastActivityAt <= cutoff &&
           ['closed', 'failed'].includes(d.status) &&
+          // A standing agent's row is its identity; it outlives every history window.
+          !d.standingName &&
           !facts.blockedAddress(d.addressId) &&
           !state
             .table('hostDaemonOperations')

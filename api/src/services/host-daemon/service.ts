@@ -1,3 +1,4 @@
+import { isStanding } from './standing.js';
 import { assertHeadlessPrompt } from '../headless-prompt.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { DaemonOperations } from '../../control-plane/streams/daemon-operations.js';
@@ -5,7 +6,8 @@ import { ownerPresence } from '../../control-plane/presence.js';
 import { ChatAttachments } from '../agent-chat/attachments.js';
 import { validAnswer, type ChatMetadata } from '../agent-chat/contracts.js';
 import { randomUUID, createHash } from 'node:crypto';
-import { and, eq, inArray, asc, desc, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, asc, desc, sql } from 'drizzle-orm';
+import { agentNameKey, translateAgent } from '../agent-messaging/names.js';
 import type { RouteContext } from '../../routes/index.js';
 import {
   versions,
@@ -721,6 +723,46 @@ export class HostDaemonService {
     if (changed) this.changed(row.hostId);
     return { session_id: id, permission_mode: mode, changed };
   }
+  /** Mark or unmark a standing agent (operator only); see ./standing.ts. */
+  async setStanding(id: string, standing: boolean, actor: string) {
+    if (this.owned) return this.owned.setStanding(id, standing, actor);
+    const result = await this.db.transaction(async (tx) => {
+      const [current] = await tx.select().from(sessions).where(eq(sessions.id, id)).for('update');
+      if (!current) throw new NotFoundError('Remote session not found');
+      const audit = (payload: Record<string, unknown>) =>
+        tx.insert(adminEvents).values({ type: 'host.daemon.standing_changed', hostId: current.hostId, payload: { session_id: id, ...payload, actor }, createdAt: now() });
+      if (!standing) {
+        if (!current.standingName) return { hostId: current.hostId, standing_name: null, changed: false };
+        await tx.update(sessions).set({ standingName: null }).where(eq(sessions.id, id));
+        await audit({ standing: false, name: current.standingName });
+        return { hostId: current.hostId, standing_name: null, changed: true };
+      }
+      if (current.standingName) return { hostId: current.hostId, standing_name: current.standingName, changed: false };
+      const [address] = current.addressId
+        ? await tx.select().from(agentBusAddresses).where(eq(agentBusAddresses.id, current.addressId))
+        : [];
+      if (!address) throw new ConflictError('Session has no agent identity yet; wait for its first turn', 'standing_agent_identity_missing');
+      if (!address.lastUpstreamSessionId) throw new ConflictError('Native transcript missing', 'standing_agent_identity_missing');
+      const name = address.launchName?.trim();
+      if (!name) throw new ConflictError('The agent has no launch name to reserve', 'standing_agent_name_missing');
+      const others = await tx.select({ name: sessions.standingName }).from(sessions).where(isNotNull(sessions.standingName));
+      if (others.some((row) => row.name && agentNameKey(row.name) === agentNameKey(name)))
+        throw new ConflictError('A standing agent holds this name', 'standing_agent_name_taken');
+      let holder: Record<string, unknown> | null = null;
+      try {
+        holder = await translateAgent(tx, name);
+      } catch (error) {
+        if (!(error instanceof NotFoundError)) throw error;
+      }
+      if (holder && holder.uuid !== address.id)
+        throw new ConflictError(`The name ${name} now belongs to another agent`, 'standing_agent_name_taken');
+      await tx.update(sessions).set({ standingName: name }).where(eq(sessions.id, id));
+      await audit({ standing: true, name, address_id: address.id });
+      return { hostId: current.hostId, standing_name: name, changed: true };
+    });
+    if (result.changed) this.changed(result.hostId);
+    return { session_id: id, standing, standing_name: result.standing_name, changed: result.changed };
+  }
   /** Empty transport ticks do not mutate state and need no admission locks. */
   async hasPendingOffer(id: number): Promise<boolean> {
     if(this.owned){this.owned.owner.assertOwner();return this.owned.owner.state.snapshot().table('hostDaemonOperations').by('hostId',id).some(o=>['queued','offered'].includes(o.status));}
@@ -1146,6 +1188,7 @@ export class HostDaemonService {
           }
         }
         if (
+          !isStanding(session) &&
           prompts.some(
             (p) => Date.now() - Date.parse(p.createdAt) >= config.settings.question_minutes * 60_000,
           )
@@ -1170,7 +1213,8 @@ export class HostDaemonService {
       if (pending.length) continue;
       const minutes =
         session.status === 'waiting' ? config.settings.question_minutes : config.settings.idle_minutes;
-      if (!daemonAccepting(config.settings) || Date.now() - Date.parse(session.lastActivityAt) >= minutes * 60_000)
+      // A standing agent rests idle for as long as it takes; only a disabled daemon closes it.
+      if (!daemonAccepting(config.settings) || (!isStanding(session) && Date.now() - Date.parse(session.lastActivityAt) >= minutes * 60_000))
         await this.stop(session.id, undefined, session, 'timeout');
     }
   }

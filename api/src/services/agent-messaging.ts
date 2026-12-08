@@ -1,3 +1,4 @@
+import { daemonSessionDeliverable, isStanding } from './host-daemon/standing.js';
 import { assertHeadlessPrompt } from './headless-prompt.js';
 import { portalMailboxEntry } from './agent-messaging/portal-mailbox.js';
 import { emulationBlocks } from './quota-emulation.js';
@@ -1117,7 +1118,7 @@ export class AgentMessagingService {
       ));
     if (rows.length === 0) return null;
     const fleet = await readFleetEngineState(this.db);
-    const eligible = rows.filter((row) => activeHostEngines(row.hostEngines, fleet).includes(row.engine as Engine) && (daemonRelay ? remoteSessions.some(s => s.addressId === row.id && ['idle', 'waiting'].includes(s.status)) : !remoteIds.has(row.id)));
+    const eligible = rows.filter((row) => activeHostEngines(row.hostEngines, fleet).includes(row.engine as Engine) && (daemonRelay ? remoteSessions.some(s => s.addressId === row.id && daemonSessionDeliverable(s)) : !remoteIds.has(row.id)));
     if (eligible.length === 0) return null;
     const targetIds = eligible.map((row) => row.id);
     // Almost every relay poll finds nothing (production: ~18K messages ever against ~100M polls), yet claimDelivery
@@ -1817,8 +1818,9 @@ export class AgentMessagingService {
         if (remote && skipReceiveCapable) {
           const [daemon] = await tx.select().from(hostDaemons).where(eq(hostDaemons.hostId, remote.hostId)).for('update');
           const working = await tx.select().from(hostDaemonSessions).where(and(eq(hostDaemonSessions.hostId, remote.hostId), inArray(hostDaemonSessions.status, ['running', 'stopping'])));
-          if ((!daemon || !daemonAccepting(daemon.settings)) || !['idle', 'waiting'].includes(remote.status) || working.length >= daemon.settings.max_parallel) continue;
-          if (!candidate.quotaEmulationWait && Date.now() - Date.parse(candidate.createdAt) >= 600_000) {
+          if ((!daemon || !daemonAccepting(daemon.settings)) || !daemonSessionDeliverable(remote) || working.length >= daemon.settings.max_parallel) continue;
+          // A standing agent's mail waits for its own expiry: a long turn must not drop what arrived meanwhile.
+          if (!candidate.quotaEmulationWait && !isStanding(remote) && Date.now() - Date.parse(candidate.createdAt) >= 600_000) {
             await tx.update(agentBusMessages).set({ status: 'expired', expiredAt: now, updatedAt: now }).where(eq(agentBusMessages.id, candidate.id));
             continue;
           }

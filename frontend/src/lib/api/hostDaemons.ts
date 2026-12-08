@@ -32,6 +32,8 @@ export interface RemoteSession {
   addressId: string | null;
   /** `plan` while the session awaits plan approval; null runs with the host posture. */
   permissionMode?: "plan" | null;
+  /** Standing agent: its reserved launch name. Any message wakes it, timeouts never close it. */
+  standingName?: string | null;
   operations?: {
     id: string;
     status: string;
@@ -115,6 +117,23 @@ export function daemonResumeMutation() {
   return createMutation<unknown, Error, { id: string; prompt: string }>({
     mutationFn: ({ id, prompt }) => write(JSON.stringify(["resume", id, prompt]), (clientMessageId, signal) =>
       api.post(`/admin/daemon-sessions/${encodeURIComponent(id)}/messages`, { prompt, client_message_id: clientMessageId }, { signal })),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ["host-daemons"] });
+      void client.invalidateQueries({ queryKey: ["agent-sessions"] });
+    },
+  });
+}
+
+/**
+ * Mark or unmark a daemon session as a standing agent
+ * (`PUT /admin/daemon-sessions/:id/standing`). Idempotent: the same value twice
+ * changes nothing, so a retry after a lost response is safe.
+ */
+export function daemonStandingMutation() {
+  const client = useQueryClient();
+  return createMutation<{ standing: boolean; standing_name: string | null; changed: boolean }, Error, { id: string; standing: boolean }>({
+    mutationFn: ({ id, standing }) =>
+      api.put(`/admin/daemon-sessions/${encodeURIComponent(id)}/standing`, { standing }),
     onSettled: () => {
       void client.invalidateQueries({ queryKey: ["host-daemons"] });
       void client.invalidateQueries({ queryKey: ["agent-sessions"] });

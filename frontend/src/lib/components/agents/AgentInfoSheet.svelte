@@ -4,7 +4,11 @@
   import { CopyButton } from "$lib/components/ui/copy-button";
   import { formatDateTime } from "$lib/utils/format";
   import { shortAge } from "$lib/portal/browser";
+  import { Label } from "$lib/components/ui/label";
+  import { Switch } from "$lib/components/ui/switch";
   import { reconnectReceiverMutation, type AgentSessionRow } from "$lib/api/agentSessions";
+  import { daemonStandingMutation } from "$lib/api/hostDaemons";
+  import type { DaemonLink } from "$lib/agents/daemon";
   import type { ClientFeedState } from "$lib/portal/client-events";
   import { sessionPreview } from "./session-text";
 
@@ -25,9 +29,23 @@
     canManage: boolean;
     canReadTranscript: boolean;
     enabled: boolean;
+    /** The daemon session behind this conversation, when there is one. */
+    daemon?: DaemonLink | null;
+    /** The operator may manage daemon sessions (`agent_messaging.manage`). */
+    canRemoteManage?: boolean;
     oninspect?: (id: string) => void;
   };
-  let { agent, open = $bindable(), name, now, detail, ended, feedState, canManage, canReadTranscript, enabled, oninspect }: Props = $props();
+  let { agent, open = $bindable(), name, now, detail, ended, feedState, canManage, canReadTranscript, enabled, daemon = null, canRemoteManage = false, oninspect }: Props = $props();
+
+  // Standing agent: saves immediately; the switch shows the confirmed server value.
+  const standing = daemonStandingMutation();
+  let standingError = $state<string | null>(null);
+  const standingName = $derived(daemon?.remote.standingName ?? null);
+  function setStanding(next: boolean) {
+    if (!daemon) return;
+    standingError = null;
+    $standing.mutate({ id: daemon.remote.id, standing: next }, { onError: (error) => (standingError = error.message) });
+  }
 
   const reconnect = reconnectReceiverMutation();
   let reconnectError = $state<string | null>(null);
@@ -72,6 +90,22 @@
               onclick={() => { reconnectError = null; $reconnect.mutate(agent.id, { onError: (error) => (reconnectError = error.message) }); }}>Reconnect receiver</Button>
             {#if reconnectError}<p class="mt-1 text-destructive">Couldn't reconnect the receiver: {reconnectError}</p>{/if}
           {/if}
+        </section>
+      {/if}
+      {#if daemon && !daemon.standIn}
+        <section class="border-t pt-3" aria-label="Standing agent">
+          <div class="flex items-center justify-between gap-3">
+            <Label for="standing-agent-{daemon.remote.id}" class="font-medium">Standing agent</Label>
+            <Switch id="standing-agent-{daemon.remote.id}" aria-describedby="standing-agent-help-{daemon.remote.id}"
+              checked={!!standingName} disabled={!canRemoteManage || $standing.isPending} onCheckedChange={setStanding} />
+          </div>
+          <p id="standing-agent-help-{daemon.remote.id}" class="mt-1 leading-relaxed text-muted-foreground">
+            {#if standingName}The name {standingName} stays reserved for this address. Any message wakes the agent, also after its session closed, and idle timeouts never close it.{:else}Keep this address reachable for good: any message wakes the agent, also after its session closed, idle timeouts never close it and its name stays reserved.{/if}
+            Changes save immediately.
+          </p>
+          {#if $standing.isPending}<p class="mt-1 text-muted-foreground" role="status">Saving…</p>{/if}
+          {#if standingError}<p class="mt-1 text-destructive" role="alert">Couldn't change the standing agent setting: {standingError}</p>{/if}
+          {#if !canRemoteManage}<p class="mt-1 text-muted-foreground">Managing remote sessions needs the agent messaging manage permission.</p>{/if}
         </section>
       {/if}
       {#if oninspect}<Button variant="outline" size="sm" onclick={() => { open = false; oninspect(agent.id); }}>Connection details</Button>{/if}

@@ -1,3 +1,4 @@
+import { daemonSessionNeedsOperator } from '../../services/host-daemon/standing.js';
 import { legacyDrainFor } from '../legacy-drain.js';
 import { randomUUID } from 'node:crypto';
 import { agentBusConversations, type AgentBusAddress, type AgentBusMessage } from '../../db/schema.js';
@@ -85,8 +86,12 @@ export function ownedDeliveryHintContext(
       ...(heldWork ? { heldWork } : {}),
     };
   }
-  if ((presence === 'offline' || presence === 'resumable') && snapshot.table('hostDaemonSessions').by('addressId', address.id).length)
-    return { daemonRelay: ownedDaemonRelayConnected(runtime, snapshot, address.hostId) ? 'connected' : 'missing' };
+  const remote = snapshot.table('hostDaemonSessions').by('addressId', address.id)[0];
+  if ((presence === 'offline' || presence === 'resumable') && remote)
+    return {
+      daemonRelay: ownedDaemonRelayConnected(runtime, snapshot, address.hostId) ? 'connected' : 'missing',
+      ...(daemonSessionNeedsOperator(remote) ? { daemonSessionEnded: remote.status } : {}),
+    };
   return {};
 }
 

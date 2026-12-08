@@ -27,7 +27,7 @@ const PLAIN_PATH_INSERTS: Record<string, number> = {
   'src/services/feedback/config.ts': 1,
   'src/services/git-director.ts': 1,
   'src/services/git-director/notifications.ts': 3,
-  'src/services/host-daemon/service.ts': 4,
+  'src/services/host-daemon/service.ts': 5,
   'src/services/host-spawn.ts': 2,
   'src/services/secrets.ts': 1,
 };

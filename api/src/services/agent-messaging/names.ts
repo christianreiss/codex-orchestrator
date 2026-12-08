@@ -1,8 +1,8 @@
 import { randomInt } from 'node:crypto';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { translateOwnedAgent } from '../../control-plane/state/names.js';
-import { and, asc, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
-import { agentBusAddresses, agentNameLeases, agentNamePool, agentSessions } from '../../db/schema.js';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
+import { agentBusAddresses, agentNameLeases, agentNamePool, agentSessions, hostDaemonSessions } from '../../db/schema.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../http/errors.js';
 import { isoOffsetSeconds, nowIso } from '../../util/timestamp.js';
 import type { AgentMessagingDb } from './types.js';
@@ -96,9 +96,15 @@ export async function assignLaunchNameLocked(
   const ownerOf = (slot: (typeof pool)[number]) =>
     slot.currentSessionId ? current.get(`${slot.nameKey}:${slot.currentSessionId}`) : undefined;
   const aliases = await db.select({ alias: agentBusAddresses.displayAlias }).from(agentBusAddresses);
-  const blocked = new Set(
-    aliases.flatMap((row) => (row.alias ? [agentNameKey(row.alias.replace(/^agent:/, ''))] : [])),
-  );
+  // A standing agent's reserved name (migration 0182) is never handed to another address.
+  const standing = await db
+    .select({ addressId: hostDaemonSessions.addressId, name: hostDaemonSessions.standingName })
+    .from(hostDaemonSessions)
+    .where(isNotNull(hostDaemonSessions.standingName));
+  const blocked = new Set([
+    ...aliases.flatMap((row) => (row.alias ? [agentNameKey(row.alias.replace(/^agent:/, ''))] : [])),
+    ...standing.flatMap((row) => (row.name && row.addressId !== addressId ? [agentNameKey(row.name)] : [])),
+  ]);
   let slot = preferred ? pool.find((row) => row.nameKey === preferred.nameKey) : undefined;
   if (preferred) {
     const owner = slot && ownerOf(slot);

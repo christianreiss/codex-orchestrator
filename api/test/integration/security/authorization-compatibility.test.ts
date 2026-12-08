@@ -368,6 +368,7 @@ describe('the exceptions are exceptions, not holes', () => {
       'POST /admin/schedules',
       'POST /admin/watchdogs',
       'POST /admin/watchdogs/:id/disable',
+      'PUT /admin/daemon-sessions/:id/standing',
       'PUT /admin/hosts/:id/daemon',
       // Console provider sign-in (`auth.login`): new, no legacy caller.
       'POST /admin/accounts/logins',

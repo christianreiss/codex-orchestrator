@@ -342,7 +342,7 @@ export class ServerRetentionService {
         : await rows(
             tx,
             sql`SELECT d.id FROM host_daemon_sessions d WHERE d.last_activity_at <= ${cutoff}
-        AND d.status IN ('closed','failed') AND NOT ${protectedAddress(sql`d.address_id`)}
+        AND d.status IN ('closed','failed') AND d.standing_name IS NULL AND NOT ${protectedAddress(sql`d.address_id`)}
         AND NOT ${this.activeAddress(sql`d.address_id`, cutoff)}
         AND NOT EXISTS (SELECT 1 FROM host_daemon_operations o WHERE o.session_id = BINARY d.id AND o.status IN ('queued','offered','accepted','running','unknown'))
         ORDER BY d.last_activity_at LIMIT ${RETENTION_BATCH_SIZE} FOR UPDATE`,

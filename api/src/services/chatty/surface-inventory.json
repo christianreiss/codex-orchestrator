@@ -465,6 +465,7 @@
       "POST /admin/daemon-sessions/:id/messages",
       "POST /admin/daemon-sessions/:id/permission-mode",
       "POST /admin/daemon-sessions/:id/stop",
+      "PUT /admin/daemon-sessions/:id/standing",
       "GET /admin/engines/:engine/destroy",
       "POST /admin/engines/:engine/destroy",
       "POST /admin/engines/:engine/destroy/purge",

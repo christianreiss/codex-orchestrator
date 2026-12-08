@@ -767,6 +767,7 @@ Default spec section: [Agent Messaging](interface-api.md#agent-messaging); lines
 - `POST /admin/daemon-sessions/{id}/messages` — admin session, `agent_messaging.manage`: send a message to a daemon session ([spec](interface-api.md#remote-daemon-route-inventory))
 - `POST /admin/daemon-sessions/{id}/permission-mode` — admin session, `agent_messaging.manage`: change a daemon session permission mode ([spec](interface-api.md#remote-daemon-route-inventory))
 - `POST /admin/daemon-sessions/{id}/stop` — admin session, `agent_messaging.manage`: stop a daemon session ([spec](interface-api.md#remote-daemon-route-inventory))
+- `PUT /admin/daemon-sessions/{id}/standing` — admin session, `agent_messaging.manage`: mark or unmark a standing agent ([spec](interface-api.md#standing-agents))
 - `GET /admin/chatty/status` — admin session, `chatty.use`: visibility, provider/engine/model/runner readiness and knowledge digest ([spec](interface-api.md#chatty-personal-product-assistant))
 - `GET /admin/chatty/session` — admin session, `chatty.use`: current generation, selection, recent events and active request ([spec](interface-api.md#chatty-personal-product-assistant))
 - `PUT /admin/chatty/selection` — admin session, `chatty.use`: set the engine/model selection (each nullable) ([spec](interface-api.md#chatty-personal-product-assistant))

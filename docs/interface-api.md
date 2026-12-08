@@ -5449,7 +5449,9 @@ reservation) carry their configured name as a fixed launch name. It is never
 allocated to a fleet session while the client is enabled, a fleet hold on it is
 released (a live holder gets a fresh name) when the client registers, and a name
 lookup resolves to the client first. A lookup also prefers a holder on an
-eligible host over a stale same-named holder on an ineligible one.
+eligible host over a stale same-named holder on an ineligible one. A standing
+agent's name (see *Standing agents*) is reserved the same way, without the
+24-hour quarantine, for as long as it is marked.
 
 Read-only lookup surfaces (all use the same resolver):
 
@@ -5766,6 +5768,53 @@ generation fences and locked stop-request/report path are unchanged.
 - `host.daemon.changed` invalidates host-daemon and remote-session queries. Configuration/start/stop requests have dedicated audited events.
 - Queued starts and resumptions publish `host.daemon.operation.queued` after commit to wake their connected daemon. A 15-second fallback covers missed in-process events and external writers. Empty offer checks read only the operations queue; pending work still performs fresh host authentication and the existing locked daemon/generation/engine admission. Heartbeat and expiry sweeps are unchanged. This wake bus is process-local; another API process relies on the fallback.
 
+### Standing agents
+
+An operator can mark a host-daemon session as a **standing agent** (migration 0182,
+`host_daemon_sessions.standing_name`; `api/src/services/host-daemon/standing.ts`). It
+exists for agents that other systems address by UUID for days, such as Tower's
+workshop agent. Ordinary helpers keep the rules above unchanged.
+
+- `PUT /admin/daemon-sessions/:id/standing` `{standing: boolean}` (admin session) marks
+  or unmarks it and returns `{session_id, standing, standing_name, changed}`. It is
+  idempotent and audited as `host.daemon.standing_changed`. Marking needs an agent
+  address with a native transcript (409 `standing_agent_identity_missing`) and a launch
+  name (409 `standing_agent_name_missing`). The address's current launch name becomes
+  `standing_name`. It is refused while another standing agent, an external client or
+  another agent with an active or quarantined lease holds that name (409
+  `standing_agent_name_taken`). Session reads (`GET /admin/daemon-sessions/:id`,
+  `GET /admin/host-daemons`) carry `standingName`. The console's switch is in Agents →
+  conversation → Agent info. There is no agent-side MCP tool for it yet.
+- **Delivery always wakes it.** The daemon relay resumes the native transcript for every
+  delivery, so the session row only decides whether the server hands the relay work. A
+  standing session takes delivery in `idle`, `waiting`, `closed`, `failed` and `unknown`
+  (never while `queued`, `running` or `stopping`). An ordinary helper takes it only in
+  `idle`/`waiting`; after the idle timeout only an operator message revives it. The rule is
+  the same on the owner runtime (`ownedRelayTargets`, owned claim) and the legacy DB path
+  (`relayClaimTargets`, claim, relay idle proof). Schedule runs are ordinary deliveries
+  and wake it the same way.
+- **Timeouts never close it.** The idle and question timeouts skip a standing session.
+  A disabled or expired daemon still closes it, and the next delivery after
+  re-enabling wakes it again.
+- **Mail waits for its own expiry.** An ordinary helper's queued delivery older than
+  ten minutes expires at claim time. A standing agent's waits until the message's own
+  `expires_at`, so mail that arrives during a long turn is not dropped.
+- **Retention never purges the row.** The address and name history stay with it.
+- **The name stays reserved** (see German launch names): the pool never hands it to
+  another launch, an external client cannot take it (409 `standing_agent_name_taken`), and
+  a name lookup resolves to the standing address even after the usual 24-hour
+  quarantine. Unmarking ends the reservation; the name then follows the ordinary
+  quarantine rules.
+- A send receipt for an ordinary helper whose session ended now says so: the hint names
+  the session status, says nothing resumes it automatically, and adds
+  `recipient_daemon_session: closed|failed|unknown`. It no longer suggests that a
+  background worker may resume it.
+- Exactly one session per address (`uq_daemon_session_address`), so a standing agent is
+  a singleton by construction.
+- Engine parity: all four engines (Codex, Claude, Grok, Kimi). The server only decides
+  eligibility; each engine's daemon relay already resumes its own native transcript per
+  delivery, so no wrapper change or delta is involved.
+
 ### Remote daemon route inventory
 
 - `GET /admin/host-daemons`
@@ -5776,6 +5825,7 @@ generation fences and locked stop-request/report path are unchanged.
 - `POST /admin/daemon-sessions/:id/messages`
 - `POST /admin/daemon-sessions/:id/permission-mode`
 - `POST /admin/daemon-sessions/:id/stop`
+- `PUT /admin/daemon-sessions/:id/standing`
 - `GET /host/daemon/config`
 - `GET /host/daemon/connect`
 - `POST /host/daemon/peer-finished`

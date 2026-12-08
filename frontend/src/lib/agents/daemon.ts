@@ -54,7 +54,9 @@ export function hostStartable(host: DaemonHost | undefined): boolean {
 
 /** The daemon session is resumable: it sleeps and wakes on the next message. */
 export function daemonSleeping(remote: RemoteSession, bound: AgentSessionRow | undefined, host: DaemonHost | undefined): boolean {
-  return RESUMABLE.includes(remote.status) && !!remote.addressId && !!bound?.upstream_session_id &&
+  // A standing agent is woken from every resting state, also after a close (services/host-daemon/standing.ts).
+  const resting = RESUMABLE.includes(remote.status) || (!!remote.standingName && CLOSED.includes(remote.status));
+  return resting && !!remote.addressId && !!bound?.upstream_session_id &&
     hostStartable(host) && (host?.engines ?? []).includes(remote.engine);
 }
 

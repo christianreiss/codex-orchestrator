@@ -107,6 +107,11 @@ export async function registerHostDaemonRoutes(app: FastifyInstance, ctx: RouteC
     const result = await service.stop(sessionId(req), undefined, undefined, `admin:${req.admin!.user.id}`);
     return result;
   });
+  // Standing agent: delivery always wakes it, timeouts and retention never end it, its name stays reserved.
+  app.put('/admin/daemon-sessions/:id/standing', { preHandler: app.requireAdmin }, async (req) => {
+    const body = z.object({ standing: z.boolean() }).strict().parse(req.body ?? {});
+    return service.setStanding(sessionId(req), body.standing, `admin:${req.admin!.user.id}`);
+  });
   app.post('/admin/daemon-sessions/:id/messages', { preHandler: app.requireAdmin }, (req) => {
     const body = z
       .object({ prompt: z.string().trim().min(1).max(100_000), client_message_id: z.guid() })

@@ -27,6 +27,44 @@ function externalNameHolders(addresses: readonly AddressRow[], nameKey?: string)
   );
 }
 
+/**
+ * A standing agent (migration 0182) keeps the name it had when the operator
+ * designated it, for as long as the designation lasts: the pool never hands it
+ * to another launch and a lookup resolves to it despite the 24-hour quarantine.
+ */
+export function standingNameHolders(
+  snapshot: Pick<OwnerStateSnapshot, 'table'>,
+  nameKey?: string,
+): { addressId: string; name: string }[] {
+  return snapshot
+    .table('hostDaemonSessions')
+    .all()
+    .flatMap((row) =>
+      row.standingName && row.addressId && (nameKey === undefined || agentNameKey(row.standingName) === nameKey)
+        ? [{ addressId: row.addressId, name: row.standingName }]
+        : [],
+    );
+}
+
+/**
+ * Refuse to reserve `name` for `addressId` while anyone else may still claim it:
+ * another standing agent, an external client, or a pool holder whose lease is
+ * active or still in quarantine.
+ */
+export function assertStandingNameFree(snapshot: OwnerStateSnapshot, addressId: string, name: string, now: string): void {
+  const nameKey = agentNameKey(name);
+  if (standingNameHolders(snapshot, nameKey).some((row) => row.addressId !== addressId))
+    throw new ConflictError('A standing agent holds this name', 'standing_agent_name_taken');
+  let holder: Record<string, unknown> | null = null;
+  try {
+    holder = translateOwnedAgent(snapshot, name, now);
+  } catch (error) {
+    if (!(error instanceof NotFoundError)) throw error;
+  }
+  if (holder && holder.uuid !== addressId)
+    throw new ConflictError(`The name ${name} now belongs to another agent`, 'standing_agent_name_taken');
+}
+
 /** Credential expiry and transport loss do not end a native lifecycle or its name. */
 export function ownedNameLeaseState(
   lease: { endedAt: string | null; cooldownUntil: string | null },
@@ -81,6 +119,9 @@ export function stageLaunchName(
     ...externalNameHolders(addresses)
       .filter((row) => row.id !== addressId)
       .map((row) => agentNameKey(row.launchName!)),
+    ...standingNameHolders(draft)
+      .filter((row) => row.addressId !== addressId)
+      .map((row) => agentNameKey(row.name)),
   ]);
   let slot = preferred ? pool.find((row) => row.nameKey === preferred.nameKey) : undefined;
   let takeFree = !preferred;
@@ -179,6 +220,8 @@ function stageFixedName(
     )
   )
     throw new ConflictError('Another external client holds this name', 'external_client_name_taken');
+  if (standingNameHolders(draft, nameKey).some((row) => row.addressId !== addressId))
+    throw new ConflictError('A standing agent holds this name', 'standing_agent_name_taken');
   const leases = draft.table('agentNameLeases');
   const slot = draft.table('agentNamePool').get(nameKey);
   let renamed: { sessionId: string; addressId: string } | undefined;
@@ -325,6 +368,14 @@ export function translateOwnedAgent(
     for (const address of externalNameHolders(snapshot.addresses.by('engine', ENGINE_EXTERNAL), nameKey)) {
       const row = named(address);
       if (row) candidates.push({ lease: row, fixed: true });
+    }
+    // A standing agent's reserved name, newest lease of that name on its address.
+    for (const holder of standingNameHolders(snapshot, nameKey)) {
+      const row = leases
+        .by('addressId', holder.addressId)
+        .filter((lease) => lease.nameKey === nameKey)
+        .sort((a, b) => b.startedAt.localeCompare(a.startedAt) || b.id - a.id)[0];
+      if (row && !candidates.some((c) => c.lease.id === row.id)) candidates.push({ lease: row, fixed: true });
     }
     const slot = snapshot.table('agentNamePool').get(nameKey);
     const pooled = slot?.currentSessionId

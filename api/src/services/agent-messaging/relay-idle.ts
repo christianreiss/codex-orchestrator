@@ -1,3 +1,4 @@
+import { daemonSessionDeliverable } from '../host-daemon/standing.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { ownedRelayTargets } from '../../control-plane/streams/relay.js';
 import { and, eq, inArray, lte, or, sql } from 'drizzle-orm';
@@ -107,7 +108,7 @@ export function relayProofQuery(db: Database, relayId: string, identity: RelayId
       claudeDisabled: flag(ENGINE_DISABLED_FLAGS.claude),
       grokDisabled: flag(ENGINE_DISABLED_FLAGS.grok),
       kimiDisabled: flag(ENGINE_DISABLED_FLAGS.kimi),
-      remote: sql<unknown>`(SELECT JSON_ARRAYAGG(JSON_ARRAY(${hostDaemonSessions.addressId}, ${hostDaemonSessions.status}))
+      remote: sql<unknown>`(SELECT JSON_ARRAYAGG(JSON_ARRAY(${hostDaemonSessions.addressId}, ${hostDaemonSessions.status}, ${hostDaemonSessions.standingName}))
         FROM ${hostDaemonSessions} WHERE ${hostDaemonSessions.hostId} = ${identity.hostId} AND ${hostDaemonSessions.addressId} IS NOT NULL)`,
       // Only candidates WITH pending work: driven from the few pending rows, not from every dormant address
       // (a single user had 1041 dormant addresses on one host on 2026-10-22).
@@ -150,12 +151,12 @@ function certifyRelayIdle(row: RelayProofRow | undefined, relayId: string, ident
     kimi: !isTruthyFlagValue(row.kimiDisabled),
   };
   const engines = activeHostEngines(host.engines, fleet);
-  const remote = parsed(row.remote) as Array<[string, string]>;
+  const remote = parsed(row.remote) as Array<[string, string, string | null]>;
   const remoteIds = new Set(remote.map(([address]) => address));
   // Idle exactly when no address this relay may serve has work the locked path could change.
   return !(parsed(row.pendingTargets) as Array<[string, string]>).some(([id, engine]) =>
     isEngine(engine) && engines.includes(engine) &&
     (daemonRelay
-      ? remote.some(([address, status]) => address === id && (status === 'idle' || status === 'waiting'))
+      ? remote.some(([address, status, standingName]) => address === id && daemonSessionDeliverable({ status, standingName }))
       : !remoteIds.has(id)));
 }

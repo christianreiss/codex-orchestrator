@@ -38,6 +38,10 @@ describe("daemon conversations", () => {
     for (const status of ["queued", "running", "stopping", "closed", "failed", "unknown"]) {
       assert.equal(daemonSleeping(remote("d", { status }), bound, host([])), false, status);
     }
+    // A standing agent sleeps in every resting state: the next message wakes it even after a close.
+    for (const status of ["closed", "failed", "unknown"])
+      assert.equal(daemonSleeping(remote("d", { status, standingName: "Daniele" }), bound, host([])), true, `standing ${status}`);
+    assert.equal(daemonSleeping(remote("d", { status: "running", standingName: "Daniele" }), bound, host([])), false, "standing running");
     assert.equal(daemonSleeping(remote("d", { addressId: null }), bound, host([])), false, "no address");
     assert.equal(daemonSleeping(remote("d"), { ...bound, upstream_session_id: null }, host([])), false, "no upstream session");
     assert.equal(daemonSleeping(remote("d"), undefined, host([])), false, "no bound session");

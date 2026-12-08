@@ -297,5 +297,10 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (calibrationColumns.join() !== 'credit_metered_from,credit_refused_spent_micros,credit_renewed_at')
     throw new Error('Migration 0181 provider key credit calibration inventory changed; cannot project the bootstrap schema');
   for (const column of calibrationColumns) tables.get('provider_api_keys')!.add(column);
+  // Migration 0182 marks a host daemon session as a standing agent.
+  const standing = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0182_standing_daemon_agents.sql'), 'utf8');
+  if (!/'ALTER TABLE host_daemon_sessions ADD COLUMN standing_name VARCHAR\(96\) NULL'/.test(standing))
+    throw new Error('Migration 0182 standing daemon agents inventory changed; cannot project the bootstrap schema');
+  tables.get('host_daemon_sessions')!.add('standing_name');
   return tables;
 }

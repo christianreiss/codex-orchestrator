@@ -2625,6 +2625,8 @@ export const hostDaemonSessions = mysqlTable('host_daemon_sessions', {
   model: varchar('model', { length: 128 }),
   /** Native permission mode pinned per session (0118): 'plan' | 'default'; NULL = default. */
   permissionMode: varchar('permission_mode', { length: 16 }),
+  /** Standing agent (0182): the reserved launch name; NULL = ordinary helper. See services/host-daemon/standing.ts. */
+  standingName: varchar('standing_name', { length: 96 }),
   status: varchar('status', { length: 24 }).notNull(),
   lastActivityAt: varchar('last_activity_at', { length: 100 }).notNull(),
   createdAt: varchar('created_at', { length: 100 }).notNull(),

@@ -494,6 +494,7 @@ describe('migrations against the test baseline', () => {
       'provider_api_keys.credit_metered_from',
       'provider_api_keys.credit_refused_spent_micros',
       'provider_api_keys.credit_renewed_at',
+      'host_daemon_sessions.standing_name',
     ]);
   });
 

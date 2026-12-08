@@ -1,3 +1,4 @@
+import { daemonSessionDeliverable } from '../host-daemon/standing.js';
 import { addOwnerResponseProof, ownerRuntimeFor, mutateOwnerState } from '../../control-plane/state/runtime.js';
 import { stageDelete } from '../../control-plane/state/rows.js';
 import { and, asc, desc, eq, gt, inArray } from 'drizzle-orm';
@@ -114,18 +115,19 @@ export function daemonLiveness(presence: string, resumable: boolean): 'live' | '
 }
 
 /**
- * A daemon session sleeps (`liveness: 'sleeping'`): idle or waiting, with an
+ * A daemon session sleeps (`liveness: 'sleeping'`): idle or waiting (a standing
+ * agent in any resting state, host-daemon/standing.ts), with an
  * agent address, a bound Portal session that has an upstream session id, and
  * a startable host that offers its engine. The console's `daemonSleeping`
  * (frontend lib/agents/daemon.ts) applies the same rule.
  */
 export function daemonResumable(
-  row: { status: string; addressId: string | null; engine: string },
+  row: { status: string; addressId: string | null; engine: string; standingName?: string | null },
   bound: Record<string, unknown> | undefined,
   host: { startable: boolean; engines: string[] } | undefined,
 ): boolean {
   return (
-    ['idle', 'waiting'].includes(row.status) &&
+    daemonSessionDeliverable(row) &&
     !!row.addressId &&
     !!bound?.upstream_session_id &&
     !!host?.startable &&
@@ -155,7 +157,7 @@ async function overlaySleeping<T extends Record<string, unknown>>(ctx: RouteCont
   const rows = owner
     ? owner.state.snapshot().table('hostDaemonSessions').all()
     : await ctx.db.select().from(hostDaemonSessions);
-  const candidates = rows.filter((row) => row.sessionId && ['idle', 'waiting'].includes(row.status) && row.addressId);
+  const candidates = rows.filter((row) => row.sessionId && daemonSessionDeliverable(row) && row.addressId);
   if (!candidates.length) return sessions;
   const hosts = await new CompanionRemote(ctx).hosts();
   const byId = new Map(sessions.map((s) => [String(s.id), s]));
@@ -406,7 +408,7 @@ export class CompanionRemote {
         liveness: daemonLiveness(String(presence), resumable),
         relay_ready: writable,
         read_only:
-          ['closed', 'failed', 'unknown'].includes(row.status) ||
+          (['closed', 'failed', 'unknown'].includes(row.status) && !resumable) ||
           (['idle', 'waiting'].includes(row.status) && !bound?.upstream_session_id),
         remote_status:
           ['idle', 'waiting'].includes(row.status) && !bound?.upstream_session_id ? 'unknown' : row.status,

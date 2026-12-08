@@ -1,3 +1,4 @@
+import { isStanding } from '../../services/host-daemon/standing.js';
 import { createHash } from 'node:crypto';
 import type { OwnerStateSnapshot } from '../state/store.js';
 import type { OwnerWorkObligation } from '../../ops/owner-worker.js';
@@ -44,8 +45,9 @@ export function daemonSweepObligations(
       if (['running', 'idle', 'waiting'].includes(session.status) && session.sessionId) {
         promptInputs.push(prompts.map((p) => [p.id, p.createdAt, p.version]));
         if (session.status !== 'running' && session.status !== (prompts.length ? 'waiting' : 'idle')) add(0);
-        for (const prompt of prompts)
-          add(Date.parse(prompt.createdAt) + config.settings.question_minutes * 60000);
+        if (!isStanding(session))
+          for (const prompt of prompts)
+            add(Date.parse(prompt.createdAt) + config.settings.question_minutes * 60000);
       }
       if (!['idle', 'waiting'].includes(session.status)) continue;
       const pending = session.addressId
@@ -56,7 +58,7 @@ export function daemonSweepObligations(
       peerInputs.push(pending.map((m) => [m.id, m.status]));
       if (pending.length) continue;
       if (!daemonAccepting(config.settings)) add(0);
-      else
+      else if (!isStanding(session))
         add(
           Date.parse(session.lastActivityAt) +
             (session.status === 'waiting' ? config.settings.question_minutes : config.settings.idle_minutes) *

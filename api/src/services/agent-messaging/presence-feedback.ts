@@ -23,6 +23,8 @@ export interface DeliveryHintContext {
   claimGate?: { state: string; seconds: number } | null;
   /** Set only for a host-daemon helper address: whether its host has a connected daemon relay. */
   daemonRelay?: 'connected' | 'missing';
+  /** Set only for a host-daemon helper whose session ended and is not a standing agent: only an operator message revives it. */
+  daemonSessionEnded?: string;
   /** Set only when the new message is work and the recipient already holds other work in flight. */
   heldWork?: HeldWorkEvidence;
 }
@@ -40,6 +42,7 @@ export function deliveryHint(presence: AgentAddressPresence, context: DeliveryHi
   if (presence === 'listening') return 'Stored by the server; recipient is online and ready to receive. Not yet proof of acceptance or reading.';
   if (presence === 'online') return 'Stored by the server; recipient is online but reception is not ready. Delivery is waiting.';
   if (presence === 'disabled') return 'Stored receipt; recipient is now disabled. Check the message status for delivery outcome.';
+  if (context.daemonSessionEnded) return `Stored by the server; recipient is a host-daemon helper whose session is ${context.daemonSessionEnded}, and nothing resumes it automatically. Delivery waits until an operator sends the session a message from the console (or marks it a standing agent), or the message expires.`;
   if (context.daemonRelay === 'missing') return 'Stored by the server; recipient is an idle host-daemon helper and no daemon relay is connected on its host, so nothing can resume it now. Delivery waits until the host daemon reconnects or the message expires.';
   return 'Stored by the server; recipient is offline. Delivery is waiting; a background worker may resume the existing conversation.';
 }
@@ -55,6 +58,8 @@ export function deliveryReceiptFields(presence: AgentAddressPresence, context: D
     ...(held ? { recipient_held_work: { held_seconds: held.seconds, same_sender: held.sameSender,
       ...(held.messageId ? { message_id: held.messageId } : {}) } } : {}),
     ...(daemonRelay ? { recipient_daemon_relay: daemonRelay } : {}),
+    ...(context.daemonSessionEnded && (presence === 'offline' || presence === 'resumable')
+      ? { recipient_daemon_session: context.daemonSessionEnded } : {}),
     delivery_hint: deliveryHint(presence, context),
   };
 }

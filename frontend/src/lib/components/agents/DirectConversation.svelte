@@ -245,5 +245,5 @@
   </div>
 {/snippet}
 
-<AgentInfoSheet {agent} bind:open={infoOpen} {name} {now} detail={stateDetail(agent, gate)} ended={gate.state === "ended"} {feedState} {canManage} {canReadTranscript} {enabled} {oninspect} />
+<AgentInfoSheet {agent} bind:open={infoOpen} {name} {now} detail={stateDetail(agent, gate)} ended={gate.state === "ended"} {feedState} {canManage} {canReadTranscript} {enabled} {daemon} {canRemoteManage} {oninspect} />
 <StopAgentDialog agent={standIn ? null : stopTarget} remote={remoteStop} bind:open={stopOpen} />
