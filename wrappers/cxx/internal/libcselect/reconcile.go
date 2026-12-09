@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/installspace"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
@@ -221,6 +222,9 @@ func Run(ctx context.Context, root, version string, current func() (string, stri
 		}
 		return nil
 	}
+	// reason records why glibc was not selected; a failed musl attempt keeps it
+	// beside its own error so the persisted cause names both candidates.
+	reason := ""
 	defer func() {
 		if retErr != nil && ctx.Err() == nil {
 			failures := 1
@@ -237,7 +241,7 @@ func Run(ctx context.Context, root, version string, current func() (string, stri
 			if failures >= 3 {
 				delay = 6 * time.Hour
 			}
-			s := State{Policy: policy, Version: version, Host: host.Fingerprint, Path: path, Identity: identity(path), Variant: Inspect(path), Failed: true, Failures: failures, Reason: "candidate resolution, installation or verification failed", NextCheck: now.Add(delay)}
+			s := State{Policy: policy, Version: version, Host: host.Fingerprint, Path: path, Identity: identity(path), Variant: Inspect(path), Failed: true, Failures: failures, Reason: failureReason(reason, retErr), NextCheck: now.Add(delay)}
 			if e := persist(s); e != nil {
 				retErr = errors.Join(retErr, e)
 			}
@@ -256,7 +260,6 @@ func Run(ctx context.Context, root, version string, current func() (string, stri
 	if (!old.Failed || !matches(old, version, host, path)) && installed == version && health(path) && matches(receipt, version, host, path) && receipt.Variant == GNU && !forced {
 		return persist(receipt)
 	}
-	reason := ""
 	variants := []string{Musl}
 	if host.GNU {
 		variants = []string{GNU, Musl}
@@ -307,6 +310,27 @@ func Run(ctx context.Context, root, version string, current func() (string, stri
 	return ErrUnavailable
 }
 
+// maxReason bounds the persisted cause: it is repeated on every deferred run,
+// and an npm failure can carry kilobytes of output.
+const maxReason = 400
+
+// failureReason is the cause persisted for a failed reconciliation: the real
+// error on one line, prefixed by why glibc was skipped when musl failed after it.
+func failureReason(glibc string, err error) string {
+	cause := strings.Join(strings.Fields(err.Error()), " ")
+	if glibc != "" {
+		cause = "glibc candidate: " + strings.TrimPrefix(glibc, ErrUnavailable.Error()+": ") + "; musl candidate: " + cause
+	}
+	if len(cause) > maxReason {
+		cut := maxReason
+		for cut > 0 && !utf8.RuneStart(cause[cut]) {
+			cut--
+		}
+		cause = cause[:cut] + "…"
+	}
+	return cause
+}
+
 // EngineEnabled limits this policy to the three explicitly supported providers.
 func EngineEnabled(engine string) bool {
 	return runtime.GOOS == "linux" && (engine == "codex" || engine == "claude" || engine == "grok")
@@ -329,7 +353,9 @@ func Description(engine string) string {
 		return ""
 	}
 	text := "libc: " + s.Variant
-	if s.Reason != "" {
+	if s.Failed && s.Reason != "" {
+		text += "; last reconciliation failed: " + s.Reason
+	} else if s.Reason != "" {
 		// Not an error: the glibc build is optional and musl is the supported fallback.
 		text += " (fallback, not an error: " + strings.TrimPrefix(s.Reason, ErrUnavailable.Error()+": ") + ")"
 	}

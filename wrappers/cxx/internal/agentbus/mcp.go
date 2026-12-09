@@ -1126,6 +1126,11 @@ func callMCPTool(ctx context.Context, client *sessionClient, channelState *chann
 	case "quota_get":
 		var out map[string]any
 		err := client.post(ctx, "quota/get", args, &out)
+		// A read refused before dispatch (API restart, deploy) is transient:
+		// say so, with the outage fields, instead of a bare upstream error.
+		if refused, ok := notSentFailure(err, ""); ok {
+			return nil, refused
+		}
 		return out, err
 	case "account_status", "account_switch":
 		if !accountToolsSupported() {

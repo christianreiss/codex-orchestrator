@@ -2241,6 +2241,18 @@ Local status and update rows show the selected libc, fallback/failure reason and
 next eligible check when present. The policy does not change Voice configuration
 or install additional Voice resources.
 
+A failed reconciliation persists its real cause on one line (at most 400 bytes),
+not a fixed sentence. When the musl fallback fails after glibc was skipped, the
+reason names both: `glibc candidate: <why skipped>; musl candidate: <error>`.
+Every deferred run repeats it ("engine libc reconciliation deferred until …:
+<cause>"), and status rows show it as "last reconciliation failed", never as a
+fallback. Claude's musl build is dynamically linked against the musl loader, so
+from cxx 0.9.240 a Claude musl attempt on a host without `/lib/ld-musl-*.so.1`
+fails before any download and names `/lib/ld-musl-<arch>.so.1` and the fix
+(install musl, then `cxx update`). Codex's musl build is static-pie and needs no
+loader, so it has no such check; Grok's musl package is not yet verified either
+way and keeps its existing probe.
+
 
 ## Native speech input policy
 

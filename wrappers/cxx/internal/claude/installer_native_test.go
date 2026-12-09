@@ -127,9 +127,22 @@ func TestBackgroundClaudeFallsBackToNativeWhenNpmFails(t *testing.T) {
 	}
 }
 
+// fakeMuslLoader makes the musl loader pre-check see a loader.
+func fakeMuslLoader(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ld-musl-test.so.1"), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := muslLoaderGlob
+	muslLoaderGlob = filepath.Join(dir, "ld-musl-*.so.1")
+	t.Cleanup(func() { muslLoaderGlob = old })
+}
+
 func TestClaudeSameVersionMUSLFallbackThenGNU(t *testing.T) {
 	_, bin := stagedInstallFixture(t)
 	t.Setenv("PATH", bin)
+	fakeMuslLoader(t)
 	body := nativeClaudeTarball(t, "2.1.2")
 	sum := sha512.Sum512(body)
 	var gnu atomic.Bool
@@ -247,5 +260,40 @@ chmod +x "$stage/node_modules/.bin/claude"
 				t.Fatalf("failed install published %q", got)
 			}
 		})
+	}
+}
+
+// Without a musl loader the musl build can never start: the fallback must not
+// download it, and the persisted reason names both candidates and the fix.
+func TestClaudeMUSLFallbackWithoutLoaderSkipsDownload(t *testing.T) {
+	_, bin := stagedInstallFixture(t)
+	t.Setenv("PATH", bin)
+	old := muslLoaderGlob
+	muslLoaderGlob = filepath.Join(t.TempDir(), "ld-musl-*.so.1")
+	t.Cleanup(func() { muslLoaderGlob = old })
+	var musl atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "-musl") {
+			musl.Add(1)
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	t.Setenv("npm_config_registry", srv.URL)
+	ctx := libcselect.WithHost(context.Background(), libcselect.Host{GNU: true, Fingerprint: "gnu"})
+	err := EnsureClaudeBackground(ctx, "2.1.2", true, nil)
+	if err == nil || !strings.Contains(err.Error(), "musl loader /lib/ld-musl-") || !strings.Contains(err.Error(), "install musl") {
+		t.Fatalf("missing loader not named: %v", err)
+	}
+	if musl.Load() != 0 {
+		t.Fatalf("musl package fetched %d times without a loader", musl.Load())
+	}
+	root, _ := managedClaudeRoot()
+	reason := libcselect.Status(root).Reason
+	if !strings.HasPrefix(reason, "glibc candidate: ") || !strings.Contains(reason, "Claude platform package not published") || !strings.Contains(reason, "musl candidate: Claude's musl build needs the musl loader") {
+		t.Fatalf("persisted reason %q", reason)
+	}
+	if got := Version(context.Background()); got != "2.1.1" {
+		t.Fatalf("failed install published %q", got)
 	}
 }

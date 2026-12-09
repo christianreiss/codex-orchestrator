@@ -175,6 +175,11 @@ func ensureClaudeBackground(ctx context.Context, target string, enforceExact boo
 	if !libcselect.Attempting(ctx) && (current == target || (!enforceExact && IsDowngrade(current, target))) {
 		return nil
 	}
+	// Claude's musl build is dynamically linked against the musl loader. Without
+	// one it can never start, so do not download the ~400 MB package for it.
+	if err := claudeMuslLoaderMissing(ctx); err != nil {
+		return err
+	}
 	// Cleanup runs before taking the engine installer lock.
 	needs := []installspace.Need{{Path: root, Bytes: installspace.Native + maxClaudeTarball, Inodes: 128}}
 	npm, npmErr := exec.LookPath("npm")

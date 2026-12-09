@@ -1530,7 +1530,10 @@ retrying only the private broker's explicit pre-dispatch rejection, for at most
 two minutes and for acquire within its 25-second call budget. From cxx 0.9.234 an
 acquire still refused when that budget ends, and an `agent_list` refused before
 dispatch, return a typed `retryable`/`not_sent` error with the validated outage
-fields; the broker keeps the owner's `connection` object for it. It never bypasses the live proof fence or replays an unknown write.
+fields; the broker keeps the owner's `connection` object for it. From cxx 0.9.240
+`quota_get` does the same, so a quota read during an API restart says it was not
+sent and may be retried, with the outage fields, instead of a bare
+`communicator_unavailable`. It never bypasses the live proof fence or replays an unknown write.
 This does not remove API cutover downtime or hot-update running MCP clients.
 See [scope coordination](agent-coordination.md#claim-reconnect-waiting-cxx-09147).
 

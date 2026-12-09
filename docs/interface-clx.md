@@ -3949,6 +3949,12 @@ explicit-update retry, overrides and live-session retention follow the shared
 [Linux engine libc selection contract](OVERVIEW.md#linux-engine-libc-selection).
 Local status/update output reports the selected variant and reason.
 
+From cxx 0.9.240, a musl attempt on a host without a musl loader
+(`/lib/ld-musl-*.so.1`) fails before the ~400 MB musl package is downloaded
+and names the missing loader and the fix (install musl, then `cxx update`).
+The persisted failure reason is the real error, prefixed by why glibc was
+skipped.
+
 
 ## Native speech input policy
 
