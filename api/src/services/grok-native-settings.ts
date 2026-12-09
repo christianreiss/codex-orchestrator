@@ -182,6 +182,9 @@ export function normalizeGrokNativeSettings(raw: unknown, nestedOverride = false
     // 1.0.94 key-bound (DPoP) sign-in: the proof key would stay in the host's
     // login file, which the central refresher and access-only projections never have.
     login_dpop: 'key-bound (DPoP) sign-in cannot be renewed by the central subscription refresher; managed logins pin it off',
+    // 1.0.106 "Use your SuperGrok": a token from a linked Cursor account or an xAI
+    // browser sign-in kept in ~/.grok/auth-xai-subscription-token.json beside the account's own.
+    xai_subscription_route: 'a second subscription sign-in route is outside the server-owned Grok identity',
     idle_root_unload: 'background root unloading is not integrated with the lifetime of the managed native receiver',
     proc_protection: 'same-user /proc isolation has not been verified with managed process identity and shutdown checks',
   };
