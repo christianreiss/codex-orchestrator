@@ -19,6 +19,7 @@ import {
   tokenExpired,
 } from '../../services/install-token.js';
 import { hostEnginesList } from '../../services/host-engine-policy.js';
+import { ipBindingRefusal } from '../../services/host-auth.js';
 import { assertFleetEngineEnabledForAdmin, isFleetEngineEnabled } from '../../services/engine-switch.js';
 import { ENGINE_LABELS } from '../../util/engine.js';
 import { createRunnerValidationService } from '../../services/runner-validation.js';
@@ -72,12 +73,13 @@ export async function registerInstallRoutes(app: FastifyInstance, ctx: RouteCont
     host: typeof hostsTable.$inferSelect;
     baseUrl: string;
     body: string;
+    ipRefusal: ReturnType<typeof ipBindingRefusal>;
   };
 
   // Every gate runs on both the non-consuming GET and the consuming POST, and
   // the full script is built on both, so the launcher only ever starts for an
   // installer that its POST would actually serve.
-  const resolveInstall = async (token: string): Promise<ResolvedInstall | InstallError> => {
+  const resolveInstall = async (token: string, clientIp: string | null): Promise<ResolvedInstall | InstallError> => {
     if (!INSTALL_TOKEN_RE.test(token)) return { message: 'Installer not found', code: 'installer_not_found' };
     const row = await installSvc.findInstall(token);
     if (!row) return { message: 'Installer not found', code: 'installer_not_found' };
@@ -116,6 +118,11 @@ export async function registerInstallRoutes(app: FastifyInstance, ctx: RouteCont
         return { message: 'System spawn is disabled or source VIP revoked', code: 'host_spawn_disabled' };
     }
 
+    // Claiming an installer does not touch the binding (releasing it is an
+    // operator decision), so a host whose binding refuses the claiming address
+    // would install and then be refused. The installer says so up front.
+    const ipRefusal = ipBindingRefusal(ctx.env, host, clientIp);
+
     let body: string;
     try {
       body = buildInstallerScript({
@@ -125,6 +132,7 @@ export async function registerInstallRoutes(app: FastifyInstance, ctx: RouteCont
         engine: row.engine,
         enginesList: hostEnginesList(host.engines),
         allowInsecure: host.curlInsecure === 1,
+        ...(ipRefusal ? { ipBindingRefusal: ipRefusal } : {}),
       });
     } catch (err) {
       return {
@@ -140,14 +148,14 @@ fi
 
 ui_result_fail`);
     }
-    return { row, host, baseUrl, body };
+    return { row, host, baseUrl, body, ipRefusal };
   };
 
   // GET serves the credential-free preflight launcher and consumes nothing:
   // a missing prerequisite on the target, a link scanner or a second look at
   // the URL cannot burn the single-use token.
-  const installLauncherHandler = async (token: string, path: string, reply: FastifyReply): Promise<void> => {
-    const resolved = await resolveInstall(token);
+  const installLauncherHandler = async (token: string, path: string, req: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const resolved = await resolveInstall(token, req.clientIp || null);
     if ('code' in resolved) return shellishError(reply, resolved.message, resolved.code, resolved.expiresAt);
     const { row, host, baseUrl } = resolved;
     const body = buildInstallerLauncher({
@@ -162,12 +170,17 @@ ui_result_fail`);
 
   // POST is the claim: it atomically consumes the token and emits the full
   // installer, which embeds the host API key.
-  const installClaimHandler = async (token: string, reply: FastifyReply): Promise<void> => {
-    const resolved = await resolveInstall(token);
+  const installClaimHandler = async (token: string, req: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const resolved = await resolveInstall(token, req.clientIp || null);
     if ('code' in resolved) return shellishError(reply, resolved.message, resolved.code, resolved.expiresAt);
-    const { row, host, body } = resolved;
+    const { row, host, body, ipRefusal } = resolved;
     const claimed = await installSvc.markInstallUsed(row.id);
     if (!claimed) return shellishError(reply, 'Installer already used', 'installer_used', row.expiresAt);
+    // The bound addresses go to the server log only, as for a refused request.
+    if (ipRefusal) req.log.warn(
+      { hostId: host.id, fqdn: host.fqdn, ip: ipRefusal.seenIp, boundIp4: host.ip4 ?? null, boundIp6: host.ip6 ?? null },
+      'installer claimed from an address the host IP binding refuses',
+    );
     if (!ownerRuntimeFor(ctx.db)) await persistAuditLog(ctx.db, {
       hostId: row.hostId,
       action: 'install.v2.token.consume',
@@ -184,14 +197,14 @@ ui_result_fail`);
   // resolves to anything but the reply makes Fastify send a second time, and the
   // uncaught ERR_HTTP_HEADERS_SENT that follows kills the API process.
   const answered =
-    (run: (token: string, reply: FastifyReply) => Promise<void>) =>
+    (run: (token: string, req: FastifyRequest, reply: FastifyReply) => Promise<void>) =>
     async (req: FastifyRequest<{ Params: { token: string } }>, reply: FastifyReply): Promise<FastifyReply> => {
-      await run(req.params.token, reply);
+      await run(req.params.token, req, reply);
       return reply;
     };
 
-  app.get<{ Params: { token: string } }>('/install/:token', answered((token, reply) => installLauncherHandler(token, '/install/', reply)));
-  app.get<{ Params: { token: string } }>('/install/v2/:token', answered((token, reply) => installLauncherHandler(token, '/install/v2/', reply)));
+  app.get<{ Params: { token: string } }>('/install/:token', answered((token, req, reply) => installLauncherHandler(token, '/install/', req, reply)));
+  app.get<{ Params: { token: string } }>('/install/v2/:token', answered((token, req, reply) => installLauncherHandler(token, '/install/v2/', req, reply)));
   app.post<{ Params: { token: string } }>('/install/:token', answered(installClaimHandler));
   app.post<{ Params: { token: string } }>('/install/v2/:token', answered(installClaimHandler));
 
@@ -223,8 +236,8 @@ ui_result_fail`);
     emitSeed(reply, body, 200, row.expiresAt);
   };
 
-  app.get<{ Params: { token: string } }>('/seed/auth/:token', answered(seedScriptHandler));
-  app.get<{ Params: { token: string } }>('/seed/v2/auth/:token', answered(seedScriptHandler));
+  app.get<{ Params: { token: string } }>('/seed/auth/:token', answered((token, _req, reply) => seedScriptHandler(token, reply)));
+  app.get<{ Params: { token: string } }>('/seed/v2/auth/:token', answered((token, _req, reply) => seedScriptHandler(token, reply)));
 
   const seedStoreHandler = async (token: string, body: unknown): Promise<Record<string, unknown>> => {
     if (!SEED_TOKEN_RE.test(token)) throw new NotFoundError('Seed token not found');

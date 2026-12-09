@@ -164,6 +164,8 @@ export function buildInstallerScript(opts: {
   engine: Engine;
   enginesList?: Engine[];
   allowInsecure?: boolean;
+  /** The claiming address the host's IP binding refuses; see `ipBindingRefusal`. */
+  ipBindingRefusal?: { seenIp: string; family: 'ipv4' | 'ipv6' } | null;
 }): string {
   return buildWrapperV2InstallerScript({
     ...opts,

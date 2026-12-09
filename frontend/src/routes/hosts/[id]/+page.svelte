@@ -49,7 +49,7 @@
   {@const status = STATUS[hostStatusKind(host, now)]}
   <PageShell title={host.fqdn} monoTitle width="narrow">
     {#snippet actions()}
-      <InstallCommand bind:this={installer} {id} fqdn={host.fqdn} curlInsecure={host.curl_insecure} />
+      <InstallCommand bind:this={installer} {id} fqdn={host.fqdn} curlInsecure={host.curl_insecure} {host} />
     {/snippet}
     {#snippet subheader()}
       <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-body-sm text-muted-foreground">
