@@ -508,7 +508,8 @@ export class SecretsService {
    * (`sourceHostId === null`) — otherwise any agent that guessed `powerdns-api-key`
    * could silently replace a shared infrastructure credential and every other
    * host would start authenticating with the wrong value. Reading stays open to
-   * every host; only writing is narrowed.
+   * every host inside its secret scope (`secret-scope.ts`); only writing is
+   * narrowed further.
    */
   async storeForHost(
     input: CreateSecretInput,

@@ -58,7 +58,7 @@ describe.skipIf(!handle)('durable system provisioning', () => {
   });
   it('applies a requested secret scope, inherits a scoped source and never widens it', async () => {
     const open = await service.prepare({ ...request(), secret_scope: ['Tower.*'] }, source); created.push(open.host_id);
-    expect(open.secret_scope).toEqual(['Tower.*']);
+    expect(open.secret_scope).toEqual(['tower.*']);
     const [scopedTarget] = await handle!.db.select().from(hosts).where(eq(hosts.id, open.host_id));
     expect(scopedTarget!.secretScope).toEqual(['tower.*']);
     await handle!.db.update(hosts).set({ secretScope: ['tower.*'] }).where(eq(hosts.id, source));

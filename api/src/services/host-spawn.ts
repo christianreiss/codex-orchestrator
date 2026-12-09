@@ -124,7 +124,8 @@ export class HostSpawnService {
     const daemon = row.request.daemon;
     return { operation_id: row.id, host_id: row.targetHostId, fqdn: row.request.fqdn,
       engines: row.request.engines, secure: row.request.secure,
-      ...(row.request.secret_scope !== undefined ? { secret_scope: row.request.secret_scope } : {}), installer,
+      // The requested scope as stored on the host; an inherited one is not echoed.
+      ...(row.request.secret_scope !== undefined ? { secret_scope: normalizeSecretScope(row.request.secret_scope) } : {}), installer,
       daemon, setup_script: hostSpawnSetupScript(installer.url, daemon, deadlineExpired), setup_steps: deadlineExpired
         ? ["Run the installer to repair the existing installation. The expired daemon remains disabled."]
         : daemon.mode === 'none'

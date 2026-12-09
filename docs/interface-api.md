@@ -6290,7 +6290,8 @@ config paths. Execute this script over SSH; daemon modes require root.
 its own scope on and cannot create a wider one.
 
 Response: `operation_id`, `host_id`, `fqdn`, `engines`, `secure`, `secret_scope`
-(only when requested), `daemon`,
+(the normalized requested scope, only when one was requested; an inherited
+scope is applied but not echoed, read it with `GET /admin/hosts/{id}/secret-scope`), `daemon`,
 `installer` (token, URL, command, expiry), `setup_script` and `setup_steps`.
 `host_spawn_status({operation_id})` is scoped to the source host and reports
 `state` (`registered|installer_downloaded|installed`; `installer_downloaded` means the launcher passed its preflight and claimed the installer), `installer_used`,
