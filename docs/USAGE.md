@@ -236,6 +236,9 @@ Put such settings in the fleet's native config (console) or in a profile file
 Known Codex subcommands (`exec`, `e`, `review`, `login`, `logout`, `mcp`, `app-server`, `completion`, `sandbox`, `debug`, `apply`, `a`, `resume`, `fork`, `cloud`, `features`, `help`, `agents`, `archive`, `unarchive`, `delete`, `queue`, `plugin`, `remote-control`, `exec-server`, `migrate-rollouts`, `migrate-nfs-db`) are reserved by the wrapper and always treated as commands. If a profile uses one of those names, run it explicitly with `cdx --profile <name> ...`.
 
 `e` is the native alias for `exec`, and `a` is the alias for `apply`.
+Codex 0.175.0 removed `apply` (and `a`) and `cloud` natively (they now answer
+"unrecognized subcommand"); the wrapper keeps them reserved so older hosts
+still work. The replacement `exec --cloud` is refused by `cdx`.
 The removed native `mcp-server` command is no longer reserved or supported.
 `migrate-nfs-db` execution requires coordinated multi-host SQLite quiescence and is
 refused before auth/config work; its native help remains available.

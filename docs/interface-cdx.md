@@ -218,7 +218,8 @@ install/update/upgrade is refused so the fleet pin cannot be bypassed, and
 `clx update` / `cgx update` remains the managed update path.
 
 Native Codex utilities (`codex mcp …`, `completion`, `features`, `sandbox`,
-`debug`, `apply`, `cloud`, `plugin`) take the same raw path as `cdx mcp …`:
+`debug`, `plugin`; and `apply`, `cloud` on hosts still running Codex before
+0.175) take the same raw path as `cdx mcp …`:
 they run the vendor CLI under the auth-session leases without the managed
 bundle sync, boot screen or background maintenance request, like Claude's
 native commands. Only conversations (no subcommand or a prompt, `exec`/`e`,
@@ -333,7 +334,8 @@ so `resume -i a.png UUID` and `exec -i a.png resume UUID` still read `UUID` (and
 `resume`) as image paths, matching the native parser. The shared value table
 also covers `queue --thread/--message`, `migrate-rollouts --thread`, and the
 value options of the utility and refused commands (`sandbox`, `mcp add|login`,
-`app-server`, `exec-server`, `cloud`, `plugin add`); a unit test pins it to the
+`app-server`, `exec-server`, `cloud`, `plugin add`; `cloud` only exists
+natively before 0.175); a unit test pins it to the
 0.167.0 help corpus and the complete 74-scope 0.171.0 public help tree
 (verified 2026-11-20; commit `ccf9be8cc458bd6b8336fe84d68d8893f2691a5e`, binary
 SHA-256 `b76a027d6b210f9a8da7aaf321dd235c700f0ef7a794d4a5314b9af6c134f0f0`). The

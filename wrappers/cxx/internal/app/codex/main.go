@@ -279,6 +279,10 @@ func isProfileShorthand(sub string) bool {
 // Re-synced against `codex --help` on codex-cli 0.167.0, 2026-11-06. `update`
 // and `doctor` are absent on purpose: both are wrapperOwnedSubcommands above,
 // because the fleet pins the Codex version and cdx runs its own doctor.
+//
+// Re-synced against Codex 0.175.0, 2026-12-09: native 0.175 removed `apply`
+// (alias `a`) and `cloud`; they stay reserved on purpose, as this set is a
+// version-agnostic superset and older hosts still have those commands.
 var reservedCodexSubcommands = map[string]bool{
 	"exec":             true,
 	"e":                true,
