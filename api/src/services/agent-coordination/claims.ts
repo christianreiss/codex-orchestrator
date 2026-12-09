@@ -8,7 +8,7 @@ import { resumedNativeAttachment } from '../../control-plane/state/native-resume
 import { adminAudit } from '../../control-plane/state/admin.js';
 import { mutateOwnerState, ownerRuntimeFor, type OwnerRuntime } from '../../control-plane/state/runtime.js';
 import { coordinationSession, coordinationProtocol, coordinationPresent, scopeMembers, stageScopeReconciliation } from '../../control-plane/state/coordination.js';
-import { claimContinuouslyHeld, claimReleaseRule, nativeClaimAttachment, ownedClaimView, ownedClaimBlockers, stageClaimReconciliation, stageClaimAnnouncement, stageClaimActivation, stageClaimPromotion, stageWaitingClaimRefusal } from '../../control-plane/state/resource-claims.js';
+import { claimContinuouslyHeld, claimReleaseRule, nativeClaimAttachment, ownedClaimView, ownedClaimBlockers, stageClaimReconciliation, stageClaimAnnouncement, stageClaimActivation, stageClaimPromotion, stageWaitingClaimRefusal, stageConflictNoticeWithdrawal, claimConflictNoticeKey } from '../../control-plane/state/resource-claims.js';
 import { stageCoordinationNotice, type CoordinationNoticeOptions } from '../../control-plane/state/coordination-notices.js';
 import { ownedReceiverReady } from '../../control-plane/streams/receiver.js';
 import { receiverReady, receiverState } from '../agent-receiver-state.js';
@@ -45,11 +45,12 @@ import {
 } from './model.js';
 
 type Claim = typeof agentResourceClaims.$inferSelect;
-function conflictNoticeOptions(peer: AgentSession, ready: boolean): CoordinationNoticeOptions {
+function conflictNoticeOptions(peer: AgentSession, ready: boolean, claimId: string): CoordinationNoticeOptions {
   const receiver = receiverState(peer.receiver);
+  // The key lets the server withdraw the notice once the conflict is over (stageConflictNoticeWithdrawal).
   return ready && receiver?.delivery_timing_v1 && receiver.immediate_claim_notice_v1
-    ? { deliveryClass: 'coordination', deliveryTiming: 'immediate' }
-    : {};
+    ? { deliveryClass: 'coordination', deliveryTiming: 'immediate', coalesceKey: claimConflictNoticeKey(claimId) }
+    : { coalesceKey: claimConflictNoticeKey(claimId) };
 }
 
 function conflictNotice(requester: string, claim: Claim) {
@@ -255,7 +256,7 @@ export class ResourceClaims {
           const peer = ctx.draft.table('agentSessions').get(peerId);
           if (peer && coordinationPresent(owner, peer))
             stageCoordinationNotice(ctx, this.core.keyring, peer, conflictNotice(session.launchName ?? id, claim),
-              conflictNoticeOptions(peer, ownedReceiverReady(owner, peer, 'peer')));
+              conflictNoticeOptions(peer, ownedReceiverReady(owner, peer, 'peer'), claim.id));
         }
         return ownedClaimView(claim, owner) as Json;
       } });
@@ -327,7 +328,7 @@ export class ResourceClaims {
             tx,
             owner,
             conflictNotice(session!.launchName ?? id, claim), false, undefined,
-            conflictNoticeOptions(owner, receiverReady(owner.receiver, 'peer')),
+            conflictNoticeOptions(owner, receiverReady(owner.receiver, 'peer'), claim.id),
           );
       }
       return this.view(claim);
@@ -522,6 +523,7 @@ export class ResourceClaims {
           if (applied === 'sole_agent' && ownerSession && !ownerSession.endedAt)
             stageCoordinationNotice(ctx, this.core.keyring, ownerSession, soleAgentReleaseNotice(session!.launchName ?? session!.id, claim, body.reason));
         }
+        if (claim.state === 'waiting') stageConflictNoticeWithdrawal(ctx,claim);
         if (!session && claim.state === 'waiting' && state === 'released') stageWaitingClaimRefusal(ctx,this.core.keyring,claim,body.reason);
         // Hand freed resources to the queue in the same commit, before any later acquisition.
         stageClaimPromotion(ctx,owner,this.core.keyring);

@@ -6576,7 +6576,9 @@ operator releases it while it is still waiting.
 Conflict notices to the current owner use immediate delivery with a ready peer
 receiver advertising `immediate_claim_notice_v1`. Other receivers get them
 after the turn. Conflicts are bound to the recipient session and answered with
-`resource_claim_status`.
+`resource_claim_status`. A conflict notice still queued (for example behind an
+exhausted immediate budget) is withdrawn with `claim_conflict_resolved` once the
+requesting claim is active or released or the recipient no longer blocks it.
 
 Native engine children may share this authenticated launch binding; distinct child
 transcripts/worktrees do not provide independent identity. Parent coordination owns

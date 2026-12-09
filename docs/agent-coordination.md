@@ -206,7 +206,12 @@ check them. Neither a claim nor peer discovery authorizes touching a VM.
 ### Ownership and waiting
 
 The response is active or waiting and includes blocker IDs and owners. Conflicting
-owners get one session-bound coordination notice. They answer with
+owners get one session-bound coordination notice. A notice still queued and never
+handed out is withdrawn (`canceled`, `last_error_code: claim_conflict_resolved`)
+once its recipient no longer has to answer: the claim became active or was
+released, or the recipient stopped blocking it (it may still wait on others).
+A notice already presented stays; check the claim with `resource_claim_status`
+(`response_needed`) before answering. They answer with
 `resource_claim_status({claim_id, response:"wait"|"isolate"})`; a response never
 transfers ownership. `resource_claim_status({claim_id})` without `renew` or
 `response` on another session's claim answers a read-only view when the caller
