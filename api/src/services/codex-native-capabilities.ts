@@ -1,4 +1,4 @@
-/** Exact 0.164.0–0.174.0 field paths; map identifiers are never interpreted as paths. */
+/** Exact 0.164.0–0.175.0 field paths; map identifiers are never interpreted as paths. */
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
@@ -173,4 +173,14 @@ export function needsCodex174(value: Record<string, unknown>): boolean {
     || Object.hasOwn(record(features.multi_agent_v2), 'expose_spawn_agent_service_tier')
     || (asyncMessages !== null && typeof asyncMessages === 'object' && !Array.isArray(asyncMessages))
     || servers.some(server => Object.hasOwn(record(server), 'http_headers_helper_env_vars'));
+}
+
+const features175 = ['mcp_refresh_reason_telemetry', 'pets', 'pets_creation'];
+
+/** New 0.175 fields only (schema diff 0.174 to 0.175). Provider identifiers stay
+ * opaque: only `model_providers.<id>.usage_url` gates, never an ID of that name. */
+export function needsCodex175(value: Record<string, unknown>): boolean {
+  return features175.some(key => Object.hasOwn(record(value.features), key))
+    || Object.hasOwn(record(value.tui), 'max_conversation_width')
+    || Object.values(record(value.model_providers)).some(provider => Object.hasOwn(record(provider), 'usage_url'));
 }

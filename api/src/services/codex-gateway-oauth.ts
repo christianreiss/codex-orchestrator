@@ -12,8 +12,8 @@ function invalid(field: string, reason: string): never {
   throw new ValidationError(`${field}: ${reason}`, { param: field });
 }
 
-/** codex-rs/http-client::validate_endpoint_url, rust-v0.169.0. */
-function endpoint(value: unknown, field: string): URL {
+/** codex-rs/http-client::validate_endpoint_url, rust-v0.169.0 (unchanged in 0.175.0). */
+export function endpoint(value: unknown, field: string): URL {
   let url: URL | undefined;
   if (typeof value === 'string') {
     try { url = new URL(value); } catch { /* sanitized field error below */ }
@@ -58,9 +58,14 @@ export function validateCodexGatewayOAuth(provider: RecordValue, field: string):
   const name = String(delivery.name).toLowerCase();
   const scheme = delivery.scheme === undefined ? 'Bearer' : String(delivery.scheme);
   const primary = delivery.kind === 'header' && name === 'authorization' && scheme.toLowerCase() === 'bearer';
+  // requires_gateway_origin: since rust-v0.175.0 the same-origin rule also covers usage_url.
   if ((primary || exported) && Object.hasOwn(provider, 'model_catalog_url')) {
     const catalog = endpoint(provider.model_catalog_url, `${field}.model_catalog_url`);
     if (catalog.origin !== gateway.origin) invalid(`${field}.model_catalog_url`, 'gateway credentials require the same scheme, host, and port as base_url; remove this override to use the gateway catalog');
+  }
+  if ((primary || exported) && Object.hasOwn(provider, 'usage_url')
+    && endpoint(provider.usage_url, `${field}.usage_url`).origin !== gateway.origin) {
+    invalid(`${field}.usage_url`, 'gateway credentials require the same scheme, host, and port as base_url; remove usage_url or point it at the gateway');
   }
   let header = name;
   if (primary) {

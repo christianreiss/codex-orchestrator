@@ -17,8 +17,8 @@ The Engines page authors fleet **user defaults**: Codex `config.toml` and named
 profile sidecars, Claude `settings.json`, Grok `config.toml` and Kimi Code `config.toml`. The generic
 editors complement the existing model, effort, posture, MCP and authentication
 controls. This is not a claim that every native file or enterprise policy plane
-can be authored centrally. Coverage was reviewed against Codex 0.174.0
-(2026-12-04), Claude Code 2.1.336 (2026-12-04), Grok Build 1.0.100 (2026-12-04) and Kimi Code 2.9.0 (2026-12-04).
+can be authored centrally. Coverage was reviewed against Codex 0.175.0
+(2026-12-09), Claude Code 2.1.336 (2026-12-04), Grok Build 1.0.100 (2026-12-04) and Kimi Code 2.9.0 (2026-12-04).
 
 | Engine | Centrally authored | Remains native-owned | Decision and reason |
 | --- | --- | --- | --- |
@@ -359,4 +359,19 @@ from `requirements.toml`/MDM), `features.guardian_native_action_framing`
 (removed in the release that introduced it) and `tui.default_cloud_environments`
 (a host-local Cloud choice the TUI writes; Cloud chats are not supported under
 `cdx`).
-See [current Codex maintenance](interface-cdx.md#native-configuration-maintenance-codex-01740).
+See [Codex 0.174 maintenance](interface-cdx.md#native-configuration-maintenance-codex-01740).
+
+### Codex 0.175 scope update (2026-12-09)
+
+Shared user defaults now cover the 0.175 schema. Everything new in 0.175
+requires an observed 0.175.0 host, in root settings and profile sidecars, even
+when false: the feature switches `pets`, `pets_creation` and
+`mcp_refresh_reason_telemetry`, `tui.max_conversation_width` (20–65535; the TUI
+only reads it) and `model_providers.<id>.usage_url`. One native load rule is
+checked at save and render: `usage_url` must be HTTPS (or loopback HTTP) without
+user information or a fragment, on a custom provider with its own
+authentication (not `requires_openai_auth`, AWS, Bedrock or Google Cloud), and
+on the gateway's origin when `gateway_oauth` sends Bearer credentials or exports
+them.
+Nothing was removed, so no new per-host omission.
+See [current Codex maintenance](interface-cdx.md#native-configuration-maintenance-codex-01750).
