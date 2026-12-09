@@ -31,7 +31,7 @@ describe('owner history candidates', () => {
 
   it('protects a relay holding leased work and a conversation in use', () => {
     const [idle, holding] = [randomUUID(), randomUUID()];
-    const [kept, advised, conferenced] = [randomUUID(), randomUUID(), randomUUID()];
+    const [kept, advised, conferenced, idleConversation] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
     const conference = randomUUID();
     const relay = (id: string) => ({ id, heartbeatAt: old, tokenExpiresAt: old });
     const conversation = (id: string) => ({ id, addressAId: randomUUID(), addressBId: randomUUID(), lastActivityAt: old });
@@ -41,14 +41,41 @@ describe('owner history candidates', () => {
         { id: randomUUID(), status: 'accepted', leaseOwner: `relay:${holding}:3`, conversationId: kept },
         { id: randomUUID(), status: 'completed', leaseOwner: `relay:${idle}:1`, conversationId: kept },
       ],
-      agentBusConversations: [conversation(kept), conversation(advised), conversation(conferenced)],
+      agentBusConversations: [conversation(kept), conversation(advised), conversation(conferenced), conversation(idleConversation)],
       advisorSessions: [{ id: randomUUID(), conversationId: advised, status: 'open' }],
       agentBusConferences: [{ id: conference, ownerAddressId: null, status: 'open' }],
       agentBusConferenceMembers: [{ id: randomUUID(), conferenceId: conference, addressId: randomUUID(), conversationId: conferenced }],
     });
     const candidates = ownerHistoryCandidates(state, cutoff, now, undefined, false);
     expect(candidates.relays().map((r) => r.id)).toEqual([idle]);
-    expect(candidates.conversations().map((c) => c.id)).toEqual([kept]);
+    // The accepted message holds its own conversation (`heldConversations`); only the idle one goes.
+    expect(candidates.conversations().map((c) => c.id)).toEqual([idleConversation]);
+  });
+
+  it('judges the server address per conversation, so its queued notice keeps only its own thread', () => {
+    const server = '00000000-0000-4000-8000-000000000001';
+    const [agent, other, pendingThread, oldThread, agentThread, otherThread] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const state = snapshot({
+      agentBusAddresses: [address(server), address(agent), address(other)],
+      agentBusConversations: [
+        { id: pendingThread, addressAId: server, addressBId: agent, lastActivityAt: old },
+        { id: oldThread, addressAId: server, addressBId: other, lastActivityAt: old },
+        { id: agentThread, addressAId: agent, addressBId: other, lastActivityAt: old },
+        { id: otherThread, addressAId: other, addressBId: randomUUID(), lastActivityAt: old },
+      ],
+      agentBusMessages: [
+        // A queued server notice: a live hold of the server and of `agent`.
+        { id: randomUUID(), status: 'queued', taskResultStatus: null, senderAddressId: server, targetAddressId: agent, conversationId: pendingThread, createdAt: old },
+        // A settled ambiguous delivery keeps its thread, not every thread of `other`.
+        { id: randomUUID(), status: 'ambiguous', taskResultStatus: null, senderAddressId: other, targetAddressId: randomUUID(), conversationId: otherThread, createdAt: old },
+      ],
+    });
+    const candidates = ownerHistoryCandidates(state, cutoff, now, undefined, false);
+    // pendingThread: held message. agentThread: `agent` has a live hold. oldThread: free although the server is busy.
+    expect(candidates.conversations().map((c) => c.id)).toEqual([oldThread]);
+    // The addresses themselves stay protected as before.
+    expect(candidates.facts.blockedAddress(server)).toBe(true);
+    expect(candidates.facts.blockedAddress(other)).toBe(true);
   });
 
   it('reads each referenced table once per candidate read, not once per row', () => {

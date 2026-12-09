@@ -7150,7 +7150,20 @@ the bounded run status. The stable request ID makes retries idempotent. A second
 concurrent run returns 409. `GET /admin/server-retention/runs/:id` returns the
 current retained run or 404 if its status slot was replaced. Run and sweep status is published through `server_retention.changed`. Only affected domain views
 receive the corresponding domain events. Completion means the guarded pass
-finished, not that protected data was removed.
+finished, not that protected data was removed. The run status record only
+advances during such a run; between runs the automatic worker deletes without
+writing it, so its `families.*.at` are no liveness signal.
+
+Conversations (since 2026-12-09): a conversation older than `history_hours`
+is kept while either address is active, while an agent address has a live hold
+(schedule, watchdog, work state, pending delivery, reboot, role proposal),
+while it holds a pending, ambiguous or unknown-result message itself, or while
+an open advisor session or conference uses it. The server's own address is
+judged per conversation: its queued notices keep only their own threads,
+because it nearly always has one queued, and an address-wide hold kept every
+server conversation (6,657 of 13,455 stale ones on 2026-12-09). A settled
+ambiguous message likewise keeps its own conversation and both addresses, but
+no longer every other conversation of those addresses.
 
 External/legacy command results become compact fences after 14 days unless an
 open effect/work binding needs them. A repeated matching command returns

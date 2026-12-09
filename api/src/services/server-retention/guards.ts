@@ -30,6 +30,32 @@ export function protectedAddress(id: SQL): SQL {
   return addressHold(id, false);
 }
 
+/**
+ * The server's own bus address (`SERVER_ADDRESS_ID` in agent-messaging/groups.ts,
+ * repeated here so retention imports nothing from messaging). Every QUOTA/1,
+ * PRESENCE/1, WATCHDOG/1 and schedule notice opens a conversation with it, and
+ * it almost always has some notice queued, so an address-wide hold on it would
+ * keep every one of those conversations forever (2026-12-09: 6,657 of 13,455
+ * stale conversations). Its holds are judged per conversation instead.
+ */
+export const RETENTION_SERVER_ADDRESS_ID = '00000000-0000-4000-8000-000000000001';
+
+/**
+ * What keeps a conversation's history: a live hold of an agent address (a
+ * schedule, watchdog, work state, pending delivery, reboot or proposal; the
+ * server address excluded, see RETENTION_SERVER_ADDRESS_ID) keeps every
+ * conversation of that address, and a held message (pending, ambiguous or with
+ * an unknown task result) keeps its own conversation. A settled-uncertain
+ * message no longer keeps every other conversation of its addresses; the
+ * addresses themselves stay protected (`protectedAddress`).
+ */
+export function conversationHold(conversationId: SQL, addressId: SQL): SQL {
+  const address = sql`${addressId} COLLATE utf8mb4_unicode_ci`;
+  return sql`((${address} <> ${RETENTION_SERVER_ADDRESS_ID} AND ${addressHold(addressId, true)})
+    OR EXISTS (SELECT 1 FROM agent_bus_messages held WHERE held.conversation_id = BINARY ${conversationId}
+      AND (held.status IN ('queued','leased','accepted','reboot_hold','batched','ambiguous') OR held.task_result_status = 'unknown')))`;
+}
+
 /** Use contact history, not updated_at: retention itself writes updated_at. */
 export function addressActiveSince(id: SQL, cutoff: string): SQL {
   id = sql`${id} COLLATE utf8mb4_unicode_ci`;

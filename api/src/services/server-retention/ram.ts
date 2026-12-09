@@ -4,6 +4,7 @@ import type { RetentionFamily, RetentionClockSnapshot } from './deadlines.js';
 import { RETENTION_CLOCKS } from './deadlines.js';
 import { CHATTY_HISTORY_MS } from '../chatty/contracts.js';
 import { OWNED_TABLE_NAMES, stateTableName, type OwnedTableName } from '../../control-plane/state/catalog.js';
+import { RETENTION_SERVER_ADDRESS_ID } from './guards.js';
 
 // Bus work that can still move. `ambiguous` and an `unknown` task result are
 // settled: nothing can complete them, only a redrive or a fresh-start grant
@@ -112,6 +113,13 @@ export function retentionFacts(state: OwnerStateSnapshot, cutoff: string, presen
   }
   const blockedAddress = (id: string | null) =>
     !!id && (protectedAddresses.has(id) || activeAddresses.has(id));
+  // Conversations: an active address or a live hold keeps all of an address's
+  // conversations, except the server's (see RETENTION_SERVER_ADDRESS_ID); held
+  // messages keep their own conversation (`heldConversations`).
+  const conversationBlockedAddress = (id: string | null) =>
+    !!id && (activeAddresses.has(id) || (id !== RETENTION_SERVER_ADDRESS_ID && sessionPinningAddresses.has(id)));
+  const heldConversations = new Set<string>();
+  for (const row of state.messages.all()) if (row.conversationId && heldBusMessage(row)) heldConversations.add(row.conversationId);
   const protectedRooms = new Set<string>(protectedScopes);
   for (const row of state.table('agentRoomEvents').all())
     if (row.createdAt > cutoff) protectedRooms.add(row.roomId);
@@ -138,6 +146,8 @@ export function retentionFacts(state: OwnerStateSnapshot, cutoff: string, presen
     protectedScopes,
     protectedRooms,
     blockedAddress,
+    conversationBlockedAddress,
+    heldConversations,
   };
 }
 
@@ -213,8 +223,9 @@ export function ownerHistoryCandidates(
       .filter(
         (c) =>
           c.lastActivityAt <= cutoff &&
-          !facts.blockedAddress(c.addressAId) &&
-          !facts.blockedAddress(c.addressBId) &&
+          !facts.conversationBlockedAddress(c.addressAId) &&
+          !facts.conversationBlockedAddress(c.addressBId) &&
+          !facts.heldConversations.has(c.id) &&
           !conversationsInUse().has(c.id),
       )
       .sort((a, b) => a.lastActivityAt.localeCompare(b.lastActivityAt))
