@@ -5308,6 +5308,28 @@ or `agent_task_result` has finished it, a later `agent_task_result` for the same
 recorded `task_result` when the result is the same, and fails with
 `agent_task_result_conflict` naming the stored status when it differs; nothing is sent
 again (feedback 706ceff7).
+A work reply without `claim_id` is refused from the work's own state, for every engine
+and on both reply paths (feedback 1d137cb5, 2026-12-08). The MCP adds the claim by
+`message_id` only while the process that received the delivery holds it, so this
+happens when a busy peer reads a still-queued request with `agent_message_get` and
+answers before its receiver delivers it, or answers again after finishing it:
+- `queued`/`leased`, never accepted: 409 `agent_task_result_not_accepted` with
+  `extra.state`. Reading does not accept work; the receiver delivers it at the next
+  turn boundary (`after_turn`), or `agent_accept` accepts a queued one now. Then
+  report the result once, without redoing the work.
+- already finished: 409 `agent_task_result_conflict` with `extra.state` and
+  `extra.task_result_status`, naming the durable result. Nothing is sent; follow-ups
+  go to the requester with `agent_send` in the same conversation.
+- accepted and unfinished: the earlier refusal (422 "Task result requires the accepted
+  delivery claim", or 409 `agent_task_result_not_accepted` without a result), now
+  saying to pass the original `claim_id` or, without it, to send the measured outcome
+  with `agent_send` instead of rerunning the work.
+- canceled or ambiguous: unchanged (`agent_task_result_canceled`, or the ambiguous-work
+  procedure below).
+`agent_task_result` in an MCP process that holds no such delivery is refused locally
+with the same guidance and posts nothing. A SUPERVISOR/1 "durable result (succeeded)"
+notice always comes from an explicit stored result: a result-less reply records
+`unknown`, never `succeeded`.
 While a held delivery's `agent_reply` or `agent_task_result` is unconfirmed, the MCP only
 retries the exact same arguments. A definite refusal of a reply (400, 404 or 422, for
 example a `related_work_id` that does not belong to the recipient) stored nothing, so the
