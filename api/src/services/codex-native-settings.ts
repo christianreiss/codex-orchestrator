@@ -322,7 +322,9 @@ const elasticSectionAliases: Readonly<Record<string, string>> = {
  * `<side>_elastic_budgeting` is true; Guardian's own `enabled` switch does not matter.
  * Section minimums, with native defaults for omitted sections, must equal
  * DEFAULT_MAX_INPUT_TOKENS (128000) exactly; entry caps are bounded by
- * MAX_TEXT_PART_ESTIMATED_TOKENS (9000). Runs after the schema has checked types.
+ * MAX_TEXT_PART_ESTIMATED_TOKENS (9000) up to 0.174; 0.175 dropped that cap
+ * (`EntryExceedsDeliveryLimit` is gone), so a larger cap validates here and
+ * `needsCodex175` gates it to observed >= 0.175.0 hosts. Runs after the schema has checked types.
  */
 function validateCodexGuardianElasticBudgets(guardian: NativeSettings, path: string): void {
   for (const side of ['sync', 'async'] as const) {
@@ -357,7 +359,6 @@ function validateCodexGuardianElasticBudgets(guardian: NativeSettings, path: str
       if (minimum === 0) fail('.min_total_section_tokens', 'must be greater than zero');
       if (entry === 0) fail('.max_section_entry_tokens', 'must be greater than zero');
       if (entry > minimum) fail('.max_section_entry_tokens', 'must not exceed min_total_section_tokens');
-      if (entry > 9000) fail('.max_section_entry_tokens', 'must not exceed 9000');
       if (Object.hasOwn(limits, 'max_total_section_tokens') && Number(limits.max_total_section_tokens) < minimum) {
         fail('.max_total_section_tokens', 'must be at least min_total_section_tokens');
       }

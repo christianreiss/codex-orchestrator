@@ -1,3 +1,4 @@
+import { codexKeymapNeeds175 } from './codex-native-keymap.js';
 /** Exact 0.164.0–0.175.0 field paths; map identifiers are never interpreted as paths. */
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -180,7 +181,12 @@ const features175 = ['mcp_refresh_reason_telemetry', 'pets', 'pets_creation'];
 /** New 0.175 fields only (schema diff 0.174 to 0.175). Provider identifiers stay
  * opaque: only `model_providers.<id>.usage_url` gates, never an ID of that name. */
 export function needsCodex175(value: Record<string, unknown>): boolean {
-  return features175.some(key => Object.hasOwn(record(value.features), key))
+  const guardian = record(record(value.features).guardianv2);
+  // 0.174 refuses an entry cap above 9000 (EntryExceedsDeliveryLimit) when a side's
+  // elastic budgeting is on; 0.175 dropped the check. Non-ASCII keys: see the keymap module.
+  const largeEntry = (['sync', 'async'] as const).some(side => guardian[`${side}_elastic_budgeting`] === true
+    && Object.values(record(guardian[`${side}_elastic_sections`])).some(section => Number(record(section).max_section_entry_tokens) > 9000));
+  return largeEntry || codexKeymapNeeds175(record(value.tui).keymap) || features175.some(key => Object.hasOwn(record(value.features), key))
     || Object.hasOwn(record(value.tui), 'max_conversation_width')
     || Object.values(record(value.model_providers)).some(provider => Object.hasOwn(record(provider), 'usage_url'));
 }
