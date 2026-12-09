@@ -848,7 +848,7 @@ describe('wrapper transition helpers', () => {
       runDualInstallerFixture({ failClaude: true, ipBindingRefusal: refusal }),
     ]) {
       const output = result.stdout + result.stderr;
-      const notice = 'cxx IP binding: this host\'s IP binding refuses its requests from 84.246.124.60\n  The Orchestrator saw this installer claimed from 84.246.124.60 (IPv4), which is not the address bound to this host\'s registration.\n';
+      const notice = 'cxx IP binding: this host\'s IP binding refused 84.246.124.60 when this installer was claimed\n  The Orchestrator saw this installer claimed from 84.246.124.60 (IPv4), which is not the address bound to this host\'s registration.\n';
       // Once after the header, once with the final result.
       expect(output.split(notice)).toHaveLength(3);
       expect(output).toContain('If the host moved, use Release IP binding; the next request binds the new address.');

@@ -90,7 +90,7 @@
       </div>
       {#if host && bound}
         <section class="space-y-2" aria-labelledby="host-installer-binding">
-          <h3 id="host-installer-binding" class="text-body font-medium">IP binding</h3>
+          <h3 id="host-installer-binding" class="text-body font-semibold">IP binding</h3>
           <dl class="flex flex-wrap gap-x-6 gap-y-1 text-body-sm text-muted-foreground">
             <div><dt class="mr-1.5 inline">IPv4</dt><dd class="inline font-mono">{host.ip4 ?? "none"}</dd></div>
             <div><dt class="mr-1.5 inline">IPv6</dt><dd class="inline font-mono">{host.ip6 ?? "none"}</dd></div>
