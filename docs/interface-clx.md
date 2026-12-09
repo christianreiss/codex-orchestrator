@@ -1516,6 +1516,8 @@ executed and no replacement UI setting is enabled.
 `disableRemotePreviewScripts` is a Desktop managed policy read on the Desktop
 machine. CLI user defaults reject it with an explicit scope diagnosis, including
 the fact that setting it on a connected SSH/WSL target has no effect.
+`desktopMcpServersListScope` is a Desktop managed policy (Claude Desktop v6.28899.2+) and is
+rejected the same way.
 Managed-only policy keys return an actionable scope error; putting them in user
 settings would not apply them. Global preferences that belong in `~/.claude.json`
 are also rejected by this user-settings field.

@@ -243,6 +243,8 @@ included.
 Claude Desktop 3.6556.0+ owns `sshHostCommands`; CLI defaults reject it with a scope explanation.
 `disableRemotePreviewScripts` belongs exclusively to Desktop managed settings on
 the Desktop machine, not to CLI user settings or the connected SSH/WSL target.
+`desktopMcpServersListScope` (`code`, `all` or `off`) is likewise a Desktop managed policy
+(Claude Desktop v6.28899.2+); CLI user defaults reject it with a scope explanation.
 Claude 2.1.323 removed `subagentStatusLine`: new input is rejected, and migration
 0133 plus stored-read normalization remove only that native root key. Siblings,
 literal map names and historical body/hash snapshots remain unchanged; no

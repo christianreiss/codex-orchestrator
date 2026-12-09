@@ -174,6 +174,7 @@ export const CLAUDE_MANAGED_ONLY_SETTINGS: readonly string[] = [
   "managedMcpServers",
   "disableDesktopLocalSessions",
   "disableRemotePreviewScripts",
+  "desktopMcpServersListScope",
   "sshHostAllowlist",
   "allowedProviders",
   "gatewayInternalNetworks",
