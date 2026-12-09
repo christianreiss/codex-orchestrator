@@ -2825,7 +2825,13 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   participant conversation and all queued/leased messages in it.
 - `POST /host/agent-sessions/{id}/agent-messaging/mailbox` — peek the queue for
   this session's address: what is waiting, and what expired unanswered in the
-  last 30 minutes. Strictly read-only (no lease, no status transition, no
+  last 30 minutes. `missed` lists only calls: expired `presence_notice`
+  (PRESENCE/1, QUOTA/1, GIT-DIRECTOR/1, SUPERVISOR/1 and other server notices,
+  whatever their delivery class), `publication` and `digest` rows and
+  `progress`/`notice`-class mail are left out before the page limit, because the
+  hooks tell the operator that a peer tried to reach the session for every
+  entry. A peer message bundled into a digest expires as its own row and still
+  appears; an operator room question (`kind:"message"`) does too. Strictly read-only (no lease, no status transition, no
   attempt burned) and, unlike `deliveries/claim`, it does **not** require
   receive-capability — an agent that has never called `agent_listen` is exactly
   who needs it. Carries sender identity, `kind`, `delivery_class` and `expires_at`, never

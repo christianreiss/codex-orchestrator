@@ -6,7 +6,9 @@ import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
 import type { OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
 import { sha256 } from '../../../src/security/hash.js';
 
-function fixture(options: { portal?: boolean; active?: number; status?: string; due?: string } = {}) {
+function fixture(
+  options: { portal?: boolean; active?: number; status?: string; due?: string; messages?: Record<string, unknown>[]; peers?: Record<string, unknown>[] } = {},
+) {
   const id = randomUUID(),
     token = 'mailbox-test',
     addressId = randomUUID();
@@ -41,7 +43,9 @@ function fixture(options: { portal?: boolean; active?: number; status?: string; 
         currentSessionId: id,
         bindingGeneration: 1,
       },
+      ...(options.peers ?? []),
     ],
+    agentBusMessages: (options.messages ?? []).map((row) => ({ targetAddressId: addressId, ...row })),
     adminUsers: [{ id: 7, name: 'Operator', active: options.active ?? 1 }],
     agentMessages: [
       {
@@ -94,5 +98,56 @@ describe('owner portal mailbox ring', () => {
     { due: '2099-01-01T00:00:00.000Z' },
   ])('does not ring ineligible Portal commands (%j)', (options) => {
     expect(fixture(options).peek()).toEqual({ pending: [], missed: [] });
+  });
+});
+
+describe('missed calls in the mailbox ring', () => {
+  const SERVER = '00000000-0000-4000-8000-000000000001',
+    PEER = randomUUID();
+  const peers = [
+    { id: SERVER, address: `agent:${SERVER}`, displayAlias: 'Server', engine: 'server', hostId: null },
+    { id: PEER, address: `agent:${PEER}`, displayAlias: 'Peer', engine: 'codex', hostId: 1 },
+  ];
+  const expiredAt = () => new Date(Date.now() - 60_000).toISOString();
+  let order = 0;
+  const expired = (senderAddressId: string, kind: string, deliveryClass: string) => ({
+    id: randomUUID(),
+    dispatchOrder: ++order,
+    senderAddressId,
+    kind,
+    deliveryClass,
+    status: 'expired',
+    expiresAt: expiredAt(),
+    expiredAt: expiredAt(),
+  });
+
+  // Feedback 903f1b88 / 25cdd6f6: server notices that expired during a long
+  // turn rang as "a peer tried to reach this session".
+  it('reports a peer call and an operator room question, never server notices or digests', () => {
+    const question = expired(SERVER, 'message', 'coordination');
+    const call = expired(PEER, 'message', 'information');
+    const box = fixture({
+      portal: false,
+      peers,
+      messages: [
+        expired(SERVER, 'presence_notice', 'notice'),
+        // SUPERVISOR/1 reminders and some Git Director events are coordination-class notices.
+        expired(SERVER, 'presence_notice', 'coordination'),
+        expired(SERVER, 'digest', 'information'),
+        expired(SERVER, 'publication', 'information'),
+        expired(PEER, 'message', 'progress'),
+        expired(PEER, 'message', 'notice'),
+        question,
+        call,
+      ],
+    }).peek();
+    const missed = box.missed as Array<{ from: { address: string } }>;
+    expect(missed.map((entry) => entry.from.address)).toEqual([`agent:${SERVER}`, `agent:${PEER}`]);
+  });
+
+  it('does not let a burst of expired notices crowd a real missed call off the page', () => {
+    const notices = Array.from({ length: 25 }, () => expired(SERVER, 'presence_notice', 'notice'));
+    const box = fixture({ portal: false, peers, messages: [...notices, expired(PEER, 'message', 'information')] }).peek();
+    expect((box.missed as Array<{ from: { address: string } }>).map((entry) => entry.from.address)).toEqual([`agent:${PEER}`]);
   });
 });
