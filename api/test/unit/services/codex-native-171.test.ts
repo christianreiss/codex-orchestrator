@@ -207,6 +207,8 @@ const elasticCases: Array<[string, ElasticSpec, string | null, string | null]> =
     permission_context: limits(32000, 900) } }, ok, ok],
   ['six aliases', { budgeting: true, sections: { transcript_messages: limits(110800, 9000), retained_instructions: limits(900, 900),
     user_answers: limits(900, 900), sender_messages: limits(900, 900), images: limits(900, 900), repl_evidence: limits(7200, 900) } }, ok, ok],
+  // 0.174 refused a cap above 9000; 0.175 dropped that check, so it is valid and gated to 0.175 hosts.
+  ['an entry cap above the former delivery limit', { budgeting: true, sections: { transcript_messages: limits(117100, 9001) } }, ok, ok],
   ['maximums outside the sum', { budgeting: true, sections: { transcript_messages: limits(117100, 9000, { max_total_section_tokens: 500000 }) } }, ok, ok],
   ['maximum equal to minimum', { budgeting: true, sections: { transcript_messages: limits(117100, 9000, { max_total_section_tokens: 117100 }) } }, ok, ok],
   ['entry cap equal to minimum', { budgeting: true, sections: { transcript_messages: limits(116100, 9000), transcript_tools: limits(2000, 2000) } }, ok, ok],
@@ -230,8 +232,6 @@ const elasticCases: Array<[string, ElasticSpec, string | null, string | null]> =
   ['minimums one below the budget', { budgeting: true, sections: { transcript_messages: limits(117099, 9000) } }, S(': section minimums .* must sum to exactly 128000.*got 127999'), 'same'],
   ['a maximum below its minimum', { budgeting: true, sections: { transcript_messages: limits(117100, 9000, { max_total_section_tokens: 117099 }) } },
     S('\\.transcript_messages\\.max_total_section_tokens: must be at least min_total_section_tokens'), 'same'],
-  ['an entry cap above the delivery limit', { budgeting: true, sections: { transcript_messages: limits(117100, 9001) } },
-    S('\\.transcript_messages\\.max_section_entry_tokens: must not exceed 9000'), 'same'],
   ['a zero entry cap', { budgeting: true, sections: { transcript_messages: limits(117100, 0) } },
     S('\\.transcript_messages\\.max_section_entry_tokens: must be greater than zero'), 'same'],
   ['a zero minimum', { budgeting: true, sections: { ...validSections(), transcript_tools: limits(0, 1) } },
@@ -294,6 +294,15 @@ describe('Codex 0.170/0.171 Guardian elastic budgeting semantics', () => {
       features: { guardianv2: { sync_elastic_budgeting: false } } })).toThrow(/sync_elastic_sections\.bogus: unknown elastic section/);
   });
 
+  it('gates an entry cap above 9000 to observed 0.175.0 hosts', () => {
+    const big = { native_settings: elasticNative('sync', { budgeting: true, sections: { transcript_messages: limits(117100, 9001) } }) };
+    expect(() => render('0.174.0', big)).toThrow(/0\.175\.0/);
+    expect(() => render('0.175.0', big)).not.toThrow();
+    const off = { native_settings: elasticNative('sync', { budgeting: false, sections: { transcript_messages: limits(117100, 9001) } }) };
+    expect(() => render('0.174.0', off)).not.toThrow();
+    expect(() => render('0.174.0', { native_settings: elasticNative('sync', { budgeting: true, sections: validSections() }) })).not.toThrow();
+  });
+
   it('keeps selected exec results behind the existing 0.170 floor', () => {
     const native = elasticNative('sync', { budgeting: true, sections: selectedSections(['exec']) });
     expect(() => render('0.169.0', { native_settings: native })).toThrow(/0\.170\.0/);
@@ -333,13 +342,16 @@ describe.skipIf(!process.env.CODEX_NATIVE_TEST_BIN)('Codex actual Guardian elast
     try {
       const version = spawnSync(bin, ['--version'], { env, encoding: 'utf8', timeout: 15000 }).stdout;
       // Async elastic budgeting is a 0.171 key; 0.170 still checks the sync side.
+      const modern = /\b0\.(17[5-9]|1[89]\d)\./.test(version);
       const sides = /\b0\.170\./.test(version) ? ['sync'] : ['sync', 'async'];
       for (const { name, side, spec, error } of elasticRows.filter(row => sides.includes(row.side))) {
         writeFileSync(join(home, 'config.toml'), `[features]\nguardianv2 = ${toml(elasticGuardian(side, spec))}\n`);
         const probe = spawnSync(bin, ['features', 'list'], { env, encoding: 'utf8', timeout: 15000 });
         expect(probe.error).toBeUndefined();
-        expect(probe.status, `${side}: ${name}\n${probe.stderr}`).toBe(error === null ? 0 : 1);
-        if (error !== null) expect(probe.stderr).toContain('failed to load configuration');
+        // Native < 0.175 still refuses an entry cap above 9000; the central table is the 0.175 rule.
+        const refused = error !== null || (!modern && spec.budgeting === true && JSON.stringify(spec.sections).includes('"max_section_entry_tokens":9001'));
+        expect(probe.status, `${side}: ${name}\n${probe.stderr}`).toBe(refused ? 1 : 0);
+        if (refused) expect(probe.stderr).toContain('failed to load configuration');
         expect(existsSync(join(home, 'auth.json'))).toBe(false);
       }
     } finally { rmSync(home, { recursive: true, force: true }); }

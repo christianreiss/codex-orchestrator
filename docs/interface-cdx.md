@@ -2926,15 +2926,22 @@ texts were reworded.
 
 The opt-in oracle in `codex-native-175.test.ts` (`CODEX_NATIVE_TEST_BIN`) loads
 the rendered root and profile through the real 0.175 loader and checks that it
-refuses the same `usage_url` forms. Open finding: with a 0.175 binary two older
-oracles no longer match, because 0.175 loosened native rules outside the schema.
-The 0.166 keymap oracle fails because 0.175 accepts a non-ASCII key such as `é`
-(new Unicode keybinding support in `codex-rs/tui/src/keymap.rs`). The 0.171
-Guardian elastic-budget oracle fails because 0.175 dropped the
-`max_section_entry_tokens <= 9000` check (`EntryExceedsDeliveryLimit`,
-`codex-rs/guardian-context/src/budget.rs`). The central validator still enforces
-the 0.174 rules there, so it refuses values 0.175 would load, but it never passes
-anything 0.175 rejects.
+refuses the same `usage_url` forms. Two rules 0.175 relaxed outside the
+schema are version-gated rather than refused (CDX-6, resolved 2026-12-09):
+
+- **Keybindings.** 0.175 accepts any single visible Unicode key (not a control,
+  `White_Space`, `-` or a Format/Cf character; `KeybindingSpec::is_literal_character`
+  in `codex-rs/config/src/tui_keymap.rs`) where 0.166 to 0.174 take printable ASCII
+  only. The validator accepts the form; a binding valid only that way (`é`,
+  `ctrl-с`, `界`) needs an observed 0.175.0 host, older or unreported hosts are
+  refused at render. Controls, whitespace and Cf characters stay refused.
+- **Guardian elastic budgets.** 0.175 dropped `max_section_entry_tokens <= 9000`
+  (`EntryExceedsDeliveryLimit` in `codex-rs/guardian-context/src/budget.rs`). A cap
+  above 9000 on a side whose `<side>_elastic_budgeting` is true now validates and
+  needs an observed 0.175.0 host; the other elastic rules are unchanged.
+
+The native oracles are version-aware: against a binary older than 0.175 they expect
+those two forms to be refused, against 0.175 accepted.
 
 Source: [versioned schema](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/core/config.schema.json),
 [feature registry](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/features/src/lib.rs),
