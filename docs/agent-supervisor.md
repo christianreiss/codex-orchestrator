@@ -22,6 +22,9 @@ Reporting a live state for the currently completed task key returns
 `409 agent_work_state_task_completed` and leaves the completed state intact.
 
 Native children sharing a fleet binding leave task-state reports to their parent.
+They also never run a closing cleanup, even one that host or repository instructions
+prescribe: the shared work root, lists, worktrees and branches stay; a child only adds
+sub-paths and list lines and reports what it created, and the parent removes it.
 Reporting state is idempotent for an unchanged body, except as the answer to a
 reminder (below). It is not a work-result receipt.
 Use the existing explicit result tools and original work IDs for completion. Avoid

@@ -448,13 +448,16 @@ at-least-once; "queued" means stored, never read; untaken messages expire.
 
 **Session name.** On every first turn, even a question, and after resume, call \`agent_self\` and
 \`agent_session_name\` (the task's purpose in the operator's language, at most 160 characters, no host,
-path or credential) before responding. A native child sharing the parent's binding follows the
-shared-child rule below instead of renaming that session.
+path or credential) before responding. A native child follows the rule below
+instead of renaming that session.
 
 **Native children.** Native engine subagents may share the parent's authenticated MCP session.
 A separate native transcript or worktree does not establish another fleet identity. Read \`agent_self\`;
 the parent coordinates session naming, \`agent_context_update\`, binding and shared-claim release.
 Children use task-specific claims; only the parent reports shared task state or changes shared globals.
+Children never run a closing cleanup, even one host or repository rules prescribe: they keep the
+parent's work root, lists, worktrees and branches, only add sub-paths and list lines, and report what
+they created; the parent removes it.
 A shared UUID explains attribution limits, not historical files or a session/generation rebind.
 
 **Peers.** Names ("(Claudia) Task title") are recipients; \`agent_translate\` gives durable UUIDs.
