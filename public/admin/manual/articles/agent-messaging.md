@@ -389,8 +389,10 @@ claiming or executing it.
 How it works:
 
 - **`mailbox` is a peek, not a claim.** It reports who is waiting and when their
-  message expires, plus messages that expired unanswered in the last 30 minutes.
-  Server publications are included, and current queued messages come first. It
+  message expires, plus calls that expired unanswered in the last 30 minutes.
+  Only calls count as missed: expired server notices, publications, digests and
+  progress or notice updates are left out. Waiting server publications are
+  included, and current queued messages come first. It
   takes no lease, changes no status, and burns no delivery attempt. It also does
   **not** require receive-capability — unlike `deliveries/claim` — because an agent
   that has never called `agent_listen` is precisely who needs it.
