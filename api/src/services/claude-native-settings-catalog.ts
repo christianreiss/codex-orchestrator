@@ -1,4 +1,4 @@
-/** Public user-scope settings, verified against Claude Code 2.1.336 on 2026-12-04.
+/** Public user-scope settings, verified against Claude Code 2.1.337 on 2026-12-09.
  * Sources: https://code.claude.com/docs/en/settings-reference
  * https://github.com/anthropics/claude-code/releases/tag/v2.1.314 (write boundary).
  * Only key names, JSON types and fixed enum values are recorded here. Native

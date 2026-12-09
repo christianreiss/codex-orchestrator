@@ -26,12 +26,12 @@ The image bundles:
 - Grok Build 1.0.100 from the official `@xai-official/grok-linux-{x64,arm64}` native package, installed by `install-grok.mjs` using Node's built-in Brotli decoder.
 
 - The Codex CLI (default `rust-v0.174.0`, musl builds; see `CODEX_TAG` in `runner/Dockerfile`). The pin has to stay in step with the fleet's codex target so probes and gateway requests run the same model catalog as real hosts. Confirmed on 2026-10-15: 0.154.0 rejects `gpt-6.1-sol` with ChatGPT credentials; 0.162.1 completes the same prompt with the same refresh-stripped credentials. Override via build args `CODEX_TAG`, `CODEX_VERSION`, `CODEX_ASSET_AMD64`, `CODEX_ASSET_ARM64`, `CODEX_SHA256_AMD64`, `CODEX_SHA256_ARM64`. Supported `TARGETARCH` values are `amd64` and `arm64`.
-- Node.js 22.14.0 plus `@anthropic-ai/claude-code@2.1.336` (installed globally), so `/verify-claude` and the Claude `exec` path work without extra setup.
+- Node.js 22.14.0 plus `@anthropic-ai/claude-code@2.1.337` (installed globally), so `/verify-claude` and the Claude `exec` path work without extra setup.
 
 Codex and Node archives are checked against pinned SHA256 digests. Claude Code is installed from npm by exact version, and the binary npm places behind `claude` must then match the pinned SHA-256 of the glibc platform package's native binary for the build architecture (`CLAUDE_CODE_SHA256_AMD64` / `CLAUDE_CODE_SHA256_ARM64`); this check runs after npm's postinstall, so it fails a substituted binary rather than preventing the install script from running. The official Grok native package is pinned to 1.0.100 with separate Linux amd64/arm64 sha512 integrity digests, verified against the exact
 platform dependencies of `@xai-official/grok@1.0.100` on 2026-12-04 (both digests also checked by hashing the downloaded packages), and only `package/bin/grok.br` is decoded; npm lifecycle scripts are never run. All four CLIs must report the expected version after installation; a missing, unreadable, or mismatched binary fails the build. There is no `|| true`. The base image is pinned by multi-arch index digest — `scripts/update-base-images.sh` refreshes that pin and the Node/Codex checksums together.
 
-These are runner execution pins, separate from host minimum-version and private-install fallback policies. Verified 2026-12-04: Codex 0.174.0 (latest GitHub release, published 2026-12-04T02:05Z, tag commit `2d42293d1d32079068f1e4ed8aa70fdbf146ec01`; the two musl release asset digests in `runner/Dockerfile` were verified by hashing the real downloads; 0.173.0 is the fallback pin if 0.174.0 has to be held back: amd64 `9f2e6e3cc1979d74c262aab702db9c1140d3c7480594e7bc02955544ccd24619`, arm64 `a85c2cbc13783d191e1828c2474e86099a6d9350dddff42aa5fd88b6d07c39cc`); on 2026-12-04 Claude 2.1.336 is npm `latest` (vendor `stable` is 2.1.332; main package integrity `sha512-Rx+r3Y1yiSDoJsmskktMZux6jWI6rSpCMfy1XF6090EgGFJAR/hREG7bA3nxgxjKiWhlxrLGZ1G7/SQgjrT+6Q==`; the two native binary digests in `runner/Dockerfile` were verified by hashing the binaries of the real `claude-code-linux-x64` / `claude-code-linux-arm64` 2.1.336 packages, and the amd64 one again after an `npm install -g` of the main package); on 2026-12-04 Grok 1.0.100 is npm `latest` and the `x.ai/cli/stable` pointer (verified against `@xai-official/grok@1.0.100`). Local channel labels do not change the distributed version.
+These are runner execution pins, separate from host minimum-version and private-install fallback policies. Verified 2026-12-04: Codex 0.174.0 (latest GitHub release, published 2026-12-04T02:05Z, tag commit `2d42293d1d32079068f1e4ed8aa70fdbf146ec01`; the two musl release asset digests in `runner/Dockerfile` were verified by hashing the real downloads; 0.173.0 is the fallback pin if 0.174.0 has to be held back: amd64 `9f2e6e3cc1979d74c262aab702db9c1140d3c7480594e7bc02955544ccd24619`, arm64 `a85c2cbc13783d191e1828c2474e86099a6d9350dddff42aa5fd88b6d07c39cc`); on 2026-12-09 Claude 2.1.337 is npm `latest` (published 2026-12-04; `next` is 2.1.340 and is not used; vendor `stable` is 2.1.332; main package integrity `sha512-JuH7xI6IzMtpOGblBFQMN9kAWw9WHT5HV8qkg2ITNAjV/57NdLyGASQAfm01lNDl5tnRcP1DHnB+m+sVmQ4GCw==`; the two native binary digests in `runner/Dockerfile` were verified by hashing the binaries of the real `claude-code-linux-x64` / `claude-code-linux-arm64` 2.1.337 packages); on 2026-12-04 Grok 1.0.100 is npm `latest` and the `x.ai/cli/stable` pointer (verified against `@xai-official/grok@1.0.100`). Local channel labels do not change the distributed version.
 
 Kimi 2.9.0 uses the verified versioned manifest and Linux binaries. Verified 2026-12-04: `code.kimi.com/kimi-code/latest` reports 2.9.0, whose CDN manifest (SHA-256 `934e7a7899e465d1bf908127b227768facd1722b7c8f6ff92cb840847d9ee2b6`) lists the linux-x64 binary SHA-256 `1ff0f4d4f4b335de88739e0c5e83ea139f4da813cc76e784f7d764dad350b39f` and linux-arm64 `756d39a48277665f0aa2ec09e424eab5147168624f6850ac839bfb298a4e3f70` (the installer verifies against the manifest checksum; no digest is pinned in the repository). With the runner's own argv shape against a mock provider, 2.9.0 produced the same stream-json event sequence as 2.8.1 and sent no tools; it was not proven against a real account. Neither the vendor discovery endpoint nor global recovery minimums are changed by this image pin.
 
@@ -123,8 +123,8 @@ Returns what the image actually carries, probed once at import:
     "claude": {
       "available": true,
       "binary": "/usr/local/bin/claude",
-      "version": "2.1.336",
-      "expected_version": "2.1.336",
+      "version": "2.1.337",
+      "expected_version": "2.1.337",
       "version_matches": true,
       "detail": "ready"
     },
@@ -634,7 +634,7 @@ The only runner endpoints that spend a refresh token. Body: `auth_json`
 (the canonical Claude or Codex payload, refresh token included) and optional
 `timeout_seconds` (default 15). They write no `$HOME`, run no CLI and send
 exactly one request to the provider token endpoint, shaped like the pinned CLI's
-own (Claude Code 2.1.336: `https://platform.claude.com/v1/oauth/token`, its
+own (Claude Code 2.1.337: `https://platform.claude.com/v1/oauth/token`, its
 client id, the stored `scopes`; Codex 0.174.0: `https://auth.openai.com/oauth/token`,
 client id `app_EMoamEEZ73f0CkXaXp7hrann`, scope `openid profile email`), with
 redirects disabled. `runner/oauth_refresh.py` records why: neither CLI can be held

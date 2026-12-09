@@ -9,7 +9,7 @@ the orchestrator's refresh-spend service calls it, after proving no host holds
 the grant and while holding a durable per-account spend fence.
 
 Why the token endpoint and not the CLI. The native CLIs refresh as a side
-effect of a model call, and neither can be held to one send: Claude Code 2.1.336
+effect of a model call, and neither can be held to one send: Claude Code 2.1.337
 first asks for an expanded scope set and, on ``invalid_scope``, sends the same
 refresh token a second time with the stored scopes; its project-scope expansion
 path refreshes again. A CLI run also only tells us *that* it failed through
@@ -18,7 +18,7 @@ consumed. So this module sends exactly one request, shaped like the pinned CLI's
 own: same endpoint, client id and JSON body, ``maxRedirects: 0``, and for Claude
 the stored scopes (the CLI's own fallback request, which a grant always
 accepts). The constants below were read out of the pinned binaries
-(Claude Code 2.1.336, Codex 0.174.0); re-check them when a pin in the Dockerfile
+(Claude Code 2.1.337, Codex 0.174.0); re-check them when a pin in the Dockerfile
 moves (``test_oauth_refresh.py`` fails until the recorded pins are updated).
 
 Nothing here writes a HOME, logs a token, or echoes a provider body: ``reason``
@@ -36,10 +36,10 @@ import httpx
 from fastapi import HTTPException
 
 #: The CLI versions the request shapes below were taken from.
-CLAUDE_REFRESH_SHAPE_VERSION = "2.1.336"
+CLAUDE_REFRESH_SHAPE_VERSION = "2.1.337"
 CODEX_REFRESH_SHAPE_VERSION = "0.174.0"
 
-# Claude Code 2.1.336 (re-derived 2026-12-04, unchanged since 2.1.332; only the
+# Claude Code 2.1.337 (re-derived 2026-12-09, unchanged since 2.1.332; only the
 # minified names moved): Sn().TOKEN_URL / Sn().CLIENT_ID, JSON body built by the
 # refresh function (grant_type, refresh_token, client_id, scope), maxRedirects 0.
 CLAUDE_TOKEN_URL = "https://platform.claude.com/v1/oauth/token"
