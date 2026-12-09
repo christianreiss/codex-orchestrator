@@ -26,6 +26,13 @@ import { nextOccurrence, scheduleInput, type ScheduleInput } from './timing.js';
 import { SCHEDULE_TARGET_GRACE_SECONDS } from './staleness.js';
 import { recoveryBudget } from '../agent-supervisor/policy.js';
 import { recoveryDelaySeconds } from './recovery.js';
+import {
+  NATIVE_SESSION_UNKNOWN_MESSAGE,
+  REPLACED_BY_UPDATE,
+  nextDueAfterReplacement,
+  runPolicyChanged,
+  runReplaceable,
+} from './pending-runs.js';
 import { QUOTA_SWITCH_POLL_MS } from '../quota-pool.js';
 import { scheduleQuota, scheduleQuotaGate } from './quota-gate.js';
 import { quotaContinueFence, quotaSwitchContinuation, quotaSwitchWatchdog } from '../watchdog-lifecycle.js';
@@ -37,6 +44,7 @@ import { newQueuedMessage } from '../agent-messaging/views.js';
 import { daemonResidentFor } from '../host-daemon/policy.js';
 import { isEngine } from '../../util/engine.js';
 import { wsPublisher } from '../../ws/publisher.js';
+import { TERMINAL_MESSAGE_STATUSES } from '../agent-messaging/constants.js';
 
 export const ACTIVE_RUNS = ['waiting', 'queued', 'leased', 'accepted', 'recovering', 'capacity_wait'];
 type Run = StateRow<'agentScheduleRuns'>;
@@ -72,6 +80,33 @@ export function stageCancelScheduled(context: OwnerMutationContext, scheduleId: 
       });
     stageUpdate(context, 'agentScheduleRuns', run.id, { status: 'canceled', updatedAt: now });
   }
+}
+/**
+ * Runs snapshot their policy when they are minted. An update that changes it
+ * replaces every pending run nothing executes yet, so the next tick mints one
+ * under the new policy (a waiting ordinary run switched to persistent resumes
+ * the agent instead of waiting for a receiver that never comes back).
+ */
+function stageReplacePending(context: OwnerMutationContext, scheduleId: string, now: string): void {
+  let replaced = false;
+  for (const run of context.draft.table('agentScheduleRuns').by('scheduleId', scheduleId)) {
+    const message = run.messageId ? context.draft.table('agentBusMessages').get(run.messageId) : undefined;
+    if (!runReplaceable(run, message)) continue;
+    if (message && message.status === 'queued')
+      stageUpdate(context, 'agentBusMessages', message.id, {
+        status: 'canceled',
+        canceledAt: now,
+        leaseOwner: null,
+        leaseUntil: null,
+        updatedAt: now,
+      });
+    stageUpdate(context, 'agentScheduleRuns', run.id, { status: 'canceled', lastError: REPLACED_BY_UPDATE, updatedAt: now });
+    replaced = true;
+  }
+  if (!replaced) return;
+  const schedule = context.draft.table('agentSchedules').get(scheduleId)!;
+  const nextDueAt = nextDueAfterReplacement(schedule.nextDueAt, now);
+  if (nextDueAt !== schedule.nextDueAt) stageUpdate(context, 'agentSchedules', scheduleId, { nextDueAt, updatedAt: now });
 }
 async function advance(
   context: OwnerMutationContext,
@@ -165,6 +200,13 @@ async function advance(
     }
     // A lost transport never grants permission to repeat an accepted execution.
     if (message.acceptedAt && !message.taskResultStatus) {
+      // An ordinary wake whose execution ended without a result (ambiguous, dead,
+      // expired) is settled, not repeated: pinned at `accepted` it held the
+      // schedule for good, and even pausing could not cancel it.
+      if (!watchdog && (TERMINAL_MESSAGE_STATUSES as readonly string[]).includes(message.status)) {
+        set({ status: message.status, lastError: message.lastErrorCode ?? message.status });
+        return;
+      }
       set({ status: 'accepted', lastError: message.lastErrorCode });
       return;
     }
@@ -535,7 +577,7 @@ export async function validateOwnedSchedule(
   )
     throw new ConflictError('Reboot recovery is active', 'reboot_recovery_active');
   if (input.persistent && (!target.lastUpstreamSessionId || target.continuity !== 'native'))
-    throw new ValidationError('Persistent recovery requires a known native session');
+    throw new ValidationError(NATIVE_SESSION_UNKNOWN_MESSAGE);
   if (input.enabled && input.persistent) {
     const daemon = context.draft.table('hostDaemons').get(target.hostId);
     if (!daemon || !daemonResidentFor(daemon.settings, target.username))
@@ -644,6 +686,8 @@ export async function mutateOwnedSchedule(
         });
       }
       if (!values.enabled) stageCancelScheduled(context, id, timestamp);
+      else if (current && runPolicyChanged({ ...scheduleInputFrom(current), prompt: decrypt(previousPrompt!, keyring) }, values))
+        stageReplacePending(context, id, timestamp);
       adminAudit(
         context,
         action === 'create' ? 'schedule.created' : 'schedule.updated',

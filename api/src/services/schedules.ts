@@ -40,6 +40,13 @@ import { createAdminEventsService } from './admin-events.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { nextOccurrence, scheduleInput, type ScheduleInput } from './schedules/timing.js';
 import { SCHEDULE_TARGET_GRACE_SECONDS, targetIsGone } from './schedules/staleness.js';
+import {
+  NATIVE_SESSION_UNKNOWN_MESSAGE,
+  REPLACED_BY_UPDATE,
+  nextDueAfterReplacement,
+  runPolicyChanged,
+  runReplaceable,
+} from './schedules/pending-runs.js';
 export { scheduleInput } from './schedules/timing.js';
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
@@ -207,7 +214,7 @@ export class SchedulesService {
     if (!target || !isEngine(target.engine) || target.archivedAt)
       throw new ValidationError('Target must be an existing agent address');
     if (v.persistent && (!target.lastUpstreamSessionId || target.continuity !== 'native'))
-      throw new ValidationError('Persistent recovery requires a known native session');
+      throw new ValidationError(NATIVE_SESSION_UNKNOWN_MESSAGE);
     // Resuming a dormant agent is remote execution: only a persistent host offers it (docs/host-runtime-policy.md).
     if (v.enabled && v.persistent) {
       const [daemon] = await tx.select().from(hostDaemons).where(eq(hostDaemons.hostId, target.hostId)).limit(1);
@@ -252,10 +259,13 @@ export class SchedulesService {
       const row = await this.load(tx, id, true);
       if (row.version !== version)
         throw new ConflictError('Schedule changed; retrieve again', 'schedule_version_conflict');
-      const v = scheduleInput.parse({ ...this.input(row), ...patch });
+      const before = this.input(row);
+      const v = scheduleInput.parse({ ...before, ...patch });
       await this.validateTarget(tx, v);
       const timingChanged = ['kind', 'at', 'cron', 'interval_minutes', 'timezone'].some((k) => k in patch);
-      const next = timingChanged || (v.enabled && !row.enabled) ? this.first(v, now) : row.nextDueAt;
+      let next = timingChanged || (v.enabled && !row.enabled) ? this.first(v, now) : row.nextDueAt;
+      if (v.enabled && row.enabled && runPolicyChanged(before, v) && (await this.replacePending(tx, id, now.toISOString())))
+        next = nextDueAfterReplacement(next, now.toISOString());
       await tx
         .update(agentSchedules)
         .set({
@@ -294,6 +304,32 @@ export class SchedulesService {
     });
     await this.changed(id, 'deleted', actor);
     return { id, deleted: true };
+  }
+  /** Mirrors `stageReplacePending` (schedules/owner.ts): pending runs take an update's new policy. */
+  private async replacePending(tx: Tx, id: string, now: string) {
+    const runs = await tx
+      .select()
+      .from(agentScheduleRuns)
+      .where(and(eq(agentScheduleRuns.scheduleId, id), inArray(agentScheduleRuns.status, activeStatuses)))
+      .for('update');
+    let replaced = false;
+    for (const run of runs) {
+      const [message] = run.messageId
+        ? await tx.select().from(agentBusMessages).where(eq(agentBusMessages.id, run.messageId)).limit(1).for('update')
+        : [];
+      if (!runReplaceable(run, message)) continue;
+      if (message?.status === 'queued')
+        await tx
+          .update(agentBusMessages)
+          .set({ status: 'canceled', canceledAt: now, leaseOwner: null, leaseUntil: null, updatedAt: now })
+          .where(eq(agentBusMessages.id, message.id));
+      await tx
+        .update(agentScheduleRuns)
+        .set({ status: 'canceled', lastError: REPLACED_BY_UPDATE, updatedAt: now })
+        .where(eq(agentScheduleRuns.id, run.id));
+      replaced = true;
+    }
+    return replaced;
   }
   private async cancelWaiting(tx: Tx, id: string, now: string) {
     const runs = await tx

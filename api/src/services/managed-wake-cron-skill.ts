@@ -36,7 +36,12 @@ page manages the same records. A Skill does not grant additional authority.
    the whole schedule; a later interval cannot bypass it. Re-enable explicitly to
    start a new execution budget, preserving all prior history.
 5. Modify through schedule_update with id, version and changed fields. Pause with
-   enabled:false. Delete with schedule_delete using id and version.
+   enabled:false. Delete with schedule_delete using id and version. Changing persistent,
+   progress_timeout_seconds, max_recovery_attempts or prompt replaces a pending run that
+   has not started (shown canceled, replaced by the update); the replacement runs at the
+   next tick.
+   A spawned agent's native session is known only after its first turn ends; create a
+   persistent schedule for it after that.
 6. Retrieve again after a write and report the exact target, next time/timezone,
    whether persistent recovery is on, and any waiting/blocked state.
 
