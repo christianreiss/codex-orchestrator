@@ -45,6 +45,11 @@ export const GROK_193_FEATURES = ['keybindings'] as const;
 export const GROK_193_TELEMETRY = ['otel_headers_helper'] as const;
 /** First accepted by the 1.0.94 offline inspector (1.0.93 reports them as unrecognized). */
 export const GROK_194_FEATURES = ['cursor_hook_entries', 'hide_unanswerable_always_allow'] as const;
+/** First accepted by the 1.0.105 offline inspector (1.0.100 reports it as unrecognized). */
+export const GROK_1105_FEATURES = ['resume_cut_off_turn'] as const;
+/** First accepted by the 1.0.106 offline inspector (1.0.105 reports them as unrecognized). */
+export const GROK_1106_UI_FIELDS = ['double_escape', 'shortcut_hints'] as const;
+export const GROK_1106_NETWORK_FIELDS = ['http_compatibility'] as const;
 
 export const GROK_NATIVE_FIELDS: Record<string, readonly string[]> = {
   "env.*": ["string"],
@@ -63,6 +68,7 @@ export const GROK_NATIVE_FIELDS: Record<string, readonly string[]> = {
   "features.overdue_reattach": ["boolean"],
   "features.paged_full_load": ["boolean"],
   "features.pending_steer": ["boolean"],
+  "features.resume_cut_off_turn": ["boolean"],
   "features.resume_refusals": ["boolean"],
   "features.slow_link_paint_floor": ["boolean"],
   "mcp_servers.*.headers_helper": ["string"],
@@ -71,8 +77,11 @@ export const GROK_NATIVE_FIELDS: Record<string, readonly string[]> = {
   "model.*.supports_tool_schema_root_union": ["boolean"],
   "model.*.supports_tool_schema_untyped_union": ["boolean"],
   "telemetry.otel_shutdown_timeout": ["number"],
+  "network.http_compatibility": ["=http2", "=http1.1", "=http1.0"],
   "ui.copy_inline_code_backticks": ["boolean"],
   "ui.debug_panels": ["string[]"],
+  "ui.double_escape": ["=rewind", "=tree", "=none"],
+  "ui.shortcut_hints": ["=full", "=minimal"],
   "ui.inline_turn_status": ["boolean"],
   "ui.link_urls": ["=auto", "=show"],
   "ui.timestamp_format": ["=12h", "=24h"],

@@ -2195,8 +2195,23 @@ both re-verified by hashing the downloaded packages. The Linux x64 binary prints
 to 1.0.100 (86 paths), so the grammar and `testdata/grok-1.0.100-help.json` are
 unchanged. The bundled config reference now has SHA-256
 `df2ed9bef58d253dfccce3b4f55e58667b2a8a768e01883e041d10f250257c6e` (1.0.98–1.0.103:
-`6219d0a3…`); its new fields are not covered here. Grok has no login fixtures, so
+`6219d0a3…`); its new fields are covered in the next section. Grok has no login fixtures, so
 none were re-recorded.
+
+## Grok 1.0.106 settings (2026-12-09)
+
+Four harmless native settings introduced after 1.0.100 round-trip through central
+authoring and are gated on the observed CLI version (explicit default values and
+`version_overrides` layers included; floors proven with `grok inspect --json`
+against 1.0.100–1.0.106, bundled 1.0.106 reference):
+
+- From 1.0.105: `features.resume_cut_off_turn` (Boolean, default false; daemon route
+  only: interactive `--resume`/`-c` continues a turn cut off within two hours; also
+  `GROK_RESUME_CUT_OFF_TURN`).
+- From 1.0.106: `ui.double_escape` (`rewind` default, `tree`, `none`; what Esc twice
+  opens on an idle, empty prompt), `ui.shortcut_hints` (`full` default, `minimal`) and
+  `network.http_compatibility` (`http2` default, `http1.1`, `http1.0`; daemon route
+  only, `GROK_HTTP_COMPATIBILITY` outranks it).
 
 ## Grok 1.0.100 stable (2026-12-04)
 
