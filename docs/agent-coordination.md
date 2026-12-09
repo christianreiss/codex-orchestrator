@@ -206,9 +206,24 @@ check them. Neither a claim nor peer discovery authorizes touching a VM.
 ### Ownership and waiting
 
 The response is active or waiting and includes blocker IDs and owners. Conflicting
-owners get one session-bound coordination notice. They answer with
+owners get one session-bound coordination notice. A notice still queued and never
+handed out is withdrawn (`canceled`, `last_error_code: claim_conflict_resolved`)
+once its recipient no longer has to answer: the claim became active or was
+released, or the recipient stopped blocking it (it may still wait on others).
+A notice already presented stays; check the claim with `resource_claim_status`
+(`response_needed`) before answering. They answer with
 `resource_claim_status({claim_id, response:"wait"|"isolate"})`; a response never
-transfers ownership. After 120 seconds without an answer a waiting Git/path claim
+transfers ownership. `resource_claim_status({claim_id})` without `renew` or
+`response` on another session's claim answers a read-only view when the caller
+can already see that owner (an active shared room, as in `agent_context_get`) or
+the two are coordinating (the claim lists the caller as a blocker, or one of the
+caller's claims lists it): `owned:false`, `session_id`, `owner_name`,
+`owner_address`, `purpose`, `resources`, `state`, `uncertainty_reason`,
+`created_at`, `response_received`, and `response_needed` (the claim is waiting
+and the caller still blocks it right now). It never shows the owner's native
+instance, deadline or blockers, and grants nothing; renew stays refused, and the
+same agent's own earlier-binding claim keeps its renew/release hint. Otherwise
+the refusal stays `Claim belongs to another session`. After 120 seconds without an answer a waiting Git/path claim
 reports `isolation_available`; create a new worktree from the recorded HEAD,
 leave dirty changes in place, update context, cancel the waiting claim and acquire
 resources for the new worktree. A system resource never becomes available merely

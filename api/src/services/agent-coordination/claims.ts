@@ -7,8 +7,8 @@ import { persistAuditLog } from '../audit-log.js';
 import { resumedNativeAttachment } from '../../control-plane/state/native-resume.js';
 import { adminAudit } from '../../control-plane/state/admin.js';
 import { mutateOwnerState, ownerRuntimeFor, type OwnerRuntime } from '../../control-plane/state/runtime.js';
-import { coordinationSession, coordinationProtocol, coordinationPresent, stageScopeReconciliation } from '../../control-plane/state/coordination.js';
-import { claimContinuouslyHeld, claimReleaseRule, nativeClaimAttachment, ownedClaimView, ownedClaimBlockers, stageClaimReconciliation, stageClaimAnnouncement, stageClaimActivation, stageClaimPromotion, stageWaitingClaimRefusal } from '../../control-plane/state/resource-claims.js';
+import { coordinationSession, coordinationProtocol, coordinationPresent, scopeMembers, stageScopeReconciliation } from '../../control-plane/state/coordination.js';
+import { claimContinuouslyHeld, claimReleaseRule, nativeClaimAttachment, ownedClaimView, ownedClaimBlockers, stageClaimReconciliation, stageClaimAnnouncement, stageClaimActivation, stageClaimPromotion, stageWaitingClaimRefusal, stageConflictNoticeWithdrawal, claimConflictNoticeKey } from '../../control-plane/state/resource-claims.js';
 import { stageCoordinationNotice, type CoordinationNoticeOptions } from '../../control-plane/state/coordination-notices.js';
 import { ownedReceiverReady } from '../../control-plane/streams/receiver.js';
 import { receiverReady, receiverState } from '../agent-receiver-state.js';
@@ -45,15 +45,52 @@ import {
 } from './model.js';
 
 type Claim = typeof agentResourceClaims.$inferSelect;
-function conflictNoticeOptions(peer: AgentSession, ready: boolean): CoordinationNoticeOptions {
+function conflictNoticeOptions(peer: AgentSession, ready: boolean, claimId: string): CoordinationNoticeOptions {
   const receiver = receiverState(peer.receiver);
+  // The key lets the server withdraw the notice once the conflict is over (stageConflictNoticeWithdrawal).
   return ready && receiver?.delivery_timing_v1 && receiver.immediate_claim_notice_v1
-    ? { deliveryClass: 'coordination', deliveryTiming: 'immediate' }
-    : {};
+    ? { deliveryClass: 'coordination', deliveryTiming: 'immediate', coalesceKey: claimConflictNoticeKey(claimId) }
+    : { coalesceKey: claimConflictNoticeKey(claimId) };
 }
 
 function conflictNotice(requester: string, claim: Claim) {
   return `CLAIM/1\n${requester} requests overlapping resources for ${claim.purpose}. Coordinate before mutation. Use resource_claim_status with claim_id ${claim.id} and response wait or isolate to record your response; release your own claim only after the operation ends. Requester session: ${claim.sessionId}. This is coordination, not work authorization.`;
+}
+/**
+ * A claim of another session is readable when agent_context_get already shows its
+ * owner to the caller (an active shared room), or when the two are coordinating:
+ * the claim names the caller as a blocker, or one of the caller's claims names it.
+ */
+function foreignClaimVisible(owner: OwnerRuntime, snapshot: OwnerStateSnapshot, claim: Readonly<Claim>, caller: ScopeSession) {
+  if ((claim.blockers as Array<{ session_id?: string }>).some((row) => row.session_id === caller.id)) return true;
+  if (snapshot.claims.by('sessionId', caller.id).some((own) => (own.blockers as Array<{ id?: string }>).some((row) => row.id === claim.id))) return true;
+  return snapshot.table('agentScopeMembers').by('sessionId', caller.id).some((member) => member.state === 'active' &&
+    scopeMembers(owner, snapshot, member.scopeId).some((row) => row.session.id === claim.sessionId));
+}
+/**
+ * Read-only view of another session's claim: owner identity, state and purpose only.
+ * No native instance (the owner's proof), deadline or blocker list; it grants nothing.
+ * `response_needed` is live: the claim is waiting and the caller still blocks it.
+ */
+function foreignClaimView(owner: OwnerRuntime, snapshot: OwnerStateSnapshot, claim: Readonly<Claim>, caller: ScopeSession) {
+  const holder = snapshot.sessions.get(claim.sessionId),
+    address = holder?.agentBusAddressId ? snapshot.addresses.get(holder.agentBusAddressId) : undefined;
+  const blockers = claim.state === 'waiting' && holder
+    ? ownedClaimBlockers(owner, snapshot, claim.resources as Resource[], claim.id, holder) : [];
+  return {
+    id: claim.id,
+    owned: false,
+    session_id: claim.sessionId,
+    owner_name: holder?.launchName ?? null,
+    owner_address: address?.address ?? null,
+    purpose: claim.purpose,
+    resources: claim.resources,
+    state: claim.state,
+    uncertainty_reason: claim.uncertaintyReason,
+    created_at: claim.createdAt,
+    response_needed: blockers.some((row) => row.session_id === caller.id && row.state !== 'waiting'),
+    response_received: Boolean(claim.repliedAt),
+  };
 }
 function resumeProof(owner: OwnerRuntime, snapshot: OwnerStateSnapshot, claim: Readonly<Claim>, session: ScopeSession) {
   if (claim.ownershipMode !== 'connection' || !claim.nativeInstanceId || claim.state !== 'uncertain' ||
@@ -219,7 +256,7 @@ export class ResourceClaims {
           const peer = ctx.draft.table('agentSessions').get(peerId);
           if (peer && coordinationPresent(owner, peer))
             stageCoordinationNotice(ctx, this.core.keyring, peer, conflictNotice(session.launchName ?? id, claim),
-              conflictNoticeOptions(peer, ownedReceiverReady(owner, peer, 'peer')));
+              conflictNoticeOptions(peer, ownedReceiverReady(owner, peer, 'peer'), claim.id));
         }
         return ownedClaimView(claim, owner) as Json;
       } });
@@ -291,7 +328,7 @@ export class ResourceClaims {
             tx,
             owner,
             conflictNotice(session!.launchName ?? id, claim), false, undefined,
-            conflictNoticeOptions(owner, receiverReady(owner.receiver, 'peer')),
+            conflictNoticeOptions(owner, receiverReady(owner.receiver, 'peer'), claim.id),
           );
       }
       return this.view(claim);
@@ -308,6 +345,12 @@ export class ResourceClaims {
       const snapshot = owner.state.snapshot(), session = coordinationSession(owner,snapshot,id,token,true)!;
       const current = snapshot.claims.get(body.claim_id); if (!current) throw new NotFoundError('Claim not found');
       if (!body.response && current.sessionId === id && current.generation === session.bindingGeneration && current.state === 'active' && claimContinuouslyHeld(owner,snapshot,current)) return ownedClaimView(current, owner);
+      // Another owner's claim: read-only owner metadata when the caller can already see it
+      // (shared room, or the two claims block each other). Same-agent continuations keep their refusal and hint.
+      if (!body.response && !body.renew && current.sessionId !== id &&
+          (current.state === 'released' || !resumedNativeAttachment(owner,snapshot,current.sessionId,current.generation,session)) &&
+          foreignClaimVisible(owner,snapshot,current,session))
+        return foreignClaimView(owner,snapshot,current,session) as unknown as ReturnType<typeof ownedClaimView>;
       const resumedInstance = body.renew ? resumeProof(owner,snapshot,current,session)?.scope.native_instance_id : undefined;
       return await mutateOwnerState(owner,{ kind: 'coordination.claim.status', principal: `session:${id}`, payload: body as Json,
         authorize: snapshot => {
@@ -480,6 +523,7 @@ export class ResourceClaims {
           if (applied === 'sole_agent' && ownerSession && !ownerSession.endedAt)
             stageCoordinationNotice(ctx, this.core.keyring, ownerSession, soleAgentReleaseNotice(session!.launchName ?? session!.id, claim, body.reason));
         }
+        if (claim.state === 'waiting') stageConflictNoticeWithdrawal(ctx,claim);
         if (!session && claim.state === 'waiting' && state === 'released') stageWaitingClaimRefusal(ctx,this.core.keyring,claim,body.reason);
         // Hand freed resources to the queue in the same commit, before any later acquisition.
         stageClaimPromotion(ctx,owner,this.core.keyring);

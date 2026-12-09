@@ -151,6 +151,53 @@ export function stageClaimAnnouncement(
   for (const member of ctx.draft.table('agentScopeMembers').by('sessionId', sessionId))
     stageScopeEvent(ctx, keyring, member.scopeId, 'claim', sessionId, body);
 }
+/** Every CLAIM/1 conflict notice about a waiting claim carries this key, so it can be withdrawn. */
+export function claimConflictNoticeKey(claimId: string): string {
+  return `claim-conflict:${claimId}`;
+}
+/**
+ * Withdraw the CLAIM/1 conflict notices about `claim` that are still queued and
+ * were never handed out, once their recipient no longer needs to answer: the
+ * claim stopped waiting (active, released), or the recipient no longer blocks it
+ * (`stillBlocking` names the sessions that still do). A notice already leased,
+ * presented, accepted, ambiguous or batched into a digest stays as it is.
+ */
+export function stageConflictNoticeWithdrawal(
+  ctx: OwnerMutationContext,
+  claim: OwnedResourceClaim,
+  stillBlocking: ReadonlySet<string> = new Set(),
+): void {
+  const key = claimConflictNoticeKey(claim.id),
+    now = new Date().toISOString();
+  const targets = new Set(
+    (claim.blockers as Array<{ session_id?: string; state?: string }>)
+      .filter((row) => row.state !== 'waiting' && row.session_id && !stillBlocking.has(row.session_id))
+      .map((row) => row.session_id!),
+  );
+  for (const sessionId of targets) {
+    const addressId = ctx.draft.table('agentSessions').get(sessionId)?.agentBusAddressId;
+    if (!addressId) continue;
+    for (const message of ctx.draft.table('agentBusMessages').by('targetAddressId', addressId))
+      if (
+        message.coalesceKey === key &&
+        message.targetSessionId === sessionId &&
+        message.status === 'queued' &&
+        !message.acceptedAt &&
+        !message.presentedAt &&
+        !message.ambiguousAt &&
+        !message.leaseOwner &&
+        !message.claimId &&
+        !message.deliverySessionId
+      )
+        stageUpdate(ctx, 'agentBusMessages', message.id, {
+          status: 'canceled',
+          canceledAt: now,
+          lastErrorCode: 'claim_conflict_resolved',
+          leaseUntil: null,
+          updatedAt: now,
+        });
+  }
+}
 /**
  * An uncertain claim protects an operation that might still be running, but
  * only while its owner can still come back to finish it. A holder whose session
@@ -221,6 +268,7 @@ export function stageClaimReconciliation(
       changed = true;
     } else if (claimOwnerGone(owner, snapshot, claim, now)) {
       const ended = Boolean(snapshot.sessions.get(claim.sessionId)?.endedAt) || !snapshot.sessions.get(claim.sessionId);
+      if (claim.state === 'waiting') stageConflictNoticeWithdrawal(ctx, claim);
       stageUpdate(ctx, 'agentResourceClaims', claim.id, {
         state: 'released',
         uncertaintyReason: null,
@@ -415,6 +463,8 @@ export function stageClaimActivation(
   keyring: Keyring,
   claim: OwnedResourceClaim,
 ): OwnedResourceClaim {
+  // Its blockers have ended: nobody still has to answer the conflict notices about it.
+  stageConflictNoticeWithdrawal(ctx, claim);
   const activated = stageUpdate(ctx, 'agentResourceClaims', claim.id, {
     state: 'active',
     blockers: [],
@@ -437,6 +487,18 @@ export function stageClaimPromotion(ctx: OwnerMutationContext, owner: OwnerRunti
   for (let claim = promotableClaim(owner, ctx.draft.view()); claim; claim = promotableClaim(owner, ctx.draft.view())) {
     stageClaimActivation(ctx, keyring, claim);
     changed = true;
+  }
+  // A claim can stay waiting behind someone else after one recipient released.
+  const view = ctx.draft.view();
+  for (const claim of view.claims.all()) {
+    if (claim.state !== 'waiting' || !(claim.blockers as unknown[]).length) continue;
+    const holder = view.sessions.get(claim.sessionId);
+    const blocking = new Set(
+      ownedClaimBlockers(owner, view, claim.resources as Resource[], claim.id, holder ?? undefined)
+        .filter((row) => row.state !== 'waiting')
+        .map((row) => row.session_id),
+    );
+    stageConflictNoticeWithdrawal(ctx, claim, blocking);
   }
   return changed;
 }

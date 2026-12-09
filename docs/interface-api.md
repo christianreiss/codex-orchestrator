@@ -1594,7 +1594,15 @@ All four engine config GET/store routes share the revision contract: `revision` 
   claim on the exact linked worktree path and a `git` claim on that `clone_dir`
   with that branch. The optional `path` of a `git` resource is not a path claim
   (Git identity is `common_dir`/`branch`; it excludes no paths), so a git claim
-  alone is refused. Registration leaves the parent binding
+  alone is refused. The session must be bound to a Git checkout of that clone
+  (its `workspace.git_common_dir` equals `clone_dir`) on another branch: claims
+  alone do not establish the clone, so a session bound to a non-Git directory
+  (such as a home directory) first runs `agent_context_update`. A refused
+  `worktree_path` names the first unmet condition in the message and as
+  `linked_worktree_unmet` in the HTTP error extra (`native_instance_missing`,
+  `session_not_in_checkout`, `clone_dir_missing`, `clone_dir_differs`,
+  `branch_missing`, `branch_is_bound`, `path_claim_missing`,
+  `git_claim_missing`). Registration leaves the parent binding
   and registration intact. A separate repository nested inside the bound
   checkout (a submodule or vendored clone) registers directly with its own
   explicit `clone_dir`. For other workspaces, use `agent_context_update`
@@ -1622,7 +1630,12 @@ All four engine config GET/store routes share the revision contract: `revision` 
   carry only the message text, which states it), telling the agent to re-register with
   `username`, `engine` and current `head_sha` and retry the same
   `client_request_id`. Uncertain or expired claims keep the generic
-  reserved/uncertain refusal. Live bound sessions
+  reserved/uncertain refusal. That refusal names each blocking claim's owner as
+  `<claim id> owner=<launch name> (<agent address>) session=… state=… purpose=…`
+  in the message, and its `blockers` extra carries `owner_name`/`owner_address`
+  like a waiting acquire; `resource_claim_status` on such a claim answers a
+  read-only owner view to an agent that shares a room with its owner
+  (see [Ownership and waiting](agent-coordination.md#ownership-and-waiting)). Live bound sessions
   survive registration TTL. Connection-owned claims and registrations become
   uncertain on disconnect (or `owner_restart` after an API start) and keep
   exclusion only while their owner can come back: the owner holds nothing once
@@ -6606,7 +6619,9 @@ operator releases it while it is still waiting.
 Conflict notices to the current owner use immediate delivery with a ready peer
 receiver advertising `immediate_claim_notice_v1`. Other receivers get them
 after the turn. Conflicts are bound to the recipient session and answered with
-`resource_claim_status`.
+`resource_claim_status`. A conflict notice still queued (for example behind an
+exhausted immediate budget) is withdrawn with `claim_conflict_resolved` once the
+requesting claim is active or released or the recipient no longer blocks it.
 
 Native engine children may share this authenticated launch binding; distinct child
 transcripts/worktrees do not provide independent identity. Parent coordination owns

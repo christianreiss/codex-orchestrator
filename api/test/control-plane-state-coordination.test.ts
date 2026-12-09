@@ -659,6 +659,75 @@ describe('waiting claim queue', () => {
     expect(notices(h, c!.id)).toEqual([]);
   });
 
+  it('answers status on a foreign claim read-only with owner identity to the agents it blocks (3cb2e3cc)', async () => {
+    const h = setup(undefined, 2), [b, c] = h.peers;
+    const first = await acquire(h, h.sessionId, h.token);
+    const waiting = await acquire(h, b!.id, b!.token);
+    // The holder that got the conflict notice can see who asks and that an answer is due.
+    const asked = await h.service.claims.status(h.sessionId, h.token, { claim_id: waiting.id });
+    expect(asked).toMatchObject({ id: waiting.id, owned: false, session_id: b!.id, owner_name: 'Peer 1',
+      owner_address: `agent:${b!.addressId}`, purpose: 'heavy build', state: 'waiting', response_needed: true });
+    for (const hidden of ['native_instance_id', 'blockers', 'expires_at', 'generation']) expect(asked).not.toHaveProperty(hidden);
+    // The waiter can see who holds what it waits for.
+    expect(await h.service.claims.status(b!.id, b!.token, { claim_id: first.id })).toMatchObject({
+      id: first.id, owned: false, owner_name: 'Fixture', state: 'active', response_needed: false });
+    // Reading never renews or moves a foreign claim.
+    await expect(h.service.claims.status(h.sessionId, h.token, { claim_id: waiting.id, renew: true })).rejects.toThrow();
+    // A room peer reads exactly what agent_context_get already shows it, minus the owner's proof.
+    const context = await h.service.context(c!.id, c!.token) as { claims: Array<{ id: string; session_id: string }> };
+    expect(context.claims).toEqual(expect.arrayContaining([expect.objectContaining({ id: first.id, session_id: h.sessionId })]));
+    expect(await h.service.claims.status(c!.id, c!.token, { claim_id: first.id })).toMatchObject({ owned: false, owner_name: 'Fixture' });
+    expect(h.state.snapshot().claims.get(waiting.id)).toMatchObject({ sessionId: b!.id, state: 'waiting' });
+    // Once the holder released, the waiter's claim is active and no answer is needed any more.
+    await release(h, h.sessionId, h.token, first.id);
+    expect(await h.service.claims.status(h.sessionId, h.token, { claim_id: first.id })).toMatchObject({ state: 'released' });
+    expect(await h.service.claims.status(h.sessionId, h.token, { claim_id: waiting.id })).toMatchObject({
+      owned: false, state: 'active', response_needed: false });
+  });
+
+  it('withdraws queued conflict notices once the recipient no longer has to answer (638e94c6)', async () => {
+    const h = setup(undefined, 2), [b, c] = h.peers;
+    const path = (p: string) => ({ kind: 'path', host_id: 1, path: p });
+    const take = (id: string, token: string, resources: unknown[], purpose: string) =>
+      h.service.claims.acquire(id, token, { client_request_id: randomUUID(), purpose, resources });
+    const conflictMail = (claimId: string, target: string) => h.state.snapshot().table('agentBusMessages').all()
+      .filter((m) => m.coalesceKey === `claim-conflict:${claimId}` && m.targetSessionId === target)
+      .map((m) => ({ status: m.status, code: m.lastErrorCode }));
+    const a = await take(h.sessionId, h.token, [path('/a')], 'deploy a');
+    const pb = await take(b!.id, b!.token, [path('/b')], 'deploy b');
+    const both = await take(c!.id, c!.token, [path('/a'), path('/b')], 'touch both');
+    expect(both.state).toBe('waiting');
+    expect(conflictMail(both.id, h.sessionId)).toEqual([{ status: 'queued', code: null }]);
+    expect(conflictMail(both.id, b!.id)).toEqual([{ status: 'queued', code: null }]);
+    // The first holder is done; the claim still waits on the second, whose notice stays.
+    await release(h, h.sessionId, h.token, a.id);
+    expect(stateOf(h, both.id)).toBe('waiting');
+    expect(conflictMail(both.id, h.sessionId)).toEqual([{ status: 'canceled', code: 'claim_conflict_resolved' }]);
+    expect(conflictMail(both.id, b!.id)).toEqual([{ status: 'queued', code: null }]);
+    // Once the claim is granted nobody has to answer any more.
+    await release(h, b!.id, b!.token, pb.id);
+    expect(stateOf(h, both.id)).toBe('active');
+    expect(conflictMail(both.id, b!.id)).toEqual([{ status: 'canceled', code: 'claim_conflict_resolved' }]);
+
+    // A requester that gives up withdraws its notice too; one already handed out stays.
+    await release(h, c!.id, c!.token, both.id);
+    const later = await take(b!.id, b!.token, [path('/b')], 'redeploy b');
+    const waitA = await take(h.sessionId, h.token, [path('/b')], 'needs b');
+    const waitC = await take(c!.id, c!.token, [path('/b')], 'needs b too');
+    expect([later.state, waitA.state, waitC.state]).toEqual(['active', 'waiting', 'waiting']);
+    expect(conflictMail(waitC.id, b!.id)).toEqual([{ status: 'queued', code: null }]);
+    const handed = h.state.snapshot().table('agentBusMessages').all().find((m) => m.coalesceKey === `claim-conflict:${waitA.id}`)!;
+    await mutateOwnerState(h.owner, { kind: 'test.presented', payload: {}, prepare(ctx) {
+      ctx.draft.upsert('agentBusMessages', { ...ctx.draft.table('agentBusMessages').get(handed.id)!, presentedAt: new Date().toISOString() });
+      return null;
+    } });
+    await h.service.claims.release(h.sessionId, h.token, { claim_id: waitA.id, outcome: 'canceled', reason: 'not needed' });
+    await h.service.claims.release(c!.id, c!.token, { claim_id: waitC.id, outcome: 'canceled', reason: 'not needed' });
+    expect(conflictMail(waitC.id, b!.id)).toEqual([{ status: 'canceled', code: 'claim_conflict_resolved' }]);
+    expect(conflictMail(waitA.id, b!.id)).toEqual([{ status: 'queued', code: null }]);
+    expect(stateOf(h, later.id)).toBe('active');
+  });
+
   it('notifies a waiting claimant when an operator releases its claim', async () => {
     const h = setup(undefined, 1), [b] = h.peers;
     await acquire(h, h.sessionId, h.token);
@@ -794,7 +863,10 @@ describe('explicit same-transcript claim continuation', () => {
     // The predecessor still has a live stream of its final binding: the original owner keeps its work.
     if (scenario === 'old-attached') h.presence.attach({ connectionId: randomUUID(), hostId: 1, username: 'root',
       scope: { topic: 'session', session_id: h.sessionId, binding_generation: 2, native_instance_id: randomUUID() } });
-    await expect(h.service.claims.status(next.id, next.token, { claim_id: claim.id })).rejects.toThrow('another session');
+    // A still-attached predecessor is a distinct live holder: the successor may read it, never take it.
+    if (scenario === 'old-attached')
+      expect(await h.service.claims.status(next.id, next.token, { claim_id: claim.id })).toMatchObject({ owned: false, session_id: h.sessionId });
+    else await expect(h.service.claims.status(next.id, next.token, { claim_id: claim.id })).rejects.toThrow('another session');
     const recover = () => h.service.claims.status(next.id, next.token, { claim_id: claim.id, renew: true });
     if (scenario === 'same' || scenario === 'old-running') {
       // A crashed predecessor never reports completion; detached is enough for the same agent and transcript.
