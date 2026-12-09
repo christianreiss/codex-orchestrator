@@ -14,6 +14,7 @@
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Label } from "$lib/components/ui/label";
+  import { Checkbox } from "$lib/components/ui/checkbox";
   import SeedAuthPanel from "$lib/components/setup/SeedAuthPanel.svelte";
   import { ENGINE_META } from "$lib/constants/engines";
   import { FormField } from "$lib/components/ui/form-field";
@@ -22,7 +23,7 @@
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { accountsApi, accountsKeys } from "$lib/api/accounts";
   import { authStore } from "$lib/stores/auth";
-  import { displayName, drainMovesRunning, isDraining, reservePercent, runningDrainElsewhere, signInName } from "./account-state";
+  import { configuredReserve, displayName, drainMovesRunning, isDraining, runningDrainElsewhere, signInName } from "./account-state";
 
   type Props = {
     dialog: AccountDialog | null;
@@ -35,7 +36,7 @@
     /** Pause the account (after this dialog's confirmation). */
     onPause?: (account: ProviderAccount) => void;
     onStored: () => void;
-    onDrain?: (account: ProviderAccount, input: { target_percent: number }) => void;
+    onDrain?: (account: ProviderAccount, input: { target_percent: number; overdrive: boolean }) => void;
     onStopDrain?: (account: ProviderAccount) => void;
     /** The last drain request's failure, shown beside the form. */
     drainError?: string | null;
@@ -48,8 +49,14 @@
   // Claude always, another engine once its live switching is on.
   const DRAIN_MIN = 50;
   let drainTarget = $state(95);
+  let drainOverdrive = $state(false);
   const drainAccount = $derived(dialog?.kind === "drain" ? dialog.account : null);
-  const drainMax = $derived(drainAccount?.drain_max_percent ?? 100);
+  // Without the reserve: the maximum an overdrive drain may have (null: no reserve to run into).
+  const drainOverdriveMax = $derived(drainAccount?.drain_overdrive_max_percent ?? null);
+  // The maximum within the reserve, the limit without overdrive.
+  const drainReserveMax = $derived(drainAccount?.drain_max_percent ?? 100);
+  const drainMax = $derived(drainOverdrive && drainOverdriveMax !== null ? drainOverdriveMax : drainReserveMax);
+  const drainInReserve = $derived(drainOverdrive && drainTarget > drainReserveMax);
   const drainHandover = $derived(drainAccount?.drain_ceiling_percent ?? drainMax);
   const drainEngine = $derived(drainAccount?.engine ?? null);
   // Starting a drain ends the running drain of another account of the engine.
@@ -73,7 +80,10 @@
     const handover = dialog.account.drain_ceiling_percent ?? dialog.account.drain_max_percent ?? 100;
     const max = dialog.account.drain_max_percent ?? 100;
     // The maximum carries the account's quota reserve, which can put it below the hand-over ceiling.
-    drainTarget = current && isDraining(dialog.account) ? Math.min(current.target_percent, max) : Math.min(95, handover, max);
+    const running = !!current && isDraining(dialog.account);
+    drainOverdrive = running && current!.overdrive === true;
+    const reach = drainOverdrive ? (dialog.account.drain_overdrive_max_percent ?? max) : max;
+    drainTarget = running ? Math.min(current!.target_percent, reach) : Math.min(95, handover, max);
   });
 
   // Quota reserve: points of the subscription the fleet leaves for the operator's own use (web chat).
@@ -86,10 +96,10 @@
   let reserveSaved = $state<number | null>(null);
   $effect(() => {
     if (!quotaAccount) return;
-    reserveDraft = reservePercent(quotaAccount);
+    reserveDraft = configuredReserve(quotaAccount);
     reserveSaved = null;
   });
-  const reserveCurrent = $derived(reserveSaved ?? (quotaAccount ? reservePercent(quotaAccount) : 0));
+  const reserveCurrent = $derived(reserveSaved ?? (quotaAccount ? configuredReserve(quotaAccount) : 0));
   const reserveIssue = $derived(!Number.isInteger(reserveDraft) || reserveDraft < 0 || reserveDraft > RESERVE_MAX ? `A whole number from 0 to ${RESERVE_MAX}.` : "");
   const reserveSave = createMutation({
     mutationFn: (input: { id: number; reserve_percent: number }) => accountsApi.update(input.id, { reserve_percent: input.reserve_percent }),
@@ -224,7 +234,7 @@
 <Dialog.Root open={dialog?.kind === "drain"} onOpenChange={(open) => { if (!open) onClose(); }}>
   <Dialog.Content size="md">
     {#if drainAccount}
-      <form onsubmit={(event) => { event.preventDefault(); if (!drainIssue) onDrain?.(drainAccount, { target_percent: drainTarget }); }}>
+      <form onsubmit={(event) => { event.preventDefault(); if (!drainIssue) onDrain?.(drainAccount, { target_percent: drainTarget, overdrive: drainOverdrive && drainOverdriveMax !== null }); }}>
         <Dialog.Header>
           <Dialog.Title>{isDraining(drainAccount) ? "Change drain of" : "Drain"} {displayName(drainAccount)}</Dialog.Title>
           <Dialog.Description>New sessions prefer this account until its weekly usage reaches the target, and running sessions move here while it has room. When the target is reached or you stop the drain, its sessions go back to the pool. The drain ends at the weekly reset at the latest.</Dialog.Description>
@@ -244,6 +254,18 @@
               <Input id="drain-target" class="sm:max-w-32" type="number" min={DRAIN_MIN} max={drainMax} step={1} required value={drainTarget} oninput={(e) => (drainTarget = e.currentTarget.valueAsNumber)} aria-describedby={f.describedBy} aria-invalid={f.invalid} />
             {/snippet}
           </FormField>
+          {#if drainOverdriveMax !== null}
+            <div class="flex items-start gap-2">
+              <Checkbox id="drain-overdrive" checked={drainOverdrive} onCheckedChange={(value) => (drainOverdrive = value === true)} aria-describedby="drain-overdrive-hint" />
+              <div class="grid gap-0.5">
+                <Label for="drain-overdrive">Overdrive: drain into the reserve</Label>
+                <p id="drain-overdrive-hint" class="text-body-sm text-muted-foreground">This account keeps {drainAccount.reserve_percent ?? 0}% for your own use, so a drain normally stops at {drainReserveMax}%. Overdrive lets it go up to {drainOverdriveMax}% for an emergency. The reserve applies again as soon as the drain ends.</p>
+              </div>
+            </div>
+            {#if drainInReserve}
+              <p class="rounded-md border border-destructive/40 bg-destructive-muted p-3 text-body-sm text-destructive" role="status" data-testid="drain-overdrive-zone">Overdrive zone: {drainReserveMax + 1}–{drainTarget}% is the reserve you keep for yourself. Fleet sessions will use it until the drain reaches {drainTarget}% or you stop it.</p>
+            {/if}
+          {/if}
           {#if drainTarget > drainHandover && drainTarget <= drainMax}
             <p class="text-body-sm text-muted-foreground" aria-live="polite">Above {drainHandover}%, the pool's hand-over ceiling, this account keeps taking work up to the target and can reach the provider's limit. A managed session whose turn is refused switches to another account and continues by itself, once. Peer deliveries and sessions outside the agent bus stop with the provider's limit message and use another account at their next launch.</p>
           {/if}
@@ -256,7 +278,7 @@
         </div>
         <Dialog.Footer>
           <Button type="button" variant="outline" onclick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={busy || !!drainIssue}>{isDraining(drainAccount) ? "Save drain" : "Start drain"}</Button>
+          <Button type="submit" variant={drainInReserve ? "destructive" : "default"} disabled={busy || !!drainIssue}>{isDraining(drainAccount) ? (drainInReserve ? "Save overdrive drain" : "Save drain") : drainInReserve ? "Start overdrive drain" : "Start drain"}</Button>
         </Dialog.Footer>
       </form>
     {/if}

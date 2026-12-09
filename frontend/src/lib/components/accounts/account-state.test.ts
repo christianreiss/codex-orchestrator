@@ -6,7 +6,7 @@ const mod: string = "./account-state.ts";
 const {
   accountStatus, isNearQuota, needsAttention, sortAccounts, matchesSearch, sessionHosts, enginePools, nearQuotaCounted, poolCoveredIds, scoreText,
   poolState, poolUsageText, accountEntries, entryKey, parseOpen, toggleOpen, displayName, poolDrainText, drainUnavailable, drainEndedNote, entryRank, drainMovesRunning,
-  loginHealthOf, drainBadge, usageCells, sessionSummary, signInName, poolDetailText,
+  loginHealthOf, drainBadge, configuredReserve, reservePercent, usageCells, sessionSummary, signInName, poolDetailText,
   runningDrainElsewhere, loginOkUnproven, loginUnchecked, proofLine, proofGapText, unprovenMoveMessage, verifyOutcome,
   rowStatus, usageState, sessionsText, readingAge, serverReadNote, loginInUse,
   poolResets, poolNextResetText, poolResetOrderText, untilPrecise, drainFacts,
@@ -293,6 +293,16 @@ describe("account drains and usage-limit refusals", () => {
     assert.deepEqual(nearQuotaCounted([draining]).map((a) => a.id), []);
     assert.equal(poolState(enginePools([draining, account({ id: 2 })])[0]!).label, "OK");
     assert.equal(poolDrainText(pool), "Draining: Account 1");
+  });
+
+  it("names an overdrive drain and keeps the reserve editor on the configured reserve", () => {
+    const over = account({ id: 1, usage: high, reserve_percent: 10, pool: { ...(account({ id: 1 }).pool ?? {}), reserve_percent: 0 } as never, drain: drain({ overdrive: true }), drain_max_percent: 90 });
+    const badge = drainBadge(over)!;
+    assert.equal(badge.label, "Draining (overdrive)");
+    assert.match(badge.detail, /the 10% reserve does not count until the drain ends/);
+    assert.equal(configuredReserve(over), 10);
+    assert.equal(reservePercent(over), 0);
+    assert.equal(drainBadge(account({ id: 1, drain: drain({ overdrive: true, state: "returning", phase: "returning", ended_reason: "target_reached" }) }))!.label, "Drain done");
   });
 
   it("says when a drain waits, hands back and ended", () => {

@@ -3,7 +3,8 @@ import { z } from 'zod';
 import type { RouteContext } from '../../index.js';
 import type { Database } from '../../../db/client.js';
 import { NotFoundError, ValidationError } from '../../../http/errors.js';
-import { AccountSwitchService, type PoolPosition } from '../../../services/account-switch.js';
+import { AccountSwitchService, poolPosition, type PoolPosition } from '../../../services/account-switch.js';
+import { effectiveReserve, reserveSuspended } from '../../../services/account-drain/store.js';
 import { accountCeiling, policyCeiling, readAccountPolicy, type AccountPolicy } from '../../../services/account-policy.js';
 import { drainHandover, drainMaxTarget, drainViews, readStoredDrains, startAccountDrain, stopDrain, type DrainAccount, type DrainView } from '../../../services/account-drain.js';
 import { ProviderAccountsService } from '../../../services/provider-accounts.js';
@@ -13,6 +14,8 @@ import { ENGINES, isEngine, type Engine } from '../../../util/engine.js';
 const startInput = z
   .object({
     target_percent: z.number().int().optional(),
+    // Overdrive: the drain may run into the account's quota reserve. Absent on a change: kept.
+    overdrive: z.boolean().optional(),
     // Accepted from older consoles and ignored: every drain pulls (2026-11-30).
     pull: z.boolean().optional(),
   })
@@ -26,6 +29,22 @@ const idOf = (value: unknown) => {
 
 async function limitPercent(db: Database) {
   return Math.max(50, Math.min(100, await new SettingsService(db).getInt('quota_limit_percent', 95)));
+}
+
+type Listed = Awaited<ReturnType<ProviderAccountsService['list']>>[number];
+
+/**
+ * The listed accounts with their pool position, scored like the live-switching
+ * pool: an active overdrive drain suspends the account's reserve
+ * (`effectiveReserve`). The console and the companion read accounts this way.
+ */
+export async function withPoolPositions<T extends Listed>(db: Database, listed: T[], now: number): Promise<Array<T & { pool: PoolPosition }>> {
+  const drains = new Map<number, Awaited<ReturnType<typeof readStoredDrains>>[number]>();
+  for (const engine of ENGINES) {
+    if (!listed.some((a) => a.engine === engine)) continue;
+    for (const d of await readStoredDrains(db, engine)) drains.set(d.account_id, d);
+  }
+  return listed.map((account) => ({ ...account, pool: poolPosition({ ...account, reserve_percent: effectiveReserve(account.reserve_percent, drains.get(account.id)) }, now) }));
 }
 
 /** The listed accounts with their drain (`drain: null` without one) and the highest target a drain may have. */
@@ -60,6 +79,7 @@ export async function withAccountDrains<T extends ListedAccount>(db: Database, r
       weekly_resets_at: str(usage.weekly_resets_at),
       exhausted_until: row.quota_exhausted?.until ?? null,
       reserve_percent: row.pool.reserve_percent,
+      reserve_configured_percent: row.reserve_percent ?? 0,
     };
   };
   // An engine's drains are viewed together: an open drain behind another one is `queued`.
@@ -84,7 +104,12 @@ export async function withAccountDrains<T extends ListedAccount>(db: Database, r
       drain: views.get(row.engine)?.get(row.id) ?? null,
       // Grok is unscored in selection; Codex and Kimi drains move running sessions only with live switching on.
       // The account's quota reserve comes off the maximum (a raw weekly target).
-      drain_max_percent: engine && row.engine !== 'grok' ? drainMaxTarget(row.engine as Engine, engine.policy, limit, row.pool.reserve_percent) : null,
+      drain_max_percent: engine && row.engine !== 'grok' ? drainMaxTarget(row.engine as Engine, engine.policy, limit, row.reserve_percent) : null,
+      // Overdrive: the highest target when the drain may run into the reserve (null without a reserve to run into).
+      drain_overdrive_max_percent:
+        engine && row.engine !== 'grok' && (row.reserve_percent ?? 0) > 0 ? drainMaxTarget(row.engine as Engine, engine.policy, limit, 0) : null,
+      // The reserve the console shows as suspended while an overdrive drain runs.
+      reserve_suspended: reserveSuspended(engine?.drains.find((d) => d.account_id === row.id)),
       // A target above this runs the account past the hand-over ceiling (a drain to 100, Claude under auto).
       // It is the engine's ceiling, compared with the pool score that already carries the reserve.
       drain_ceiling_percent: engine && row.engine !== 'grok' ? engine.handover : null,
@@ -124,6 +149,7 @@ export function registerAdminAccountDrainRoutes(app: FastifyInstance, ctx: Route
       policy: await readAccountPolicy(ctx.db, engine),
       limitPercent: await limitPercent(ctx.db),
       target_percent: parsed.data.target_percent,
+      overdrive: parsed.data.overdrive,
       actor: req.admin?.user.email ?? null,
       prove: () => switches.proveTarget(engine, id, 'admin', req.admin?.user.email ?? null, 'drain_target'),
     });

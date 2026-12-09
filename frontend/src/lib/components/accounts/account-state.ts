@@ -128,9 +128,16 @@ export function poolScore(account: ProviderAccount): number | null {
   return account.quota_policy?.unlimited ? 0 : peakUsage(account);
 }
 
-/** The account's quota reserve: points kept for the operator's own use (0 without one or from an older server). */
+/**
+ * The quota reserve that counts now: points kept for the operator's own use, 0 while an overdrive
+ * drain suspends it (0 without one or from an older server). The reserve editor reads `configuredReserve`.
+ */
 export const reservePercent = (account: Pick<ProviderAccount, "pool" | "reserve_percent">): number =>
   account.pool?.reserve_percent ?? account.reserve_percent ?? 0;
+
+/** The configured quota reserve, also while an overdrive drain suspends it. */
+export const configuredReserve = (account: Pick<ProviderAccount, "pool" | "reserve_percent">): number =>
+  account.reserve_percent ?? account.pool?.reserve_percent ?? 0;
 
 /** The pool score the rules compare: what is used plus the quota reserve (at most 100). */
 export function reservedScore(account: ProviderAccount): number | null {
@@ -868,13 +875,17 @@ export function drainBadge(account: ProviderAccount, now = Date.now()): DrainBad
   }
   if (drain.state === "returning")
     return { label: "Drain done", detail: `Drain done: ${drainEndText(drain.ended_reason)}; sessions go back to the pool.`, times: drain.ended_at ? [{ label: "Done", at: drain.ended_at }] : [] };
+  // Overdrive: the configured reserve does not count while the drain is active.
+  const over = drain.overdrive === true && drain.state === "active";
+  const name = over ? "Draining (overdrive)" : "Draining";
+  const reserveNote = over ? ` Overdrive: the ${account.reserve_percent ?? 0}% reserve does not count until the drain ends.` : "";
   if (drain.phase === "waiting")
-    return { label: "Draining", detail: `Draining to ${drain.target_percent}% weekly · ${drainWaitingText(drain)}.`, times: drain.waiting_until ? [{ label: "Back", at: drain.waiting_until }] : [] };
+    return { label: name, detail: `Draining to ${drain.target_percent}% weekly · ${drainWaitingText(drain)}.${reserveNote}`, times: drain.waiting_until ? [{ label: "Back", at: drain.waiting_until }] : [] };
   if (drain.phase === "queued")
     return { label: "Drain queued", detail: `Drain to ${drain.target_percent}% weekly queued: another drain of this engine goes first.`, times: [] };
   const reading = drain.weekly_percent === null ? "no reading" : `${Math.round(drain.weekly_percent)}%`;
   const room = drain.pull_room === false ? " No room left to move running sessions here." : "";
-  return { label: "Draining", detail: `Draining to ${drain.target_percent}% weekly · now ${reading}.${room}`, times: [{ label: "Ends", at: drain.until }] };
+  return { label: name, detail: `Draining to ${drain.target_percent}% weekly · now ${reading}.${room}${reserveNote}`, times: [{ label: "Ends", at: drain.until }] };
 }
 
 /** One usage cell: a window's reading, or why there is none. */

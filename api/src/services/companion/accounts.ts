@@ -2,8 +2,7 @@ import { eq, gt, inArray, or } from 'drizzle-orm';
 import { agentQuotaStops, hosts, providerAccountSessions } from '../../db/schema.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { ProviderAccountsService } from '../provider-accounts.js';
-import { poolPosition } from '../account-switch.js';
-import { withAccountDrains } from '../../routes/admin/accounts/drain.js';
+import { withAccountDrains, withPoolPositions } from '../../routes/admin/accounts/drain.js';
 import { readFleetEngineState } from '../engine-switch.js';
 import { readEnginePace } from '../quota-pace/cache.js';
 import type { EnginePace } from '../quota-pace.js';
@@ -130,7 +129,7 @@ export async function companionAccounts(ctx: RouteContext) {
   const listed = (await new ProviderAccountsService(ctx.db, ctx.keyring).list(undefined, { maintenance: false, decryptBodies: false })).filter(
     (account) => account.state !== 'removed' && enabled[account.engine as Engine],
   );
-  const rows = (await withAccountDrains(ctx.db, listed.map((account) => ({ ...account, pool: poolPosition(account, nowMs) })), nowMs)) as unknown as AccountRow[];
+  const rows = (await withAccountDrains(ctx.db, await withPoolPositions(ctx.db, listed, nowMs), nowMs)) as unknown as AccountRow[];
   const { leases, fqdns, stops } = await fleetRows(ctx, now);
   const pools = enginePools(rows, nowMs);
   const covered = poolCoveredIds(rows, nowMs);

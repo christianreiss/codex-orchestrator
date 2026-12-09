@@ -7,10 +7,10 @@ import { createPooledAuthStoreService } from '../../../services/pooled-auth-stor
 import { createRunnerValidationService } from '../../../services/runner-validation.js';
 import { createRunnerClient } from '../../../services/runner-client.js';
 import { wsPublisher } from '../../../ws/publisher.js';
-import { AccountSwitchService, poolPosition } from '../../../services/account-switch.js';
+import { AccountSwitchService } from '../../../services/account-switch.js';
 import { accountProverFor } from '../../../services/account-live-proof.js';
 import { readAccountPolicy, readLiveSwitch, writeAccountPolicy, writeLiveSwitch } from '../../../services/account-policy.js';
-import { registerAdminAccountDrainRoutes, withAccountDrains } from './drain.js';
+import { registerAdminAccountDrainRoutes, withAccountDrains, withPoolPositions } from './drain.js';
 import { isEngine } from '../../../util/engine.js';
 import { RESERVE_MAX_PERCENT } from '../../../services/account-selection.js';
 import { forgetEnginePace } from '../../../services/quota-pace/cache.js';
@@ -71,7 +71,7 @@ export async function listConsoleAccounts(ctx: Pick<RouteContext, 'db' | 'keyrin
   const ttl = Math.max(0, Number(ctx.env.AUTH_RUNNER_VERIFY_TTL_SECONDS ?? 900));
   const loginCheckMaxAgeMs = Math.max(ttl, Number(ctx.env.AUTH_RUNNER_VERIFY_MAX_INTERVAL_SECONDS ?? 21600)) * 1000 + LOGIN_CHECK_GRACE_MS;
   const listed = await accounts.list(undefined, { loginCheckMaxAgeMs });
-  return withAccountDrains(ctx.db, listed.map((account) => ({ ...account, pool: poolPosition(account, now) })), now);
+  return withAccountDrains(ctx.db, await withPoolPositions(ctx.db, listed, now), now);
 }
 
 export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: RouteContext) {

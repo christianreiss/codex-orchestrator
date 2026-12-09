@@ -10,7 +10,7 @@ import { reservePercentOf, selectAccount, selectionOrder, trialDue, weeklyDeadli
 import { eq, inArray } from 'drizzle-orm';
 import { providerAccounts } from '../db/schema.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
-import { readStoredDrains, type StoredDrain } from './account-drain/store.js';
+import { effectiveReserve, readStoredDrains, type StoredDrain } from './account-drain/store.js';
 
 /**
  * Per-engine distribution policy for a provider account pool.
@@ -442,17 +442,19 @@ export async function readAccountPolicy(db: PersistenceTransaction, engine: Engi
 async function drainReserves(db: PersistenceTransaction, stored: StoredDrain[]): Promise<Map<number, number>> {
   const ids = stored.filter((d) => d.state === 'active' || d.state === 'returning').map((d) => d.account_id);
   if (!ids.length) return new Map();
+  // An active overdrive drain suspends its account's reserve (`effectiveReserve`).
+  const drainOf = (id: number) => stored.find((d) => d.account_id === id);
   const owner = ownerRuntimeFor(db);
   if (owner) {
     const accounts = owner.state.snapshot().accounts;
-    return new Map(ids.map((id) => [id, reservePercentOf(accounts.get(id)?.reservePercent)]));
+    return new Map(ids.map((id) => [id, effectiveReserve(accounts.get(id)?.reservePercent, drainOf(id))]));
   }
   if (typeof (db as { select?: unknown }).select !== 'function') return new Map();
   const rows = await db
     .select({ id: providerAccounts.id, reserve: providerAccounts.reservePercent })
     .from(providerAccounts)
     .where(ids.length === 1 ? eq(providerAccounts.id, ids[0]!) : inArray(providerAccounts.id, ids));
-  return new Map(rows.map((r) => [r.id, reservePercentOf(r.reserve)]));
+  return new Map(rows.map((r) => [r.id, effectiveReserve(r.reserve, drainOf(r.id))]));
 }
 
 /**
@@ -523,6 +525,8 @@ export interface PolicyCandidate extends AccountChoice {
   weekly?: number | null;
   /** The account's quota reserve (already added to `score`); absent: none. Only the soft preference reads it. */
   reserve?: number;
+  /** The account has a 5-hour window on record (`rankDeadline`). Every candidate builder sets it. */
+  fiveHour?: boolean;
 }
 
 const effective = (score: number | null) => score ?? 0;
@@ -544,8 +548,45 @@ interface Ranked {
   score: number | null;
   weeklyResetsAt?: string | null;
   active?: number;
-  /** The weekly window as scored; only account drains read it. */
+  /** The weekly window as scored; account drains and `rankDeadline` read it. */
   weekly?: number | null;
+  /** The account has a 5-hour window on record (`rankDeadline`). */
+  fiveHour?: boolean;
+}
+
+/**
+ * How soon a 5-hour account behind its weekly pace ranks in the reset-aware
+ * order (`rankDeadline`): as if its week ended this soon.
+ */
+export const FIVE_HOUR_RANK_MS = 24 * 3_600_000;
+const WEEK_MS = 7 * 86_400_000;
+
+/**
+ * The deadline the reset-aware order compares. Usually the weekly reset
+ * (`weeklyDeadline`). An account with a 5-hour window can spend only one
+ * window's worth at a time: measured on a Claude Max account 2026-12-03 to
+ * 12-09, a full 5-hour window is about 25 weekly points (59 % of 5 h -> +16
+ * weekly, 95 % -> +24, 100 % -> +23). Kept for the end of its week, its quota
+ * runs dry against the 5-hour limit while the accounts without one are
+ * already full (operator report 2026-12-09). So while such an account is
+ * behind its weekly pace (weekly used below the share of its week that has
+ * passed), it ranks as if its week ended within FIVE_HOUR_RANK_MS. An account
+ * without a 5-hour window that resets sooner still goes first. The preference
+ * ends once the 5-hour account catches up with its pace. A full 5-hour window
+ * puts it behind the ceilings by its score anyway, and only until that window
+ * resets.
+ */
+export function rankDeadline(account: Ranked, now: number): number | null {
+  const deadline = weeklyDeadline(account.weeklyResetsAt, now);
+  if (deadline === null || !account.fiveHour || typeof account.weekly !== 'number') return deadline;
+  const elapsed = Math.min(1, Math.max(0, 1 - (deadline - now) / WEEK_MS));
+  return account.weekly < elapsed * 100 ? Math.min(deadline, now + FIVE_HOUR_RANK_MS) : deadline;
+}
+
+/** Whether `rankDeadline` moved the account forward: a 5-hour account behind its weekly pace. */
+export function fiveHourAhead(account: Ranked, now: number): boolean {
+  const deadline = weeklyDeadline(account.weeklyResetsAt, now);
+  return deadline !== null && (rankDeadline(account, now) ?? deadline) < deadline;
 }
 
 /**
@@ -697,7 +738,7 @@ function ceilingTier(policy: AccountPolicy, score: number | null): 0 | 1 | 2 {
 export function resetAwareOrder<T extends Ranked>(policy: AccountPolicy, accounts: T[], now: number): T[] {
   const key = (a: T) => {
     const tier = ceilingTier(policy, a.score);
-    return { tier, deadline: tier === 2 ? Infinity : (weeklyDeadline(a.weeklyResetsAt, now) ?? Infinity) };
+    return { tier, deadline: tier === 2 ? Infinity : (rankDeadline(a, now) ?? Infinity) };
   };
   return accounts
     .map((account) => ({ account, ...key(account) }))
@@ -804,16 +845,18 @@ function resetAwareMove(
   now: number,
 ): PolicyCandidate | null {
   const tier = ceilingTier(policy, current.score);
-  const currentDeadline = weeklyDeadline(current.weeklyResetsAt, now) ?? Infinity;
+  // The order's own deadline (`rankDeadline`), so a launch pick is also where a running scope settles.
+  const currentDeadline = rankDeadline(current, now) ?? Infinity;
   for (const target of resetAwareOrder(policy, others, now)) {
     const targetTier = ceilingTier(policy, target.score);
     if (targetTier === 2 || targetTier > tier) return null;
     if (targetTier < tier) return target;
-    const deadline = weeklyDeadline(target.weeklyResetsAt, now);
-    // Sorted by reset: no later entry of this tier has an earlier one.
+    const deadline = rankDeadline(target, now);
+    // Sorted by deadline: no later entry of this tier has an earlier one.
     if (deadline === null || currentDeadline - deadline < RESET_LEAD_MS) return null;
     const limit = tier === 0 ? policy.soft_ceiling : policy.hard_ceiling;
-    if (deadline - now >= RESET_HORIZON_MS && effective(target.score) <= limit - RESET_ROOM_POINTS) return target;
+    const reset = weeklyDeadline(target.weeklyResetsAt, now) ?? deadline;
+    if (reset - now >= RESET_HORIZON_MS && effective(target.score) <= limit - RESET_ROOM_POINTS) return target;
   }
   return null;
 }
@@ -960,8 +1003,10 @@ export interface PoolAccountView {
   usable: boolean;
   /** Weekly reset of the newest reading (see `AccountChoice.weeklyResetsAt`). */
   weeklyResetsAt?: string | null;
-  /** The weekly window as scored (account drains). */
+  /** The weekly window as scored (account drains, `rankDeadline`). */
   weekly?: number | null;
+  /** The account has a 5-hour window on record (`rankDeadline`). */
+  fiveHour?: boolean;
 }
 
 export interface PoolRecommendation {
@@ -993,7 +1038,9 @@ function untilText(at: number, now: number): string {
 export function resetAwareReason(policy: AccountPolicy, account: PoolAccountView, now: number): string {
   if (!resetAware(policy)) return '';
   const deadline = weeklyDeadline(account.weeklyResetsAt, now);
-  return deadline === null ? '' : `its weekly quota resets in ${untilText(deadline, now)}, the soonest with room`;
+  if (deadline === null) return '';
+  if (fiveHourAhead(account, now)) return `it has a 5-hour window and is behind its weekly pace (weekly quota resets in ${untilText(deadline, now)})`;
+  return `its weekly quota resets in ${untilText(deadline, now)}, the soonest with room`;
 }
 
 /**

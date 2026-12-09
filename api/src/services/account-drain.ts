@@ -65,8 +65,10 @@ export interface DrainAccount {
   exhausted_until?: string | null;
   /** The login is proven to work right now (`PoolAccount.proven`); a new drain needs it. */
   proven?: boolean;
-  /** The account's quota reserve (`PoolAccount.reserve_percent`; absent: 0). `score` already carries it. */
+  /** The quota reserve that counts (`PoolAccount.reserve_percent`, 0 under overdrive; absent: 0). `score` already carries it. */
   reserve_percent?: number;
+  /** The configured reserve, also while overdrive suspends it (`PoolAccount.reserve_configured_percent`; absent: `reserve_percent`). */
+  reserve_configured_percent?: number;
 }
 
 
@@ -280,6 +282,12 @@ export async function startAccountDrain(
     policy: AccountPolicy;
     limitPercent: number;
     target_percent?: number;
+    /**
+     * Overdrive: the drain may run into the account's quota reserve, up to the
+     * engine's maximum without it (`effectiveReserve`). Absent on a change of a
+     * running drain: kept; absent on a start: off. The auto-drain never sets it.
+     */
+    overdrive?: boolean;
     actor: string | null;
     now?: number;
     /**
@@ -301,18 +309,28 @@ export async function startAccountDrain(
   if (engine === 'grok') throw new ConflictError('Account drains are not available for Grok', 'account_drain_unsupported_engine');
   if (!account || account.state !== 'enabled' || !account.verified || account.unlimited)
     throw new ConflictError('Only an enabled, verified account with a usage limit can be drained', 'account_drain_unavailable');
-  const max = drainMaxTarget(engine, input.policy, input.limitPercent, account.reserve_percent);
-  if (max < DRAIN_MIN_TARGET)
-    throw new ConflictError(`The account keeps ${reservePercentOf(account.reserve_percent)}% of its quota in reserve, which leaves no drain target from ${DRAIN_MIN_TARGET}%`, 'account_drain_reserve', { max });
   const existing = await readStoredDrain(db, input.accountId);
   const editing = existing?.state === 'active';
+  const overdrive = input.overdrive ?? (editing && existing.overdrive === true);
+  // The configured reserve, also while a running overdrive drain suspends it.
+  const configured = reservePercentOf(account.reserve_configured_percent ?? account.reserve_percent);
+  const reserve = overdrive ? 0 : configured;
+  const max = drainMaxTarget(engine, input.policy, input.limitPercent, reserve);
+  if (max < DRAIN_MIN_TARGET)
+    throw new ConflictError(`The account keeps ${configured}% of its quota in reserve, which leaves no drain target from ${DRAIN_MIN_TARGET}%`, 'account_drain_reserve', {
+      max,
+      ...(configured > 0 ? { overdrive_max: drainMaxTarget(engine, input.policy, input.limitPercent, 0) } : {}),
+    });
   // Past the ceiling only when asked for: the default stays within it. A change
   // that names no target keeps the running one, within what the policy allows
   // now (a drain to 100 started under `auto` stays editable under `manual`).
   const target =
-    input.target_percent ?? (editing ? Math.min(existing.target_percent, max) : Math.min(DRAIN_DEFAULT_TARGET, drainHandover(engine, input.policy, input.limitPercent, account.reserve_percent)));
+    input.target_percent ?? (editing ? Math.min(existing.target_percent, max) : Math.min(DRAIN_DEFAULT_TARGET, drainHandover(engine, input.policy, input.limitPercent, reserve)));
   if (!Number.isInteger(target) || target < DRAIN_MIN_TARGET || target > max)
-    throw new ValidationError(`target_percent must be a whole number from ${DRAIN_MIN_TARGET} to ${max}`, { param: 'target_percent', extra: { min: DRAIN_MIN_TARGET, max } });
+    throw new ValidationError(
+      `target_percent must be a whole number from ${DRAIN_MIN_TARGET} to ${max}${!overdrive && configured > 0 ? ` (above that runs into the ${configured}% reserve: overdrive)` : ''}`,
+      { param: 'target_percent', extra: { min: DRAIN_MIN_TARGET, max, ...(!overdrive && configured > 0 ? { overdrive_max: drainMaxTarget(engine, input.policy, input.limitPercent, 0) } : {}) } },
+    );
   const weekly = weeklyScore(account, now);
   if (weekly === null || weeklyDeadline(account.weekly_resets_at, now) === null)
     throw new ConflictError('The account has no current weekly usage reading with a known reset', 'account_drain_no_reading');
@@ -342,13 +360,18 @@ export async function startAccountDrain(
     const writes: DrainWrite[] = others.map((d) => supersede(d, input.accountId, input.actor, now));
     let next: StoredDrain;
     if (own?.state === 'active') {
-      if (own.target_percent === target) next = own;
+      if (own.target_percent === target && (own.overdrive === true) === overdrive) next = own;
       else {
-        next = { ...own, target_percent: target, pull: true, changed_at: at };
+        const { overdrive: _was, ...rest } = own;
+        next = { ...rest, target_percent: target, pull: true, changed_at: at, ...(overdrive ? { overdrive: true } : {}) };
         writes.push({
           accountId: input.accountId,
           next,
-          audit: auditOf(next, 'provider_account.drain_updated', { actor: input.actor, before: { target_percent: own.target_percent } }),
+          audit: auditOf(next, 'provider_account.drain_updated', {
+            actor: input.actor,
+            before: { target_percent: own.target_percent, overdrive: own.overdrive === true },
+            overdrive,
+          }),
         });
       }
     } else {
@@ -368,6 +391,7 @@ export async function startAccountDrain(
         state: 'active',
         ended_at: null,
         ended_reason: null,
+        ...(overdrive ? { overdrive: true } : {}),
       };
       writes.push({
         accountId: input.accountId,
@@ -375,6 +399,7 @@ export async function startAccountDrain(
         audit: auditOf(next, 'provider_account.drain_started', {
           actor: input.actor,
           weekly_percent: weekly,
+          overdrive,
           replaced: own ? own.state : null,
           superseded: others.map((d) => d.account_id),
         }),
@@ -448,7 +473,8 @@ export async function startAutoDrain(
   if (!fullDrainAllowed(engine, policy) || !(await readAutoDrain(db, engine))) return null;
   const account = autoDrainCandidate(input.pool, await readStoredDrains(db, engine), now);
   if (!account) return null;
-  const target = Math.min(100, drainMaxTarget(engine, policy, input.limitPercent, account.reserve_percent));
+  // Never overdrive: the configured reserve bounds an auto-drain.
+  const target = Math.min(100, drainMaxTarget(engine, policy, input.limitPercent, account.reserve_configured_percent ?? account.reserve_percent));
   let drain: StoredDrain;
   try {
     ({ drain } = await startAccountDrain(db, {

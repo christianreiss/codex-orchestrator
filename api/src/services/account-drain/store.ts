@@ -5,6 +5,7 @@ import { mutateOwnerState, ownerRuntimeFor } from '../../control-plane/state/run
 import { persistAuditLog } from '../audit-log.js';
 import type { Engine } from '../../util/engine.js';
 import { nowIso } from '../../util/timestamp.js';
+import { reservePercentOf } from '../account-selection.js';
 
 /**
  * An account drain: the operator asks the pool to load one account up to a
@@ -60,6 +61,27 @@ export interface StoredDrain {
    * to the policy's pick, and moves onto the account wait until this time.
    */
   hand_back_until?: string | null;
+  /**
+   * Overdrive: while the drain is active the account's quota reserve does not
+   * count, so the drain may run into it, up to 100 % (`effectiveReserve`). An
+   * explicit operator choice per drain; absent: false. The reserve applies
+   * again the moment the drain is returning, stopped, superseded or ended.
+   */
+  overdrive?: boolean;
+}
+
+/** Whether a drain suspends its account's quota reserve right now (an active overdrive drain). */
+export function reserveSuspended(drain: Pick<StoredDrain, 'state' | 'overdrive'> | null | undefined): boolean {
+  return !!drain && drain.state === 'active' && drain.overdrive === true;
+}
+
+/**
+ * The quota reserve that counts for scoring and limits: the configured one,
+ * or 0 while an overdrive drain runs on the account. The one place that
+ * decides it; display and the reserve editor keep the configured value.
+ */
+export function effectiveReserve(configured: unknown, drain: Pick<StoredDrain, 'state' | 'overdrive'> | null | undefined): number {
+  return reserveSuspended(drain) ? 0 : reservePercentOf(configured);
 }
 
 const REASONS: readonly DrainEndReason[] = ['target_reached', 'provider_limit', 'window_reset', 'account_unusable', 'stopped', 'superseded'];
@@ -96,6 +118,7 @@ export function parseDrain(raw: string | null | undefined, accountId: number): S
     ended_at: iso(value.ended_at),
     ended_reason: REASONS.find((r) => r === value.ended_reason) ?? null,
     ...(iso(value.hand_back_until) ? { hand_back_until: iso(value.hand_back_until) } : {}),
+    ...(value.overdrive === true ? { overdrive: true } : {}),
   };
 }
 

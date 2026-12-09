@@ -18,7 +18,8 @@ the pool has headroom.
 
 Call account_status. It returns the bound account, every account's short and
 weekly usage, the distribution policy (auto or manual; balanced, exhaust or
-reset_aware, which uses the account closest to its weekly reset first), a
+reset_aware, which uses the account closest to its weekly reset first, and
+an account with a 5-hour window early while it is behind its weekly pace), a
 pending switch and recommendation.action:
 
 - continue: keep working. In auto mode the policy moves the session itself.
@@ -39,7 +40,9 @@ quota. Keep working; do not switch away. The policy moves the session at the
 target (a switch with reason drain). A switch onto a draining account says so
 in its ACCOUNT/1 notice, and no QUOTA/1 warning comes for it while the drain
 is open (the limit notice still does). account_status shows the drain on the
-account.
+account. An operator may run a drain in overdrive: it also spends the
+account's quota reserve, so the account's reserve_percent reads 0 until the
+drain ends. That is intended; keep working.
 
 ## Banked resets (Claude)
 

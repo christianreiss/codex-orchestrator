@@ -13,9 +13,9 @@ import { mutateOwnerState } from '../state/runtime.js';
 import { ownerPresence } from '../presence.js';
 import type { OwnerStateSnapshot } from '../state/store.js';
 import { ConflictError, NotFoundError, ServiceUnavailableError } from '../../http/errors.js';
-import { accountScore, quotaWindowScore, reservePercentOf } from '../../services/account-selection.js';
+import { accountScore, quotaWindowScore } from '../../services/account-selection.js';
 import { accountPolicyKey, encodeLeaseModes, parseStoredPolicy, selectForLaunch, softPreference, withDrains, type AcquireOptions } from '../../services/account-policy.js';
-import { ownedDrains } from '../../services/account-drain/store.js';
+import { accountDrainKey, effectiveReserve, ownedDrains, parseDrain } from '../../services/account-drain/store.js';
 import { DEFAULT_QUOTA_POLICY, quotaPolicySchema } from '../../services/quota-policy.js';
 import { ownedQuotaExhaustion } from '../../services/quota-exhaustion.js';
 import { grokPoolWindow } from '../../services/grok-usage.js';
@@ -225,10 +225,11 @@ function unlimited(s: OwnerStateSnapshot, engine: Engine, id: number) {
  * (drains) and the weekly reset the policy may race. Exported for the
  * agreement test with `poolPosition` and the SQL acquire.
  */
-export function ownedPoolPosition(s: OwnerStateSnapshot, engine: Engine, id: number): { score: number | null; weekly: number | null; weeklyResetsAt: string | null; reserve: number } {
-  const reserve = reservePercentOf(s.accounts.get(id)?.reservePercent);
+export function ownedPoolPosition(s: OwnerStateSnapshot, engine: Engine, id: number): { score: number | null; weekly: number | null; weeklyResetsAt: string | null; reserve: number; fiveHour: boolean } {
+  // An active overdrive drain suspends the reserve (`effectiveReserve`).
+  const reserve = effectiveReserve(s.accounts.get(id)?.reservePercent, parseDrain(s.setting(accountDrainKey(id)), id));
   // Unlimited quota never expires, so it has no reset to race.
-  if (unlimited(s, engine, id)) return { score: 0, weekly: null, weeklyResetsAt: null, reserve };
+  if (unlimited(s, engine, id)) return { score: 0, weekly: null, weeklyResetsAt: null, reserve, fiveHour: false };
   const now = Date.now();
   // The provider refused a turn on this account with its usage limit: a new
   // launch goes elsewhere while any other account has room.
@@ -237,6 +238,8 @@ export function ownedPoolPosition(s: OwnerStateSnapshot, engine: Engine, id: num
   let weeklyResetsAt: string | null;
   // Grok has one window; it counts as weekly (drains) only for a weekly period.
   let grokWeekly: number | null | undefined;
+  // A 5-hour window on record in the newest reading (`rankDeadline`); Grok has none.
+  let fiveHour = false;
   if (engine === 'grok') {
     // The billing window is the long window (operator decision 6), as in `poolPosition`.
     const r = s.table('grokUsageSnapshots').get(id);
@@ -250,6 +253,7 @@ export function ownedPoolPosition(s: OwnerStateSnapshot, engine: Engine, id: num
   } else if (engine === 'kimi') {
     const r = s.table('kimiUsageSnapshots').get(id);
     values = r?.errorCode ? [] : [quotaWindowScore(r?.fiveHourUsedPercent ?? null, r?.fiveHourResetsAt ?? null, now), quotaWindowScore(r?.weeklyUsedPercent ?? null, r?.weeklyResetsAt ?? null, now)];
+    fiveHour = !r?.errorCode && r?.fiveHourUsedPercent != null;
     weeklyResetsAt = r?.errorCode ? null : (r?.weeklyResetsAt ?? null);
   } else if (engine === 'claude') {
     const r = [...s.table('claudeUsageSnapshots').by('accountId', id)].sort((a, b) => b.id - a.id)[0];
@@ -258,6 +262,7 @@ export function ownedPoolPosition(s: OwnerStateSnapshot, engine: Engine, id: num
       quotaWindowScore(r?.sevenDayUsedPercent ?? null, r?.sevenDayResetsAt ?? null, now),
     ];
     weeklyResetsAt = r?.sevenDayResetsAt ?? null;
+    fiveHour = r?.fiveHourUsedPercent != null;
   } else {
     const r = [...s.table('chatgptUsageSnapshots').by('accountId', id)]
       .filter((r) => r.status === 'ok')
@@ -273,9 +278,10 @@ export function ownedPoolPosition(s: OwnerStateSnapshot, engine: Engine, id: num
       quotaWindowScore(weekly?.used ?? null, weekly?.reset ?? null, now),
     ];
     weeklyResetsAt = weekly?.reset ?? null;
+    fiveHour = !!short;
   }
   const { score } = accountScore({ windows: values, unlimited: false, full: exhausted, reserve });
-  return { score, weekly: grokWeekly !== undefined ? grokWeekly : (values[1] ?? null), weeklyResetsAt, reserve };
+  return { score, weekly: grokWeekly !== undefined ? grokWeekly : (values[1] ?? null), weeklyResetsAt, reserve, fiveHour };
 }
 export async function acquireOwnedProvider(
   owner: OwnerRuntime,
@@ -333,7 +339,10 @@ export async function acquireOwnedProvider(
             return false;
           }
         });
-        const policy = withDrains(parseStoredPolicy(s.setting(accountPolicyKey(engine))), ownedDrains(s, engine), (id) => reservePercentOf(s.accounts.get(id)?.reservePercent));
+        const drains = ownedDrains(s, engine);
+        const policy = withDrains(parseStoredPolicy(s.setting(accountPolicyKey(engine))), drains, (id) =>
+          effectiveReserve(s.accounts.get(id)?.reservePercent, drains.find((d) => d.account_id === id)),
+        );
         // A soft preference (`prefer_account_id`, an account chosen for the
         // next launch) wins when that account can take the launch at all;
         // otherwise the policy chooses as if nothing had been asked.

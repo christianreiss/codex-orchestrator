@@ -15,6 +15,7 @@ import {
 } from './account-policy.js';
 import { readGrokUsage } from './grok-usage.js';
 import { quotaWindowScore, reservedScore } from './account-selection.js';
+import { effectiveReserve, readStoredDrains } from './account-drain/store.js';
 import { poolPosition } from './account-switch.js';
 import { quotaAttemptGate, quotaRecoveryAllowed, quotaResumeGate, quotaSnapshot, type QuotaRecovery } from './quota-observation.js';
 import { readQuotaExhaustion, type QuotaExhaustion } from './quota-exhaustion.js';
@@ -80,6 +81,7 @@ export async function poolQuotaState(db: PersistenceTransaction, engine: Engine,
     ? state.accounts.by('engine', engine)
     : await db.select().from(providerAccounts).where(eq(providerAccounts.engine, engine));
   const policy = await readAccountPolicy(db, engine);
+  const drains = await readStoredDrains(db, engine);
   const limit = Math.max(50, Math.min(100, await new SettingsService(db).getInt('quota_limit_percent', 95)));
   const ceiling = policyCeiling(policy, limit);
   const accounts: PoolQuotaAccount[] = [];
@@ -117,7 +119,8 @@ export async function poolQuotaState(db: PersistenceTransaction, engine: Engine,
         quota_snapshot: snapshot,
         quota_exhausted: exhausted,
         refresh_state: refresh,
-        reserve_percent: row.reservePercent,
+        // An active overdrive drain suspends the reserve.
+        reserve_percent: effectiveReserve(row.reservePercent, drains.find((d) => d.account_id === row.id)),
       },
       now,
     );

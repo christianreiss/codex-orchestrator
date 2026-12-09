@@ -11,6 +11,7 @@ import {
   rebalanceMove,
   rebalanceTarget,
   resetAwareOrder,
+  resetAwareReason,
   selectForLaunch,
   softPreference,
   withDrains,
@@ -139,6 +140,48 @@ describe('pool-aware quota recommendation', () => {
     expect(poolHeadroomTarget(policy(), [view(1, 97), view(8, 99)], null, 95)).toBeNull();
     // exhaust uses its hard ceiling.
     expect(poolHeadroomTarget(policy({ strategy: 'exhaust' }), [view(1, 99), view(2, 97)], 1, 95)?.id).toBe(2);
+  });
+});
+
+describe('reset-aware strategy with a 5-hour account (operator report 2026-12-09)', () => {
+  const p = policy({ strategy: 'reset_aware' });
+  // Wednesday 2026-12-09 12:00 UTC, as on the day: ICS has a 5-hour window, Private and DLS do not.
+  const t = Date.parse('2026-12-09T12:00:00Z');
+  const inHours = (hours: number) => new Date(t + hours * 3_600_000).toISOString();
+  const candidate = (id: number, score: number, weekly: number, resetIn: number, fiveHour: boolean): PolicyCandidate => ({
+    id, score, weekly, fiveHour, active: 0, lastSelectedAt: null, weeklyResetsAt: inHours(resetIn),
+  });
+  const ids = (accounts: PolicyCandidate[]) => accounts.map((a) => a.id);
+  // ICS: week reset in 6 days (one day of seven passed), 3 % used: behind its pace of 14 %.
+  const ics = (patch: Partial<PolicyCandidate> = {}) => ({ ...candidate(9, 10, 3, 144, true), ...patch });
+  const privat = candidate(1, 40, 40, 96, false); // resets in 4 days
+  const dls = candidate(8, 60, 60, 20, false); // resets in 20 h
+
+  it('takes a weekly-only account that resets within a day before a 5-hour account with a far reset', () => {
+    expect(ids(resetAwareOrder(p, [ics(), privat, dls], t))).toEqual([8, 9, 1]);
+    expect(selectForLaunch(p, [ics(), privat, dls], 95, t)?.id).toBe(8);
+  });
+
+  it('takes a 5-hour account behind its pace before a weekly-only account that resets in days', () => {
+    expect(selectForLaunch(p, [ics(), privat], 95, t)?.id).toBe(9);
+    expect(resetAwareReason(p, { id: 9, label: 'ICS', score: 10, usable: true, weeklyResetsAt: inHours(144), weekly: 3, fiveHour: true }, t)).toMatch(/5-hour window and is behind its weekly pace/);
+    // Without a 5-hour window the same readings keep the plain reset order.
+    expect(selectForLaunch(p, [ics({ fiveHour: false }), privat], 95, t)?.id).toBe(1);
+  });
+
+  it('drops the preference once the 5-hour account catches up with its pace, and when its 5-hour window is full', () => {
+    // 20 % used one day into its week is ahead of the 14 % pace: back to the plain order.
+    expect(selectForLaunch(p, [ics({ weekly: 20, score: 20 }), privat], 95, t)?.id).toBe(1);
+    // A full 5-hour window scores 100: last, whatever its weekly room; after the reset it is back.
+    expect(selectForLaunch(p, [ics({ score: 100 }), privat], 95, t)?.id).toBe(1);
+  });
+
+  it('settles a running scope where a launch would go (the pick is a fixed point of the move rule)', () => {
+    const pool = [ics(), privat];
+    const launch = selectForLaunch(p, pool, 95, t)!.id;
+    // On the launch pick nothing moves; on the other account the scope moves to it.
+    expect(rebalanceTarget(p, launch, pool, longAgo, t, 95)).toBeNull();
+    expect(rebalanceTarget(p, privat.id, pool, longAgo, t, 95)?.id).toBe(launch);
   });
 });
 

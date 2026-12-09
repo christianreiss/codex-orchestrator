@@ -43,6 +43,7 @@ import {
   type SwitchMode,
 } from './account-policy.js';
 import { drainMaxTarget, drainViews, readStoredDrains, settleDrains, startAutoDrain, weeklyScore, type DrainView } from './account-drain.js';
+import { effectiveReserve } from './account-drain/store.js';
 import { isFleetEngineEnabled } from './engine-switch.js';
 import { accountUsable, type ProofGap } from './account-proof.js';
 import type { AccountProver, LiveProofResult } from './account-live-proof.js';
@@ -130,8 +131,14 @@ export interface PoolAccount {
   score: number | null;
   /** The raw pool score (`PoolPosition.used`): what agents and people are told is used (absent: `score`). */
   used?: number | null;
-  /** The account's quota reserve, 0-50 (`provider_accounts.reserve_percent`; absent: 0). */
+  /**
+   * The quota reserve that counts, 0-50: `provider_accounts.reserve_percent`,
+   * or 0 while an overdrive drain runs on the account (`effectiveReserve`).
+   * Absent: 0.
+   */
   reserve_percent?: number;
+  /** The configured reserve, also while an overdrive drain suspends it (absent: `reserve_percent`). */
+  reserve_configured_percent?: number;
   emulation_blocked: boolean;
   /** Unlimited by quota policy: no window to save, so no reset to order by. */
   unlimited: boolean;
@@ -457,6 +464,7 @@ export class AccountSwitchService {
   /** Every account of the engine with its quota position (no credential reads). */
   async pool(engine: Engine, includeLoginEmail = true): Promise<PoolAccount[]> {
     const listed = await this.accounts.list(engine, { includeLoginEmail });
+    const drains = await readStoredDrains(this.db, engine);
     const now = Date.now();
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
     const str = (v: unknown) => (typeof v === 'string' ? v : null);
@@ -465,7 +473,8 @@ export class AccountSwitchService {
       .filter((a) => a.state !== 'removed')
       .map((a) => {
         const usage = a.usage as Record<string, unknown>;
-        const position = poolPosition(a, now);
+        // An active overdrive drain suspends the reserve for scoring and limits.
+        const position = poolPosition({ ...a, reserve_percent: effectiveReserve(a.reserve_percent, drains.find((d) => d.account_id === a.id)) }, now);
         const billing = a.engine === 'grok' ? grokPoolWindow(usage.current_window as GrokUsageWindow | null | undefined, now) : null;
         return {
           id: a.id,
@@ -485,6 +494,7 @@ export class AccountSwitchService {
           score: position.score,
           used: position.used,
           reserve_percent: position.reserve_percent,
+          reserve_configured_percent: reservePercentOf(a.reserve_percent),
           emulation_blocked: position.emulation_blocked,
           unlimited: a.quota_policy?.unlimited === true,
           active_sessions: a.sessions.length,
@@ -1396,6 +1406,7 @@ export class AccountSwitchService {
         active: a.active_sessions,
         lastSelectedAt: a.last_selected_at,
         weeklyResetsAt: a.unlimited ? null : a.weekly_resets_at,
+        fiveHour: !a.unlimited && a.short_used_percent !== null,
       }));
   }
 
@@ -1508,6 +1519,7 @@ export class AccountSwitchService {
       usable: a.id === bound?.id ? this.usable(pool, a.id) : bound ? this.proven(pool, a.id) : launchable.has(a.id),
       weeklyResetsAt: a.unlimited ? null : a.weekly_resets_at,
       weekly: a.unlimited ? null : weeklyScore(a, now),
+      fiveHour: !a.unlimited && a.short_used_percent !== null,
     });
     const candidates = this.candidates(pool, bound?.id ?? null);
     // With the scope's `boundAt` and `boundReason` the advice respects the dwell

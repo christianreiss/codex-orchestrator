@@ -122,8 +122,8 @@
 
   let drainError = $state<string | null>(null);
   const drain = createMutation({
-    mutationFn: (input: { account: ProviderAccount; stop: boolean; target_percent?: number }) =>
-      input.stop ? accountsApi.stopDrain(input.account.id) : accountsApi.startDrain(input.account.id, { target_percent: input.target_percent }),
+    mutationFn: (input: { account: ProviderAccount; stop: boolean; target_percent?: number; overdrive?: boolean }) =>
+      input.stop ? accountsApi.stopDrain(input.account.id) : accountsApi.startDrain(input.account.id, { target_percent: input.target_percent, overdrive: input.overdrive }),
     onMutate: () => { drainError = null; },
     onSuccess: (result, input) => {
       dialog = null;

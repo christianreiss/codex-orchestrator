@@ -75,14 +75,14 @@ const lease = (f: Fixture) => f.state.snapshot().table('providerAccountSessions'
 const stored = (f: Fixture, id = B) => parseDrain(f.state.snapshot().setting(accountDrainKey(id)), id);
 const audits = (f: Fixture, action: string) => f.fake.inserts.filter((x) => (x.values as Record<string, unknown>).action === action);
 
-async function start(f: Fixture, input: { target_percent?: number; id?: number; engine?: 'claude' | 'codex' | 'grok' | 'kimi' } = {}) {
+async function start(f: Fixture, input: { target_percent?: number; id?: number; engine?: 'claude' | 'codex' | 'grok' | 'kimi'; overdrive?: boolean } = {}) {
   const engine = input.engine ?? 'claude';
   const switches = new AccountSwitchService(f.db, f.keyring);
   const id = input.id ?? B;
   return startDrain(f.db, {
     engine, accountId: id, account: (await switches.pool(engine)).find((a) => a.id === id),
     policy: await readAccountPolicy(f.db, engine), limitPercent: 95,
-    target_percent: input.target_percent, actor: 'operator@example.test',
+    target_percent: input.target_percent, overdrive: input.overdrive, actor: 'operator@example.test',
   });
 }
 
@@ -786,3 +786,53 @@ describe('quota reserve on the account a scope or request would use', () => {
     expect(details).toMatchObject({ spends_reserve: true });
   });
 });
+
+describe('overdrive: a drain into the quota reserve', () => {
+  // B keeps 10 % in reserve, is at 92 % weekly and resets in 72 h; A is at 40 %.
+  const reserved = () => pool({ reserveB: 10, a: { short: 20, weekly: 40 }, b: { short: 10, weekly: 92 } });
+
+  it('refuses a target past the reserve without overdrive and names the overdrive maximum', async () => {
+    await expect(start(reserved(), { target_percent: 100 })).rejects.toMatchObject({ status: 422, extra: { max: 90, overdrive_max: 100 } });
+  });
+
+  it('opens the drain past the reserve, steers launches and scopes onto it and keeps it on an edit', async () => {
+    const f = reserved();
+    const drain = await start(f, { target_percent: 100, overdrive: true });
+    expect(drain).toMatchObject({ target_percent: 100, overdrive: true, state: 'active' });
+    expect(stored(f)).toMatchObject({ overdrive: true });
+    const switches = new AccountSwitchService(f.db, f.keyring);
+    // The reserve no longer counts: B scores its raw 92, not 100.
+    const b = (await switches.pool('claude')).find((a) => a.id === B)!;
+    expect(b).toMatchObject({ score: 92, reserve_percent: 0, reserve_configured_percent: 10 });
+    await switches.evaluate('claude');
+    expect(stored(f)).toMatchObject({ state: 'active' });
+    expect(lease(f)).toMatchObject({ desiredAccountId: B, desiredReason: 'drain' });
+    // A change that does not name overdrive keeps it.
+    expect(await start(f, { target_percent: 98 })).toMatchObject({ target_percent: 98, overdrive: true });
+    const details = (x: { values: unknown }) => JSON.parse((x.values as { details: string }).details) as Record<string, unknown>;
+    expect(details(audits(f, 'provider_account.drain_started').at(-1)!)).toMatchObject({ overdrive: true });
+    expect(details(audits(f, 'provider_account.drain_updated').at(-1)!)).toMatchObject({ overdrive: true, before: { target_percent: 100, overdrive: true } });
+    // Turning it off brings the reserve back as the bound: 98 is past 90 now.
+    await expect(start(f, { target_percent: 98, overdrive: false })).rejects.toMatchObject({ status: 422, extra: { max: 90 } });
+  });
+
+  it('applies the reserve again once the drain is done, so the scopes leave', async () => {
+    const f = reserved();
+    await start(f, { target_percent: 95, overdrive: true });
+    const switches = new AccountSwitchService(f.db, f.keyring);
+    await setWeekly(f, 2, 96);
+    await switches.evaluate('claude');
+    expect(stored(f)).toMatchObject({ state: 'returning', ended_reason: 'target_reached', overdrive: true });
+    // Returning: the 10 % reserve counts again and B is full at 96 + 10.
+    expect((await switches.pool('claude')).find((a) => a.id === B)).toMatchObject({ score: 100, reserve_percent: 10 });
+  });
+
+  it('never runs an auto-drain into the reserve', async () => {
+    const f = pool({ reserveB: 10, a: { short: 20, weekly: 99 }, b: { short: 10, weekly: 40, weeklyReset: at(12 * HOUR) } });
+    const switches = new AccountSwitchService(f.db, f.keyring);
+    const drain = await startAutoDrain(f.db, { engine: 'claude', pool: await switches.pool('claude'), policy: await readAccountPolicy(f.db, 'claude'), limitPercent: 95 });
+    expect(drain).toMatchObject({ account_id: B, target_percent: 90 });
+    expect(drain!.overdrive).toBeUndefined();
+  });
+});
+

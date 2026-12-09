@@ -1065,6 +1065,10 @@ English, and its launcher docks into the mobile tab bar so it no longer covers
 the last row. Applicable rules: NAV-1/2/3/4, VIS-1/3/4, INT-1/5/6/7 and
 ACC-1/3/4. No exception.
 
+### Drain overdrive (2026-12-09)
+
+The drain dialog on Accounts gains an "Overdrive: drain into the reserve" `Checkbox` with its consequence as a hint. It appears only for an account that keeps a reserve. With overdrive on, a target above the normal maximum shows a destructive notice naming the reserve range ("Overdrive zone: 91–100% is the reserve you keep for yourself"). The submit button turns `destructive` and names the action ("Start overdrive drain" / "Save overdrive drain"). The badge says "Draining (overdrive)" and its detail names the suspended reserve. The reserve editor keeps the configured value. This is no colour ramp on a meter (VIS-4 concerns the limit slider): the red marks a consequence the operator chose, as INT-4 asks for a fleet-wide risky action. Rules checked: INT-2/4/5, VIS-1/4, ACC-1/3 (checkbox labelled, hint by `aria-describedby`, notice `role="status"`). No exception. Checks: `npm run check`, unit tests for the badge and the reserve helpers. Not run: screenshots, screen reader.
+
 ### Claude auto-compact choice (2026-12-09)
 
 Engines → Claude → Advanced gains an "Auto-compact" block below the Claude client settings: three `ChoiceCard` radios (Auto for every model, Per model, Leave to each user), each with its consequence as the description. Per model adds one `SimpleSelect` per Claude model (Auto, 200k–900k, 1M). There is an explicit Save with `SaveState`, which keeps the draft on failure. A missing `settings.manage` is named in place, and a load failure renders at the block. Rules checked: INT-2/3/5, VIS-1, ACC-1/3 (radiogroup named by the heading, each select labelled by its model row). No exception. Checks: `npm run check` (svelte-check, unit tests, slop grep). Not run: screenshots, contrast tooling, screen reader.

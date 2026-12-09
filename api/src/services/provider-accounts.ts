@@ -29,6 +29,7 @@ import { credentialMetadata, inspectCredential } from './auth-generation.js';
 import { HOST_LOGIN_REJECTION_REASON, hostLoginRejectionHost, isHostLoginRejection } from './host-login-rejection.js';
 import { loginHealth } from './account-login-health.js';
 import { accountScore, quotaWindowScore, reservePercentOf } from './account-selection.js';
+import { effectiveReserve, readStoredDrains } from './account-drain/store.js';
 import { readClaudeUsageReadState } from './claude-usage-read.js';
 import { bankedResetViews, withBankedAdvice } from './banked-resets/view.js';
 import { readEnginePace } from './quota-pace/cache.js';
@@ -940,6 +941,7 @@ export class ProviderAccountsService {
     const switchModes = encodeLeaseModes(options.switchModes, options.switchModesPending);
     await this.drainRemoved();
     const policy = await readAccountPolicy(this.db, engine);
+    const drains = await readStoredDrains(this.db, engine);
     return this.db.transaction(async (tx) => {
       // Lock a stable row for this host/engine/scope. Account rows serialize
       // selection and reservation across API processes, not just one instance.
@@ -988,17 +990,19 @@ export class ProviderAccountsService {
             ],
             unlimited,
             full: exhausted,
-            reserve: a.reservePercent,
+            // An active overdrive drain suspends the reserve (`effectiveReserve`).
+            reserve: effectiveReserve(a.reservePercent, drains.find((d) => d.account_id === a.id)),
           });
           candidates.push({
             id: a.id,
             score,
-            reserve: reservePercentOf(a.reservePercent),
+            reserve: effectiveReserve(a.reservePercent, drains.find((d) => d.account_id === a.id)),
             weekly: unlimited ? null : quotaWindowScore(usage.weekly_used_percent, usage.weekly_resets_at, Date.now()),
             active: sessions.filter((s) => s.accountId === a.id).length,
             lastSelectedAt: a.lastSelectedAt,
             // Unlimited quota never expires, so it has no reset to race.
             weeklyResetsAt: unlimited ? null : billing ? billing.weekly_resets_at : usage.weekly_resets_at,
+            fiveHour: !unlimited && !billing && usage.short_used_percent != null,
           });
         }
         const admitted = [];

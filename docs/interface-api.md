@@ -3688,7 +3688,7 @@ Claude and ChatGPT share one subscription quota between the provider's web chat 
 | Launch selection (`/auth`, owner and SQL acquire) | Ranks and filters by the reserved score. A soft `accounts use` preference applies only while the preferred account is below its ceiling with the reserve added; an explicit `account_id` pin is not reduced. |
 | `/auth` `quota_limit_percent` | Per account: `max(50, limit - reserve)` for the account the response serves (the same for every server-side run, `server-account-lease.ts`, under `quota_hard_fail`). Only Codex hard-stops on it (`quota_hard_fail`); the other wrappers use it for warnings. |
 | Live switching (`account_switch`, policy passes) | The policy moves a running scope off an account at its reserve like off one at its ceiling. An agent switch (`reason: agent`) onto an account at its reserve is refused 409 `account_switch_target_reserved` (`extra.reserve_percent`). An operator's explicit switch (admin/host, `account_id`) may spend the reserve; the answer and the `provider_account.switch_requested` audit carry `spends_reserve: true`. |
-| Drains | `drainMaxTarget` and `drainHandover` subtract the reserve (a Claude drain to 100 stops at `100 - reserve`); a drain whose maximum would fall below 50 is refused 409 `account_drain_reserve`. `drain_max_percent` is per row; `drain_ceiling_percent` stays the engine's hand-over ceiling. |
+| Drains | `drainMaxTarget` and `drainHandover` subtract the reserve (a Claude drain to 100 stops at `100 - reserve`); a drain whose maximum would fall below 50 is refused 409 `account_drain_reserve`. `drain_max_percent` is per row; `drain_ceiling_percent` stays the engine's hand-over ceiling. **Overdrive** (2026-12-09, operator decision): a drain started or changed with `overdrive: true` may go into the reserve, up to `drain_overdrive_max_percent` (the maximum without it; null for an account without a reserve). While that drain is `active` the reserve counts as 0 everywhere it is scored: the live pool, owner launch selection, the policy's drain ceiling, quota recovery and the console (`effectiveReserve` in `account-drain/store.ts`, the one resolver). Rows say `reserve_suspended: true`, `pool.reserve_percent` is 0 and `reserve_percent` keeps the configured value. The reserve applies again the moment the drain is returning, stopped, superseded or ended. A target past the reserve without overdrive is refused 422 with `extra.overdrive_max`. An auto-drain never sets it. All engines with drains (not Grok). |
 | Quota pace | Each account counts up to its own target `T - reserve` (capacity, required rate, waste, chart); `accounts[].reserve_percent` is listed. The reserve is neither capacity nor points that expire unused. |
 | Reset recovery | `quotaResumeGate` treats a window at 100 with the reserve added as still blocking, so a resume never spends the reserve. |
 | Emulated gateways and server runner work | The run leases an account from the pool (`server-account-lease.ts`), which skips an account at its reserve. Only when every account is at its reserve is the request refused 429 `quota_reserve` (`rate_limit_error` in each surface's envelope; `extra: {account_id, reserve_percent, resets_at?}`, `Retry-After` when the reset is known) by `assertQuotaReserve` (`account-reserve.ts`). Upstream sources forward with provider keys and are unaffected. |
@@ -3949,6 +3949,15 @@ score is `max(short, weekly)` used percent.
   - Order: accounts below `soft_ceiling`, then those below `hard_ceiling`; inside each group the earliest
     weekly reset first, then the lower score, fewer sessions and the lower ID. With nothing below
     `hard_ceiling` a launch takes the least used account.
+  - 5-hour accounts (2026-12-09, `rankDeadline`): an account whose newest reading has a 5-hour window can
+    spend only one window's worth at a time. Measured on a Claude Max account, a full 5-hour window is
+    about 25 weekly points. While such an account is behind its weekly pace (weekly used below the share of
+    its week that has passed), it ranks as if its week ended within 24 h. An account
+    without a 5-hour window that resets within those 24 h still goes first, and the preference ends once
+    the 5-hour account catches up with its pace. Launches and moves of running scopes use the same
+    deadline, and the reason in `recommendation.message` says "5-hour window and behind its weekly pace".
+    Open drains still come first: the indicator orders only the strategy. Auto-drain selection is
+    unchanged, because a drain pulls every scope and a 5-hour account cannot absorb that.
   - The score stays the gate, so an account whose 5-hour window is full is skipped until that window
     resets, and an emulation-blocked account (score 100) is never chosen.
   - A weekly reset counts only while it is proven: a missing or unreadable one, one that has passed (the
@@ -4586,8 +4595,10 @@ The drain maximum and the default target are lowered by the account's quota rese
 An operator can load one account up to a weekly target and then hand its sessions back to the pool: a
 drain. It is an override on top of the distribution policy, not a strategy, and needs no wrapper change.
 
-- `POST /admin/accounts/:id/drain` `{target_percent?}` starts a drain, or changes the target of
-  the running one (audit `provider_account.drain_started` / `provider_account.drain_updated`). At most one
+- `POST /admin/accounts/:id/drain` `{target_percent?, overdrive?}` starts a drain, or changes the target of
+  the running one (audit `provider_account.drain_started` / `provider_account.drain_updated`, both with
+  `overdrive`). `overdrive: true` lets the drain run into the account's quota reserve (see *Quota
+  reserve*, Drains); on a change, an absent `overdrive` keeps the running drain's choice, `false` ends it. At most one
   drain per engine is active: starting one ends the engine's other active drain in the same step (`ended`,
   reason `superseded`, audit `provider_account.drain_ended` with `superseded_by`; `drain_started` lists
   `superseded`). The decision runs inside one owner command over all the engine's drain keys (without the
