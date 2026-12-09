@@ -8,7 +8,7 @@ import (
 
 // Grok reuses short names, and even a long option's arity can change below a
 // subcommand. These overrides describe native 1.0.70 (unchanged in 1.0.77,
-// extended through 1.0.100), never wrapper grammar.
+// extended through 1.0.106), never wrapper grammar.
 var grokScopedOptions = map[string]map[string]spec{
 	// 1.0.97 `plugin marketplace add --git-ref <ref>`, 1.0.98
 	// `plugin marketplace list --format <format>`.
@@ -27,7 +27,7 @@ var grokScopedOptions = map[string]map[string]spec{
 	"export":                   {"--clipboard": {"--clipboard", 0}, "-c": {"--clipboard", 0}},
 }
 
-// grokChildren is the native 1.0.100 subcommand tree (help corpus
+// grokChildren is the native 1.0.106 subcommand tree (help corpus
 // testdata/grok-1.0.100-help.json); `mcp list-tools` and `mcp login` are 1.0.94+.
 var grokChildren = map[string]string{
 	"agent":              "stdio serve leader headless",

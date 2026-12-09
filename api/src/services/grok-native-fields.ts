@@ -1,7 +1,8 @@
 /** Grok Build native field registry, audited 2026-12-04.
- * Published npm latest and native stable: 1.0.100. Bundled 26-config-reference.md
- * SHA-256: 6219d0a3ab4c1ba0090b12d015050309f49eae439c01ab556854271b81e5be51
- * (identical in 1.0.98–1.0.103; 1.0.92 reference
+ * Published npm latest and native stable: 1.0.106 (2026-12-09). Bundled 26-config-reference.md
+ * SHA-256: df2ed9bef58d253dfccce3b4f55e58667b2a8a768e01883e041d10f250257c6e
+ * (1.0.98–1.0.103 shipped 6219d0a3ab4c1ba0090b12d015050309f49eae439c01ab556854271b81e5be51;
+ * 1.0.92 reference
  * ff38e8d0ba54e357f58e211a873e57235a8c170829465ccbf872db43eb854387).
  * Public source (Apache-2.0; supplemented by the newer bundled reference):
  * https://raw.githubusercontent.com/xai-org/grok-build/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/26-config-reference.md
