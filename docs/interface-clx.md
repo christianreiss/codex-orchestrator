@@ -303,7 +303,7 @@ value tables were re-checked against Claude Code 2.1.336 on 2026-12-04; the
 hidden required-value options `--launch-model-request <request>` and
 `--instruction-dirs <json>` (new in 2.1.333) are part of them. A command name
 inside a prompt, channel list or resume value stays a value; auth settings are
-inserted before the actual native subcommand. Model/effort and help detection use
+inserted before the actual native subcommand (including `accept-program [path]`, new in 2.1.337, which only edits Claude Code's local allowlist of moved or newly installed programs and is forwarded verbatim). Model/effort and help detection use
 the same consumption rules. A launch using `--append-system-prompt-file` reads
 that file and combines its text with the session identity in one native append
 argument, avoiding the native conflict between file and inline forms.

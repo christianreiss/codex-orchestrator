@@ -152,6 +152,10 @@ type flags struct {
 // made `clx sessions` hang as a literal prompt. Failing fast with "unknown
 // subcommand" is the honest answer.
 //
+// `accept-program [path]` (new in 2.1.337) edits only Claude Code's own local
+// allowlist of moved or newly installed programs; it touches no credentials, so
+// it is forwarded verbatim like the other utility subcommands.
+//
 // Re-synced against `claude --help` on claude-cli 2.1.312, 2026-10-28. Every
 // name below is one the upstream binary really parses — `config`, `login` and
 // `logout` no longer appear in its Commands list but still resolve and exit 0,
@@ -162,30 +166,31 @@ type flags struct {
 // and clx owns `update` itself. Forwarding them would let a host install an
 // arbitrary build straight past that pin.
 var reservedClaudeSubcommands = map[string]bool{
-	"auth":        true,
-	"login":       true,
-	"logout":      true,
-	"mcp":         true,
-	"config":      true,
-	"doctor":      true,
-	"resume":      true,
-	"help":        true,
-	"agents":      true,
-	"attach":      true,
-	"auto-mode":   true,
-	"gateway":     true,
-	"import":      true,
-	"logs":        true,
-	"plugin":      true,
-	"plugins":     true,
-	"project":     true,
-	"purge":       true,
-	"respawn":     true,
-	"rm":          true,
-	"setup-token": true,
-	"stop":        true,
-	"kill":        true,
-	"ultrareview": true,
+	"accept-program": true,
+	"auth":           true,
+	"login":          true,
+	"logout":         true,
+	"mcp":            true,
+	"config":         true,
+	"doctor":         true,
+	"resume":         true,
+	"help":           true,
+	"agents":         true,
+	"attach":         true,
+	"auto-mode":      true,
+	"gateway":        true,
+	"import":         true,
+	"logs":           true,
+	"plugin":         true,
+	"plugins":        true,
+	"project":        true,
+	"purge":          true,
+	"respawn":        true,
+	"rm":             true,
+	"setup-token":    true,
+	"stop":           true,
+	"kill":           true,
+	"ultrareview":    true,
 }
 
 var wrapperOwnedSubcommands = map[string]bool{
