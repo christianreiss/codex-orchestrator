@@ -2883,6 +2883,63 @@ server). Per `mcp_permission_prompt_is_auto_approved` only level 4
 authorization decision (tool annotations or `default_tools_approval_mode`), not
 part of this compatibility fix.
 
+## Native configuration maintenance (Codex 0.175.0)
+
+### Codex 0.175 scope update (2026-12-09)
+
+The Engines native-settings editor now validates the published 0.175.0 schema
+(`rust-v0.175.0`, commit `e238de1bcd1053af0d24da373a37391f5dd4df63`, SHA-256
+`c6db7d663e2e77eccd378c0415e48b4c6de88ce8ac450654c04539313e57f8a6`) plus the same
+three retained definitions as for 0.174 (`realtime.voice`,
+`tools.client_search_provider`, `features.hosted_search_policy`). Bundled SHA-256
+`921bebf584b2470d5088885f9f17a761186155ff12fde9f9a11a343859f28c28`. Upstream
+0.175 removes nothing and the feature registry retires nothing.
+
+New in 0.175, requiring an **observed** 0.175.0 host in root settings and every
+profile sidecar (structured profile `features` included), even when false:
+
+- the feature switches `pets` and `pets_creation` (stable, default on) and
+  `mcp_refresh_reason_telemetry` (under development, default off);
+- `tui.max_conversation_width` (integer 20–65535 terminal columns; unset uses the
+  full width). The TUI only reads it, it never writes it back;
+- `model_providers.<id>.usage_url`, the provider's current-user spend endpoint
+  (typically `/v1/usage/me`), read with the provider's own credentials.
+
+A 0.174 host, or one that reports no version, is refused at render/sync time
+with "codex native settings require CLI 0.175.0 or newer". Provider and MCP
+server IDs stay opaque, so an ID literally named `usage_url` does not gate.
+
+One native load rule is checked at save and render (`ModelProviderInfo::validate`,
+`codex-rs/model-provider-info`): `usage_url` must be HTTPS (or loopback HTTP)
+without user information or a fragment, and is refused on a provider with
+`requires_openai_auth = true`, `aws`, or the Amazon Bedrock / Google Cloud
+Vertex AI identity (by ID or by `name`). With `gateway_oauth` using Bearer
+`Authorization` delivery or `credential_export`, `usage_url` must also share
+`base_url`'s scheme, host and port, as `model_catalog_url` already did
+(`requires_gateway_origin`, `gateway_oauth.rs`). The built-in `openai` override
+still accepts only `model_catalog_url`. Errors name the field, never the URL.
+
+Upstream description-only changes without a fleet action: `approvals_reviewer`
+now says eligible OpenAI sessions default to `auto_review`, and the Guardian V2
+`async_classifier_conversation_token_limit` and `multi_agent_v2.disable_direct_message`
+texts were reworded.
+
+The opt-in oracle in `codex-native-175.test.ts` (`CODEX_NATIVE_TEST_BIN`) loads
+the rendered root and profile through the real 0.175 loader and checks that it
+refuses the same `usage_url` forms. Open finding: with a 0.175 binary two older
+oracles no longer match, because 0.175 loosened native rules outside the schema.
+The 0.166 keymap oracle fails because 0.175 accepts a non-ASCII key such as `é`
+(new Unicode keybinding support in `codex-rs/tui/src/keymap.rs`). The 0.171
+Guardian elastic-budget oracle fails because 0.175 dropped the
+`max_section_entry_tokens <= 9000` check (`EntryExceedsDeliveryLimit`,
+`codex-rs/guardian-context/src/budget.rs`). The central validator still enforces
+the 0.174 rules there, so it refuses values 0.175 would load, but it never passes
+anything 0.175 rejects.
+
+Source: [versioned schema](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/core/config.schema.json),
+[feature registry](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/features/src/lib.rs),
+audited 2026-12-09.
+
 ## Native configuration maintenance (Codex 0.174.0)
 
 ### Codex 0.173 and 0.174 scope update (2026-12-04)

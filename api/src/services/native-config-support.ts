@@ -1,6 +1,6 @@
 import { kimiNativeMinimum } from './kimi-native-settings.js';
 import { GROK_188_FEATURES, GROK_188_UI_FIELDS, GROK_188_MODEL_FIELDS, GROK_189_FEATURES, GROK_189_CONTEXTUAL_HINTS, GROK_193_FEATURES, GROK_193_TELEMETRY, GROK_194_FEATURES, GROK_1105_FEATURES, GROK_1106_UI_FIELDS, GROK_1106_NETWORK_FIELDS } from './grok-native-fields.js';
-import { needsCodex164, needsCodex165, needsCodex166, needsCodex167, needsCodex168, needsCodex169, needsCodex170, needsCodex171, needsCodex172, needsCodex173, needsCodex174 } from './codex-native-capabilities.js';
+import { needsCodex164, needsCodex165, needsCodex166, needsCodex167, needsCodex168, needsCodex169, needsCodex170, needsCodex171, needsCodex172, needsCodex173, needsCodex174, needsCodex175 } from './codex-native-capabilities.js';
 import type { Host } from '../db/schema.js';
 import { ValidationError } from '../http/errors.js';
 import type { Engine } from '../util/engine.js';
@@ -193,7 +193,8 @@ export function assertNativeConfigSupport(settings: unknown, host: Host | null, 
   const codex172 = engine === 'codex' && scopes.some(needsCodex172);
   const codex173 = engine === 'codex' && scopes.some(needsCodex173);
   const codex174 = engine === 'codex' && scopes.some(needsCodex174);
-  if (!root && !profile && !codex173 && !codex174 && !codex168 && !codex169 && !codex170 && !codex171 && !codex172 && !codex163 && !codex164 && !codex165 && !codex166 && !codex167) return;
+  const codex175 = engine === 'codex' && scopes.some(needsCodex175);
+  if (!root && !profile && !codex173 && !codex174 && !codex175 && !codex168 && !codex169 && !codex170 && !codex171 && !codex172 && !codex163 && !codex164 && !codex165 && !codex166 && !codex167) return;
   const raw = engine === 'codex' ? host.clientVersion : host.claudeClientVersion;
   const observed = typeof raw === 'string' ? raw.match(/\b\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?\b/)?.[0] : undefined;
   const claudeNestedNamespaces = engine === 'claude'
@@ -206,7 +207,7 @@ export function assertNativeConfigSupport(settings: unknown, host: Host | null, 
   const claudeSkillShellHook = engine === 'claude' && claudeHasSkillShellHook(record(value.native_settings).hooks);
   const claudeInterruptHook = engine === 'claude' && claudeHasInterruptHook(record(value.native_settings).hooks);
   const claudeAttributionProject = engine === 'claude' ? claudeAttributionProjectMinimum(record(value.native_settings)) : null;
-  const minimum = codex174 ? '0.174.0' : codex173 ? '0.173.0' : codex172 ? '0.172.0' : codex171 ? '0.171.0' : codex170 ? '0.170.0' : codex169 ? '0.169.0' : codex168 ? '0.168.0' : codex167 ? '0.167.0' : codex166 ? '0.166.0' : codex165 ? '0.165.0' : codex164 ? '0.164.0' : codex163 ? '0.163.0' : claudeInterruptHook ? '2.1.335' : claudeSkillShellHook ? '2.1.332' : claudeMcpHookOnFailure ? '2.1.328' : claudeDenyPrompts ? '2.1.319' : claudeAttributionProject === '2.1.318' ? '2.1.318' : claudeWriteBoundary ? '2.1.314' : claudeNestedNamespaces || claudeAttributionProject ? '2.1.305' : NATIVE_CONFIG_MIN_VERSIONS[engine];
+  const minimum = codex175 ? '0.175.0' : codex174 ? '0.174.0' : codex173 ? '0.173.0' : codex172 ? '0.172.0' : codex171 ? '0.171.0' : codex170 ? '0.170.0' : codex169 ? '0.169.0' : codex168 ? '0.168.0' : codex167 ? '0.167.0' : codex166 ? '0.166.0' : codex165 ? '0.165.0' : codex164 ? '0.164.0' : codex163 ? '0.163.0' : claudeInterruptHook ? '2.1.335' : claudeSkillShellHook ? '2.1.332' : claudeMcpHookOnFailure ? '2.1.328' : claudeDenyPrompts ? '2.1.319' : claudeAttributionProject === '2.1.318' ? '2.1.318' : claudeWriteBoundary ? '2.1.314' : claudeNestedNamespaces || claudeAttributionProject ? '2.1.305' : NATIVE_CONFIG_MIN_VERSIONS[engine];
   if (!observed || versionCompare(observed, minimum) < 0) {
     throw new ValidationError(`${engine} native settings require CLI ${minimum} or newer; observed ${observed ?? 'unreported'}. Run ${engine === 'codex' ? 'cdx' : 'clx'} update (or cron run to report an already installed version), then retry sync.`, {
       param: root ? 'settings.native_settings' : profile ? 'settings.profiles' : 'settings',

@@ -1,8 +1,8 @@
 /**
- * Codex 0.174.0 native configuration, audited 2026-12-04.
- * Schema: https://raw.githubusercontent.com/openai/codex/rust-v0.174.0/codex-rs/core/config.schema.json
- * (tag commit 2d42293d1d32079068f1e4ed8aa70fdbf146ec01)
- * Original SHA-256: f12be375858cf1f3ec0681e6a3ef3bb651c85169aeafabf4a465f5515e768016.
+ * Codex 0.175.0 native configuration, audited 2026-12-09.
+ * Schema: https://raw.githubusercontent.com/openai/codex/rust-v0.175.0/codex-rs/core/config.schema.json
+ * (tag commit e238de1bcd1053af0d24da373a37391f5dd4df63)
+ * Original SHA-256: c6db7d663e2e77eccd378c0415e48b4c6de88ce8ac450654c04539313e57f8a6.
  * The bundled copy is that file plus three definitions upstream dropped while
  * older fleet hosts still honour them, so stored values for those hosts stay
  * valid: `realtime.voice` (RealtimeVoice, from 0.173.0),
@@ -16,7 +16,7 @@ import { Ajv } from 'ajv';
 import { posix, win32 } from 'node:path';
 import { validateCodexKeymapSettings } from './codex-native-keymap.js';
 import { validateCodexMitmSettings } from './codex-native-mitm.js';
-import { validateCodexGatewayOAuth } from './codex-gateway-oauth.js';
+import { endpoint, validateCodexGatewayOAuth } from './codex-gateway-oauth.js';
 import schema from './codex-config-schema.json' with { type: 'json' };
 import { ValidationError } from '../http/errors.js';
 import { MODEL_REASONING_EFFORTS, CODEX_MODEL_DEFAULT_REASONING_EFFORTS } from './codex-model-capabilities.js';
@@ -458,6 +458,17 @@ function validateCodexModelProviders(providers: NativeSettings, path: string): v
         throw new ValidationError(`${field}.credential_file: expected an absolute ADC path on the native host`, { param: `${field}.credential_file` });
       }
     }
+    // ModelProviderInfo::validate (codex-rs/model-provider-info, rust-v0.175.0): the
+    // spend endpoint is read with the provider's own credentials, so Codex refuses
+    // it on OpenAI-authenticated, AWS, Bedrock and Google Cloud providers (matched
+    // by name too) and checks the URL. Errors name the field, never the value.
+    if (Object.hasOwn(provider, 'usage_url')) {
+      endpoint(provider.usage_url, `${field}.usage_url`);
+      if (provider.requires_openai_auth === true || Object.hasOwn(provider, 'aws') || bedrockProviderIds.has(id) || id === 'gcp'
+        || ['Amazon Bedrock', 'Amazon Bedrock Runtime', 'Google Cloud Vertex AI'].includes(String(provider.name))) {
+        throw new ValidationError(`${field}.usage_url: requires a custom provider with its own authentication; Codex 0.175 refuses it with requires_openai_auth, aws, Amazon Bedrock or Google Cloud`, { param: `${field}.usage_url` });
+      }
+    }
     const bedrock = bedrockProviderIds.has(id);
     if (Object.hasOwn(provider, 'aws') && !bedrock) {
       throw new ValidationError(`${field}.aws: provider aws is only supported for amazon-bedrock or amazon-bedrock-runtime`, { param: `${field}.aws` });
@@ -482,7 +493,7 @@ export function validateCodexMcpOAuthSemantics(servers: NativeSettings, path = '
     const server = nativeRecord(value);
     const oauth = nativeRecord(server.oauth);
     const field = `${path}.mcp_servers.${name}`;
-    // validate_http_headers_helper_grants (codex-rs/config/src/mcp_header_helper.rs, rust-v0.174.0)
+    // validate_http_headers_helper_grants (codex-rs/config/src/mcp_header_helper.rs, rust-v0.174.0, unchanged in 0.175.0)
     // runs per config layer before merging; an empty list only clears an inherited grant.
     const helperEnv = server.http_headers_helper_env_vars;
     if (Array.isArray(helperEnv) && helperEnv.length > 0) {
