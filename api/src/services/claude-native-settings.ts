@@ -29,6 +29,7 @@ const reserved: Readonly<Record<string, string>> = {
   // Only constrains native auto-updates and `claude update`, both off under managed launches.
   minimumVersion: 'Native updates are disabled; use the fleet Claude version control.',
   sshHostCommands: 'Only Claude Desktop 3.6556.0 or newer reads this setting; configure it through Desktop user or managed settings, not fleet CLI defaults.',
+  desktopMcpServersListScope: 'Only Claude Desktop v6.28899.2 or newer reads this managed policy; configure it in Desktop managed settings on the Desktop machine, not in CLI user settings.',
   disableRemotePreviewScripts: 'Only Claude Desktop managed settings can apply this policy; configure it on the Desktop machine, not in CLI user settings or on an SSH/WSL target.',
 };
 const forbiddenKeys = new Set(['__proto__', 'prototype', 'constructor']);

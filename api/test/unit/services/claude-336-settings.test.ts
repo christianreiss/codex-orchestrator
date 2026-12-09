@@ -104,4 +104,10 @@ describe('Claude 2.1.335 Interrupt hook', () => {
     expect(rendered.owned_paths).toContain('hooks.Interrupt');
     expect(forHost('2.1.336 (Claude Code)', native).partial).toMatchObject(native);
   });
+
+  it.each(['code', 'all', 'off'])('rejects managed-only desktopMcpServersListScope %j with a Desktop scope error', value => {
+    expect(() => normalizeClaudeNativeSettings({ desktopMcpServersListScope: value })).toThrow(/Claude Desktop.*managed settings/);
+    expect(() => normalizeClaudeNativeSettings({ desktopMcpServersListScope: value })).not.toThrow(/unknown/);
+    expect(() => normalize({ desktopMcpServersListScope: value })).toThrow(/desktopMcpServersListScope.*Desktop/);
+  });
 });
