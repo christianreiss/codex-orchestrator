@@ -570,7 +570,8 @@ and built-in or command status lines. Features are configured only when an
 operator supplies them; support does not turn experimental features on.
 
 The field/type registry was checked on 2026-12-04 against the published Grok
-Build **1.0.100**. The verified Linux x64 artifact prints
+Build **1.0.100**; the runner and the published stable are at **1.0.106** (see the
+[1.0.106 section](#grok-10106-stable-2026-12-09)). The verified Linux x64 1.0.100 artifact prints
 `grok 1.0.100 (a43f92cc35ed)` in an isolated home. Version-specific additions,
 the reference digest and compatibility decisions are recorded in the
 [stable 1.0.100 section](#grok-10100-stable-2026-12-04) and the earlier
@@ -2183,6 +2184,19 @@ and bundled `26-config-reference.md` describe the following controls.
   on both 1.0.89 and 1.0.92 reports the entire `dashboard` table as unknown,
   including the documented `enabled` field. The 1.0.89 dashboard guide
   documents `grouping`; its interactive visual effect remains unverified.
+
+## Grok 1.0.106 stable (2026-12-09)
+
+npm `latest` and [xAI's stable channel](https://x.ai/cli/stable) publish 1.0.106
+(alpha 1.0.109 is not used). The runner pins it with the Linux sha512 integrities
+of `@xai-official/grok-linux-x64` and `-arm64` 1.0.106 (`runner/install-grok.mjs`),
+both re-verified by hashing the downloaded packages. The Linux x64 binary prints
+`grok 1.0.106 (f5c6f2a85b5a)` in an isolated home. The help tree is byte-identical
+to 1.0.100 (86 paths), so the grammar and `testdata/grok-1.0.100-help.json` are
+unchanged. The bundled config reference now has SHA-256
+`df2ed9bef58d253dfccce3b4f55e58667b2a8a768e01883e041d10f250257c6e` (1.0.98–1.0.103:
+`6219d0a3…`); its new fields are not covered here. Grok has no login fixtures, so
+none were re-recorded.
 
 ## Grok 1.0.100 stable (2026-12-04)
 
