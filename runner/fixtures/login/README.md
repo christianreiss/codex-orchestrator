@@ -6,7 +6,7 @@ when a fixture name does not carry the current pin.
 
 ## Recorded (genuine output, pre-authentication only)
 
-Claude recorded 2026-12-04, Codex re-recorded 2026-12-09 for the 0.175.0
+Claude re-recorded 2026-12-09 for the 2.1.337 pin, Codex re-recorded 2026-12-09 for the 0.175.0
 pin, each with a throwaway `HOME` (and `CLAUDE_CONFIG_DIR` / `CODEX_HOME`,
 `TMPDIR` inside it; under a per-agent `/tmp/agents/…` work directory, whose
 output does not depend on that), the sidecar's child
@@ -19,8 +19,8 @@ left to expire.
 
 | File | CLI | Command |
 |---|---|---|
-| `claude-2.1.336-auth-login.stdout` | Claude Code 2.1.336 (runner pin; native `claude-code-linux-x64` binary from the npm package with integrity `sha512-FRGBI9JUfXRoEgA5EFko/OkC/l3zDRwEQR032v0TZSe1Ku+estWXNBdbbO/v7uZgLa8w/jSLQixJ54HwYdk1iw==`, binary SHA-256 `5d3404165dbce2799e52375361a3704151c927cdb1c7d2b42ec7847aa21f26da`, `claude --version` = `2.1.336 (Claude Code)`) | `claude auth login --claudeai` |
-| `claude-2.1.336-auth-login-email.stdout` | same | `claude auth login --claudeai --email user@example.invalid` |
+| `claude-2.1.337-auth-login.stdout` | Claude Code 2.1.337 (runner pin; native `claude-code-linux-x64` binary from the npm package with integrity `sha512-Wce/AADPVSsX4txVsbtajQ8dHgqUZo5JP6DskT91BUHEMsnzlO4oodZMXpc8skllMfIdj6s3sd6ClGQ6ebnOAg==`, binary SHA-256 `e102f5752019657477a0f39f9c8eed2bab7bf99e6adbbe4be10f939a8990e282`, `claude --version` = `2.1.337 (Claude Code)`) | `claude auth login --claudeai` |
+| `claude-2.1.337-auth-login-email.stdout` | same | `claude auth login --claudeai --email user@example.invalid` |
 | `codex-0.175.0-device-auth.stdout` | codex-cli 0.175.0 (runner pin; musl release asset whose tarball SHA-256 `9ed2110b…299c42` matches `runner/Dockerfile`, binary SHA-256 `fa832e9d70ff4dd36ae29ac1fa3bfa58f37d4a54e5c0ebfa7b05829bdadf28b0`, `codex --version` = `codex-cli 0.175.0`) | `codex login --device-auth -c cli_auth_credentials_store="file"` |
 
 Claude wrote nothing to stderr. Codex wrote nothing to stderr either: the
@@ -28,7 +28,7 @@ Claude wrote nothing to stderr. Codex wrote nothing to stderr either: the
 the home sits under `/tmp` without its own `TMPDIR`, and the sidecar uses
 `/logins`. (The 0.175.0 home lay under `/tmp/agents/…` with `TMPDIR` inside
 it; stderr stayed empty.) After the compact-link edit below, the Claude
-2.1.336 output is byte-identical to the 2.1.332 recording (and that one to
+2.1.337 output is byte-identical to the 2.1.336 and 2.1.332 recordings (and that one to
 2.1.330 apart from the email hint passed in); against 0.172.0 and 0.174.0 the Codex
 output differs only in the banner version.
 
@@ -42,16 +42,16 @@ Edits made after recording, and only these:
 
 Post-authentication output cannot be recorded without completing a real login.
 These lines are copied from strings inside the same pinned binaries, not
-observed from a run. Each was found again in the 2.1.336 / 0.175.0 binary
+observed from a run. Each was found again in the 2.1.337 / 0.175.0 binary
 (and in the 0.174.0 source, `cli/src/login.rs` and
 `login/src/device_code_auth.rs`) before it was carried forward:
 
 | File | Source string |
 |---|---|
-| `claude-2.1.336-success.synth.stdout` | `Login successful.` (unchanged since 2.1.330) |
-| `claude-2.1.336-code-shape.synth.stderr` | the non-TTY readline answer to a paste without `#` (unchanged since 2.1.330) |
-| `claude-2.1.336-code-refused.synth.stderr` | the `AuthCodeRefusedError` message, process exits 1 (unchanged since 2.1.330) |
-| `claude-2.1.336-save-failed.synth.stderr` | new in 2.1.332, unchanged in 2.1.336, see below |
+| `claude-2.1.337-success.synth.stdout` | `Login successful.` (unchanged since 2.1.330) |
+| `claude-2.1.337-code-shape.synth.stderr` | the non-TTY readline answer to a paste without `#` (unchanged since 2.1.330) |
+| `claude-2.1.337-code-refused.synth.stderr` | the `AuthCodeRefusedError` message, process exits 1 (unchanged since 2.1.330) |
+| `claude-2.1.337-save-failed.synth.stderr` | new in 2.1.332, unchanged in 2.1.337, see below |
 | `codex-0.175.0-success.synth.stdout` | `Successfully logged in` (unchanged since 0.171.0) |
 | `codex-0.175.0-device-disabled.synth.stderr` | `Error logging in: ` + `device code login is not enabled for this Codex server. Use the browser login or verify the server URL.` |
 | `codex-0.175.0-device-timeout.synth.stderr` | `Error logging in: ` + `device auth timed out after 15 minutes` |
@@ -60,10 +60,10 @@ The Codex reasons are lower-case in 0.171.0, 0.172.0, 0.174.0 and 0.175.0. The 0
 device-disabled fixture had capitalised it ("Device code…"), which hid that
 the adapter's case-sensitive match never saw the real line.
 
-`claude-2.1.336-save-failed.synth.stderr`: Claude Code 2.1.332's CHANGELOG
+`claude-2.1.337-save-failed.synth.stderr`: Claude Code 2.1.332's CHANGELOG
 says `claude auth login` no longer reports `Login successful.` when a
 claude.ai login could not be saved, and now exits 1 with what to check. In the
-2.1.332 binary (every part below is present again in 2.1.336), the `auth login` module has a new error class (telemetry
+2.1.332 binary (every part below is present again in 2.1.337), the `auth login` module has a new error class (telemetry
 `Login not saved`, outcome `cli_auth_login_not_saved`) whose message is
 `` `${heading}. ${reason}, then log in again.` ``. The heading defaults to
 `Couldn't save your login`, or is `Couldn't confirm that your login was saved`

@@ -1441,7 +1441,7 @@ OpenAI totals include both cache buckets and remain null when counts are
 missing. Thinking tokens are reported only when the native result supplies them.
 
 The registry follows the [official settings reference](https://code.claude.com/docs/en/settings-reference),
-checked against Claude Code 2.1.336 on 2026-12-04. `enforceAnthropicSignIn`,
+checked against Claude Code 2.1.337 on 2026-12-09. `enforceAnthropicSignIn`,
 `disableDirectMcpSkills`, `attributionProjectPolicy`, `disableWindowsBashCommandSplit`
 and `allowedAdminConsoleOrgUUIDs` (announced as a managed setting in 2.1.336)
 require native managed settings. Fleet user settings reject them with a scope-specific diagnostic.
