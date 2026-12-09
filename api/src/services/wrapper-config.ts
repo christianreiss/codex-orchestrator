@@ -36,6 +36,7 @@ import { readModelPolicy, type ModelPolicy } from './model-policy.js';
 import { modelLaunchCatalog } from './model-defaults.js';
 import { MODEL_TIER_OVERRIDES_KEY, tierResolver, type TierResolver } from './model-tiers.js';
 import { normalizeClaudeModelReference } from './claude-models.js';
+import { CLAUDE_AUTO_COMPACT_DEFAULT, claudeAutoCompactFragment, loadClaudeAutoCompact, type ClaudeAutoCompact } from './claude-auto-compact.js';
 import { upgradeKimiModelId } from './kimi-models.js';
 import { isTruthyFlagValue, SettingsService } from './settings.js';
 import { withSpan, type TraceSpan } from '../observability/tracing.js';
@@ -208,6 +209,8 @@ export interface WrapperConfigSettingsLoader {
   wrapperTrack(): Promise<string>;
   /** Raw `model_tier_overrides`: the launch picker sorts by the operator's placements. */
   modelTierOverrides?(): Promise<string | null>;
+  /** The fleet's Claude auto-compact choice (`claude-auto-compact.ts`); absent: the default (auto). */
+  claudeAutoCompact?(): Promise<ClaudeAutoCompact>;
 }
 
 /** No-op settings loader used when callers don't pass one. */
@@ -242,6 +245,7 @@ export function createWrapperConfigSettingsLoader(db: Database): WrapperConfigSe
     autoUpdateDefault: () => settings.getFleetAutoUpdate(),
     wrapperTrack: async () => 'stable',
     modelTierOverrides: () => settings.getRaw(MODEL_TIER_OVERRIDES_KEY),
+    claudeAutoCompact: () => loadClaudeAutoCompact(settings),
   };
 }
 
@@ -406,6 +410,7 @@ export function createWrapperConfigService(deps: WrapperConfigDeps): WrapperConf
     opts: { silent: boolean; adminTheme: string | null },
     policy: ModelPolicy,
     tiers: TierResolver,
+    autoCompact: ClaudeAutoCompact = CLAUDE_AUTO_COMPACT_DEFAULT,
   ): Record<string, unknown> {
     if (engine === 'grok')
       return {
@@ -437,6 +442,11 @@ if (engine === 'kimi') {
         silent: opts.silent,
         // Older rows may hold a raw retired ID; the wrapper exports it as ANTHROPIC_MODEL.
         claude_model_override: host.claudeModelOverride ? normalizeClaudeModelReference(host.claudeModelOverride) : null,
+        // Absent (unmanaged): auto-compact stays the user's; older wrappers ignore the key.
+        ...(() => {
+          const fragment = claudeAutoCompactFragment(autoCompact);
+          return fragment ? { claude_auto_compact: fragment } : {};
+        })(),
         admin_theme_hint: opts.adminTheme,
         model_catalog: modelLaunchCatalog(engine, policy, host.claudeClientVersion, tiers),
         ...(policy.latest_only ? { model_policy: policy } : {}),
@@ -543,6 +553,7 @@ if (engine === 'kimi') {
       fleet,
       policy,
       tierOverrides,
+      autoCompact,
     ] = await withSpan('wrapper.config.collect', { 'wrapper.engine': engine }, () =>
       Promise.all([
         activeAgentsDocSha(engine, host.agentsDocumentIdOverride ?? null),
@@ -557,6 +568,10 @@ if (engine === 'kimi') {
         readModelPolicy(deps.db, engine),
         // Unreadable placements sort by the registry tiers.
         (settings.modelTierOverrides?.() ?? Promise.resolve(null)).catch(() => null),
+        // Only Claude reads it; an unreadable row bakes the default.
+        engine === 'claude'
+          ? (settings.claudeAutoCompact?.() ?? Promise.resolve(CLAUDE_AUTO_COMPACT_DEFAULT)).catch(() => CLAUDE_AUTO_COMPACT_DEFAULT)
+          : Promise.resolve(CLAUDE_AUTO_COMPACT_DEFAULT),
       ]),
     );
     // Assigned *and* not switched off fleet-wide. A suspended engine still
@@ -631,7 +646,7 @@ if (engine === 'kimi') {
       },
       speech_input: await speechInputPolicy(deps.db, engine),
       engine_options: {
-        ...engineOptions(host, engine, { silent, adminTheme }, policy, tierResolver(tierOverrides)),
+        ...engineOptions(host, engine, { silent, adminTheme }, policy, tierResolver(tierOverrides), autoCompact),
         ...(engine === ENGINE_CODEX && freebsd ? {
           native_full_access: (await new AgentPolicyProfilesService(deps.db).enforcementForHost(host.id)).codex.sandbox_mode.value === 'danger-full-access',
         } : {}),

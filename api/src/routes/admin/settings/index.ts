@@ -14,6 +14,7 @@ import type { FastifyInstance } from 'fastify';
 import type { RouteContext } from '../../index.js';
 import { readQuotaAdvice, parseQuotaAdvice, QUOTA_ADVICE_KEY } from '../../../services/quota-advice.js';
 import { AUTO_UPDATE_ENABLED_KEY, SettingsService } from '../../../services/settings.js';
+import { CLAUDE_AUTO_COMPACT_KEY, loadClaudeAutoCompact, parseClaudeAutoCompact } from '../../../services/claude-auto-compact.js';
 import {
   ClientVersionsService,
   coerceCodexVersionToMinimum,
@@ -351,6 +352,17 @@ export async function registerAdminSettingsRoutes(
     await settings.setFlag(AUTO_UPDATE_ENABLED_KEY, enabled);
     await recordLog(ctx, 'admin.auto_update', { enabled });
     return ok({ enabled });
+  });
+
+  // ── claude-auto-compact ───────────────────────────────────────────────────
+  app.get('/admin/claude-auto-compact', { preHandler: app.requireAdmin }, async () => {
+    return ok(await loadClaudeAutoCompact(settings));
+  });
+  app.post('/admin/claude-auto-compact', { preHandler: app.requireAdmin }, async (req) => {
+    const choice = parseClaudeAutoCompact(req.body);
+    await settings.set(CLAUDE_AUTO_COMPACT_KEY, JSON.stringify(choice));
+    await recordLog(ctx, 'admin.claude_auto_compact', { mode: choice.mode, models: Object.keys(choice.models).length });
+    return ok(choice);
   });
 
   // ── insecure-approval ─────────────────────────────────────────────────────

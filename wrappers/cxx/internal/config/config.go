@@ -223,6 +223,11 @@ type EngineOptions struct {
 	ReasoningEffortOverride              *string      `json:"reasoning_effort_override,omitempty"`
 	AdminThemeHint                       *string      `json:"admin_theme_hint,omitempty"`
 	ClaudeModelOverride                  *string      `json:"claude_model_override,omitempty"`
+	// ClaudeAutoCompact is the fleet's auto-compact choice as Claude Code
+	// settings keys (top-level autoCompactWindow and/or
+	// modelSettings.<model>.autoCompactWindow). The wrapper puts it into the
+	// --settings overlay; absent means the fleet leaves it to the user.
+	ClaudeAutoCompact map[string]any `json:"claude_auto_compact,omitempty"`
 	KimiModelOverride                    *string      `json:"kimi_model_override,omitempty"`
 	KimiReasoningEffortOverride          *string      `json:"kimi_reasoning_effort_override,omitempty"`
 	GrokModelOverride                    *string      `json:"grok_model_override,omitempty"`

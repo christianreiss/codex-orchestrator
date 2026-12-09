@@ -634,3 +634,32 @@ export function hostSpawnMutation(opts: MutationOpts<{ enabled: boolean; vip_req
     ...opts,
     onSettled: (...args) => { void client.invalidateQueries({ queryKey: ['settings', 'host-spawn'] }); opts.onSettled?.(...args); } });
 }
+
+/* ─────────────────────── Claude auto-compact ─────────────────────── */
+
+export type ClaudeAutoCompactWindow = "auto" | number;
+export interface ClaudeAutoCompactValue {
+  mode: "auto" | "per_model" | "unmanaged";
+  models: Record<string, ClaudeAutoCompactWindow>;
+}
+
+export const claudeAutoCompactQueryKey = ["settings", "claude-auto-compact"] as const;
+
+export function claudeAutoCompactQuery() {
+  return createQuery<ClaudeAutoCompactValue>({
+    queryKey: claudeAutoCompactQueryKey,
+    queryFn: () => api.get<ClaudeAutoCompactValue>("/admin/claude-auto-compact"),
+  });
+}
+
+export function claudeAutoCompactMutation(opts: MutationOpts<ClaudeAutoCompactValue, ClaudeAutoCompactValue> = {}) {
+  const qc = useQueryClient();
+  return createMutation<ClaudeAutoCompactValue, Error, ClaudeAutoCompactValue>({
+    mutationFn: (value) => api.post<ClaudeAutoCompactValue>("/admin/claude-auto-compact", value),
+    ...opts,
+    onSettled: (...args) => {
+      void qc.invalidateQueries({ queryKey: claudeAutoCompactQueryKey });
+      opts.onSettled?.(...args);
+    },
+  });
+}

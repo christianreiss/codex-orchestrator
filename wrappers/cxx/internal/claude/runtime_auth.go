@@ -356,6 +356,77 @@ func runtimeAuthSettingsName(args []string) string {
 	return ""
 }
 
+// applyRuntimeAutoCompact copies the fleet's auto-compact choice into the
+// runtime overlay (Claude Code's flag settings, above user, project and local
+// settings). Claude Code 2.1.337 offers to lower the auto-compact window and
+// remembers the answer per account UUID in ~/.claude.json; in its code that
+// offer is skipped while the window comes from a source other than user
+// settings. The server sends per-model entries because a top-level "auto" in
+// flag settings is ignored there (measured with /autocompact). Only the two
+// auto-compact keys are taken; anything else in the fragment is ignored.
+func applyRuntimeAutoCompact(overlay string, fragment map[string]any) error {
+	if len(fragment) == 0 {
+		return nil
+	}
+	if overlay == "" {
+		return fmt.Errorf("apply Claude auto-compact: runtime settings overlay not found")
+	}
+	raw, err := os.ReadFile(overlay)
+	if err != nil {
+		return fmt.Errorf("apply Claude auto-compact: %w", err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return fmt.Errorf("apply Claude auto-compact: %w", err)
+	}
+	changed := false
+	if window, ok := autoCompactWindowValue(fragment["autoCompactWindow"]); ok {
+		doc["autoCompactWindow"] = window
+		changed = true
+	}
+	if models, ok := fragment["modelSettings"].(map[string]any); ok {
+		out := map[string]any{}
+		for model, entry := range models {
+			fields, ok := entry.(map[string]any)
+			if !ok || strings.TrimSpace(model) == "" {
+				continue
+			}
+			if window, ok := autoCompactWindowValue(fields["autoCompactWindow"]); ok {
+				out[model] = map[string]any{"autoCompactWindow": window}
+			}
+		}
+		if len(out) > 0 {
+			doc["modelSettings"] = out
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return fmt.Errorf("apply Claude auto-compact: %w", err)
+	}
+	if err := os.WriteFile(overlay, out, 0o600); err != nil {
+		return fmt.Errorf("apply Claude auto-compact: %w", err)
+	}
+	return nil
+}
+
+// autoCompactWindowValue accepts what Claude Code's settings schema accepts:
+// "auto" or a whole number of tokens from 100k to 1M.
+func autoCompactWindowValue(v any) (any, bool) {
+	switch t := v.(type) {
+	case string:
+		return "auto", t == "auto"
+	case float64:
+		if t == float64(int64(t)) && t >= 100_000 && t <= 1_000_000 {
+			return int64(t), true
+		}
+	}
+	return nil, false
+}
+
 // pinRuntimeSettingsPATH adds env.PATH = path to the runtime overlay. Claude
 // Code applies a settings env PATH to its own process (measured on 2.1.336:
 // its later bare-name spawns resolve through it), so a user, project or local

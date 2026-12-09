@@ -267,6 +267,10 @@ func runCaptureWithHeldAuthLeaseUsing(
 		return 1, nil, err
 	}
 	defer cleanupRuntimeAuth()
+	if err := applyRuntimeAutoCompact(runtimeSettings, cfg.EngineOptions.ClaudeAutoCompact); err != nil {
+		// The fleet's choice is a convenience: a launch without it still runs.
+		fmt.Fprintf(os.Stderr, "clx: %v; continuing with the user's auto-compact setting\n", err)
+	}
 	rtkConfig := cfg
 	if _, subcommand := NativeSubcommandIndex(args); subcommand {
 		rtkConfig = nil

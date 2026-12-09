@@ -29,6 +29,7 @@ import {
   WrapperSigningUnavailableError,
 } from '../../../src/services/wrapper-config.js';
 import type { WrapperSigner, WrapperSigningKeyService } from '../../../src/services/wrapper-signing-key.js';
+import type { ClaudeAutoCompact } from '../../../src/services/claude-auto-compact.js';
 import type {
   WrapperBinRegistry,
   BinaryBuild,
@@ -277,6 +278,26 @@ describe('wrapper-config', () => {
     const catalog = payload.engine_options.model_catalog as { models: { model: string; min_cli_version?: string }[] };
     expect(catalog.models.find(entry => entry.model === 'claude-sonnet-5-5')?.min_cli_version).toBe(offered ? '2.1.284' : undefined);
     expect(catalog.models.some(entry => entry.model === 'claude-sonnet-5')).toBe(true);
+  });
+
+  it('bakes the fleet auto-compact choice for Claude only, defaulting to auto and omitting it when unmanaged', async () => {
+    const { privateKey } = generateKeyPairSync('ed25519');
+    const signer: WrapperSigner = { kid: '1', fingerprint: FAKE_FINGERPRINT, publicKey: 'pk', sign: payload => cryptoSign(null, Buffer.from(payload), privateKey) };
+    const host = fakeHost({ engines: 'codex,claude' } as never);
+    const bake = async (choice: ClaudeAutoCompact | undefined, engine: 'claude' | 'codex' = 'claude') => {
+      const svc = createWrapperConfigService({
+        db: makeFakeDb({ hosts: [host], agents: [], agentsState: [], clientConfigs: [], skills: [], updates: [] }),
+        keyring: makeKeyring(), binaries: fakeBinaries(), signing: makeSigningService(signer), installationId: 'claude-compact',
+        settings: { silentFlag: async () => false, adminThemeHint: async () => null, autoUpdateDefault: async () => true, wrapperTrack: async () => 'stable', ...(choice ? { claudeAutoCompact: async () => choice } : {}) },
+      });
+      return (await svc.bakeForHost(host, engine, 'https://co.example')).payload.engine_options as Record<string, unknown>;
+    };
+    const models = (choice: ClaudeAutoCompact | undefined) => async () =>
+      ((await bake(choice)).claude_auto_compact as { modelSettings: Record<string, unknown> }).modelSettings;
+    expect((await models(undefined)())['claude-opus-5-5']).toEqual({ autoCompactWindow: 'auto' });
+    expect((await models({ mode: 'per_model', models: { 'claude-opus-5-5': 500000 } })())['claude-opus-5-5']).toEqual({ autoCompactWindow: 500000 });
+    expect(await bake({ mode: 'unmanaged', models: {} })).not.toHaveProperty('claude_auto_compact');
+    expect(await bake({ mode: 'auto', models: {} }, 'codex')).not.toHaveProperty('claude_auto_compact');
   });
 
   it('signs a stored retired Claude override as its official successor and keeps custom ids', async () => {

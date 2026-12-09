@@ -121,6 +121,11 @@
         "reasoning_effort_override": { "type": ["string", "null"], "enum": [null, "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] },
         "admin_theme_hint": { "type": ["string", "null"], "enum": [null, "auto", "light", "dark"] },
         "claude_model_override": { "type": ["string", "null"] },
+        "claude_auto_compact": {
+          "type": "object",
+          "description": "Fleet auto-compact choice as Claude Code settings keys (autoCompactWindow, modelSettings.<model>.autoCompactWindow); clx 0.9.241+ copies them into its --settings overlay. Absent: left to the user.",
+          "additionalProperties": true
+        },
         "kimi_model_override": { "type": ["string", "null"] },
         "kimi_reasoning_effort_override": { "type": ["string", "null"], "enum": [null, "low", "high", "max"] },
         "grok_model_override": { "type": ["string", "null"] },

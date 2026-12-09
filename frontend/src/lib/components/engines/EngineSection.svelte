@@ -26,6 +26,7 @@
   import CodexCompactionSection from "$lib/components/settings/CodexCompactionSection.svelte";
   import NativeSettingsEditor from "$lib/components/settings/NativeSettingsEditor.svelte";
   import ClaudeFleetSettings from "$lib/components/settings/ClaudeFleetSettings.svelte";
+  import ClaudeAutoCompactSection from "$lib/components/settings/ClaudeAutoCompactSection.svelte";
   import EngineAdvanced from "./EngineAdvanced.svelte";
 
   type Props = { engine: Engine; advancedOpen?: boolean };
@@ -96,6 +97,7 @@
             <p class="mb-2 mt-0.5 text-body-sm text-muted-foreground">Owned Claude Code settings are deep-merged; user-authored settings remain intact.</p>
             <ClaudeFleetSettings />
           </div>
+          <ClaudeAutoCompactSection />
         {/if}
         <p class="border-t pt-2 text-body-sm text-muted-foreground">
           Settings for a single machine live on the host.

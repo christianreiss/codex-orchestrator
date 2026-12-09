@@ -643,6 +643,8 @@ Same schema as cdx (`wrappers/schemas/host-config-v1.json`), with
   "engine_options": {
     "silent": false,
     "claude_model_override": "claude-sonnet-5",
+    // fleet auto-compact choice (cxx 0.9.241); absent = left to the user
+    "claude_auto_compact": { "modelSettings": { "claude-opus-5-5": { "autoCompactWindow": "auto" } /* …every offered model */ } },
     "admin_theme_hint": "auto",
     // bare-cxx launchpad menu (cxx 0.9.65); session_efforts carries the
     // session-only "max" on effort-capable models, including Opus/Sonnet 4.6
@@ -1338,6 +1340,41 @@ store/fetch and both settings renders. Examples include `modelSettings`,
 `maxEffortLevel`, `autoCompactWindow`, `fallbackModel`, `availableModels`,
 `ultracode`, `worktree`, `voice`, `attribution`, and plugin configuration. These
 are opt-in; an absent extension adds no native defaults or features.
+
+### Auto-compact (fleet setting)
+
+`engine_options.claude_auto_compact` carries the fleet's auto-compact choice
+(`GET|POST /admin/claude-auto-compact`, Engines → Claude → Advanced). clx
+0.9.241+ copies its `modelSettings.<model>.autoCompactWindow` entries (and a
+numeric top-level `autoCompactWindow`, which the server does not send), and
+nothing else, into the per-run `--settings` overlay. Values are `"auto"` or a
+whole number of tokens from 100k to 1M; anything else is dropped.
+
+The server always names every offered Claude model, because on 2.1.337 a
+top-level `"auto"` in flag settings is ignored: a project or user number
+still wins. A per-model `"auto"` is honoured and resolves to the model's
+tuned window. Measured with `-p "/autocompact"` against a project
+`.claude/settings.json` of 600k: per-model `"auto"` gave `auto (400k tokens)`,
+top-level `"auto"` stayed at 600k, and per-model 500k gave 500k.
+
+Precedence: while the fleet manages it, the overlay outranks user, project
+and local settings, and also `native_settings` windows and the
+`/autocompact` choice for those models. Managed policy settings still
+outrank the overlay.
+
+Why the overlay and not the deep-merged `settings.json`: Claude Code 2.1.337
+offers to lower the auto-compact window. It shows the launch notice
+"Autocompact now defaults to …" and an in-session offer, and remembers the
+answer per account UUID in `~/.claude.json` (`lowerAutoWindowAskedOf`,
+`autoCompactOffer`). In its code both are skipped while the window comes from
+a settings source other than user settings. That they stay away is read
+from the code; it has not yet been observed on a real launch.
+
+Modes: `auto` (default, also for an unset or unreadable row) sets every
+offered model to `"auto"`. `per_model` does the same and overrides the listed
+models (keys canonicalized, `[1m]` dropped). `unmanaged` sends nothing, so
+Claude Code and the user decide. Claude-only: Codex, Grok and Kimi have no
+such offer.
 
 `native_settings.fastMode: true` with the effective known model `claude-opus-4-8`
 (also its `[1m]` form) is rejected with HTTP 422 and

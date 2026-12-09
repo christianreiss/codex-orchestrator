@@ -429,6 +429,8 @@ Default spec section: [Admin (admin session cookie)](interface-api.md#admin-admi
 - `POST /admin/agents-generation-mode` — admin session, `settings.manage`: set the fleet-wide master switch for AGENTS.md/CLAUDE.md generation
 - `GET /admin/auto-update` — admin session, `settings.read`: read the fleet auto-update flag (`enabled` boolean)
 - `POST /admin/auto-update` — admin session, `settings.manage`: set the fleet auto-update flag (`enabled` boolean)
+- `GET /admin/claude-auto-compact` — admin session, `settings.read`: read the fleet Claude auto-compact choice (`mode`, `models`)
+- `POST /admin/claude-auto-compact` — admin session, `settings.manage`: set it (`mode` `auto`|`per_model`|`unmanaged`, `models` for `per_model`)
 - `GET /admin/theme` — admin session, `admin.read`: read the stored admin UI theme (`auto` default)
 - `POST /admin/theme` — admin session, `settings.manage`: set the stored admin UI theme (`auto` default)
 - `GET /admin/reverse-dns` — admin session, `settings.read`: read global reverse DNS enforcement (`enabled` boolean)
