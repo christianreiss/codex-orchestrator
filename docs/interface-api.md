@@ -3950,12 +3950,12 @@ score is `max(short, weekly)` used percent.
     weekly reset first, then the lower score, fewer sessions and the lower ID. With nothing below
     `hard_ceiling` a launch takes the least used account.
   - 5-hour accounts (2026-12-09, `rankDeadline`): an account whose newest reading has a 5-hour window can
-    spend only one window's worth at a time. Measured on a Claude Max account, a full 5-hour window is
-    about 25 weekly points. While such an account is behind its weekly pace (weekly used below the share of
-    its week that has passed), it ranks as if its week ended within 24 h. An account
-    without a 5-hour window that resets within those 24 h still goes first, and the preference ends once
-    the 5-hour account catches up with its pace. Launches and moves of running scopes use the same
-    deadline, and the reason in `recommendation.message` says "5-hour window and behind its weekly pace".
+    spend only one window's worth at a time, and an unused window is lost. Measured on a Claude Max account,
+    a full 5-hour window is about 25 weekly points. While such an account is less than one window ahead of
+    its weekly pace (weekly used below the share of its week that has passed plus 25 points), it ranks as if
+    its week ended within 24 h. An account without a 5-hour window that resets within those 24 h still goes
+    first. Further ahead the preference ends, so the 5-hour account is spread over its week. Launches and moves of running scopes use the same
+    deadline, and the reason in `recommendation.message` names the 5-hour window.
     Open drains still come first: the indicator orders only the strategy. Auto-drain selection is
     unchanged, because a drain pulls every scope and a 5-hour account cannot absorb that.
   - The score stays the gate, so an account whose 5-hour window is full is skipped until that window

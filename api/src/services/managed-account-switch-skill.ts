@@ -19,7 +19,7 @@ the pool has headroom.
 Call account_status. It returns the bound account, every account's short and
 weekly usage, the distribution policy (auto or manual; balanced, exhaust or
 reset_aware, which uses the account closest to its weekly reset first, and
-an account with a 5-hour window early while it is behind its weekly pace), a
+an account with a 5-hour window early while it is not ahead of its weekly pace), a
 pending switch and recommendation.action:
 
 - continue: keep working. In auto mode the policy moves the session itself.

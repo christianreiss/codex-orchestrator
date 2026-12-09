@@ -559,31 +559,38 @@ interface Ranked {
  * order (`rankDeadline`): as if its week ended this soon.
  */
 export const FIVE_HOUR_RANK_MS = 24 * 3_600_000;
+/**
+ * Weekly points one full 5-hour window can spend, measured on a Claude Max
+ * account 2026-12-03 to 12-09 (59 % of 5 h -> +16 weekly, 95 % -> +24,
+ * 100 % -> +23). A 5-hour account stays preferred while it is less than one
+ * such window ahead of its weekly pace, so every fresh window gets used.
+ */
+export const FIVE_HOUR_WINDOW_WEEKLY_POINTS = 25;
 const WEEK_MS = 7 * 86_400_000;
 
 /**
  * The deadline the reset-aware order compares. Usually the weekly reset
  * (`weeklyDeadline`). An account with a 5-hour window can spend only one
- * window's worth at a time: measured on a Claude Max account 2026-12-03 to
- * 12-09, a full 5-hour window is about 25 weekly points (59 % of 5 h -> +16
- * weekly, 95 % -> +24, 100 % -> +23). Kept for the end of its week, its quota
- * runs dry against the 5-hour limit while the accounts without one are
- * already full (operator report 2026-12-09). So while such an account is
- * behind its weekly pace (weekly used below the share of its week that has
- * passed), it ranks as if its week ended within FIVE_HOUR_RANK_MS. An account
- * without a 5-hour window that resets sooner still goes first. The preference
- * ends once the 5-hour account catches up with its pace. A full 5-hour window
- * puts it behind the ceilings by its score anyway, and only until that window
- * resets.
+ * window's worth at a time (FIVE_HOUR_WINDOW_WEEKLY_POINTS), and a window
+ * left unused is gone. Kept for the end of its week, its quota runs dry
+ * against the 5-hour limit while the accounts without one are already full
+ * (operator report 2026-12-09). So while such an account is less than one
+ * window ahead of its weekly pace (weekly used below the share of its week
+ * that has passed plus one window), it ranks as if its week ended within
+ * FIVE_HOUR_RANK_MS. An account without a 5-hour window that resets sooner
+ * still goes first. Further ahead the preference ends, so the 5-hour
+ * account is spread over its week instead of being run dry early. A full
+ * 5-hour window puts it behind the ceilings by its score anyway, and only
+ * until that window resets.
  */
 export function rankDeadline(account: Ranked, now: number): number | null {
   const deadline = weeklyDeadline(account.weeklyResetsAt, now);
   if (deadline === null || !account.fiveHour || typeof account.weekly !== 'number') return deadline;
   const elapsed = Math.min(1, Math.max(0, 1 - (deadline - now) / WEEK_MS));
-  return account.weekly < elapsed * 100 ? Math.min(deadline, now + FIVE_HOUR_RANK_MS) : deadline;
+  return account.weekly < elapsed * 100 + FIVE_HOUR_WINDOW_WEEKLY_POINTS ? Math.min(deadline, now + FIVE_HOUR_RANK_MS) : deadline;
 }
 
-/** Whether `rankDeadline` moved the account forward: a 5-hour account behind its weekly pace. */
+/** Whether `rankDeadline` moved the account forward: a 5-hour account within one window of its weekly pace. */
 export function fiveHourAhead(account: Ranked, now: number): boolean {
   const deadline = weeklyDeadline(account.weeklyResetsAt, now);
   return deadline !== null && (rankDeadline(account, now) ?? deadline) < deadline;
@@ -1039,7 +1046,7 @@ export function resetAwareReason(policy: AccountPolicy, account: PoolAccountView
   if (!resetAware(policy)) return '';
   const deadline = weeklyDeadline(account.weeklyResetsAt, now);
   if (deadline === null) return '';
-  if (fiveHourAhead(account, now)) return `it has a 5-hour window and is behind its weekly pace (weekly quota resets in ${untilText(deadline, now)})`;
+  if (fiveHourAhead(account, now)) return `it has a 5-hour window, which is lost when unused, and is not ahead of its weekly pace (weekly quota resets in ${untilText(deadline, now)})`;
   return `its weekly quota resets in ${untilText(deadline, now)}, the soonest with room`;
 }
 

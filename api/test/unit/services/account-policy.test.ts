@@ -162,16 +162,23 @@ describe('reset-aware strategy with a 5-hour account (operator report 2026-12-09
     expect(selectForLaunch(p, [ics(), privat, dls], 95, t)?.id).toBe(8);
   });
 
-  it('takes a 5-hour account behind its pace before a weekly-only account that resets in days', () => {
+  it('takes a 5-hour account within one window of its pace before a weekly-only account that resets in days', () => {
     expect(selectForLaunch(p, [ics(), privat], 95, t)?.id).toBe(9);
-    expect(resetAwareReason(p, { id: 9, label: 'ICS', score: 10, usable: true, weeklyResetsAt: inHours(144), weekly: 3, fiveHour: true }, t)).toMatch(/5-hour window and is behind its weekly pace/);
+    // As live at 15:45: ICS at 24 % weekly, 5.5 days left (pace 22 %), Private at 93 % with 3.9 days left.
+    const live = Date.parse('2026-12-09T15:45:00Z');
+    const icsLive: PolicyCandidate = { id: 9, score: 24, weekly: 24, fiveHour: true, active: 0, lastSelectedAt: null, weeklyResetsAt: '2026-12-15T03:00:00Z' };
+    const privatLive: PolicyCandidate = { id: 1, score: 93, weekly: 93, fiveHour: false, active: 10, lastSelectedAt: null, weeklyResetsAt: '2026-12-13T15:00:00Z' };
+    expect(selectForLaunch(p, [icsLive, privatLive], 95, live)?.id).toBe(9);
+    expect(rebalanceTarget(p, 1, [icsLive, privatLive], longAgo, live, 95)?.id).toBe(9);
+    expect(resetAwareReason(p, { id: 9, label: 'ICS', score: 10, usable: true, weeklyResetsAt: inHours(144), weekly: 3, fiveHour: true }, t)).toMatch(/5-hour window, which is lost when unused/);
     // Without a 5-hour window the same readings keep the plain reset order.
     expect(selectForLaunch(p, [ics({ fiveHour: false }), privat], 95, t)?.id).toBe(1);
   });
 
-  it('drops the preference once the 5-hour account catches up with its pace, and when its 5-hour window is full', () => {
-    // 20 % used one day into its week is ahead of the 14 % pace: back to the plain order.
-    expect(selectForLaunch(p, [ics({ weekly: 20, score: 20 }), privat], 95, t)?.id).toBe(1);
+  it('drops the preference once the 5-hour account is a window ahead of its pace, and when its 5-hour window is full', () => {
+    // One day into its week the pace is 14 %; 40 % is more than one window (25) ahead: back to the plain order.
+    expect(selectForLaunch(p, [ics({ weekly: 40, score: 40 }), privat], 95, t)?.id).toBe(1);
+    expect(selectForLaunch(p, [ics({ weekly: 38, score: 38 }), privat], 95, t)?.id).toBe(9);
     // A full 5-hour window scores 100: last, whatever its weekly room; after the reset it is back.
     expect(selectForLaunch(p, [ics({ score: 100 }), privat], 95, t)?.id).toBe(1);
   });

@@ -24,7 +24,7 @@ export const STRATEGY_OPTIONS: ReadonlyArray<{ value: PolicyStrategyName; label:
     value: "reset_aware",
     label: "Expiring first",
     hint: "Use the account closest to its weekly reset first",
-    explanation: "The account whose weekly quota resets soonest is used first, up to the soft limit, then the next soonest; a freshly reset account comes last. Quota left over at a reset is lost, so it is spent before quota that keeps for days. An account with a 5-hour window that is behind its weekly pace is used as if it reset within a day, so its windows are not left unused.",
+    explanation: "The account whose weekly quota resets soonest is used first, up to the soft limit, then the next soonest; a freshly reset account comes last. Quota left over at a reset is lost, so it is spent before quota that keeps for days. An account with a 5-hour window is used as if it reset within a day while it is less than one window ahead of its weekly pace, so its 5-hour windows are not left unused.",
   },
 ];
 
