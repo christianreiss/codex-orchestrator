@@ -6,7 +6,7 @@ The runner also pins Claude Code 2.1.336 (npm `latest`, verified on
 2026-12-04) and Grok Build
 1.0.100 (npm `latest` and the `x.ai/cli/stable` pointer, verified on 2026-12-04) and Kimi Code 2.9.0. These image pins do not change host minimum-version policy.
 
-The bundled Codex CLI is pinned to 0.174.0 (verified 2026-12-04; `codex exec --json` event sequence and shapes unchanged from 0.172.0 against a mock provider, `exec_events.rs` and `event_processor_with_jsonl_output.rs` byte-identical; the runner pins `-c approval_policy="never"`, see the probe step), matching the fleet catalog. Older
+The bundled Codex CLI is pinned to 0.175.0 (verified 2026-12-09; the `codex exec --json` event sequence and shapes were checked unchanged from 0.172.0 against a mock provider at 0.174.0, and the 0.174.0 → 0.175.0 source diff leaves the refresh code and the exec JSONL code alone and changes `codex login` only on the config-server and workload-identity paths, the recorded `--device-auth` prompt is identical apart from the banner version; the runner pins `-c approval_policy="never"`, see the probe step), matching the fleet catalog. Older
 0.154.0 runners reject `gpt-6.1-sol` with ChatGPT credentials even while
 `/health` and the gateway's `/v1/models` return success. A runner update requires
 rebuilding and recreating the `auth-runner` service; restarting the API alone
@@ -475,7 +475,7 @@ Commands (CLI pins from `runner/Dockerfile`):
   `save_failed` failure (2026-11-29). The
   credential is `.credentials.json`'s `claudeAiOauth`; the email, when
   present, comes from its `tokenAccount.emailAddress`.
-- Codex 0.174.0: `codex login --device-auth -c
+- Codex 0.175.0: `codex login --device-auth -c
   cli_auth_credentials_store="file"`. It prints
   `https://auth.openai.com/codex/device` and a one-time code; stdin is
   closed. The credential is `auth.json` as written; the email comes from
