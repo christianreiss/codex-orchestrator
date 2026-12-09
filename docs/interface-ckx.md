@@ -231,7 +231,7 @@ Process environment for every managed start: `KIMI_CODE_HOME=<private home>`,
 `cdn.kimi.com`), verify sha256, install to `~/.cxx/engines/kimi/<version>/kimi`,
 probe `kimi --version`, prune with `enginestore`. Latest pointer:
 `https://code.kimi.com/kimi-code/latest` (plain text); it returned `2.7.2` on
-2026-11-20, `2.8.1` on 2026-11-28 and `2.9.0` on 2026-12-04. Unlocked hosts (`client_version_kimi=latest`) resolve the target
+2026-11-20, `2.8.1` on 2026-11-28, `2.9.0` on 2026-12-04 and `2.9.1` on 2026-12-09. Unlocked hosts (`client_version_kimi=latest`) resolve the target
 through that pointer (`client-versions.ts`), so they install the current stable
 release on the next `ckx update`. The `2.5.3` constants (`PinnedVersion` in the
 wrapper, `KIMI_MIN_CLIENT_VERSION` in `kimi-auth.ts`) are only the first-launch
@@ -311,10 +311,10 @@ options with the initial prompt and session choice: `-S <id>` alone resumes
 the session and switches into its worktree (2.9.0 prints "Switched to
 <worktree> to resume this session").
 
-The checked-in help snapshot records actual 2.9.0 output (binary SHA-256
-`1ff0f4d4f4b335de88739e0c5e83ea139f4da813cc76e784f7d764dad350b39f`, source
-commit `914549ff404ade6c8ff5d55ad23c8d9c4fbf3e58`; restamped 2026-12-04 from
-2.8.1, whose help text for all 34 scopes is byte-identical, and before that
+The checked-in help snapshot records actual 2.9.1 output (binary SHA-256
+`238682d3febac908feba6777c2fc393fdbba7d7df173c532d2acc8e4d6d87aee`, source
+commit `7216a4ce554d24dc36c6584ff3a763d11369764c`; restamped 2026-12-09 from
+2.9.0 (all 29 scopes byte-identical), before that 2026-12-04 from 2.8.1, whose help text for all 34 scopes is byte-identical, and before that
 from 2.7.2) plus separately labeled hidden option
 and command evidence (`hidden_source_options`, `hidden_source_commands`).
 The hidden `--socket`/`--managed-by` options of `web`/`server`/`rc` are
@@ -953,6 +953,19 @@ Open points (unchanged, no code change):
 - Provider names behind the aliases (official model table, 2026-11-28):
   `kimi-for-coding` is K2.8 Preview and `kimi-for-coding-highspeed` is K2.7 Code
   Highspeed. Fleet labels stay alias-neutral because the alias target moves.
+
+### Reviewed baseline moved to 2.9.1 (2026-12-09)
+
+Stable 2.9.1 (tag `@moonshot-ai/kimi-code@2.9.1`, commit
+`7216a4ce554d24dc36c6584ff3a763d11369764c`, published 2026-12-07) is what
+`/latest` and npm `latest` serve; the runner image pins it. It is three bug
+fixes on top of 2.9.0: the help text of all 29 scopes is byte-identical, so the
+argument-boundary table below is unchanged, and `TestKimi*` (including
+`NATIVE_KIMI_ORACLE` against the 2.9.1 binary) passes. CDN manifest SHA-256
+`6326200748288a5107c4ef2a09e239511205ed0e6f270b81665b08bbbc459054`;
+linux-x64 `238682d3febac908feba6777c2fc393fdbba7d7df173c532d2acc8e4d6d87aee`,
+linux-arm64 `844819ccea479e5dfa4e96be4cba77c958fc94b109fa6bd40cd8838376567236`.
+The 2.9.0 review below stays the record of the configuration and hook deltas.
 
 ### Reviewed baseline moved to 2.9.0 (2026-12-04)
 
