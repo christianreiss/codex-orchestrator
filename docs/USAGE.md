@@ -228,6 +228,11 @@ cdx status --minimal
 ```
 
 Passing flags through to Codex works the same way you’d pass them to `codex`; `cdx` forwards your args to the Codex CLI.
+
+From Codex 0.175.0 `-c/--config` only accepts a fixed set of legacy keys; any other key
+(`cdx -c some.other.key=…`) fails with `unknown configuration field … for -c/--config`.
+Put such settings in the fleet's native config (console) or in a profile file
+`$CODEX_HOME/<name>.config.toml` and run `cdx -p <name>`. Older Codex versions accept any key.
 Known Codex subcommands (`exec`, `e`, `review`, `login`, `logout`, `mcp`, `app-server`, `completion`, `sandbox`, `debug`, `apply`, `a`, `resume`, `fork`, `cloud`, `features`, `help`, `agents`, `archive`, `unarchive`, `delete`, `queue`, `plugin`, `remote-control`, `exec-server`, `migrate-rollouts`, `migrate-nfs-db`) are reserved by the wrapper and always treated as commands. If a profile uses one of those names, run it explicitly with `cdx --profile <name> ...`.
 
 `e` is the native alias for `exec`, and `a` is the alias for `apply`.

@@ -673,6 +673,23 @@ already sitting under a fleet profile's name is left alone rather than
 overwritten. Names outside `[A-Za-z0-9_-]{1,64}` are skipped on both sides.
 `cdx <profile>` and `cdx profile <name>` resolve through the same files.
 
+### `-c/--config` is legacy-only (codex-cli 0.175.0)
+
+Codex 0.175.0 deprecates `-c/--config` and limits it to a frozen allowlist of
+legacy keys (`codex-rs/utils/cli/src/legacy_fields.rs`, openai/codex PR #65357).
+Any other key fails with `unknown configuration field ... for -c/--config`, even
+without `--strict-config`. Every key the wrapper injects itself is on the list
+(`approval_policy`, `developer_instructions`, `check_for_update_on_startup`,
+`cli_auth_credentials_store`, `mcp_servers.*`, `features.cli_resume_account_check`,
+`features.shell_tool|unified_exec|multi_agent|apply_patch_freeform`, `web_search`).
+A user-typed `cdx -c some.other.key=…` is passed through untouched
+(`nativeargs`, `agentportal/identity_args.go`) and, for the receiver, is also
+copied onto the `codex app-server` command line (`internal/codex/receiver.go`), so
+a non-legacy key now fails the launch after the lease and auth work. Put such
+settings in the fleet's native config (console) or in a profile
+`$CODEX_HOME/<name>.config.toml` and start it with `-p <name>`. The wrapper does
+not pre-check the Codex version or the key.
+
 ## Locally added MCP servers (cxx 0.9.224)
 
 Explicit host trust loss removes the fleet-owned MCP tables and their credentials from the active config. The wrapper uses the ownership manifest when available. Pre-manifest installations recognize both historical fleet server names, `cdx` and `codex-orchestrator`. Personal servers survive cleanup. An outage preserves the config.
