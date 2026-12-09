@@ -969,9 +969,10 @@ export interface PoolRecommendation {
   account_id: number | null;
   message: string;
   /**
-   * Set while the bound account is drained on purpose and still below its
-   * target: its high usage is expected, so a warning about it is noise
-   * (QUOTA/1 skips it) and the ACCOUNT/1 switch notice explains it instead.
+   * Set while the bound account is drained on purpose: below its target
+   * (`continue`, the ACCOUNT/1 switch notice explains the high usage) or at
+   * it with the move back planned (`switch`, ACCOUNT/1 follows). Either way a
+   * QUOTA/1 warning about the account asks nothing of the agent and is skipped.
    */
   drain_target_percent?: number;
 }
@@ -1056,6 +1057,7 @@ export function poolRecommendation(
       return {
         action: 'switch',
         account_id: planned.id,
+        drain_target_percent: drain.target_percent,
         message: `Account ${bound.label} reached its drain target of ${drain.target_percent}% weekly usage. The pool policy moves this session to ${planned.label} while it runs; keep working.`,
       };
   }

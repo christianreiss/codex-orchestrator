@@ -4721,9 +4721,10 @@ read-only `drains` list (`{account_id, target_percent, pull, state, started_at, 
 returning drains; `pull` is always `true`) and a read-only `hand_backs` list (`{account_id, pull, ended_at, until}` of stopped drains
 handing back); `POST /admin/accounts/policy/:engine` ignores both. `recommendation` for a session on an open
 drained account is `continue` with "being drained to N % weekly usage on purpose; keep working" and carries
-`drain_target_percent` (absent otherwise). While it does, the session gets no QUOTA/1 `warning` notice for
-that account (one more delivery that asks nothing); the `limit` notice still goes out, and a warning goes out
-once the drain no longer holds.
+`drain_target_percent`; so does the `switch` advice once the drain reached its target and the move back is
+planned (absent otherwise). While it is set, the session gets no QUOTA/1 `warning` notice for that account
+(one more delivery that asks nothing, the ACCOUNT/1 notice covers it); the `limit` notice still goes out,
+and a warning goes out once neither holds.
 
 ### Quota stops
 

@@ -16,7 +16,7 @@ import {
   runAuthVerificationWorkerTick,
   type AuthProbeScheduleMemory,
 } from './auth-verification-worker.js';
-import { quotaNoticeId, quotaNoticeContent } from './quota-worker.js';
+import { quotaNoticeId, quotaNoticeContent, quotaNoticeSkipped } from './quota-worker.js';
 import { AccountSwitchService } from '../services/account-switch.js';
 import type { OwnerMaintenanceHandler } from './owner-maintenance-handlers.js';
 import { OWNER_WORK_RETRY_MS } from './owner-worker.js';
@@ -137,12 +137,8 @@ export function createOwnerProviderMaintenance(
           .some(row => row.senderAddressId === SERVER_ADDRESS_ID && row.targetAddressId === address.id);
         if (!known) {
           const pool = await poolFor(threshold);
-          // A drained account is high on purpose: a warning about it asks
-          // nothing of the agent and is one more delivery to handle (a session
-          // moved onto it learns of the drain from ACCOUNT/1). Not marked
-          // delivered, so it goes out once the drain no longer holds; the
-          // limit notice always goes out.
-          if (level === 'warning' && pool?.drain_target_percent !== undefined) continue;
+          // Not marked delivered: the warning goes out once the drain no longer holds.
+          if (quotaNoticeSkipped(level, pool)) continue;
           const content = quotaNoticeContent(q, window, pool);
           const expires = Math.min(Date.parse(window.resets_at), Date.parse(window.observed_at) + 600_000);
           if (expires <= Date.now()) continue;

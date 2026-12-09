@@ -37,6 +37,14 @@ export async function warnQuotaSessions(db: Database, notify: (ids: string[], co
     }
   }
 }
+/**
+ * A warning about a drained account asks nothing of the agent: the account is
+ * high on purpose (a session moved onto it learns of the drain from ACCOUNT/1).
+ * The limit notice still goes out.
+ */
+export function quotaNoticeSkipped(level: 'warning' | 'limit', pool: PoolRecommendation | null | undefined): boolean {
+  return level === 'warning' && pool?.drain_target_percent !== undefined;
+}
 export function quotaNoticeContent(q: NonNullable<QuotaSnapshot>, w: QuotaWindow, pool?: PoolRecommendation | null) {
   const level = w.used_percent >= 100 ? 'limit' : 'warning';
   // In a pool, the account's limit is not the agent's limit: name the other
