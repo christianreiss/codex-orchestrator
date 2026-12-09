@@ -339,7 +339,9 @@ describe('served document size budget', () => {
       // operator decision); the Orchestrator Feedback section was cut by 74 bytes first.
       // 2026-12-04: +150 for answer-once Portal replies (feedback b655f5d1) and one retry of a
       // retryable occupancy check (feedback 8e2444b9).
-      expect(Buffer.byteLength(out.body, 'utf8')).toBeLessThan(31_550);
+      // 2026-12-09: +200 so native children never run the parent's closing cleanup (feedback 09f237f6);
+      // the Session name cross-reference was cut by 49 bytes first.
+      expect(Buffer.byteLength(out.body, 'utf8')).toBeLessThan(31_750);
       expect(out.body).toContain('Before heavy work or large delegation call `quota_get`');
       expect(out.body).toContain('report unavailable and continue authorized work');
       expect(out.body).toContain('`#reboot-safe` before `agent_reboot`');
@@ -350,7 +352,8 @@ describe('served document size budget', () => {
         return out.body.slice(start, next === -1 ? undefined : next);
       };
       expect(section('Scope Coordination').length).toBeLessThan(2_400);
-      expect(section('Agent Messaging').length).toBeLessThan(5_850);
+      // 2026-12-09: +200 for the native-child cleanup rule (feedback 09f237f6).
+      expect(section('Agent Messaging').length).toBeLessThan(6_050);
       expect(section('Git Director').length).toBeLessThan(3_100);
       expect(section('File Transfer').length).toBeLessThan(1_400);
       // 2026-10-19: +50 to name `cxx-agent` as the server: agents searched the orchestrator MCP.
@@ -457,9 +460,11 @@ describe('served document byte invariance', () => {
     // 2026-12-04: Portal instructions are answered once, interim updates via agent_portal_say (feedback
     // b655f5d1); a retryable occupancy check is retried once before it counts as unknown (feedback 8e2444b9).
     // 2026-12-07: questions on held work go through agent_send (feedback 88f9a33a).
-    expect(out.features_sha256).toBe('9f4145272b075afac4816fa21965e1cd2ea199154aa807186ec478b08a7a67b3');
-    expect(out.managed_sha256).toBe('4bdf322695bfbe2fae2b42d5d28352b381a1e78b24c096b869d3cd2423094a17');
-    expect(sha256(out.body)).toBe('426495f6b76c6fd626501c303894c15b842409e09c4bdd7cdec6d3ee4579bdbb');
+    // 2026-12-09: native children never run a closing cleanup of the shared work root, lists,
+    // worktrees or branches; only the parent removes them (feedback 09f237f6).
+    expect(out.features_sha256).toBe('857005f498f4bccbbe82915ff00fa022758a3c83979f784d376611ff1a730ed4');
+    expect(out.managed_sha256).toBe('cd38d61ca16f1f92b2795b19882aed10a863b5e2e9d2c0f239341cb36e2cc55e');
+    expect(sha256(out.body)).toBe('108f595c0d104ec67837a97b278025f735dcfe1a2720be016c8c4253672b834b');
   });
 });
 
@@ -1334,6 +1339,8 @@ describe('shared native-child and connection-proof guidance', () => {
       'A separate native transcript or worktree does not establish',
       'instead of renaming that session', 'the parent coordinates session naming',
       'A shared UUID explains attribution limits', 'historical files or a session/generation rebind',
+      'Children never run a closing cleanup, even one host or repository rules prescribe',
+      "parent's work root, lists, worktrees and branches", 'the parent removes it',
       'claim_connection_required', 'cxx communicator status', 'do not restore proof',
       'same acquire request UUID', 'Own claim of an earlier binding/resumed transcript', 'renew:true',
       'Sole agent present (owner offline 60s+', "Never a connected\nagent's active claim", 'never permits takeover'])
