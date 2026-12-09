@@ -24,7 +24,7 @@ import {
   SECRETS_ENABLED_FLAG,
   type SecretsService as SecretsServiceType,
 } from '../../../src/services/secrets.js';
-import { ConflictError, NotFoundError, ValidationError } from '../../../src/http/errors.js';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../../src/http/errors.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI } from '../../../src/util/engine.js';
 import { encrypt } from '../../../src/security/secret-box.js';
 import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
@@ -683,5 +683,101 @@ describe('secret_store / secret_delete ownership', () => {
       service.storeForHost({ slug: 'mine', name: 'x', value: 'v' }, host, ENGINE_CODEX),
     ).rejects.toBeInstanceOf(NotFoundError);
     await expect(service.deleteForHost('mine', host, ENGINE_CODEX)).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+describe('per-host secret scope (legacy DB path)', () => {
+  const seeds: SecretSeed[] = [
+    { slug: 'tower', value: 'bare' },
+    { slug: 'tower.mcp-token', value: 'mcp-plaintext' },
+    { slug: 'tower.recherche-token', value: 'recherche' },
+    { slug: 'towerx', value: 'lookalike' },
+    { slug: 'powerdns-api-key', value: 'pdns', description: 'tower dns' },
+  ];
+  const scoped = (scope: unknown): Host => ({ ...host, secretScope: scope }) as Host;
+
+  it('NULL (and a row without the column) keeps every secret visible', async () => {
+    const { service } = makeHarness(seeds);
+    for (const h of [scoped(null), host]) {
+      expect((await service.listForHost(h.id, h.secretScope)).map((s) => s.slug)).toEqual([
+        'powerdns-api-key', 'tower', 'tower.mcp-token', 'tower.recherche-token', 'towerx',
+      ]);
+      expect((await service.getForHost('powerdns-api-key', h, ENGINE_CODEX)).value).toBe('pdns');
+    }
+  });
+
+  it('an empty list hides and refuses everything', async () => {
+    const { service } = makeHarness(seeds);
+    const h = scoped([]);
+    expect(await service.listForHost(h.id, h.secretScope)).toEqual([]);
+    expect(await service.searchForHost('tower', h.id, 50, h.secretScope)).toEqual([]);
+    await expect(service.getForHost('tower', h, ENGINE_CODEX)).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it('matches exact slugs and `prefix*` entries, never a lookalike', async () => {
+    const { service } = makeHarness(seeds);
+    const exact = scoped(['tower.recherche-token']);
+    expect((await service.listForHost(exact.id, exact.secretScope)).map((s) => s.slug)).toEqual(['tower.recherche-token']);
+    const prefix = scoped(['tower.*']);
+    expect((await service.listForHost(prefix.id, prefix.secretScope)).map((s) => s.slug)).toEqual([
+      'tower.mcp-token', 'tower.recherche-token',
+    ]);
+    // `tower` matched the search words of every seed; the scope still wins.
+    expect((await service.searchForHost('tower', prefix.id, 50, prefix.secretScope)).map((s) => s.slug)).toEqual([
+      'tower.mcp-token', 'tower.recherche-token',
+    ]);
+    expect((await service.getForHost('tower.mcp-token', prefix, ENGINE_CODEX)).value).toBe('mcp-plaintext');
+    for (const slug of ['tower', 'towerx', 'powerdns-api-key'])
+      await expect(service.getForHost(slug, prefix, ENGINE_CODEX)).rejects.toMatchObject({
+        code: 'secret_out_of_scope',
+      });
+  });
+
+  it('filters before the limit, so hidden rows never eat a page', async () => {
+    const { service } = makeHarness(seeds);
+    const h = scoped(['tower.recherche-token']);
+    expect((await service.searchForHost('tower', h.id, 1, h.secretScope)).map((s) => s.slug)).toEqual([
+      'tower.recherche-token',
+    ]);
+  });
+
+  it('audits an out-of-scope read and answers the same whether or not the slug exists', async () => {
+    const { db, service, logged } = makeHarness(seeds);
+    const h = scoped(['tower.recherche-token']);
+    const existing = await service.getForHost('tower.mcp-token', h, ENGINE_CLAUDE).catch((e: unknown) => e);
+    const missing = await service.getForHost('no-such-secret', h, ENGINE_CLAUDE).catch((e: unknown) => e);
+    expect(existing).toBeInstanceOf(ForbiddenError);
+    expect(missing).toBeInstanceOf(ForbiddenError);
+    expect((existing as ForbiddenError).code).toBe((missing as ForbiddenError).code);
+    expect(logged.map((l) => [l.name, l.success, l.errorMessage])).toEqual([
+      ['secret_get:tower.mcp-token', false, 'out_of_scope'],
+      ['secret_get:no-such-secret', false, 'out_of_scope'],
+    ]);
+    expect(JSON.stringify(db.tables.get(adminEvents))).not.toContain('mcp-plaintext');
+  });
+
+  it('lets a scoped host store and delete only inside its scope', async () => {
+    const { service } = makeHarness([{ slug: 'outside', value: 'v', sourceHostId: host.id }]);
+    const h = scoped(['tower.*']);
+    await expect(
+      service.storeForHost({ slug: 'tower.new', name: 'New', value: 'v' }, h, ENGINE_CODEX),
+    ).resolves.toMatchObject({ status: 'created' });
+    await expect(
+      service.storeForHost({ slug: 'elsewhere', name: 'x', value: 'v' }, h, ENGINE_CODEX),
+    ).rejects.toMatchObject({ code: 'secret_out_of_scope' });
+    // Even a secret this host owns is out of reach once the scope excludes it.
+    await expect(service.deleteForHost('outside', h, ENGINE_CODEX)).rejects.toMatchObject({
+      code: 'secret_out_of_scope',
+    });
+    await expect(service.deleteForHost('tower.new', h, ENGINE_CODEX)).resolves.toMatchObject({ status: 'deleted' });
+  });
+
+  it('denies everything when the stored value is not a string array', async () => {
+    const { service } = makeHarness(seeds);
+    for (const broken of ['not json', 42, { tower: true }]) {
+      const h = scoped(broken);
+      expect(await service.listForHost(h.id, h.secretScope)).toEqual([]);
+      await expect(service.getForHost('tower', h, ENGINE_CODEX)).rejects.toBeInstanceOf(ForbiddenError);
+    }
   });
 });

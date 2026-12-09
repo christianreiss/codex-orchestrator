@@ -21,6 +21,7 @@ import type {
   HostsListResponse,
   HostDetailResponse,
   HostAgentsExtra,
+  HostSecretScope,
   HostListItem,
   HostDetail,
   HostInstallerPayload,
@@ -40,6 +41,7 @@ export const hostsKeys = {
   // Under ["hosts"], so the `host.updated` event refreshes it; deliberately not
   // under `detail`, whose optimistic updates cancel and rewrite that prefix.
   agentsExtra: (id: number | string) => ["hosts", "agents-extra", String(id)] as const,
+  secretScope: (id: number | string) => ["hosts", "secret-scope", String(id)] as const,
   insecure: () => ["hosts", "insecure"] as const,
 };
 
@@ -484,6 +486,33 @@ export function createHostAgentsExtraMutation(qc: QueryClient) {
       qc.setQueryData(hostsKeys.agentsExtra(vars.id), data);
     },
   });
+}
+
+// --- per-host secret scope -----------------------------------------------
+
+export function hostSecretScopeQuery(id: number | string) {
+  return createQuery<HostSecretScope>({
+    queryKey: hostsKeys.secretScope(id),
+    queryFn: () => api.get<HostSecretScope>(`/admin/hosts/${id}/secret-scope`),
+    enabled: String(id) !== "",
+  });
+}
+
+export function createHostSecretScopeMutation(qc: QueryClient) {
+  return createMutation<HostSecretScope, ApiError, { id: number | string; scope: string[] | null }>({
+    mutationFn: ({ id, scope }) => api.put<HostSecretScope>(`/admin/hosts/${id}/secret-scope`, { scope }),
+    onSuccess: (data, vars) => {
+      qc.setQueryData(hostsKeys.secretScope(vars.id), data);
+    },
+  });
+}
+
+/** One entry per line or comma; blanks dropped. The server normalizes and validates. */
+export function parseSecretScopeDraft(text: string): string[] {
+  return text
+    .split(/[\n,]/)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "");
 }
 
 // --- helpers --------------------------------------------------------------

@@ -76,6 +76,7 @@ function fakeHost(overrides: Partial<Host> = {}): Host {
     wrapperVersion: null,
     agentsDocumentIdOverride: null,
     agentsExtra: null,
+    secretScope: null,
     apiCalls: 0,
     insecureEnabledUntil: null,
     insecureGraceUntil: null,

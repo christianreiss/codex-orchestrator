@@ -510,6 +510,10 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'PATCH /admin/secrets/:id': cap('secrets.manage'),
   'DELETE /admin/secrets/:id': cap('secrets.manage'),
   'POST /admin/secrets/state': cap('secrets.manage'),
+  // A host's secret scope decides which credentials its agents may reach, so it
+  // sits with the secrets capabilities rather than with `hosts.manage`.
+  'GET /admin/hosts/:id/secret-scope': cap('secrets.read_metadata'),
+  'PUT /admin/hosts/:id/secret-scope': cap('secrets.manage'),
 
   // Git Director. Reading the registry is a fleet read; forcing a verdict
   // overrides an arbiter other agents are waiting on, and the module switch

@@ -14,7 +14,7 @@ import { HostManagementService, type InstallerInfo } from './host-management.js'
 import { makeAdminEventsWriter } from './admin-events-writer.js';
 import { daemonSettingsSchema, daemonExpired } from './host-daemon/policy.js';
 import { wsPublisher } from '../ws/publisher.js';
-import type { HostSpawnService, hostSpawnSchema, hostSpawnStatusSchema } from './host-spawn.js';
+import { spawnSecretScope, type HostSpawnService, type hostSpawnSchema, type hostSpawnStatusSchema } from './host-spawn.js';
 import type { Json } from '../control-plane/commands.js';
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -66,7 +66,13 @@ export async function prepareOwned(
       let response!: ReturnType<HostSpawnService['response']>;
       management(ctx).stageRegisterOwned(
         command,
-        { fqdn: input.fqdn, engines: input.engines, secure: input.secure, vip: false },
+        {
+          fqdn: input.fqdn,
+          engines: input.engines,
+          secure: input.secure,
+          vip: false,
+          secret_scope: spawnSecretScope(input.secret_scope, command.snapshot.hosts.get(sourceHostId)?.secretScope),
+        },
         { createOnly: true },
         ({ host, installer }) => {
           const at = now();

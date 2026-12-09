@@ -73,6 +73,7 @@ const {
   createGrokVersionMutation,
   createKimiVersionMutation,
   createModelOverrideMutation,
+  parseSecretScopeDraft,
 } = (await import(hostsModule)) as typeof import("./hosts");
 
 const clientModule: string = CLIENT_STUB;
@@ -601,5 +602,12 @@ describe("Kimi Code host integration", () => {
       { method: "POST", path: "/admin/hosts/42/model", body: { kimi_reasoning_effort_override: null } },
       { method: "POST", path: "/admin/hosts/42/kimi-version", body: { selection: "1.0.46" } },
     ]);
+  });
+});
+
+describe("parseSecretScopeDraft", () => {
+  it("splits on lines and commas, trims and drops blanks", () => {
+    assert.deepEqual(parseSecretScopeDraft(" tower.* \n\n gh-pat, wiki ,\n"), ["tower.*", "gh-pat", "wiki"]);
+    assert.deepEqual(parseSecretScopeDraft("   \n"), []);
   });
 });

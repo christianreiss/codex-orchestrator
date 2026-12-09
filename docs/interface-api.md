@@ -1484,6 +1484,7 @@ All four engine config GET/store routes share the revision contract: `revision` 
   likewise) and no value
   is ever written to a host filesystem, so a soft delete takes effect on the
   next read. All four mutations and the reveal require the owner or admin role.
+  A host can be limited to some secrets; see [Per-host secret scope](#per-host-secret-scope).
   - MCP `secret_search` requires every whitespace-separated query word to match
     a literal, case-insensitive substring in slug, name, description or tags;
     the words may match different fields. Results rank by matching field count
@@ -2024,6 +2025,55 @@ All four engine config GET/store routes share the revision contract: `revision` 
     - Changelog: `GET /admin/project-changelog`, `GET /admin/project-changelog/state`, `POST /admin/project-changelog/state`, `GET /admin/projects/{slug}/changelog`, `POST /admin/projects/{slug}/changelog`, `POST /admin/projects/{slug}/changelog/{id}`, `DELETE /admin/projects/{slug}/changelog/{id}` (see [Project changelog](#project-changelog)).
     - Files: `GET /admin/projects/{slug}/files` includes each file body for existing clients. The Documents tab uses `?projection=metadata` for the same name-ordered rows and decoded byte sizes without `content`, then loads the selected body via `GET /admin/projects/{slug}/files/{id}`. An edit sends that body’s `content_encoding` back as `encoding` (`utf8` or `base64`), including metadata-only edits. An explicit empty string with Base64 encoding represents a zero-byte file; an absent body or empty UTF-8 string is rejected. The host MCP tool `project_file_upsert` accepts the same explicit empty `content` with `encoding: "base64"`. A rejected file field carries HTTP 422 and an optional `param` at the root of the standard JSON error. Its value is `stored_name`, `content` or `encoding`. Writes: `POST /admin/projects/{slug}/files`, `DELETE /admin/projects/{slug}/files/{id}`.
     - Feedback: `GET /admin/projects/{slug}/feedback`, `POST /admin/projects/{slug}/feedback`.
+
+### Per-host secret scope
+
+An optional allowlist of fleet secrets one host may reach (`hosts.secret_scope`,
+migration 0183). Made for hosts whose agents read untrusted input, such as a
+web-research container: a prompt-injected agent there cannot list or fetch
+credentials outside the scope. Off by default and engine-neutral.
+
+- `null` (default): unrestricted, as before.
+- `[]`: no secrets at all.
+- Entries are exact slugs (`tower.recherche-token`) or a slug prefix ending in
+  `*` (`tower.*` matches `tower.a` but not `tower` or `towerx`). Entries are
+  trimmed, lowercased, de-duplicated and sorted; at most 100. A bare `*` is
+  rejected: lift the restriction with `null` instead.
+
+Enforced on the server in every host-facing secret path, for every engine:
+
+- `secret_list` and `secret_search` leave out-of-scope secrets out, before any
+  `limit`/`offset`, so `total` and paging count only visible rows. A restricted
+  host's `secret_list` adds `scope` (the entries); an unrestricted host's
+  answer is unchanged.
+- `secret_get` (and with it `cxx secret exec`), `secret_store` (and
+  `cxx secret store`) and `secret_delete` refuse a slug outside the scope with
+  `403 secret_out_of_scope`. The check runs before any lookup, so the answer
+  is the same whether or not the slug exists; inside the scope the ownership
+  rules apply unchanged. A refused `secret_get` is audited as a failed
+  `secret.read` with `error_code: "out_of_scope"` and no secret id.
+- The scope is read from the host's current row on every call, so a change
+  applies to the next call.
+- A stored value that is not a JSON string array denies every secret.
+- Admin and console paths (`/admin/secrets*`, reveal, connectors) ignore it.
+
+Routes (admin session):
+
+- `GET /admin/hosts/{id}/secret-scope` (`secrets.read_metadata`) →
+  `{host_id, fqdn, restricted, scope}` where `scope` is `null` or the entries.
+- `PUT /admin/hosts/{id}/secret-scope` (`secrets.manage`) with
+  `{scope: string[] | null}`; answers like the `GET`. Invalid entries are
+  `422 validation_failed`. Audited as `admin.host.secret_scope` (host log and
+  `host.updated` admin event) with the new entries.
+
+`host_spawn_prepare` takes optional `secret_scope` (same rules). A source host
+that is itself restricted passes its scope to the new host when none is given,
+and a requested scope may not be wider than its own (`null`, or an entry it
+does not cover, is `403 secret_scope_wider_than_source`). The scope is set only
+when the host is created; re-registration never changes it.
+
+Known limit: the managed AGENTS.md guidance still mentions the fleet-wide
+secret count to a restricted host. Values stay hidden.
 
 ## Auth + IP rules
 
@@ -6219,7 +6269,7 @@ source hosts may use it. New targets are non-VIP; source privilege is never inhe
 The server prepares installation material; the calling agent performs SSH itself.
 No SSH credentials are sent to the server and provisioning never starts an agent task.
 
-`host_spawn_prepare({fqdn, engines, secure?, client_message_id, daemon?})` creates
+`host_spawn_prepare({fqdn, engines, secure?, client_message_id, daemon?, secret_scope?})` creates
 only new hosts. Engines must be a nonempty subset of `codex|claude|grok|kimi` (all four together are supported) and obey
 fleet master switches. `secure` defaults to true; false uses the existing initial
 30-minute insecure window. Known FQDNs fail without rotation or modification.
@@ -6235,7 +6285,12 @@ one-time installer to a temporary file, checks download success, installs under
 the service user, then installs the system daemon as root with that user's signed
 config paths. Execute this script over SSH; daemon modes require root.
 
-Response: `operation_id`, `host_id`, `fqdn`, `engines`, `secure`, `daemon`,
+`secret_scope` limits the new host's MCP secret tools; see
+[Per-host secret scope](#per-host-secret-scope). A restricted source host passes
+its own scope on and cannot create a wider one.
+
+Response: `operation_id`, `host_id`, `fqdn`, `engines`, `secure`, `secret_scope`
+(only when requested), `daemon`,
 `installer` (token, URL, command, expiry), `setup_script` and `setup_steps`.
 `host_spawn_status({operation_id})` is scoped to the source host and reports
 `state` (`registered|installer_downloaded|installed`; `installer_downloaded` means the launcher passed its preflight and claimed the installer), `installer_used`,

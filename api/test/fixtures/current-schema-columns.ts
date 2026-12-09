@@ -302,5 +302,10 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!/'ALTER TABLE host_daemon_sessions ADD COLUMN standing_name VARCHAR\(96\) NULL'/.test(standing))
     throw new Error('Migration 0182 standing daemon agents inventory changed; cannot project the bootstrap schema');
   tables.get('host_daemon_sessions')!.add('standing_name');
+  // Migration 0183 gives a host an optional secret scope.
+  const secretScope = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0183_host_secret_scope.sql'), 'utf8');
+  if (!/'ALTER TABLE hosts ADD COLUMN secret_scope JSON NULL'/.test(secretScope))
+    throw new Error('Migration 0183 host secret scope inventory changed; cannot project the bootstrap schema');
+  tables.get('hosts')!.add('secret_scope');
   return tables;
 }

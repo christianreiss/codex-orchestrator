@@ -761,4 +761,34 @@ describe('owner canonical content metadata', () => {
     await service.deleteForHost('owner-secret', host, 'codex');
     await expect(service.getForHost('owner-secret', host, 'codex')).rejects.toThrow('No such secret');
   });
+  it('enforces the host secret scope from owner state, even against a stale request host row', async () => {
+    const h = setup(),
+      service = new SecretsService({ db: h.db, keyring: testKeyring() }),
+      // The request resolved the host before an operator narrowed its scope.
+      stale = { id: 1, secretScope: null } as Host;
+    await service.setEnabled(true);
+    await service.storeForHost({ slug: 'owner.allowed', name: 'Allowed', value: 'allowed value' }, stale, 'codex');
+    await service.storeForHost({ slug: 'elsewhere', name: 'Elsewhere', value: 'hidden value' }, stale, 'codex');
+    await mutateOwnerState(h.owner, { kind: 'test.secret-scope', payload: {}, prepare(ctx) {
+      ctx.draft.upsert('hosts', { ...ctx.draft.table('hosts').get(1)!, secretScope: ['owner.*'] });
+      return null;
+    } });
+    expect((await service.getForHost('owner.allowed', stale, 'codex')).value).toBe('allowed value');
+    for (const slug of ['elsewhere', 'missing'])
+      await expect(service.getForHost(slug, stale, 'codex')).rejects.toMatchObject({ code: 'secret_out_of_scope' });
+    await expect(
+      service.storeForHost({ slug: 'elsewhere', name: 'x', value: 'overwrite' }, stale, 'codex'),
+    ).rejects.toMatchObject({ code: 'secret_out_of_scope' });
+    await expect(service.deleteForHost('elsewhere', stale, 'codex')).rejects.toMatchObject({ code: 'secret_out_of_scope' });
+    const host = h.state.snapshot().hosts.get(1)!;
+    expect((await service.listForHost(1, host.secretScope)).map((s) => s.slug)).toEqual(['owner.allowed']);
+    const events = (h.fake.tables.get(schema.adminEvents) ?? []) as Array<{ type: string; payload: unknown }>;
+    const denials = events.filter(
+      (event) => event.type === 'secret.read' && (event.payload as { error_code?: string }).error_code === 'out_of_scope',
+    );
+    expect(denials.map((event) => event.payload)).toEqual([
+      expect.objectContaining({ slug: 'elsewhere', secret_id: null }),
+      expect.objectContaining({ slug: 'missing', secret_id: null }),
+    ]);
+  });
 });

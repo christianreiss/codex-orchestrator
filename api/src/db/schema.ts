@@ -74,6 +74,8 @@ export const hosts = mysqlTable(
     agentsDocumentIdOverride: bigint('agents_document_id_override', { mode: 'number', unsigned: true }),
     /** Optional operator-authored instructions appended to this host's served AGENTS/CLAUDE.md (migration 0126). */
     agentsExtra: text('agents_extra'),
+    /** Optional secret allowlist (migration 0183): exact slugs or `prefix*`; NULL = unrestricted, [] = none. See services/secret-scope.ts. */
+    secretScope: json('secret_scope'),
     apiCalls: bigint('api_calls', { mode: 'number', unsigned: true }).notNull().default(0),
     insecureEnabledUntil: datetime('insecure_enabled_until'),
     insecureGraceUntil: datetime('insecure_grace_until'),

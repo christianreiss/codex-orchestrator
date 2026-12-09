@@ -493,6 +493,8 @@ Default spec section: [Admin (admin session cookie)](interface-api.md#admin-admi
 - `POST /admin/hosts/{id}/codex-version` — admin session, `hosts.manage`: set per-host Codex version override (`selection: "global"|"fleet"|"default"|"<x.y.z>"`)
 - `POST /admin/hosts/{id}/claude-version` — admin session, `hosts.manage`: set per-host Claude Code version override
 - `GET /admin/hosts/{id}/agents-extra` — admin session, `hosts.read`: read the per-host extra AGENTS text
+- `GET /admin/hosts/{id}/secret-scope` — admin session, `secrets.read_metadata`: read the host's secret scope `{host_id, fqdn, restricted, scope}` ([spec](interface-api.md#per-host-secret-scope))
+- `PUT /admin/hosts/{id}/secret-scope` — admin session, `secrets.manage`: set (`scope: [...]`) or lift (`scope: null`) the host's secret scope ([spec](interface-api.md#per-host-secret-scope))
 - `POST /admin/hosts/{id}/agents-version` — admin session, `hosts.manage`: set per-host AGENTS document override (`selection: "global"|"fleet"|"default"|<version_id>`)
 - `POST /admin/hosts/{id}/insecure/disable` — admin session, `hosts.activate_insecure`: closes window immediately and clears grace
 - `POST /admin/hosts/insecure/extend` — admin session, `hosts.activate_insecure`: for active insecure hosts, resets each active window to `now + insecure_window_minutes`
