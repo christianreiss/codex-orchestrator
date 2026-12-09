@@ -37,7 +37,9 @@ def test_access_only_projection_is_private_and_environment_is_allowlisted(tmp_pa
         assert (native / "device_id").read_text() == "a" * 32
         config = tomllib.loads((native / "config.toml").read_text())
         assert config["providers"]["managed:kimi-code"]["oauth"] == {"storage": "file", "key": "oauth/kimi-code", "oauth_host": "https://auth.kimi.com"}
-        assert config["models"]["kimi-code/k3"]["model"] == "k3"
+        assert config["models"]["kimi-code/k3.1-pro"]["model"] == "k3.1-pro"
+        assert config["models"]["kimi-code/k3.1-pro"]["max_context_size"] == 1048576
+        assert not {"kimi-code/k3", "kimi-code/k3-256k"} & config["models"].keys()
         assert config["permission"]["rules"] == [{"decision": "deny", "scope": "user", "pattern": "*"}]
         assert env["KIMI_DISABLE_TELEMETRY"] == env["KIMI_CODE_NO_AUTO_UPDATE"] == "1"
         assert not {"KIMI_MODEL_API_KEY", "KIMI_CODE_OAUTH_HOST", "RUNNER_SHARED_SECRET"} & env.keys()
@@ -105,18 +107,26 @@ def test_rejects_invalid_or_tool_output(raw):
     assert kimi.parse_result(raw) is None
 
 
+@pytest.mark.parametrize("model", ["k3", "k3-256k", "kimi-code/k3"])
+def test_retired_models_are_unknown(model):
+    # Retired 2026-12-18; the API heals stored and requested ids to k3.1-pro first.
+    with pytest.raises(HTTPException) as error:
+        kimi.model_alias(model)
+    assert error.value.status_code == 400
+
+
 def test_exec_parses_output_and_always_cleans_home():
     seen = {}
     def run(cmd, **kwargs):
         seen.update(kwargs["env"])
         assert cmd[cmd.index("-p") + 1] == "-literal prompt"
-        assert cmd[cmd.index("-m") + 1] == "kimi-code/k3"
+        assert cmd[cmd.index("-m") + 1] == "kimi-code/k3.1-pro"
         assert "--auto" not in cmd
         assert "tools: []" in Path(cmd[cmd.index("--agent-file") + 1]).read_text()
         assert Path(seen["KIMI_CODE_HOME"], "SYSTEM.md").read_text() == "Only text"
         return subprocess.CompletedProcess(cmd, 0, '{"role":"assistant","content":"OK"}', '')
     with patch("app.run_prompt_process", side_effect=run):
-        result = app._exec_prompt(app.ExecRequest(engine="kimi", auth_json=auth(), prompt="-literal prompt", model="k3", system="Only text"))
+        result = app._exec_prompt(app.ExecRequest(engine="kimi", auth_json=auth(), prompt="-literal prompt", model="k3.1-pro", system="Only text"))
     assert result["status"] == "ok" and result["output"] == "OK"
     assert result["usage_known"] is False and result["finish_reason"] is None
     assert not Path(seen["HOME"]).exists()

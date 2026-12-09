@@ -120,7 +120,7 @@ assert os.path.exists(os.path.join(os.environ['KIMI_CODE_HOME'],'credentials','k
 print(json.dumps({'role':'assistant','content':json.dumps({'kind':'answer','text':'OK'})}))
 '''
         with patch.object(chatty, "commands", lambda *_: ([sys.executable, "-c", script], None, None)):
-            response = TestClient(app).post("/chatty/turn", json={"protocol": 1, "engine": "kimi", "model": "k3", "prompt": "hi",
+            response = TestClient(app).post("/chatty/turn", json={"protocol": 1, "engine": "kimi", "model": "k3.1-pro", "prompt": "hi",
                 "auth_json": {"kimi_code": {"access_token": "test", "expires_at": time.time()+1800}, "device_id": "b"*32}})
         self.assertEqual(200, response.status_code, response.text)
         self.assertEqual("OK", response.json()["response"]["text"])
@@ -129,8 +129,8 @@ print(json.dumps({'role':'assistant','content':json.dumps({'kind':'answer','text
     def test_kimi_command_selects_stream_json(self):
         import kimi
         with tempfile.TemporaryDirectory() as home:
-            payload = chatty.TurnRequest(protocol=1, engine="kimi", model="k3", auth_json={}, prompt="hi")
+            payload = chatty.TurnRequest(protocol=1, engine="kimi", model="k3.1-pro", auth_json={}, prompt="hi")
             cmd, stdin, output = chatty.commands(payload, home, "claude", grok, kimi)
             self.assertEqual("stream-json", cmd[cmd.index("--output-format")+1])
-            self.assertEqual("kimi-code/k3", cmd[cmd.index("-m")+1])
+            self.assertEqual("kimi-code/k3.1-pro", cmd[cmd.index("-m")+1])
             self.assertIsNone(stdin)

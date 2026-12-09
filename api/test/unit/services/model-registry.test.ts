@@ -38,7 +38,7 @@ import {
   GROK_MODEL_REASONING_EFFORTS,
   GROK_SUPPORTED_MODELS,
 } from '../../../src/services/grok-models.js';
-import { KIMI_DEFAULT_MODEL, KIMI_SUPPORTED_MODELS, KIMI_MODEL_REASONING_EFFORTS, KIMI_MODEL_DEFAULT_REASONING_EFFORTS } from '../../../src/services/kimi-models.js';
+import { KIMI_DEFAULT_MODEL, KIMI_SUPPORTED_MODELS, KIMI_MODEL_REASONING_EFFORTS, KIMI_MODEL_DEFAULT_REASONING_EFFORTS, normalizeKimiModel } from '../../../src/services/kimi-models.js';
 import { modelTier, tierResolver } from '../../../src/services/model-tiers.js';
 import { normalizeSettings } from '../../../src/services/config-normalizer.js';
 import { normalizeClaudeNativeSettings } from '../../../src/services/claude-native-settings.js';
@@ -182,6 +182,24 @@ describe('deprecated models (2026-11-28)', () => {
   it('ignores a tier placement stored for a removed id', () => {
     const resolver = tierResolver(JSON.stringify({ claude: { 'claude-opus-4-5-20251101': 1 } }));
     expect(resolver.tier('claude', 'claude-opus-5-5')).toBe(4);
+  });
+});
+
+describe('retired Kimi K3 and K3 256K (2026-12-18)', () => {
+  it('leaves every offered list, tier row and family, and heals both to K3.1 Pro', () => {
+    for (const gone of ['k3', 'k3-256k']) {
+      expect(KIMI_SUPPORTED_MODELS).not.toContain(gone);
+      expect(modelDefaultsCatalog('kimi').map((entry) => entry.model)).not.toContain(gone);
+      expect(KIMI_MODEL_REASONING_EFFORTS).not.toHaveProperty(gone);
+      expect(normalizeKimiModel(gone)).toBe('k3.1-pro');
+      expect(modelTier('kimi', gone)).toBeNull();
+    }
+    expect(upgradeMap('kimi')).toEqual({ k3: 'k3.1-pro', 'k3-256k': 'k3.1-pro' });
+    expect(registryModels('kimi').map((entry) => entry.family)).not.toContain('k3');
+  });
+
+  it('ignores a tier placement stored for a retired Kimi id', () => {
+    expect(tierResolver(JSON.stringify({ kimi: { k3: 5 } })).tier('kimi', 'k3.1-pro')).toBe(3);
   });
 });
 

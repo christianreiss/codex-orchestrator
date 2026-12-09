@@ -72,7 +72,7 @@ describe('Kimi native model metadata consumer', () => {
     const model = nativeModel(models[`kimi-code/${id}`]!);
     expect(model.spec.capability.thinking).toBe(true);
     expect(model.spec.capability.image_in).toBe(true);
-    expect(model.spec.capability.video_in).toBe(id !== 'k3-256k');
+    expect(model.spec.capability.video_in).toBe(true);
     expect(model.spec.capability.audio_in).toBe(false);
     expect(model.spec.capability.tool_use).toBe(true);
     expect(model.spec.thinking?.alwaysThinking).toBe(id.startsWith('k3.1-pro'));
@@ -87,7 +87,7 @@ describe('Kimi native model metadata consumer', () => {
     for (const effort of ['low', 'high', 'max']) expect(effectiveEffort(model, effort)).toBe(effort);
     expect(effectiveEffort(model, 'off')).toBe('max');
     expect(effectiveEffort(model, undefined, { enabled: false })).toBe('max');
-    expect(effectiveEffort(nativeModel(models['kimi-code/k3']!), 'off')).toBe('off');
+    expect(effectiveEffort(nativeModel(models['kimi-code/kimi-for-coding']!), 'off')).toBe('off');
   });
 
   it('clears obsolete Highspeed effort settings and exposes no adjustable effort', () => {
@@ -124,7 +124,7 @@ describe('Kimi native model metadata consumer', () => {
 
   it('heals an obsolete Highspeed host effort override in the real host render path', () => {
     const output = renderTomlForHost({
-      settings: { model: 'k3', reasoning_effort: 'max' }, engine: 'kimi',
+      settings: { model: 'kimi-for-coding', reasoning_effort: 'max' }, engine: 'kimi',
       host: { id: 7, fqdn: 'test.example', secure: 1, kimiClientVersion: '2.6.2', kimiModelOverride: 'kimi-for-coding-highspeed', kimiReasoningEffortOverride: 'high' } as never,
       baseUrl: 'https://coord.example', apiKey: 'not-a-real-key', home: '/home/test',
     });
@@ -136,13 +136,13 @@ describe('Kimi native model metadata consumer', () => {
     const custom = { provider: 'custom', model: 'private-model', capabilities: ['audio_in'], max_context_size: 262144 };
     const overrides = { capabilities: ['thinking', 'image_in'], support_efforts: ['low', 'high'], default_effort: 'low' };
     const output = kimiSettingsDocument(normalizeKimiSettings({ native_settings: { models: {
-      custom, 'kimi-code/k3': { display_name: 'My model', overrides },
+      custom, 'kimi-code/kimi-for-coding': { display_name: 'My model', overrides },
     } } }));
     const entries = output.models as Record<string, Row>;
     expect(entries.custom).toEqual(custom);
     expect(nativeModel(entries.custom!).spec.capability.audio_in).toBe(true);
-    expect(entries['kimi-code/k3']).toMatchObject({ display_name: 'My model', overrides });
-    const base = nativeModel(entries['kimi-code/k3']!);
+    expect(entries['kimi-code/kimi-for-coding']).toMatchObject({ display_name: 'My model', overrides });
+    const base = nativeModel(entries['kimi-code/kimi-for-coding']!);
     expect(effectiveEffort(base)).toBe('low');
     expect(effectiveSpec(base).capability.video_in).toBe(false);
     expect(base.spec.capability.video_in).toBe(true);
@@ -166,13 +166,13 @@ describe('Kimi effort authoring versus stored projection', () => {
 
   it('rejects unsupported effort and conflicting controls instead of discarding authored input', () => {
     const service = new ClientConfigService({} as never);
-    expect(() => service.render({ model: 'k3', reasoning_effort: 'bogus' }, 'kimi')).toThrow();
-    expect(() => service.render({ model: 'k3', native_settings: { thinking: { effort: 'bogus' } } }, 'kimi')).toThrow();
-    expect(() => service.render({ model: 'k3', reasoning_effort: 'high', native_settings: { thinking: { effort: 'low' } } }, 'kimi')).toThrow();
+    expect(() => service.render({ model: 'kimi-for-coding', reasoning_effort: 'bogus' }, 'kimi')).toThrow();
+    expect(() => service.render({ model: 'kimi-for-coding', native_settings: { thinking: { effort: 'bogus' } } }, 'kimi')).toThrow();
+    expect(() => service.render({ model: 'kimi-for-coding', reasoning_effort: 'high', native_settings: { thinking: { effort: 'low' } } }, 'kimi')).toThrow();
   });
 
   it.each(['on', 'off'])('renders native %s through generic and host paths without changing enabled or custom model overrides', effort => {
-    const settings = { model: 'k3', native_settings: { thinking: { effort, enabled: false }, models: {
+    const settings = { model: 'kimi-for-coding', native_settings: { thinking: { effort, enabled: false }, models: {
       custom: { model: 'custom', overrides: { capabilities: ['audio_in'] } },
     } } };
     const service = new ClientConfigService({} as never);
@@ -183,15 +183,15 @@ describe('Kimi effort authoring versus stored projection', () => {
       expect(output.content).toContain('enabled = false');
       expect(output.settings.native_settings).toEqual(settings.native_settings);
     }
-    expect(effectiveEffort(nativeModel((kimiSettingsDocument(rendered.settings).models as Record<string, Row>)['kimi-code/k3']!), effort)).toBe(effort === 'on' ? 'max' : 'off');
-    expect(effectiveEffort(nativeModel((kimiSettingsDocument(rendered.settings).models as Record<string, Row>)['kimi-code/k3']!), undefined, settings.native_settings.thinking)).toBe('off');
+    expect(effectiveEffort(nativeModel((kimiSettingsDocument(rendered.settings).models as Record<string, Row>)['kimi-code/kimi-for-coding']!), effort)).toBe(effort === 'on' ? 'high' : 'off');
+    expect(effectiveEffort(nativeModel((kimiSettingsDocument(rendered.settings).models as Record<string, Row>)['kimi-code/kimi-for-coding']!), undefined, settings.native_settings.thinking)).toBe('off');
   });
 
   it('lets the explicit defaults API replace an earlier native effort without retaining a conflicting control', async () => {
     const db = createDbFake();
     const service = new ClientConfigService(db as never);
-    await service.store({ settings: { model: 'k3', native_settings: { thinking: { effort: 'low', enabled: false } } }, expected_revision: null }, null, 'kimi');
-    expect(await new ModelDefaultsService(db as never).set('kimi', { model: 'k3', reasoning_effort: 'high' }))
+    await service.store({ settings: { model: 'kimi-for-coding', native_settings: { thinking: { effort: 'low', enabled: false } } }, expected_revision: null }, null, 'kimi');
+    expect(await new ModelDefaultsService(db as never).set('kimi', { model: 'kimi-for-coding', reasoning_effort: 'high' }))
       .toMatchObject({ reasoning_effort: 'high' });
     const rows = db.tables.get(clientConfigDocuments)!;
     const latest = rows.find(row => row.id === Math.max(...rows.map(row => Number(row.id))))!;
@@ -216,9 +216,49 @@ describe('Kimi effort authoring versus stored projection', () => {
 
   it('returns malformed historical effort for correction without changing body/hash', async () => {
     const db = createDbFake();
-    const row = { id: 1, engine: 'kimi', settings: { model: 'k3', reasoning_effort: 'bogus' }, body: 'historical TOML', sha256: 'historical SHA', updatedAt: '2026-11-17T00:00:00Z' };
+    const row = { id: 1, engine: 'kimi', settings: { model: 'kimi-for-coding', reasoning_effort: 'bogus' }, body: 'historical TOML', sha256: 'historical SHA', updatedAt: '2026-11-17T00:00:00Z' };
     db.tables.set(clientConfigDocuments, [row]);
     expect(await new ClientConfigService(db as never).adminFetch('kimi')).toMatchObject({ content: row.body, sha256: row.sha256,
       settings: row.settings, validation_error: { code: 'validation_failed', param: 'settings.reasoning_effort' } });
+  });
+});
+
+describe('K3 and K3 256K retirement (2026-12-18)', () => {
+  const row = (settings: ReturnType<typeof normalizeKimiSettings>, id: string) =>
+    (kimiSettingsDocument(settings).models as Record<string, Row>)[`kimi-code/${id}`]!;
+
+  it.each(['k3', 'k3-256k'])('heals a stored %s to K3.1 Pro and keeps its compatible effort', id => {
+    const settings = normalizeKimiSettings({ model: id, reasoning_effort: 'low' }, true);
+    expect(settings).toMatchObject({ model: 'k3.1-pro', reasoning_effort: 'low' });
+    expect(renderKimiSettings(settings)).toContain('default_model = "kimi-code/k3.1-pro"');
+    expect(Object.keys(kimiSettingsDocument(settings).models as Row)).not.toContain(`kimi-code/${id}`);
+  });
+
+  it('keeps the 256K window of a healed K3 256K and the full window of a healed K3', () => {
+    expect(normalizeKimiSettings({ model: 'k3-256k' }, true).context_window).toBe(262144);
+    expect(normalizeKimiSettings({ model: 'k3' }, true).context_window).toBe(1048576);
+    const output = renderTomlForHost({ settings: { model: 'kimi-for-coding' }, engine: 'kimi',
+      host: { kimiClientVersion: '2.9.0', kimiModelOverride: 'k3-256k' } as never, baseUrl: null, apiKey: null });
+    expect(output.content).toContain('default_model = "kimi-code/k3.1-pro"');
+    expect(output.content).toMatch(/\[models\."kimi-code\/k3\.1-pro"\][\s\S]*?max_context_size = 262144/);
+  });
+
+  it('turns a stored thinking-off K3 selection into always-thinking K3.1 Pro in the native consumer', () => {
+    const settings = normalizeKimiSettings({ model: 'k3', native_settings: { thinking: { effort: 'off', enabled: false } } }, true);
+    expect(settings.model).toBe('k3.1-pro');
+    const model = nativeModel(row(settings, 'k3.1-pro'));
+    expect(effectiveEffort(model, 'off')).toBe('max');
+    expect(effectiveEffort(model, undefined, { enabled: false })).toBe('max');
+  });
+
+  it('drops stored managed entries of retired models and moves pool references to the successor', () => {
+    const settings = normalizeKimiSettings({ model: 'k3', native_settings: {
+      models: { 'kimi-code/k3': { display_name: 'Old' }, 'kimi-code/k3-256k': { overrides: { capabilities: ['thinking'] } } },
+      secondary_model: { default_model: 'fast', models: { fast: 'kimi-code/k3-256k', other: 'kimi-code/kimi-for-coding' } },
+    } }, true);
+    const document = kimiSettingsDocument(settings);
+    expect(Object.keys(document.models as Row)).not.toContain('kimi-code/k3');
+    expect(Object.keys(document.models as Row)).not.toContain('kimi-code/k3-256k');
+    expect(document.secondary_model).toEqual({ default_model: 'fast', models: { fast: 'kimi-code/k3.1-pro', other: 'kimi-code/kimi-for-coding' } });
   });
 });

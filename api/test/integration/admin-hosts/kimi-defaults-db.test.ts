@@ -134,7 +134,7 @@ describe.skipIf(!handle)(
       const authored = await configs.store(
         {
           settings: {
-            model: 'k3',
+            model: 'kimi-for-coding',
             reasoning_effort: 'low',
             orchestrator_mcp_enabled: false,
             mcp_servers: [{ name: 'operator', command: 'operator-mcp', args: ['--local'] }],
@@ -153,7 +153,7 @@ describe.skipIf(!handle)(
       expect(await configs.adminFetch(ENGINE_KIMI)).toMatchObject({
         sha256: authored.sha256,
         settings: {
-          model: 'k3',
+          model: 'kimi-for-coding',
           reasoning_effort: 'low',
           orchestrator_mcp_enabled: false,
           mcp_servers: [expect.objectContaining({ name: 'operator', command: 'operator-mcp' })],
@@ -205,7 +205,7 @@ describe.skipIf(!handle)(
         sourceHostId,
         engine,
       ) {
-        if (engine === ENGINE_KIMI && (payload.settings as { model?: string }).model === 'k3') {
+        if (engine === ENGINE_KIMI && (payload.settings as { model?: string }).model === 'kimi-for-coding') {
           authorStoreCalls += 1;
         }
         return originalStore.call(this, payload, sourceHostId, engine);
@@ -215,7 +215,7 @@ describe.skipIf(!handle)(
       const authored = configs.store(
         {
           settings: {
-            model: 'k3',
+            model: 'kimi-for-coding',
             reasoning_effort: 'low',
             orchestrator_mcp_enabled: false,
             mcp_servers: [{ name: 'operator-race', command: 'local-policy-mcp' }],
@@ -233,7 +233,7 @@ describe.skipIf(!handle)(
       await Promise.all([initialization, authored]);
       expect(await configs.adminFetch(ENGINE_KIMI)).toMatchObject({
         settings: {
-          model: 'k3',
+          model: 'kimi-for-coding',
           reasoning_effort: 'low',
           orchestrator_mcp_enabled: false,
           mcp_servers: [expect.objectContaining({ name: 'operator-race', command: 'local-policy-mcp' })],

@@ -82,7 +82,7 @@ describe('Kimi canonical and runtime contracts', () => {
     expect(rendered.content).toContain('telemetry = false');
     expect(rendered.content).not.toMatch(/sandbox_mode|approval_policy|mcp_servers/);
     expect(rendered.owned_paths).toContain('default_model');
-    expect(modelDefaultsCatalog('kimi').map((m) => m.model)).toHaveLength(6);
+    expect(modelDefaultsCatalog('kimi').map((m) => m.model)).toEqual(['k3.1-pro', 'k3.1-pro-highspeed', 'kimi-for-coding', 'kimi-for-coding-highspeed']);
   });
   it('respects each model context ceiling and persists supported window selections', () => {
     const service = new ClientConfigService({} as Database);

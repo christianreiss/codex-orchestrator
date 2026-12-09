@@ -52,7 +52,7 @@ import { daemonExecutionEnabled } from './host-daemon/policy.js';
 import { compareWrapperVersions, highestVersion, hostRunningWrapperVersion } from './wrapper-rollout.js';
 import { DEFAULT_CODEX_MODEL } from './codex-model-upgrades.js';
 import { GROK_DEFAULT_MODEL } from './grok-models.js';
-import { KIMI_DEFAULT_MODEL } from './kimi-models.js';
+import { KIMI_DEFAULT_MODEL, upgradeKimiModelId } from './kimi-models.js';
 import { normalizeClaudeModel, normalizeStoredModel } from './config-normalizer.js';
 import { codexModelUpgradesForHost } from './codex-model-support.js';
 import {
@@ -915,7 +915,8 @@ if (engine === ENGINE_KIMI) {
     const pick = [host.kimiModelOverride, fleet].find(
       (value) => typeof value === 'string' && value.trim() !== '',
     );
-    return { engine, model: typeof pick === 'string' ? pick.trim() : KIMI_DEFAULT_MODEL };
+    // A retired id reports the successor the rendered config launches.
+    return { engine, model: typeof pick === 'string' ? upgradeKimiModelId(pick.trim()) : KIMI_DEFAULT_MODEL };
   }
   // Same per-host heal as the rendered config.toml, so the reported model is the launched one.
   const upgrades = codexModelUpgradesForHost(host);

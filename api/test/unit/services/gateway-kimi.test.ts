@@ -37,17 +37,33 @@ describe('Kimi gateway backend', () => {
 
   it('uses the Kimi catalog and settings instead of falling through to Codex', async () => {
     const db = createDbFake(new Map([[versions, [
-      { name: 'kimi_default_model', version: 'k3-256k' },
-      { name: 'kimi_models_disabled', version: 'k3' },
+      { name: 'kimi_default_model', version: 'kimi-for-coding-highspeed' },
+      { name: 'kimi_models_disabled', version: 'k3.1-pro-highspeed' },
     ]]]));
     const models = createGatewayBackends({ db: db as never, keyring: {} as never, env: {} as never }).get('kimi').models;
-    expect(await models.resolve(undefined)).toBe('k3-256k');
+    expect(await models.resolve(undefined)).toBe('kimi-for-coding-highspeed');
     expect(await models.resolve('kimi-for-coding')).toBe('kimi-for-coding');
-    await expect(models.resolve('k3')).rejects.toMatchObject({ status: 403, code: 'model_disabled' });
+    await expect(models.resolve('k3.1-pro-highspeed')).rejects.toMatchObject({ status: 403, code: 'model_disabled' });
     await expect(models.resolve('gpt-test')).rejects.toMatchObject({ status: 404, code: 'model_not_found' });
     const catalog = await models.catalog();
-    expect(catalog).not.toContainEqual(expect.objectContaining({ id: 'k3' }));
-    expect(catalog).toContainEqual(expect.objectContaining({ id: 'k3-256k', owned_by: 'moonshotai', max_input_tokens: 262144 }));
+    expect(catalog).not.toContainEqual(expect.objectContaining({ id: 'k3.1-pro-highspeed' }));
+    expect(catalog).toContainEqual(expect.objectContaining({ id: 'kimi-for-coding-highspeed', owned_by: 'moonshotai', max_input_tokens: 262144 }));
+  });
+
+  it('answers requests and a stored default naming the retired K3 or K3 256K with K3.1 Pro (2026-12-18)', async () => {
+    for (const latestOnly of ['0', '1']) {
+      const db = createDbFake(new Map([[versions, [
+        { name: 'kimi_default_model', version: 'k3-256k' },
+        { name: 'kimi_models_latest_only', version: latestOnly },
+      ]]]));
+      const models = createGatewayBackends({ db: db as never, keyring: {} as never, env: {} as never }).get('kimi').models;
+      expect(await models.resolve(undefined)).toBe('k3.1-pro');
+      for (const id of ['k3', 'k3-256k']) expect(await models.resolve(id)).toBe('k3.1-pro');
+      const ids = (await models.catalog()).map(model => model.id);
+      expect(ids).toContain('k3.1-pro');
+      expect(ids).not.toContain('k3');
+      expect(ids).not.toContain('k3-256k');
+    }
   });
 
   it('advertises neither exact usage nor stop reasons', () => {
