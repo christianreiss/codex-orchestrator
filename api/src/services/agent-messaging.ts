@@ -13,7 +13,7 @@ import { queueOwnedPresenceNotices } from '../control-plane/state/presence-notic
 import { sendOwnedMessage } from './agent-messaging/owned-send.js';
 import { acknowledgeOwnedDelivery, renewOwnedDelivery } from './agent-messaging/owned-delivery.js';
 import { claimOwnedDelivery, explicitClaimBlocker, type ExplicitClaimBlocker, type OwnedClaimOptions } from './agent-messaging/owned-claim.js';
-import { assertWorkReplyIntent, replyOwnedMessage, TASK_RESULT_CLAIM_REQUIRED, TASK_RESULT_NOT_WORK } from './agent-messaging/owned-reply.js';
+import { assertWorkReplyIntent, replyOwnedMessage, TASK_RESULT_NOT_WORK, workReplyClaimMissing } from './agent-messaging/owned-reply.js';
 import { getOwnedMessage, peekOwnedMailbox, waitOwnedMessages } from './agent-messaging/owned-read.js';
 import { maintainOwnedMessaging } from './agent-messaging/owned-maintenance.js';
 import { stageCoordinationNotice, type CoordinationNoticeOptions } from '../control-plane/state/coordination-notices.js';
@@ -658,10 +658,7 @@ export class AgentMessagingService {
       }
       if (!input.queue && parent.deliveryClass === 'coordination') policy = { ...policy, deliveryClass: 'coordination' };
       if (input.taskResult && !parent.workKind) throw new ValidationError(TASK_RESULT_NOT_WORK);
-      if (input.taskResult && !input.claimId) throw new ValidationError(TASK_RESULT_CLAIM_REQUIRED);
-      if (parent.workKind && !input.claimId) {
-        throw taskNotAcceptedError(parent, 'Work replies require the accepted delivery claim');
-      }
+      if (parent.workKind && !input.claimId) throw workReplyClaimMissing(parent, !!input.taskResult);
       if (parent.kind === 'presence_notice') throw new ConflictError('Presence notices are informational and cannot be replied to', 'agent_messaging_presence_notice_reply');
       if (!parent.workKind && parent.attempts > 0 && !['completed', 'digested', 'superseded'].includes(parent.status) && !input.claimId) {
         throw new ConflictError('A delivered message requires its current claim; use send for a new follow-up', 'agent_messaging_lease_lost');

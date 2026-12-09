@@ -63,6 +63,46 @@ export const TASK_RESULT_CLAIM_REQUIRED =
 export const TASK_RESULT_NOT_WORK =
   'Task result requires claimed work, and this message is not work: only messages sent with agent_request (kind request) or a schedule create work. A plain agent_send message cannot carry a task result; reply without task_result, or ask the sender to resend it with agent_request';
 
+/**
+ * A work reply without `claim_id`, explained from the work's own state.
+ *
+ * One text for every case misled recipients (feedback 1d137cb5, 2026-12-08):
+ * a busy peer that read a still-queued request with agent_message_get, or that
+ * had already finished it with agent_task_result, was told only that a
+ * delivery claim was missing, gave up on task_result and sent a plain message.
+ * Canceled and ambiguous work keep their own guidance. Codes stay stable.
+ */
+export function workReplyClaimMissing(
+  parent: Pick<OwnedMessage, 'id' | 'status' | 'acceptedAt' | 'taskResultStatus' | 'cancelRequestedAt' | 'conversationId'>,
+  hasResult: boolean,
+  cancelReason?: string | null,
+): ConflictError | ValidationError {
+  if (parent.cancelRequestedAt || parent.status === 'ambiguous')
+    return taskNotAcceptedError(parent, 'Work replies require the accepted delivery claim', cancelReason);
+  const followUp = `send any follow-up or correction to the requester with agent_send in the same conversation (conversation_id ${parent.conversationId}), naming message ${parent.id}`;
+  if (parent.taskResultStatus)
+    return new ConflictError(
+      `Work ${parent.id} is already finished with the durable result ${parent.taskResultStatus}; it takes no further reply or result, and nothing was sent. Read it with agent_message_get. To add anything, ${followUp}.`,
+      'agent_task_result_conflict',
+      { state: parent.status, task_result_status: parent.taskResultStatus },
+    );
+  if (!parent.acceptedAt && ['queued', 'leased'].includes(parent.status))
+    return new ConflictError(
+      `Work ${parent.id} has not been delivered to you yet (state: ${parent.status}). Reading it with agent_message_get does not accept it, so no reply or result can be stored, and nothing was sent. Your receiver delivers it at your next turn boundary (agent_request defaults to after_turn); while it is still queued you can accept it now with agent_accept (its message_id and a new stable claim_id). Then finish it with agent_task_result or agent_reply with task_result. Do not redo work you already did; report its measured outcome then.`,
+      'agent_task_result_not_accepted',
+      { state: parent.status },
+    );
+  if (parent.status !== 'accepted')
+    return taskNotAcceptedError(
+      parent,
+      `Work ${parent.id} was never accepted and is now ${parent.status}; it takes no reply or result. If you did any of it, ${followUp}.`,
+    );
+  const recover = ` Your cxx-agent MCP adds the claim by message_id only while the process that received this delivery still holds it; this call came without one (for example from another process or after the MCP server restarted). Pass the claim_id of the original delivery if you have it. Otherwise do not rerun the work: ${followUp} with its measured outcome.`;
+  return hasResult
+    ? new ValidationError(TASK_RESULT_CLAIM_REQUIRED + '.' + recover)
+    : taskNotAcceptedError(parent, 'Work replies require the accepted delivery claim.' + recover);
+}
+
 /** Only the caller's explicit class signals a question. Completed receipts remain replayable. */
 export function assertWorkReplyIntent(status: string, result: TaskResult | undefined, queue?: QueuePolicy) {
   if (status === 'accepted' && !result && queue?.delivery_class === 'coordination')
@@ -170,12 +210,12 @@ export async function replyOwnedMessage(
           'Presence notices are informational and cannot be replied to',
           'agent_messaging_presence_notice_reply',
         );
-      if (input.taskResult && (!parent.workKind || !claimId))
-        throw new ValidationError(parent.workKind ? TASK_RESULT_CLAIM_REQUIRED : TASK_RESULT_NOT_WORK);
+      if (input.taskResult && !parent.workKind) throw new ValidationError(TASK_RESULT_NOT_WORK);
       if (parent.workKind && !claimId)
-        throw taskNotAcceptedError(
+        throw workReplyClaimMissing(
           parent,
-          'Work replies require the accepted delivery claim',
+          !!input.taskResult,
+          snapshot.table('agentBusConversations').get(parent.conversationId)?.cancelReason,
         );
       if (
         !parent.workKind &&

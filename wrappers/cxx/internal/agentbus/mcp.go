@@ -1283,7 +1283,9 @@ func callMCPTool(ctx context.Context, client *sessionClient, channelState *chann
 				return alreadyFinished(messageID, entry, args["task_result"])
 			}
 			if claim == "" {
-				return nil, errors.New("this process does not hold that delivery; supply its original claim_id to reconcile the result")
+				// Name the likely states, not only the missing claim: busy peers that
+				// had read a still-queued request gave up on task_result (feedback 1d137cb5).
+				return nil, errors.New("this process does not hold that delivery, so it has no claim to add. Read it with agent_message_get: status queued or leased means it has not been delivered to you yet (your receiver delivers it at your next turn boundary, or accept a queued one now with agent_accept), then report the result; a task_result_status means it is already finished, so send any follow-up to the requester with agent_send in the same conversation. Supply claim_id only with the original claim of a delivery you accepted; never rerun the work")
 			}
 			// A local tracker is not authority to recreate a lease. Let the broker
 			// validate the original explicit claim; never accept or execute work here.

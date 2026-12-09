@@ -335,3 +335,26 @@ func TestTaskResultAfterPlainReplyNamesUnknown(t *testing.T) {
 		t.Fatalf("unknown deliveries still fail plainly: %v", err)
 	}
 }
+
+// Feedback 1d137cb5 (2026-12-08): a busy peer that had read a still-queued
+// request with agent_message_get was told only to supply a claim_id, and gave
+// up on task_result. The refusal names the states and the way forward, and
+// nothing is posted without a claim.
+func TestTaskResultForUnheldWorkExplainsTheWayForward(t *testing.T) {
+	var posted []string
+	var bodies []map[string]any
+	c := heldWorkClient(t, &posted, &bodies)
+	tracker := newChannelTracker(c)
+	_, err := callMCPTool(context.Background(), c, tracker, "agent_task_result", map[string]any{"message_id": "work-1", "task_result": map[string]any{"status": "succeeded", "summary": "done"}})
+	if err == nil {
+		t.Fatal("a result without a held delivery or claim must be refused")
+	}
+	for _, want := range []string{"agent_message_get", "not been delivered to you yet", "agent_accept", "already finished", "agent_send", "never rerun"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("refusal must mention %q: %v", want, err)
+		}
+	}
+	if len(posted) != 0 {
+		t.Fatalf("nothing may be posted without a claim: %v", posted)
+	}
+}
