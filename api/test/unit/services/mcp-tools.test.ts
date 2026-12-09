@@ -12,6 +12,11 @@ import type { AgentTransfersService } from '../../../src/services/agent-transfer
 import type { GitDirectorService } from '../../../src/services/git-director.js';
 import type { FeedbackService } from '../../../src/services/feedback.js';
 import type { Host } from '../../../src/db/schema.js';
+import { secrets as secretsTable, versions } from '../../../src/db/schema.js';
+import { SecretsService as RealSecretsService, SECRETS_ENABLED_FLAG } from '../../../src/services/secrets.js';
+import { encrypt } from '../../../src/security/secret-box.js';
+import { createDbFake } from '../../helpers/db-fake.js';
+import { testKeyring } from '../../helpers/test-keyring.js';
 
 const stubMemories = {
   store: async (args: Record<string, unknown>) => ({ status: 'created', id: args['id'] ?? 'k', memory: null }),
@@ -1194,4 +1199,53 @@ describe('structured MCP errors', () => {
   expect(result).toMatchObject({ isError: true, structuredContent: { error: { message: 'Held', code: 'resource_claim_conflict', claim_ids: ['claim'] } } });
   expect(JSON.parse((result.content as Array<{ text: string }>)[0]!.text)).toMatchObject({ error: { code: 'resource_claim_conflict' } });
  });
+});
+
+describe('secret_* tools honour the host secret scope (also the `cxx secret exec` / `cxx secret store` path)', () => {
+  const keyring = testKeyring();
+  function registry() {
+    const db = createDbFake();
+    db.tables.set(
+      secretsTable,
+      ['tower.recherche-token', 'tower.mcp-token', 'gh-pat'].map((slug, i) => ({
+        id: i + 1, slug, name: slug, description: null, valueEnc: encrypt(`${slug}-value`, keyring), engine: null,
+        sourceHostId: null, sourceEngine: null, tags: null, tagsText: null, createdAt: 'x', updatedAt: 'x',
+        lastRotatedAt: null, deletedAt: null,
+      })),
+    );
+    db.tables.set(versions, [{ name: SECRETS_ENABLED_FLAG, version: '1', updatedAt: 'x' }]);
+    return new McpToolsRegistry({
+      memories: stubMemories,
+      projects: stubProjects,
+      skills: stubSkills,
+      secrets: new RealSecretsService({ db: db as never, keyring }),
+    });
+  }
+  const text = (res: unknown) => JSON.parse((res as { content: Array<{ text: string }> }).content[0]!.text);
+
+  it('lists, searches and reads only inside the scope and names the scope', async () => {
+    const reg = registry();
+    const scoped = { id: 283, fqdn: 'recherche.example', secretScope: ['tower.recherche-token'] } as unknown as Host;
+    const list = text(await reg.dispatch('secret_list', {}, scoped));
+    expect(list.scope).toEqual(['tower.recherche-token']);
+    expect(list.secrets.map((row: { slug: string }) => row.slug)).toEqual(['tower.recherche-token']);
+    const search = text(await reg.dispatch('secret_search', { query: 'token' }, scoped));
+    expect(search.secrets.map((row: { slug: string }) => row.slug)).toEqual(['tower.recherche-token']);
+    expect(text(await reg.dispatch('secret_get', { slug: 'tower.recherche-token' }, scoped, 'host', 'claude')).value).toBe(
+      'tower.recherche-token-value',
+    );
+    const refused = await reg.dispatch('secret_get', { slug: 'tower.mcp-token' }, scoped, 'host', 'claude');
+    expect(refused).toMatchObject({ isError: true, structuredContent: { error: { code: 'secret_out_of_scope' } } });
+    expect(JSON.stringify(refused)).not.toContain('tower.mcp-token-value');
+    const store = await reg.dispatch('secret_store', { slug: 'gh-pat', value: 'hijack' }, scoped, 'host', 'claude');
+    expect(store).toMatchObject({ isError: true, structuredContent: { error: { code: 'secret_out_of_scope' } } });
+  });
+
+  it('keeps an unrestricted host exactly as before, with no scope key', async () => {
+    const reg = registry();
+    const open = { id: 32, fqdn: 'open.example', secretScope: null } as unknown as Host;
+    const list = text(await reg.dispatch('secret_list', {}, open));
+    expect(Object.keys(list).sort()).toEqual(['capabilities', 'secrets', 'status']);
+    expect(list.secrets).toHaveLength(3);
+  });
 });

@@ -29,6 +29,7 @@ import {
 import { parseReverseDnsModeInput, tinyintToModeString } from '../../../services/reverse-dns.js';
 import { hostEnginesList } from '../../../services/host-engine-policy.js';
 import { summarizeHostAgentsExtra } from '../../../services/host-agents-extra.js';
+import { parseSecretScope } from '../../../services/secret-scope.js';
 import type { Host } from '../../../db/schema.js';
 import { ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI, isEngine, type Engine } from '../../../util/engine.js';
 
@@ -154,6 +155,15 @@ const versionSelectionSchema = z.object({
 // `content: null` (or blank) clears the instructions. Size and content rules
 // live in `normalizeHostAgentsExtra` so the service enforces them for every caller.
 const agentsExtraSchema = z.object({ content: z.union([z.string(), z.null()]) }).strict();
+
+// `scope: null` lifts the restriction; `[]` allows no secrets. Entry rules live
+// in `normalizeSecretScope` so the service enforces them for every caller.
+const secretScopeSchema = z.object({ scope: z.union([z.array(z.string()), z.null()]) }).strict();
+
+function secretScopeToWire(host: Pick<Host, 'id' | 'fqdn' | 'secretScope'>): Record<string, unknown> {
+  const scope = parseSecretScope(host.secretScope);
+  return { host_id: host.id, fqdn: host.fqdn, restricted: scope !== null, scope };
+}
 
 const allowDomainSchema = z.object({
   domain: z.union([z.string(), z.null()]).optional(),
@@ -787,5 +797,18 @@ export async function registerAdminHostsRoutes(
     const body = parseZod(agentsExtraSchema, req.body);
     const host = await hostService.setAgentsExtra(id, body.content);
     return { host_id: host.id, fqdn: host.fqdn, ...summarizeHostAgentsExtra(host.agentsExtra) };
+  });
+
+  // ─── GET/PUT /admin/hosts/:id/secret-scope ───
+  // Optional allowlist of fleet secrets this host's agents may list, read,
+  // store and delete over MCP (services/secret-scope.ts). Admin paths ignore it.
+  app.get('/admin/hosts/:id/secret-scope', { preHandler: app.requireAdmin }, async (req) => {
+    const id = parseId((req.params as { id: string }).id);
+    return secretScopeToWire(await hostService.requireById(id));
+  });
+  app.put('/admin/hosts/:id/secret-scope', { preHandler: app.requireAdmin }, async (req) => {
+    const id = parseId((req.params as { id: string }).id);
+    const body = parseZod(secretScopeSchema, req.body);
+    return secretScopeToWire(await hostService.setSecretScope(id, body.scope));
   });
 }

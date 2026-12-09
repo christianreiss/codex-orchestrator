@@ -12,6 +12,7 @@ import type { InsecureWindowAdminService } from '../../../src/services/insecure-
 import type { Host } from '../../../src/db/schema.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { HOST_AGENTS_EXTRA_MAX_BYTES, normalizeHostAgentsExtra } from '../../../src/services/host-agents-extra.js';
+import { normalizeSecretScope } from '../../../src/services/secret-scope.js';
 
 function fakeHost(overrides: Partial<Host> = {}): Host {
   return {
@@ -167,6 +168,11 @@ function makeMocks() {
       // The real service owns size/content validation; mirror it so the route
       // test sees the same 400 an operator would.
       return fakeHost({ id, agentsExtra: normalizeHostAgentsExtra(content) });
+    },
+    setSecretScope: async (id: number, scope: unknown) => {
+      calls.push({ method: 'setSecretScope', args: [id, scope] });
+      // Mirror the real service's validation so the route sees its 422.
+      return fakeHost({ id, secretScope: normalizeSecretScope(scope, 'scope') });
     },
     setAgentsDocumentOverride: async (id: number, sel: string | number | null) => {
       calls.push({ method: 'setAgentsDocumentOverride', args: [id, sel] });
@@ -909,6 +915,30 @@ describe('admin hosts routes', () => {
       }
       const badId = await app.inject({ method: 'GET', url: '/admin/hosts/abc/agents-extra' });
       expect(badId.statusCode).toBe(422);
+      await app.close();
+    });
+
+    it('secret-scope reads unrestricted, restricts, empties and lifts the scope', async () => {
+      const { app, calls } = await build({ authenticated: true });
+      const read = await app.inject({ method: 'GET', url: '/admin/hosts/42/secret-scope' });
+      expect(read.statusCode).toBe(200);
+      expect(read.json()).toMatchObject({ host_id: 42, fqdn: 'vm.example.com', restricted: false, scope: null });
+      const set = await app.inject({ method: 'PUT', url: '/admin/hosts/42/secret-scope', payload: { scope: ['Tower.*', 'gh-pat'] } });
+      expect(set.statusCode).toBe(200);
+      expect(set.json()).toMatchObject({ restricted: true, scope: ['gh-pat', 'tower.*'] });
+      const none = await app.inject({ method: 'PUT', url: '/admin/hosts/42/secret-scope', payload: { scope: [] } });
+      expect(none.json()).toMatchObject({ restricted: true, scope: [] });
+      const lifted = await app.inject({ method: 'PUT', url: '/admin/hosts/42/secret-scope', payload: { scope: null } });
+      expect(lifted.json()).toMatchObject({ restricted: false, scope: null });
+      expect(calls.filter((c) => c.method === 'setSecretScope').map((c) => c.args)).toEqual([
+        [42, ['Tower.*', 'gh-pat']],
+        [42, []],
+        [42, null],
+      ]);
+      for (const payload of [{}, { scope: 'tower.*' }, { scope: ['*'] }, { scope: [], extra: 1 }]) {
+        const r = await app.inject({ method: 'PUT', url: '/admin/hosts/42/secret-scope', payload });
+        expect(r.statusCode, JSON.stringify(payload)).toBe(422);
+      }
       await app.close();
     });
 

@@ -14,6 +14,7 @@
   import RtkSettings from "$lib/components/settings/RtkSettings.svelte";
   import InstallCommand from "$lib/components/hosts/detail/InstallCommand.svelte";
   import NetworkSection from "$lib/components/hosts/detail/NetworkSection.svelte";
+  import SecretScope from "$lib/components/hosts/detail/SecretScope.svelte";
   import { hostEngines } from "$lib/api/hosts";
   import { setPageLabel } from "$lib/stores/page-label";
 
@@ -66,6 +67,7 @@
     </div>
     <NetworkSection {host} {id} />
     {#key id}<AgentInstructions {id} fqdn={host.fqdn} />{/key}
+    {#key id}<SecretScope {id} />{/key}
     <AdvancedSection data={$detail.data} {id} />
     {#key id}<RtkSettings hostId={id} engines={hostEngines(host)} />{/key}
     <DeleteHost {id} fqdn={host.fqdn} />

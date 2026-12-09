@@ -12,6 +12,7 @@ import { isTruthyFlagValue } from './settings.js';
 import type { Json } from '../control-plane/commands.js';
 import { pruneHosts } from './host-lifecycle.js';
 import { normalizeHostAgentsExtra, summarizeHostAgentsExtra } from './host-agents-extra.js';
+import { normalizeSecretScope } from './secret-scope.js';
 /**
  * Admin-side host management: register / clear / delete / toggle flags / set
  * version overrides. Mirrors the surface of the legacy PHP AdminHostController
@@ -196,6 +197,11 @@ export interface RegisterRequest {
   reverse_dns_mode?: ReverseDnsModeInput | null;
   duration_minutes?: number | null;
   engines?: Engine[];
+  /**
+   * Secret scope for a NEW host (`secret-scope.ts`). Applied only when the
+   * host is created, so a re-registration never widens or clears a scope.
+   */
+  secret_scope?: readonly string[] | null;
 }
 
 export interface QuickRegisterRequest {
@@ -314,7 +320,8 @@ if (engines.includes(ENGINE_KIMI)) new ModelDefaultsService(this.db).stageKimiDe
         finish();
       } else {
         created = true;
-        const values = { fqdn, status: 'active', createdAt: now, ...patch, apiKey: apiKeyHash, updatedAt: now };
+        const values = { fqdn, status: 'active', createdAt: now, ...patch, apiKey: apiKeyHash, updatedAt: now,
+          ...(req.secret_scope !== undefined ? { secretScope: req.secret_scope === null ? null : [...req.secret_scope] } : {}) };
         ctx.write(async tx => {
           const result = await tx.insert(hosts).values(values); hostId = Number(result[0]?.insertId);
           if (!Number.isSafeInteger(hostId) || hostId < 1) throw new Error('Host insert returned no identity');
@@ -471,6 +478,9 @@ if (engines.includes(ENGINE_KIMI)) new ModelDefaultsService(this.db).stageKimiDe
           status: 'active',
           secure: secure ? 1 : 0,
           engines: serializeEngines(engines),
+          ...(req.secret_scope !== undefined
+            ? { secretScope: req.secret_scope === null ? null : [...req.secret_scope] }
+            : {}),
           createdAt: now,
           updatedAt: now,
         });
@@ -1326,6 +1336,23 @@ async setKimiVersionOverride(id: number, selection: string | null): Promise<Mana
     await this.writeLog(id, 'admin.host.agents_extra', details);
     const { fqdn: _fqdn, ...payload } = details;
     return await this.publishUpdate(id, host.fqdn, payload);
+  }
+
+  /**
+   * Set or clear the host's secret scope (`secret-scope.ts`). `null` lifts the
+   * restriction; an array (possibly empty) limits the host's MCP secret tools
+   * to those slugs. Takes effect on the host's next secret call.
+   */
+  async setSecretScope(id: number, raw: unknown): Promise<ManagedHost> {
+    const host = await this.requireById(id);
+    const scope = normalizeSecretScope(raw, 'scope');
+    const stored = scope === null ? null : [...scope];
+    const details = { fqdn: host.fqdn, secret_scope: stored };
+    if (ownerRuntimeFor(this.db))
+      return this.patchOwned(id, { secretScope: stored, updatedAt: nowIso() }, 'admin.host.secret_scope', details, host);
+    await this.db.update(hosts).set({ secretScope: stored, updatedAt: nowIso() }).where(eq(hosts.id, id));
+    await this.writeLog(id, 'admin.host.secret_scope', details);
+    return await this.publishUpdate(id, host.fqdn, { secret_scope: stored });
   }
 
   // ────────── Helper ──────────

@@ -360,6 +360,10 @@ Admin routes:
   both: the legacy owner/admin route set in the same file is pinned to the gates
   as they stood before the capability layer and can never grow, which leaves
   every route added afterwards open under that mode.
+- `secrets.manage` is on the same always-enforced list since the per-host secret
+  scope (`PUT /admin/hosts/{id}/secret-scope`, 2026-12-09) added a route outside
+  the legacy set; only owner and admin hold it, so the older secrets routes
+  behave as before under both modes.
 
 ## Git Director Operations
 

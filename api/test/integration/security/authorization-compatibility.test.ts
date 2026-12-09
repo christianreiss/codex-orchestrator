@@ -370,6 +370,13 @@ describe('the exceptions are exceptions, not holes', () => {
       'POST /admin/watchdogs/:id/disable',
       'PUT /admin/daemon-sessions/:id/standing',
       'PUT /admin/hosts/:id/daemon',
+      // `secrets.manage` (always enforced since the per-host secret scope):
+      // owner/admin only in the matrix, exactly as the legacy gate had it.
+      'DELETE /admin/secrets/:id',
+      'PATCH /admin/secrets/:id',
+      'POST /admin/secrets',
+      'POST /admin/secrets/state',
+      'PUT /admin/hosts/:id/secret-scope',
       // Console provider sign-in (`auth.login`): new, no legacy caller.
       'POST /admin/accounts/logins',
       'GET /admin/accounts/logins/:id',

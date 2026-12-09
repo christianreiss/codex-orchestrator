@@ -12,6 +12,7 @@ import { HostManagementService, type InstallerInfo } from './host-management.js'
 import { makeAdminEventsWriter } from './admin-events-writer.js';
 import { daemonSettingsSchema, daemonExpired } from './host-daemon/policy.js';
 import { wsPublisher } from '../ws/publisher.js';
+import { normalizeSecretScope, parseSecretScope, scopeCoversEntry, type SecretScope } from './secret-scope.js';
 
 export const HOST_SPAWN_ENABLED_KEY = 'host_spawn_enabled';
 const engine = z.enum(['codex', 'claude', 'grok', 'kimi']);
@@ -30,6 +31,9 @@ export const hostSpawnSchema = z.object({
   secure: z.boolean().default(true),
   client_message_id: z.guid(),
   daemon: daemon.default({ mode: 'none' }),
+  // Optional with no default: the request hash keys idempotent retries, so a
+  // default would change the hash of a retry made before this field existed.
+  secret_scope: z.array(z.string()).nullable().optional(),
 }).strict();
 export const hostSpawnStatusSchema = z.object({
   operation_id: z.guid(),
@@ -39,6 +43,27 @@ export const hostSpawnStatusSchema = z.object({
   message: 'Installer renewal requires a stable client_message_id',
 });
 const now = () => new Date().toISOString();
+
+/**
+ * The secret scope a spawned host starts with (`secret-scope.ts`). A source
+ * host that is itself restricted passes its scope on when none is requested,
+ * and may never create a host that sees more than it does. `undefined` leaves
+ * the new host unrestricted (the column default).
+ */
+export function spawnSecretScope(requested: readonly string[] | null | undefined, sourceScope: unknown): SecretScope | undefined {
+  const source = parseSecretScope(sourceScope);
+  if (requested === undefined) return source === null ? undefined : source;
+  const scope = normalizeSecretScope(requested === null ? null : [...requested], 'secret_scope');
+  if (source !== null) {
+    if (scope === null)
+      throw new ForbiddenError('This host has a secret scope and cannot create an unrestricted host', 'secret_scope_wider_than_source');
+    const wider = scope.filter((entry) => !scopeCoversEntry(source, entry));
+    if (wider.length > 0)
+      throw new ForbiddenError(`secret_scope entries outside this host's own scope: ${wider.join(', ')}`, 'secret_scope_wider_than_source');
+  }
+  return scope;
+}
+
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
 
 export class HostSpawnService {
@@ -59,7 +84,7 @@ export class HostSpawnService {
     if (ownerRuntimeFor(this.ctx.db)) return prepareOwned(this.ctx, this, input, sourceHostId);
     const result = await this.ctx.db.transaction(async tx => {
       const db = tx as unknown as RouteContext['db'];
-      await this.caller(db, sourceHostId);
+      const source = await this.caller(db, sourceHostId);
       const [existing] = await tx.select().from(hostSpawns).where(and(
         eq(hostSpawns.sourceHostId, sourceHostId), eq(hostSpawns.clientMessageId, input.client_message_id)));
       const requestHash = hash(input);
@@ -74,6 +99,7 @@ export class HostSpawnService {
         events: makeAdminEventsWriter(db) });
       const { host, installer } = await management.register({
         fqdn: input.fqdn, engines: input.engines, secure: input.secure, vip: false,
+        secret_scope: spawnSecretScope(input.secret_scope, source.secretScope),
       }, { createOnly: true });
       if (input.daemon.mode !== 'none') {
         const settings = daemonSettingsSchema.parse({ enabled: true,
@@ -97,7 +123,9 @@ export class HostSpawnService {
     const installer = JSON.parse(decrypt(row.installerEnc, this.ctx.keyring)) as InstallerInfo;
     const daemon = row.request.daemon;
     return { operation_id: row.id, host_id: row.targetHostId, fqdn: row.request.fqdn,
-      engines: row.request.engines, secure: row.request.secure, installer,
+      engines: row.request.engines, secure: row.request.secure,
+      // The requested scope as stored on the host; an inherited one is not echoed.
+      ...(row.request.secret_scope !== undefined ? { secret_scope: normalizeSecretScope(row.request.secret_scope) } : {}), installer,
       daemon, setup_script: hostSpawnSetupScript(installer.url, daemon, deadlineExpired), setup_steps: deadlineExpired
         ? ["Run the installer to repair the existing installation. The expired daemon remains disabled."]
         : daemon.mode === 'none'

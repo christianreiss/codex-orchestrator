@@ -142,6 +142,12 @@ export const ALWAYS_ENFORCED: readonly Capability[] = [
   // `compatible` every role would otherwise be handed a live sign-in link
   // for a fleet account.
   'auth.login',
+  // The `agent_portal.manage` trap again: every older `secrets.manage` route
+  // sits in the legacy set, so the new per-host secret scope route
+  // (`PUT /admin/hosts/:id/secret-scope`) would have let every role widen which
+  // credentials a host may read. Only owner and admin hold it in the matrix, so
+  // the existing secrets routes behave exactly as before.
+  'secrets.manage',
 ];
 
 export function isAlwaysEnforced(capability: Capability): boolean {

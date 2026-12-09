@@ -861,6 +861,14 @@ export interface HostsListResponse {
 }
 
 /** GET/PUT /admin/hosts/{id}/agents-extra — optional per-host agent instructions. */
+/** GET/PUT /admin/hosts/:id/secret-scope. `scope: null` = unrestricted, `[]` = no secrets. */
+export interface HostSecretScope {
+  host_id: number;
+  fqdn: string;
+  restricted: boolean;
+  scope: string[] | null;
+}
+
 export interface HostAgentsExtra {
   host_id: number;
   fqdn: string;

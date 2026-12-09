@@ -25,10 +25,11 @@ import { adminEvents, secrets, versions, type Host, type Secret } from '../db/sc
 import type { Keyring } from '../security/keyring.js';
 import { encrypt as encryptSecret, decryptOrNull } from '../security/secret-box.js';
 import { parseTags, sortedLowercase } from './memory-tags.js';
-import { ConflictError, NotFoundError, ValidationError } from '../http/errors.js';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../http/errors.js';
 import { nowIso } from '../util/timestamp.js';
 import { isEngine, type Engine } from '../util/engine.js';
 import { wsPublisher } from '../ws/publisher.js';
+import { parseSecretScope, secretInScope, type SecretScope } from './secret-scope.js';
 
 /** The `versions` row that switches the whole module on. Absent means off. */
 export const SECRETS_ENABLED_FLAG = 'secrets_module_enabled';
@@ -155,6 +156,8 @@ export interface UpdateSecretInput {
 export interface ListOptions {
   includeDeleted?: boolean;
   limit?: number;
+  /** A host's secret scope (`secret-scope.ts`); applied before `limit`. Omitted or null = every secret. */
+  scope?: SecretScope;
 }
 
 export interface SecretsModuleState {
@@ -220,6 +223,27 @@ function toMetadata(row: {
  */
 const bySlug = (a: SecretMetadata, b: SecretMetadata): number =>
   a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0;
+
+/**
+ * The scope of the calling host as the owner state holds it now, so a scope an
+ * operator just narrowed applies to the very next command. Falls back to the
+ * request's host row when the state has none (unit doubles).
+ */
+function ownedHostScope(
+  snapshot: { hosts: { get(id: number): { secretScope?: unknown } | undefined } },
+  host: Host,
+): unknown {
+  const current = snapshot.hosts.get(host.id);
+  return current ? current.secretScope : host.secretScope;
+}
+
+/** Tells the agent why, and what to do, so it neither retries nor guesses. */
+function outOfScopeError(slug: string): ForbiddenError {
+  return new ForbiddenError(
+    `'${slug}' is outside this host's secret scope. An operator can widen the scope on the host page.`,
+    'secret_out_of_scope',
+  );
+}
 
 /** Every term must match metadata; more matching fields rank ahead of fewer. */
 function searchScore(row: SecretMetadata, terms: string[]): number {
@@ -356,6 +380,7 @@ export class SecretsService {
     // Re-check deletion for test doubles that do not evaluate SQL predicates.
     return rows
       .filter((row) => (opts.includeDeleted ? true : !row.deletedAt))
+      .filter((row) => secretInScope(opts.scope ?? null, row.slug))
       .map(toMetadata)
       .sort(bySlug)
       .slice(0, opts.limit ?? DEFAULT_LIST_LIMIT);
@@ -405,6 +430,7 @@ export class SecretsService {
     // Same reasoning as list(): re-apply in process so the fake can prove it.
     return rows
       .filter((row) => !row.deletedAt)
+      .filter((row) => secretInScope(opts.scope ?? null, row.slug))
       .map(toMetadata)
       .map((row) => ({ row, score: searchScore(row, terms) }))
       .filter(({ score }) => score > 0)
@@ -440,17 +466,37 @@ export class SecretsService {
 
   // ── host-facing surface: the module switch gates these, not admin CRUD ─────
 
-  async listForHost(hostId: number | null = null): Promise<SecretListing[]> {
+  /**
+   * `scope` is the calling host's raw `secretScope` column (or a parsed
+   * scope); secrets outside it are left out as if they did not exist.
+   */
+  async listForHost(hostId: number | null = null, scope: unknown = null): Promise<SecretListing[]> {
     if (!(await this.getEnabled())) return [];
-    return (await this.list()).map((row) => toSecretListing(row, hostId));
+    return (await this.list({ scope: parseSecretScope(scope) })).map((row) => toSecretListing(row, hostId));
   }
 
-  async searchForHost(query: string, hostId: number | null = null, limit = DEFAULT_SEARCH_LIMIT): Promise<SecretListing[]> {
+  async searchForHost(
+    query: string,
+    hostId: number | null = null,
+    limit = DEFAULT_SEARCH_LIMIT,
+    scope: unknown = null,
+  ): Promise<SecretListing[]> {
     if (!(await this.getEnabled())) return [];
     if (!Number.isSafeInteger(limit) || limit < 1) {
       throw new ValidationError('limit must be a positive safe integer', { param: 'limit' });
     }
-    return (await this.search(query, { limit })).map((row) => toSecretListing(row, hostId));
+    return (await this.search(query, { limit, scope: parseSecretScope(scope) })).map((row) =>
+      toSecretListing(row, hostId),
+    );
+  }
+
+  /**
+   * The scope gate for get, store and delete. Checked before any lookup, so an
+   * out-of-scope slug answers the same whether or not it exists.
+   */
+  private assertInScope(scope: unknown, slug: string): void {
+    if (secretInScope(parseSecretScope(scope), slug)) return;
+    throw outOfScopeError(slug);
   }
 
   /**
@@ -462,7 +508,8 @@ export class SecretsService {
    * (`sourceHostId === null`) — otherwise any agent that guessed `powerdns-api-key`
    * could silently replace a shared infrastructure credential and every other
    * host would start authenticating with the wrong value. Reading stays open to
-   * every host; only writing is narrowed.
+   * every host inside its secret scope (`secret-scope.ts`); only writing is
+   * narrowed further.
    */
   async storeForHost(
     input: CreateSecretInput,
@@ -485,6 +532,7 @@ export class SecretsService {
             throw new NotFoundError('The fleet secrets store is disabled', 'secrets_disabled');
         },
         prepare: async (ctx) => {
+          this.assertInScope(ownedHostScope(ctx.snapshot, host), slug);
           const existing = ctx.snapshot.table('secrets').by('slug', slug)[0];
           if (existing) this.assertOwned(existing, host, slug);
           if (existing && !existing.deletedAt) {
@@ -519,6 +567,7 @@ export class SecretsService {
       return { secret: toSecretListing(saved!, host.id), status };
     }
     const slug = this.normalizeSlug(input.slug);
+    this.assertInScope(host.secretScope, slug);
     const existing = await this.loadEnvelope(eq(secrets.slug, slug), (row) => row.slug === slug);
 
     if (existing && !existing.deletedAt) {
@@ -567,6 +616,7 @@ export class SecretsService {
         prepare: (ctx) => {
           if (ctx.snapshot.setting(SECRETS_ENABLED_FLAG) !== '1')
             throw new NotFoundError('The fleet secrets store is disabled', 'secrets_disabled');
+          this.assertInScope(ownedHostScope(ctx.snapshot, host), normalized);
           const row = ctx.snapshot.table('secrets').by('slug', normalized)[0];
           if (!row || row.deletedAt) throw new NotFoundError('Secret not found', 'secret_not_found');
           this.assertOwned(row, host, normalized);
@@ -578,6 +628,7 @@ export class SecretsService {
       return { slug: normalized, status: 'deleted' };
     }
     const normalized = this.normalizeSlug(slug);
+    this.assertInScope(host.secretScope, normalized);
     const existing = await this.loadEnvelope(eq(secrets.slug, normalized), (row) => row.slug === normalized);
     if (!existing || existing.deletedAt) {
       throw new NotFoundError(`No secret with slug '${normalized}'`, 'secret_not_found');
@@ -651,6 +702,8 @@ export class SecretsService {
             ? ctx.snapshot.table('secrets').get(selector.id)
             : ctx.snapshot.table('secrets').by('slug', selector.slug!)[0];
         if (host && ctx.snapshot.setting(SECRETS_ENABLED_FLAG) !== '1') failure = 'secrets_disabled';
+        else if (host && selector.slug !== undefined && !secretInScope(parseSecretScope(ownedHostScope(ctx.snapshot, host)), selector.slug))
+          failure = 'out_of_scope';
         else if (!row || row.deletedAt) failure = 'not_found';
         else {
           const loaded = await this.loadEnvelope(
@@ -663,12 +716,15 @@ export class SecretsService {
           if (value === null) failure = 'decrypt_failed';
           else revealed = { secret: toMetadata(row), value };
         }
+        // An out-of-scope read names the requested slug only: whether such a
+        // secret exists stays out of the trail the host's own operator reads.
+        const shown = failure === 'out_of_scope' ? undefined : row;
         adminAudit(
           ctx,
           'secret.read',
           {
-            slug: row?.slug ?? selector.slug ?? null,
-            secret_id: row?.id ?? selector.id ?? null,
+            slug: shown?.slug ?? selector.slug ?? null,
+            secret_id: shown?.id ?? selector.id ?? null,
             success: failure === null,
             error_code: failure,
             engine,
@@ -682,6 +738,7 @@ export class SecretsService {
     });
     if (failure === 'decrypt_failed')
       throw new ConflictError('Secret cannot be decrypted with the current keyring', 'secret_undecryptable');
+    if (failure === 'out_of_scope') throw outOfScopeError(selector.slug!);
     if (failure)
       throw new NotFoundError(
         failure === 'secrets_disabled' ? 'The fleet secrets store is disabled' : 'No such secret',
@@ -735,6 +792,11 @@ export class SecretsService {
     if (!(await this.getEnabled())) {
       await audit(false, 'secrets_disabled');
       throw new NotFoundError('The fleet secrets store is disabled', 'secrets_disabled');
+    }
+
+    if (!secretInScope(parseSecretScope(host.secretScope), normalized)) {
+      await audit(false, 'out_of_scope');
+      throw outOfScopeError(normalized);
     }
 
     const loaded = await this.loadEnvelope(eq(secrets.slug, normalized), (row) => row.slug === normalized);

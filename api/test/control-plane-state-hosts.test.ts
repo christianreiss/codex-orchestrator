@@ -373,6 +373,46 @@ describe('owned host management and configuration', () => {
     expect(h.state.snapshot().hosts.get(1)?.agentsExtra).toBeNull();
     expect(h.select).not.toHaveBeenCalled();
   });
+  it('sets, audits and lifts a host secret scope in owner state, and registers new hosts with one', async () => {
+    const h = harness({ hosts: [host({ apiKey: sha256(key), apiKeyHash: sha256(key) })] });
+    const service = new HostManagementService({
+      db: h.db,
+      env: loadTestEnv(),
+      keyring: testKeyring(),
+      events: makeAdminEventsWriter(h.db),
+    });
+    const saved = await service.setSecretScope(1, ['Tower.*', 'gh-pat', 'gh-pat']);
+    expect(saved.secretScope).toEqual(['gh-pat', 'tower.*']);
+    expect(h.state.snapshot().hosts.get(1)?.secretScope).toEqual(['gh-pat', 'tower.*']);
+    // The authenticated host every MCP secret call receives carries it.
+    expect((await h.auth.authenticate(h.req())).secretScope).toEqual(['gh-pat', 'tower.*']);
+    const audit = h.fake.inserts
+      .filter((entry) => entry.table === schema.logs)
+      .map((entry) => entry.values as Record<string, unknown>);
+    expect(audit.at(-1)).toMatchObject({ action: 'admin.host.secret_scope' });
+    expect(JSON.parse(audit.at(-1)!['details'] as string)).toEqual({
+      fqdn: 'fixture.example.test',
+      secret_scope: ['gh-pat', 'tower.*'],
+    });
+    await service.setSecretScope(1, []);
+    expect(h.state.snapshot().hosts.get(1)?.secretScope).toEqual([]);
+    await expect(service.setSecretScope(1, ['*'])).rejects.toThrow("not a slug or a slug prefix");
+    expect(h.state.snapshot().hosts.get(1)?.secretScope).toEqual([]);
+    await service.setSecretScope(1, null);
+    expect(h.state.snapshot().hosts.get(1)?.secretScope).toBeNull();
+
+    const created = await service.register(
+      { fqdn: 'scoped.owner.test', secure: true, engines: ['codex'], secret_scope: ['tower.*'] },
+      { createOnly: true },
+    );
+    expect(h.state.snapshot().hosts.get(created.host.id)?.secretScope).toEqual(['tower.*']);
+    // A re-registration (key rotation) leaves the scope alone.
+    await service.register({ fqdn: 'scoped.owner.test', secure: true, engines: ['codex'], secret_scope: null });
+    expect(h.state.snapshot().hosts.get(created.host.id)?.secretScope).toEqual(['tower.*']);
+    const plain = await service.register({ fqdn: 'plain.owner.test', secure: true, engines: ['codex'] });
+    expect(h.state.snapshot().hosts.get(plain.host.id)?.secretScope).toBeNull();
+    expect(h.select).not.toHaveBeenCalled();
+  });
   it('initializes Grok defaults once, renders its owner head and rejects stale config edits', async () => {
     const h = harness();
     const defaults = new ModelDefaultsService(h.db);

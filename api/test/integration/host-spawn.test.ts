@@ -56,6 +56,25 @@ describe.skipIf(!handle)('durable system provisioning', () => {
     expect((await registry.dispatch('host_spawn_prepare', { ...request(), source_host_id: source }, caller!)).isError).toBe(true);
     expect((await registry.dispatch('host_spawn_prepare', request(), { ...caller!, id: result.host_id, vip: 1 })).isError).toBe(true);
   });
+  it('applies a requested secret scope, inherits a scoped source and never widens it', async () => {
+    const open = await service.prepare({ ...request(), secret_scope: ['Tower.*'] }, source); created.push(open.host_id);
+    expect(open.secret_scope).toEqual(['tower.*']);
+    const [scopedTarget] = await handle!.db.select().from(hosts).where(eq(hosts.id, open.host_id));
+    expect(scopedTarget!.secretScope).toEqual(['tower.*']);
+    await handle!.db.update(hosts).set({ secretScope: ['tower.*'] }).where(eq(hosts.id, source));
+    try {
+      const inherited = await service.prepare(request(), source); created.push(inherited.host_id);
+      const [child] = await handle!.db.select().from(hosts).where(eq(hosts.id, inherited.host_id));
+      expect(child!.secretScope).toEqual(['tower.*']);
+      for (const secret_scope of [null, ['gh-pat'], ['tower*']]) {
+        const input = { ...request(), secret_scope };
+        await expect(service.prepare(input, source)).rejects.toMatchObject({ code: 'secret_scope_wider_than_source' });
+        expect(await handle!.db.select().from(hosts).where(eq(hosts.fqdn, input.fqdn))).toHaveLength(0);
+      }
+    } finally {
+      await handle!.db.update(hosts).set({ secretScope: null }).where(eq(hosts.id, source));
+    }
+  });
   it('blocks disabled engines without registering a partial host', async () => {
     const input = request('grok');
     await settings.setFlag('grok_engine_disabled', true); invalidateFleetEngineState(handle!.db);

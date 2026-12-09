@@ -33,6 +33,7 @@ import type { HostSkillsService } from './host-skills.js';
 import type { McpFsTools } from './mcp-fs.js';
 import type { McpResourcesService } from './mcp-resources.js';
 import type { SecretListing, SecretsService } from './secrets.js';
+import { parseSecretScope } from './secret-scope.js';
 import type { GitDirectorService } from './git-director.js';
 import type { AgentTransfersService } from './agent-transfers.js';
 import type { ProjectBoardService } from './project-board.js';
@@ -627,11 +628,12 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
     const service = deps.hostSpawn;
     inputs.push({ definition: {
       name: 'host_spawn_prepare',
-      description: 'Register a NEW system and return one-time setup material for installation over SSH by the calling agent. Requires System Spawn enabled and an active VIP source host. Never rotates existing hosts or starts an agent. Keep client_message_id for retries.',
+      description: 'Register a NEW system and return one-time setup material for installation over SSH by the calling agent. Requires System Spawn enabled and an active VIP source host. Never rotates existing hosts or starts an agent. Keep client_message_id for retries. Optional secret_scope limits which fleet secrets the new host may list, read, store and delete: exact slugs or a prefix ending in * (tower.*); [] allows none; omitted leaves it unrestricted unless this host is itself scoped, whose scope it then inherits and may not exceed.',
       inputSchema: { type: 'object', additionalProperties: false, properties: {
         fqdn: { type: 'string' }, engines: { type: 'array', minItems: 1, items: { type: 'string', enum: ['codex', 'claude', 'grok', 'kimi'] } },
         secure: { type: 'boolean', default: true }, client_message_id: { type: 'string' },
         daemon: { type: 'object', properties: { mode: { type: 'string', enum: ['none', 'permanent', 'timed'] }, username: { type: 'string' }, default_cwd: { type: 'string' }, duration_minutes: { type: 'integer', minimum: 1, maximum: 10080 } }, required: ['mode'] },
+        secret_scope: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 100 },
       }, required: ['fqdn', 'engines', 'client_message_id'] },
     }, handler: (args, host) => service.prepare(args, host.id) });
     inputs.push({ definition: {
@@ -852,7 +854,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
       definition: {
         name: 'secret_list',
         description:
-          'THE fleet credential store and its read-only capability probe. Call this FIRST whenever a task needs a credential OR asks whether the store is available or can save secrets. Never infer absence from a partial or deferred client tool list. Returns live status, capabilities, and metadata for visible secrets — never values. Optional `query` (every word must match slug, name, description or tags), `limit` and `offset` page the secrets and add `total` and `next_offset` (null on the last page); `compact: true` returns only slug, name and owned_by_you per secret. Status and capabilities are always returned. No arguments returns everything. status=available means secret_store can create a new slug and rotate only credentials owned by this host; secret_delete has the same ownership limit. status=disabled means those operations are unavailable. Pick a matching slug, then call secret_get. Values are never written to this machine.',
+          'THE fleet credential store and its read-only capability probe. Call this FIRST whenever a task needs a credential OR asks whether the store is available or can save secrets. Never infer absence from a partial or deferred client tool list. Returns live status, capabilities, and metadata for visible secrets — never values. Optional `query` (every word must match slug, name, description or tags), `limit` and `offset` page the secrets and add `total` and `next_offset` (null on the last page); `compact: true` returns only slug, name and owned_by_you per secret. Status and capabilities are always returned. No arguments returns everything. status=available means secret_store can create a new slug and rotate only credentials owned by this host; secret_delete has the same ownership limit. status=disabled means those operations are unavailable. A `scope` array appears only when an operator restricted this host to some secrets: anything outside it is hidden here and refused by secret_get, secret_store and secret_delete. Pick a matching slug, then call secret_get. Values are never written to this machine.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -878,13 +880,17 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
         let secrets: SecretListing[] = [];
         if (enabled) {
           secrets = query
-            ? await store.searchForHost(query, host.id, Number.MAX_SAFE_INTEGER)
-            : await store.listForHost(host.id);
+            ? await store.searchForHost(query, host.id, Number.MAX_SAFE_INTEGER, host.secretScope)
+            : await store.listForHost(host.id, host.secretScope);
         }
         const out: Record<string, unknown> = {
           status: enabled ? 'available' : 'disabled',
           capabilities: secretCapabilities(enabled),
         };
+        // Only a restricted host gets the key, so an agent can tell "outside
+        // my scope" from "the fleet has no such credential".
+        const scope = parseSecretScope(host.secretScope);
+        if (scope !== null) out['scope'] = scope;
         let shown: SecretListing[] = secrets;
         if (page) {
           const paged = pageOf(secrets, page);
@@ -921,7 +927,12 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
           status: enabled ? 'available' : 'disabled',
           capabilities: secretCapabilities(enabled),
           secrets: enabled
-            ? await store.searchForHost(String(args['query'] ?? ''), host.id, args['limit'] as number | undefined)
+            ? await store.searchForHost(
+                String(args['query'] ?? ''),
+                host.id,
+                args['limit'] as number | undefined,
+                host.secretScope,
+              )
             : [],
         };
       },
