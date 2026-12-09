@@ -18,6 +18,16 @@ unreported version, the per-host render keeps the stored retired id
 the host model override). Host-blind normalization (admin reads, fleet saves) still
 heals. See [the Codex contract](interface-cdx.md#gpt-62-sol-client-floor-and-per-host-heal-2026-11-29).
 
+## Kimi K3 and K3 256K retired (2026-12-09)
+
+The [Kimi Code model page](https://www.kimi.com/code/docs/en/kimi-code/models.html), read
+2026-12-09, retires `k3` and `k3-256k` from the Kimi Code Plan on 2026-12-18T12:00Z and names
+K3.1 Pro as the move. Both entries left the registry and are `upgradesFrom` of `k3.1-pro`, the
+shape below. Kimi had no consumer of `upgradeMap` before: `normalizeKimiModel` now heals through
+`KIMI_LEGACY_MODEL_UPGRADES`, and the latest-only policy includes it. A healed `k3-256k` keeps its
+262,144 window unless one was stored. Tier overrides stored for the removed ids are ignored; the
+K3 family left the tier table. See [the Kimi contract](interface-ckx.md#k3-and-k3-256k-retired-2026-12-09).
+
 ## Deprecations (2026-11-28)
 
 GPT-5.6 Sol/Terra (retire 2026-12-23, first from one account's codex-cli 0.172.0 catalog;

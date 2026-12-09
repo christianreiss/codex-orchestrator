@@ -36,6 +36,7 @@ import { readModelPolicy, type ModelPolicy } from './model-policy.js';
 import { modelLaunchCatalog } from './model-defaults.js';
 import { MODEL_TIER_OVERRIDES_KEY, tierResolver, type TierResolver } from './model-tiers.js';
 import { normalizeClaudeModelReference } from './claude-models.js';
+import { upgradeKimiModelId } from './kimi-models.js';
 import { isTruthyFlagValue, SettingsService } from './settings.js';
 import { withSpan, type TraceSpan } from '../observability/tracing.js';
 
@@ -417,17 +418,20 @@ export function createWrapperConfigService(deps: WrapperConfigDeps): WrapperConf
         model_catalog: modelLaunchCatalog(engine, policy, undefined, tiers),
         ...(policy.latest_only ? { model_policy: policy } : {}),
       };
-if (engine === 'kimi')
+if (engine === 'kimi') {
+      // Older rows may hold a retired ID (K3, K3 256K) the rendered config no longer defines.
+      const kimiModel = host.kimiModelOverride ? upgradeKimiModelId(host.kimiModelOverride) : null;
       return {
         silent: opts.silent,
-        model_override: host.kimiModelOverride ?? null,
+        model_override: kimiModel,
         reasoning_effort_override: host.kimiReasoningEffortOverride ?? null,
-        kimi_model_override: host.kimiModelOverride ?? null,
+        kimi_model_override: kimiModel,
         kimi_reasoning_effort_override: host.kimiReasoningEffortOverride ?? null,
         admin_theme_hint: opts.adminTheme,
         model_catalog: modelLaunchCatalog(engine, policy, undefined, tiers),
         ...(policy.latest_only ? { model_policy: policy } : {}),
       };
+    }
     if (engine === 'claude') {
       return {
         silent: opts.silent,

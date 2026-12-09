@@ -99,6 +99,7 @@ import {
   KIMI_SUPPORTED_MODELS,
   KIMI_MODEL_CAPABILITIES,
   KIMI_MODEL_REASONING_EFFORTS,
+  kimiRetiredContextWindow,
   normalizeKimiContextWindow,
   normalizeKimiEffort,
   normalizeKimiModel,
@@ -457,7 +458,9 @@ export function renderToml(normalized: NormalizedSettings, opts: { profileTables
 export function normalizeKimiSettings(raw: unknown, stored = false): NormalizedSettings {
   const input = asRecord(raw);
   const native = normalizeKimiNativeSettings(stored ? migrateStoredKimiNativeSettings(input.native_settings) : input.native_settings);
-  const model = normalizeKimiModel(input.model ?? input.default_model ?? native?.default_model?.toString().replace(/^kimi-code\//, '')) ?? KIMI_DEFAULT_MODEL;
+  const requestedModel = input.model ?? input.default_model ?? native?.default_model?.toString().replace(/^kimi-code\//, '');
+  // A retired id heals to its successor (registry `upgradesFrom`).
+  const model = normalizeKimiModel(requestedModel) ?? KIMI_DEFAULT_MODEL;
   const thinking = asRecord(native?.thinking);
   const rootEffort = input.reasoning_effort;
   let nativeEffort = thinking.effort;
@@ -488,7 +491,7 @@ export function normalizeKimiSettings(raw: unknown, stored = false): NormalizedS
     ?? (nativeEffort === 'on' || nativeEffort === 'off' ? undefined : KIMI_MODEL_DEFAULT_REASONING_EFFORTS[model]);
   if (out.reasoning_effort === undefined) delete out.reasoning_effort;
   if (input.context_window !== undefined && input.context_window !== null && (normalizeKimiContextWindow(input.context_window) === null || Number(input.context_window) > KIMI_MODEL_CONTEXT_WINDOWS[model])) throw new ValidationError('context_window exceeds the selected Kimi model context', { param: 'settings.context_window' });
-  out.context_window = normalizeKimiContextWindow(input.context_window) ?? KIMI_MODEL_CONTEXT_WINDOWS[model];
+  out.context_window = normalizeKimiContextWindow(input.context_window) ?? kimiRetiredContextWindow(requestedModel) ?? KIMI_MODEL_CONTEXT_WINDOWS[model];
   out.model_reasoning_effort = null;
   out.profiles = [];
   const mode = input.default_permission_mode ?? input.permissionMode ?? native?.default_permission_mode;
@@ -1012,6 +1015,9 @@ function applyHostModelOverrides(
     const out = { ...settings };
     const model =
       normalizeKimiModel(host.kimiModelOverride) ?? normalizeKimiModel(out.model) ?? KIMI_DEFAULT_MODEL;
+    // A retired override (K3 256K) keeps its window when the fleet stored none.
+    const retiredWindow = normalizeKimiModel(host.kimiModelOverride) ? kimiRetiredContextWindow(host.kimiModelOverride) : null;
+    if (retiredWindow !== null && out.context_window == null) out.context_window = retiredWindow;
     out.model = model;
     const effort = normalizeKimiEffort(host.kimiReasoningEffortOverride, model);
     // Without an explicit host effort, preserve both the structured input and

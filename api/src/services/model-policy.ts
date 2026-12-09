@@ -5,7 +5,7 @@ import { ApiError } from '../http/errors.js';
 import { SettingsService } from './settings.js';
 import { SUPPORTED_MODELS, LEGACY_MODEL_UPGRADES } from './config-normalizer.js';
 import { CLAUDE_SUPPORTED_MODELS, CLAUDE_LEGACY_MODEL_UPGRADES } from './claude-models.js';
-import { KIMI_SUPPORTED_MODELS } from './kimi-models.js';
+import { KIMI_LEGACY_MODEL_UPGRADES, KIMI_SUPPORTED_MODELS } from './kimi-models.js';
 import { GROK_SUPPORTED_MODELS } from './grok-models.js';
 import { liveCatalogRequired, registryEntry } from './model-registry/index.js';
 
@@ -46,7 +46,7 @@ export function buildModelPolicy(engine: Engine, latest_only = false): ModelPoli
   const replacements = Object.fromEntries(models.map(model => [model,
     liveCatalogRequired(engine, model) ? model : latest.get(familyVersion(engine, model).family)!.model]));
   // Preserve the existing engine canonicalization for retired IDs as well.
-  const legacy = engine === 'codex' ? LEGACY_MODEL_UPGRADES : engine === 'claude' ? CLAUDE_LEGACY_MODEL_UPGRADES : {};
+  const legacy = engine === 'codex' ? LEGACY_MODEL_UPGRADES : engine === 'claude' ? CLAUDE_LEGACY_MODEL_UPGRADES : engine === 'kimi' ? KIMI_LEGACY_MODEL_UPGRADES : {};
   for (const [alias, canonical] of Object.entries(legacy)) {
     if (Object.hasOwn(replacements, canonical)) replacements[alias] = replacements[canonical]!;
   }

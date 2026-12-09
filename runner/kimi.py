@@ -20,7 +20,8 @@ CLI_PATH = shutil.which("kimi") or "/usr/local/bin/kimi"
 VERSION: str | None = None
 REFRESH_BUFFER_SECONDS = 300
 DEFAULT_MODEL = "kimi-for-coding"
-MODELS = ("k3.1-pro", "k3.1-pro-highspeed", "k3", "k3-256k", DEFAULT_MODEL, "kimi-for-coding-highspeed")
+# K3 and K3 256K retire from the Kimi Code Plan on 2026-12-18; the API heals them to k3.1-pro.
+MODELS = ("k3.1-pro", "k3.1-pro-highspeed", DEFAULT_MODEL, "kimi-for-coding-highspeed")
 
 
 def selected_credential(auth: dict) -> tuple[str, dict]:
@@ -93,7 +94,7 @@ def prepare_env(auth: dict, home_parent: str, minimum_seconds: float) -> tuple[d
                   f'base_url = {json.dumps(base)}\napi_key = ""\n'
                   f'oauth = {{ storage = "file", key = {json.dumps(oauth_key)}, oauth_host = {json.dumps(oauth_host)} }}\n')
         for model in MODELS:
-            context_size = 1048576 if model in ("k3.1-pro", "k3.1-pro-highspeed", "k3") else 262144
+            context_size = 1048576 if model in ("k3.1-pro", "k3.1-pro-highspeed") else 262144
             config += (f'[models."kimi-code/{model}"]\nprovider = "managed:kimi-code"\n'
                        f'model = "{model}"\nmax_context_size = {context_size}\n')
         # The runner is inference-only. Deny all native tool executions,

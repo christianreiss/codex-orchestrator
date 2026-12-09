@@ -55,12 +55,49 @@ configured `max` effort alone can silently become `off`.
 
 Per the [official model table](https://www.kimi.com/code/docs/en/kimi-code/models.html),
 both K3.1 Pro models require thinking; the other models allow it to be disabled.
-All six accept images, while `k3-256k` alone lacks video input. Coding Highspeed
+All four offered models accept images and video (the retired `k3-256k` lacked
+video input). Coding Highspeed
 supports thinking without adjustable effort: its fleet effort list is empty,
 its default is null, and obsolete low/high/max settings are removed from rendered
-native defaults. The other five retain their existing fleet effort defaults and
+native defaults. The other three retain their existing fleet effort defaults and
 all model tiers remain unchanged. These declarations do not verify account or
 plan entitlement, nor raise the fleet's configured context limits.
+
+### K3 and K3 256K retired (2026-12-09)
+
+The [official model page](https://www.kimi.com/code/docs/en/kimi-code/models.html),
+read 2026-12-09, announces: "K3 and K3 256K (`k3`, `k3-256k`) will be retired
+from the Kimi Code Plan on 2026-12-18 at 20:00 (UTC+8)" (12:00Z), and asks users
+to switch to K3.1 Pro (`k3.1-pro`) or another available model. Following the
+GPT-5.6 Sol/Terra precedent ([model registry](model-registry.md#deprecations-2026-11-28)),
+both ids left the registry and are `upgradesFrom` of `k3.1-pro`:
+
+- Pickers, the model-defaults catalog, the signed launch catalog, `/admin/kimi/models`,
+  `/kimi/v1/models`, the runner's native model table and the Model Class Check no
+  longer list them; the K3 family leaves the tier table.
+- Stored selections heal on every read and render: the fleet Kimi config, a host's
+  `kimi_model_override` (also as signed in `engine_options.model_override` /
+  `kimi_model_override`, which the wrapper uses for portal launches), the gateway default `kimi_default_model` (also what
+  `GET /admin/kimi/settings` returns) and the configured-model line of the Model
+  Class Check. Writes naming a retired id store `k3.1-pro`. The emulated `/kimi/v1`
+  answers a request for `k3` or `k3-256k` with `k3.1-pro` (with or without the
+  latest-only policy); `source=upstream` forwards stay 1:1. Stored rows are not
+  rewritten. `POST /admin/kimi/models/:model/toggle` takes exact catalog ids only, so
+  `k3` is a 422 rather than a toggle of K3.1 Pro.
+- Efforts carry over: both retired models and K3.1 Pro use `low|high|max`. K3.1 Pro
+  always thinks; a stored `thinking.effort = "off"` or `thinking.enabled = false` is
+  transported unchanged and the native catalog's `always_thinking` resolves it to the
+  model default (`max`), covered by the native-consumer test. The gateway sends no
+  thinking control.
+- Context: K3.1 Pro's native window is 1,048,576. A healed `k3-256k` keeps 262,144
+  when no window was stored (`KIMI_RETIRED_CONTEXT_WINDOWS`); an explicitly stored
+  window wins. K3.1 Pro over K2.8 Preview (`kimi-for-coding`, also 256K) because it is
+  the provider's named successor and the same K3 line.
+- Stored native settings drop the managed `models."kimi-code/k3"` and
+  `models."kimi-code/k3-256k"` entries (the fleet no longer renders their provider
+  fields), and `secondary_model` pool references to them move to `kimi-code/k3.1-pro`.
+- Tier: healed selections are Tier 3 (K3 was Tier 2). Operator placements stored for
+  the retired ids are ignored. There are no Kimi `version_overrides` for models.
 
 **Open operator decision (recorded 2026-11-20, unchanged):** the official model
 table and its effort-mapping section name the provider default effort `high` for

@@ -289,6 +289,20 @@ describe('wrapper-config', () => {
     }
   });
 
+  it('signs a stored retired Kimi K3 or K3 256K override as K3.1 Pro (2026-12-18) and keeps current ids', async () => {
+    const { privateKey } = generateKeyPairSync('ed25519');
+    const signer: WrapperSigner = { kid: '1', fingerprint: FAKE_FINGERPRINT, publicKey: 'pk', sign: payload => cryptoSign(null, Buffer.from(payload), privateKey) };
+    for (const [stored, signed] of [['k3', 'k3.1-pro'], ['k3-256k', 'k3.1-pro'], ['kimi-for-coding', 'kimi-for-coding']] as const) {
+      const host = fakeHost({ engines: 'kimi', kimiModelOverride: stored });
+      const svc = createWrapperConfigService({ db: makeFakeDb({ hosts: [host], agents: [], agentsState: [], clientConfigs: [], skills: [], updates: [] }), keyring: makeKeyring(), binaries: fakeBinaries(), signing: makeSigningService(signer), installationId: 'kimi-legacy' });
+      const { payload } = await svc.bakeForHost(host, 'kimi', 'https://co.example');
+      expect(payload.engine_options.kimi_model_override).toBe(signed);
+      expect(payload.engine_options.model_override).toBe(signed);
+      const catalog = payload.engine_options.model_catalog as { models: { model: string }[] };
+      expect(catalog.models.map(entry => entry.model)).not.toContain('k3');
+    }
+  });
+
   it.each([null, '0.158.9', '0.159.0'])('keeps provisioning available while filtering Terra for observed %s', async (version) => {
     const { privateKey } = generateKeyPairSync('ed25519');
     const signer: WrapperSigner = { kid: '1', fingerprint: FAKE_FINGERPRINT, publicKey: 'pk', sign: payload => cryptoSign(null, Buffer.from(payload), privateKey) };

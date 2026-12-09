@@ -9,6 +9,7 @@ import {
   createKimiModelsService,
   KIMI_DEFAULT_MODEL,
   normalizeKimiModel,
+  offeredKimiModel,
   type KimiModel,
 } from '../../../services/kimi-models.js';
 import { normalizeBool } from '../../../services/config-normalizer.js';
@@ -37,7 +38,8 @@ export async function registerAdminKimiRoutes(app: FastifyInstance, ctx: RouteCo
 
   async function proxySettings() {
     return {
-      default_model: await settings.getString('kimi_default_model', KIMI_DEFAULT_MODEL),
+      // The model the gateway answers with: a retired id reads as its successor.
+      default_model: normalizeKimiModel(await settings.getString('kimi_default_model', KIMI_DEFAULT_MODEL)) ?? KIMI_DEFAULT_MODEL,
       disabled: await settings.getFlag('kimi_api_disabled', true),
     };
   }
@@ -68,7 +70,8 @@ export async function registerAdminKimiRoutes(app: FastifyInstance, ctx: RouteCo
     models: await models.catalog(),
   }));
   app.post('/admin/kimi/models/:model/toggle', { preHandler: app.requireAdmin }, async (req) => {
-    const model = normalizeKimiModel((req.params as { model: string }).model);
+    // Exact catalog ids only: a retired id must not toggle its successor.
+    const model = offeredKimiModel((req.params as { model: string }).model);
     const enabled = normalizeBool((req.body as { enabled?: unknown })?.enabled);
     if (!model || enabled === null) throw new ValidationError('Valid model and enabled flag are required');
     await models.setEnabled(model as KimiModel, enabled);

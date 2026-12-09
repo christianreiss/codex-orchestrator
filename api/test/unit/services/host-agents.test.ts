@@ -22,7 +22,7 @@ import {
 import { AGENTS_GENERATION_MODE_KEY } from '../../../src/services/agents-generation-mode.js';
 import { HostAgentsService } from '../../../src/services/host-agents.js';
 import { GIT_COMMIT_SETTINGS_KEY } from '../../../src/services/git-commit-settings.js';
-import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK } from '../../../src/util/engine.js';
+import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI } from '../../../src/util/engine.js';
 import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
 
 // Trailing slash on purpose: the constructor strips it, so every managed MCP
@@ -441,6 +441,17 @@ describe('HostAgentsService Model Class Check', () => {
     expect(row(5)).not.toContain('None available');
     for (const tier of [1, 3, 4, 5]) expect(row(tier)).not.toContain('`grok-4.7-build-fast`');
     expect(logDetails(db, 'agents.retrieve')).toEqual([]);
+  });
+
+  it('reports a stored retired Kimi K3 256K as the K3.1 Pro it launches and lists neither K3 (2026-12-18)', async () => {
+    const db = makeDb([
+      [agentsDocuments, [agentsRow(4, 'Retain operator rules\n', ENGINE_KIMI)]],
+      [clientConfigDocuments, [configRow(1, ENGINE_KIMI, { model: 'k3', orchestrator_mcp_enabled: false })]],
+    ]);
+    const host = makeHost({ engines: 'kimi', status: 'active', kimiModelOverride: 'k3-256k' });
+    const body = String((await makeService(db).renderCurrent(host, ENGINE_KIMI))['content']);
+    expect(body).toContain('configured kimi model is `k3.1-pro` (Tier 3)');
+    expect(body).not.toMatch(/`k3(?:-256k)?`/);
   });
 
   it('serves tiers for the active engines by default and names the configured model', async () => {

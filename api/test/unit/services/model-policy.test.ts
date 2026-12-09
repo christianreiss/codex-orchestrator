@@ -36,7 +36,9 @@ describe('current model policy', () => {
     ['claude', 'claude-opus-4-5-20251101', 'claude-opus-5-5'],
     ['claude', 'claude-opus-4-5', 'claude-opus-5-5'],
     ['grok', 'grok-4.5', 'grok-4.7'],
-    ['kimi', 'k3-256k', 'k3'],
+    ['kimi', 'k3', 'k3.1-pro'],
+    ['kimi', 'k3-256k', 'k3.1-pro'],
+    ['kimi', 'k3.1-pro', 'k3.1-pro'],
   ] as const) {
     it(`${engine}: gateways, signed menus and defaults use the same successors without rewriting stored selections`, async () => {
       const db = database(engine);

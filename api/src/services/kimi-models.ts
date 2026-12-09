@@ -9,7 +9,7 @@ import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { versions } from '../db/schema.js';
 import { ApiError } from '../http/errors.js';
-import { MODEL_REGISTRY, modelTable, offeredModelIds, type KimiModel, type ModelEntry } from './model-registry/index.js';
+import { MODEL_REGISTRY, modelTable, offeredModelIds, upgradeMap, type KimiModel, type ModelEntry } from './model-registry/index.js';
 
 export { KIMI_MIN_CLIENT_VERSION } from './kimi-auth.js';
 /** Defaults, ids and efforts come from the fleet model registry (`model-registry/data.ts`). */
@@ -38,7 +38,37 @@ export function normalizeKimiContextWindow(value: unknown): number | null {
     : null;
 }
 
+/** Retired id -> successor, from each registry entry's `upgradesFrom` (K3 and K3 256K -> K3.1 Pro). */
+export const KIMI_LEGACY_MODEL_UPGRADES: Readonly<Record<string, string>> = upgradeMap('kimi');
+
+/**
+ * Window a retired id ran with when its successor's default is larger: a healed
+ * K3 256K keeps 262144 unless a window was stored explicitly.
+ */
+export const KIMI_RETIRED_CONTEXT_WINDOWS: Readonly<Record<string, number>> = { 'k3-256k': 262_144 };
+
+/** Known retired ids only; any other value is returned unchanged. */
+export function upgradeKimiModelId(value: string): string {
+  const key = value.trim();
+  return Object.hasOwn(KIMI_LEGACY_MODEL_UPGRADES, key) ? KIMI_LEGACY_MODEL_UPGRADES[key]! : value;
+}
+
+/** The stored window of a retired id whose successor would widen it, else null. */
+export function kimiRetiredContextWindow(value: unknown): number | null {
+  if (typeof value !== 'string') return null;
+  const key = value.trim().replace(/^kimi-code\//, '');
+  return Object.hasOwn(KIMI_RETIRED_CONTEXT_WINDOWS, key) ? KIMI_RETIRED_CONTEXT_WINDOWS[key]! : null;
+}
+
+/** An offered id, or a retired id healed to its successor; anything else is null. */
 export function normalizeKimiModel(value: unknown): KimiModel | null {
+  if (typeof value !== 'string') return null;
+  const id = upgradeKimiModelId(value.trim());
+  return (KIMI_SUPPORTED_MODELS as readonly string[]).includes(id) ? (id as KimiModel) : null;
+}
+
+/** Exactly an offered id, never healed: for actions on a named catalog entry (toggles). */
+export function offeredKimiModel(value: unknown): KimiModel | null {
   return typeof value === 'string' && (KIMI_SUPPORTED_MODELS as readonly string[]).includes(value.trim())
     ? (value.trim() as KimiModel)
     : null;
@@ -121,8 +151,6 @@ export function createKimiModelsService(db: Database) {
 export const KIMI_MODEL_CONTEXT_WINDOWS: Record<KimiModel, number> = {
   'k3.1-pro': 1_048_576,
   'k3.1-pro-highspeed': 1_048_576,
-  k3: 1_048_576,
-  'k3-256k': 262_144,
   'kimi-for-coding': 262_144,
   'kimi-for-coding-highspeed': 262_144,
 };

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ValidationError } from '../http/errors.js';
 import { renderGrokNativeToml } from './grok-native-settings.js';
+import { upgradeMap } from './model-registry/index.js';
 
 // Audited against MoonshotAI/kimi-code tag @moonshot-ai/kimi-code@2.9.0
 // (914549ff404ade6c8ff5d55ad23c8d9c4fbf3e58, 2026-12-04), configSection
@@ -184,6 +185,21 @@ export function migrateStoredKimiNativeSettings(value: unknown): unknown {
   for (const section of ['task', 'background']) {
     const tasks = record(root[section]);
     if (tasks) delete tasks.max_running_tasks;
+  }
+  // Retired managed models (K3, K3 256K): their managed entries go, since the
+  // fleet no longer renders them and a partial entry would lack a provider;
+  // pool references move to the successor's managed key.
+  const upgrades = upgradeMap('kimi');
+  const healKey = (value: unknown) => {
+    const id = typeof value === 'string' && value.startsWith('kimi-code/') ? value.slice('kimi-code/'.length) : undefined;
+    return id !== undefined && Object.hasOwn(upgrades, id) ? `kimi-code/${upgrades[id]}` : value;
+  };
+  const models = record(root.models);
+  if (models) for (const id of Object.keys(upgrades)) delete models[`kimi-code/${id}`];
+  if (secondary) {
+    if (Object.hasOwn(secondary, 'model')) secondary.model = healKey(secondary.model);
+    const pool = record(secondary.models);
+    if (pool) for (const alias of Object.keys(pool)) pool[alias] = healKey(pool[alias]);
   }
   return out;
 }

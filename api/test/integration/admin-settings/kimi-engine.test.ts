@@ -93,12 +93,12 @@ describe('Kimi engine administration', () => {
         await app.inject({
           method: 'POST',
           url: '/admin/kimi/settings',
-          payload: { default_model: 'k3-256k', disabled: false },
+          payload: { default_model: 'kimi-for-coding', disabled: false },
         })
       ).json().data,
-    ).toEqual({ default_model: 'k3-256k', disabled: false });
+    ).toEqual({ default_model: 'kimi-for-coding', disabled: false });
     expect(await createKimiModelsService(db as unknown as Database).resolveRequestedModel(undefined)).toBe(
-      'k3-256k',
+      'kimi-for-coding',
     );
     expect(
       db.tables
@@ -133,8 +133,6 @@ describe('Kimi engine administration', () => {
     expect(service.supportedModels()).toEqual([
       'k3.1-pro',
       'k3.1-pro-highspeed',
-      'k3',
-      'k3-256k',
       'kimi-for-coding',
       'kimi-for-coding-highspeed',
     ]);
@@ -142,8 +140,6 @@ describe('Kimi engine administration', () => {
       models: [
         { id: 'k3.1-pro', enabled: true, ownedBy: 'moonshotai' },
         { id: 'k3.1-pro-highspeed', enabled: true, ownedBy: 'moonshotai' },
-        { id: 'k3', enabled: true, ownedBy: 'moonshotai' },
-        { id: 'k3-256k', enabled: true, ownedBy: 'moonshotai' },
         { id: 'kimi-for-coding', enabled: true, ownedBy: 'moonshotai' },
         { id: 'kimi-for-coding-highspeed', enabled: true, ownedBy: 'moonshotai' },
       ],
@@ -152,17 +148,15 @@ describe('Kimi engine administration', () => {
       (
         await app.inject({
           method: 'POST',
-          url: '/admin/kimi/models/k3-256k/toggle',
+          url: '/admin/kimi/models/kimi-for-coding/toggle',
           payload: { enabled: false },
         })
       ).statusCode,
     ).toBe(200);
-    await expect(service.resolveRequestedModel('k3-256k')).rejects.toMatchObject({ code: 'model_disabled' });
+    await expect(service.resolveRequestedModel('kimi-for-coding')).rejects.toMatchObject({ code: 'model_disabled' });
     expect((await service.modelsResponse()).data.map((model) => model.id)).toEqual([
       'k3.1-pro',
       'k3.1-pro-highspeed',
-      'k3',
-      'kimi-for-coding',
       'kimi-for-coding-highspeed',
     ]);
     await expect(service.resolveRequestedModel('kimi-api-model')).rejects.toMatchObject({
@@ -182,8 +176,23 @@ describe('Kimi engine administration', () => {
     ).toBe(422);
     // The in-memory fake does not enforce MySQL upsert uniqueness; inspect the
     // real enabled path's write and retain a single persisted setting row.
-    await service.setEnabled('k3-256k', true);
+    await service.setEnabled('kimi-for-coding', true);
     expect(db.inserts.at(-1)?.values).toMatchObject({ name: 'kimi_models_disabled', version: '' });
+  });
+
+  it('heals the retired K3 and K3 256K (2026-12-18) to K3.1 Pro without toggling the successor by their name', async () => {
+    const { app, db } = await buildApp();
+    const service = createKimiModelsService(db as unknown as Database);
+    db.tables.set(versions, [{ name: 'kimi_default_model', version: 'k3-256k' }]);
+    expect((await app.inject({ method: 'GET', url: '/admin/kimi/settings' })).json().data).toMatchObject({ default_model: 'k3.1-pro' });
+    expect(await service.resolveRequestedModel(undefined)).toBe('k3.1-pro');
+    for (const model of ['k3', 'k3-256k']) expect(await service.resolveRequestedModel(model)).toBe('k3.1-pro');
+    expect((await service.modelsResponse()).data.map((model) => model.id)).not.toContain('k3');
+    for (const model of ['k3', 'k3-256k'])
+      expect((await app.inject({ method: 'POST', url: `/admin/kimi/models/${model}/toggle`, payload: { enabled: false } })).statusCode).toBe(422);
+    expect(await service.disabledSet()).toEqual(new Set());
+    expect((await app.inject({ method: 'POST', url: '/admin/kimi/settings', payload: { default_model: 'k3' } })).json().data)
+      .toMatchObject({ default_model: 'k3.1-pro' });
   });
 
   it('renders and persists Kimi TOML independently and returns it through both read surfaces', async () => {
@@ -195,14 +204,14 @@ describe('Kimi engine administration', () => {
       await app.inject({
         method: 'POST',
         url: '/admin/kimi/config/render',
-        payload: { settings: { model: 'k3-256k', reasoning_effort: 'low' } },
+        payload: { settings: { model: 'kimi-for-coding', reasoning_effort: 'low' } },
       })
     ).json();
-    expect(rendered.content).toContain('default_model = "kimi-code/k3-256k"');
+    expect(rendered.content).toContain('default_model = "kimi-code/kimi-for-coding"');
     const stored = await app.inject({
       method: 'POST',
       url: '/admin/kimi/config/store',
-      payload: { settings: { model: 'k3-256k', reasoning_effort: 'low' }, sha256: rendered.sha256 },
+      payload: { settings: { model: 'kimi-for-coding', reasoning_effort: 'low' }, sha256: rendered.sha256 },
     });
     expect(stored.statusCode).toBe(200);
     expect(db.tables.get(clientConfigDocuments)?.[0]).toMatchObject({ engine: 'kimi' });
