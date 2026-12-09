@@ -17,6 +17,7 @@ import {
   AGENT_MESSAGING_MAILBOX_PAGE_SIZE,
   AGENT_MESSAGING_MISSED_WINDOW_SECONDS,
   AGENT_MESSAGING_WAIT_PAGE_SIZE,
+  countsAsMissedCall,
 } from './constants.js';
 
 function reader(runtime: OwnerRuntime, id: string, token: string) {
@@ -180,7 +181,7 @@ export function peekOwnedMailbox(
     .filter(
       (row) =>
         (row.status === 'queued' && row.expiresAt > now) ||
-        (row.status === 'expired' && row.expiredAt && row.expiredAt > missedAfter),
+        (row.status === 'expired' && row.expiredAt && row.expiredAt > missedAfter && countsAsMissedCall(row)),
     )
     .sort(
       (a, b) =>

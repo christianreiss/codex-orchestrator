@@ -63,6 +63,7 @@ import {
   isNull,
   lte,
   ne,
+  notInArray,
   or,
   sql,
 } from 'drizzle-orm';
@@ -117,6 +118,8 @@ import {
   AGENT_MESSAGING_LEASE_SECONDS,
   AGENT_MESSAGING_MAILBOX_PAGE_SIZE,
   AGENT_MESSAGING_MAX_DELIVERY_ATTEMPTS,
+  AGENT_MESSAGING_MISSED_EXCLUDED_CLASSES,
+  AGENT_MESSAGING_MISSED_EXCLUDED_KINDS,
   AGENT_MESSAGING_MISSED_WINDOW_SECONDS,
   AGENT_MESSAGING_RECEIVE_FRESH_SECONDS,
   AGENT_MESSAGING_RELAY_TOKEN_SECONDS,
@@ -901,7 +904,10 @@ export class AgentMessagingService {
    *
    * `missed` exists because expiry is otherwise entirely invisible: today an
    * unanswered message flips to `expired` and no one ever learns a call was
-   * placed at all.
+   * placed at all. Only calls count: expired server presence notices,
+   * publications, digest roots and progress/notice-class updates are left out,
+   * because the wrapper tells the operator "a peer tried to reach this session"
+   * for every entry (feedback 903f1b88).
    */
   async peekMailbox(sessionId: string, bridgeToken: string): Promise<Record<string, unknown>> {
     const owner = ownerRuntimeFor(this.db);
@@ -922,7 +928,13 @@ export class AgentMessagingService {
           eq(agentBusMessages.targetAddressId, addressId),
           or(
             and(eq(agentBusMessages.status, 'queued'), gt(agentBusMessages.expiresAt, now)),
-            and(eq(agentBusMessages.status, 'expired'), gt(agentBusMessages.expiredAt, missedAfter)),
+            and(
+              eq(agentBusMessages.status, 'expired'),
+              gt(agentBusMessages.expiredAt, missedAfter),
+              // Informational deliveries are never a missed call; filter before the page limit.
+              notInArray(agentBusMessages.kind, [...AGENT_MESSAGING_MISSED_EXCLUDED_KINDS]),
+              notInArray(agentBusMessages.deliveryClass, [...AGENT_MESSAGING_MISSED_EXCLUDED_CLASSES]),
+            ),
           ),
         ),
       )

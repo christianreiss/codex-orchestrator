@@ -227,6 +227,35 @@ describe.skipIf(!handle)('mailbox peek against a real database', { timeout: 120_
     expect((missed[0]!.from as Record<string, unknown>).address).toBe(caller.address);
   });
 
+  it('does not report expired notices, publications or digests as missed calls', async () => {
+    const caller = await register('claude', 'caller');
+    const target = await register('claude', 'target');
+    const shapes = [
+      ['presence_notice', 'notice'],
+      ['presence_notice', 'coordination'],
+      ['publication', 'information'],
+      ['digest', 'information'],
+      ['message', 'progress'],
+      ['message', 'notice'],
+      ['message', 'information'],
+    ] as const;
+    let call = '';
+    for (const [kind, deliveryClass] of shapes) {
+      const sent = await service.sendMessage(caller.sessionId, caller.bridgeToken, {
+        to: target.address, content: `${kind}/${deliveryClass}`, clientMessageId: randomUUID(),
+      });
+      const id = String((sent.message as Record<string, unknown>).id);
+      if (kind === 'message' && deliveryClass === 'information') call = id;
+      await db.update(agentBusMessages).set({ kind, deliveryClass, status: 'expired', expiredAt: new Date().toISOString() })
+        .where(eq(agentBusMessages.id, id));
+    }
+    expect(call).not.toBe('');
+    const box = await service.peekMailbox(target.sessionId, target.bridgeToken);
+    // Feedback 903f1b88: only the real call may tell the operator a peer tried to reach this session.
+    expect(box.missed).toHaveLength(1);
+    expect(((box.missed as Record<string, unknown>[])[0]!.from as Record<string, unknown>).address).toBe(caller.address);
+  });
+
   it('is empty for a session with nothing waiting', async () => {
     const target = await register('claude', 'target');
     const box = await service.peekMailbox(target.sessionId, target.bridgeToken);

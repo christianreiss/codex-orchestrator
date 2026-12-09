@@ -25,6 +25,22 @@ export const AGENT_MESSAGING_WAIT_PAGE_SIZE = 100;
 export const AGENT_MESSAGING_CONFERENCE_PIN_SPACE = 10_000;
 /** How far back a mailbox peek reports messages that expired unanswered. */
 export const AGENT_MESSAGING_MISSED_WINDOW_SECONDS = 30 * 60;
+/**
+ * Expired deliveries that are never a missed call. A missed call tells the
+ * session that someone tried to reach it; server presence notices (PRESENCE/1,
+ * QUOTA/1, GIT-DIRECTOR/1, SUPERVISOR/1), publications, digest roots and
+ * progress/notice-class updates are informational and carry no call. A digest's
+ * own members expire as separate rows, so a peer call bundled into an unpresented
+ * digest still rings. Mirrors `needsAnswer` in the wrapper's mailbox ring
+ * (feedback 903f1b88).
+ */
+export const AGENT_MESSAGING_MISSED_EXCLUDED_KINDS = ['presence_notice', 'publication', 'digest'] as const;
+export const AGENT_MESSAGING_MISSED_EXCLUDED_CLASSES = ['progress', 'notice'] as const;
+/** Whether an expired delivery counts as a missed call. */
+export function countsAsMissedCall(row: { kind: string; deliveryClass: string }): boolean {
+  return !(AGENT_MESSAGING_MISSED_EXCLUDED_KINDS as readonly string[]).includes(row.kind) &&
+    !(AGENT_MESSAGING_MISSED_EXCLUDED_CLASSES as readonly string[]).includes(row.deliveryClass);
+}
 export const AGENT_MESSAGING_CONFERENCE_TTL_SECONDS = 60 * 60;
 export const AGENT_MESSAGING_CONFERENCE_MIN_TTL_SECONDS = 5 * 60;
 export const AGENT_MESSAGING_CONFERENCE_MAX_TTL_SECONDS = 6 * 60 * 60;

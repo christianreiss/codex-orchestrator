@@ -176,7 +176,7 @@ Bridge-token routes are scoped to one launched session; relay-token routes to on
 - `POST /host/agent-sessions/{id}/agent-messaging/wait` — bridge token: sequence-cursor long poll for a conversation (maximum 25 seconds)
 - `POST /host/agent-sessions/{id}/agent-messaging/message` — bridge token: read one message visible to the participant
 - `POST /host/agent-sessions/{id}/agent-messaging/cancel` — bridge token: cancel an open participant conversation
-- `POST /host/agent-sessions/{id}/agent-messaging/mailbox` — bridge token: the ring: report what is queued for this session, plus messages that recently expired unanswered
+- `POST /host/agent-sessions/{id}/agent-messaging/mailbox` — bridge token: the ring: report what is queued for this session, plus calls that recently expired unanswered (expired notices, publications, digests and progress/notice-class mail are not calls and are left out)
 - `POST /host/agent-sessions/{id}/agent-messaging/conf/open` — bridge token: open a conference and become its chair
 - `POST /host/agent-sessions/{id}/agent-messaging/conf/list` — bridge token: the caller's live rooms (chair, invited or member) with role, state, member count and budget
 - `POST /host/agent-sessions/{id}/agent-messaging/conf/invite` — bridge token: chair only. Invite up to 8 addresses or aliases
