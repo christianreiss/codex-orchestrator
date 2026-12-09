@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 type fixture struct {
@@ -364,5 +365,68 @@ func TestMalformedFailureDeadlineCannotPostponeForever(t *testing.T) {
 	_ = f.run(f.ctx)
 	if len(f.calls) != 3 {
 		t.Fatal("implausible future deadline became permanent")
+	}
+}
+
+// The persisted reason is the real failure, on one line and bounded, and names
+// why glibc was skipped when the musl fallback failed after it.
+func TestFailurePersistsRealCause(t *testing.T) {
+	f := setup(t)
+	f.failure = errors.New("checksum mismatch\nnpm ERR! details")
+	if e := f.run(f.ctx); e == nil {
+		t.Fatal("failure swallowed")
+	}
+	if s := Status(f.root); s.Reason != "checksum mismatch npm ERR! details" {
+		t.Fatalf("reason %q", s.Reason)
+	}
+	if e := f.run(f.ctx); e == nil || !strings.Contains(e.Error(), "deferred") || !strings.Contains(e.Error(), "checksum mismatch") {
+		t.Fatalf("deferred run hides the cause: %v", e)
+	}
+
+	f = setup(t)
+	f.unavailable = true
+	f.failure = Incompatible(errors.New("executable loader missing"))
+	_ = f.run(f.ctx)
+	if s := Status(f.root); s.Reason != "glibc candidate: libc artifact unavailable; musl candidate: executable loader missing" {
+		t.Fatalf("reason %q", s.Reason)
+	}
+
+	f = setup(t)
+	f.ctx = WithHost(f.ctx, Host{false, "musl-host"})
+	f.failure = errors.New(strings.Repeat("ä", 400))
+	_ = f.run(f.ctx)
+	s := Status(f.root)
+	if !strings.HasPrefix(s.Reason, "glibc candidate: no usable glibc loader; musl candidate: ää") || len(s.Reason) > maxReason+len("…") || !utf8.ValidString(s.Reason) || !strings.HasSuffix(s.Reason, "…") {
+		t.Fatalf("reason %q", s.Reason)
+	}
+}
+
+// A failed reconciliation beside an older installation is not a fallback.
+func TestDescriptionNamesFailureNotFallback(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux libc policy")
+	}
+	t.Setenv("HOME", t.TempDir())
+	root := EngineRoot("claude")
+	cli := filepath.Join(root, "1.0.0", "claude")
+	if e := os.MkdirAll(filepath.Dir(cli), 0700); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(cli, []byte("#!/bin/sh\n"), 0700); e != nil {
+		t.Fatal(e)
+	}
+	s := State{Policy: policy, Version: "1.0.1", Path: cli, Identity: identity(cli), Variant: GNU, Failed: true, Reason: "checksum mismatch", NextCheck: time.Now().Add(time.Hour)}
+	if e := write(filepath.Join(root, stateName), s); e != nil {
+		t.Fatal(e)
+	}
+	if d := Description("claude"); !strings.Contains(d, "last reconciliation failed: checksum mismatch") || strings.Contains(d, "not an error") {
+		t.Fatal(d)
+	}
+	s.Failed, s.Variant, s.Reason = false, Musl, "libc artifact unavailable: no glibc build"
+	if e := write(filepath.Join(root, stateName), s); e != nil {
+		t.Fatal(e)
+	}
+	if d := Description("claude"); !strings.Contains(d, "fallback, not an error: no glibc build") {
+		t.Fatal(d)
 	}
 }

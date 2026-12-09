@@ -32,6 +32,23 @@ const maxClaudeTarball = 512 << 20
 // libc-aware optionalDependencies resolution would.
 var muslLoaderGlob = "/lib/ld-musl-*.so.1"
 
+// claudeMuslLoaderMissing refuses a musl attempt on a host without a musl
+// loader and names the file the build needs. Codex's musl build is static and
+// needs no such check.
+func claudeMuslLoaderMissing(ctx context.Context) error {
+	if runtime.GOOS != "linux" || libcselect.Requested(ctx) != libcselect.Musl {
+		return nil
+	}
+	if matches, _ := filepath.Glob(muslLoaderGlob); len(matches) > 0 {
+		return nil
+	}
+	loader := "/lib/ld-musl-x86_64.so.1"
+	if runtime.GOARCH == "arm64" {
+		loader = "/lib/ld-musl-aarch64.so.1"
+	}
+	return libcselect.Incompatible(fmt.Errorf("Claude's musl build needs the musl loader %s, which this host lacks; install musl, then run `cxx update`", loader))
+}
+
 // claudePlatformPackage names the @anthropic-ai/claude-code optionalDependency
 // carrying the native CLI for this host, or "" when none is published.
 func claudePlatformPackage() string {
