@@ -95,7 +95,12 @@ export function createHostAuthService(deps: HostAuthDeps): HostAuthService {
       assertHostNotExpired(host);
       const force = req.method === 'DELETE' && (req.query as { force?: string })?.force === '1';
       if (!force) {
-        host = await enforceIpBinding(deps, host, ip, bypassCidrs);
+        try {
+          host = await enforceIpBinding(deps, host, ip, bypassCidrs);
+        } catch (err) {
+          if (err instanceof UnauthorizedError && err.code === 'ip_mismatch') logIpMismatch(req, host, ip);
+          throw err;
+        }
         await enforceReverseDns(host, ip, settings, reverseDnsDefault);
       } else {
         logForceDeleteIpMismatch(req, host, ip);
@@ -137,13 +142,13 @@ async function enforceIpBinding(
   if (boundSame && boundSame !== ip) {
     if (host.allowRoamingIps === 1) return bindIp(deps.db, host, ip, family);
     if (canRebindInsecureHost(host)) return bindIp(deps.db, host, ip, family);
-    throw ipMismatch(family);
+    throw ipMismatch(family, ip);
   }
   // Same family not yet bound, other family is.
   if (boundOther) {
     if (host.allowRoamingIps === 1) return bindIp(deps.db, host, ip, family);
     if (canRebindInsecureHost(host)) return bindIp(deps.db, host, ip, family);
-    throw ipMismatch(family);
+    throw ipMismatch(family, ip);
   }
   return host;
 }
@@ -168,12 +173,26 @@ function logForceDeleteIpMismatch(req: FastifyRequest, host: Host, ip: string | 
 }
 
 /**
- * `ip_family` names the refused request's own address family -- something the
- * caller already knows -- so a dual-stack client can tell which path was
- * refused. It never reveals the bound addresses or which family is bound.
+ * The refusal names the host, the address the server saw and the bound
+ * addresses in the server log only, so an operator can tell a moved host or a
+ * floating cluster address from a leaked key without capturing traffic.
  */
-function ipMismatch(family: 'ipv4' | 'ipv6'): UnauthorizedError {
-  return new UnauthorizedError('API key not allowed from this IP', 'ip_mismatch', { ip_family: family });
+function logIpMismatch(req: FastifyRequest, host: Host, ip: string | null): void {
+  req.log.warn(
+    { hostId: host.id, fqdn: host.fqdn, ip, boundIp4: host.ip4 ?? null, boundIp6: host.ip6 ?? null },
+    'host request refused: source address does not match the bound IP',
+  );
+}
+
+/**
+ * `ip_family` and `seen_ip` name the refused request's own address family and
+ * the source address the server saw -- the caller's own address, which a host
+ * behind NAT or with floating cluster addresses cannot know otherwise -- so
+ * the operator sees which address to expect. The body never reveals the bound
+ * addresses or which family is bound.
+ */
+function ipMismatch(family: 'ipv4' | 'ipv6', ip: string): UnauthorizedError {
+  return new UnauthorizedError('API key not allowed from this IP', 'ip_mismatch', { ip_family: family, seen_ip: ip });
 }
 
 async function bindIp(db: Database, host: Host, ip: string, family: 'ipv4' | 'ipv6'): Promise<Host> {
@@ -184,7 +203,7 @@ async function bindIp(db: Database, host: Host, ip: string, family: 'ipv4' | 'ip
       if (!current || current.credentialLookupHash !== hashApiKey(host.apiKey) || current.status !== 'active') throw new UnauthorizedError('Host authority changed', 'invalid_api_key');
       const request = requestHost(current, host.apiKey); assertHostNotExpired(request);
       const same = family === 'ipv4' ? current.ip4 : current.ip6;
-      if ((current.ip4 || current.ip6) && same !== ip && current.allowRoamingIps !== 1 && !canRebindInsecureHost(request)) throw ipMismatch(family);
+      if ((current.ip4 || current.ip6) && same !== ip && current.allowRoamingIps !== 1 && !canRebindInsecureHost(request)) throw ipMismatch(family, ip);
       const patch = family === 'ipv4' ? { ip4: ip, updatedAt: nowIso() } : { ip6: ip, updatedAt: nowIso() };
       ctx.draft.upsert('hosts', { ...current, ...patch });
       ctx.write(async tx => tx.update(hostsTable).set(patch).where(eq(hostsTable.id, host.id)));

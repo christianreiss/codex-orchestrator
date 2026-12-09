@@ -863,8 +863,11 @@ distinct canonical envelope.
 An IP-binding denial (`ip_mismatch`) wrapped by `/sync/bootstrap` as an offline
 response is instead treated as a reachable hard policy denial: `clx` states
 that the current IP is not bound and directs the operator to **Admin → Host
-Detail → Release IP binding** for the controlled IP move. Cached credentials
-are never used for this condition.
+Detail → Release IP binding** for the controlled IP move. From cxx 0.9.239 the
+error panel also names the source address the server saw (`seen_ip`) and
+points to roaming IPs for a host whose address changes by design (floating
+cluster address, NAT pool). Cached credentials are never used for this
+condition.
 When the `clx` lock is already held, the secondary run pauses writes for
 managed `CLAUDE.md`, settings, collections, skills, and wrapper/CLI updates,
 but auth still follows the full replacement gate: never

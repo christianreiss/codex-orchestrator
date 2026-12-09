@@ -17,6 +17,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/update"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -80,6 +81,7 @@ func refusal(resp *http.Response) string {
 		Code     string `json:"code"`
 		Message  string `json:"message"`
 		IPFamily string `json:"ip_family"`
+		SeenIP   string `json:"seen_ip"`
 	}
 	if json.Unmarshal(raw, &body) != nil || body.Code == "" {
 		return out
@@ -90,7 +92,11 @@ func refusal(resp *http.Response) string {
 		detail = append(detail, body.Message)
 	}
 	if body.IPFamily != "" {
-		detail = append(detail, "refused over "+body.IPFamily)
+		refused := "refused over " + body.IPFamily
+		if ip := net.ParseIP(body.SeenIP); ip != nil {
+			refused += " from " + ip.String()
+		}
+		detail = append(detail, refused)
 	}
 	if len(detail) > 0 {
 		out += " (" + strings.Join(detail, "; ") + ")"

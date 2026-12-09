@@ -198,6 +198,37 @@ func connectionAdvice(cause, doctor string) (string, []string) {
 	}
 }
 
+// ipMismatchAdvice names the source address the server saw, when it sent a
+// valid one: behind NAT or with a floating cluster address the host cannot
+// see that address itself. Nothing else from the body is rendered.
+func ipMismatchAdvice(body string) []string {
+	var payload struct {
+		IPFamily string `json:"ip_family"`
+		SeenIP   string `json:"seen_ip"`
+		Error    struct {
+			IPFamily string `json:"ip_family"`
+			SeenIP   string `json:"seen_ip"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal([]byte(body), &payload)
+	seen := payload.SeenIP
+	if seen == "" {
+		seen = payload.Error.SeenIP
+	}
+	steps := []string{"This host's current source address is not the address bound to its registration."}
+	if ip := net.ParseIP(seen); ip != nil {
+		family := "IPv6"
+		if ip.To4() != nil {
+			family = "IPv4"
+		}
+		steps[0] = fmt.Sprintf("The Orchestrator saw this host as %s (%s), which is not the address bound to its registration.", ip.String(), family)
+	}
+	return append(steps,
+		"If the host moved, use Release IP binding for it in the Orchestrator under Hosts, then retry.",
+		"If its source address changes by design (floating cluster address, NAT pool), allow roaming IPs for it there instead.",
+	)
+}
+
 func describeHTTP(response HTTPResponse, doctor string) (string, []string) {
 	switch response.Code {
 	case "communicator_unavailable", "communicator_outcome_unknown":
@@ -253,8 +284,10 @@ func describeHTTP(response HTTPResponse, doctor string) (string, []string) {
 		return "This host needs approval", []string{"Approve the pending request in the Orchestrator under Hosts, then retry."}
 	case "insecure_denied":
 		return "Approval for this host was denied", []string{"Ask the administrator to review the request in the Orchestrator under Hosts."}
-	case "ip_mismatch", "reverse_dns_failed":
-		return "The Orchestrator could not verify this host's network identity", []string{"Check the host's current IP and DNS against its registration in the Orchestrator."}
+	case "ip_mismatch":
+		return "The Orchestrator refused this host's source address", ipMismatchAdvice(response.Body)
+	case "reverse_dns_failed":
+		return "The Orchestrator could not verify this host's reverse DNS", []string{"Check that the reverse DNS of this host's address resolves to its registered name, or turn off the reverse DNS check for this host in the Orchestrator under Hosts."}
 	case "host_expired", "host_inactive", "host_suspended", "host_revoked":
 		return "This host registration is no longer active", []string{"Ask the administrator to review the host's registration in the Orchestrator."}
 	case "invalid_api_key", "missing_api_key":

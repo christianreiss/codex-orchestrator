@@ -319,6 +319,22 @@ describe('IP binding', () => {
     expect(v6).toMatchObject({ code: 'ip_mismatch', extra: { ip_family: 'ipv6' } });
   });
 
+  it('tells the refused caller the address the server saw and logs the bindings server-side', async () => {
+    // A floating cluster address (pacemaker VIP) becomes the source address of
+    // whichever node holds it; the host cannot see that address itself.
+    warnSpy.mockClear();
+    const h = harness({ rows: [hostRow({ ip4: '10.1.2.33', allowRoamingIps: 0 })] });
+
+    const err = (await h.svc.authenticate(makeReq({ key: KEY })).catch((e: unknown) => e)) as UnauthorizedError;
+
+    expect(err).toMatchObject({ code: 'ip_mismatch', extra: { ip_family: 'ipv4', seen_ip: CLIENT_IP } });
+    expect(JSON.stringify(err.toJSON())).not.toContain('10.1.2.33');
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ ip: CLIENT_IP, boundIp4: '10.1.2.33', boundIp6: null }),
+      expect.stringContaining('does not match the bound IP'),
+    );
+  });
+
   it('binds the missing family on a v6-only host when roaming is on', async () => {
     const h = harness({ rows: [hostRow({ ip6: CLIENT_IP6, allowRoamingIps: 1 })] });
 
