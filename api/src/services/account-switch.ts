@@ -164,6 +164,12 @@ export function accountSwitchNoticeContent(
   reason: string | null,
   /** `in_place`: a restart-capable launch (Kimi) took the new login without restarting its backend. */
   mode: SwitchMode | 'in_place' = 'live',
+  /**
+   * The new account's drain target while it is drained on purpose
+   * (`PoolRecommendation.drain_target_percent`): its high usage is then
+   * expected, and saying so here keeps the agent from raising a false alarm.
+   */
+  drainTargetPercent: number | null = null,
 ): string {
   const usage = (a: PoolAccount | undefined) => {
     if (!a) return 'usage unknown';
@@ -174,7 +180,7 @@ export function accountSwitchNoticeContent(
     return parts.length ? parts.join(', ') : 'no usage reading yet';
   };
   const name = (a: PoolAccount | undefined, id: string) => (a ? `${a.label} (#${a.id})` : id);
-  return `ACCOUNT/1 switched: this ${engine} session now runs on ${name(to, 'the new account')}, ${usage(to)}; previously ${name(from, 'the old account')}, ${usage(from)}. Reason: ${reason ?? 'unspecified'}. ${mode === 'restart' ? 'The wrapper restarted the session backend at an idle point and resumed the conversation' : mode === 'in_place' ? 'The wrapper switched in place: the running session backend took the new login without a restart' : 'The wrapper rewrote the login right away; the next model request uses it (a request already in flight finishes on the old login)'}; keep working. Quota figures now refer to the new account, and the first request rebuilds the prompt cache. Use account_status for the pool.`;
+  return `ACCOUNT/1 switched: this ${engine} session now runs on ${name(to, 'the new account')}, ${usage(to)}; previously ${name(from, 'the old account')}, ${usage(from)}. Reason: ${reason ?? 'unspecified'}. ${drainTargetPercent === null ? '' : `${name(to, 'The new account')} is being drained to ${drainTargetPercent}% weekly usage on purpose, so its high usage is expected and no reason to stop. `}${mode === 'restart' ? 'The wrapper restarted the session backend at an idle point and resumed the conversation' : mode === 'in_place' ? 'The wrapper switched in place: the running session backend took the new login without a restart' : 'The wrapper rewrote the login right away; the next model request uses it (a request already in flight finishes on the old login)'}; keep working. Quota figures now refer to the new account, and the first request rebuilds the prompt cache. Use account_status for the pool.`;
 }
 
 /** Where one listed account stands in its engine's pool (`/admin/accounts` `pool`). */

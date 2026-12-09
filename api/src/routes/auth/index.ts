@@ -761,7 +761,9 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
     if (noticed.length) {
       // Best effort: the switch is committed; a failed notice must not undo it.
       try {
-        const pool = await switches.pool(engine);
+        // The view of the new binding says whether that account is drained on purpose.
+        const view = await switches.poolView(engine, committed.account_id);
+        const pool = view.accounts;
         // A launch that restarted its backend for the switch says so (phase 2 adapters).
         let mode: 'live' | 'restart' | 'in_place' = payload.switch_mode === 'restart' ? 'restart' : 'live';
         // Kimi restarts only for a login with another device id, OAuth host or
@@ -776,6 +778,7 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
           pool.find((a) => a.id === committed.account_id),
           committed.reason,
           mode,
+          view.recommendation.drain_target_percent ?? null,
         );
         const noticeId = quotaNoticeId(`account-switch:${host.id}:${engine}:${opaqueId(payload.scope_id, 'scope_id')}:${committed.binding_generation}`);
         await new AgentMessagingService(ctx.db, ctx.env, ctx.keyring).noticeAddresses(noticed, content, noticeId);

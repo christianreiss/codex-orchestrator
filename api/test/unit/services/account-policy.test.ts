@@ -632,10 +632,12 @@ describe('account drains in the distribution policy', () => {
     const p = drained({}, [drain(1, { target_percent: 95 })]);
     const view = (id: number, score: number, weekly: number) => ({ id, label: `a${id}`, score, usable: true, weekly });
     const rec = poolRecommendation(p, view(1, 91, 91), [view(1, 91, 91), view(2, 10, 10)], 85, 95, true, null);
-    expect(rec).toMatchObject({ action: 'continue', account_id: null });
+    expect(rec).toMatchObject({ action: 'continue', account_id: null, drain_target_percent: 95 });
     expect(rec.message).toContain('being drained to 95% weekly usage on purpose');
     const done = poolRecommendation(drained({}, [drain(1, { target_percent: 80 })]), view(1, 81, 81), [view(1, 81, 81), view(2, 10, 10)], 85, 95, true, 2);
     expect(done).toMatchObject({ action: 'switch', account_id: 2 });
+    // Only an open drain marks the advice: QUOTA/1 skips its warning by that marker.
+    expect(done.drain_target_percent).toBeUndefined();
     expect(done.message).toContain('reached its drain target');
   });
 });

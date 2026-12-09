@@ -136,7 +136,14 @@ export function createOwnerProviderMaintenance(
         const known = runtime.state.snapshot().messages.by('clientMessageId', id)
           .some(row => row.senderAddressId === SERVER_ADDRESS_ID && row.targetAddressId === address.id);
         if (!known) {
-          const content = quotaNoticeContent(q, window, await poolFor(threshold));
+          const pool = await poolFor(threshold);
+          // A drained account is high on purpose: a warning about it asks
+          // nothing of the agent and is one more delivery to handle (a session
+          // moved onto it learns of the drain from ACCOUNT/1). Not marked
+          // delivered, so it goes out once the drain no longer holds; the
+          // limit notice always goes out.
+          if (level === 'warning' && pool?.drain_target_percent !== undefined) continue;
+          const content = quotaNoticeContent(q, window, pool);
           const expires = Math.min(Date.parse(window.resets_at), Date.parse(window.observed_at) + 600_000);
           if (expires <= Date.now()) continue;
           addOwnerResponseProof('quota-window', () => {

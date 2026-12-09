@@ -36,7 +36,9 @@ An operator can drain an account: the pool loads it on purpose up to a weekly
 target, then moves its sessions back. While you run on a draining account,
 recommendation.action is continue and the message says so, even near the
 quota. Keep working; do not switch away. The policy moves the session at the
-target (a switch with reason drain). account_status shows the drain on the
+target (a switch with reason drain). A switch onto a draining account says so
+in its ACCOUNT/1 notice, and no QUOTA/1 warning comes for it while the drain
+is open (the limit notice still does). account_status shows the drain on the
 account.
 
 ## Banked resets (Claude)

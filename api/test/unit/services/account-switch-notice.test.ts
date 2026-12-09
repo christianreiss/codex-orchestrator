@@ -36,5 +36,13 @@ describe('accountSwitchNoticeContent', () => {
     expect(text).toContain('new@example.com (#8), no usage reading yet');
     expect(text).toContain('previously the old account, usage unknown');
     expect(text).toContain('Reason: unspecified.');
+    expect(text).not.toContain('drained');
+  });
+
+  it('explains a drained target in the same notice, so its high usage is no surprise', () => {
+    const text = accountSwitchNoticeContent('claude', account(1, 'old@example.com', 4, 30), account(8, 'DLS', 2, 95), 'drain', 'live', 100);
+    expect(text).toContain('now runs on DLS (#8), 5h 2%, weekly 95%');
+    expect(text).toContain('Reason: drain. DLS (#8) is being drained to 100% weekly usage on purpose, so its high usage is expected and no reason to stop.');
+    expect(text).toContain('keep working');
   });
 });

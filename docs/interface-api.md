@@ -4080,7 +4080,9 @@ binding file and ignores every answer below it).
   their own `last_refresh` comparison to that answer, as they did before.
 - Each agent session that followed gets one server notice (`ACCOUNT/1 switched: …`, idempotent per
   scope and binding generation) naming the new and the previous account with their 5h and weekly
-  usage, the reason, and that work continues. A commit with `switch_mode: "restart"` says the wrapper
+  usage, the reason, and that work continues. When the new account is drained on purpose and below its
+  target, the notice says so ("is being drained to N% weekly usage on purpose, so its high usage is
+  expected"), so a high weekly figure is no false alarm. A commit with `switch_mode: "restart"` says the wrapper
   restarted the backend; for Kimi the server says "switched in place" instead when the previous and the
   target login share device id, OAuth host and base URL, the pairs the wrapper rewrites without a
   restart (interface-ckx.md, account switching). The notice is best effort: if it fails, the switch
@@ -4718,7 +4720,10 @@ carry the same `drain`. The policy (`GET /admin/accounts/policy/:engine`, `GET /
 read-only `drains` list (`{account_id, target_percent, pull, state, started_at, changed_at, past_ceiling?}` of active and
 returning drains; `pull` is always `true`) and a read-only `hand_backs` list (`{account_id, pull, ended_at, until}` of stopped drains
 handing back); `POST /admin/accounts/policy/:engine` ignores both. `recommendation` for a session on an open
-drained account is `continue` with "being drained to N % weekly usage on purpose; keep working".
+drained account is `continue` with "being drained to N % weekly usage on purpose; keep working" and carries
+`drain_target_percent` (absent otherwise). While it does, the session gets no QUOTA/1 `warning` notice for
+that account (one more delivery that asks nothing); the `limit` notice still goes out, and a warning goes out
+once the drain no longer holds.
 
 ### Quota stops
 
