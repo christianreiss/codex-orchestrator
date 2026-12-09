@@ -1503,6 +1503,22 @@ func TestSessionsNotReserved(t *testing.T) {
 	}
 }
 
+// accept-program (Claude Code 2.1.337) must be forwarded as a native subcommand,
+// with and without a path, and must stay in step with the overlay's table.
+func TestAcceptProgramIsForwardedNatively(t *testing.T) {
+	if !reservedClaudeSubcommands["accept-program"] {
+		t.Fatalf("accept-program must be reserved so it is forwarded to claude")
+	}
+	for _, args := range [][]string{{"accept-program"}, {"accept-program", "/usr/bin/git"}} {
+		if at, ok := claude.NativeSubcommandIndex(args); !ok || at != 0 {
+			t.Errorf("NativeSubcommandIndex(%v) = %d, %v; want 0, true", args, at, ok)
+		}
+		if k := authMutationKind(args); k != "" {
+			t.Errorf("authMutationKind(%v) = %q, want none", args, k)
+		}
+	}
+}
+
 func TestRunRefusesAfterMaxRestartDepth(t *testing.T) {
 	t.Setenv("CLAUDE_WRAPPER_RESTART_DEPTH", "5")
 	var stdout, stderr bytes.Buffer

@@ -117,6 +117,8 @@ func TestInjectRuntimeAuthSettingsPrecedesPassedThroughSubcommands(t *testing.T)
 		{[]string{"help"}, "--settings managed.json help"},
 		{[]string{"mcp", "list"}, "--settings managed.json mcp list"},
 		{[]string{"doctor"}, "--settings managed.json doctor"},
+		{[]string{"accept-program"}, "--settings managed.json accept-program"},
+		{[]string{"accept-program", "/usr/bin/git"}, "--settings managed.json accept-program /usr/bin/git"},
 		{[]string{"-p", "config help"}, "-p config help --settings managed.json"},
 	} {
 		if got := injectRuntimeAuthSettings(tc.args, "managed.json"); strings.Join(got, " ") != tc.want {
