@@ -1594,7 +1594,15 @@ All four engine config GET/store routes share the revision contract: `revision` 
   claim on the exact linked worktree path and a `git` claim on that `clone_dir`
   with that branch. The optional `path` of a `git` resource is not a path claim
   (Git identity is `common_dir`/`branch`; it excludes no paths), so a git claim
-  alone is refused. Registration leaves the parent binding
+  alone is refused. The session must be bound to a Git checkout of that clone
+  (its `workspace.git_common_dir` equals `clone_dir`) on another branch: claims
+  alone do not establish the clone, so a session bound to a non-Git directory
+  (such as a home directory) first runs `agent_context_update`. A refused
+  `worktree_path` names the first unmet condition in the message and as
+  `linked_worktree_unmet` in the HTTP error extra (`native_instance_missing`,
+  `session_not_in_checkout`, `clone_dir_missing`, `clone_dir_differs`,
+  `branch_missing`, `branch_is_bound`, `path_claim_missing`,
+  `git_claim_missing`). Registration leaves the parent binding
   and registration intact. A separate repository nested inside the bound
   checkout (a submodule or vendored clone) registers directly with its own
   explicit `clone_dir`. For other workspaces, use `agent_context_update`

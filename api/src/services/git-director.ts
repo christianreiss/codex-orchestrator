@@ -76,12 +76,14 @@ import { wsPublisher } from '../ws/publisher.js';
 /** The `versions` row that switches the whole module on. Absent means off. */
 export const GIT_DIRECTOR_ENABLED_FLAG = 'git_director_enabled';
 
-function nativeRegistrationRequired(message: string, workspaceMismatch = false, mismatchFields: string[] = []) {
+function nativeRegistrationRequired(message: string, workspaceMismatch = false, mismatchFields: string[] = [],
+  linkedGap?: { code: string; detail: string }) {
   const recovery = workspaceMismatch
-    ? ' For a same-clone linked worktree, pass the actual clone_dir and task branch and hold two live claims: {kind:"path", path:<exact worktree path>} and {kind:"git", common_dir:<clone_dir>, branch:<task branch>}. The optional path of a git resource is not a path claim. Otherwise bind the actual checkout with agent_context_update. A separate repository nested inside your bound checkout (e.g. a submodule) registers directly when you pass its own clone_dir (`git rev-parse --path-format=absolute --git-common-dir` run inside it).'
+    ? (linkedGap ? ` Same-clone linked worktree exception not met: ${linkedGap.detail}.` : '') +
+      ' For a same-clone linked worktree of the checkout your session is bound to, pass the actual clone_dir and task branch and hold two live claims: {kind:"path", path:<exact worktree path>} and {kind:"git", common_dir:<clone_dir>, branch:<task branch>}. The optional path of a git resource is not a path claim. Otherwise bind the actual checkout with agent_context_update. A separate repository nested inside your bound checkout (e.g. a submodule) registers directly when you pass its own clone_dir (`git rev-parse --path-format=absolute --git-common-dir` run inside it).'
     : ' Run cxx communicator status; use the original managed native process and its private MCP broker, then retry. A Claude Desktop Code-tab / Agent SDK session connected only to the content MCP has no native agent binding: agent_self, agent_session_name and quota_get are intentionally unavailable there. Start the task through cxx native claude (or clx) in a terminal for supported session-bound coordination. Content MCP access, agent_self or naming alone does not establish connection proof.';
   return new ConflictError(message + recovery, 'git_director_owner_required',
-    mismatchFields.length ? { mismatch_fields: mismatchFields } : undefined);
+    mismatchFields.length ? { mismatch_fields: mismatchFields, ...(linkedGap ? { linked_worktree_unmet: linkedGap.code } : {}) } : undefined);
 }
 
 /**
@@ -2359,21 +2361,40 @@ export class GitDirectorService {
       // The same-clone exception authorizes an additional registration, never a
       // session rebind or a merge. An exact path and named branch claim bind it
       // to the task and original native instance.
-      const claimedLinkedWorktree = (current: OwnerStateSnapshot) => {
+      // Returns the first unmet condition, or undefined when the exception applies;
+      // a refusal names it so the agent is not sent back to claims it already holds.
+      const linkedWorktreeGap = (current: OwnerStateSnapshot): { code: string; detail: string } | undefined => {
         const bound = readWorkspace(current.sessions.get(session.id)?.workspace);
-        if (!nativeInstanceId || !bound?.git_root || !bound.git_common_dir || !explicitCloneDir ||
-            normalizePath(bound.git_common_dir) !== explicitCloneDir || bound.git_root === worktreePath ||
-            !branch || branch === bound.branch) return false;
+        if (!nativeInstanceId)
+          return { code: 'native_instance_missing', detail: 'no native instance of this session is attached' };
+        if (!bound?.git_root || !bound.git_common_dir)
+          return { code: 'session_not_in_checkout', detail: `your session is bound to ${root}, which is not a Git checkout; ` +
+            'the exception needs the session bound to a checkout of this clone. Run agent_context_update with that checkout ' +
+            '(or this worktree) as cwd/git_root first; claims alone do not establish the clone' };
+        if (!explicitCloneDir)
+          return { code: 'clone_dir_missing', detail: 'pass clone_dir (the bound checkout\'s `git rev-parse --path-format=absolute --git-common-dir`)' };
+        if (normalizePath(bound.git_common_dir) !== explicitCloneDir)
+          return { code: 'clone_dir_differs', detail: `clone_dir ${explicitCloneDir} is not the clone of your bound checkout ` +
+            `${bound.git_root} (${normalizePath(bound.git_common_dir)}); bind a checkout of this clone with agent_context_update first` };
+        if (bound.git_root === worktreePath)
+          return { code: 'bound_checkout', detail: 'worktree_path is the bound checkout itself' };
+        if (!branch) return { code: 'branch_missing', detail: 'pass the linked worktree\'s task branch' };
+        if (branch === bound.branch)
+          return { code: 'branch_is_bound', detail: `branch ${branch} is the bound checkout's own branch; pass the linked worktree's task branch` };
         const resources = current.claims.by('sessionId', session.id)
           .filter(claim => claim.state === 'active' && claim.generation === session.bindingGeneration &&
             claim.nativeInstanceId === nativeInstanceId && claimContinuouslyHeld(owner, current, claim))
           .flatMap(claim => claim.resources as Resource[]);
-        return resources.some(resource => resource.kind === 'path' &&
-            resource.host_id === session.hostId && resource.path === worktreePath) &&
-          resources.some(resource => resource.kind === 'git' && resource.host_id === session.hostId &&
-            resource.common_dir === explicitCloneDir && resource.branch === branch);
+        if (!resources.some(resource => resource.kind === 'path' &&
+            resource.host_id === session.hostId && resource.path === worktreePath))
+          return { code: 'path_claim_missing', detail: `no live path claim on exactly ${worktreePath} held by this session's native instance` };
+        if (!resources.some(resource => resource.kind === 'git' && resource.host_id === session.hostId &&
+            resource.common_dir === explicitCloneDir && resource.branch === branch))
+          return { code: 'git_claim_missing', detail: `no live git claim on common_dir ${explicitCloneDir} branch ${branch} held by this session's native instance` };
+        return undefined;
       };
-      const linked = root !== worktreePath && claimedLinkedWorktree(snapshot);
+      const linkedGap = root !== worktreePath ? linkedWorktreeGap(snapshot) : undefined;
+      const linked = root !== worktreePath && !linkedGap;
       // A separate repository nested inside the bound checkout (a submodule or
       // vendored clone) may be registered without moving the session: the path
       // lies inside the workspace this session proved, and its explicit
@@ -2399,6 +2420,7 @@ export class GitDirectorService {
           `Registration differs from authenticated native session. Mismatched fields: ${mismatchFields.join(', ')}.`,
           mismatchFields.includes('worktree_path'),
           mismatchFields,
+          mismatchFields.includes('worktree_path') ? linkedGap : undefined,
         );
       }
       const address=session.agentBusAddressId?snapshot.addresses.get(session.agentBusAddressId):undefined;
@@ -2407,7 +2429,7 @@ export class GitDirectorService {
         const checked = ownedBridge(current, principal.sessionId, principal.bridgeToken).session;
         if (checked.bindingGeneration !== session.bindingGeneration)
           throw new ConflictError('Native binding changed', 'git_director_owner_uncertain');
-        if (linked && !claimedLinkedWorktree(current))
+        if (linked && linkedWorktreeGap(current))
           throw new ConflictError('Same-clone worktree path and branch claims changed before registration', 'resource_claim_required');
       });
       return { id: address.id, username: session.username, sessionId: session.id, generation: session.bindingGeneration,

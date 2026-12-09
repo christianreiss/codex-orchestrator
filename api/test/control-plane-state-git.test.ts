@@ -699,7 +699,8 @@ describe('Git Director feedback sweep (registration state, remotes, nesting, lis
     });
     // A git resource's path excludes nothing, so it must not stand in for the path claim.
     const refusal = await register().catch((error: unknown) => error);
-    expect(refusal).toMatchObject({ code: 'git_director_owner_required', extra: { mismatch_fields: ['worktree_path'] } });
+    expect(refusal).toMatchObject({ code: 'git_director_owner_required', extra: { mismatch_fields: ['worktree_path'], linked_worktree_unmet: 'path_claim_missing' } });
+    expect((refusal as Error).message).toContain('Same-clone linked worktree exception not met: no live path claim on exactly /repo-task');
     expect((refusal as Error).message).toContain('{kind:"path", path:<exact worktree path>}');
     expect((refusal as Error).message).toContain('The optional path of a git resource is not a path claim.');
     await h.service.claims.acquire(h.sessionId, h.token, {
@@ -709,6 +710,38 @@ describe('Git Director feedback sweep (registration state, remotes, nesting, lis
     });
     await expect(register()).resolves.toMatchObject({ registered: true, agent_address_bound: true });
   });
+
+  it.each(['codex', 'claude', 'grok', 'kimi'] as const)(
+    '%s names the unmet precondition when a session outside any checkout registers a claimed linked worktree (42c95790)',
+    async (engine) => {
+      const h = setup(engine);
+      // Bound to a home directory, not a Git checkout.
+      await mutateOwnerState(h.owner, { kind: 'test.home-workspace', payload: {}, prepare(ctx) {
+        ctx.draft.upsert('agentSessions', { ...ctx.snapshot.sessions.get(h.sessionId)!, cwd: '/home/root', workspace: {
+          cwd: '/home/root', git_status: 'none', git_root: null, git_common_dir: null, branch: null, head_sha: null, repository_key: null,
+        } });
+        return null;
+      } });
+      const child = { ...base, engine, worktree_path: '/tmp/task', repo_root: '/tmp/task', branch: 'task-x' };
+      await h.service.claims.acquire(h.sessionId, h.token, {
+        client_request_id: randomUUID(), purpose: 'linked task worktree',
+        resources: [
+          { kind: 'path', host_id: 1, path: child.worktree_path },
+          { kind: 'git', host_id: 1, common_dir: child.clone_dir, branch: child.branch },
+        ],
+      });
+      const refusal = await as(h, () => h.git.register(child, h.host)).catch((error: unknown) => error);
+      expect(refusal).toMatchObject({ code: 'git_director_owner_required',
+        extra: { mismatch_fields: ['worktree_path'], linked_worktree_unmet: 'session_not_in_checkout' } });
+      expect((refusal as Error).message).toContain('your session is bound to /home/root, which is not a Git checkout');
+      expect((refusal as Error).message).toContain('claims alone do not establish the clone');
+      // A checkout of the clone bound with agent_context_update is the missing step.
+      await withWorkspace(h);
+      await expect(as(h, () => h.git.register(child, h.host))).resolves.toMatchObject({ registered: true, agent_address_bound: true });
+      const other = await as(h, () => h.git.register({ ...child, clone_dir: '/other/.git' }, h.host)).catch((error: unknown) => error);
+      expect(other).toMatchObject({ extra: { linked_worktree_unmet: 'clone_dir_differs' } });
+    },
+  );
 
   it('filters git_list by remote_url and clone_dir (ee7397de)', async () => {
     const h = setup();
