@@ -4,7 +4,7 @@ The auth runner is a FastAPI sidecar (`auth-runner` in `docker-compose.yml`) tha
 
 The runner also pins Claude Code 2.1.337 (npm `latest`, verified on
 2026-12-09) and Grok Build
-1.0.106 (npm `latest` and the `x.ai/cli/stable` pointer, verified on 2026-12-09) and Kimi Code 2.9.0. These image pins do not change host minimum-version policy.
+1.0.106 (npm `latest` and the `x.ai/cli/stable` pointer, verified on 2026-12-09) and Kimi Code 2.9.1. These image pins do not change host minimum-version policy.
 
 The bundled Codex CLI is pinned to 0.175.0 (verified 2026-12-09; the `codex exec --json` event sequence and shapes were checked unchanged from 0.172.0 against a mock provider at 0.174.0, and the 0.174.0 → 0.175.0 source diff leaves the refresh code and the exec JSONL code alone and changes `codex login` only on the config-server and workload-identity paths, the recorded `--device-auth` prompt is identical apart from the banner version; the runner pins `-c approval_policy="never"`, see the probe step), matching the fleet catalog. Older
 0.154.0 runners reject `gpt-6.1-sol` with ChatGPT credentials even while
@@ -399,7 +399,7 @@ This is completed-step transport, not provider token streaming.
 
 ## Kimi execution isolation
 
-Kimi Code 2.9.0 is installed from its versioned binary manifest with SHA-256
+Kimi Code 2.9.1 is installed from its versioned binary manifest with SHA-256
 verification and exact version assertion for Linux amd64/arm64. The image
 requires `codex,claude,grok,kimi` and records `RUNNER_KIMI_VERSION` for readiness.
 Each request has a private `KIMI_CODE_HOME`, canonical `device_id`, provider/model
@@ -408,11 +408,11 @@ zero expiry fields). Canonical expiry must exceed timeout plus 300 seconds.
 Telemetry and auto-update are disabled. Native tools are removed through
 `--agent-file` with `tools: []`; `permission.rules` deny `*` alone does **not**
 block Bash in `-p` mode. `system` is written to private `SYSTEM.md` and an explicit agent profile with `tools: []`. Kimi rejects images, sampling controls, stop
-sequences and output caps. Its 2.9.0 stream-json supplies assistant/tool/meta
+sequences and output caps. Its 2.9.1 stream-json supplies assistant/tool/meta
 messages, no usage or stop reason: `usage_known: false`, `finish_reason: null`.
 Private homes are removed on success, error, timeout and cancellation.
 
-Kimi 2.9.0 rejects `-p` together with `--auto`; runner invocations never combine
+Kimi 2.9.1 rejects `-p` together with `--auto`; runner invocations never combine
 `-p` with `--auto` or `--yolo`. Print mode already uses Never Ask permissions.
 
 The API's OpenAI and Anthropic gateway adapters send `engine: "kimi"` to the
@@ -428,14 +428,14 @@ private CLI credential projection. No refresh token is sent to `/exec`.
 Kimi usage/finish metadata stays unknown: OpenAI uses null usage and finish
 reason; Anthropic uses required zero usage integers and a null stop reason.
 
-For non-default subscription environments (including `.ai`), native Kimi 2.9.0
+For non-default subscription environments (including `.ai`), native Kimi 2.9.1
 requires a scoped OAuth slot: `oauth/kimi-code-env-<digest>`, where `digest` is
 the first 16 hex characters of SHA-256 of compact JSON `{oauthHost,baseUrl}`
 in that order. The runner retains `credentials/kimi-code.json` and writes an
 identical access-only scoped alias; config references that slot and OAuth host.
 Neither file contains a spendable refresh token.
 
-The runner image pins Kimi 2.9.0, verified on 2026-12-04: the vendor `latest` endpoint reports 2.9.0 and its CDN manifest (SHA-256 `934e7a7899e465d1bf908127b227768facd1722b7c8f6ff92cb840847d9ee2b6`) lists the linux-x64 binary SHA-256 `1ff0f4d4f4b335de88739e0c5e83ea139f4da813cc76e784f7d764dad350b39f` and linux-arm64 `756d39a48277665f0aa2ec09e424eab5147168624f6850ac839bfb298a4e3f70`. Against a mock provider with the runner's argv (`-p`, `--output-format stream-json`, `-m`, `--agent-file` with `tools: []`), 2.8.1 and 2.9.0 emitted the same event sequence (`system.version`, assistant, `session.resume_hint`) and sent no tools; `-p` with `--auto` is still rejected and the scoped OAuth slot derivation is unchanged. None of this was proven against a real account. Host discovery and global recovery minimums are separate policies.
+The runner image pins Kimi 2.9.1, verified on 2026-12-09: the vendor `latest` endpoint reports 2.9.1 and its CDN manifest (SHA-256 `6326200748288a5107c4ef2a09e239511205ed0e6f270b81665b08bbbc459054`) lists the linux-x64 binary SHA-256 `238682d3febac908feba6777c2fc393fdbba7d7df173c532d2acc8e4d6d87aee` and linux-arm64 `844819ccea479e5dfa4e96be4cba77c958fc94b109fa6bd40cd8838376567236`. Against a mock provider with the runner's argv (`-p`, `--output-format stream-json`, `-m`, `--agent-file` with `tools: []`), 2.8.1 and 2.9.0 emitted the same event sequence (`system.version`, assistant, `session.resume_hint`) and sent no tools; `-p` with `--auto` is still rejected and the scoped OAuth slot derivation is unchanged. 2.9.1 (verified 2026-12-09) is three bug fixes on top of 2.9.0 with byte-identical help text for all 29 scopes; the mock-provider comparison above was not repeated for it. None of this was proven against a real account. Host discovery and global recovery minimums are separate policies.
 
 ## Auth-login sidecar
 
