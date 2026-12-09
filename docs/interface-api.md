@@ -1622,7 +1622,12 @@ All four engine config GET/store routes share the revision contract: `revision` 
   carry only the message text, which states it), telling the agent to re-register with
   `username`, `engine` and current `head_sha` and retry the same
   `client_request_id`. Uncertain or expired claims keep the generic
-  reserved/uncertain refusal. Live bound sessions
+  reserved/uncertain refusal. That refusal names each blocking claim's owner as
+  `<claim id> owner=<launch name> (<agent address>) session=… state=… purpose=…`
+  in the message, and its `blockers` extra carries `owner_name`/`owner_address`
+  like a waiting acquire; `resource_claim_status` on such a claim answers a
+  read-only owner view to an agent that shares a room with its owner
+  (see [Ownership and waiting](agent-coordination.md#ownership-and-waiting)). Live bound sessions
   survive registration TTL. Connection-owned claims and registrations become
   uncertain on disconnect (or `owner_restart` after an API start) and keep
   exclusion only while their owner can come back: the owner holds nothing once

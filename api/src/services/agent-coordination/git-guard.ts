@@ -5,6 +5,7 @@ import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import { eq, inArray } from 'drizzle-orm';
 import { posix } from 'node:path';
 import {
+  agentBusAddresses,
   agentResourceClaims,
   agentSessions,
   versions,
@@ -25,6 +26,28 @@ export async function lockClaimGate(tx: AgentMessagingDb) {
     .where(eq(versions.name, 'agent_messaging_enabled'))
     .limit(1)
     .for('update');
+}
+
+/** Launch name and agent address of each claim owner session; nothing else. */
+async function claimOwners(tx: AgentMessagingDb, snapshot: OwnerStateSnapshot | undefined, sessionIds: string[]) {
+  const ids = [...new Set(sessionIds)];
+  const owners = new Map<string, { name: string | null; address: string | null }>();
+  if (snapshot) {
+    for (const id of ids) {
+      const session = snapshot.sessions.get(id);
+      const address = session?.agentBusAddressId ? snapshot.addresses.get(session.agentBusAddressId) : undefined;
+      owners.set(id, { name: session?.launchName ?? null, address: address?.address ?? null });
+    }
+    return owners;
+  }
+  const sessions = ids.length ? await tx.select({ id: agentSessions.id, launchName: agentSessions.launchName,
+    agentBusAddressId: agentSessions.agentBusAddressId }).from(agentSessions).where(inArray(agentSessions.id, ids)) : [];
+  const addressIds = sessions.flatMap((s) => (s.agentBusAddressId ? [s.agentBusAddressId] : []));
+  const addresses = addressIds.length ? await tx.select({ id: agentBusAddresses.id, address: agentBusAddresses.address })
+    .from(agentBusAddresses).where(inArray(agentBusAddresses.id, addressIds)) : [];
+  for (const s of sessions)
+    owners.set(s.id, { name: s.launchName ?? null, address: addresses.find((a) => a.id === s.agentBusAddressId)?.address ?? null });
+  return owners;
 }
 
 export async function guardGitMutation(
@@ -94,19 +117,27 @@ export async function guardGitMutation(
         agent_address_bound: Boolean(worktree.agentBusAddressId),
       },
     );
-  if (conflicts.length)
+  if (conflicts.length) {
+    // Name each owner the same way a waiting acquire does (owner_name/owner_address),
+    // so the caller can coordinate without guessing who holds the claim.
+    const owners = await claimOwners(tx, snapshot, conflicts.map((c) => c.sessionId));
     throw new ConflictError(
       'Resources are reserved or uncertain; coordinate with owners before merging: ' +
-        conflicts.map((c) => `${c.id} session=${c.sessionId} state=${c.state} purpose=${c.purpose}`).join('; ') +
+        conflicts.map((c) => {
+          const who = owners.get(c.sessionId);
+          return `${c.id} owner=${who?.name ?? 'unknown'}${who?.address ? ` (${who.address})` : ''} session=${c.sessionId} state=${c.state} purpose=${c.purpose}`;
+        }).join('; ') +
         '.' + CLAIM_RECOVERY_GUIDANCE,
       'resource_claim_conflict',
       { claim_ids: conflicts.map((c) => c.id), blockers: conflicts.map((c) => ({
         id: c.id, session_id: c.sessionId, state: c.state, uncertainty_reason: c.uncertaintyReason ?? null, purpose: c.purpose, resources: c.resources,
+        owner_name: owners.get(c.sessionId)?.name ?? null, owner_address: owners.get(c.sessionId)?.address ?? null,
       })), recovery_path: '/admin/agent-messaging/scopes/resolve',
       // Connection-loss claims release themselves once their owner stays offline;
       // only an outcome the owner reported as unknown needs an operator.
       operator_required: conflicts.some((c) => c.state === 'uncertain' && c.uncertaintyReason === 'reported_unknown') },
     );
+  }
   if (session && (flag?.version === '1' || session.hostId !== clone.hostId)) {
     const own = held
       .filter(

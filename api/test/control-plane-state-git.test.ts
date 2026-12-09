@@ -987,6 +987,19 @@ describe('peer declarations of registrations whose owner is not attached', () =>
     expect(String(task.worktree_id)).not.toBe(ownMain);
   });
 
+  it('names the blocking claim owner by launch name and address in a merge conflict (3cb2e3cc)', async () => {
+    const h = setup();
+    const b = await joiner(h);
+    const held = await h.service.claims.acquire(h.sessionId, h.token, { client_request_id: randomUUID(), purpose: 'deploy main', resources: [{ kind: 'git', host_id: 1, common_dir: '/repo/.git', branch: 'main' }] });
+    await h.service.claims.acquire(b.id, b.token, { client_request_id: randomUUID(), purpose: 'merge task-b', resources: [{ kind: 'path', host_id: 1, path: '/repo-b' }] });
+    const address = h.state.snapshot().addresses.get(h.state.snapshot().sessions.get(h.sessionId)!.agentBusAddressId!)!.address;
+    const refusal = await b.as(() => h.git.requestMerge({ worktree_path: '/repo-b', target_branch: 'main', client_request_id: randomUUID(), changed_paths: ['src/x.ts'] }, h.host)).catch((error: unknown) => error);
+    expect(refusal).toMatchObject({ code: 'resource_claim_conflict', extra: { blockers: [expect.objectContaining({
+      id: held.id, session_id: h.sessionId, owner_name: 'Fixture', owner_address: address, purpose: 'deploy main',
+    })] } });
+    expect((refusal as Error).message).toContain(`${held.id} owner=Fixture (${address}) session=${h.sessionId}`);
+  });
+
   it('keeps an attached active peer counting', async () => {
     const h = setup();
     const peer = await declare(h);

@@ -659,6 +659,32 @@ describe('waiting claim queue', () => {
     expect(notices(h, c!.id)).toEqual([]);
   });
 
+  it('answers status on a foreign claim read-only with owner identity to the agents it blocks (3cb2e3cc)', async () => {
+    const h = setup(undefined, 2), [b, c] = h.peers;
+    const first = await acquire(h, h.sessionId, h.token);
+    const waiting = await acquire(h, b!.id, b!.token);
+    // The holder that got the conflict notice can see who asks and that an answer is due.
+    const asked = await h.service.claims.status(h.sessionId, h.token, { claim_id: waiting.id });
+    expect(asked).toMatchObject({ id: waiting.id, owned: false, session_id: b!.id, owner_name: 'Peer 1',
+      owner_address: `agent:${b!.addressId}`, purpose: 'heavy build', state: 'waiting', response_needed: true });
+    for (const hidden of ['native_instance_id', 'blockers', 'expires_at', 'generation']) expect(asked).not.toHaveProperty(hidden);
+    // The waiter can see who holds what it waits for.
+    expect(await h.service.claims.status(b!.id, b!.token, { claim_id: first.id })).toMatchObject({
+      id: first.id, owned: false, owner_name: 'Fixture', state: 'active', response_needed: false });
+    // Reading never renews or moves a foreign claim.
+    await expect(h.service.claims.status(h.sessionId, h.token, { claim_id: waiting.id, renew: true })).rejects.toThrow();
+    // A room peer reads exactly what agent_context_get already shows it, minus the owner's proof.
+    const context = await h.service.context(c!.id, c!.token) as { claims: Array<{ id: string; session_id: string }> };
+    expect(context.claims).toEqual(expect.arrayContaining([expect.objectContaining({ id: first.id, session_id: h.sessionId })]));
+    expect(await h.service.claims.status(c!.id, c!.token, { claim_id: first.id })).toMatchObject({ owned: false, owner_name: 'Fixture' });
+    expect(h.state.snapshot().claims.get(waiting.id)).toMatchObject({ sessionId: b!.id, state: 'waiting' });
+    // Once the holder released, the waiter's claim is active and no answer is needed any more.
+    await release(h, h.sessionId, h.token, first.id);
+    expect(await h.service.claims.status(h.sessionId, h.token, { claim_id: first.id })).toMatchObject({ state: 'released' });
+    expect(await h.service.claims.status(h.sessionId, h.token, { claim_id: waiting.id })).toMatchObject({
+      owned: false, state: 'active', response_needed: false });
+  });
+
   it('notifies a waiting claimant when an operator releases its claim', async () => {
     const h = setup(undefined, 1), [b] = h.peers;
     await acquire(h, h.sessionId, h.token);
@@ -794,7 +820,10 @@ describe('explicit same-transcript claim continuation', () => {
     // The predecessor still has a live stream of its final binding: the original owner keeps its work.
     if (scenario === 'old-attached') h.presence.attach({ connectionId: randomUUID(), hostId: 1, username: 'root',
       scope: { topic: 'session', session_id: h.sessionId, binding_generation: 2, native_instance_id: randomUUID() } });
-    await expect(h.service.claims.status(next.id, next.token, { claim_id: claim.id })).rejects.toThrow('another session');
+    // A still-attached predecessor is a distinct live holder: the successor may read it, never take it.
+    if (scenario === 'old-attached')
+      expect(await h.service.claims.status(next.id, next.token, { claim_id: claim.id })).toMatchObject({ owned: false, session_id: h.sessionId });
+    else await expect(h.service.claims.status(next.id, next.token, { claim_id: claim.id })).rejects.toThrow('another session');
     const recover = () => h.service.claims.status(next.id, next.token, { claim_id: claim.id, renew: true });
     if (scenario === 'same' || scenario === 'old-running') {
       // A crashed predecessor never reports completion; detached is enough for the same agent and transcript.
