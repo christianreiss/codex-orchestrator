@@ -262,3 +262,35 @@ func TestAgentListReportsNotSentOutage(t *testing.T) {
 		}
 	}
 }
+
+// quota_get during an API restart: the outage is typed, retryable and
+// not_sent, like agent_list, instead of a bare communicator_unavailable.
+func TestQuotaGetReportsNotSentOutage(t *testing.T) {
+	body := `{"status":"error","code":"communicator_unavailable","message":"communicator_unavailable: communicator handshake rejected: HTTP 502","connection":{"cause":"handshake_rejected","handshake_http_status":502,"disconnected_since":"2026-12-08T20:10:06Z","failed_attempts":50}}`
+	calls := 0
+	client := &sessionClient{id: "session", http: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if !strings.HasSuffix(r.URL.Path, "/quota/get") {
+			t.Errorf("path %s", r.URL.Path)
+		}
+		return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
+	})}}
+	_, err := callMCPTool(context.Background(), client, nil, "quota_get", map[string]any{})
+	var failure *APIError
+	if !errors.As(err, &failure) || calls != 1 {
+		t.Fatalf("untyped quota failure: calls=%d %v", calls, err)
+	}
+	d := failure.Details
+	if d["retryable"] != true || d["not_sent"] != true || d["code"] != "communicator_unavailable" || d["handshake_http_status"] != 502 || d["disconnected_since"] != "2026-12-08T20:10:06Z" {
+		t.Fatalf("outage details lost: %#v", d)
+	}
+	if !strings.Contains(err.Error(), "Not sent") || !strings.Contains(err.Error(), "Retry shortly") || !strings.Contains(err.Error(), "HTTP 502") {
+		t.Fatalf("quota failure text: %v", err)
+	}
+	client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 403, Body: io.NopCloser(strings.NewReader(`{"code":"forbidden","message":"Forbidden"}`)), Header: http.Header{}}, nil
+	})
+	if _, err := callMCPTool(context.Background(), client, nil, "quota_get", map[string]any{}); !errors.As(err, &failure) || failure.Details != nil {
+		t.Fatalf("rejection turned retryable: %v", err)
+	}
+}

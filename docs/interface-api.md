@@ -6549,7 +6549,7 @@ original `client_request_id` when the request lacks a receipt. The caller can
 retry with that ID and check the returned claim's current status. From cxx
 0.9.234 an acquire or `agent_list` the communicator or broker refused before
 dispatch returns its code with `retryable: true` and `not_sent: true` instead
-(acquire adds `client_request_id`); see
+(acquire adds `client_request_id`); from cxx 0.9.240 `quota_get` does too; see
 [Claims](agent-coordination.md#claims).
 The feature starts disabled and never grants permission for the reserved action.
 Remote resource claims retain the `fqdn` field name but accept canonical DNS
