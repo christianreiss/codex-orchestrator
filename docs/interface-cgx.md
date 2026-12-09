@@ -2212,6 +2212,12 @@ Specific refusals, including conditional layers:
   *Key-bound (DPoP) sign-in stays off*).
 - `features.unify_team_ask` (1.0.97 team account-unification messaging), like
   `unify_ask`.
+- `features.xai_subscription_route` (1.0.106 "Use your SuperGrok" unify card): a
+  second subscription sign-in route (token from a linked Cursor account or an xAI
+  browser sign-in, kept in `~/.grok/auth-xai-subscription-token.json` beside the
+  account's own) is outside the server-owned Grok identity. Refused with a reason,
+  also in conditional layers; the managed private home is discarded whole, so that
+  file needs no purge entry of its own.
 - `ui.permission_mode = "bypassPermissions"`: 1.0.94 accepts it as an alias of
   `always-approve`; older hosts refuse it, so the message asks for
   `always-approve`.

@@ -40,6 +40,8 @@ describe('Grok 1.0.93–1.0.100 user configuration', () => {
     [{ features: { unify_team_ask: true } }, 'native_settings.features.unify_team_ask: native team account-unification prompts are outside the managed subscription runtime'],
     [{ version_overrides: [{ minimum_version: '1.0.94', features: { login_dpop: true } }] }, 'native_settings.features.login_dpop: key-bound (DPoP)'],
     [{ version_overrides: [{ features: { unify_team_ask: false } }] }, 'native_settings.features.unify_team_ask: native team'],
+    [{ features: { xai_subscription_route: true } }, 'native_settings.features.xai_subscription_route: a second subscription sign-in route is outside the server-owned Grok identity'],
+    [{ version_overrides: [{ minimum_version: '1.0.106', features: { xai_subscription_route: false } }] }, 'native_settings.features.xai_subscription_route: a second subscription'],
     [{ ui: { permission_mode: 'bypassPermissions' } }, 'alias of always-approve; use always-approve'],
     [{ features: { login_dpop_upgrade: false } }, 'unknown Grok setting'],
     [{ features: { daemon_sandbox: true } }, 'unknown Grok setting'],
