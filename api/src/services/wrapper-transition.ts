@@ -1,3 +1,4 @@
+import net from 'node:net';
 import type { Engine } from '../util/engine.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, ENGINE_COMMANDS, ENGINE_LABELS } from '../util/engine.js';
 
@@ -8,9 +9,17 @@ export function buildWrapperV2InstallerScript(opts: {
   engine: Engine;
   allowInsecure?: boolean;
   peerEngines?: Engine[];
+  /**
+   * Set when the address that claimed this installer is refused by the host's
+   * IP binding. Only the claimant's own address is embedded, never the bound
+   * ones; without it the script is unchanged.
+   */
+  ipBindingRefusal?: { seenIp: string; family: 'ipv4' | 'ipv6' } | null;
 }): string {
   if (!opts.apiKey) throw new Error('Installer host API key missing');
   if (!opts.fqdn) throw new Error('Installer host FQDN missing');
+  const refusal = opts.ipBindingRefusal && net.isIP(opts.ipBindingRefusal.seenIp) ? opts.ipBindingRefusal : null;
+  const notice = refusal !== null;
 
   const name = binaryName(opts.engine);
   const peers = (opts.peerEngines ?? []).filter((e) => e !== opts.engine);
@@ -43,10 +52,10 @@ HAS_KIMI=${requestedEngines.includes(ENGINE_KIMI) ? '1' : '0'}
 CODEX_INSTALL_CURL_INSECURE=\${CODEX_INSTALL_CURL_INSECURE:-${defaultCurlInsecure}}
 
 BIN_DIR=\${BIN_DIR:-/usr/local/bin}
-
+${refusal ? ipBindingNoticeFunction(refusal) : ''}
 # Pull every requested signed host config, install the common wrapper once,
 # then let the host-wide coordinator bootstrap every enabled engine once.
-${bootstrapBody()}
+${bootstrapBody(notice)}
 
 INSTALL_FINISHED=1
 ui_divider
@@ -68,7 +77,7 @@ if [ "$INSTALL_FAILED" = "0" ]; then
   fi
   if [ "$HAS_GROK" = "1" ]; then ui_hint_cmd cgx doctor "Verify Grok setup"; fi
   if [ "$HAS_KIMI" = "1" ]; then ui_hint_cmd ckx doctor "Verify Kimi setup"; fi
-  if [ "$BIN_ROOT_ON_PATH" = "0" ]; then
+${notice ? '  ip_binding_notice\n' : ''}  if [ "$BIN_ROOT_ON_PATH" = "0" ]; then
     ui_warn "setup" "PATH" "$BIN_ROOT" "not active in the parent shell"
     ui_path_hint
   fi
@@ -76,7 +85,7 @@ if [ "$INSTALL_FAILED" = "0" ]; then
 fi
 
 ui_result_fail "INCOMPLETE" "One or more requested components failed"
-if [ "$BIN_ROOT_ON_PATH" = "0" ]; then
+${notice ? 'ip_binding_notice >&2\n' : ''}if [ "$BIN_ROOT_ON_PATH" = "0" ]; then
   ui_warn "setup" "PATH" "$BIN_ROOT" "not active in the parent shell"
   ui_path_hint
 fi
@@ -90,6 +99,29 @@ if [ "$MAINTENANCE_FAILED" = "1" ]; then
 fi
 ui_hint "Installed CLIs may be available even when configuration sync or another setup step failed."
 exit 1
+`;
+}
+
+/**
+ * The warning a host gets when the address that claimed its installer is
+ * refused by its IP binding: after the header, so it is seen before setup
+ * starts, and again under the final result. It names the address the server
+ * saw (the host may sit behind NAT or a floating cluster address and cannot
+ * see it itself) and both console remedies, as the wrapper's ip_mismatch
+ * panel does.
+ */
+function ipBindingNoticeFunction(refusal: { seenIp: string; family: 'ipv4' | 'ipv6' }): string {
+  return `IP_BINDING_SEEN_IP=${shellQuote(refusal.seenIp)}
+IP_BINDING_SEEN_FAMILY=${refusal.family === 'ipv4' ? 'IPv4' : 'IPv6'}
+
+# Called after the header and again with the final result.
+# shellcheck disable=SC2329
+ip_binding_notice() {
+  ui_warn "cxx" "IP binding" "The Orchestrator saw this installer claimed from $IP_BINDING_SEEN_IP ($IP_BINDING_SEEN_FAMILY), which is not the address bound to this host's registration." "this host's IP binding refuses its requests from $IP_BINDING_SEEN_IP"
+  ui_hint "This host's requests stay refused (401 ip_mismatch) until an operator changes its binding in the Orchestrator under Hosts, host $HOST_LABEL:"
+  ui_hint "If the host moved, use Release IP binding; the next request binds the new address."
+  ui_hint "If its source address changes by design (floating cluster address, NAT pool), allow roaming IPs (Allow IP changes) instead."
+}
 `;
 }
 
@@ -107,7 +139,7 @@ if [ "$#" -ne 0 ]; then
 fi`;
 }
 
-function bootstrapBody(): string {
+function bootstrapBody(ipBindingNotice = false): string {
   return `PARENT_PATH=\${PATH:-}
 if [ -z "$PARENT_PATH" ]; then
   PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -429,7 +461,7 @@ on_exit() {
     ui_divider
     ui_result_fail "INCOMPLETE" "Setup stopped before every requested component was ready"
     ui_hint "This single-use installer was consumed. Fix the cause, then mint and run a fresh installer."
-  fi
+${ipBindingNotice ? '    ip_binding_notice >&2\n' : ''}  fi
   exit "$INSTALL_EXIT"
 }
 trap on_exit EXIT
@@ -803,7 +835,7 @@ ORIGINAL_KIMI_BIN=$(command -v ckx 2>/dev/null || true)
 PATH="$BIN_ROOT:\${PATH:-}"
 export PATH
 ui_header
-BIN_TMP=$(mktemp "\${TMPDIR:-/tmp}/cxx.bin.XXXXXX")
+${ipBindingNotice ? 'ip_binding_notice\n' : ''}BIN_TMP=$(mktemp "\${TMPDIR:-/tmp}/cxx.bin.XXXXXX")
 STEP_LOG=$(mktemp "\${TMPDIR:-/tmp}/cxx.install.XXXXXX")
 if [ "$HAS_CODEX" = "1" ]; then
   CODEX_BUNDLE=$(mktemp "\${TMPDIR:-/tmp}/cdx.config.XXXXXX")

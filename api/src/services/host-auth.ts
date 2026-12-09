@@ -124,33 +124,53 @@ async function enforceIpBinding(
   ip: string | null,
   bypassCidrs: ParsedBypassCidr[],
 ): Promise<Host> {
-  if (!ip) return host;
-  const family = ipFamily(ip);
-  if (!family) return host;
+  const decision = decideIpBinding(host, ip, Boolean(deps.env.AUTH_RUNNER_IP_BYPASS), bypassCidrs);
+  if (decision.kind === 'allow') return host;
+  if (decision.kind === 'bind') return bindIp(deps.db, host, decision.ip, decision.family);
+  throw ipMismatch(decision.family, decision.ip);
+}
 
-  if (deps.env.AUTH_RUNNER_IP_BYPASS && ipMatchesCidrs(ip, bypassCidrs)) return host;
+type IpBindingDecision =
+  | { kind: 'allow' }
+  | { kind: 'bind' | 'refuse'; ip: string; family: 'ipv4' | 'ipv6' };
+
+/**
+ * The binding rule, without side effects: a request from `ip` is let through
+ * as is, binds its address, or is refused. `enforceIpBinding` acts on it;
+ * `ipBindingRefusal` only reports it.
+ */
+function decideIpBinding(host: Host, ip: string | null, bypassEnabled: boolean, bypassCidrs: ParsedBypassCidr[]): IpBindingDecision {
+  if (!ip) return { kind: 'allow' };
+  const family = ipFamily(ip);
+  if (!family) return { kind: 'allow' };
+
+  if (bypassEnabled && ipMatchesCidrs(ip, bypassCidrs)) return { kind: 'allow' };
 
   const bound4 = host.ip4 ?? null;
   const bound6 = host.ip6 ?? null;
   const boundSame = family === 'ipv4' ? bound4 : bound6;
-  const boundOther = family === 'ipv4' ? bound6 : bound4;
 
-  if (!bound4 && !bound6) {
-    return bindIp(deps.db, host, ip, family);
-  }
-  if (boundSame && boundSame === ip) return host;
-  if (boundSame && boundSame !== ip) {
-    if (host.allowRoamingIps === 1) return bindIp(deps.db, host, ip, family);
-    if (canRebindInsecureHost(host)) return bindIp(deps.db, host, ip, family);
-    throw ipMismatch(family, ip);
-  }
-  // Same family not yet bound, other family is.
-  if (boundOther) {
-    if (host.allowRoamingIps === 1) return bindIp(deps.db, host, ip, family);
-    if (canRebindInsecureHost(host)) return bindIp(deps.db, host, ip, family);
-    throw ipMismatch(family, ip);
-  }
-  return host;
+  if (!bound4 && !bound6) return { kind: 'bind', ip, family };
+  if (boundSame === ip) return { kind: 'allow' };
+  // The same family is bound to another address, or only the other family is
+  // bound: roaming or an insecure host's open window may (re)bind it.
+  if (host.allowRoamingIps === 1 || canRebindInsecureHost(host)) return { kind: 'bind', ip, family };
+  return { kind: 'refuse', ip, family };
+}
+
+/**
+ * Whether the host's IP binding would refuse a host request from `ip` right
+ * now, by the same rule `authenticate` enforces, without binding anything.
+ * The installer uses it to warn a host it is about to set up. Only the
+ * caller's own address and family are returned, never the bound addresses.
+ */
+export function ipBindingRefusal(
+  env: Pick<Env, 'AUTH_RUNNER_IP_BYPASS' | 'AUTH_RUNNER_BYPASS_SUBNETS'>,
+  host: Host,
+  ip: string | null,
+): { seenIp: string; family: 'ipv4' | 'ipv6' } | null {
+  const decision = decideIpBinding(host, ip, Boolean(env.AUTH_RUNNER_IP_BYPASS), parseBypassCidrs(env.AUTH_RUNNER_BYPASS_SUBNETS));
+  return decision.kind === 'refuse' ? { seenIp: decision.ip, family: decision.family } : null;
 }
 
 /**

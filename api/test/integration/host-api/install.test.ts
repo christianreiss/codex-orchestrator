@@ -192,6 +192,48 @@ describe('GET + POST /install/:token', () => {
     } finally { await app.close(); }
   });
 
+  it('warns in the installer when the host IP binding refuses the claiming address, naming only that address', async () => {
+    const seed = (hostOverrides: Record<string, unknown>) => {
+      const db = createDbFake();
+      db.tables.set(hostsTable, [{ id: 9, fqdn: 'bound.test', engines: 'claude', status: 'active', secure: 1, allowRoamingIps: 0, ip4: '10.1.2.33', ip6: '2001:db8::33', ...hostOverrides }]);
+      db.tables.set(installTokens, [{ id: 1, token: installToken, hostId: 9, apiKey: 'sk-bound', baseUrl: 'https://o.example', engine: 'claude', expiresAt: futureExpiry, usedAt: null }]);
+      return db;
+    };
+    const claim = async (db: ReturnType<typeof createDbFake>, ip: string) => {
+      const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+      try {
+        const launcher = await app.inject({ url: `/install/${installToken}`, headers: { 'x-test-ip': ip } });
+        const installer = await app.inject({ method: 'POST', url: `/install/${installToken}`, headers: { 'x-test-ip': ip } });
+        return { launcher: launcher.payload, installer: installer.payload, error: installer.headers['x-installer-error'] };
+      } finally { await app.close(); }
+    };
+
+    const refused = await claim(seed({}), '84.246.124.60');
+    expect(refused.error).toBeUndefined();
+    expect(refused.installer).toContain('sk-bound');
+    expect(refused.installer).toContain("IP_BINDING_SEEN_IP='84.246.124.60'");
+    expect(refused.installer).toContain('IP_BINDING_SEEN_FAMILY=IPv4');
+    expect(refused.installer).toContain('Release IP binding');
+    expect(refused.installer).toContain('allow roaming IPs');
+    expect(refused.installer).toMatch(/^ui_header\nip_binding_notice\n/m);
+    // The caller learns its own address, never the bound ones.
+    expect(refused.installer).not.toContain('10.1.2.33');
+    expect(refused.installer).not.toContain('2001:db8::33');
+    // The credential-free launcher is unchanged.
+    expect(refused.launcher).not.toContain('IP_BINDING');
+
+    for (const [label, overrides, ip] of [
+      ['the bound address', {}, '10.1.2.33'],
+      ['a roaming host', { allowRoamingIps: 1 }, '84.246.124.60'],
+      ['an unbound host', { ip4: null, ip6: null }, '84.246.124.60'],
+    ] as const) {
+      const ok = await claim(seed(overrides), ip);
+      expect(ok.installer, label).toContain('sk-bound');
+      expect(ok.installer, label).not.toContain('ip_binding_notice');
+      expect(ok.installer, label).not.toContain('IP_BINDING_SEEN_IP');
+    }
+  });
+
   it('emits the complete fail-closed bootstrap for a dual-engine host', async () => {
     const db = createDbFake();
     db.tables.set(hostsTable, [

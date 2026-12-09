@@ -11,7 +11,7 @@ vi.mock('node:dns', () => ({ promises: dnsMock }));
 import type { FastifyRequest } from 'fastify';
 import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
 import { hosts, insecureAuthRequests, versions, type Host } from '../../../src/db/schema.js';
-import { createHostAuthService, type HostAuthService } from '../../../src/services/host-auth.js';
+import { createHostAuthService, ipBindingRefusal, type HostAuthService } from '../../../src/services/host-auth.js';
 import { createInsecureWindowService, type InsecureWindowService } from '../../../src/services/insecure-window.js';
 import type { SettingsService } from '../../../src/services/settings.js';
 import { ForbiddenError, UnauthorizedError } from '../../../src/http/errors.js';
@@ -401,6 +401,41 @@ describe('AUTH_RUNNER_IP_BYPASS', () => {
 
     expect(host.ip4).toBe(CLIENT_IP);
     expect(h.db.updates[0]?.set).toMatchObject({ ip4: CLIENT_IP });
+  });
+});
+
+describe('ipBindingRefusal (installer preview of the binding rule)', () => {
+  const env = { AUTH_RUNNER_IP_BYPASS: false, AUTH_RUNNER_BYPASS_SUBNETS: '' };
+
+  it('reports a secure, non-roaming host bound elsewhere with the caller address only', () => {
+    expect(ipBindingRefusal(env, hostRow({ ip4: '10.1.2.33' }), CLIENT_IP)).toEqual({ seenIp: CLIENT_IP, family: 'ipv4' });
+    // Only the other family bound is refused too, as authenticate does.
+    expect(ipBindingRefusal(env, hostRow({ ip6: CLIENT_IP6 }), CLIENT_IP)).toEqual({ seenIp: CLIENT_IP, family: 'ipv4' });
+    expect(ipBindingRefusal(env, hostRow({ ip4: CLIENT_IP }), CLIENT_IP6)).toEqual({ seenIp: CLIENT_IP6, family: 'ipv6' });
+  });
+
+  it.each([
+    ['nothing is bound', hostRow(), CLIENT_IP],
+    ['the same-family address matches', hostRow({ ip4: CLIENT_IP, ip6: '2001:db8::9' }), CLIENT_IP],
+    ['roaming is on', hostRow({ ip4: '10.1.2.33', allowRoamingIps: 1 }), CLIENT_IP],
+    ['an insecure host has an open window', hostRow({ ip4: '10.1.2.33', secure: 0, insecureEnabledUntil: new Date(Date.now() + 60_000) }), CLIENT_IP],
+    ['the address is absent', hostRow({ ip4: '10.1.2.33' }), null],
+    ['the address is not an IP', hostRow({ ip4: '10.1.2.33' }), 'not-an-ip'],
+  ])('reports nothing when %s', (_label, host, ip) => {
+    expect(ipBindingRefusal(env, host, ip)).toBeNull();
+  });
+
+  it('reports nothing for an address inside a runner bypass subnet', () => {
+    const host = hostRow({ ip4: '198.51.100.9' });
+    expect(ipBindingRefusal({ AUTH_RUNNER_IP_BYPASS: true, AUTH_RUNNER_BYPASS_SUBNETS: '10.0.0.0/8' }, host, '10.1.2.3')).toBeNull();
+    expect(ipBindingRefusal({ AUTH_RUNNER_IP_BYPASS: false, AUTH_RUNNER_BYPASS_SUBNETS: '10.0.0.0/8' }, host, '10.1.2.3')).not.toBeNull();
+  });
+
+  it('agrees with authenticate and binds nothing', async () => {
+    const h = harness({ rows: [hostRow({ ip4: '10.1.2.33' })] });
+    expect(ipBindingRefusal(env, h.db.tables.get(hosts)![0] as Host, CLIENT_IP)).not.toBeNull();
+    expect(h.db.updates).toEqual([]);
+    await expect(h.svc.authenticate(makeReq({ key: KEY }))).rejects.toMatchObject({ code: 'ip_mismatch' });
   });
 });
 

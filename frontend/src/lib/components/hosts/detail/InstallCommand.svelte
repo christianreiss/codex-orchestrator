@@ -3,6 +3,10 @@
   /**
    * "Get install command" (mint installer): the header's one primary action and the
    * Fix for most problems. Exposes `mint()` so the Needs-attention list can trigger it.
+   *
+   * A reinstall does not change the host's IP binding, so the dialog shows it and
+   * offers its two remedies (roaming, release) next to the command: a host that
+   * moved would otherwise install and then be refused.
    */
   import Download from "@lucide/svelte/icons/download";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
@@ -13,16 +17,43 @@
   import { Input } from "$lib/components/ui/input";
   import { Label } from "$lib/components/ui/label";
   import { CopyButton } from "$lib/components/ui/copy-button";
-  import { createMintInstallerMutation } from "$lib/api/hosts";
+  import { Alert, AlertDescription, AlertTitle } from "$lib/components/ui/alert";
+  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
+  import {
+    createMintInstallerMutation,
+    createReleaseIpBindingMutation,
+    createRoamingToggleMutation,
+  } from "$lib/api/hosts";
   import { autoCopyText } from "$lib/utils/clipboard";
-  import type { InstallerInfo } from "$lib/api/types";
+  import type { HostDetail, InstallerInfo } from "$lib/api/types";
+  import ToggleRow from "../ToggleRow.svelte";
+  import { run, runQuiet } from "./actions";
 
-  type Props = { id: string; fqdn: string; curlInsecure?: boolean };
-  let { id, fqdn, curlInsecure }: Props = $props();
+  type Props = { id: string; fqdn: string; curlInsecure?: boolean; host?: HostDetail };
+  let { id, fqdn, curlInsecure, host }: Props = $props();
 
-  const mutation = createMintInstallerMutation(useQueryClient());
+  const qc = useQueryClient();
+  const mutation = createMintInstallerMutation(qc);
+  const roaming = createRoamingToggleMutation(qc);
+  const release = createReleaseIpBindingMutation(qc);
   let open = $state(false);
+  let releaseOpen = $state(false);
   let result = $state<InstallerInfo | null>(null);
+
+  const bound = $derived(Boolean(host?.ip4 || host?.ip6));
+  // Same rule as the server: a bound host accepts another address only while
+  // roaming, or while an insecure host's approval window is open.
+  const refusesOthers = $derived.by(() => {
+    if (!host || !bound || host.allow_roaming_ips) return false;
+    if (host.secure) return true;
+    const until = host.insecure_enabled_until ? Date.parse(host.insecure_enabled_until) : NaN;
+    return !(until > Date.now());
+  });
+
+  async function doRelease(): Promise<void> {
+    await run("IP binding released", $release.mutateAsync({ id }), { rethrow: true });
+    releaseOpen = false;
+  }
 
   export async function mint(): Promise<void> {
     try {
@@ -57,6 +88,33 @@
         <Label for="host-installer-command">Command</Label>
         <textarea id="host-installer-command" readonly class="h-36 w-full resize-none rounded-md border border-input bg-muted/40 p-3 font-mono text-body-sm" value={result?.command ?? ""}></textarea>
       </div>
+      {#if host && bound}
+        <section class="space-y-2" aria-labelledby="host-installer-binding">
+          <h3 id="host-installer-binding" class="text-body font-medium">IP binding</h3>
+          <dl class="flex flex-wrap gap-x-6 gap-y-1 text-body-sm text-muted-foreground">
+            <div><dt class="mr-1.5 inline">IPv4</dt><dd class="inline font-mono">{host.ip4 ?? "none"}</dd></div>
+            <div><dt class="mr-1.5 inline">IPv6</dt><dd class="inline font-mono">{host.ip6 ?? "none"}</dd></div>
+          </dl>
+          {#if refusesOthers}
+            <Alert variant="warning">
+              <AlertTitle>Other addresses are refused</AlertTitle>
+              <AlertDescription>
+                This host's key works only from the addresses above, and a new install command keeps them. If the host moved, release the binding before running the command. If its address changes by design (floating cluster address, NAT pool), allow IP changes.
+              </AlertDescription>
+            </Alert>
+          {/if}
+          <ToggleRow
+            label="Allow IP changes"
+            note="Roaming: the host may connect from a new IP address without its binding being released first."
+            checked={host.allow_roaming_ips}
+            onchange={(v) => runQuiet($roaming.mutateAsync({ id, value: v }))}
+          />
+          <div class="flex flex-wrap items-center justify-between gap-2 py-1">
+            <span class="text-body-sm text-muted-foreground">Forget the stored addresses; the next valid request binds the new ones.</span>
+            <Button variant="outline" size="sm" onclick={() => (releaseOpen = true)}>Release IP binding</Button>
+          </div>
+        </section>
+      {/if}
     </div>
     <Dialog.Footer>
       <Button variant="secondary" onclick={mint} disabled={$mutation.isPending}>
@@ -68,3 +126,13 @@
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
+
+<ConfirmDialog
+  bind:open={releaseOpen}
+  title="Release IP binding?"
+  description="Clear the stored IPv4 and IPv6 bindings for {fqdn}. Its next valid authenticated request will establish the new binding; security and roaming settings stay unchanged."
+  confirmLabel="Release binding"
+  destructive
+  busy={$release.isPending}
+  onConfirm={doRelease}
+/>

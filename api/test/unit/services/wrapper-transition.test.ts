@@ -56,6 +56,7 @@ function runDualInstallerFixture(
     /** Fake /data/manifest.json; 'readonlyBin' also leaves the existing bin dir at mode 0555. */
     truenas?: 'ok' | 'readonlyBin';
     capacityFault?: 'bytes' | 'inodes' | 'measurement' | 'recover';
+    ipBindingRefusal?: { seenIp: string; family: 'ipv4' | 'ipv6' };
   } = {},
 ): {
   status: number | null;
@@ -238,6 +239,7 @@ printf '%s\n' "$url" >> "$CURL_LOG"
         baseUrl: 'https://o.example',
         engine: enabled[0]!,
         peerEngines: enabled.slice(1),
+        ipBindingRefusal: options.ipBindingRefusal ?? null,
       }),
       'utf8',
     );
@@ -837,6 +839,34 @@ describe('wrapper transition helpers', () => {
     expect(output).toContain('cdx sync: credential sync did not finish; run the retry command to check its outcome\n  retry: cdx sync\n');
     expect(output).toContain('clx sync: credential sync did not finish');
     expect(output).not.toContain('INCOMPLETE');
+  });
+
+  it('names the refused claiming address and both remedies under READY and INCOMPLETE', () => {
+    const refusal = { seenIp: '84.246.124.60', family: 'ipv4' as const };
+    for (const result of [
+      runDualInstallerFixture({ failSync: true, ipBindingRefusal: refusal }),
+      runDualInstallerFixture({ failClaude: true, ipBindingRefusal: refusal }),
+    ]) {
+      const output = result.stdout + result.stderr;
+      const notice = 'cxx IP binding: this host\'s IP binding refuses its requests from 84.246.124.60\n  The Orchestrator saw this installer claimed from 84.246.124.60 (IPv4), which is not the address bound to this host\'s registration.\n';
+      // Once after the header, once with the final result.
+      expect(output.split(notice)).toHaveLength(3);
+      expect(output).toContain('If the host moved, use Release IP binding; the next request binds the new address.');
+      expect(output).toContain('allow roaming IPs (Allow IP changes) instead.');
+      expect(output.indexOf(notice)).toBeLessThan(output.indexOf('config'));
+    }
+  });
+
+  it('leaves the installer unchanged without a refusal or with an address that is not an IP', () => {
+    const base = { fqdn: 'fixture.example', apiKey: 'sk-fixture', baseUrl: 'https://o.example', engine: 'codex' as const };
+    const plain = buildWrapperV2InstallerScript(base);
+    expect(buildWrapperV2InstallerScript({ ...base, ipBindingRefusal: null })).toBe(plain);
+    expect(buildWrapperV2InstallerScript({ ...base, ipBindingRefusal: { seenIp: "1.2.3.4'; rm -rf /", family: 'ipv4' } })).toBe(plain);
+    expect(plain).not.toContain('ip_binding_notice');
+    const v6 = buildWrapperV2InstallerScript({ ...base, ipBindingRefusal: { seenIp: '2001:db8::5', family: 'ipv6' } });
+    expect(v6).toContain("IP_BINDING_SEEN_IP='2001:db8::5'\nIP_BINDING_SEEN_FAMILY=IPv6\n");
+    // The host-spawn completion hook replaces this exact anchor (routes/install).
+    expect(v6.split('  exit 0\nfi\n\nui_result_fail')).toHaveLength(2);
   });
 
   it('returns non-zero and prints INCOMPLETE when one peer engine fails', () => {
