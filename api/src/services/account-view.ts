@@ -515,12 +515,28 @@ export function displayName(account: Pick<AccountRow, 'id' | 'label' | 'email'>)
 export const accountRank = (account: AccountRow, now: number): 0 | 1 | 2 =>
   needsAttention(account, now) ? 0 : account.state === 'paused' || loginUnchecked(account, now) || isNearQuota(account) ? 1 : 2;
 
-/** Problems first, then by engine, then by name. */
+/**
+ * When the account gets its long window back (weekly reset, Grok's billing period); null when
+ * paused, being removed, unlimited, unsupported, unread or already past. Mirrors the console's
+ * `longResetAt`.
+ */
+export function longResetAt(account: AccountRow, now: number): number | null {
+  if (account.state === 'paused' || account.state === 'removing') return null;
+  if (account.quota_policy?.unlimited || account.usage.supported === false) return null;
+  const grok = account.engine === 'grok' ? account.usage.current_window : null;
+  const used = grok ? grok.used_percent : account.usage.weekly_used_percent;
+  const at = grok ? grok.resets_at : account.usage.weekly_resets_at;
+  const time = at ? Date.parse(at) : NaN;
+  return typeof used === 'number' && Number.isFinite(used) && Number.isFinite(time) && time > now ? time : null;
+}
+
+/** By engine, then the next long reset (soonest first, unknown last), then by name (2026-12-10). */
 export function sortAccounts<T extends AccountRow>(accounts: readonly T[], now: number): T[] {
+  const reset = new Map(accounts.map((account) => [account.id, longResetAt(account, now) ?? Infinity]));
   return [...accounts].sort(
     (a, b) =>
-      accountRank(a, now) - accountRank(b, now) ||
       ENGINE_ORDER.indexOf(a.engine) - ENGINE_ORDER.indexOf(b.engine) ||
+      (reset.get(a.id)! === reset.get(b.id)! ? 0 : reset.get(a.id)! < reset.get(b.id)! ? -1 : 1) ||
       a.label.localeCompare(b.label) ||
       a.id - b.id,
   );

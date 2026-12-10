@@ -33,13 +33,13 @@ function account(id: number, b: BankedResets | null): ProviderAccount {
 describe("banked resets", () => {
   it("badges what is held and how soon it lapses, warning within 10 days", () => {
     const far = account(1, banked({ grants: [grant({ kind: "fable" })], next_expiry_at: at(300) }));
-    assert.deepEqual([bankedBadge(far, NOW)?.label, bankedBadge(far, NOW)?.tone], ["1 reset · 12 d 12 h", "info"]);
-    assert.match(bankedBadge(far, NOW)!.detail, /Banked: 1 Fable reset\. The first expires in 12 d 12 h\./);
+    assert.deepEqual([bankedBadge(far, NOW)?.label, bankedBadge(far, NOW)?.tone], ["1 reset · 13 days", "info"]);
+    assert.match(bankedBadge(far, NOW)!.detail, /Banked: 1 Fable reset\. The first expires in 13 days\./);
     // The edge is 10 days: the same window that lists the reset under "Needs you" on the Overview.
     assert.equal(bankedBadge(account(1, banked({ grants: [grant({ kind: "fable" })], next_expiry_at: at(240) })), NOW)?.tone, "warning");
     assert.equal(bankedBadge(account(1, banked({ grants: [grant({ kind: "fable" })], next_expiry_at: at(241) })), NOW)?.tone, "info");
     const soon = account(2, banked({ grants: [grant({ ends_at: at(30) }), grant({ grant_key: "m".repeat(64), resets_left: 2, ends_at: at(90) })], next_expiry_at: at(30) }));
-    assert.deepEqual([bankedBadge(soon, NOW)?.label, bankedBadge(soon, NOW)?.tone], ["3 resets · 1 d 6 h", "warning"]);
+    assert.deepEqual([bankedBadge(soon, NOW)?.label, bankedBadge(soon, NOW)?.tone], ["3 resets · 1 day 6 hours", "warning"]);
   });
 
   it("shows nothing for spent or never-checked accounts, and an outline when a campaign likely reached it", () => {
@@ -68,7 +68,7 @@ describe("banked resets", () => {
       account(5, banked({})),
     ];
     const pool = poolBankedText(accounts, NOW)!;
-    assert.equal(pool.text, "3 banked resets on 2 accounts · first expires: Account 3 in 20 h");
+    assert.equal(pool.text, "3 banked resets on 2 accounts · first expires: Account 3 in 20 hours");
     assert.equal(pool.soon, true);
     assert.equal(poolBankedText([account(9, null)], NOW), null);
   });
@@ -157,7 +157,7 @@ test("an off-schedule reset as figures for the detail row", () => {
   const now = Date.parse("2026-12-01T23:00:00.000Z");
   assert.deepEqual(earlyResetFacts({ early_reset: record }, now), {
     detectedAt: record.detected_at,
-    windows: [{ window: "Weekly", change: "62% → 0%", early: "3 d 8 h before schedule" }, { window: "5-hour", change: "97% → 2%", early: "" }],
+    windows: [{ window: "Weekly", change: "62% → 0%", early: "3 days before schedule" }, { window: "5-hour", change: "97% → 2%", early: "" }],
   });
   assert.equal(earlyResetFacts({ early_reset: record }, now + 25 * 3_600_000), null);
 });
@@ -168,7 +168,7 @@ test("an off-schedule reset reads as a badge for a day, one line per window", ()
     resets: [{ window: "long" as const, before: 62, after: 0, scheduled_reset_at: "2026-12-05T06:30:00.000Z", new_reset_at: "2026-12-08T22:30:00.000Z" }],
   };
   const now = Date.parse("2026-12-01T23:00:00.000Z");
-  assert.deepEqual(earlyResetBadge({ early_reset: record }, now), { detectedAt: record.detected_at, lines: ["Weekly limit back at 0 % (was 62 %), 3 d 8 h before its scheduled reset."] });
+  assert.deepEqual(earlyResetBadge({ early_reset: record }, now), { detectedAt: record.detected_at, lines: ["Weekly limit back at 0 % (was 62 %), 3 days before its scheduled reset."] });
   assert.equal(earlyResetBadge({ early_reset: record }, now + 25 * 3_600_000), null);
   assert.equal(earlyResetBadge({ early_reset: null }, now), null);
 });

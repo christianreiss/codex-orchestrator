@@ -235,7 +235,8 @@ describe("account groups", () => {
     assert.deepEqual(problems.map(entryKey), ["account:5", "engine:claude", "account:6"]);
     const group = problems[1];
     assert.equal(group.kind, "group");
-    if (group.kind === "group") assert.deepEqual(group.rows.map((a) => a.id), [2, 1]);
+    // Group rows go by their next reset, not by problems; neither has one here, so by name.
+    if (group.kind === "group") assert.deepEqual(group.rows.map((a) => a.id), [1, 2]);
     const listed = accountEntries([row(6, 10, 10, { engine: "grok" }), row(1, 10, 10), row(2, 90, 10)], "listed");
     assert.deepEqual(listed.map(entryKey), ["account:6", "engine:claude"]);
     if (listed[1].kind === "group") assert.deepEqual(listed[1].rows.map((a) => a.id), [1, 2]);
@@ -260,12 +261,22 @@ describe("account groups", () => {
 });
 
 describe("account list helpers", () => {
-  it("sorts problems first, then engine and name", () => {
+  it("sorts by engine, then by the next long reset (soonest first), then by name", () => {
+    const now = Date.parse("2026-12-01T07:30:00Z");
+    const week = (id: number, label: string, at: string | null, patch: Partial<ProviderAccount> = {}) =>
+      account({ id, label, usage: { fetched_at: null, stale: false, short_used_percent: 10, short_resets_at: null, weekly_used_percent: 20, weekly_resets_at: at }, ...patch });
     const sorted = sortAccounts([
-      account({ id: 5, label: "Kimi", engine: "kimi" }), account({ id: 1, label: "B", engine: "grok" }), account({ id: 2, label: "A", engine: "codex" }),
-      account({ id: 3, label: "Z", engine: "claude", verification_state: "failed" }), account({ id: 4, label: "P", state: "paused" }),
-    ]);
-    assert.deepEqual(sorted.map((a) => a.id), [3, 4, 2, 1, 5]);
+      week(1, "A", "2026-12-06T00:00:00Z"),
+      week(2, "B", "2026-12-03T00:00:00Z", { verification_state: "failed" }), // a problem keeps its reset place
+      week(3, "C", null), // no known reset: last
+      week(4, "D", "2026-12-02T00:00:00Z", { state: "paused" }), // paused: no reset counted
+      week(5, "E", "2026-11-30T00:00:00Z"), // reset passed: unknown until a new reading
+      week(6, "F", "2026-12-04T00:00:00Z", { quota_policy: { unlimited: true } as ProviderAccount["quota_policy"] }),
+      week(7, "G", "2026-12-02T12:00:00Z"),
+      account({ id: 8, label: "Grok", engine: "grok" }),
+      account({ id: 9, label: "Codex", engine: "codex" }),
+    ], now);
+    assert.deepEqual(sorted.map((a) => a.id), [9, 7, 2, 1, 3, 4, 5, 6, 8]);
   });
   it("searches label, id, engine and skips the runner host", () => {
     assert.equal(matchesSearch(account({ id: 7, label: "Team Alpha" }), "alpha"), true);
@@ -343,9 +354,9 @@ describe("account drains and usage-limit refusals", () => {
   it("reads an auto-drain as Draining (auto) with the time to the weekly reset", () => {
     const now = Date.parse("2026-11-29T13:00:00Z");
     const auto = drainBadge(account({ id: 1, drain: drain({ started_by: "auto", target_percent: 100 }) }), now)!;
-    assert.deepEqual(auto, { label: "Draining (auto)", detail: "Auto-drain: resets in 11 h · to 100% weekly · now 71%.", times: [{ label: "Resets", at: "2026-11-30T00:00:00Z" }] });
+    assert.deepEqual(auto, { label: "Draining (auto)", detail: "Auto-drain: resets in 11 hours · to 100% weekly · now 71%.", times: [{ label: "Resets", at: "2026-11-30T00:00:00Z" }] });
     const waiting = drainBadge(account({ id: 1, drain: drain({ started_by: "auto", phase: "waiting", waiting_until: "2026-11-29T15:00:00Z" }) }), now)!;
-    assert.match(waiting.detail, /^Auto-drain: resets in 11 h · to 95% weekly · waiting for the 5-hour window/);
+    assert.match(waiting.detail, /^Auto-drain: resets in 11 hours · to 95% weekly · waiting for the 5-hour window/);
     // An operator's drain keeps its own wording; a finished auto-drain reads as done.
     assert.equal(drainBadge(account({ id: 1, drain: drain({ started_by: "operator" }) }), now)!.label, "Draining");
     assert.equal(drainBadge(account({ id: 1, drain: drain({ started_by: "auto", state: "returning", phase: "returning", ended_reason: "target_reached" }) }), now)!.label, "Drain done");
@@ -657,11 +668,20 @@ describe("pool resets", () => {
     account({ id, label, usage: { fetched_at: null, stale: false, short_used_percent: short.used, short_resets_at: short.at, weekly_used_percent: 20, weekly_resets_at: at } });
 
   it("formats the time to a reset precisely enough to plan by", () => {
-    assert.equal(untilPrecise(now + 40 * 60_000, now), "40 min");
-    assert.equal(untilPrecise(now + 5 * 3_600_000 + 20 * 60_000, now), "5 h 20 min");
-    assert.equal(untilPrecise(now + 3 * 3_600_000, now), "3 h");
-    assert.equal(untilPrecise(now + 52 * 3_600_000, now), "2 d 4 h");
-    assert.equal(untilPrecise(now + 48 * 3_600_000, now), "2 d");
+    const m = 60_000, h = 60 * m;
+    assert.equal(untilPrecise(now + 40 * m, now), "40 minutes");
+    assert.equal(untilPrecise(now + 1 * m, now), "1 minute");
+    assert.equal(untilPrecise(now + 59 * m, now), "59 minutes");
+    assert.equal(untilPrecise(now + 61 * m, now), "1 hour 1 minute");
+    assert.equal(untilPrecise(now + 8 * h + 40 * m, now), "8 hours 40 minutes");
+    assert.equal(untilPrecise(now + 3 * h, now), "3 hours");
+    assert.equal(untilPrecise(now + 23 * h + 59 * m, now), "23 hours 59 minutes");
+    assert.equal(untilPrecise(now + 24 * h, now), "1 day");
+    assert.equal(untilPrecise(now + 38 * h + 20 * m, now), "1 day 14 hours");
+    assert.equal(untilPrecise(now + 47 * h, now), "1 day 23 hours");
+    assert.equal(untilPrecise(now + 48 * h, now), "2 days");
+    assert.equal(untilPrecise(now + 4 * 24 * h + 3 * h, now), "4 days");
+    assert.equal(untilPrecise(now + 4 * 24 * h + 13 * h, now), "5 days");
   });
 
   it("orders the weekly resets soonest first and names the account that gets capacity back next", () => {
@@ -671,12 +691,12 @@ describe("pool resets", () => {
       weekly(9, "ICS", "2026-12-08T03:00:00Z"),
     ])[0]!;
     assert.deepEqual(poolResets(pool, now).map((r) => [r.account.label, r.window, r.in]), [
-      ["DLS", "weekly", "3 d 3 h"],
-      ["Private", "weekly", "5 d 7 h"],
-      ["ICS", "weekly", "6 d 19 h"],
+      ["DLS", "weekly", "3 days"],
+      ["Private", "weekly", "5 days"],
+      ["ICS", "weekly", "7 days"],
     ]);
-    assert.equal(poolNextResetText(pool, now), "Next weekly reset: DLS in 3 d 3 h");
-    assert.equal(poolResetOrderText(pool, now), "Weekly resets: DLS in 3 d 3 h, Private in 5 d 7 h, ICS in 6 d 19 h.");
+    assert.equal(poolNextResetText(pool, now), "Next weekly reset: DLS in 3 days");
+    assert.equal(poolResetOrderText(pool, now), "Weekly resets: DLS in 3 days, Private in 5 days, ICS in 7 days.");
   });
 
   it("adds the next 5-hour reset where an account still has that window, and skips passed or unread windows", () => {
@@ -687,12 +707,12 @@ describe("pool resets", () => {
       account({ id: 10, label: "Paused", state: "paused", usage: { fetched_at: null, stale: false, short_used_percent: null, short_resets_at: null, weekly_used_percent: 5, weekly_resets_at: "2026-12-02T00:00:00Z" } }),
     ])[0]!;
     assert.deepEqual(poolResets(pool, now).map((r) => [r.account.label, r.window]), [["Private", "short"], ["Private", "weekly"], ["ICS", "weekly"]]);
-    assert.equal(poolNextResetText(pool, now), "Next weekly reset: Private in 5 d 7 h · next 5-hour reset: Private in 1 h 30 min");
+    assert.equal(poolNextResetText(pool, now), "Next weekly reset: Private in 5 days · next 5-hour reset: Private in 1 hour 30 minutes");
   });
 
   it("says nothing without a known reset, and lists no order for a single one", () => {
     const pool = enginePools([weekly(1, "Private", null), weekly(2, "Other", "2026-12-03T07:30:00Z")])[0]!;
-    assert.equal(poolNextResetText(pool, now), "Next weekly reset: Other in 2 d");
+    assert.equal(poolNextResetText(pool, now), "Next weekly reset: Other in 2 days");
     assert.equal(poolResetOrderText(pool, now), "");
     assert.equal(poolNextResetText(enginePools([weekly(1, "Private", null), weekly(2, "Other", null)])[0]!, now), "");
   });

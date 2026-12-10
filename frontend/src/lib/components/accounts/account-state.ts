@@ -327,18 +327,37 @@ export interface PoolReset {
   /** `period` is Grok's one billing window (weekly or monthly). */
   window: "short" | "weekly" | "period";
   at: string;
-  /** "2 d 4 h", "5 h 20 min" or "40 min" from now. */
+  /** "4 days", "1 day 14 hours", "8 hours 40 minutes" or "40 minutes" from now (`untilPrecise`). */
   in: string;
 }
 
-/** "2 d 4 h", "5 h 20 min" or "40 min" until `at`: precise enough to plan the next hours by. */
+/**
+ * How long until `at`, in words and graded by distance (2026-12-10): "40 minutes" under an hour,
+ * "8 hours 40 minutes" under a day, "1 day 14 hours" under two days, then whole days ("4 days",
+ * rounded). Precise where it matters for the next hours; the exact time stays in the tooltip.
+ */
 export function untilPrecise(at: number, now = Date.now()): string {
   const minutes = Math.max(1, Math.round((at - now) / 60_000));
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 60) return plural(minutes, "minute", "minutes");
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
-  const days = Math.floor(hours / 24);
-  return hours % 24 ? `${days} d ${hours % 24} h` : `${days} d`;
+  if (hours < 24) return minutes % 60 ? `${plural(hours, "hour", "hours")} ${plural(minutes % 60, "minute", "minutes")}` : plural(hours, "hour", "hours");
+  if (hours < 48) return hours % 24 ? `1 day ${plural(hours % 24, "hour", "hours")}` : "1 day";
+  return plural(Math.round(minutes / 1440), "day", "days");
+}
+
+/**
+ * When this account gets its long window back: the weekly reset, Grok's billing period. Null for
+ * an account that is paused, being removed, unlimited or unsupported, without a reading of that
+ * window, or whose reset has passed (nothing known to come back). Sorts the list and feeds `poolResets`.
+ */
+export function longResetAt(account: ProviderAccount, now = Date.now()): number | null {
+  if (account.state === "paused" || account.state === "removing") return null;
+  if (account.quota_policy?.unlimited || account.usage.supported === false) return null;
+  const grok = account.engine === "grok" ? account.usage.current_window : null;
+  const used = grok ? grok.used_percent : account.usage.weekly_used_percent;
+  const at = grok ? grok.resets_at : account.usage.weekly_resets_at;
+  const time = at ? Date.parse(at) : NaN;
+  return typeof used === "number" && Number.isFinite(used) && Number.isFinite(time) && time > now ? time : null;
 }
 
 /**
@@ -355,9 +374,8 @@ export function poolResets(pool: Pick<EnginePool, "usable">, now = Date.now()): 
   };
   for (const account of pool.usable) {
     if (account.quota_policy?.unlimited || account.usage.supported === false) continue;
-    const grok = account.engine === "grok" ? account.usage.current_window : null;
-    if (grok) add(account, "period", grok.used_percent, grok.resets_at);
-    else add(account, "weekly", account.usage.weekly_used_percent, account.usage.weekly_resets_at);
+    const long = longResetAt(account, now);
+    if (long !== null) out.push({ account, window: account.engine === "grok" && account.usage.current_window ? "period" : "weekly", at: new Date(long).toISOString(), in: untilPrecise(long, now) });
     add(account, "short", account.usage.short_used_percent, account.usage.short_resets_at);
   }
   return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.account.id - b.account.id);
@@ -393,8 +411,8 @@ export type AccountEntry =
   | { kind: "group"; pool: EnginePool; rows: ProviderAccount[] };
 
 /**
- * One entry per engine. `problems` (Accounts) leads with what needs attention, then engine order,
- * and sorts group rows the same way (`sortAccounts`); `listed` (Overview) keeps the server order.
+ * One entry per engine. `problems` (Accounts) leads with the engine that needs attention, then engine
+ * order, and sorts group rows by their next reset (`sortAccounts`); `listed` (Overview) keeps the server order.
  */
 export function accountEntries(accounts: readonly ProviderAccount[], order: "problems" | "listed" = "problems"): AccountEntry[] {
   const entries = enginePools(accounts).map((pool): AccountEntry =>
@@ -890,7 +908,7 @@ export function drainBadge(account: ProviderAccount, now = Date.now()): DrainBad
   if (!drain) return null;
   if (isAutoDrain(drain) && drain.state === "active" && drain.phase !== "queued") {
     const reset = Date.parse(drain.until);
-    const resets = Number.isFinite(reset) && reset > now ? `resets in ${untilShort(reset, now)}` : "resets now";
+    const resets = Number.isFinite(reset) && reset > now ? `resets in ${untilPrecise(reset, now)}` : "resets now";
     const state = drain.phase === "waiting" ? drainWaitingText(drain) : `now ${drain.weekly_percent === null ? "no reading" : `${Math.round(drain.weekly_percent)}%`}`;
     const room = drain.phase === "open" && drain.pull_room === false ? " No room left to move running sessions here." : "";
     return { label: "Draining (auto)", detail: `Auto-drain: ${resets} · to ${drain.target_percent}% weekly · ${state}.${room}`, times: [{ label: "Resets", at: drain.until }] };
@@ -973,12 +991,17 @@ const ENGINE_ORDER = ["codex", "claude", "grok", "kimi"];
 const accountRank = (account: ProviderAccount): number =>
   needsAttention(account) ? 0 : account.state === "paused" || loginUnchecked(account) || isNearQuota(account) ? 1 : 2;
 
-/** Problems first, then by engine, then by name: the list leads with what needs attention. */
-export function sortAccounts(accounts: ProviderAccount[]): ProviderAccount[] {
+/**
+ * By engine, then by the next long reset, soonest first (2026-12-10, operator choice: by reset
+ * only); accounts without a known reset (`longResetAt` null) last, then by name. Problems are not
+ * moved up: their badge and "Needs you" carry them. Mirrored by `api/src/services/account-view.ts`.
+ */
+export function sortAccounts(accounts: ProviderAccount[], now = Date.now()): ProviderAccount[] {
+  const reset = new Map(accounts.map((account) => [account.id, longResetAt(account, now) ?? Infinity]));
   return [...accounts].sort(
     (a, b) =>
-      accountRank(a) - accountRank(b) ||
       ENGINE_ORDER.indexOf(a.engine) - ENGINE_ORDER.indexOf(b.engine) ||
+      (reset.get(a.id)! === reset.get(b.id)! ? 0 : reset.get(a.id)! < reset.get(b.id)! ? -1 : 1) ||
       a.label.localeCompare(b.label) ||
       a.id - b.id,
   );

@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * One fixed-width usage cell of an account row (5-hour or Weekly): a bar, the percent right-aligned
-   * and one caption line ("resets 2 d · read 27 h ago"). No reading is "—", never 0%. The bar is
+   * and one caption line ("resets in 2 days · read 27 h ago"). No reading is "—", never 0%. The bar is
    * coloured by consequence, not by percent alone: a full account whose engine still has another
    * account with room is the pool working (`calm`, primary); warning from 80 % and danger from 95 %
    * only when nothing covers it. A stale reading keeps that colour (greying it read as "broken");

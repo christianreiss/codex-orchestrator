@@ -206,11 +206,11 @@ describe('GET /companion/v1/accounts', () => {
       pool: { code: 'logins_unchecked', tone: 'warning', count: 1, accounts: 3, usable: 2, least_used: { account_id: 1, percent: 64 } },
       scopes: [{ id: 'scope-aaaaaaaaaaaaaaaa', host_id: 7, host_short_name: 'build-02', account_id: 1, bound_reason: null, pending_switch_account_id: 3 }],
     });
-    // Problems first, as the console sorts.
-    expect(claude.accounts.map((a) => [a.id, a.rank, a.login.code])).toEqual([[3, 1, 'unchecked'], [4, 2, 'removing'], [1, 2, 'ok']]);
-    expect(claude.accounts[0]).toMatchObject({ name: 'Claude account #3', label: null, login: { proof_gap: true, proof_gap_code: 'access_expired' } });
-    expect(claude.accounts[1]).toMatchObject({ usage: null, in_use: false });
-    expect(claude.accounts[2]).toMatchObject({ label: 'Private', usage: { code: 'active' }, sessions: { count: 1, hosts: ['build-02'], runner: false }, in_use: true });
+    // By the next weekly reset, as the console sorts (2026-12-10); `rank` still says how urgent a row is.
+    expect(claude.accounts.map((a) => [a.id, a.rank, a.login.code])).toEqual([[1, 2, 'ok'], [3, 1, 'unchecked'], [4, 2, 'removing']]);
+    expect(claude.accounts[1]).toMatchObject({ name: 'Claude account #3', label: null, login: { proof_gap: true, proof_gap_code: 'access_expired' } });
+    expect(claude.accounts[2]).toMatchObject({ usage: null, in_use: false });
+    expect(claude.accounts[0]).toMatchObject({ label: 'Private', usage: { code: 'active' }, sessions: { count: 1, hosts: ['build-02'], runner: false }, in_use: true });
     expect(JSON.stringify(body)).not.toMatch(/claude-access|claude-refresh|codex-refresh|sbox:v1|Max 5/);
   });
 

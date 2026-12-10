@@ -34,7 +34,7 @@ interface ConsoleModule {
   unreadText(a: Row, now: number): string;
   resetPassed(a: Row, now: number): boolean;
   poolCoveredIds(rows: Row[]): Set<number>;
-  sortAccounts(rows: Row[]): Row[];
+  sortAccounts(rows: Row[], now?: number): Row[];
   entryRank(entry: { kind: 'account'; account: Row }): number;
   displayName(a: Row): string;
   isNearQuota(a: Row): boolean;
@@ -352,7 +352,20 @@ describe('account view parity with the console', () => {
   });
 
   it('orders and ranks accounts as the console does', () => {
-    expect(view.sortAccounts(fixtures, NOW).map((a) => a.id)).toEqual(web.sortAccounts(fixtures).map((a) => a.id));
+    expect(view.sortAccounts(fixtures, NOW).map((a) => a.id)).toEqual(web.sortAccounts(fixtures, NOW).map((a) => a.id));
+    // By the next long reset (2026-12-10): soonest first, problems in their reset place, unknown last.
+    const resets = [
+      row({ id: 901, usage: usage(10, 20, { weekly_resets_at: at(5000) }) }),
+      row({ id: 902, usage: usage(10, 20, { weekly_resets_at: at(1000) }), login_health: 'failed', verification_state: 'failed', proven: false }),
+      row({ id: 903, usage: usage(10, null, { weekly_resets_at: at(200) }) }),
+      row({ id: 904, state: 'paused', usage: usage(10, 20, { weekly_resets_at: at(100) }) }),
+      row({ id: 905, usage: usage(10, 20, { weekly_resets_at: at(-60) }) }),
+      row({ id: 906, quota_policy: { unlimited: true }, usage: usage(10, 20, { weekly_resets_at: at(50) }) }),
+      row({ id: 907, engine: 'grok', usage: usage(null, null, { current_window: { used_percent: 5, period: 'weekly', resets_at: at(10) } }) }),
+      row({ id: 908, usage: usage(10, 20, { weekly_resets_at: at(2000) }) }),
+    ];
+    expect(view.sortAccounts(resets, NOW).map((a) => a.id)).toEqual([902, 908, 901, 903, 904, 905, 906, 907]);
+    expect(web.sortAccounts(resets, NOW).map((a) => a.id)).toEqual(view.sortAccounts(resets, NOW).map((a) => a.id));
     for (const account of fixtures) expect(view.accountRank(account, NOW), `#${account.id}`).toBe(web.entryRank({ kind: 'account', account }));
   });
 
