@@ -180,6 +180,12 @@ interface GrokUsageDeps {
   fetchImpl?: typeof fetch;
 }
 
+/** What one `refreshAccount` did: `checked` means the provider was asked and the result stored. */
+export interface UsageRefreshResult {
+  checked: boolean;
+  errorCode: string | null;
+}
+
 export class GrokUsageService {
   constructor(private readonly deps: GrokUsageDeps) {}
 
@@ -212,9 +218,13 @@ export class GrokUsageService {
     );
   }
 
-  async refreshAccount(accountId: number): Promise<void> {
+  /**
+   * Reads one account's usage. `force` skips the 5-minute spacing (an operator's Verify);
+   * the answer says whether the provider was asked and the stored error, if any.
+   */
+  async refreshAccount(accountId: number, opts: { force?: boolean } = {}): Promise<UsageRefreshResult> {
     const { db, authOwner } = this.deps;
-    if (!(await this.eligible(accountId))) return;
+    if (!(await this.eligible(accountId))) return { checked: false, errorCode: 'not_eligible' };
     const owner = ownerRuntimeFor(db);
     const previous = owner
       ? owner.state.snapshot().table('grokUsageSnapshots').get(accountId)
@@ -225,7 +235,8 @@ export class GrokUsageService {
             .where(eq(grokUsageSnapshots.accountId, accountId))
             .limit(1)
         )[0];
-    if (previous && Date.now() - Date.parse(previous.checkedAt) < GROK_USAGE_INTERVAL_MS) return;
+    if (!opts.force && previous && Date.now() - Date.parse(previous.checkedAt) < GROK_USAGE_INTERVAL_MS)
+      return { checked: false, errorCode: 'recently_checked' };
     let window: GrokUsageWindow | null = null;
     let errorCode: string | null = null;
     let planName: string | null = null;
@@ -260,7 +271,7 @@ export class GrokUsageService {
       }
       // Plan freshness is independent of quota freshness. A settings outage
       // retains the prior plan without invalidating a successful quota reading.
-      if (!(await this.eligible(accountId))) return;
+      if (!(await this.eligible(accountId))) return { checked: false, errorCode: 'not_eligible' };
       try {
         const response = await (this.deps.fetchImpl ?? fetch)(GROK_SETTINGS_URL, {
           method: 'GET',
@@ -281,7 +292,7 @@ export class GrokUsageService {
       errorCode = 'auth_unavailable';
     }
     // A suspension/removal during the request must not publish a fresh result.
-    if (!(await this.eligible(accountId))) return;
+    if (!(await this.eligible(accountId))) return { checked: false, errorCode: 'not_eligible' };
     const checkedAt = new Date().toISOString();
     const values = {
       checkedAt,
@@ -355,5 +366,6 @@ export class GrokUsageService {
     // evaluates the pool again within a minute.
     if (window)
       await reconcileQuotaExhaustion(db, 'grok', accountId, { short_resets_at: null, long_resets_at: window.resets_at }).catch(() => false);
+    return { checked: true, errorCode };
   }
 }

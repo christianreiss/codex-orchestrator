@@ -18,6 +18,7 @@ import {
 import { ProviderAccountsService } from '../../../src/services/provider-accounts.js';
 import { RESET_READ_GRACE_MS } from '../../../src/services/account-selection.js';
 import { invalidateFleetEngineState } from '../../../src/services/engine-switch.js';
+import { setNewAccountUsageReader } from '../../../src/services/account-usage-refresh.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -182,6 +183,47 @@ describe.skipIf(!handle)('Claude server usage read after a reset (MySQL)', () =>
     expect(second?.failures).toBe(2);
     expect(Date.parse(second!.next_at) - Date.parse(second!.attempted_at)).toBe(10 * MINUTE);
     expect(outage).toHaveBeenCalledTimes(2);
+  });
+
+  it('an operator Verify reads a new account at once, never with a refresh, and keeps a running retry wait', async () => {
+    // A new account without any reading: the schedule never reads it, a forced read does.
+    const accountId = await enroll(Date.now() + 4 * HOUR);
+    await expect(readClaudeAccountUsage({ db, keyring }, accountId)).resolves.toEqual({ outcome: 'not_due' });
+    const forced = await readClaudeAccountUsage({ db, keyring }, accountId, { force: true });
+    expect(forced.outcome).toBe('read');
+    expect(request).toHaveBeenCalledTimes(1);
+    expect((await latest(accountId)).sevenDayUsedPercent).toBe(2);
+
+    // An outage recorded by a forced read without a reading binds row 0 and holds back only the next forced read.
+    const other = await enroll(Date.now() + 4 * HOUR);
+    setClaudeUsageFetch(async () => new Response('{}', { status: 503 }));
+    await expect(readClaudeAccountUsage({ db, keyring }, other, { force: true })).resolves.toEqual({ outcome: 'unavailable' });
+    expect((await readClaudeUsageReadState(db, other))?.row_id).toBe(0);
+    await expect(readClaudeAccountUsage({ db, keyring }, other, { force: true })).resolves.toEqual({ outcome: 'backoff' });
+    await staleReading(other);
+    setClaudeUsageFetch(request);
+    await expect(readClaudeAccountUsage({ db, keyring }, other)).resolves.toMatchObject({ outcome: 'read' });
+
+    // An expired access token stays unsent when forced, too.
+    const expired = await enroll(Date.now() - 2 * HOUR);
+    await expect(readClaudeAccountUsage({ db, keyring }, expired, { force: true })).resolves.toEqual({ outcome: 'access_expired' });
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads a new account once right after it is enrolled, through the installed reader', async () => {
+    const reader = vi.fn(async (_engine: string, accountId: number) => {
+      const result = await readClaudeAccountUsage({ db, keyring }, accountId, { force: true });
+      return { outcome: result.outcome === 'read' ? ('read' as const) : ('skipped' as const), reason: null };
+    });
+    setNewAccountUsageReader(reader);
+    try {
+      const accountId = await enroll(Date.now() + 4 * HOUR);
+      await vi.waitFor(() => expect(reader).toHaveBeenCalledWith('claude', accountId));
+      await vi.waitFor(async () => expect((await latest(accountId))?.source).toBe('server_read'));
+      expect(reader).toHaveBeenCalledTimes(1);
+    } finally {
+      setNewAccountUsageReader(null);
+    }
   });
 
   it('does nothing while Claude is switched off fleet-wide', async () => {

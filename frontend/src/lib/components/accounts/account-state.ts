@@ -585,19 +585,41 @@ export interface VerifyAnswer {
   verification_state: string;
   reason?: string | null;
   live_check?: { ok: boolean; code: string; reason?: string | null } | null;
+  /** The quota read after the check (2026-12-10); absent on an older server. */
+  usage?: { outcome: "read" | "skipped" | "failed"; reason?: string | null } | null;
 }
 
-/** What a Verify found, for the toast: the live check's outcome, else the stored verdict. */
+const USAGE_NOT_READ: Record<string, string> = {
+  access_expired: "its access token has expired, and no refresh is spent for a reading",
+  backoff: "the provider asked to wait before the next reading",
+  no_credentials: "no login to read with",
+  not_eligible: "the account is not in use",
+};
+
+/** The quota part of a Verify toast, or "" when there is nothing to say. */
+function verifyUsageText(usage: VerifyAnswer["usage"]): string {
+  if (!usage || usage.reason === "login_not_usable" || usage.reason === "not_enabled") return "";
+  if (usage.outcome === "read") return " Quota updated.";
+  const why = usage.reason ? USAGE_NOT_READ[usage.reason] ?? usage.reason : null;
+  return usage.outcome === "failed" ? ` The quota could not be read${why ? ` (${why})` : ""}.` : ` Quota not read${why ? `: ${why}` : ""}.`;
+}
+
+/** What a Verify found, for the toast: the live check's outcome, else the stored verdict, then the quota read. */
 export function verifyOutcome(result: VerifyAnswer, name: string, signInAs: string): { tone: "success" | "info" | "warning" | "error"; message: string } {
+  const outcome = verifyLoginOutcome(result, name, signInAs);
+  return { ...outcome, message: outcome.message + verifyUsageText(result.usage) };
+}
+
+function verifyLoginOutcome(result: VerifyAnswer, name: string, signInAs: string): { tone: "success" | "info" | "warning" | "error"; message: string } {
   const live = result.live_check;
   const why = (text: string | null | undefined) => (text ? ` (${text.replace(/\.$/, "")})` : "");
   if (!live) {
     return result.verification_state === "verified"
-      ? { tone: "success", message: `${name}: verified` }
+      ? { tone: "success", message: `${name}: verified.` }
       : { tone: "error", message: `${name}: ${result.reason ?? `verification ${result.verification_state}`}` };
   }
   switch (live.code) {
-    case "proven": return { tone: "success", message: `${name}: login works` };
+    case "proven": return { tone: "success", message: `${name}: login works.` };
     case "rejected":
     case "login_required":
       return { tone: "error", message: `${name}: the provider rejected this login${why(live.reason)}. Sign in again as ${signInAs}.` };
@@ -612,7 +634,7 @@ export function verifyOutcome(result: VerifyAnswer, name: string, signInAs: stri
     case "no_credentials":
       return { tone: "error", message: `${name}: no credentials are stored to check.` };
     default:
-      return live.ok ? { tone: "success", message: `${name}: login works` } : { tone: "warning", message: `${name}: ${liveCheckText(live.code)}${why(live.reason)}.` };
+      return live.ok ? { tone: "success", message: `${name}: login works.` } : { tone: "warning", message: `${name}: ${liveCheckText(live.code)}${why(live.reason)}.` };
   }
 }
 

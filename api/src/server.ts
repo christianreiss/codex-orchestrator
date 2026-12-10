@@ -46,6 +46,7 @@ import { makeCapabilitiesPlugin } from './http/plugins/capabilities.js';
 import { corsPlugin } from './http/plugins/cors.js';
 
 import { registerAllRoutes } from './routes/index.js';
+import { refreshAccountUsageNow, setNewAccountUsageReader } from './services/account-usage-refresh.js';
 import { registerWsServer } from './ws/server.js';
 
 export async function buildServer() {
@@ -153,6 +154,7 @@ export async function buildServer() {
   await app.register(envelopePlugin);
 
   await registerAllRoutes(app, { db, env, keyring });
+  setNewAccountUsageReader((engine, accountId) => refreshAccountUsageNow({ db, env, keyring }, engine, accountId));
   await registerWsServer(app, env, db);
   startAuthVerificationWorker(app, env, db, keyring);
   startAuthRetentionWorker(app, db);

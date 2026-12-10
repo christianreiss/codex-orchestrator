@@ -327,7 +327,7 @@ export const accountsApi = {
     api.post<{ binding_generation: number; account_switch: AccountSwitchDirective | null }>("/admin/accounts/scopes/switch", input),
   /** A live check of the login (spends the refresh token only when no host can be using it); `live_check` is absent on an older server. */
   verify: (id: number) =>
-    api.post<{ account_id?: number; verification_state: string; reason?: string | null; probe?: boolean; live_check?: { ok: boolean; code: LiveCheckCode; reason: string | null } | null }>(`/admin/accounts/${id}/verify`, {}),
+    api.post<{ account_id?: number; verification_state: string; reason?: string | null; probe?: boolean; live_check?: { ok: boolean; code: LiveCheckCode; reason: string | null } | null; usage?: { outcome: "read" | "skipped" | "failed"; reason: string | null } | null }>(`/admin/accounts/${id}/verify`, {}),
   startDrain: (id: number, input: { target_percent?: number; overdrive?: boolean }) =>
     api.post<{ account_id: number; drain: AccountDrain; superseded?: { account_id: number; account_label: string | null }[] }>(`/admin/accounts/${id}/drain`, input),
   stopDrain: (id: number) => api.delete<{ account_id: number; drain: AccountDrain | null }>(`/admin/accounts/${id}/drain`),

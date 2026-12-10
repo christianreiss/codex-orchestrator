@@ -136,9 +136,12 @@ describe('admin provider account routes', () => {
     const verified = await app.inject({ method: 'POST', url: '/admin/accounts/1/verify', payload: {} });
     expect(verified.statusCode).toBe(200);
     expect(verified.json()).toMatchObject({ verification_state: 'verified', live_check: { ok: true, code: 'proven' } });
+    // The quota read after the check: an API key has no subscription quota to read, and that never fails the verify.
+    expect(verified.json().usage).toEqual({ outcome: 'skipped', reason: 'no_credentials' });
     expect(fetchMock.mock.calls.length).toBeGreaterThan(calls);
     await app.inject({ method: 'PATCH', url: '/admin/accounts/1', payload: { state: 'paused' } });
     const paused = await app.inject({ method: 'POST', url: '/admin/accounts/1/verify', payload: {} });
     expect(paused.json()).toMatchObject({ verification_state: 'verified', live_check: { code: 'proven' } });
+    expect(paused.json().usage).toEqual({ outcome: 'skipped', reason: 'not_enabled' });
   });
 });

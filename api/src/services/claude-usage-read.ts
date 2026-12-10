@@ -286,7 +286,8 @@ async function accountRow(db: Database, accountId: number) {
 }
 
 export interface ClaudeUsageReadResult {
-  outcome: ClaudeUsageReadOutcome | 'not_due';
+  /** `backoff`: a forced read found the provider's recorded retry wait still running and asked nothing. */
+  outcome: ClaudeUsageReadOutcome | 'not_due' | 'backoff';
   /** The answer's banked resets changed what the console shows. */
   bankedChanged?: boolean;
   /** The stored reading, when one was stored. */
@@ -300,8 +301,20 @@ export interface ClaudeUsageReaderDeps {
   now?: () => number;
 }
 
-/** Reads one account when its rule says so; records the outcome either way. */
-export async function readClaudeAccountUsage(deps: ClaudeUsageReaderDeps, accountId: number): Promise<ClaudeUsageReadResult> {
+/**
+ * Reads one account when its rule says so; records the outcome either way.
+ *
+ * `force` is an operator's Verify (2026-12-10): one read now, also for an account without a
+ * reading yet. It keeps everything else of the rule: the access token only (never a refresh),
+ * the head-bound outcomes, and a running retry wait after `unavailable` (answered `backoff`).
+ * A forced read without a stored reading records against row 0, which no reading has, so its
+ * outcome never holds back the scheduled read.
+ */
+export async function readClaudeAccountUsage(
+  deps: ClaudeUsageReaderDeps,
+  accountId: number,
+  opts: { force?: boolean } = {},
+): Promise<ClaudeUsageReadResult> {
   const { db } = deps;
   const now = (deps.now ?? Date.now)();
   if (!(await isFleetEngineEnabled(db, ENGINE_CLAUDE))) return { outcome: 'not_due' };
@@ -311,17 +324,23 @@ export async function readClaudeAccountUsage(deps: ClaudeUsageReaderDeps, accoun
   const row = await latestRow(db, accountId);
   const state = await readClaudeUsageReadState(db, accountId);
   const payloadId = account.payloadId ?? null;
-  const due = claudeUsageReadDueAt({ row, payloadId, state });
-  if (due === null || due > now || !row) return { outcome: 'not_due' };
+  const rowId = row?.id ?? 0;
+  if (opts.force) {
+    const wait = state && state.row_id === rowId && state.outcome === 'unavailable' ? Date.parse(state.next_at) : NaN;
+    if (Number.isFinite(wait) && wait > now) return { outcome: 'backoff' };
+  } else {
+    const due = claudeUsageReadDueAt({ row, payloadId, state });
+    if (due === null || due > now || !row) return { outcome: 'not_due' };
+  }
 
   const record = async (outcome: ClaudeUsageReadOutcome, reason: string | null, retryAfterMs?: number) => {
-    const failures = outcome === 'unavailable' || outcome === 'no_window' ? (state?.row_id === row.id ? state.failures : 0) + 1 : 0;
+    const failures = outcome === 'unavailable' || outcome === 'no_window' ? (state?.row_id === rowId ? state.failures : 0) + 1 : 0;
     const wait = outcome === 'no_window' ? Math.max(backoff(failures), 30 * 60_000) : Math.max(backoff(failures), retryAfterMs ?? 0);
     await writeState(db, accountId, {
       attempted_at: new Date(now).toISOString(),
       outcome,
       reason,
-      row_id: row.id,
+      row_id: rowId,
       payload_id: payloadId,
       failures,
       next_at: new Date(now + wait).toISOString(),

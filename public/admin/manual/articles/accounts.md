@@ -14,7 +14,7 @@ The page reads top to bottom: the accounts, sessions stopped at a usage limit (o
 
 ## Add and maintain accounts
 
-Choose **Codex** or **Claude** (or another engine that is switched on), then **Add account**. Give it an optional name and upload native credentials through the same panel used during setup and host seeding. A live runner verification must succeed before credentials can be assigned. The command tab issues a one-time seed command; uploading directly lets you name the account immediately.
+Choose **Codex** or **Claude** (or another engine that is switched on), then **Add account**. Give it an optional name and upload native credentials through the same panel used during setup and host seeding. A live runner verification must succeed before credentials can be assigned. The command tab issues a one-time seed command; uploading directly lets you name the account immediately. The last tab shows the wrapper's own command, for example `clx accounts add`: run it on a secure host where that wrapper is installed, and it signs the new subscription in through an isolated login without touching the host's own login or running sessions (rename the account here afterwards). Every new account gets one quota reading right away, so its usage shows instead of "no reading yet"; a Claude account whose access token has already expired stays unread until a session reports.
 
 ### Sign in from the console
 
@@ -24,7 +24,7 @@ To renew an account's login, press **Sign in…** on a row whose status is **Sig
 
 An account is a subscription, not a login session. Client uploads with a known distinct provider identity can enroll another account automatically. Fresh opaque OAuth tokens reuse the sole account or the account assigned to that session/host; access/refresh lineage also matches known credentials. With multiple accounts and no assignment, an opaque upload needs **Replace credentials** on the intended account. Use **Add account** (upload or untargeted seed command) to explicitly enroll an additional opaque account.
 
-**Rename** changes the operator label. **Verify** performs a live probe. **Pause** excludes the account from new session scopes while allowing active sessions and refreshes to finish; **Resume** makes verified credentials eligible again. **Remove** immediately stops new assignments and waits for active reservations to drain or expire, then clears the stored encrypted credential bodies and auth entries. A retired identity tombstone prevents old known credentials from silently enrolling again. Re-adding a retired identity requires an explicit administrative recovery in the database; the normal Add form does not undo retirement.
+**Rename** changes the operator label. **Verify** performs a live probe and then reads the account's quota at once (the toast says "Quota updated" or why it was not read; a Claude reading never spends the refresh token). **Pause** excludes the account from new session scopes while allowing active sessions and refreshes to finish; **Resume** makes verified credentials eligible again. **Remove** immediately stops new assignments and waits for active reservations to drain or expire, then clears the stored encrypted credential bodies and auth entries. A retired identity tombstone prevents old known credentials from silently enrolling again. Re-adding a retired identity requires an explicit administrative recovery in the database; the normal Add form does not undo retirement.
 
 ## Usage and assignments
 

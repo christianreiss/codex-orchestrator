@@ -8,10 +8,7 @@ import { createGrokAuthOwner } from '../services/grok-auth-owner.js';
 import { createKimiAuthOwner } from '../services/kimi-auth-owner.js';
 import { createRunnerClient } from '../services/runner-client.js';
 import { readClaudeAccountUsage } from '../services/claude-usage-read.js';
-import { reconcileQuotaExhaustion } from '../services/quota-exhaustion.js';
-import { AccountSwitchService } from '../services/account-switch.js';
-import { ENGINE_CLAUDE } from '../util/engine.js';
-import { wsPublisher } from '../ws/publisher.js';
+import { afterClaudeUsageRead } from '../services/account-usage-refresh.js';
 import type { OwnerWorkObligation, OwnerWorkResult } from './owner-worker.js';
 /** Concrete provider operations invoked only by an indexed actual refresh deadline. */
 export function createProviderUsageCommands(db: Database, env: Env, keyring: Keyring) {
@@ -30,18 +27,9 @@ export function createProviderUsageCommands(db: Database, env: Env, keyring: Key
     if (operation === 'claude-usage') {
       const accountId = Number(obligation.key);
       const result = await readClaudeAccountUsage({ db, keyring }, accountId);
-      if (result.bankedChanged) wsPublisher.publish('accounts.updated', { engine: ENGINE_CLAUDE, reason: 'banked_resets' });
-      if (result.stored) {
-        // Same follow-ups as a stored statusline report (POST /claude/usage/report).
-        wsPublisher.publish('claude.usage.updated', { fetched_at: result.stored.fetchedAt });
-        // Awaited so a failure reaches the worker's error log; the stored reading and the
-        // read record already changed the obligation, so the retry does not ask Anthropic again.
-        await reconcileQuotaExhaustion(db, ENGINE_CLAUDE, accountId, {
-          short_resets_at: result.stored.fiveHourResetsAt,
-          long_resets_at: result.stored.sevenDayResetsAt,
-        });
-        await new AccountSwitchService(db, keyring).evaluate(ENGINE_CLAUDE);
-      }
+      // Awaited so a failure reaches the worker's error log; the stored reading and the
+      // read record already changed the obligation, so the retry does not ask Anthropic again.
+      await afterClaudeUsageRead(db, keyring, accountId, result);
       return { observed: true };
     }
     if (operation === 'grok-usage') await grok.refreshAccount(Number(obligation.key));

@@ -9,6 +9,7 @@ import { createRunnerClient } from '../../../services/runner-client.js';
 import { wsPublisher } from '../../../ws/publisher.js';
 import { AccountSwitchService } from '../../../services/account-switch.js';
 import { accountProverFor } from '../../../services/account-live-proof.js';
+import { refreshAccountUsageNow, type AccountUsageRefresh } from '../../../services/account-usage-refresh.js';
 import { readAccountPolicy, readLiveSwitch, writeAccountPolicy, writeLiveSwitch } from '../../../services/account-policy.js';
 import { registerAdminAccountDrainRoutes, withAccountDrains, withPoolPositions } from './drain.js';
 import { isEngine } from '../../../util/engine.js';
@@ -251,7 +252,11 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
   // (`live_check`); `verification_state` is the head's verdict afterwards.
   // A paused account, or a quarantined candidate awaiting its verdict, is
   // checked by the runner probe as before (no spend).
+  // After the check an enabled account's quota is read at once (`usage`,
+  // 2026-12-10), unless the check showed the login cannot work; a usage
+  // failure never changes the verify answer.
   const prover = accountProverFor(ctx);
+  const NO_USAGE_READ = new Set(['rejected', 'login_required', 'no_credentials', 'account_unusable']);
   app.post('/admin/accounts/:id/verify', { preHandler: app.requireAdmin }, async (req) => {
     const account = await accounts.get(idOf((req.params as { id: string }).id));
     const engine = account.engine as Engine;
@@ -259,6 +264,9 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
     const quarantined = (await validation.resolvePendingQuarantine?.(engine, account.id)) ?? null;
     if (account.state === 'enabled' && !quarantined) {
       const live = await prover(engine, account.id, { allowSpend: true, reason: 'admin_verify', actor, trigger: 'admin', timeoutMs: VERIFY_TIMEOUT_MS });
+      const usage: AccountUsageRefresh = NO_USAGE_READ.has(live.code)
+        ? { outcome: 'skipped', reason: 'login_not_usable' }
+        : await refreshAccountUsageNow(ctx, engine, account.id);
       const head = await validation.resolveCanonicalPayload(engine, account.id);
       wsPublisher.publish('accounts.updated', { account_id: account.id });
       return {
@@ -267,6 +275,7 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
         reason: live.reason ?? head?.verificationReason ?? null,
         probe: live.code !== 'unverifiable' && live.code !== 'no_credentials' && live.code !== 'account_unusable',
         live_check: { ok: live.ok, code: live.code, reason: live.reason ?? null },
+        usage,
       };
     }
     const row = quarantined ?? (await validation.resolveCanonicalPayload(engine, account.id));
@@ -295,6 +304,8 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
         code: result.state === 'failed' && result.probe ? 'rejected' : result.probe && result.state === 'verified' ? 'proven' : 'unavailable',
         reason: result.reason ?? null,
       },
+      // Paused or awaiting its verdict: the quota pollers skip it, so Verify does too.
+      usage: { outcome: 'skipped', reason: 'not_enabled' } satisfies AccountUsageRefresh,
     };
   });
 }

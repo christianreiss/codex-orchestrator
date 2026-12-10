@@ -446,7 +446,7 @@ describe("refused moves and verify outcomes", () => {
   });
   it("reports the live check's real outcome", () => {
     const v = (code: string, extra: Record<string, unknown> = {}) => verifyOutcome({ verification_state: "verified", live_check: { ok: code === "proven", code, reason: null, ...extra } }, "Private", "me@example.test");
-    assert.deepEqual(v("proven"), { tone: "success", message: "Private: login works" });
+    assert.deepEqual(v("proven"), { tone: "success", message: "Private: login works." });
     assert.equal(v("rejected").tone, "error");
     assert.match(v("login_required").message, /Sign in again as me@example\.test/);
     assert.equal(v("unverifiable").tone, "info");
@@ -458,6 +458,16 @@ describe("refused moves and verify outcomes", () => {
     // An older server without live_check: the stored verdict.
     assert.equal(verifyOutcome({ verification_state: "verified" }, "A", "a").tone, "success");
     assert.deepEqual(verifyOutcome({ verification_state: "failed", reason: "invalid_grant" }, "A", "a"), { tone: "error", message: "A: invalid_grant" });
+  });
+  it("adds what the quota read after the check did", () => {
+    const v = (usage: { outcome: "read" | "skipped" | "failed"; reason?: string | null }) =>
+      verifyOutcome({ verification_state: "verified", live_check: { ok: true, code: "proven", reason: null }, usage }, "Private", "me@example.test");
+    assert.deepEqual(v({ outcome: "read" }), { tone: "success", message: "Private: login works. Quota updated." });
+    assert.match(v({ outcome: "skipped", reason: "access_expired" }).message, /Quota not read: its access token has expired/);
+    assert.match(v({ outcome: "failed", reason: "provider_http_429" }).message, /quota could not be read \(provider_http_429\)/);
+    // A login that cannot work, or a paused account: the login message alone.
+    assert.equal(v({ outcome: "skipped", reason: "login_not_usable" }).message, "Private: login works.");
+    assert.equal(v({ outcome: "skipped", reason: "not_enabled" }).message, "Private: login works.");
   });
 });
 

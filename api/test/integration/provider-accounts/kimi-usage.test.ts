@@ -75,6 +75,17 @@ describe.skipIf(!handle)('Kimi subscription usage observations', () => {
       .update(kimiUsageSnapshots)
       .set({ checkedAt: new Date(Date.now() - 600_000).toISOString() })
       .where(eq(kimiUsageSnapshots.accountId, ids[0]!));
+
+  it('lets an operator Verify read again inside the 5-minute spacing, never for a paused account', async () => {
+    await expect(service.refreshAccount(ids[0]!)).resolves.toEqual({ checked: true, errorCode: null });
+    await expect(service.refreshAccount(ids[0]!)).resolves.toEqual({ checked: false, errorCode: 'recently_checked' });
+    expect(ensureFresh).toHaveBeenCalledTimes(1);
+    await expect(service.refreshAccount(ids[0]!, { force: true })).resolves.toEqual({ checked: true, errorCode: null });
+    expect(ensureFresh).toHaveBeenCalledTimes(2);
+    await db.update(providerAccounts).set({ state: 'paused' }).where(eq(providerAccounts.id, ids[0]!));
+    await expect(service.refreshAccount(ids[0]!, { force: true })).resolves.toEqual({ checked: false, errorCode: 'not_eligible' });
+    expect(ensureFresh).toHaveBeenCalledTimes(2);
+  });
   it('uses the canonical owner and publishes plan plus both account-scoped quota windows without credentials', async () => {
     await service.refreshAccount(ids[0]!);
     expect(ensureFresh).toHaveBeenCalledWith({ accountId: ids[0], minValiditySeconds: 60 });
