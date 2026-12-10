@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { formatDateTime } from "$lib/utils/format";
-  import { engineLabel } from "$lib/constants/engines";
+  import { ENGINE_META, engineLabel } from "$lib/constants/engines";
   /**
    * Canonical provider-auth seeding, without any container chrome.
    *
@@ -14,9 +14,10 @@
    * one implementation — this is the only canonical-auth UI in the product, and
    * two copies would drift immediately.
    *
-   * Three methods: **Sign in here** (`ProviderLoginFlow`, a server-run provider login, mounted
-   * only here), **Upload** and **One-time command**. `hasPendingInput()` and `submit()` concern
-   * Upload alone; a sign-in has its own explicit start and its own completion (`onStored` on Done).
+   * Methods: **Sign in here** (`ProviderLoginFlow`, a server-run provider login, mounted
+   * only here), **Upload**, **One-time command** and, when adding an account on the Accounts
+   * page, the wrapper's own **`<persona> accounts add`** (an isolated login on a host that
+   * already runs the wrapper). `hasPendingInput()` and `submit()` concern Upload alone; a sign-in has its own explicit start and its own completion (`onStored` on Done).
    *
    * Two things it gets right that the original did not:
    *
@@ -98,7 +99,7 @@
   const uploadAuth = createUploadAuthMutation(qc);
 
   type UploadMode = "apikey" | "chatgpt";
-  type Method = "signin" | "upload" | "command";
+  type Method = "signin" | "upload" | "command" | "wrapper";
 
   // Console sign-in (ProviderLoginFlow). Its tab leads and is selected when the engine has a
   // console sign-in, judged from the overview the container already holds when the panel mounts:
@@ -136,6 +137,11 @@
     untrack(() => { if (!methodChosen) activeTab = defaultMethod(option); });
   });
   const signInFirst = $derived(preferSignIn || signInSupported(overviewAtMount, engine));
+  // Adding a pool account: the wrapper's `accounts add` enrolls it from a host. Renew and replace
+  // target one account, the wizard and the hosts dialog seed the first login: none of them offer it.
+  const offerWrapperAdd = $derived(accountManagement && accountId === undefined);
+  const wrapperCommand = $derived(`${ENGINE_META[engine].command} accounts add`);
+  $effect(() => { if (!offerWrapperAdd && activeTab === "wrapper") activeTab = defaultMethod(engine); });
 
   const isApiKeyMode = $derived(engine === "codex" && uploadMode === "apikey");
   const busy = $derived($uploadAuth.isPending);
@@ -382,11 +388,12 @@
 {/if}
 
 <Tabs.Root value={activeTab} onValueChange={(v) => { methodChosen = true; activeTab = v as Method; }}>
-  <Tabs.List class="grid w-full grid-cols-3">
+  <Tabs.List class={offerWrapperAdd ? "grid w-full grid-cols-2 sm:grid-cols-4" : "grid w-full grid-cols-3"}>
     {#if signInFirst}<Tabs.Trigger value="signin" class="h-auto min-h-9 whitespace-normal text-center">Sign in here</Tabs.Trigger>{/if}
     <Tabs.Trigger value="upload" class="h-auto min-h-9 whitespace-normal text-center">Upload</Tabs.Trigger>
     <Tabs.Trigger value="command" class="h-auto min-h-9 whitespace-normal text-center">One-time command</Tabs.Trigger>
     {#if !signInFirst}<Tabs.Trigger value="signin" class="h-auto min-h-9 whitespace-normal text-center">Sign in here</Tabs.Trigger>{/if}
+    {#if offerWrapperAdd}<Tabs.Trigger value="wrapper" class="h-auto min-h-9 whitespace-normal text-center"><span class="font-mono">{ENGINE_META[engine].command}</span>&nbsp;command</Tabs.Trigger>{/if}
   </Tabs.List>
 
   <Tabs.Content value="signin" class="space-y-4 pt-3">
@@ -534,5 +541,28 @@
       </Button>
     </div>
   </Tabs.Content>
+
+  {#if offerWrapperAdd}
+    <Tabs.Content value="wrapper" class="space-y-4 pt-3">
+      <ReadonlyCodeBlock id="{idPrefix}-wrapper-add-cmd" label="Run on a host" value={wrapperCommand} rows={1} />
+      <p class="text-body-sm text-muted-foreground">
+        Run it on a <strong>secure</strong> host where <code class="font-mono">{ENGINE_META[engine].command}</code> is
+        already installed. It starts the provider login in an isolated private directory, enrolls the new
+        subscription as its own account and removes that directory again. The host's own login and its running
+        sessions stay untouched. If the login belongs to an account already in the pool, that account is
+        refreshed instead. Insecure hosts are refused.
+      </p>
+      {#if engine === "codex"}
+        <p class="text-body-sm text-muted-foreground">Signs in a ChatGPT subscription; API keys are not pool accounts.</p>
+      {:else if engine === "grok" || engine === "kimi"}
+        <p class="text-body-sm text-muted-foreground">It runs a dedicated device login whose refresh the orchestrator owns.</p>
+      {/if}
+      <p class="text-body-sm text-muted-foreground">
+        The account name above is not sent with it: the new account appears on this page once the command
+        finishes, and you can rename it there. Check it on the host with
+        <code class="font-mono">{ENGINE_META[engine].command} accounts list</code>.
+      </p>
+    </Tabs.Content>
+  {/if}
 </Tabs.Root>
 </div>

@@ -1,3 +1,7 @@
+# 2026-12-10
+
+- **Add account offers the wrapper command.** Accounts → Add account now has a fourth tab beside Sign in here, Upload and One-time command: `clx accounts add` (or `cdx`, `cgx`, `ckx` for the selected engine) with a copy button. Run it on a secure host where the wrapper is installed. It signs the new subscription in through an isolated login and enrolls it as its own account, and the host's login and running sessions stay untouched. The tab appears only when adding an account; renewing or replacing an account's credentials, the setup wizard and the host seed dialog are unchanged. Frontend only, no wrapper or server change.
+
 # 2026-12-09
 
 - **Old agent conversations are cleaned up again.** Agents → Messaging showed about 13,600 open conversations, nearly all older than the 24-hour history window. Two holds kept them: the server's notices (QUOTA/1, PRESENCE/1, WATCHDOG/1 …) all run through one address that almost always has a notice queued, and a single ambiguous delivery kept every conversation of both its agents. Each conversation is now judged by itself. A queued or ambiguous message keeps its own conversation, and live work of an agent (schedule, watchdog, open task) still keeps all of that agent's conversations. On production about 10,900 of the old conversations become eligible; the retention worker removes them one by one over the next hours.
