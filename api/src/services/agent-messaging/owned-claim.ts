@@ -1,4 +1,4 @@
-import { daemonSessionDeliverable, isStanding } from '../host-daemon/standing.js';
+import { isStanding, ownedDaemonTakes } from '../host-daemon/standing.js';
 import { connectorMessageAllowed } from '../connectors/work.js';
 import { ownedEmulation, assertEmulationAdmission } from '../quota-emulation.js';
 import { isEngine } from '../../util/engine.js';
@@ -66,7 +66,11 @@ function presentationOrder(snapshot: OwnerStateSnapshot, row: OwnedMessage): num
 }
 /** The rows a claim decision sees, and the subset that occupies or precedes in the peer gate. */
 function gateRows(snapshot: OwnerStateSnapshot, options: OwnedClaimOptions, now: string) {
-  const relevant = options.targetAddressIds.flatMap((id) => snapshot.messages.by('targetAddressId', id)).filter(row=>row.status!=='queued' || connectorMessageAllowed(snapshot,row.id,row.connectorGrantId));
+  // A relay never sees queued mail the address's daemon session cannot take: it is
+  // neither offered nor ahead of a persistent wake for a helper whose last run
+  // failed (standing.ts). Rows in flight still occupy the address.
+  const relevant = options.targetAddressIds.flatMap((id) => snapshot.messages.by('targetAddressId', id)).filter(row=>row.status!=='queued' || (connectorMessageAllowed(snapshot,row.id,row.connectorGrantId) &&
+    (!options.skipReceiveCapable || ownedDaemonTakes(snapshot, row))));
   const live = relevant.filter((row) => (row.status !== 'queued' || row.deliveryTiming !== 'immediate' || options.deliveryTimingEnabled === true) && (
     ['accepted', 'reboot_hold'].includes(row.status) ||
     (['queued', 'leased'].includes(row.status) && row.expiresAt > now && ownedConferenceAdmissionOpen(snapshot, row, now))));
@@ -536,14 +540,16 @@ export async function claimOwnedDelivery(
             if (
               !daemon ||
               !daemonAccepting(daemon.settings) ||
-              !daemonSessionDeliverable(remote) ||
+              !ownedDaemonTakes(snapshot, candidate) ||
               working.length >= daemon.settings.max_parallel
             )
               continue;
             // A standing agent's mail waits for its own expiry: a long turn must not drop what arrived meanwhile.
+            // A schedule wake is governed by its run (pause, delete, replacement), never by its age.
             if (
               !candidate.quotaEmulationWait &&
               !isStanding(remote) &&
+              candidate.kind !== 'schedule' &&
               Date.now() - Date.parse(candidate.createdAt) >= 600_000
             ) {
               stageUpdate(ctx, 'agentBusMessages', candidate.id, {
