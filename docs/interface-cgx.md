@@ -2545,7 +2545,8 @@ See [claim reconnect waiting](agent-coordination.md#claim-reconnect-waiting-cxx-
 
 `cgx project file put SLUG FILE --json` and the shared `cxx project file put` upload
 local files without model-context byte transfer, with the existing 4 MiB decoded
-limit and server size/SHA-256 verification. See [the shared command contract](interface-cdx.md#local-durable-project-files-and-bootstrap-reconciliation)
+limit and server size/SHA-256 verification; `project file get SLUG STORED_NAME --output FILE`
+downloads one with SHA-256 verification and an atomic write. See [the shared command contract](interface-cdx.md#local-durable-project-files-and-bootstrap-reconciliation)
 for options, same-name replacement and uncertain-receipt handling. Grok's bootstrap
 probes/reports its installed CLI only after a specific 422 unreported-version
 refusal, then retries once. Session finish reconciles a lost communicator ACK only

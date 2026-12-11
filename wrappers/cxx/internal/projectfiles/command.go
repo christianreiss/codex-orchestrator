@@ -24,29 +24,51 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/update"
 )
 
-const usage = "cxx project file put SLUG FILE [--stored-name NAME] [--description TEXT] [--mime-type TYPE] [--engine codex|claude|grok|kimi] [--json]\nReplaces the project file with the same stored name. Maximum decoded size: 4 MiB."
+const usage = "cxx project file put SLUG FILE [--stored-name NAME] [--description TEXT] [--mime-type TYPE] [--engine codex|claude|grok|kimi] [--json]\nReplaces the project file with the same stored name. Maximum decoded size: 4 MiB.\ncxx project file get SLUG STORED_NAME --output FILE [--overwrite] [--engine codex|claude|grok|kimi] [--json]\nDownloads the project file to FILE and verifies its SHA-256 before publishing it; refuses an existing FILE unless --overwrite."
 const maxBytes = 4 << 20
 
 type options struct {
 	slug, path, name, description, mime, engine string
-	json                                        bool
+	action, output                              string
+	json, overwrite                             bool
 }
 
 func parse(args []string, engine string) (options, error) {
 	o := options{engine: engine}
-	if len(args) < 4 || args[0] != "file" || args[1] != "put" {
+	if len(args) < 4 || args[0] != "file" || (args[1] != "put" && args[1] != "get") {
 		return o, fmt.Errorf("%s", usage)
 	}
-	o.slug, o.path = args[2], args[3]
-	o.name = filepath.Base(o.path)
+	o.action = args[1]
+	o.slug = args[2]
+	if o.action == "put" {
+		o.path = args[3]
+		o.name = filepath.Base(o.path)
+	} else {
+		o.name = args[3]
+	}
 	for i := 4; i < len(args); i++ {
 		flag := args[i]
 		if flag == "--json" {
 			o.json = true
 			continue
 		}
+		if flag == "--overwrite" {
+			if o.action != "get" {
+				return o, fmt.Errorf("--overwrite applies to project file get")
+			}
+			o.overwrite = true
+			continue
+		}
 		switch flag {
-		case "--stored-name", "--description", "--mime-type", "--engine":
+		case "--stored-name", "--description", "--mime-type":
+			if o.action != "put" {
+				return o, fmt.Errorf("%s applies to project file put", flag)
+			}
+		case "--output":
+			if o.action != "get" {
+				return o, fmt.Errorf("--output applies to project file get")
+			}
+		case "--engine":
 		default:
 			return o, fmt.Errorf("unexpected project argument %q", flag)
 		}
@@ -61,9 +83,14 @@ func parse(args []string, engine string) (options, error) {
 			o.description = args[i]
 		case "--mime-type":
 			o.mime = args[i]
+		case "--output":
+			o.output = args[i]
 		case "--engine":
 			o.engine = args[i]
 		}
+	}
+	if o.action == "get" && o.output == "" {
+		return o, fmt.Errorf("project file get requires --output FILE")
 	}
 	if o.engine == "" {
 		o.engine = os.Getenv("CXX_AGENT_PORTAL_ENGINE")
@@ -212,6 +239,9 @@ func Command(args []string, engine string, stdout, stderr io.Writer) int {
 	}
 	client.Timeout = 120 * time.Second
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	if o.action == "get" {
+		return runGet(ctx, client, cfg.Orchestrator.BaseURL, cfg.Orchestrator.APIKey, o, stdout, stderr)
+	}
 	result, err := put(ctx, client, cfg.Orchestrator.BaseURL, cfg.Orchestrator.APIKey, o)
 	if err != nil {
 		fmt.Fprintln(stderr, err)

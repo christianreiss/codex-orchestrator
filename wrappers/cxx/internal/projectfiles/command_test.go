@@ -96,3 +96,107 @@ func TestCommandEngineParityAndHelp(t *testing.T) {
 		t.Fatalf("help=%s error=%s", out.String(), errOut.String())
 	}
 }
+
+func readServer(t *testing.T, content, encoding, digest string, size int, calls *int) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		*calls++
+		var body struct {
+			Params struct {
+				Name      string         `json:"name"`
+				Arguments map[string]any `json:"arguments"`
+			} `json:"params"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Params.Name != "project_file_read" || body.Params.Arguments["stored_name"] != "artifact.bin" || r.Header.Get("X-API-Key") != "test" {
+			t.Errorf("bad request %+v err=%v", body, err)
+		}
+		meta, _ := json.Marshal(map[string]any{"project": "demo", "file": map[string]any{"stored_name": "artifact.bin", "content": content, "content_encoding": encoding, "content_sha256": digest, "size_bytes": size}})
+		json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": "project-file-get", "result": map[string]any{"content": []any{map[string]any{"type": "text", "text": string(meta)}}}})
+	}))
+}
+
+func TestGetWritesVerifiedBytesAtomicallyAndRefusesOverwrite(t *testing.T) {
+	raw := bytes.Repeat([]byte{0, 255, 9, 3}, 1000)
+	sum := sha256.Sum256(raw)
+	digest := hex.EncodeToString(sum[:])
+	calls := 0
+	server := readServer(t, base64.StdEncoding.EncodeToString(raw), "base64", digest, len(raw), &calls)
+	defer server.Close()
+	dir := t.TempDir()
+	out := filepath.Join(dir, "got.bin")
+	o := options{action: "get", slug: "demo", name: "artifact.bin", output: out, engine: "claude"}
+	res, err := get(context.Background(), server.Client(), server.URL, "test", o)
+	if err != nil || res.SHA256 != digest || res.Size != int64(len(raw)) {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if got, _ := os.ReadFile(out); !bytes.Equal(got, raw) {
+		t.Fatal("bytes differ")
+	}
+	if _, err = get(context.Background(), server.Client(), server.URL, "test", o); err == nil || !strings.Contains(err.Error(), "--overwrite") || calls != 1 {
+		t.Fatalf("expected refusal before network, err=%v calls=%d", err, calls)
+	}
+	o.overwrite = true
+	if _, err = get(context.Background(), server.Client(), server.URL, "test", o); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Fatalf("temp files left: %v", entries)
+	}
+}
+
+func TestGetUTF8AndEmptyBase64(t *testing.T) {
+	text := "grüße\n"
+	sum := sha256.Sum256([]byte(text))
+	calls := 0
+	server := readServer(t, text, "utf8", hex.EncodeToString(sum[:]), len(text), &calls)
+	defer server.Close()
+	out := filepath.Join(t.TempDir(), "t.txt")
+	if _, err := get(context.Background(), server.Client(), server.URL, "test", options{slug: "demo", name: "artifact.bin", output: out}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(out); string(got) != text {
+		t.Fatalf("got %q", got)
+	}
+	empty := sha256.Sum256(nil)
+	server2 := readServer(t, "", "base64", hex.EncodeToString(empty[:]), 0, &calls)
+	defer server2.Close()
+	out2 := filepath.Join(t.TempDir(), "e")
+	if _, err := get(context.Background(), server2.Client(), server2.URL, "test", options{slug: "demo", name: "artifact.bin", output: out2}); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(out2); err != nil || st.Size() != 0 {
+		t.Fatalf("stat=%v err=%v", st, err)
+	}
+}
+
+func TestGetDigestMismatchWritesNothing(t *testing.T) {
+	calls := 0
+	server := readServer(t, base64.StdEncoding.EncodeToString([]byte("abc")), "base64", strings.Repeat("0", 64), 3, &calls)
+	defer server.Close()
+	dir := t.TempDir()
+	out := filepath.Join(dir, "x")
+	_, err := get(context.Background(), server.Client(), server.URL, "test", options{slug: "demo", name: "artifact.bin", output: out})
+	if err == nil || !strings.Contains(err.Error(), "SHA-256 mismatch") {
+		t.Fatalf("err=%v", err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("files left: %v", entries)
+	}
+}
+
+func TestGetParse(t *testing.T) {
+	o, err := parse([]string{"file", "get", "demo", "a.bin", "--output", "/tmp/x", "--overwrite", "--json"}, "kimi")
+	if err != nil || o.action != "get" || o.name != "a.bin" || o.output != "/tmp/x" || !o.overwrite || !o.json || o.engine != "kimi" {
+		t.Fatalf("o=%+v err=%v", o, err)
+	}
+	for _, bad := range [][]string{
+		{"file", "get", "demo", "a.bin"},
+		{"file", "get", "demo", "a.bin", "--output", "x", "--description", "d"},
+		{"file", "put", "demo", "f", "--output", "x"},
+		{"file", "put", "demo", "f", "--overwrite"},
+	} {
+		if _, err := parse(bad, "codex"); err == nil {
+			t.Fatalf("expected error for %v", bad)
+		}
+	}
+}

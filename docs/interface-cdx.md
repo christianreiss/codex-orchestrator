@@ -3922,6 +3922,20 @@ contains metadata only. `--stored-name`, `--description`, `--mime-type` and
 applies; the same stored name is replaced. An uncertain receipt requires inspecting
 `project_files` before a retry; the command never automatically repeats an overwrite.
 
+`cxx project file get SLUG STORED_NAME --output FILE [--overwrite] [--engine ...] [--json]`
+(also `cdx`/`clx`/`cgx`/`ckx project file get`) is the download counterpart: it reads
+the file through the existing MCP `project_file_read` (one whole-body read, no
+`offset`/`limit`, because a windowed read slices a text body by bytes and can cut a
+multi-byte character), decodes it by `content_encoding` (`base64` or `utf8`), and
+verifies the decoded size and the server's `content_sha256` before anything is
+published. The bytes are written to a temporary file in the target directory, synced,
+and moved into place (hard link without `--overwrite`, so a file that appeared in the
+meantime is never replaced; rename with it). An existing `FILE` is refused unless
+`--overwrite` (same rule as `cxx transfer get`); on any mismatch nothing is written.
+Output (`--json` or text) is metadata only: project, stored name, absolute output
+path, size and SHA-256. It is read-only on the server, so a failed attempt can simply
+be repeated.
+
 ### Local secret store from a file or stdin (cxx 0.9.210)
 
 `cxx secret store SLUG --file PATH` or `COMMAND | cxx secret store SLUG --stdin`
