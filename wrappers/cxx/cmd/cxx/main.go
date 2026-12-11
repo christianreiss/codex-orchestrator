@@ -448,6 +448,7 @@ func printSelectorHelp(w io.Writer) {
 	fmt.Fprintln(w, "  cxx doctor [--fix] [--minimal]  (local wrapper PATH check and repair)")
 	fmt.Fprintln(w, "  cxx sync")
 	fmt.Fprintln(w, "  cxx project file put SLUG FILE [--stored-name NAME] [--engine ENGINE] [--json]")
+	fmt.Fprintln(w, "  cxx project file get SLUG STORED_NAME --output FILE [--overwrite] [--engine ENGINE] [--json]")
 	fmt.Fprintln(w, "  cxx secret store SLUG (--file PATH | --stdin) [--name NAME] [--description TEXT] [--tag TAG] [--json]")
 	fmt.Fprintln(w, "  cxx secret exec --env NAME=SLUG [--env NAME=SLUG]... [--overwrite-env] -- command [args...]")
 	fmt.Fprintln(w, "  cxx transfer put FILE [--journal-dir DIR] [--resume] [--engine ENGINE] [--json]")
