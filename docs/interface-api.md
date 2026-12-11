@@ -4659,8 +4659,9 @@ below its ceiling: the hand-over ceiling, or the target for a drain past the cei
    reason `drain`; the dwell rules of the move stay the strategy's. Where the strategy keeps the scope only
    the pull (rule 4) moves it; under `manual` the strategy moves nothing. The move at the hard ceiling
    already prefers the open drain with that room, so the pool recommendation and the actual move name the
-   same account. Since 2026-12-11 (`drainRoom`): before, any room below the ceiling sufficed, and a running
-   session with background subagents moved onto a drain at 98 % weekly was refused within minutes. A drain
+   same account. Since 2026-12-11 (`drainRoom`, feedback e99a89b4): before, any room below the ceiling
+   sufficed, so a running session could land on the drain's last points and be refused within minutes,
+   background subagents included. A pull at exactly 5 points of room is unchanged. A drain
    with less room is one account among the others to the strategy (so it is still taken when nothing else
    has headroom); launches (rule 1) take it while it is open.
 3. Return: once the weekly reading reaches the target (or the drain is `returning`), the scope gets a
