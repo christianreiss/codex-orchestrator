@@ -7,7 +7,8 @@
   import { autoUpdateQuery, autoUpdateMutation, reverseDnsQuery, reverseDnsMutation,
     apiKeysInChatQuery, apiKeysInChatMutation, modelTierCheckQuery, modelTierCheckMutation,
     subagentModelSelectionQuery, subagentModelSelectionMutation,
-    insecureApprovalQuery, insecureApprovalMutation, hostSpawnQuery, hostSpawnMutation, hostOverridesQuery } from "$lib/api/settings";
+    insecureApprovalQuery, insecureApprovalMutation, hostSpawnQuery, hostSpawnMutation, hostOverridesQuery,
+    claudeAccountDialogQuery, claudeAccountDialogMutation } from "$lib/api/settings";
 
   // Plain label + one line of help; the canonical name that docs and the CLI use is in `policy-terms.ts`.
   const policies = {
@@ -39,6 +40,10 @@
       label: "Allow temporary-access requests",
       help: "Hosts without a secure connection can ask an admin to open a time-limited access window.",
       details: "The approval workflow requires a connected admin client. Turning it off disables that request workflow; it does not revoke active access windows or domain allowances. Manage individual access windows and requests on Hosts." },
+    "claude-account-dialog": { query: claudeAccountDialogQuery, mutation: claudeAccountDialogMutation,
+      label: "Switch Claude accounts without asking",
+      help: "When the fleet moves a host to another Claude account, sessions continue without the \"belongs to another account\" prompt.",
+      details: "On by default. clx sets CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG for every Claude launch (Claude Code 2.1.339+), so pool moves neither prompt nor stop an unattended resume. The conversation's history is then sent with the new account, which may belong to another organization. Off: Claude Code asks again on every move, and claude -p refuses to resume. Takes effect on the next launch with cxx 0.9.242 or later." },
   };
   /** Settings an individual host may override; the count comes from /admin/settings/host-overrides. */
   const overridable = { "auto-update": "auto_update", "reverse-dns": "reverse_dns" } as const;

@@ -271,6 +271,10 @@ func runCaptureWithHeldAuthLeaseUsing(
 		// The fleet's choice is a convenience: a launch without it still runs.
 		fmt.Fprintf(os.Stderr, "clx: %v; continuing with the user's auto-compact setting\n", err)
 	}
+	if err := applyRuntimeAccountDialog(runtimeSettings, cfg.EngineOptions.ClaudeSkipAccountDialog); err != nil {
+		// Without it Claude Code asks before a session continues on another account.
+		fmt.Fprintf(os.Stderr, "clx: %v; Claude Code may ask before continuing on another account\n", err)
+	}
 	rtkConfig := cfg
 	if _, subcommand := NativeSubcommandIndex(args); subcommand {
 		rtkConfig = nil

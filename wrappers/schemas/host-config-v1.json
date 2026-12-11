@@ -126,6 +126,7 @@
           "description": "Fleet auto-compact choice as Claude Code settings keys (autoCompactWindow, modelSettings.<model>.autoCompactWindow); clx 0.9.241+ copies them into its --settings overlay. Absent: left to the user.",
           "additionalProperties": true
         },
+        "claude_skip_account_dialog": { "type": "boolean", "default": false, "description": "Fleet asks clx 0.9.242+ to set CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1 in its --settings overlay, so pool account moves neither prompt nor stop a claude -p --resume. Absent: Claude Code's account-move guard stays on." },
         "kimi_model_override": { "type": ["string", "null"] },
         "kimi_reasoning_effort_override": { "type": ["string", "null"], "enum": [null, "low", "high", "max"] },
         "grok_model_override": { "type": ["string", "null"] },

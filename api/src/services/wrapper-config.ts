@@ -37,6 +37,7 @@ import { modelLaunchCatalog } from './model-defaults.js';
 import { MODEL_TIER_OVERRIDES_KEY, tierResolver, type TierResolver } from './model-tiers.js';
 import { normalizeClaudeModelReference } from './claude-models.js';
 import { CLAUDE_AUTO_COMPACT_DEFAULT, claudeAutoCompactFragment, loadClaudeAutoCompact, type ClaudeAutoCompact } from './claude-auto-compact.js';
+import { loadClaudeSkipAccountDialog } from './claude-account-dialog.js';
 import { upgradeKimiModelId } from './kimi-models.js';
 import { isTruthyFlagValue, SettingsService } from './settings.js';
 import { withSpan, type TraceSpan } from '../observability/tracing.js';
@@ -211,6 +212,8 @@ export interface WrapperConfigSettingsLoader {
   modelTierOverrides?(): Promise<string | null>;
   /** The fleet's Claude auto-compact choice (`claude-auto-compact.ts`); absent: the default (auto). */
   claudeAutoCompact?(): Promise<ClaudeAutoCompact>;
+  /** Whether clx turns Claude Code's account-move dialog off (`claude-account-dialog.ts`); absent: on. */
+  claudeSkipAccountDialog?(): Promise<boolean>;
 }
 
 /** No-op settings loader used when callers don't pass one. */
@@ -246,6 +249,7 @@ export function createWrapperConfigSettingsLoader(db: Database): WrapperConfigSe
     wrapperTrack: async () => 'stable',
     modelTierOverrides: () => settings.getRaw(MODEL_TIER_OVERRIDES_KEY),
     claudeAutoCompact: () => loadClaudeAutoCompact(settings),
+    claudeSkipAccountDialog: () => loadClaudeSkipAccountDialog(settings),
   };
 }
 
@@ -411,6 +415,7 @@ export function createWrapperConfigService(deps: WrapperConfigDeps): WrapperConf
     policy: ModelPolicy,
     tiers: TierResolver,
     autoCompact: ClaudeAutoCompact = CLAUDE_AUTO_COMPACT_DEFAULT,
+    skipAccountDialog = true,
   ): Record<string, unknown> {
     if (engine === 'grok')
       return {
@@ -447,6 +452,8 @@ if (engine === 'kimi') {
           const fragment = claudeAutoCompactFragment(autoCompact);
           return fragment ? { claude_auto_compact: fragment } : {};
         })(),
+        // Pool account moves would otherwise stop at Claude Code's account dialog; absent when off.
+        ...(skipAccountDialog ? { claude_skip_account_dialog: true } : {}),
         admin_theme_hint: opts.adminTheme,
         model_catalog: modelLaunchCatalog(engine, policy, host.claudeClientVersion, tiers),
         ...(policy.latest_only ? { model_policy: policy } : {}),
@@ -554,6 +561,7 @@ if (engine === 'kimi') {
       policy,
       tierOverrides,
       autoCompact,
+      skipAccountDialog,
     ] = await withSpan('wrapper.config.collect', { 'wrapper.engine': engine }, () =>
       Promise.all([
         activeAgentsDocSha(engine, host.agentsDocumentIdOverride ?? null),
@@ -572,6 +580,10 @@ if (engine === 'kimi') {
         engine === 'claude'
           ? (settings.claudeAutoCompact?.() ?? Promise.resolve(CLAUDE_AUTO_COMPACT_DEFAULT)).catch(() => CLAUDE_AUTO_COMPACT_DEFAULT)
           : Promise.resolve(CLAUDE_AUTO_COMPACT_DEFAULT),
+        // Only Claude reads it; an unreadable row bakes the default (on).
+        engine === 'claude'
+          ? (settings.claudeSkipAccountDialog?.() ?? Promise.resolve(true)).catch(() => true)
+          : Promise.resolve(true),
       ]),
     );
     // Assigned *and* not switched off fleet-wide. A suspended engine still
@@ -646,7 +658,7 @@ if (engine === 'kimi') {
       },
       speech_input: await speechInputPolicy(deps.db, engine),
       engine_options: {
-        ...engineOptions(host, engine, { silent, adminTheme }, policy, tierResolver(tierOverrides), autoCompact),
+        ...engineOptions(host, engine, { silent, adminTheme }, policy, tierResolver(tierOverrides), autoCompact, skipAccountDialog),
         ...(engine === ENGINE_CODEX && freebsd ? {
           native_full_access: (await new AgentPolicyProfilesService(deps.db).enforcementForHost(host.id)).codex.sandbox_mode.value === 'danger-full-access',
         } : {}),

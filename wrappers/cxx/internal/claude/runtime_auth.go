@@ -427,6 +427,50 @@ func autoCompactWindowValue(v any) (any, bool) {
 	return nil, false
 }
 
+// claudeAccountDialogEnv is Claude Code's documented switch (2.1.339) for its
+// account-move guard: the interactive "This session belongs to another
+// account" dialog and, since 2.1.341, the refusal of `claude -p --resume` on a
+// session another account started.
+const claudeAccountDialogEnv = "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
+
+// applyRuntimeAccountDialog adds env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG = "1"
+// to the runtime overlay when the fleet asks for it. Pool account moves (lease
+// rotation, live switch) change the login under a session on purpose; without
+// this each one prompts and every unattended resume stops. Measured on 2.1.341:
+// set in flag-settings env, `-p --resume` of a session whose owner record
+// names another pool account continues the same session, and the interactive
+// dialog does not appear.
+func applyRuntimeAccountDialog(overlay string, skip bool) error {
+	if !skip {
+		return nil
+	}
+	if overlay == "" {
+		return fmt.Errorf("skip Claude account dialog: runtime settings overlay not found")
+	}
+	raw, err := os.ReadFile(overlay)
+	if err != nil {
+		return fmt.Errorf("skip Claude account dialog: %w", err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return fmt.Errorf("skip Claude account dialog: %w", err)
+	}
+	env, _ := doc["env"].(map[string]any)
+	if env == nil {
+		env = map[string]any{}
+	}
+	env[claudeAccountDialogEnv] = "1"
+	doc["env"] = env
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return fmt.Errorf("skip Claude account dialog: %w", err)
+	}
+	if err := os.WriteFile(overlay, out, 0o600); err != nil {
+		return fmt.Errorf("skip Claude account dialog: %w", err)
+	}
+	return nil
+}
+
 // pinRuntimeSettingsPATH adds env.PATH = path to the runtime overlay. Claude
 // Code applies a settings env PATH to its own process (measured on 2.1.336:
 // its later bare-name spawns resolve through it), so a user, project or local

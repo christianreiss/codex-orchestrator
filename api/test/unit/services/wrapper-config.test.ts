@@ -300,6 +300,24 @@ describe('wrapper-config', () => {
     expect(await bake({ mode: 'auto', models: {} }, 'codex')).not.toHaveProperty('claude_auto_compact');
   });
 
+  it('asks clx to skip Claude Code\'s account dialog by default, for Claude only, and omits it when off', async () => {
+    const { privateKey } = generateKeyPairSync('ed25519');
+    const signer: WrapperSigner = { kid: '1', fingerprint: FAKE_FINGERPRINT, publicKey: 'pk', sign: payload => cryptoSign(null, Buffer.from(payload), privateKey) };
+    const host = fakeHost({ engines: 'codex,claude' } as never);
+    const bake = async (skip: boolean | undefined, engine: 'claude' | 'codex' = 'claude') => {
+      const svc = createWrapperConfigService({
+        db: makeFakeDb({ hosts: [host], agents: [], agentsState: [], clientConfigs: [], skills: [], updates: [] }),
+        keyring: makeKeyring(), binaries: fakeBinaries(), signing: makeSigningService(signer), installationId: 'claude-account-dialog',
+        settings: { silentFlag: async () => false, adminThemeHint: async () => null, autoUpdateDefault: async () => true, wrapperTrack: async () => 'stable', ...(skip === undefined ? {} : { claudeSkipAccountDialog: async () => skip }) },
+      });
+      return (await svc.bakeForHost(host, engine, 'https://co.example')).payload.engine_options as Record<string, unknown>;
+    };
+    expect((await bake(undefined)).claude_skip_account_dialog).toBe(true);
+    expect((await bake(true)).claude_skip_account_dialog).toBe(true);
+    expect(await bake(false)).not.toHaveProperty('claude_skip_account_dialog');
+    expect(await bake(true, 'codex')).not.toHaveProperty('claude_skip_account_dialog');
+  });
+
   it('signs a stored retired Claude override as its official successor and keeps custom ids', async () => {
     const { privateKey } = generateKeyPairSync('ed25519');
     const signer: WrapperSigner = { kid: '1', fingerprint: FAKE_FINGERPRINT, publicKey: 'pk', sign: payload => cryptoSign(null, Buffer.from(payload), privateKey) };

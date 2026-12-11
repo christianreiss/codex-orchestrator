@@ -228,6 +228,11 @@ type EngineOptions struct {
 	// modelSettings.<model>.autoCompactWindow). The wrapper puts it into the
 	// --settings overlay; absent means the fleet leaves it to the user.
 	ClaudeAutoCompact map[string]any `json:"claude_auto_compact,omitempty"`
+	// ClaudeSkipAccountDialog asks the wrapper to turn off Claude Code's
+	// "This session belongs to another account" guard (2.1.339+) through the
+	// --settings overlay, so pool account moves neither prompt nor stop a
+	// `-p --resume`. Absent means the fleet leaves the guard on.
+	ClaudeSkipAccountDialog bool `json:"claude_skip_account_dialog,omitempty"`
 	KimiModelOverride                    *string      `json:"kimi_model_override,omitempty"`
 	KimiReasoningEffortOverride          *string      `json:"kimi_reasoning_effort_override,omitempty"`
 	GrokModelOverride                    *string      `json:"grok_model_override,omitempty"`

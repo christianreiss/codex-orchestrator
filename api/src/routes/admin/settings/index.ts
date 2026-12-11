@@ -15,6 +15,7 @@ import type { RouteContext } from '../../index.js';
 import { readQuotaAdvice, parseQuotaAdvice, QUOTA_ADVICE_KEY } from '../../../services/quota-advice.js';
 import { AUTO_UPDATE_ENABLED_KEY, SettingsService } from '../../../services/settings.js';
 import { CLAUDE_AUTO_COMPACT_KEY, loadClaudeAutoCompact, parseClaudeAutoCompact } from '../../../services/claude-auto-compact.js';
+import { CLAUDE_SKIP_ACCOUNT_DIALOG_KEY, loadClaudeSkipAccountDialog } from '../../../services/claude-account-dialog.js';
 import {
   ClientVersionsService,
   coerceCodexVersionToMinimum,
@@ -363,6 +364,19 @@ export async function registerAdminSettingsRoutes(
     await settings.set(CLAUDE_AUTO_COMPACT_KEY, JSON.stringify(choice));
     await recordLog(ctx, 'admin.claude_auto_compact', { mode: choice.mode, models: Object.keys(choice.models).length });
     return ok(choice);
+  });
+
+  // ── claude-account-dialog ─────────────────────────────────────────────────
+  app.get('/admin/claude-account-dialog', { preHandler: app.requireAdmin }, async () => {
+    // enabled: clx turns Claude Code's account-move dialog off.
+    return ok({ enabled: await loadClaudeSkipAccountDialog(settings) });
+  });
+  app.post('/admin/claude-account-dialog', { preHandler: app.requireAdmin }, async (req) => {
+    const body = (req.body ?? {}) as { enabled?: unknown };
+    if (typeof body.enabled !== 'boolean') throw new ValidationError('enabled must be a boolean', { param: 'enabled' });
+    await settings.set(CLAUDE_SKIP_ACCOUNT_DIALOG_KEY, body.enabled ? '1' : '0');
+    await recordLog(ctx, 'admin.claude_account_dialog', { enabled: body.enabled });
+    return ok({ enabled: body.enabled });
   });
 
   // ── insecure-approval ─────────────────────────────────────────────────────

@@ -224,6 +224,25 @@ func goldenFixtures() []goldenFixture {
 					// model_override/reasoning_effort_override.
 					ClaudeModelOverride: goldenString("claude-opus-4.7"),
 					AdminThemeHint:      goldenString("auto"),
+					// The fleet default (auto) names every offered Claude model.
+					ClaudeAutoCompact: map[string]any{"modelSettings": map[string]any{
+						"claude-fable-5":            map[string]any{"autoCompactWindow": "auto"},
+						"claude-fable-5-1":          map[string]any{"autoCompactWindow": "auto"},
+						"claude-fable-5-2":          map[string]any{"autoCompactWindow": "auto"},
+						"claude-haiku-4-5-20251001": map[string]any{"autoCompactWindow": "auto"},
+						"claude-haiku-5-5":          map[string]any{"autoCompactWindow": "auto"},
+						"claude-opus-4-6":           map[string]any{"autoCompactWindow": "auto"},
+						"claude-opus-4-7":           map[string]any{"autoCompactWindow": "auto"},
+						"claude-opus-4-8":           map[string]any{"autoCompactWindow": "auto"},
+						"claude-opus-5":             map[string]any{"autoCompactWindow": "auto"},
+						"claude-opus-5-5":           map[string]any{"autoCompactWindow": "auto"},
+						"claude-sonnet-4-6":         map[string]any{"autoCompactWindow": "auto"},
+						"claude-sonnet-5":           map[string]any{"autoCompactWindow": "auto"},
+						"claude-sonnet-5-5":         map[string]any{"autoCompactWindow": "auto"},
+					}},
+					// On by default: pool account moves must not stop at
+					// Claude Code's account dialog.
+					ClaudeSkipAccountDialog: true,
 				},
 				AgentMessaging: AgentMessaging{
 					Enabled:               false,

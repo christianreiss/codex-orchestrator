@@ -429,6 +429,8 @@ Default spec section: [Admin (admin session cookie)](interface-api.md#admin-admi
 - `POST /admin/agents-generation-mode` — admin session, `settings.manage`: set the fleet-wide master switch for AGENTS.md/CLAUDE.md generation
 - `GET /admin/auto-update` — admin session, `settings.read`: read the fleet auto-update flag (`enabled` boolean)
 - `POST /admin/auto-update` — admin session, `settings.manage`: set the fleet auto-update flag (`enabled` boolean)
+- `GET /admin/claude-account-dialog` — admin session, `settings.read`: whether clx turns Claude Code's account-move dialog off (`enabled`)
+- `POST /admin/claude-account-dialog` — admin session, `settings.manage`: set it (`enabled` boolean; default on)
 - `GET /admin/claude-auto-compact` — admin session, `settings.read`: read the fleet Claude auto-compact choice (`mode`, `models`)
 - `POST /admin/claude-auto-compact` — admin session, `settings.manage`: set it (`mode` `auto`|`per_model`|`unmanaged`, `models` for `per_model`)
 - `GET /admin/theme` — admin session, `admin.read`: read the stored admin UI theme (`auto` default)

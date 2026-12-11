@@ -635,6 +635,30 @@ export function hostSpawnMutation(opts: MutationOpts<{ enabled: boolean; vip_req
     onSettled: (...args) => { void client.invalidateQueries({ queryKey: ['settings', 'host-spawn'] }); opts.onSettled?.(...args); } });
 }
 
+/* ──────────────────── Claude account-move dialog ──────────────────── */
+
+/** `enabled`: clx turns Claude Code's "belongs to another account" dialog off. */
+export const claudeAccountDialogQueryKey = ["settings", "claude-account-dialog"] as const;
+
+export function claudeAccountDialogQuery() {
+  return createQuery<ApiKeysInChatValue>({
+    queryKey: claudeAccountDialogQueryKey,
+    queryFn: () => api.get<ApiKeysInChatValue>("/admin/claude-account-dialog"),
+  });
+}
+
+export function claudeAccountDialogMutation(opts: MutationOpts<ApiKeysInChatValue, boolean> = {}) {
+  const qc = useQueryClient();
+  return createMutation<ApiKeysInChatValue, Error, boolean>({
+    mutationFn: makeToggle<ApiKeysInChatValue>("/admin/claude-account-dialog", "enabled"),
+    ...opts,
+    onSettled: (...args) => {
+      void qc.invalidateQueries({ queryKey: claudeAccountDialogQueryKey });
+      opts.onSettled?.(...args);
+    },
+  });
+}
+
 /* ─────────────────────── Claude auto-compact ─────────────────────── */
 
 export type ClaudeAutoCompactWindow = "auto" | number;

@@ -645,6 +645,8 @@ Same schema as cdx (`wrappers/schemas/host-config-v1.json`), with
     "claude_model_override": "claude-sonnet-5",
     // fleet auto-compact choice (cxx 0.9.241); absent = left to the user
     "claude_auto_compact": { "modelSettings": { "claude-opus-5-5": { "autoCompactWindow": "auto" } /* …every offered model */ } },
+    // turn Claude Code's account-move dialog off (cxx 0.9.242); absent = Claude Code asks
+    "claude_skip_account_dialog": true,
     "admin_theme_hint": "auto",
     // bare-cxx launchpad menu (cxx 0.9.65); session_efforts carries the
     // session-only "max" on effort-capable models, including Opus/Sonnet 4.6
@@ -1375,6 +1377,42 @@ offered model to `"auto"`. `per_model` does the same and overrides the listed
 models (keys canonicalized, `[1m]` dropped). `unmanaged` sends nothing, so
 Claude Code and the user decide. Claude-only: Codex, Grok and Kimi have no
 such offer.
+
+### Account moves (fleet setting)
+
+Claude Code 2.1.339 writes a `session-owner` record (account UUID,
+organization UUID) into each transcript and asks before the session continues
+under another login: "This session belongs to another account", with exit,
+change login, copy to the current account and, for a known account,
+"Continue, and don't ask again". That answer is stored per direction in
+`~/.claude.json` `approvedAccountMoves`
+(`"login:<account>:<org>>login:<account>:<org>": true`). The same dialog appears
+mid-session when the login under a running session changes. Since 2.1.341
+`claude -p --resume` refuses such a session outright ("This session was started
+with another account…"). Pool account moves (lease rotation, live switch) are
+exactly that, so without a fleet answer every move prompts and every
+unattended resume stops.
+
+`engine_options.claude_skip_account_dialog` (`GET|POST
+/admin/claude-account-dialog`, Engines → Claude → Advanced, "Switch Claude
+accounts without asking") makes clx 0.9.242+ add
+`env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG = "1"` to its per-run `--settings`
+overlay, Claude Code's documented switch for that guard. On by default: an
+unset row reads as on, only an explicit off removes the key. A failure to
+write it is reported on stderr and the launch continues with the guard on.
+
+Measured on 2.1.341 with a fresh transcript whose `session-owner` record was
+rewritten to another pool account: without the variable `-p --resume` was
+refused and the interactive resume showed the dialog. With it in flag-settings
+`env`, `-p --resume` answered in the same session (same transcript, same id),
+and the interactive resume showed no dialog and answered the next message.
+The mid-session case (a live switch under a running session) is the same
+dialog but was not reproduced separately.
+
+Trade-off: the conversation's history, including files Claude read, is then
+sent with the new account, which may belong to another organization. Turn it
+off where pool accounts span organizations that must not see each other's
+sessions. Claude-only: Codex, Grok and Kimi have no such guard.
 
 `native_settings.fastMode: true` with the effective known model `claude-opus-4-8`
 (also its `[1m]` form) is rejected with HTTP 422 and

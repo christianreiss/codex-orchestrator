@@ -27,6 +27,7 @@
   import NativeSettingsEditor from "$lib/components/settings/NativeSettingsEditor.svelte";
   import ClaudeFleetSettings from "$lib/components/settings/ClaudeFleetSettings.svelte";
   import ClaudeAutoCompactSection from "$lib/components/settings/ClaudeAutoCompactSection.svelte";
+  import TogglePolicy from "$lib/components/policies/TogglePolicy.svelte";
   import EngineAdvanced from "./EngineAdvanced.svelte";
 
   type Props = { engine: Engine; advancedOpen?: boolean };
@@ -98,6 +99,7 @@
             <ClaudeFleetSettings />
           </div>
           <ClaudeAutoCompactSection />
+          <TogglePolicy id="claude-account-dialog" />
         {/if}
         <p class="border-t pt-2 text-body-sm text-muted-foreground">
           Settings for a single machine live on the host.

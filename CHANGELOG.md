@@ -1,3 +1,7 @@
+# 2026-12-11
+
+- **Claude sessions follow a pool account move without asking (cxx 0.9.242).** Claude Code 2.1.339 asks "This session belongs to another account" before a conversation continues on another login, and 2.1.341 makes `claude -p --resume` refuse such a session. Every pool account move triggered both, so operators were asked on each switch and unattended resumes stopped. clx now sets Claude Code's documented switch `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` for every Claude launch while the new fleet setting Engines → Claude → Advanced → "Switch Claude accounts without asking" is on, which is the default. Turn it off where pool accounts belong to organizations that must not see each other's history. Verified on 2.1.341 with a session started under another account: no dialog, and `-p --resume` continues the same session. New endpoints: `GET|POST /admin/claude-account-dialog`.
+
 # 2026-12-10
 
 - **Accounts are listed by their next reset, and reset times read in words.** With several accounts on an engine, the rows are now ordered by the next weekly reset (Grok: billing period), soonest first; paused, unlimited and unread accounts come last. A problem account keeps its reset place and shows the problem in its Login column. Every reset time on the page reads in words that get coarser with distance: "in 40 minutes", "in 8 hours 40 minutes", "in 1 day 14 hours", then whole days ("in 4 days"); the exact time stays in the tooltip. The companion app gets the same order (`accounts[]` of the Accounts snapshot).
