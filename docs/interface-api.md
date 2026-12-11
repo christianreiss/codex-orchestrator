@@ -5784,6 +5784,15 @@ no exhaustion marker; its quota stop is still recorded, with `account_id: null`.
 `previous_account_id` marks that account exhausted although the host no longer holds a lease on it, for
 24 hours after the switch (`bound_at`); later it concludes nothing.
 
+A usage-limit refusal (`quota_limit: true`) attributed to the lease's current account goes to its
+`previous_account_id` instead when its `retry_not_before` matches (within 60 s) a window of the previous
+account, from its latest reading or its own exhaustion marker's `until`, and none of the current
+account's (2026-12-11, `refusalOfPreviousAccount`). Claude Code swaps its login under a running turn, so
+the refusal of a request the previous account served arrives stamped with the new binding, as its
+statusline does (`staleSwitchReading`). The current account's own window always wins. Without a running
+window of the matched kind on record for the current account, this holds only for 30 minutes after the
+switch (`bound_at`).
+
 **Failure observations (2026-11-29, for cxx 0.9.222).** The registration answer
 (`POST /host/agent-sessions` `capabilities`) and the watchdog snapshot carry
 `watchdog_observation_v1: true`. Then a wrapper's broker sends `observation_id` (32 lowercase hex, one
