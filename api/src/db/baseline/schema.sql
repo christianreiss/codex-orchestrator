@@ -10,8 +10,10 @@
 -- refuse a database that already carries application tables, so this file can
 -- never overwrite a populated schema.
 --
--- Generated from `src/db/schema.ts`, not hand-written. Regenerate after any
--- schema change, from `api/`, with:
+-- Generated from `src/db/schema.ts`, not hand-written, and frozen: a schema
+-- change adds a numbered migration and leaves this file unchanged (see
+-- `src/db/README.md`). Regenerate only as a deliberate, separate change, from
+-- `api/`, with:
 --
 --   npx tsx scripts/generate-schema-baseline.ts
 --

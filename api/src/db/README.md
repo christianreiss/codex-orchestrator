@@ -168,8 +168,22 @@ through `readDbConfig()` and creates/drops an isolated `owner_server_*` database
 its test account needs those DDL privileges. CI uses the disposable service's
 root account for the DB tier, never production credentials or grants.
 
-The file is generated from `schema.ts`, not hand-written. After a schema change,
-run from `api/`:
+The file was generated from `schema.ts`, but it is a **frozen snapshot**: a
+schema change does not regenerate it. Fresh installs and the DB suites apply the
+numbered migrations on top of it, so a schema change is recorded like this:
+
+1. Write the idempotent migration in `migrations/` and update `schema.ts`.
+2. Leave `baseline/schema.sql` unchanged. `migration-schema-drift` projects every
+   shipped migration on top of the baseline and compares the result with
+   `schema.ts`; extend its projection only when it cannot parse the new
+   statement form. `test/fixtures/current-schema-columns.ts` follows the same
+   rule and is changed only when a task's own additive migration must be
+   projected into the fixture.
+
+Regenerate the baseline only as a deliberate, separate change (for example to
+fold a long migration history into a new snapshot). A regeneration rewrites
+table order and pulls in every table later migrations created, so it must not
+ride along with an unrelated schema change. From `api/`:
 
 ```sh
 npx tsx scripts/generate-schema-baseline.ts
