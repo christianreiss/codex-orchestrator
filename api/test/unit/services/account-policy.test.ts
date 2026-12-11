@@ -584,6 +584,20 @@ describe('account drains in the distribution policy', () => {
       expect(rebalanceMove(prod([drain(9, { target_percent: 95 })]), 8, pool, longAgo, now, 100)).toMatchObject({ reason: 'policy', target: { id: 1 } });
     });
 
+    it('prefers the open drain only with room for a running scope, else the strategy pick (report 2026-12-09)', () => {
+      // DLS (9) is drained to 100 % past the ceiling but already at 98 % weekly; Private (1) is at 30 %.
+      const nearlyFull = [at(8, 96, 30, 4), at(9, 98, 11), at(1, 30, 6 * 24)];
+      const p = prod([ics]);
+      // Rule 2b (bound at the soft ceiling) and the hard-ceiling move go to Private, not onto 2 points of room.
+      expect(rebalanceMove(p, 8, nearlyFull, longAgo, now, 100)).toMatchObject({ reason: 'policy', target: { id: 1 } });
+      expect(rebalanceMove(p, 8, [at(8, 100, 30, 4), at(9, 98, 11), at(1, 30, 6 * 24)], longAgo, now, 100)).toMatchObject({ target: { id: 1 } });
+      const view = (a: PolicyCandidate) => ({ id: a.id, label: `a${a.id}`, score: a.score, usable: true, weekly: a.weekly, weeklyResetsAt: a.weeklyResetsAt });
+      expect(poolHeadroomTarget(p, nearlyFull.map(view), 8, 100)?.id).toBe(1);
+      // With exactly the pull's room (95 of 100) the drain still wins, as does a launch at any room.
+      expect(rebalanceMove(p, 8, [at(8, 96, 30, 4), at(9, 95, 11), at(1, 30, 6 * 24)], longAgo, now, 100)).toMatchObject({ reason: 'drain', target: { id: 9 } });
+      expect(selectForLaunch(p, nearlyFull, 100, now)?.id).toBe(9);
+    });
+
     it('pulls a scope below the soft ceiling onto every drain once its dwell allows, stored pull or not', () => {
       // The live ICS drain was stored with `pull: false`; every drain pulls since 2026-11-30.
       const p = prod([{ ...ics, pull: false }]);

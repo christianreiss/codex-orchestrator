@@ -4654,11 +4654,15 @@ below its ceiling: the hand-over ceiling, or the target for a drain past the cei
 1. Launch: an open drained account takes every new launch (legacy duplicates: earliest weekly reset, then ID).
 2. Hold: a scope on an open drained account stays; strategy moves do not take it away.
 2b. Leave (2026-11-30): a scope whose account is at or above `soft_ceiling` and which the strategy moves
-   anyway goes to the open drained account first (earliest weekly reset), when that one has room below
-   its own ceiling (`accountCeiling`), in every strategy, with reason `drain`; the dwell rules of the
-   move stay the strategy's. Where the strategy keeps the scope only the pull (rule 4) moves it; under
-   `manual` the strategy moves nothing. The move at the hard ceiling already prefers the open drain, so the pool
-   recommendation and the actual move name the same account.
+   anyway goes to the open drained account first (earliest weekly reset), when that one has 5 points of
+   room below its target and its own ceiling (`accountCeiling`), as for the pull, in every strategy, with
+   reason `drain`; the dwell rules of the move stay the strategy's. Where the strategy keeps the scope only
+   the pull (rule 4) moves it; under `manual` the strategy moves nothing. The move at the hard ceiling
+   already prefers the open drain with that room, so the pool recommendation and the actual move name the
+   same account. Since 2026-12-11 (`drainRoom`): before, any room below the ceiling sufficed, and a running
+   session with background subagents moved onto a drain at 98 % weekly was refused within minutes. A drain
+   with less room is one account among the others to the strategy (so it is still taken when nothing else
+   has headroom); launches (rule 1) take it while it is open.
 3. Return: once the weekly reading reaches the target (or the drain is `returning`), the scope gets a
    pending switch with reason `drain` to the policy's pick among the other accounts, at once and without
    the dwell, in every strategy and in `manual`. With no headroom elsewhere it stays.

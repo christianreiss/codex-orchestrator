@@ -609,6 +609,11 @@ export function fiveHourAhead(account: Ranked, now: number): boolean {
  *    the pull (rule 4, with its room and dwell guards) moves it, and under the
  *    manual policy the strategy moves nothing.
  *    The hard-ceiling move already prefers the open drain (`preferredTarget`).
+ *    Both, like the pull, prefer the drain only with DRAIN_PULL_ROOM_POINTS
+ *    of room (`drainRoom`): a running scope moved onto the last few points
+ *    is refused within minutes, background subagents included (report
+ *    2026-12-09). Without that room the drain is an account like the others
+ *    to the strategy, and launches still take it while it is open.
  * 3. Return: once the account reached its target (or was latched returning) its
  *    scopes move to the policy's pick among the other accounts at once, without
  *    the dwell; with no headroom elsewhere they stay.
@@ -696,6 +701,21 @@ function openDrains<T extends Ranked>(policy: AccountPolicy, accounts: T[], ceil
   return drainOrder(accounts.filter((a) => drainOpen(drainOf(policy, a.id), a, ceiling)), now);
 }
 
+/** The open drain has DRAIN_PULL_ROOM_POINTS of room below its target and its ceiling: it may take a running scope. */
+function drainRoom(drain: PolicyDrain | undefined, account: Ranked, ceiling: number): boolean {
+  return (
+    !!drain &&
+    drainOpen(drain, account, ceiling) &&
+    (account.weekly as number) <= drain.target_percent - DRAIN_PULL_ROOM_POINTS &&
+    effective(account.score) <= drainCeiling(drain, ceiling) - DRAIN_PULL_ROOM_POINTS
+  );
+}
+
+/** The open drains a running scope may move onto (`drainRoom`), earliest weekly reset first. */
+function roomyDrains<T extends Ranked>(policy: AccountPolicy, accounts: T[], ceiling: number, now: number): T[] {
+  return drainOrder(accounts.filter((a) => drainRoom(drainOf(policy, a.id), a, ceiling)), now);
+}
+
 /** The accounts other than reached drains, or all of them when nothing else remains. */
 function unspent<T extends Ranked>(policy: AccountPolicy, accounts: T[]): T[] {
   if (!policy.drains?.length) return accounts;
@@ -717,10 +737,9 @@ function drainPull(
   const dwelling = Number.isFinite(bound) && now - bound < policy.min_dwell_minutes * 60_000;
   const targets = others.filter((a) => {
     const drain = drainOf(policy, a.id);
-    if (!drain || !drainOpen(drain, a, ceiling)) return false;
+    if (!drain || !drainRoom(drain, a, ceiling)) return false;
     // The dwell protects the strategy's own moves; the operator's start or change of the drain is not held by it.
     if (dwelling && bound > Date.parse(drain.changed_at ?? drain.started_at)) return false;
-    if ((a.weekly as number) > drain.target_percent - DRAIN_PULL_ROOM_POINTS || effective(a.score) > drainCeiling(drain, ceiling) - DRAIN_PULL_ROOM_POINTS) return false;
     // An explicit move away since the drain began is never undone.
     return !(explicitBinding(boundReason) && Number.isFinite(bound) && bound >= Date.parse(drain.started_at));
   });
@@ -825,7 +844,8 @@ function preferredTarget<T extends Ranked>(
 ): T | undefined {
   let headroom = others.filter((a) => effective(a.score) < accountCeiling(policy, a.id, ceiling));
   if (policy.drains?.length) {
-    const open = openDrains(policy, headroom, ceiling, now);
+    // The callers move running scopes or say where one would go: the drain needs room for it.
+    const open = roomyDrains(policy, headroom, ceiling, now);
     if (open.length) return open[0];
     headroom = unspent(policy, headroom);
   }
@@ -935,9 +955,9 @@ export function rebalanceMove(
   }
   let target = strategyTarget(policy, currentId, unspent(policy, movable), current, boundAt, now, limitPercent);
   if (!target) return null;
-  // Rule 2b: a scope that must leave its account at the soft ceiling goes to the open drain first.
+  // Rule 2b: a scope that must leave its account at the soft ceiling goes to the open drain first, when it has room.
   if (policy.drains?.length && current && effective(current.score) >= policy.soft_ceiling)
-    target = openDrains(policy, movable, ceiling, now)[0] ?? target;
+    target = roomyDrains(policy, movable, ceiling, now)[0] ?? target;
   // The strategy chose an open drain (the bound account left the pool, or is at a ceiling): the drain asks for it.
   return { target, reason: drainOpen(drainOf(policy, target.id), target, ceiling) ? 'drain' : 'policy' };
 }
