@@ -2601,7 +2601,8 @@ describe('ensureServedVerification (launch-gate proof)', () => {
       claudeAiOauth: {
         accessToken: 'sk-ant-oat01-native-winner-token-123',
         refreshToken: 'native-refresh-token-123',
-        expiresAt: 1_797_000_000_000,
+        // Far future: the token must still be valid when the test runs.
+        expiresAt: 4_102_444_800_000,
       },
       api_key: 'sk-ant-api03-shadow-key-loser-token-123',
       tokens: { anthropic_api_key: 'sk-ant-api03-nested-loser-token-123' },
