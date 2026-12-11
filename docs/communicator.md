@@ -986,6 +986,13 @@ recognized), `handshake_http_status` (only for `handshake_rejected`),
 `disconnected_since`, `last_attempt_at` and `failed_attempts`. It holds no text: the
 `message` can contain the first bytes of a proxy's error page, `connection` cannot. An
 unknown outcome (409) never carries it.
+The connection dial, like every wrapper call to the orchestrator, tries IPv4 first and then
+IPv6 alone. Under a deadline (the owner's 20-second dial) the IPv4 attempt gets at most half
+of it, so an A lookup that hangs for an AAAA-only orchestrator name no longer starves the
+IPv6 attempt: `cause` and `last_error` name that attempt's failing layer (for example
+`timeout` on a broken IPv6 route) instead of `dns_lookup_failed` with
+`lookup <host>: i/o timeout`. When the IPv6 attempt finds no address, the IPv4 failure is
+reported.
 
 A refusal that is a verdict on the host's own credentials keeps its status: `401`
 (`missing_api_key`, `invalid_api_key`, `ip_mismatch`, `reverse_dns_failed`, `host_expired`) and
