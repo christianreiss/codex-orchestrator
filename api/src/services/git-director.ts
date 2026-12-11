@@ -1802,6 +1802,10 @@ export class GitDirectorService {
 
       const resolved = resolveVerdict({
         holderPresent: Boolean(holderRow),
+        holderOwn: holderRow && (holderRow.worktreeId === worktree.id ||
+            (worktree.agentSessionId != null && holderWorktree?.agentSessionId === worktree.agentSessionId))
+          ? { request_id: holderRow.id, same_worktree: holderRow.worktreeId === worktree.id }
+          : null,
         overlap: holderOverlap,
         peerOverlap,
         ownOverlap,
@@ -2982,6 +2986,11 @@ export function normalizeJudgeVerdict(raw: JudgeVerdict | null | undefined): Jud
  */
 export function resolveVerdict(input: {
   holderPresent: boolean;
+  /**
+   * Set when the lease holder is the requester itself (same worktree, or the
+   * same agent session): its own earlier granted request, not yet released.
+   */
+  holderOwn?: { request_id: string; same_worktree: boolean } | null;
   /** Paths shared with the lease holder (its changed and declared paths). */
   overlap: readonly string[];
   /**
@@ -3034,7 +3043,15 @@ export function resolveVerdict(input: {
     return { verdict: input.judged.verdict, decidedBy: 'llm', reason: `${input.judged.reason}${peerNote}` };
   }
   const parts: string[] = [];
-  if (input.holderPresent) parts.push('another worktree holds the lease on this branch');
+  if (input.holderPresent) {
+    parts.push(
+      input.holderOwn
+        ? `the lease on this branch is held by your own earlier request ${input.holderOwn.request_id}` +
+          `${input.holderOwn.same_worktree ? '' : ' (another worktree of your own session)'}; ` +
+          `if that merge is done, git_release request ${input.holderOwn.request_id}`
+        : 'another worktree holds the lease on this branch',
+    );
+  }
   if (input.overlap.length > 0) {
     const shown = input.overlap.slice(0, 5).join(', ');
     parts.push(
