@@ -16,6 +16,7 @@ import { DEFAULT_ACCOUNT_POLICY, liveSwitchKey } from '../src/services/account-p
 import {
   parseQuotaExhaustion,
   quotaExhaustedKey,
+  previousAccountRefusal,
   quotaExhaustionEnd,
   recordQuotaExhaustion,
   reconcileQuotaExhaustion,
@@ -1147,6 +1148,73 @@ describe('a refusal belongs to the run it came from', () => {
     await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f, { account_id: B, binding_generation: 2 }));
     expect(marker(f, B)).not.toBeNull();
     expect((await new WatchdogsService(f.db, f.keyring).snapshot(a.id, f.token))).toMatchObject({ failure_account_v1: true });
+  });
+
+  // Feedback 3a731b26: Claude Code switches its login under a running turn, so
+  // the refusal of a request the previous account served arrives stamped with
+  // the new binding. Its stated reset is the previous account's window.
+  it('files a refusal stamped with the new binding but carrying the previous account’s reset under the previous account', async () => {
+    const reset = new Date(Math.ceil((Date.now() + HOUR) / 60_000) * 60_000).toISOString();
+    // B has no 5-hour window at all, only a weekly one.
+    const f = pool({ a: { short: 100, shortReset: reset, weekly: 40 }, b: { weekly: 92 } }), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await switchedToB(f, a.id);
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f, { account_id: B, binding_generation: 2, retry_not_before: reset }));
+    expect(marker(f, B)).toBeNull();
+    expect(marker(f, A)).toMatchObject({ until: reset, window: 'short', source: 'provider_reset' });
+    // The session is not parked until A's reset: it continues on B once B's login is adopted.
+    expect(continuation(f)).toMatchObject({ status: 'capacity_wait', lastError: 'quota_switch' });
+    await leasePatch(f, { adoptedGeneration: 2, adoptedAt: new Date().toISOString() });
+    await tickOwnedSchedules(f.db, f.keyring, new Date(Date.now() + 30_000));
+    expect(scheduleMessages(f)).toHaveLength(1);
+    // An unstamped report of a turn that progressed after the switch: the same.
+    const g = pool({ a: { short: 100, shortReset: reset, weekly: 40 }, b: { weekly: 92 } }), b = await idleOnA(g, { providerSessionId: 'lease-a' });
+    await switchedToB(g, b.id);
+    await new WatchdogsService(g.db, g.keyring).activity(b.id, g.token, quotaFailure(g, { retry_not_before: reset }));
+    expect(marker(g, B)).toBeNull();
+  });
+
+  it('still marks the new account with a refusal whose reset is its own or no other account’s', async () => {
+    const reset = new Date(Math.ceil((Date.now() + HOUR) / 60_000) * 60_000).toISOString();
+    // Both accounts share the reset minute: B's own window wins.
+    const f = pool({ a: { short: 100, shortReset: reset }, b: { short: 99, shortReset: reset } }), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await switchedToB(f, a.id);
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f, { account_id: B, binding_generation: 2, retry_not_before: reset }));
+    expect(marker(f, B)).toMatchObject({ until: reset });
+    // A reset that is not A's window: B's refusal.
+    const other = new Date(Date.parse(reset) + 2 * HOUR).toISOString();
+    const g = pool({ a: { short: 100, shortReset: reset }, b: { weekly: 92 } }), b = await idleOnA(g, { providerSessionId: 'lease-a' });
+    await switchedToB(g, b.id);
+    await new WatchdogsService(g.db, g.keyring).activity(b.id, g.token, quotaFailure(g, { account_id: B, binding_generation: 2, retry_not_before: other }));
+    expect(marker(g, B)).toMatchObject({ until: other });
+    // Long after the switch, with no window of its own to contradict it, A's reset is B's refusal after all.
+    const h = pool({ a: { short: 100, shortReset: reset }, b: { weekly: 92 } }), c = await idleOnA(h, { providerSessionId: 'lease-a' });
+    await switchedToB(h, c.id, { boundAt: at(-2 * HOUR) });
+    await new WatchdogsService(h.db, h.keyring).activity(c.id, h.token, quotaFailure(h, { account_id: B, binding_generation: 2, retry_not_before: reset }));
+    expect(marker(h, B)).toMatchObject({ until: reset });
+  });
+});
+
+describe('previousAccountRefusal', () => {
+  const now = Date.parse('2026-12-09T14:38:46Z');
+  const reset = '2026-12-09T15:40:00Z';
+  const justNow = '2026-12-09T14:36:30Z', longAgo = '2026-12-09T10:00:00Z';
+  const prevShort = [{ kind: 'short' as const, resets_at: reset }];
+  it('takes the previous account’s window for it, never the bound account’s own', () => {
+    expect(previousAccountRefusal(reset, justNow, [{ kind: 'long', resets_at: '2026-12-13T15:00:00Z' }], prevShort, now, 30 * 60_000)).toBe(true);
+    // The bound account's own window of either kind wins.
+    expect(previousAccountRefusal(reset, justNow, [{ kind: 'long', resets_at: '2026-12-09T15:40:30Z' }], prevShort, now, 30 * 60_000)).toBe(false);
+    // The previous account's marker names its stated reset.
+    expect(previousAccountRefusal(reset, justNow, [], [{ kind: null, resets_at: reset }], now, 30 * 60_000)).toBe(true);
+    // No stated reset, a past one, or one that is no other account's: nothing to say.
+    expect(previousAccountRefusal(null, justNow, [], prevShort, now, 30 * 60_000)).toBe(false);
+    expect(previousAccountRefusal('2026-12-09T14:00:00Z', justNow, [], [{ kind: 'short', resets_at: '2026-12-09T14:00:00Z' }], now, 30 * 60_000)).toBe(false);
+    expect(previousAccountRefusal('2026-12-09T17:00:00Z', justNow, [], prevShort, now, 30 * 60_000)).toBe(false);
+  });
+  it('long after the switch only against a running window of the same kind', () => {
+    expect(previousAccountRefusal(reset, longAgo, [], prevShort, now, 30 * 60_000)).toBe(false);
+    expect(previousAccountRefusal(reset, longAgo, [{ kind: 'long', resets_at: '2026-12-13T15:00:00Z' }], prevShort, now, 30 * 60_000)).toBe(false);
+    expect(previousAccountRefusal(reset, longAgo, [{ kind: 'short', resets_at: '2026-12-09T18:00:00Z' }], prevShort, now, 30 * 60_000)).toBe(true);
+    expect(previousAccountRefusal(reset, longAgo, [{ kind: 'short', resets_at: '2026-12-09T18:00:00Z' }], [{ kind: null, resets_at: reset }], now, 30 * 60_000)).toBe(false);
   });
 });
 

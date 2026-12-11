@@ -26,6 +26,7 @@ import {
   agentBusMessages,
   agentPrompts,
   hosts,
+  providerAccountSessions,
   versions,
 } from '../db/schema.js';
 import { encrypt } from '../security/secret-box.js';
@@ -53,9 +54,9 @@ import {
   WATCHDOG_FAILURES,
   type WatchdogFailure,
 } from './watchdog-lifecycle.js';
-import { exhaustionInterruption, quotaExhaustionEnd, recordQuotaExhaustion, type QuotaExhaustion } from './quota-exhaustion.js';
+import { exhaustionInterruption, quotaExhaustionEnd, recordQuotaExhaustion, refusalOfPreviousAccount, type QuotaExhaustion } from './quota-exhaustion.js';
 import { continueLeases, poolContinuePossible, poolRecoveryApplies, watchdogQuotaAllowed } from './quota-pool.js';
-import { AccountSwitchService } from './account-switch.js';
+import { AccountSwitchService, SWITCH_STALE_READING_MS } from './account-switch.js';
 import { accountProverFor } from './account-live-proof.js';
 import { loadEnv, type Env } from '../env.js';
 import { receiverIdleDelivery, receiverState } from './agent-receiver-state.js';
@@ -542,14 +543,32 @@ export class WatchdogsService {
    * switch). An unstamped report is the scope's current account, unless the
    * scope was switched after the failed turn's last progress: then the failure
    * came from the account it left, and nothing is concluded about the new one.
+   * A usage-limit refusal filed under the scope's current account whose
+   * stated reset is the window of the account it left belongs to that one
+   * (`refusalOfPreviousAccount`): the stamp names the binding the turn ended
+   * on, not the login that served the refused request.
    * Null: not attributable.
    */
   private async failedAccount(
     session: { hostId: number; engine: string; providerAccountId: number | null; providerSessionId?: string | null },
-    v: { last_progress_at: string; account_id?: number; binding_generation?: number },
+    v: { last_progress_at: string; account_id?: number; binding_generation?: number; quota_limit?: boolean; retry_not_before?: string },
   ): Promise<number | null> {
     const leases = await continueLeases(this.db, session.engine as Engine, { hostId: session.hostId, leaseId: session.providerSessionId ?? null });
     const lease = leases?.lease;
+    const account = this.boundFailedAccount(session, v, lease);
+    if (account === null || !lease || account !== lease.accountId || lease.previousAccountId == null || lease.previousAccountId === account) return account;
+    if (v.quota_limit !== true || !v.retry_not_before) return account;
+    const previous = await refusalOfPreviousAccount(this.db, session.engine as Engine, {
+      accountId: account, previousAccountId: lease.previousAccountId, boundAt: lease.boundAt, reset: v.retry_not_before, doubtMs: SWITCH_STALE_READING_MS,
+    });
+    return previous ? lease.previousAccountId : account;
+  }
+  /** The account of the binding the failed turn ran under (`failedAccount` without the reset check). */
+  private boundFailedAccount(
+    session: { providerAccountId: number | null },
+    v: { last_progress_at: string; account_id?: number; binding_generation?: number },
+    lease: typeof providerAccountSessions.$inferSelect | undefined,
+  ): number | null {
     if (v.account_id !== undefined) {
       if (!lease) return v.account_id === session.providerAccountId ? v.account_id : null;
       if (v.binding_generation !== undefined && v.binding_generation !== (lease.bindingGeneration ?? 1))

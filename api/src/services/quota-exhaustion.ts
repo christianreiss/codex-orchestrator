@@ -165,6 +165,55 @@ export function exhaustionInterruption(
   };
 }
 
+/**
+ * A refusal filed under the account a scope was just moved to whose stated
+ * reset is the previous account's window and not the bound account's own:
+ * Claude Code swaps its login under a running turn, so the refusal of a
+ * request the previous account served arrives stamped with the new binding
+ * (as its statusline does, account-switch.ts `staleSwitchReading`). Reset
+ * times identify an account's window. The bound account's own window always
+ * wins. Without a window of its own of that kind to contradict the refusal,
+ * it is only doubted for `doubtMs` after the switch (the caller passes
+ * account-switch.ts `SWITCH_STALE_READING_MS`, which this module cannot import
+ * without a cycle).
+ */
+export function previousAccountRefusal(
+  reset: string | null | undefined,
+  boundAt: string | null | undefined,
+  bound: Pick<Window, 'kind' | 'resets_at'>[],
+  previous: { kind: 'short' | 'long' | null; resets_at: string | null }[],
+  now: number,
+  doubtMs: number,
+): boolean {
+  const stated = time(reset);
+  if (!Number.isFinite(stated) || stated <= now) return false;
+  const same = (w: { resets_at: string | null }) => Math.abs(time(w.resets_at) - stated) < SAME_RESET_MS;
+  if (bound.some(same)) return false;
+  const match = previous.find(same);
+  if (!match) return false;
+  const at = time(boundAt);
+  if (Number.isFinite(at) && now - at <= doubtMs) return true;
+  return !!match.kind && bound.some((w) => w.kind === match.kind && time(w.resets_at) > now);
+}
+
+/**
+ * `previousAccountRefusal` with the readings and exhaustion markers on record:
+ * the previous account's marker names the reset its own refusal stated.
+ */
+export async function refusalOfPreviousAccount(
+  db: Database,
+  engine: Engine,
+  input: { accountId: number; previousAccountId: number; boundAt: string | null | undefined; reset: string | null | undefined; doubtMs: number },
+  now = Date.now(),
+): Promise<boolean> {
+  if (!Number.isFinite(time(input.reset))) return false;
+  const measured = async (id: number) => (await quotaSnapshot(db, id, engine, now))?.windows.filter((w) => w.source !== 'emulated') ?? [];
+  const previous: { kind: 'short' | 'long' | null; resets_at: string | null }[] = await measured(input.previousAccountId);
+  const marker = await readQuotaExhaustion(db, input.previousAccountId, now);
+  if (marker) previous.push({ kind: marker.window, resets_at: marker.until });
+  return previousAccountRefusal(input.reset, input.boundAt, await measured(input.accountId), previous, now, input.doubtMs);
+}
+
 /** How long after a scope's switch a refusal stamped with the account it left still counts (the broker's spool bound). */
 const PREVIOUS_ACCOUNT_MS = 24 * 3_600_000;
 
