@@ -307,5 +307,14 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!/'ALTER TABLE hosts ADD COLUMN secret_scope JSON NULL'/.test(secretScope))
     throw new Error('Migration 0183 host secret scope inventory changed; cannot project the bootstrap schema');
   tables.get('hosts')!.add('secret_scope');
+  // Migration 0184 drops the retired agent role tables (created by the baseline and 0081).
+  const roles = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0184_drop_agent_roles.sql'), 'utf8');
+  const droppedRoles = [...roles.matchAll(/^DROP TABLE IF EXISTS ([a-z_]+);/gm)].map((m) => m[1]!).sort();
+  if (
+    droppedRoles.join() !==
+    'agent_role_assignments,agent_role_blobs,agent_role_proposal_events,agent_role_proposals,agent_role_version_files,agent_role_versions,agent_roles'
+  )
+    throw new Error('Migration 0184 agent role drop inventory changed; cannot project the bootstrap schema');
+  for (const table of droppedRoles) tables.delete(table);
   return tables;
 }

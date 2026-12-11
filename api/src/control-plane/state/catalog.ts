@@ -154,15 +154,6 @@ export const TABLE_POLICY = {
   externalClients: 'cold',
   agentRoomOperations: 'owned',
   agentRoomDeliveries: 'owned',
-  // Retired agent roles: no code reads these tables any more. They stay cold
-  // (never hydrated) until the follow-up migration drops them.
-  agentRoles: 'cold',
-  agentRoleVersions: 'cold',
-  agentRoleBlobs: 'cold',
-  agentRoleVersionFiles: 'cold',
-  agentRoleAssignments: 'cold',
-  agentRoleProposals: 'cold',
-  agentRoleProposalEvents: 'cold',
   workflows: 'owned',
   workflowVersions: 'owned',
   workflowRuns: 'owned',

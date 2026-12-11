@@ -13,7 +13,7 @@
   - `agent_list` and `GET /external/v1/agents` return `role: null`.
   - The `role` filter of `agent_list` is still accepted and matches nobody.
 
-  The seven `agent_role_*` tables stay in the database, no longer read, until a later migration drops them.
+  A second deploy drops the seven `agent_role_*` tables and the `roles_enabled` switch row (migration 0184). It runs only after every API instance runs the build without roles, so an outgoing API never meets a missing table.
 - **Claude sessions follow a pool account move without asking (cxx 0.9.242).** Claude Code 2.1.339 asks "This session belongs to another account" before a conversation continues on another login, and 2.1.341 makes `claude -p --resume` refuse such a session. Every pool account move triggered both, so operators were asked on each switch and unattended resumes stopped. clx now sets Claude Code's documented switch `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` for every Claude launch while the new fleet setting Engines → Claude → Advanced → "Switch Claude accounts without asking" is on, which is the default. Turn it off where pool accounts belong to organizations that must not see each other's history. Verified on 2.1.341 with a session started under another account: no dialog, and `-p --resume` continues the same session. New endpoints: `GET|POST /admin/claude-account-dialog`.
 
 # 2026-12-10

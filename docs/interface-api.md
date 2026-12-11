@@ -6742,8 +6742,8 @@ Agent roles were removed on 2026-12-11. The `/admin/roles/*` and
 compatibility `agent_self` still returns `role: null` and `role_labels: []`,
 `agent_list` entries and `GET /external/v1/agents` return `role: null`, and
 `agent_list` still accepts the `role` filter that older wrappers send; it
-matches no address. The `agent_role_*` tables stay in the database, no longer
-read, until a follow-up migration drops them.
+matches no address. Migration `0184_drop_agent_roles.sql` dropped the
+`agent_role_*` tables and the `roles_enabled` versions row in a second deploy.
 
 ### Scope coordination endpoints
 
