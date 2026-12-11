@@ -338,9 +338,11 @@ describe('McpToolsRegistry', () => {
         manifest: { type: 'string' },
         display_name: { type: 'string' },
         description: { type: 'string' },
+        files: { type: 'object', additionalProperties: { type: 'string' } },
       },
       required: ['slug', 'manifest'],
     });
+    expect(store?.description).toMatch(/skill:\/\/\{slug\}\/<path>/);
     expect(remove?.inputSchema).toMatchObject({
       properties: { slug: { type: 'string' } },
       required: ['slug'],

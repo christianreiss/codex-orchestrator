@@ -1729,7 +1729,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
     definition: {
       name: 'skill_store',
       description:
-        'Create, replace, or revive one shared canonical Skill manifest. Last-writer-wins; code-managed and source-managed Skills are read-only.',
+        'Create, replace, or revive one shared canonical Skill manifest. Last-writer-wins; code-managed and source-managed Skills are read-only. Optional files maps relative paths (e.g. scripts/bridge.py) to UTF-8 text and replaces the whole support-file set ({} removes all files); leave it out to keep the stored files. Agents read them with resource_read skill://{slug}/<path>, and hosts with native Skill folders get them beside SKILL.md. Paths must be canonical relative paths (no leading /, backslash, control characters, ., .., empty segments, whitespace around a segment, or SKILL.md); at most 256 files, 512 KiB each, 4 MiB together. With files, sha256 is the bundle digest over SKILL.md and every file, as in skill_list.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -1738,6 +1738,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
           manifest: { type: 'string' },
           display_name: { type: 'string' },
           description: { type: 'string' },
+          files: { type: 'object', additionalProperties: { type: 'string' } },
         },
         required: ['slug', 'manifest'],
       },

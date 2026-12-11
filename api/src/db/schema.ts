@@ -452,9 +452,10 @@ export const skills = mysqlTable(
   }),
 );
 
-// Auxiliary files belonging to a skill bundle. Ordinary fleet-authored skills
-// have no rows here; an external source may attach references/scripts/assets
-// while the parent `skills.manifest` remains the canonical SKILL.md body.
+// Auxiliary files belonging to a skill bundle. An external source, or an
+// authored skill stored with MCP `skill_store` `files`, may attach
+// references/scripts/assets while the parent `skills.manifest` remains the
+// canonical SKILL.md body.
 export const skillFiles = mysqlTable(
   'skill_files',
   {

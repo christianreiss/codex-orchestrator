@@ -127,8 +127,13 @@ optional. The server computes `sha256` itself. Re-storing identical content retu
 `unchanged`.
 
 An authenticated host agent can instead use MCP `skill_store` with `slug`,
-`manifest`, and optional `display_name` / `description`. It creates, fully replaces,
-or revives a manifest-only Skill as shared `engine:null` state. MCP `skill_delete`
+`manifest`, and optional `display_name` / `description` / `files`. It creates, fully
+replaces, or revives a Skill as shared `engine:null` state. `files` maps relative
+paths (for example `scripts/bridge.py`) to UTF-8 text and replaces the Skill's whole
+support-file set; `{}` removes them and leaving it out keeps them. Agents read them
+with `resource_read skill://{slug}/<path>`, native Skill folders receive them beside
+`SKILL.md`, and the Skill's `sha256` becomes the bundle digest over all files. An
+admin store keeps the support files. MCP `skill_delete`
 soft-deletes by slug. Both operations are last-writer-wins and reject every
 code-managed or source-owned Skill. The managed `skill-manager` Skill instructs
 agents to call `skill_list` before answering or acting on any Skill-management
