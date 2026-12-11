@@ -1,4 +1,8 @@
-import { daemonSessionDeliverable } from '../../services/host-daemon/standing.js';
+import {
+  daemonSessionDeliverable,
+  daemonSessionWakeOnly,
+  ownedDaemonTakes,
+} from '../../services/host-daemon/standing.js';
 import { legacyDrainFor } from '../legacy-drain.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { agentBusRelays, type Host } from '../../db/schema.js';
@@ -227,7 +231,11 @@ export function pendingOwnedRelayWork(
   now = Date.now(),
 ): boolean {
   return ids.some((id) => {
-    const messages = snapshot.messages.by('targetAddressId', id);
+    // Queued mail the address's daemon session cannot take is no relay work and
+    // holds nothing back (a persistent wake for a helper whose last run failed).
+    const messages = snapshot.messages
+      .by('targetAddressId', id)
+      .filter((m) => m.status !== 'queued' || ownedDaemonTakes(snapshot, m));
     return messages.some((m) => {
       if (m.status === 'leased') return true;
       if (m.status === 'batched' && m.digestId) {
@@ -313,7 +321,16 @@ export function ownedRelayTargets(owner: OwnerRuntime, id: string, token: string
         !a.currentSessionId &&
         engines.includes(a.engine as Engine) &&
         (daemon
-          ? remote.some((r) => r.addressId === a.id && daemonSessionDeliverable(r))
+          ? remote.some(
+              (r) =>
+                r.addressId === a.id &&
+                (daemonSessionDeliverable(r) ||
+                  // A helper whose last run failed is offered for a queued persistent wake only.
+                  (daemonSessionWakeOnly(r) &&
+                    s.messages
+                      .by('targetAddressId', a.id)
+                      .some((m) => m.status === 'queued' && ownedDaemonTakes(s, m)))),
+            )
           : !remote.some((r) => r.addressId === a.id)),
     )
     .map((a) => a.id);

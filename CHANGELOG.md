@@ -1,5 +1,10 @@
 # 2026-12-11
 
+- **A persistent schedule wakes a daemon agent again after a failed run.** A daemon agent that hits a provider usage limit has its run end with an error. Two faults then stopped its persistent schedule for good: the run never settled, and the next wakes stayed queued for ever. Both are fixed on the server, so no wrapper update is needed.
+  - The run is settled straight away. The host daemon's final "outcome unknown" report was refused once the native session had ended with an error, so the delivery stayed accepted until the daemon restarted, about 17 hours in production. That report is accepted now.
+  - The next wake reaches the agent. An agent that is not a standing agent and whose last run ended `failed` or `unknown` (the outcome is not known, for example after a usage-limit error) now takes the wake of a persistent schedule and resumes its own transcript. `persistent` was always the permission to resume after a crash or capacity failure. Before, such an agent took nothing until an operator wrote to it, the wake stayed queued and blocked every later run, and `next_due_at` stopped moving.
+  - Older undeliverable mail no longer holds the wake back, and schedule wakes no longer expire after 10 minutes of waiting.
+  - What stays the same: other mail to such an agent still waits for an operator, and an agent stopped on purpose or closed by the idle timeout (`closed`) is not woken.
 - **Agent roles are removed (cxx 0.9.243).** The feature was never switched on and is gone in every layer:
   - Library → Roles, the `/admin/roles/*` routes and the six `agent_role_*` tools.
   - The `role_list` tool, the `role://` resources and the `roles` Skill.

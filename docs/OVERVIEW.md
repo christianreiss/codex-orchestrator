@@ -324,7 +324,9 @@ remain bound to the same logical Android conversation.
 A daemon session an operator marks as a **standing agent**
 (`PUT /admin/daemon-sessions/:id/standing`, Agent info → Standing agent) keeps its
 address and launch name for good: every message or schedule run wakes it, also after
-its session closed, and timeouts and retention never end it. See
+its session closed, and timeouts and retention never end it. A persistent schedule wake
+also resumes an ordinary helper whose last run ended `failed` or `unknown`; other mail
+to it still waits for an operator. See
 [interface-api.md → Standing agents](interface-api.md#standing-agents).
 
 ## Primary use cases

@@ -7,12 +7,23 @@
  * session row's resting state only gates whether the server hands the relay
  * work. For a standing agent every resting state is deliverable; for an
  * ordinary helper only idle/waiting are, as before.
+ *
+ * One exception (feedback d693ac89): a wake of a persistent schedule run also
+ * resumes an ordinary helper whose last run ended `failed` or `unknown`.
+ * `persistent: true` is the operator's explicit authorization to resume the
+ * exact native transcript after a crash, hang or capacity failure; the relay
+ * never starts a fresh session for a wake and holds the transcript's writer
+ * lock. `closed` (an operator stop or the idle timeout) stays excluded, and all
+ * other mail still waits for an operator.
  */
+import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 
 /** Resting states in which any helper's address receives peer delivery. */
 export const DAEMON_DELIVERABLE_STATUSES: readonly string[] = ['idle', 'waiting'];
 /** Ended states a standing agent is woken from by the next delivery. */
 export const STANDING_WAKEABLE_STATUSES: readonly string[] = ['closed', 'failed', 'unknown'];
+/** Ended states an ordinary helper is resumed from by a persistent schedule wake. */
+export const PERSISTENT_WAKE_STATUSES: readonly string[] = ['failed', 'unknown'];
 
 export interface StandingFields {
   status: string;
@@ -33,8 +44,47 @@ export function daemonSessionDeliverable(session: StandingFields): boolean {
 
 /**
  * An ordinary helper whose session ended can only be revived by an operator
- * message; delivery waits until then or until the message expires.
+ * message (or, from `failed`/`unknown`, a persistent schedule wake); other
+ * delivery waits until then or until the message expires.
  */
 export function daemonSessionNeedsOperator(session: StandingFields): boolean {
   return !isStanding(session) && STANDING_WAKEABLE_STATUSES.includes(session.status);
+}
+
+/** An ordinary helper that takes persistent schedule wakes and nothing else. */
+export function daemonSessionWakeOnly(session: StandingFields): boolean {
+  return !isStanding(session) && PERSISTENT_WAKE_STATUSES.includes(session.status);
+}
+
+/**
+ * True when the daemon relay may claim this message for the session's address.
+ * `persistentRun` is the message's schedule run `persistent` flag (false for
+ * any other message).
+ */
+export function daemonMessageDeliverable(
+  session: StandingFields,
+  message: { kind: string },
+  persistentRun: boolean,
+): boolean {
+  return (
+    daemonSessionDeliverable(session) ||
+    (message.kind === 'schedule' && persistentRun && daemonSessionWakeOnly(session))
+  );
+}
+
+/** Owner runtime: whether the address's daemon session, if it has one, would take this message. */
+export function ownedDaemonTakes(
+  snapshot: OwnerStateSnapshot,
+  message: { id: string; kind: string; targetAddressId: string },
+): boolean {
+  const remote = snapshot.table('hostDaemonSessions').by('addressId', message.targetAddressId)[0];
+  return (
+    !remote ||
+    daemonMessageDeliverable(
+      remote,
+      message,
+      message.kind === 'schedule' &&
+        snapshot.table('agentScheduleRuns').by('messageId', message.id)[0]?.persistent === 1,
+    )
+  );
 }

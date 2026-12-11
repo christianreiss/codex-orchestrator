@@ -108,12 +108,18 @@ export function deliveryAttachment(
   return native.instanceId;
 }
 
+/**
+ * `bindingMayHaveMoved` lifts only the address binding-generation fence; every
+ * other claim check stays. Only a relay's terminal ambiguous/dead ACK of
+ * accepted work sets it (`acknowledgeOwnedDelivery`).
+ */
 export function assertOwnedDelivery(
   snapshot: OwnerStateSnapshot,
   message: OwnedMessage,
   claimId: string,
   leaseOwner: string,
   relayGeneration: number | null,
+  bindingMayHaveMoved = false,
 ): void {
   if (
     message.leaseOwner !== leaseOwner ||
@@ -122,7 +128,7 @@ export function assertOwnedDelivery(
   )
     throw lost();
   const target = snapshot.addresses.get(message.targetAddressId);
-  if (!target || target.bindingGeneration !== message.targetBindingGeneration)
+  if (!target || (!bindingMayHaveMoved && target.bindingGeneration !== message.targetBindingGeneration))
     throw new ConflictError('Agent address binding changed', 'agent_messaging_binding_stale');
   if (relayGeneration !== null) {
     const relay = snapshot.table('agentBusRelays').get(leaseOwner.split(':')[1]!);
@@ -452,7 +458,16 @@ export async function acknowledgeOwnedDelivery(
         if (!TERMINAL_MESSAGE_STATUSES.includes(message.status as (typeof TERMINAL_MESSAGE_STATUSES)[number]))
           throw new Error('Active delivery missing from owned working set');
       }
-      assertOwnedDelivery(snapshot, message, claimId, leaseOwner, relayGeneration);
+      // A relay may still end accepted work as ambiguous or dead after the native
+      // child's binding ended: a failed child carries no relay receipt over to
+      // the next binding (stagePortalSessionFinish), and without this ACK the
+      // delivery stayed accepted until the relay process went away (feedback
+      // d693ac89). Replies, task results and completed ACKs stay fenced.
+      const terminalAfterMove =
+        relayGeneration !== null &&
+        message.status === 'accepted' &&
+        ['ambiguous', 'dead'].includes(input.outcome);
+      assertOwnedDelivery(snapshot, message, claimId, leaseOwner, relayGeneration, terminalAfterMove);
       if (message.status === 'reboot_hold') return json({ message: messageMetadata(message) });
       if (input.taskResult && (!message.workKind || input.outcome !== 'completed'))
         throw new ValidationError('Only completed work deliveries accept a task result');
@@ -607,7 +622,12 @@ export async function acknowledgeOwnedDelivery(
       }
       const changed = stageUpdate(ctx, 'agentBusMessages', id, patch);
       if (input.outcome === 'completed') stageDigestPresented(ctx, message, now);
-      if (upstreamSessionId && !['retry', 'dead'].includes(input.outcome)) {
+      // A binding that moved on belongs to a later lifecycle: this report does not set its native session.
+      if (
+        upstreamSessionId &&
+        !['retry', 'dead'].includes(input.outcome) &&
+        target.bindingGeneration === message.targetBindingGeneration
+      ) {
         assertOwnedHousekeeping(ctx, target.hostId, target.engine);
         stageUpdate(ctx, 'agentBusAddresses', target.id, {
           lastUpstreamSessionId: upstreamSessionId,

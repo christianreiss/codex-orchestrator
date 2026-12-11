@@ -5343,7 +5343,7 @@ A persistent schedule needs the target address's recorded native session (`last_
 
 Each run snapshots `persistent`, `progress_timeout_seconds`, `max_recovery_attempts` and the prompt when it is minted. A PATCH of an enabled schedule that changes any of them replaces every pending run nothing executes yet (`waiting`, `queued`, `recovering` or `capacity_wait`, with no leased, accepted or reboot-held delivery): the run is `canceled` with `last_error: replaced_by_update`, its queued delivery is canceled, and `next_due_at` becomes the update time if it was later, so the next tick mints the replacement under the new policy at once (feedback 4a9452a0). An explicit update thereby also starts a new recovery counter, as re-enabling does. Leased and accepted work keeps its snapshot. Runs are single-flight: while one is pending no new run is minted and `next_due_at` may lie in the past; that marks the one coalesced follow-up still owed, not a stalled schedule.
 
-Ordinary schedules await a live receiver; their messages can never be claimed by a headless relay. Explicit persistent schedules use the per-user cxx-agent worker and exact native-session resume adapters for all four engines; they exist only for agents on persistent hosts, and creating or enabling (`enabled` and `persistent`) a schedule whose target agent's host is not persistent is refused with 403 `schedule_host_not_persistent` ([host runtime policy](host-runtime-policy.md)). No transcript means blocked, never a fresh-session fallback. Work for an ended agent without a running host worker stays queued until its TTL (24 hours) and then expires. No host power-on is performed. Every interval wakes healthy idle sessions too; one unfinished execution per schedule coalesces downtime and busy intervals into one follow-up. Bus FIFO, process writer locks and binding/lease generations prevent concurrent native writers.
+Ordinary schedules await a live receiver; their messages can never be claimed by a headless relay. Explicit persistent schedules use the per-user cxx-agent worker and exact native-session resume adapters for all four engines; they exist only for agents on persistent hosts, and creating or enabling (`enabled` and `persistent`) a schedule whose target agent's host is not persistent is refused with 403 `schedule_host_not_persistent` ([host runtime policy](host-runtime-policy.md)). No transcript means blocked, never a fresh-session fallback. A wake has no queue TTL (its delivery's `expires_at` is 9999-12-31): for an ended agent without a running host worker it stays queued until it is claimed or its run is canceled (pause, delete, a policy update, or the agent-gone sweep below). No host power-on is performed. Every interval wakes healthy idle sessions too; one unfinished execution per schedule coalesces downtime and busy intervals into one follow-up. Bus FIFO, process writer locks and binding/lease generations prevent concurrent native writers.
 
 Owner mode schedules indexed due obligations and serializes durable commands; the legacy scheduler uses a ten-second DB-locked pass. Payload and recovery policy are snapshotted per execution. Recovery after ambiguous crash may repeat external effects and is visibly counted. Capacity failures wait at least the configured interval (five minutes for cron/once); recognized structured provider retry/reset hints extend that wait. No implicit engine switch. Spring nonexistent fixed-hour Cron times are skipped; repeated autumn local times run once. Pause/delete cancels queued work and future recovery but leaves accepted work running.
 
@@ -5451,7 +5451,10 @@ Explicit re-enabling starts a new run and counter; history remains. Domain failu
 never starts recovery. In owner mode an accepted wake whose execution then ends without a
 task result (delivery `ambiguous`, `dead` or `expired`) is settled with that status and
 `last_error`, not re-driven, so it no longer holds the schedule; the next due time wakes the
-agent again. Watchdog schedules keep their accepted run until the watchdog ends. Pause/delete prevents pending attempts while accepted work continues.
+agent again. The daemon relay can report that end even after the native child's session
+finished `failed`, and the next wake also resumes an ordinary daemon helper that the failed
+run left `failed` or `unknown` ([Standing agents](#standing-agents); feedback d693ac89).
+Watchdog schedules keep their accepted run until the watchdog ends. Pause/delete prevents pending attempts while accepted work continues.
 The canonical fleet AGENTS guidance and shared Wake / Cron Skill describe these rules.
 
 Stale wake-ups retire themselves. Every 10 minutes the schedules worker sweeps schedules
@@ -5464,7 +5467,7 @@ exists, since resuming a dormant agent is their purpose. Actions are recorded as
 `schedule.expired` / `schedule.paused_agent_gone` admin events by `system:sweep`.
 
 - `POST /admin/agent-messaging/messages/:id/fresh-start` — requires agent_messaging.manage; closed body `{version, reason}`, authorizes one ordinary replacement session after native_transcript_missing. Wakes are rejected; version conflicts return 409; repeated identical approval is idempotent.
-- Delivery ACK bodies additionally accept `task_result` only with `outcome: completed`. Session replies accept `claim_id` and `task_result`; relay replies accept `task_result`. Atomic result/reply/transport updates reject stale claims and binding generations. Reveal includes encrypted report history through the existing reveal-content capability.
+- Delivery ACK bodies additionally accept `task_result` only with `outcome: completed`. Session replies accept `claim_id` and `task_result`; relay replies accept `task_result`. Atomic result/reply/transport updates reject stale claims and binding generations (one exception: a relay's terminal `ambiguous`/`dead` ACK of accepted work, see [Remote daemon route inventory](#remote-daemon-route-inventory)). Reveal includes encrypted report history through the existing reveal-content capability.
 
 A result-only peer completion also queues one correlated reply containing its summary in the same transaction; wakes produce no peer reply. Retrying the same result never queues a second summary.
 
@@ -5935,10 +5938,23 @@ workshop agent. Ordinary helpers keep the rules above unchanged.
   delivery, so the session row only decides whether the server hands the relay work. A
   standing session takes delivery in `idle`, `waiting`, `closed`, `failed` and `unknown`
   (never while `queued`, `running` or `stopping`). An ordinary helper takes it only in
-  `idle`/`waiting`; after the idle timeout only an operator message revives it. The rule is
+  `idle`/`waiting`; after the idle timeout only an operator message revives it, after a
+  failed run an operator message or a persistent wake (next item). The rule is
   the same on the owner runtime (`ownedRelayTargets`, owned claim) and the legacy DB path
   (`relayClaimTargets`, claim, relay idle proof). Schedule runs are ordinary deliveries
   and wake it the same way.
+- **A persistent wake resumes a helper whose run failed** (feedback d693ac89). A wake of a
+  persistent schedule run (`kind: schedule`, run `persistent: 1`) is also delivered to an
+  ordinary helper in `failed` or `unknown`, never in `closed` (an operator stop or the idle
+  timeout). `persistent: true` is the operator's explicit authorization to resume the exact
+  native transcript after a crash, hang or capacity failure; the relay never starts a fresh
+  session for a wake and holds the transcript's writer lock. All other mail stays
+  undeliverable to such a helper: the relay is offered its address only for a queued
+  persistent wake, and mail the helper cannot take is neither claimed nor ahead of the wake
+  in the queue (work in flight still is). After the wake the helper rests `idle` again, so
+  mail queued meanwhile then follows the ten-minute rule below. Owner runtime only
+  (`ownedDaemonTakes` in `standing.ts`); the legacy DB path keeps the old rule, because its
+  one-statement relay idle proof and its SQL queue order know neither message kind nor run.
 - **Timeouts never close it.** The idle and question timeouts skip a standing session.
   A disabled or expired daemon still closes it, and the next delivery after
   re-enabling wakes it again.
@@ -5947,7 +5963,9 @@ workshop agent. Ordinary helpers keep the rules above unchanged.
   agent again. To stop it for good, switch Standing agent off first, then stop it.
 - **Mail waits for its own expiry.** An ordinary helper's queued delivery older than
   ten minutes expires at claim time. A standing agent's waits until the message's own
-  `expires_at`, so mail that arrives during a long turn is not dropped.
+  `expires_at`, so mail that arrives during a long turn is not dropped. On the owner
+  runtime a schedule wake never expires there: its run governs it (pause, delete,
+  replacement).
 - **Retention never purges the row.** The address and name history stay with it.
 - **The name stays reserved** (see German launch names): the pool never hands it to
   another launch, an external client cannot take it (409 `standing_agent_name_taken`), and
@@ -5995,6 +6013,15 @@ its existing, unexpired claim across that session's binding release so the
 supervisor can publish buffered output after child exit. This does not reopen the
 bridge or extend the lease. A failed/admin-closed session, different delivery
 session, expired lease or subsequent native binding cannot use this handoff.
+Its relay can still end the delivery: on the owner runtime a relay's `ambiguous` or
+`dead` ACK of `accepted` work is taken after the binding moved on, with every other
+claim check (lease owner, claim, relay generation, active relay and its instance) and
+without changing the address's `last_upstream_session_id`. Replies, task results and
+`completed` ACKs stay refused with `agent_messaging_binding_stale`. Before feedback
+d693ac89 a scheduled turn that hit a usage limit stayed `accepted` until the relay
+process went away. The legacy DB path keeps the fence: its 60-second accepted lease
+cannot be renewed across a moved binding, and its maintenance pass then marks the
+delivery `ambiguous` (`accepted_lease_lost`).
 Result retries preserve the same claim and immutable result; ambiguous old work
 is not rerun to recover a lost acknowledgement. Daemon replies authenticate the
 same `<native-user>:daemon` relay namespace as registration.
