@@ -520,6 +520,17 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
     expect(await service.sweepStale()).toEqual([{ id: schedule.id, action: 'paused_agent_gone' }]);
     expect((await row(schedule.id)).pauseReason).toBe('agent_gone');
   });
+  it('keeps a persistent one-shot whose wake waits for an agent dormant for days, but deletes an ordinary one', async () => {
+    const target = await agent('claude'), plain = await once(target.address.address);
+    const persistent = (await service.create({ name: 'Resume', target: target.address.address, prompt: 'go', kind: 'once', at: new Date(Date.now() + 120_000).toISOString(), persistent: true, progress_timeout_seconds: 600 }, 'host:fixture')).schedule;
+    scheduleIds.push(persistent.id);
+    await service.tick(due());
+    expect((await runs(plain.id)).length).toBe(1);
+    expect((await runs(persistent.id)).length).toBe(1);
+    await gone(target, 72);
+    expect(await service.sweepStale()).toEqual([{ id: plain.id, action: 'expired' }]);
+    expect(await row(persistent.id)).toMatchObject({ enabled: 1, deletedAt: null });
+  });
   it('deletes a fired one-shot after 24 h, keeps a fresh one, and never touches an unfired one with a live agent', async () => {
     const target = await agent('grok'), fired = await once(target.address.address), fresh = await once(target.address.address), waiting = await once(target.address.address);
     await db.update(agentSchedules).set({ nextDueAt: null, updatedAt: ago(26) }).where(eq(agentSchedules.id, fired.id));

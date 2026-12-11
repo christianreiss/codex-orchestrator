@@ -5345,7 +5345,7 @@ Each run snapshots `persistent`, `progress_timeout_seconds`, `max_recovery_attem
 
 Ordinary schedules await a live receiver; their messages can never be claimed by a headless relay. Explicit persistent schedules use the per-user cxx-agent worker and exact native-session resume adapters for all four engines; they exist only for agents on persistent hosts, and creating or enabling (`enabled` and `persistent`) a schedule whose target agent's host is not persistent is refused with 403 `schedule_host_not_persistent` ([host runtime policy](host-runtime-policy.md)). No transcript means blocked, never a fresh-session fallback. A wake has no queue TTL (its delivery's `expires_at` is 9999-12-31): for an ended agent without a running host worker it stays queued until it is claimed or its run is canceled (pause, delete, a policy update, or the agent-gone sweep below). No host power-on is performed. Every interval wakes healthy idle sessions too; one unfinished execution per schedule coalesces downtime and busy intervals into one follow-up. Bus FIFO, process writer locks and binding/lease generations prevent concurrent native writers.
 
-Owner mode schedules indexed due obligations and serializes durable commands; the legacy scheduler uses a ten-second DB-locked pass. Payload and recovery policy are snapshotted per execution. Recovery after ambiguous crash may repeat external effects and is visibly counted. Capacity failures wait at least the configured interval (five minutes for cron/once); recognized structured provider retry/reset hints extend that wait. No implicit engine switch. Spring nonexistent fixed-hour Cron times are skipped; repeated autumn local times run once. Pause/delete cancels queued work and future recovery but leaves accepted work running.
+Owner mode schedules indexed due obligations and serializes durable commands; the legacy scheduler uses a ten-second DB-locked pass. Payload and recovery policy are snapshotted per execution. Recovery after ambiguous crash may repeat external effects and is visibly counted. Capacity failures wait at least the configured interval (five minutes for cron/once); recognized structured provider retry/reset hints and a reset the quota hook recorded extend that wait. In owner mode this includes a persistent wake whose accepted turn the provider refused at a usage limit; it runs again as a fresh delivery of the same run (see Work outcomes and recovery below). No implicit engine switch. Spring nonexistent fixed-hour Cron times are skipped; repeated autumn local times run once. Pause/delete cancels queued work and future recovery but leaves accepted work running.
 
 Wrapper 0.9.21 observes native output and Linux process activity. Only the wrapper that created a process may stop it, after an explicit progress timeout and a fresh policy/binding check; TERM precedes KILL by ten seconds. Active child tools count as ongoing work, and a wrapper heartbeat does not count as progress. Idle sessions and open operator prompts are protected. Linux /proc is required for automatic hang termination; other platforms retain crash/capacity recovery without guessing process health. Fleet API/messaging/engine and host gates remain authoritative. The UI shows waiting, queued, leased, accepted, completed, recovering, capacity_wait, blocked and terminal error states; acceptance alone is not successful task completion.
 
@@ -5454,6 +5454,16 @@ task result (delivery `ambiguous`, `dead` or `expired`) is settled with that sta
 agent again. The daemon relay can report that end even after the native child's session
 finished `failed`, and the next wake also resumes an ordinary daemon helper that the failed
 run left `failed` or `unknown` ([Standing agents](#standing-agents); feedback d693ac89).
+One exception: a persistent wake (no watchdog, schedule enabled) whose accepted turn ended
+`ambiguous` at a provider usage limit runs again after the reset. The evidence must belong to
+that turn: the relay's `last_error_code: schedule_capacity`, or a reset the quota hook recorded
+on the run (`quota_recovery.reset_at`) that was still ahead when the wake was accepted. The run
+waits in `capacity_wait` until the latest of its backoff, the relay's `retry_not_before` and
+that reset, passes the quota gate, and then gets a fresh delivery of the same run: a new
+message and conversation, with the run's `message_id` moved to it; the failed delivery stays
+as history. Each such retry counts against `max_recovery_attempts`, and the failed turn's side
+effects may repeat. A `once` schedule (an operator's quota-stop resume) is retried the same way.
+Without such evidence, or after `dead` or `expired`, the wake is settled as above.
 Watchdog schedules keep their accepted run until the watchdog ends. Pause/delete prevents pending attempts while accepted work continues.
 The canonical fleet AGENTS guidance and shared Wake / Cron Skill describe these rules.
 
@@ -5462,8 +5472,10 @@ Stale wake-ups retire themselves. Every 10 minutes the schedules worker sweeps s
 name stays reserved: its session ended or its bridge expired, or the address is archived
 or missing. A finished one-shot (`once`, no further wake) is deleted 24 hours after its
 last run; a recurring one is paused with `pause_reason: agent_gone` and its waiting work
-canceled (Enable restores it). Persistent schedules are left alone while their address
-exists, since resuming a dormant agent is their purpose. Actions are recorded as
+canceled (Enable restores it). An unfinished one-shot whose agent is gone is deleted too.
+Persistent schedules are left alone while their address exists, since resuming a dormant
+agent is their purpose: neither paused nor deleted, even while a one-shot's run waits (a
+quota stop's resume can wait out a weekly limit). Actions are recorded as
 `schedule.expired` / `schedule.paused_agent_gone` admin events by `system:sweep`.
 
 - `POST /admin/agent-messaging/messages/:id/fresh-start` — requires agent_messaging.manage; closed body `{version, reason}`, authorizes one ordinary replacement session after native_transcript_missing. Wakes are rejected; version conflicts return 409; repeated identical approval is idempotent.

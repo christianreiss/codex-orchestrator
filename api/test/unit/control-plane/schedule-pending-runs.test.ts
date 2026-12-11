@@ -10,6 +10,7 @@ import {
   runPolicyChanged,
   runReplaceable,
 } from '../../../src/services/schedules/pending-runs.js';
+import { retryClientMessageId } from '../../../src/services/schedules/recovery.js';
 import { supervisorFixture } from '../../helpers/supervisor.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 
@@ -18,7 +19,8 @@ afterEach(() => {
   for (const close of closers.splice(0)) close();
 });
 const at = (ms: number) => new Date(Date.now() + ms).toISOString();
-const MINUTE = 60_000;
+const MINUTE = 60_000,
+  HOUR = 60 * MINUTE;
 
 /**
  * Feedback 4a9452a0: an interval schedule whose first run waits, ordinary,
@@ -190,6 +192,75 @@ describe('pending schedule runs (feedback 4a9452a0)', () => {
     },
   );
 
+  const quotaRecovery = (resetAt: string) => ({
+    account_id: 1,
+    window: 'short',
+    native_session_id: 'native',
+    reset_at: resetAt,
+    attempts: 0,
+    attempt_at: null,
+    stop_id: null,
+  });
+
+  it.each([
+    ['schedule_capacity', null],
+    ['relay_instance_lost', 2 * HOUR],
+  ] as const)(
+    'waits to run a persistent wake again whose accepted turn ended ambiguous with capacity evidence (%s)',
+    async (code, resetIn) => {
+      const f = waitingSchedule({
+        run: {
+          status: 'accepted',
+          messageId: 'ended',
+          persistent: 1,
+          progressTimeoutSeconds: 600,
+          quotaRecovery: resetIn === null ? null : quotaRecovery(at(resetIn)),
+        },
+        message: { id: 'ended', status: 'ambiguous', acceptedAt: at(-10 * MINUTE), taskResultStatus: null, lastErrorCode: code },
+      });
+      await tickOwnedSchedules(f.db, f.keyring);
+      expect(f.state.snapshot().table('agentScheduleRuns').get('stale')).toMatchObject({
+        status: 'capacity_wait',
+        lastError: code,
+        recoveryCount: 0,
+        messageId: 'ended',
+      });
+      // Nothing is queued before the retry is due.
+      expect(f.state.snapshot().table('agentBusMessages').all()).toHaveLength(1);
+      expect(f.state.snapshot().table('agentBusMessages').get('ended')?.status).toBe('ambiguous');
+    },
+  );
+
+  it.each([
+    ['dead at the limit', 'dead', 'schedule_capacity', 1, null],
+    ['expired at the limit', 'expired', 'schedule_capacity', 1, null],
+    ['an ordinary wake ambiguous at the limit', 'ambiguous', 'schedule_capacity', 0, null],
+    ['dead with a recorded reset ahead', 'dead', 'native_start_failed_after_accept', 1, 2 * HOUR],
+    ['ambiguous with a recorded reset that had passed', 'ambiguous', 'relay_instance_lost', 1, -HOUR],
+  ] as const)(
+    'keeps settling an accepted wake instead of running it again: %s',
+    async (_case, status, code, persistent, resetIn) => {
+      const f = waitingSchedule({
+        run: {
+          status: 'accepted',
+          messageId: 'ended',
+          persistent,
+          progressTimeoutSeconds: persistent ? 600 : null,
+          quotaRecovery: resetIn === null ? null : quotaRecovery(at(resetIn)),
+        },
+        message: { id: 'ended', status, acceptedAt: at(-10 * MINUTE), taskResultStatus: null, lastErrorCode: code },
+      });
+      await tickOwnedSchedules(f.db, f.keyring);
+      expect(f.state.snapshot().table('agentScheduleRuns').get('stale')).toMatchObject({
+        status,
+        lastError: code,
+        recoveryCount: 0,
+        messageId: 'ended',
+      });
+      expect(f.state.snapshot().table('agentBusMessages').all()).toHaveLength(1);
+    },
+  );
+
   it('explains when a spawned agent can get a persistent schedule', async () => {
     const f = waitingSchedule({ nativeKnown: false });
     await expect(
@@ -223,6 +294,14 @@ describe('pending-run decisions', () => {
     expect(runReplaceable({ status: 'leased' }, { status: 'leased' })).toBe(false);
     expect(runReplaceable({ status: 'accepted' }, { status: 'ambiguous' })).toBe(false);
     expect(runReplaceable({ status: 'completed' }, null)).toBe(false);
+  });
+  it('gives each fresh retry wake of a run its own client id that fits the bus column', () => {
+    const run = randomUUID(),
+      first = retryClientMessageId(run, 1);
+    expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(retryClientMessageId(run, 1)).toBe(first);
+    // The first wake uses the run id itself; (sender, client id) is unique on the bus.
+    expect(new Set([run, first, retryClientMessageId(run, 2), retryClientMessageId(randomUUID(), 1)]).size).toBe(4);
   });
   it('makes the replacement due at once, never at a replaced run time', () => {
     const now = '2026-12-09T10:00:00.000Z';

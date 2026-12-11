@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
 import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
 import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
@@ -12,7 +12,9 @@ import { acknowledgeOwnedDelivery, type OwnedAckInput } from '../../../src/servi
 import { replyOwnedMessage } from '../../../src/services/agent-messaging/owned-reply.js';
 import { newQueuedMessage } from '../../../src/services/agent-messaging/views.js';
 import type { MessageDelivery } from '../../../src/services/agent-messaging/types.js';
-import { tickOwnedSchedules } from '../../../src/services/schedules/owner.js';
+import { mutateOwnedSchedule, sweepOwnedSchedules, tickOwnedSchedules } from '../../../src/services/schedules/owner.js';
+import { REPLACED_BY_UPDATE } from '../../../src/services/schedules/pending-runs.js';
+import { retryClientMessageId } from '../../../src/services/schedules/recovery.js';
 import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
 import { daemonSettingsSchema } from '../../../src/services/host-daemon/policy.js';
 import { daemonMessageDeliverable } from '../../../src/services/host-daemon/standing.js';
@@ -30,15 +32,25 @@ import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
  */
 const HOST = 94251,
   SCHEDULE = 'schedule',
+  ACCOUNT = 1,
   LONG_AGO = '2026-11-01T10:00:00.000Z',
-  MINUTE = 60_000;
+  MINUTE = 60_000,
+  HOUR = 60 * MINUTE;
 const closers: Array<() => void> = [];
 afterEach(() => {
   for (const close of closers.splice(0)) close();
 });
 const at = (ms: number) => new Date(Date.now() + ms).toISOString();
 
-function helperFixture(status: string) {
+interface HelperOptions {
+  /** A `once` schedule fires one wake (an operator's quota-stop resume is one). */
+  kind?: 'interval' | 'once';
+  maxRecoveryAttempts?: number | null;
+  /** A Claude account whose five-hour window is full until then; the quota gate reads it. */
+  fullUntil?: string;
+}
+
+function helperFixture(status: string, options: HelperOptions = {}) {
   const keyring = testKeyring(),
     now = new Date().toISOString(),
     prompt = encrypt('Check the workshop queue.', keyring);
@@ -141,15 +153,15 @@ function helperFixture(status: string) {
         promptEnc: prompt,
         encrypted: prompt,
         prompt,
-        kind: 'interval',
-        atTime: null,
+        kind: options.kind ?? 'interval',
+        atTime: options.kind === 'once' ? at(-MINUTE) : null,
         cronExpression: null,
-        intervalMinutes: 15,
+        intervalMinutes: options.kind === 'once' ? null : 15,
         timezone: 'Europe/Berlin',
         enabled: 1,
         persistent: 1,
         progressTimeoutSeconds: 600,
-        maxRecoveryAttempts: null,
+        maxRecoveryAttempts: options.maxRecoveryAttempts ?? null,
         nextDueAt: at(-MINUTE),
         pauseReason: null,
         version: 1,
@@ -160,6 +172,39 @@ function helperFixture(status: string) {
         updatedAt: at(-60 * MINUTE),
       },
     ],
+    ...(options.fullUntil
+      ? {
+          providerAccounts: [
+            {
+              id: ACCOUNT,
+              engine: 'claude',
+              label: 'alpha@example.test',
+              identityKey: 'identity-alpha',
+              mergedIntoAccountId: null,
+              state: 'enabled',
+              payloadId: null,
+              generation: 1,
+              lastSelectedAt: null,
+              createdAt: now,
+              updatedAt: now,
+            },
+          ],
+          claudeUsageSnapshots: [
+            {
+              id: 1,
+              accountId: ACCOUNT,
+              hostId: HOST,
+              source: 'statusline',
+              fiveHourUsedPercent: 100,
+              fiveHourResetsAt: options.fullUntil,
+              sevenDayUsedPercent: 20,
+              sevenDayResetsAt: at(72 * HOUR),
+              fetchedAt: now,
+              createdAt: now,
+            },
+          ],
+        }
+      : {}),
   } as unknown as StateSeed);
   closers.push(f.close);
   const service = new HostDaemonService({ db: f.db, keyring: f.keyring, env: loadTestEnv() } as unknown as RouteContext);
@@ -332,6 +377,73 @@ async function makeDue(f: Fixture) {
       return null;
     },
   });
+}
+const runRow = (f: Fixture, id: string) => f.state.snapshot().table('agentScheduleRuns').get(id)!;
+const scheduleRow = (f: Fixture) => f.state.snapshot().table('agentSchedules').get(SCHEDULE)!;
+const wakes = (f: Fixture) => f.state.snapshot().messages.by('targetAddressId', f.ids.helper).filter((m) => m.kind === 'schedule');
+/** Fakes only `Date`, as quota-continue.test.ts does: the claim's quota gate reads the clock itself. */
+function startClock(): number {
+  const t0 = Date.now();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(t0);
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  return t0;
+}
+/** After a jump of the clock: the daemon's live connection kept its relay credential renewed meanwhile. */
+async function renewRelay(f: Fixture, relay: Relay) {
+  await mutateOwnerState(f.owner, {
+    kind: 'fixture.relay_renewed',
+    payload: {},
+    prepare(c) {
+      stageUpdate(c, 'agentBusRelays', relay.id, { tokenExpiresAt: at(15 * MINUTE) });
+      return null;
+    },
+  });
+}
+/** The fake database returns whole rows to column-aliased selects: expose the stored error text as `encrypted`. */
+function exposeErrorText(f: Fixture, messageId: string) {
+  const row = f.fake.tables.get(schema.agentBusMessages)!.find((r) => r.id === messageId)!;
+  row.encrypted = row.lastErrorEnc;
+}
+/**
+ * The incident's wake: claimed and accepted, its native child fails at the
+ * usage limit, and the relay ends the delivery ambiguous. With `hookReset` the
+ * quota hook records the reset on the run first, as watchdogs.ts does when
+ * the child's StopFailure reports the limit.
+ */
+async function refusedWake(f: Fixture, relay: Relay, end: Partial<OwnedAckInput>, hookReset?: string) {
+  await tickOwnedSchedules(f.db, f.keyring);
+  const run = runs(f).find((row) => row.status === 'queued')!;
+  const delivery = (await relayClaim(f, relay))!;
+  expect(delivery.message_id).toBe(run.messageId);
+  await ack(f, relay, delivery, 'accepted');
+  await childFails(f, delivery.message_id);
+  if (hookReset)
+    await mutateOwnerState(f.owner, {
+      kind: 'fixture.quota_hook',
+      payload: {},
+      prepare(c) {
+        stageUpdate(c, 'agentScheduleRuns', run.id, {
+          quotaRecovery: {
+            account_id: ACCOUNT,
+            native_session_id: f.ids.native,
+            window: 'short',
+            reset_at: hookReset,
+            attempts: 0,
+            attempt_at: null,
+            stop_id: null,
+          },
+        });
+        return null;
+      },
+    });
+  await ack(f, relay, delivery, 'ambiguous', end);
+  await f.service.peerFinished(HOST, f.ids.daemon, delivery.message_id);
+  expect(message(f, delivery.message_id)).toMatchObject({ status: 'ambiguous', taskResultStatus: null });
+  expect(daemonSession(f)).toMatchObject({ status: 'unknown', activeMessageId: null });
+  return { run, delivery, settled: message(f, delivery.message_id) };
 }
 
 describe('persistent wake predicate (feedback d693ac89)', () => {
@@ -527,31 +639,30 @@ describe('relay terminal ACK after the native binding moved (feedback d693ac89)'
   });
 });
 
-describe('persistent interval schedule after a capacity failure (feedback d693ac89)', () => {
-  it('settles the failed wake, resumes the helper at the next due time and completes', async () => {
+describe('persistent interval schedule after a failed run (feedback d693ac89)', () => {
+  it('settles a wake that ended ambiguous without capacity evidence, resumes the helper at the next due time and completes', async () => {
     const f = helperFixture('idle');
     const relay = await relayFor(f);
-    // 1. The wake is minted, claimed and accepted; the native turn hits the usage limit.
+    // 1. The wake is minted, claimed and accepted; the native turn fails, the relay cannot tell how.
     await tickOwnedSchedules(f.db, f.keyring);
     const [first] = runs(f);
     const firstWake = (await relayClaim(f, relay))!;
     expect(firstWake.message_id).toBe(first!.messageId);
     await ack(f, relay, firstWake, 'accepted');
     await childFails(f, firstWake.message_id);
-    await ack(f, relay, firstWake, 'ambiguous', {
-      errorCode: 'schedule_capacity',
-      error: 'retry_not_before=2026-12-09T15:40:00Z',
-    });
-    expect(message(f, firstWake.message_id)).toMatchObject({ status: 'ambiguous', lastErrorCode: 'schedule_capacity' });
+    await ack(f, relay, firstWake, 'ambiguous', { errorCode: 'native_outcome_ambiguous' });
+    expect(message(f, firstWake.message_id)).toMatchObject({ status: 'ambiguous', lastErrorCode: 'native_outcome_ambiguous' });
     await f.service.peerFinished(HOST, f.ids.daemon, firstWake.message_id);
     expect(daemonSession(f)).toMatchObject({ status: 'unknown', activeMessageId: null, standingName: null });
 
-    // 2. The run settles; Tower mail arrives meanwhile; the next due time mints a new wake.
+    // 2. The run settles and is not repeated; Tower mail arrives meanwhile; the next due time mints a new wake.
     await tickOwnedSchedules(f.db, f.keyring);
     expect(f.state.snapshot().table('agentScheduleRuns').get(first!.id)).toMatchObject({
       status: 'ambiguous',
-      lastError: 'schedule_capacity',
+      lastError: 'native_outcome_ambiguous',
+      recoveryCount: 0,
     });
+    expect(wakes(f)).toHaveLength(1);
     const towerRequest = await mailFromTower(f, 'request');
     await makeDue(f);
     await tickOwnedSchedules(f.db, f.keyring);
@@ -576,5 +687,249 @@ describe('persistent interval schedule after a capacity failure (feedback d693ac
     expect(Date.parse(f.state.snapshot().table('agentSchedules').get(SCHEDULE)!.nextDueAt!)).toBeGreaterThan(Date.now());
     // Tower's request was neither offered to the unknown helper nor touched.
     expect(message(f, towerRequest)).toMatchObject({ status: 'queued', attempts: 0, lastErrorCode: null });
+  });
+
+  it('settles instead when the recorded reset had passed before the wake was accepted', async () => {
+    const f = helperFixture('idle');
+    const relay = await relayFor(f);
+    // A run keeps its quota recovery across attempts, and a quota-stop resume
+    // run starts with the stop's reset: an older reset says nothing about this turn.
+    const { run, delivery, settled } = await refusedWake(f, relay, { errorCode: 'native_outcome_ambiguous' }, at(-HOUR));
+    await tickOwnedSchedules(f.db, f.keyring);
+    expect(runRow(f, run.id)).toMatchObject({
+      status: 'ambiguous',
+      lastError: 'native_outcome_ambiguous',
+      recoveryCount: 0,
+      messageId: delivery.message_id,
+    });
+    expect(wakes(f)).toHaveLength(1);
+    expect(message(f, delivery.message_id)).toEqual(settled);
+  });
+});
+
+describe('a persistent wake refused at a usage limit runs again after the reset (feedback d693ac89)', () => {
+  it("waits for the relay's retry_not_before after schedule_capacity, then resumes the helper with a fresh wake", async () => {
+    const t0 = startClock();
+    const f = helperFixture('idle');
+    const relay = await relayFor(f);
+    const notBefore = new Date(t0 + 3 * HOUR).toISOString();
+    const { run, delivery, settled } = await refusedWake(f, relay, {
+      errorCode: 'schedule_capacity',
+      error: `retry_not_before=${notBefore}`,
+    });
+    exposeErrorText(f, delivery.message_id);
+
+    // 1. The run waits for the provider's time: nothing is queued, offered or claimable meanwhile.
+    await tickOwnedSchedules(f.db, f.keyring);
+    expect(runRow(f, run.id)).toMatchObject({
+      status: 'capacity_wait',
+      lastError: 'schedule_capacity',
+      recoveryCount: 0,
+      messageId: delivery.message_id,
+    });
+    expect(Date.parse(runRow(f, run.id).nextAttemptAt)).toBeGreaterThanOrEqual(Date.parse(notBefore));
+    const towerRequest = await mailFromTower(f, 'request');
+    expect(ownedRelayTargets(f.owner, relay.id, relay.token)).toBeNull();
+    expect(await claimFor(f, relay, [f.ids.helper])).toBeNull();
+    vi.setSystemTime(t0 + 2 * HOUR);
+    await tickOwnedSchedules(f.db, f.keyring);
+    expect(runRow(f, run.id)).toMatchObject({ status: 'capacity_wait', recoveryCount: 0 });
+    expect(wakes(f)).toHaveLength(1);
+
+    // 2. Then a fresh wake of the same run; the accepted one stays settled history.
+    vi.setSystemTime(Date.parse(notBefore) + MINUTE);
+    await renewRelay(f, relay);
+    await tickOwnedSchedules(f.db, f.keyring);
+    const retried = runRow(f, run.id);
+    expect(retried).toMatchObject({ status: 'queued', recoveryCount: 1 });
+    expect(retried.messageId).not.toBe(delivery.message_id);
+    expect(message(f, retried.messageId!)).toMatchObject({
+      kind: 'schedule',
+      status: 'queued',
+      acceptedAt: null,
+      clientMessageId: retryClientMessageId(run.id, 1),
+    });
+    expect(message(f, retried.messageId!).conversationId).not.toBe(settled.conversationId);
+    expect(message(f, delivery.message_id)).toEqual(settled);
+
+    // 3. The helper the refused turn left `unknown` takes it past Tower's mail and completes it.
+    expect(ownedRelayTargets(f.owner, relay.id, relay.token)?.ids).toEqual([f.ids.helper]);
+    const retry = (await relayClaim(f, relay))!;
+    expect(retry).toMatchObject({ message_id: retried.messageId, kind: 'schedule' });
+    expect(retry.target).toMatchObject({ schedule_run_id: run.id, schedule_persistent: true });
+    await ack(f, relay, retry, 'accepted');
+    await ack(f, relay, retry, 'completed', {
+      taskResult: { status: 'succeeded', summary: 'Queue checked' },
+      upstreamSessionId: f.ids.native,
+    });
+    await f.service.peerFinished(HOST, f.ids.daemon, retry.message_id);
+    expect(daemonSession(f)).toMatchObject({ status: 'idle', activeMessageId: null });
+    await tickOwnedSchedules(f.db, f.keyring);
+    expect(runRow(f, run.id)).toMatchObject({ status: 'completed', recoveryCount: 1, messageId: retry.message_id });
+    expect(message(f, delivery.message_id)).toEqual(settled);
+    expect(message(f, towerRequest)).toMatchObject({ status: 'queued', attempts: 0, lastErrorCode: null });
+  });
+
+  it('waits for the reset the quota hook recorded and passes the quota gate before the fresh wake', async () => {
+    const t0 = startClock();
+    const reset = new Date(t0 + 2 * HOUR).toISOString();
+    const f = helperFixture('idle', { fullUntil: reset });
+    const relay = await relayFor(f);
+    // The relay's output check saw no capacity wording; only the hook knows.
+    const { run, delivery, settled } = await refusedWake(f, relay, { errorCode: 'native_outcome_ambiguous' }, reset);
+
+    await tickOwnedSchedules(f.db, f.keyring);
+    expect(runRow(f, run.id)).toMatchObject({
+      status: 'capacity_wait',
+      lastError: 'native_outcome_ambiguous',
+      recoveryCount: 0,
+      messageId: delivery.message_id,
+    });
+    expect(Date.parse(runRow(f, run.id).nextAttemptAt)).toBeGreaterThanOrEqual(Date.parse(reset));
+    expect(ownedRelayTargets(f.owner, relay.id, relay.token)).toBeNull();
+
+    // At the reset the quota gate still keeps its margin.
+    vi.setSystemTime(Date.parse(reset));
+    await tickOwnedSchedules(f.db, f.keyring);
+    expect(runRow(f, run.id)).toMatchObject({ status: 'capacity_wait', lastError: 'quota_wait', recoveryCount: 0 });
+    expect(wakes(f)).toHaveLength(1);
+
+    vi.setSystemTime(Date.parse(reset) + 2 * MINUTE);
+    await renewRelay(f, relay);
+    await tickOwnedSchedules(f.db, f.keyring);
+    const retried = runRow(f, run.id);
+    expect(retried).toMatchObject({ status: 'queued', recoveryCount: 1, quotaRecovery: { attempts: 1, reset_at: reset } });
+    expect(message(f, retried.messageId!)).toMatchObject({
+      kind: 'schedule',
+      status: 'queued',
+      clientMessageId: retryClientMessageId(run.id, 1),
+    });
+    expect(message(f, delivery.message_id)).toEqual(settled);
+    const retry = (await relayClaim(f, relay))!;
+    expect(retry).toMatchObject({ message_id: retried.messageId, kind: 'schedule' });
+    await ack(f, relay, retry, 'accepted');
+    await ack(f, relay, retry, 'completed', { taskResult: { status: 'succeeded', summary: 'Queue checked' } });
+    await tickOwnedSchedules(f.db, f.keyring);
+    expect(runRow(f, run.id)).toMatchObject({ status: 'completed', recoveryCount: 1 });
+  });
+
+  it('retries a once wake, keeps its next_due_at null and pauses the schedule when the recovery limit is spent', async () => {
+    const t0 = startClock();
+    const f = helperFixture('idle', { kind: 'once', maxRecoveryAttempts: 1 });
+    const relay = await relayFor(f);
+    const { run } = await refusedWake(f, relay, { errorCode: 'schedule_capacity' });
+    await tickOwnedSchedules(f.db, f.keyring);
+    expect(runRow(f, run.id)).toMatchObject({ status: 'capacity_wait', recoveryCount: 0 });
+    expect(scheduleRow(f)).toMatchObject({ enabled: 1, nextDueAt: null });
+    // A once schedule waits at least its five-minute base before the retry.
+    expect(Date.parse(runRow(f, run.id).nextAttemptAt)).toBeGreaterThanOrEqual(t0 + 5 * MINUTE);
+    vi.setSystemTime(t0 + 10 * MINUTE);
+    await tickOwnedSchedules(f.db, f.keyring);
+    const retried = runRow(f, run.id);
+    expect(retried).toMatchObject({ status: 'queued', recoveryCount: 1 });
+    expect(scheduleRow(f)).toMatchObject({ enabled: 1, nextDueAt: null });
+
+    // The fresh wake meets the limit again: the budget of one recovery is spent.
+    const retry = (await relayClaim(f, relay))!;
+    expect(retry.message_id).toBe(retried.messageId);
+    await ack(f, relay, retry, 'accepted');
+    await childFails(f, retry.message_id);
+    await ack(f, relay, retry, 'ambiguous', { errorCode: 'schedule_capacity' });
+    await tickOwnedSchedules(f.db, f.keyring);
+    expect(runRow(f, run.id)).toMatchObject({
+      status: 'blocked',
+      lastError: 'recovery_limit_reached',
+      recoveryCount: 1,
+      messageId: retry.message_id,
+    });
+    expect(scheduleRow(f)).toMatchObject({ enabled: 0, pauseReason: 'recovery_limit_reached', nextDueAt: null, version: 2 });
+    vi.setSystemTime(t0 + 2 * HOUR);
+    await tickOwnedSchedules(f.db, f.keyring);
+    expect(wakes(f)).toHaveLength(2);
+  });
+
+  it('pausing cancels a run that waits for the reset, and nothing is woken', async () => {
+    const t0 = startClock();
+    const f = helperFixture('idle');
+    const relay = await relayFor(f);
+    const { run, delivery, settled } = await refusedWake(f, relay, { errorCode: 'schedule_capacity' });
+    await tickOwnedSchedules(f.db, f.keyring);
+    expect(runRow(f, run.id).status).toBe('capacity_wait');
+    await mutateOwnedSchedule(f.db, f.keyring, 'update', SCHEDULE, 'agent:test', { enabled: false }, 1);
+    expect(runRow(f, run.id).status).toBe('canceled');
+    vi.setSystemTime(t0 + 2 * HOUR);
+    await tickOwnedSchedules(f.db, f.keyring);
+    expect(runRow(f, run.id).status).toBe('canceled');
+    expect(wakes(f)).toHaveLength(1);
+    expect(message(f, delivery.message_id)).toEqual(settled);
+  });
+
+  it('a policy update replaces a run that waits for the reset', async () => {
+    startClock();
+    const f = helperFixture('idle');
+    const relay = await relayFor(f);
+    const { run, delivery, settled } = await refusedWake(f, relay, { errorCode: 'schedule_capacity' });
+    await tickOwnedSchedules(f.db, f.keyring);
+    expect(runRow(f, run.id).status).toBe('capacity_wait');
+    await mutateOwnedSchedule(f.db, f.keyring, 'update', SCHEDULE, 'agent:test', { max_recovery_attempts: 5 }, 1);
+    expect(runRow(f, run.id)).toMatchObject({ status: 'canceled', lastError: REPLACED_BY_UPDATE });
+    await tickOwnedSchedules(f.db, f.keyring);
+    const replacement = runs(f).find((row) => row.id !== run.id)!;
+    expect(replacement).toMatchObject({ status: 'queued', recoveryCount: 0, maxRecoveryAttempts: 5 });
+    expect(message(f, replacement.messageId!).clientMessageId).toBe(replacement.id);
+    expect(message(f, delivery.message_id)).toEqual(settled);
+    // The helper the refused turn left `unknown` takes the replacement's wake.
+    expect((await relayClaim(f, relay))?.message_id).toBe(replacement.messageId);
+  });
+});
+
+describe('stale sweep and persistent one-shot wakes (d693ac89)', () => {
+  async function dormantSince(f: Fixture, iso: string) {
+    await mutateOwnerState(f.owner, {
+      kind: 'fixture.dormant',
+      payload: {},
+      prepare(c) {
+        stageUpdate(c, 'agentBusAddresses', f.ids.helper, { lastSeenAt: iso });
+        return null;
+      },
+    });
+  }
+  async function persistence(f: Fixture, persistent: 0 | 1) {
+    await mutateOwnerState(f.owner, {
+      kind: 'fixture.persistence',
+      payload: {},
+      prepare(c) {
+        stageUpdate(c, 'agentSchedules', SCHEDULE, { persistent });
+        return null;
+      },
+    });
+  }
+
+  it('keeps a persistent one-shot whose wake waits for an agent dormant for days', async () => {
+    const f = helperFixture('unknown', { kind: 'once' });
+    await makeDue(f);
+    await tickOwnedSchedules(f.db, f.keyring);
+    const [run] = f.state.snapshot().table('agentScheduleRuns').by('scheduleId', SCHEDULE);
+    expect(run).toMatchObject({ status: 'queued' });
+    expect(scheduleRow(f)).toMatchObject({ nextDueAt: null, enabled: 1 });
+    await dormantSince(f, at(-3 * 24 * HOUR));
+    expect(await sweepOwnedSchedules(f.db)).toEqual([]);
+    expect(scheduleRow(f)).toMatchObject({ enabled: 1, deletedAt: null });
+    expect(runRow(f, run!.id).status).toBe('queued');
+    // The helper the failed run left `unknown` still takes that wake.
+    const relay = await relayFor(f);
+    expect((await relayClaim(f, relay))?.message_id).toBe(run!.messageId);
+  });
+
+  it('still deletes an ordinary one-shot whose wake waits for an agent gone for a day', async () => {
+    const f = helperFixture('idle', { kind: 'once' });
+    await persistence(f, 0);
+    await makeDue(f);
+    await tickOwnedSchedules(f.db, f.keyring);
+    await dormantSince(f, at(-25 * HOUR));
+    expect(await sweepOwnedSchedules(f.db)).toEqual([{ id: SCHEDULE, action: 'expired' }]);
+    // A deleted schedule leaves the owner's working set.
+    const row = f.state.snapshot().table('agentSchedules').get(SCHEDULE);
+    expect(row === undefined || row.deletedAt !== null).toBe(true);
   });
 });
