@@ -725,11 +725,10 @@ and reject controls requiring exact telemetry instead of inventing values.
   Fresh 5-hour and weekly terminal quota bars mark elapsed time and color usage
   beyond that share amber. Monthly windows show usage and the reset countdown.
   From cxx 0.9.209, an answer carrying `quota_pool` (more than one account)
-  also lists every account under the bar. The list uses the clx/cdx rows and
-  dim pool note (see `docs/interface-clx.md` → *Pools on the card, `status`,
+  also lists every account under the bar. The list uses the clx/cdx rows (see `docs/interface-clx.md` → *Pools on the card, `status`,
   `doctor` and the statusline*). The bound account is the leased one, even when
   the `/auth` answer predates the lease. Grok and Kimi keep any emulated-budget
-  "pause" suggestion, because their run stays on its account. From cxx 0.9.219 a server that computes quota pace adds a dim `Pace: <line>` under the pool note and `pace | verdict=… | <line>` in the minimal form (see `docs/interface-clx.md` → *Quota pace*). Kimi pace always uses the window average (no stored history), so its confidence is low.
+  "pause" suggestion, because their run stays on its account. From cxx 0.9.219 a server that computes quota pace adds a dim `Pace: <line>` under the account rows and `pace | verdict=… | <line>` in the minimal form (see `docs/interface-clx.md` → *Quota pace*). Kimi pace always uses the window average (no stored history), so its confidence is low.
 
 ## Intentional deltas
 

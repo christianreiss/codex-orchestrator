@@ -50,7 +50,7 @@ func TestPoolWithHeadroomListsAccountsWithoutQuotaAttention(t *testing.T) {
 	if len(got.QuotaAccounts) != 2 || !got.QuotaAccounts[0].Bound || got.QuotaAccounts[0].Note != "in use" || got.QuotaAccounts[1].Short != nil || got.QuotaAccounts[1].Weekly != nil {
 		t.Fatalf("account rows = %+v", got.QuotaAccounts)
 	}
-	if !strings.Contains(got.QuotaNote, "Account pool: 2 accounts; policy auto/balanced; bound #1.") || !strings.Contains(got.QuotaNote, "keep working") {
+	if got.QuotaNote != "" {
 		t.Fatalf("pool note = %q", got.QuotaNote)
 	}
 	var buf bytes.Buffer
@@ -59,7 +59,6 @@ func TestPoolWithHeadroomListsAccountsWithoutQuotaAttention(t *testing.T) {
 	for _, want := range []string{
 		"account | id=1 | label=email@christian-reiss.example | 5h=12% | 7d=87% | bound=true | in use",
 		"account | id=8 | label=christian.reiss@dalason.example | usage=none",
-		"quota | Account pool: 2 accounts",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("minimal card misses %q:\n%s", want, buf.String())
@@ -169,10 +168,8 @@ func TestStatusPoolShowsBindingAndPendingSwitch(t *testing.T) {
 	if !got.QuotaAccounts[1].Target || got.QuotaAccounts[1].Note != "switching here" {
 		t.Fatalf("pending target = %+v", got.QuotaAccounts[1])
 	}
-	for _, want := range []string{"policy manual", "bound #1 (generation 3)", "switch to #8 christian.reiss@dalason.example pending (host), within seconds at the next request"} {
-		if !strings.Contains(got.QuotaNote, want) {
-			t.Fatalf("status note misses %q: %q", want, got.QuotaNote)
-		}
+	if !got.QuotaAccounts[0].Bound || got.QuotaNote != "" {
+		t.Fatalf("status shows pool prose: bound=%v note=%q", got.QuotaAccounts[0].Bound, got.QuotaNote)
 	}
 }
 

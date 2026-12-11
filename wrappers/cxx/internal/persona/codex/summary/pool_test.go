@@ -35,8 +35,8 @@ func TestCodexPoolWithHeadroomListsAccountsWithoutWarning(t *testing.T) {
 	if len(got.QuotaAccounts) != 2 || !got.QuotaAccounts[0].Bound || got.QuotaAccounts[0].Note != "in use" {
 		t.Fatalf("rows = %+v", got.QuotaAccounts)
 	}
-	// Codex has no live switch: the server's message names the next launch.
-	if !strings.Contains(got.QuotaNote, "Account pool: 2 accounts; policy auto/balanced; bound #2.") || !strings.Contains(got.QuotaNote, "the next launch uses the pool policy") {
+	// The rows say it all; no pool prose under them (operator decision 2026-12-11).
+	if got.QuotaNote != "" {
 		t.Fatalf("note = %q", got.QuotaNote)
 	}
 	var out bytes.Buffer

@@ -180,7 +180,7 @@ func TestStartupScreenListsThePoolForTheLeasedAccount(t *testing.T) {
 	if len(ui.QuotaAccounts) != 2 || ui.QuotaAccounts[0].Bound || !ui.QuotaAccounts[1].Bound || ui.QuotaAccounts[1].Note != "in use" {
 		t.Fatalf("accounts = %+v", ui.QuotaAccounts)
 	}
-	if !strings.Contains(ui.QuotaNote, "Account pool: 2 accounts; policy auto/balanced; bound #7.") {
+	if strings.Contains(ui.QuotaNote, "Account pool") {
 		t.Fatalf("note = %q", ui.QuotaNote)
 	}
 	in.Auth.QuotaPool = nil

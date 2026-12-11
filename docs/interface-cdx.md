@@ -2231,7 +2231,7 @@ by restart*), so the differences are:
 - The card of an unbound scope names the account the next launch would use
   (`next launch`).
 - From cxx 0.9.219 a server that computes quota pace adds a dim
-  `Pace: <line>` under the pool note, `pace | verdict=… | <line>` in the
+  `Pace: <line>` under the account rows, `pace | verdict=… | <line>` in the
   minimal form and `; pace <verdict>` on the doctor `Accounts` row (advisory,
   no severity change). See `docs/interface-clx.md` → *Quota pace*. Codex pace
   rates come from the stored ChatGPT usage history.

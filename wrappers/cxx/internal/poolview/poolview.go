@@ -480,46 +480,26 @@ func (s *State) PendingText() string {
 	return text + ", at the next launch"
 }
 
-// Note is the dim line under the account rows: policy, binding, pending
-// switch and the server's recommendation when the pool has room or is full.
+// Note is the dim line under the account rows. The rows already show every
+// account, the bound one, a pending switch target and which are at their
+// limit, so the note carries only what they cannot: a pending credentials
+// repair and the server's pause advice when no account has room. Policy,
+// binding and the server's routine pool message stay off the card (operator
+// decision 2026-12-11: too much text); `accounts list` shows them.
 func (s *State) Note(limit int) string {
 	if !s.Multi() {
 		return ""
 	}
-	parts := []string{fmt.Sprintf("Account pool: %d accounts", len(s.Accounts))}
-	if policy := s.PolicyText(); policy != "" {
-		parts = append(parts, policy)
-	}
-	if s.BoundID > 0 {
-		bound := "bound " + fmt.Sprintf("#%d", s.BoundID)
-		if s.Generation != nil {
-			bound += fmt.Sprintf(" (generation %d)", *s.Generation)
-		}
-		parts = append(parts, bound)
-	}
-	if pending := s.PendingText(); pending != "" {
-		parts = append(parts, pending)
-	}
+	parts := []string{}
 	if repair := s.RepairText(time.Now()); repair != "" {
-		parts = append(parts, repair)
+		parts = append(parts, "Account pool: "+repair+".")
 	}
-	text := strings.Join(parts, "; ") + "."
-	if s.HasHeadroom(limit) {
-		// The server's message is worth repeating when it plans a move or
-		// names the pool; "Account X is at N%" only restates the rows.
-		message, action := "", ""
-		if r := s.Recommendation; r != nil {
-			message, action = strings.TrimSpace(r.Message), strings.ToLower(strings.TrimSpace(r.Action))
+	if !s.HasHeadroom(limit) {
+		if r := s.Recommendation; r != nil && strings.EqualFold(strings.TrimSpace(r.Action), "pause") && strings.TrimSpace(r.Message) != "" {
+			parts = append(parts, strings.TrimSpace(r.Message))
 		}
-		if message != "" && action != "pause" && (action == "switch" || strings.Contains(message, "pool:")) {
-			text += " " + message
-		} else {
-			text += " Another account has headroom; keep working."
-		}
-	} else if r := s.Recommendation; r != nil && strings.EqualFold(strings.TrimSpace(r.Action), "pause") && strings.TrimSpace(r.Message) != "" {
-		text += " " + strings.TrimSpace(r.Message)
 	}
-	return text
+	return strings.Join(parts, " ")
 }
 
 // usageText is the compact per-account usage of the doctor row:

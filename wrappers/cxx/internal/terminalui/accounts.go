@@ -41,30 +41,50 @@ func accountMarker(caps Caps, a QuotaAccount) string {
 	return " "
 }
 
-func accountUsageText(a QuotaAccount) string {
+// usageCell is one window's percentage, or "-" without a reading.
+func usageCell(v *int) string {
+	if v == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%d%%", clampPct(*v))
+}
+
+// usageWidths are the widest 5h and 7d cells of the pool, so every row's
+// "7d" and note start in the same column whatever the 5h value is.
+type usageWidths struct{ short, weekly int }
+
+func poolUsageWidths(rows []QuotaAccount) usageWidths {
+	w := usageWidths{short: 1, weekly: 1}
+	for _, a := range rows {
+		if a.Short == nil && a.Weekly == nil {
+			continue
+		}
+		w.short = max(w.short, len(usageCell(a.Short)))
+		w.weekly = max(w.weekly, len(usageCell(a.Weekly)))
+	}
+	return w
+}
+
+func accountUsageText(a QuotaAccount, w usageWidths) string {
 	if a.Short == nil && a.Weekly == nil {
 		return "no reading"
 	}
-	cell := func(v *int) string {
-		if v == nil {
-			return "-"
-		}
-		return fmt.Sprintf("%d%%", clampPct(*v))
-	}
-	return "5h " + cell(a.Short) + "  7d " + cell(a.Weekly)
+	return "5h " + PadRight(usageCell(a.Short), w.short) + "  7d " + PadRight(usageCell(a.Weekly), w.weekly)
 }
 
-func accountUsageStyled(caps Caps, a QuotaAccount) string {
+func accountUsageStyled(caps Caps, a QuotaAccount, w usageWidths) string {
 	if a.Short == nil && a.Weekly == nil {
 		return caps.Palette.Dim + "no reading" + caps.Palette.Reset
 	}
-	cell := func(v *int) string {
+	cell := func(v *int, width int) string {
+		text := usageCell(v)
+		pad := strings.Repeat(" ", max(0, width-len(text)))
 		if v == nil {
-			return caps.Palette.Dim + "-" + caps.Palette.Reset
+			return caps.Palette.Dim + text + caps.Palette.Reset + pad
 		}
-		return tonePalette(caps, classifyPct(*v, a.WarnAtPct, a.BlockAtPct)) + fmt.Sprintf("%d%%", clampPct(*v)) + caps.Palette.Reset
+		return tonePalette(caps, classifyPct(*v, a.WarnAtPct, a.BlockAtPct)) + text + caps.Palette.Reset + pad
 	}
-	return caps.Palette.Dim + "5h " + caps.Palette.Reset + cell(a.Short) + caps.Palette.Dim + "  7d " + caps.Palette.Reset + cell(a.Weekly)
+	return caps.Palette.Dim + "5h " + caps.Palette.Reset + cell(a.Short, w.short) + caps.Palette.Dim + "  7d " + caps.Palette.Reset + cell(a.Weekly, w.weekly)
 }
 
 // formatAccountLines renders the pool as aligned rows within width:
@@ -86,11 +106,12 @@ func formatAccountLines(caps Caps, rows []QuotaAccount, width int) []string {
 		}
 		return CleanInline(s)
 	}
+	cells := poolUsageWidths(rows)
 	idWidth, labelWidth, usageWidth, noteWidth := 0, 0, 0, 0
 	for _, a := range rows {
 		idWidth = max(idWidth, len(strconv.FormatInt(a.ID, 10))+1)
 		labelWidth = max(labelWidth, VisibleWidth(clean(a.Label)))
-		usageWidth = max(usageWidth, VisibleWidth(accountUsageText(a)))
+		usageWidth = max(usageWidth, VisibleWidth(accountUsageText(a, cells)))
 		noteWidth = max(noteWidth, VisibleWidth(clean(a.Note)))
 	}
 	headWidth := 2 + idWidth + 2 // marker, space, id, gap
@@ -104,7 +125,7 @@ func formatAccountLines(caps Caps, rows []QuotaAccount, width int) []string {
 	lines := make([]string, 0, len(rows))
 	for _, a := range rows {
 		head := accountMarker(caps, a) + " " + caps.Palette.Bold + PadRight("#"+strconv.FormatInt(a.ID, 10), idWidth) + caps.Palette.Reset + "  "
-		usage := accountUsageStyled(caps, a) + strings.Repeat(" ", usageWidth-VisibleWidth(accountUsageText(a)))
+		usage := accountUsageStyled(caps, a, cells) + strings.Repeat(" ", usageWidth-VisibleWidth(accountUsageText(a, cells)))
 		note := clean(a.Note)
 		tone := a.NoteTone
 		if tone == "" {

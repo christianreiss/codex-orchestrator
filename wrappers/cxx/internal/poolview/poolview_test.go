@@ -88,9 +88,16 @@ func TestRowsAndNoteDescribeBindingAndPendingSwitch(t *testing.T) {
 	if rows[2].Note != "paused" || rows[2].NoteTone != terminalui.ToneWarn {
 		t.Fatalf("paused row = %+v", rows[2])
 	}
-	note := s.Note(95)
-	if note != "Account pool: 3 accounts; policy manual; bound #1 (generation 4); switch to #8 b@example.com pending (policy), at the next launch. Another account has headroom; keep working." {
+	// The rows carry binding, target and limits; the note stays empty
+	// (operator decision 2026-12-11: no pool prose on the card).
+	if note := s.Note(95); note != "" {
 		t.Fatalf("note = %q", note)
+	}
+	// Only a pending repair and the server's pause advice remain.
+	full := State{BoundID: 1, Accounts: []Account{account(1, f(99)), account(8, f(98))},
+		Recommendation: &Recommendation{Action: "pause", Message: "Every account is at its limit; pause until 15:40."}}
+	if note := full.Note(95); note != "Every account is at its limit; pause until 15:40." {
+		t.Fatalf("full pool note = %q", note)
 	}
 	// Unbound scope (codex before its first launch): the launch pick is named.
 	unbound := State{LaunchID: 8, Accounts: []Account{account(1, f(50)), account(8, nil)}}

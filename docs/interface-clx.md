@@ -2858,20 +2858,23 @@ single account keeps the previous output unchanged.
   `reported <age> ago`. The minimal form prints one
   `account | id=… | label=… | 5h=…% | 7d=…% | bound=true | switch_target=true | <state>`
   line per account.
-  - A dim note follows the rows: account count, policy, bound account, and any
-    pending switch ("within seconds at the next request" for Claude; with live
-    switching on, "at the next idle point, by restarting the backend" for Codex
-    and Kimi and "live, once its Grok sessions are idle" for Grok; "at the next
-    launch" otherwise). From cxx 0.9.223 no CLI answer, agent tool note or help
-    text says a switch waits for a "turn boundary".
-  - If another account has headroom, the note adds the server's plan
-    (`switch`, or a message naming the pool). Otherwise it says "Another
-    account has headroom; keep working."
-  - A `pause` recommendation, meaning the whole pool is full, is printed as
-    the server sends it.
+  - The `5h` and `7d` cells are padded to the widest value in the pool, so the
+    `7d` column and the state line up whatever the 5h cell shows (`-`, `0%`,
+    `100%`; cxx 0.9.245).
+  - From cxx 0.9.245 no prose note follows the rows (operator decision
+    2026-12-11: the rows already show binding, target and limits). Account
+    count, policy, binding generation, a pending switch's timing and the
+    server's routine pool message are left to `accounts list`. Only two
+    things remain under the rows: a pending credentials repair
+    ("Account pool: credentials file not yet on #N …") and a `pause`
+    recommendation, meaning the whole pool is full, printed as the server
+    sends it. The orange quota warning no longer repeats the pool message
+    either; a local "pause" suggestion is simply dropped while another account
+    has room. From cxx 0.9.223 no CLI answer, agent tool note or help text says
+    a switch waits for a "turn boundary".
   - `status` also reads `GET /auth/accounts` with the scope's live session, so
-    it shows the binding generation and a pending switch. A failed read keeps
-    the `/auth` answer's pool.
+    its rows mark a pending switch target. A failed read keeps the `/auth`
+    answer's pool.
 - **No false alarms while the pool has headroom.**
   - A high reading or forecast on the bound account no longer raises
     `quota high`, "needs attention" or the forecast escalation. The forecast
@@ -2915,7 +2918,7 @@ renders these strings; it computes nothing. An older server omits them and the
 output is unchanged byte for byte. Like the pool rows, pace appears only for a
 pool of more than one account.
 
-- **Card and `status`.** A dim `Pace: <line>` follows the pool note, e.g.
+- **Card and `status`.** A dim `Pace: <line>` follows the account rows, e.g.
   `Pace: Room to spare: 52 points expire unused at 0.67/h; 1.1-2.7/h uses them`.
   The minimal form adds `pace | verdict=room | <line>`. `status` falls back to
   the `/auth` answer's pace when `GET /auth/accounts` carries none.

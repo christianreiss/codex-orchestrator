@@ -76,3 +76,30 @@ func TestAccountRowsWrapEveryNoteWhenTooNarrow(t *testing.T) {
 		t.Fatalf("ascii markers: %q", ascii)
 	}
 }
+
+func TestAccountColumnsLineUpWhatever5hShows(t *testing.T) {
+	pct := func(v int) *int { return &v }
+	rows := []QuotaAccount{
+		{ID: 1, Label: "Private", Short: nil, Weekly: pct(100), Note: "at limit"},
+		{ID: 8, Label: "DLS", Short: nil, Weekly: pct(0)},
+		{ID: 9, Label: "ICS", Short: pct(53), Weekly: pct(91), Bound: true, Note: "in use"},
+		{ID: 10, Label: "Buffies", Short: pct(69), Weekly: pct(28)},
+		{ID: 11, Label: "New"},
+	}
+	lines := formatAccountLines(Caps{UTF8: true}, rows, 100)
+	col := -1
+	for _, line := range lines[:4] {
+		cut := strings.Index(line, "7d ")
+		if cut < 0 {
+			t.Fatalf("no 7d cell: %q", line)
+		}
+		at := VisibleWidth(line[:cut]) // the bound marker is multi-byte
+		if col >= 0 && at != col {
+			t.Fatalf("7d column moves:\n%s", strings.Join(lines, "\n"))
+		}
+		col = at
+	}
+	if !strings.Contains(lines[4], "no reading") {
+		t.Fatalf("unread row: %q", lines[4])
+	}
+}

@@ -852,13 +852,12 @@ unparseable, or already passed reset keeps `Subscription quota usage is
 unavailable.` This does not enable quota hard-fail, automatic purchasing, or
 an extra provider call from the wrapper; from 2026-11-28 the server balances
 the pool by this reading (see below). From cxx 0.9.209, an answer carrying `quota_pool` (more than one account)
-also lists every account under the bar. The list uses the clx/cdx rows and
-dim pool note (see `docs/interface-clx.md` → *Pools on the card, `status`,
+also lists every account under the bar. The list uses the clx/cdx rows (see `docs/interface-clx.md` → *Pools on the card, `status`,
 `doctor` and the statusline*). The bound account is the leased one, even when
 the `/auth` answer predates the lease. A Grok launch that cannot switch live
 (headless, `--no-leader`, live switching off) keeps any emulated-budget
 "pause" suggestion, because its run stays on its account; Kimi keeps it
-too. From cxx 0.9.219 a server that computes quota pace adds a dim `Pace: <line>` under the pool note and `pace | verdict=… | <line>` in the minimal form (see `docs/interface-clx.md` → *Quota pace*). Grok pace always uses the window average (no stored history), so its confidence is low. The
+too. From cxx 0.9.219 a server that computes quota pace adds a dim `Pace: <line>` under the account rows and `pace | verdict=… | <line>` in the minimal form (see `docs/interface-clx.md` → *Quota pace*). Grok pace always uses the window average (no stored history), so its confidence is low. The
 provider-owned billing endpoint may change; source
 contract: [official CLI billing handler](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/extensions/billing.rs).
 
