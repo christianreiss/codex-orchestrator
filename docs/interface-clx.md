@@ -1414,6 +1414,14 @@ sent with the new account, which may belong to another organization. Turn it
 off where pool accounts span organizations that must not see each other's
 sessions. Claude-only: Codex, Grok and Kimi have no such guard.
 
+What a move does not carry over: grants that claude.ai ties to the signed-in
+account. Reported on 2026-12-09 (not reproduced separately): after a pool
+drain moved a running session to another account, the claude.ai artifacts
+connector refused further uploads for the rest of the session ("the
+signed-in account changed"), and an artifact made under the previous account
+could not be updated from it. The server sees no connector state, so a pool
+move cannot wait for it.
+
 `native_settings.fastMode: true` with the effective known model `claude-opus-4-8`
 (also its `[1m]` form) is rejected with HTTP 422 and
 `param: native_settings.fastMode`. Claude Code [2.1.316 release notes](https://github.com/anthropics/claude-code/releases/tag/v2.1.316)
@@ -2595,9 +2603,9 @@ watchdog's next attempt is not before it.
 No wrapper change; wire contract in `docs/interface-api.md` → *Account drain* and *Quota stops*.
 
 - **Drain.** An operator drains a Claude account to a weekly target (Accounts → "Drain…"). New
-  launches prefer it, scopes on it stay, a scope that has to leave a full account (soft ceiling)
-  goes to it first, and scopes of other accounts move onto it while it has room (every drain since
-  2026-11-30)
+  launches prefer it, scopes on it stay, and a scope that has to leave a full account (soft ceiling)
+  goes to it first and scopes of other accounts move onto it, both while it has 5 points of room
+  below its target (pull since 2026-11-30, the leave since 2026-12-11)
   (switch reason `drain`, shown as a plain string by the wrapper). At the target its scopes go
   back through the normal live switch. Under the `auto` policy the server also starts a drain to
   100 % by itself in the 24 h before an account's weekly reset (`started_by: "auto"`, *Auto-drain* in
