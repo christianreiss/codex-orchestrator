@@ -152,6 +152,16 @@ function buildProjectMemoryUri(slug: string, key: string): string {
   return `project://${encodeURIComponent(slug)}/memory/${encodeURIComponent(key)}`;
 }
 
+/**
+ * Whether a skill_list/skill_retrieve entry has stored support files: a
+ * source-owned bundle, or an authored Skill whose `bundle_sha256` is set
+ * because `skill_store` stored files with it.
+ */
+function hasStoredSkillFiles(skill: Record<string, unknown>): boolean {
+  const nonEmpty = (value: unknown) => typeof value === 'string' && value !== '';
+  return nonEmpty(skill['source_type']) || nonEmpty(skill['bundle_sha256']);
+}
+
 function buildSkillFileUri(slug: string, filePath: string): string {
   const segments = filePath.split('/').map((s) => encodeURIComponent(s));
   return `skill://${encodeURIComponent(slug)}/${segments.join('/')}`;
@@ -321,7 +331,7 @@ export class McpResourcesService {
         description: explicitOnly ? `[Explicit user invocation only] ${description}`.trim() : description,
         mimeType: 'text/markdown',
       });
-      if (typeof s['source_type'] === 'string' && s['source_type'] !== '') {
+      if (hasStoredSkillFiles(s)) {
         try {
           const files = await this.deps.skills.listFiles(slug, host, engine);
           for (const file of files.slice(0, SKILL_FILES_LIST_CAP)) {
@@ -432,9 +442,7 @@ export class McpResourcesService {
       }
       const skill = await this.deps.skills.retrieve(id, null, host, engine);
       const manifest = typeof skill['manifest'] === 'string' ? (skill['manifest'] as string) : JSON.stringify(skill);
-      const files = typeof skill['source_type'] === 'string' && skill['source_type'] !== ''
-        ? await this.deps.skills.listFiles(id, host, engine)
-        : [];
+      const files = hasStoredSkillFiles(skill) ? await this.deps.skills.listFiles(id, host, engine) : [];
       return {
         contents: [
           {

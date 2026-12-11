@@ -2,7 +2,7 @@ import { persistAuditLog } from './audit-log.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
 import { adminAudit } from '../control-plane/state/admin.js';
-import { upsertAuthoredSkill } from './skill-store.js';
+import { normalizeSkillFiles, upsertAuthoredSkill } from './skill-store.js';
 /**
  * Host-facing skills service. Mirrors the legacy SkillService for the host
  * surface (list / retrieve / store).
@@ -249,7 +249,14 @@ export class HostSkillsService {
       // coercion performed by renderSkillFile.
       const content = isSourceOwnedSkill(row) ? row.manifest : renderSkillFile(row);
       const renderedSha = createHash('sha256').update(content).digest('hex');
-      const sha = effectiveSkillDigest(row, renderedSha);
+      // An authored Skill with support files ships as a directory bundle. Its
+      // stored bundle digest covers the raw manifest, but the wrapper checks
+      // the digest over the rendered SKILL.md it writes, so compute that here.
+      const authoredFiles = isSourceOwnedSkill(row) ? [] : (filesBySkillId.get(row.id) ?? []);
+      const directory = isSourceOwnedSkill(row) || authoredFiles.length > 0;
+      const sha = authoredFiles.length
+        ? computeSkillBundleDigest([{ path: 'SKILL.md', sha256: renderedSha }, ...authoredFiles])
+        : effectiveSkillDigest(row, renderedSha);
       const have = digests[row.slug];
       const unchanged =
         typeof have === 'string' && SHA_RE.test(have) && safeHashEquals(sha, have.toLowerCase());
@@ -261,9 +268,7 @@ export class HostSkillsService {
               sha256: sha,
               status: 'updated',
               content,
-              ...(isSourceOwnedSkill(row)
-                ? { manifest_sha256: renderedSha, files: filesBySkillId.get(row.id) ?? [] }
-                : {}),
+              ...(directory ? { manifest_sha256: renderedSha, files: filesBySkillId.get(row.id) ?? [] } : {}),
             },
       );
     }
@@ -460,6 +465,7 @@ export class HostSkillsService {
     }
     assertSha256(typeof providedSha === 'string' ? providedSha : (providedSha ?? null), true, errors);
     if (Object.keys(errors).length) throw new ValidationError('Validation failed', { extra: { errors } });
+    const files = normalizeSkillFiles(payload['files']);
 
     const validatedSlug = typeof slugRaw === 'string' ? slugRaw : '';
     const validatedManifest = typeof manifestRaw === 'string' ? manifestRaw : '';
@@ -492,6 +498,7 @@ export class HostSkillsService {
         description: blankToNull(descriptionRaw),
         engine: null,
         sourceHostId: host.id,
+        files,
       },
       {
         command: { kind: 'host.skill.store', payload: { slug, sha, hostId: host.id } },
@@ -510,7 +517,11 @@ export class HostSkillsService {
       slug,
       uri: skillUri(slug),
       canonical_uri: skillUri(slug),
-      sha256: outcome.sha256,
+      // The same digest skill_list and skill_retrieve report: the bundle digest
+      // once the Skill has support files, the manifest digest otherwise.
+      sha256: outcome.bundleSha256 ?? outcome.sha256,
+      manifest_sha256: outcome.sha256,
+      files: outcome.fileCount,
       updated_at: outcome.updatedAt,
       managed: false,
     };
@@ -628,7 +639,7 @@ export class HostSkillsService {
         );
         if (snapshot) {
           rows.push(snapshot.row);
-          if (isSourceOwnedSkill(row)) filesBySkillId.set(row.id, snapshot.files);
+          if (isSourceOwnedSkill(row) || snapshot.files.length) filesBySkillId.set(row.id, snapshot.files);
         }
       }
       return { rows, filesBySkillId };
@@ -642,12 +653,14 @@ export class HostSkillsService {
       // Keep the JS deleted filter for db-fake and make the engine boundary part
       // of the snapshot before any source bundle is validated or exposed.
       const rows = selected.filter((row) => !row.deletedAt && (!engine || visibleToEngine(row, engine)));
-      const sourceSkillIds = new Set(rows.filter(isSourceOwnedSkill).map((row) => row.id));
+      // Source-owned bundles and authored Skills with support files both ship
+      // their files; only source-owned bundles get the integrity check below.
+      const liveSkillIds = new Set(rows.map((row) => row.id));
       const filesBySkillId = new Map<number, SkillFileView[]>();
-      if (sourceSkillIds.size > 0) {
+      if (liveSkillIds.size > 0) {
         const files = await tx.select().from(skillFiles).orderBy(asc(skillFiles.path));
         for (const file of files) {
-          if (!sourceSkillIds.has(file.skillId)) continue;
+          if (!liveSkillIds.has(file.skillId)) continue;
           const grouped = filesBySkillId.get(file.skillId) ?? [];
           grouped.push({ path: file.path, sha256: file.sha256, content: file.content });
           filesBySkillId.set(file.skillId, grouped);

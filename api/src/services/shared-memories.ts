@@ -624,7 +624,13 @@ export class SharedMemoriesService {
    * whole-body write. `expected_sha256` is required: it is checked against the
    * live body here, and then handed to `write`, which re-checks it under the
    * lock — an edit that lands between the two is a conflict, never a lost update.
-   * Labels (title, summary, tags, metadata) are carried over untouched.
+   *
+   * `old_text`/`new_text` come as a pair and may both be left out. Optional
+   * `title`, `summary` and `tags` replace those labels in the same revision;
+   * with no text pair that is a label-only change that leaves the body (and so
+   * its sha256) as it is. Labels not supplied, and `metadata` always, are
+   * carried over. `expected_sha256` guards the body only: labels are not part
+   * of the digest.
    */
   async replace(
     payload: Record<string, unknown>,
@@ -636,26 +642,36 @@ export class SharedMemoriesService {
     const oldText = payload['old_text'];
     const newText = payload['new_text'];
     const expected = payload['expected_sha256'];
-    if (typeof oldText !== 'string' || oldText === '') {
-      errors['old_text'] = ['old_text is required and must be a non-empty string'];
-    } else if (oldText.length > MAX_CONTENT_CHARS) {
-      errors['old_text'] = [`old_text must be ${MAX_CONTENT_CHARS} characters or fewer`];
+    // The text pair is optional as a whole, so a caller can change only the
+    // labels. Half a pair is still an error: it is never what the caller meant.
+    const textEdit = oldText !== undefined || newText !== undefined;
+    const labels: Record<string, unknown> = {};
+    for (const key of ['title', 'summary', 'tags'] as const) {
+      if (payload[key] !== undefined) labels[key] = payload[key];
     }
-    if (typeof newText !== 'string') {
-      errors['new_text'] = ['new_text is required and must be a string (it may be empty)'];
-    } else if (newText.length > MAX_CONTENT_CHARS) {
-      errors['new_text'] = [`new_text must be ${MAX_CONTENT_CHARS} characters or fewer`];
+    if (labels['title'] !== undefined) this.normalizeTitle(labels['title'], slug, errors);
+    if (labels['summary'] !== undefined) this.normalizeSummary(labels['summary'], errors);
+    if (labels['tags'] !== undefined) this.normalizeTags(labels['tags'], errors);
+    if (textEdit) {
+      if (typeof oldText !== 'string' || oldText === '') {
+        errors['old_text'] = ['old_text is required with new_text and must be a non-empty string'];
+      } else if (oldText.length > MAX_CONTENT_CHARS) {
+        errors['old_text'] = [`old_text must be ${MAX_CONTENT_CHARS} characters or fewer`];
+      }
+      if (typeof newText !== 'string') {
+        errors['new_text'] = ['new_text is required with old_text and must be a string (it may be empty)'];
+      } else if (newText.length > MAX_CONTENT_CHARS) {
+        errors['new_text'] = [`new_text must be ${MAX_CONTENT_CHARS} characters or fewer`];
+      }
+    } else if (!Object.keys(labels).some((key) => supplied(labels, key))) {
+      errors['old_text'] = [
+        'nothing to change: pass old_text and new_text, or at least one of title, summary or tags',
+      ];
     }
     if (typeof expected !== 'string' || expected.trim() === '') {
       errors['expected_sha256'] = ['expected_sha256 is required: pass the memory.sha256 you read'];
     }
-    if (
-      Object.keys(errors).length ||
-      slug === null ||
-      typeof oldText !== 'string' ||
-      typeof newText !== 'string' ||
-      typeof expected !== 'string'
-    ) {
+    if (Object.keys(errors).length || slug === null || typeof expected !== 'string') {
       throw new ValidationError('Validation failed', {
         extra: { errors: Object.keys(errors).length ? errors : { slug: ['slug is required'] } },
       });
@@ -670,10 +686,22 @@ export class SharedMemoriesService {
       );
     }
 
+    if (!textEdit) {
+      const result = await this.write(
+        { ...labels, slug, content: doc.content, expected_sha256: doc.contentSha256 },
+        host,
+        engine,
+      );
+      return { ...result, replacements: 0 };
+    }
+    // Validated above: a text edit reaching here has both strings.
+    const from = oldText as string;
+    const to = newText as string;
+
     // Overlapping matches count: "aa" in "aaa" is ambiguous, not unique.
     let occurrences = 0;
     let first = -1;
-    for (let at = doc.content.indexOf(oldText); at !== -1; at = doc.content.indexOf(oldText, at + 1)) {
+    for (let at = doc.content.indexOf(from); at !== -1; at = doc.content.indexOf(from, at + 1)) {
       if (first === -1) first = at;
       if (++occurrences > 1) break;
     }
@@ -691,8 +719,8 @@ export class SharedMemoriesService {
       });
     }
 
-    const content = doc.content.slice(0, first) + newText + doc.content.slice(first + oldText.length);
-    const result = await this.write({ slug, content, expected_sha256: doc.contentSha256 }, host, engine);
+    const content = doc.content.slice(0, first) + to + doc.content.slice(first + from.length);
+    const result = await this.write({ ...labels, slug, content, expected_sha256: doc.contentSha256 }, host, engine);
     return { ...result, replacements: 1 };
   }
 

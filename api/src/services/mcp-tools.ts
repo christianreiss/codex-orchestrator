@@ -784,16 +784,19 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
       definition: {
         name: 'shared_memory_replace',
         description:
-          'Correct one fact in a shared memory document without re-sending its body. Replaces exactly one occurrence of old_text with new_text (may be empty to delete the text) on the server. Fails when old_text occurs zero times or more than once, so include enough surrounding text to be unique. expected_sha256 is required: pass the memory.sha256 from shared_memory_read; a changed document is a conflict, so re-read and retry. Title, summary, tags and metadata are kept. Same size limit and revision history as shared_memory_write. For a larger rewrite use shared_memory_write; to add material use shared_memory_append.',
+          'Correct one fact in a shared memory document, or change its title, summary or tags, without re-sending its body. Replaces exactly one occurrence of old_text with new_text (may be empty to delete the text) on the server. Fails when old_text occurs zero times or more than once, so include enough surrounding text to be unique. old_text and new_text go together; leave both out to change only labels. Optional title, summary and tags replace those labels in the same revision (tags replace the whole list, [] clears it; an empty title or summary is ignored); labels you leave out and metadata are kept. Pass at least the text pair or one label. expected_sha256 is required: pass the memory.sha256 from shared_memory_read; a changed body is a conflict, so re-read and retry. The digest covers the body only, so a label-only change keeps memory.sha256 and does not detect another label change. Same size limit and revision history as shared_memory_write. For a larger rewrite use shared_memory_write; to add material use shared_memory_append.',
         inputSchema: {
           type: 'object',
           properties: {
             slug: { type: 'string' },
             old_text: { type: 'string' },
             new_text: { type: 'string', minLength: 0 },
+            title: { type: 'string' },
+            summary: { type: 'string' },
+            tags: { type: 'array', items: { type: 'string' } },
             expected_sha256: { type: 'string' },
           },
-          required: ['slug', 'old_text', 'new_text', 'expected_sha256'],
+          required: ['slug', 'expected_sha256'],
         },
       },
       handler: async (args, host, engine) => shared.replace(args, host, engine ?? null),
@@ -1726,7 +1729,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
     definition: {
       name: 'skill_store',
       description:
-        'Create, replace, or revive one shared canonical Skill manifest. Last-writer-wins; code-managed and source-managed Skills are read-only.',
+        'Create, replace, or revive one shared canonical Skill manifest. Last-writer-wins; code-managed and source-managed Skills are read-only. Optional files maps relative paths (e.g. scripts/bridge.py) to UTF-8 text and replaces the whole support-file set ({} removes all files); leave it out to keep the stored files. Agents read them with resource_read skill://{slug}/<path>, and hosts with native Skill folders get them beside SKILL.md. Paths must be canonical relative paths (no leading /, backslash, control characters, ., .., empty segments, whitespace around a segment, or SKILL.md); at most 256 files, 512 KiB each, 4 MiB together. With files, sha256 is the bundle digest over SKILL.md and every file, as in skill_list.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -1735,6 +1738,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
           manifest: { type: 'string' },
           display_name: { type: 'string' },
           description: { type: 'string' },
+          files: { type: 'object', additionalProperties: { type: 'string' } },
         },
         required: ['slug', 'manifest'],
       },

@@ -671,6 +671,43 @@ describe('owner canonical content metadata', () => {
     });
     expect(row()).toMatchObject({ displayName: 'Meta', engine: null, sourceHostId: 1, deletedAt: null });
   });
+  // Owner path of authored support files (skill_store `files`): rows land in
+  // owner RAM with their content held apart, the bundle digest follows every
+  // store, and reads and the native bundle see the files.
+  it('stores, keeps, serves and clears authored skill support files on the owner path', async () => {
+    const h = setup(),
+      hostSkills = new HostSkillsService(h.db),
+      host = { id: 1, fqdn: 'owner.test' } as Host;
+    const created = await hostSkills.store(
+      { slug: 'owner-files', manifest: '# Files', files: { 'scripts/run.py': 'print(1)\n' } },
+      host,
+    );
+    const row = () => h.state.snapshot().table('skills').by('slug', 'owner-files')[0]!;
+    const files = () => h.state.snapshot().table('skillFiles').by('skillId', row().id);
+    expect(created).toMatchObject({ status: 'created', files: 1, sha256: row().bundleSha256 });
+    expect(files().map((file) => file.path)).toEqual(['scripts/run.py']);
+    expect(files()[0]).not.toHaveProperty('content');
+    await expect(hostSkills.retrieveFile('owner-files', 'scripts/run.py', host)).resolves.toMatchObject({
+      content: 'print(1)\n',
+    });
+    const bundled = (await hostSkills.bundle(host, 'claude', {})).find((item) => item.slug === 'owner-files');
+    expect(bundled?.files).toEqual([expect.objectContaining({ path: 'scripts/run.py', content: 'print(1)\n' })]);
+
+    const before = row().bundleSha256;
+    await expect(hostSkills.store({ slug: 'owner-files', manifest: '# Files 2' }, host)).resolves.toMatchObject({
+      status: 'updated',
+      files: 1,
+    });
+    expect(row().bundleSha256).not.toBe(before);
+    expect(files()).toHaveLength(1);
+
+    await expect(hostSkills.store({ slug: 'owner-files', manifest: '# Files 2', files: {} }, host)).resolves.toMatchObject({
+      status: 'updated',
+      files: 0,
+    });
+    expect(row().bundleSha256).toBeNull();
+    expect(files()).toHaveLength(0);
+  });
   it('stages skill and Claude metadata without retaining content bodies', async () => {
     const h = setup(),
       skills = new SkillsService(h.db),

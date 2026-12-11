@@ -374,6 +374,143 @@ describe('HostSkillsService authored skill lifecycle', () => {
   });
 });
 
+describe('HostSkillsService authored support files', () => {
+  const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+  // No `name:` frontmatter, so the rendered SKILL.md differs from the stored
+  // manifest -- exactly the case where the two bundle digests diverge.
+  const manifest = '# Switch backup\n\nRun scripts/bridge.py.\n';
+  const bridge = 'print("bridge")\n';
+
+  it('stores files, reports the bundle digest everywhere and serves them over skill://', async () => {
+    const db = makeDb(false);
+    const service = new HostSkillsService(db as never);
+    const stored = await service.store(
+      { slug: 'switch-backup', manifest, files: { 'scripts/bridge.py': bridge, 'README.txt': 'notes' } },
+      host,
+    );
+    const bundleSha = computeSkillBundleDigest([
+      { path: 'SKILL.md', sha256: sha(manifest) },
+      { path: 'README.txt', sha256: sha('notes') },
+      { path: 'scripts/bridge.py', sha256: sha(bridge) },
+    ]);
+    expect(stored).toMatchObject({ status: 'created', sha256: bundleSha, manifest_sha256: sha(manifest), files: 2 });
+    expect(db.tables.get(skillsTable)?.[0]).toMatchObject({ bundleSha256: bundleSha });
+    expect(db.tables.get(skillFilesTable)?.map((row) => row['path']).sort()).toEqual(['README.txt', 'scripts/bridge.py']);
+
+    expect((await service.listSkills(host, 'codex')).skills.find((s) => s['slug'] === 'switch-backup')).toMatchObject({
+      sha256: bundleSha,
+      manifest_sha256: sha(manifest),
+      managed: false,
+    });
+    expect(await service.retrieve('switch-backup', bundleSha, host)).toMatchObject({ status: 'unchanged' });
+    await expect(service.retrieveFile('switch-backup', 'scripts/bridge.py', host)).resolves.toMatchObject({
+      content: bridge,
+      sha256: sha(bridge),
+    });
+
+    const resources = new McpResourcesService({
+      memories: {} as never,
+      projects: { listProjects: async () => ({ projects: [] }) } as never,
+      skills: service,
+    });
+    const uris = (await resources.list(host, 'codex')).map((r) => r.uri);
+    expect(uris).toEqual(expect.arrayContaining(['skill://switch-backup', 'skill://switch-backup/scripts/bridge.py']));
+    const read = (await resources.read('skill://switch-backup', host, 'codex')) as { contents: Array<{ text: string }> };
+    expect(read.contents[0]!.text).toContain('skill://switch-backup/<path>');
+  });
+
+  it('reads back every accepted path, including URI-special characters, through the listed URI', async () => {
+    const service = new HostSkillsService(makeDb(false) as never);
+    const files = { 'notes #1.md': 'hash', 'q?a/100% done.txt': 'percent', 'ümlaut/ä b.py': 'unicode' };
+    await service.store({ slug: 'switch-backup', manifest, files }, host);
+    const resources = new McpResourcesService({
+      memories: {} as never,
+      projects: { listProjects: async () => ({ projects: [] }) } as never,
+      skills: service,
+    });
+    const listed = (await resources.list(host, 'codex')).filter((r) => r.uri.startsWith('skill://switch-backup/'));
+    expect(listed).toHaveLength(3);
+    for (const resource of listed) {
+      const path = resource.name.slice('switch-backup/'.length);
+      const read = (await resources.read(resource.uri, host, 'codex')) as { contents: Array<{ text: string }> };
+      expect(read.contents[0]!.text).toBe(files[path as keyof typeof files]);
+    }
+  });
+
+  it('ships a directory bundle the wrapper can verify against the rendered SKILL.md', async () => {
+    const db = makeDb(false);
+    const service = new HostSkillsService(db as never);
+    await service.store({ slug: 'switch-backup', manifest, files: { 'scripts/bridge.py': bridge } }, host);
+    const item = (await service.bundle(host, 'grok', {})).find((entry) => entry.slug === 'switch-backup')!;
+    expect(item.content).toContain('name: switch-backup');
+    // The wrapper's checks: SKILL.md against manifest_sha256, the envelope
+    // sha256 against the bundle digest over what it writes.
+    expect(item.manifest_sha256).toBe(sha(item.content!));
+    expect(item.files).toEqual([{ path: 'scripts/bridge.py', sha256: sha(bridge), content: bridge }]);
+    expect(item.sha256).toBe(
+      computeSkillBundleDigest([
+        { path: 'SKILL.md', sha256: sha(item.content!) },
+        { path: 'scripts/bridge.py', sha256: sha(bridge) },
+      ]),
+    );
+    expect((await service.bundle(host, 'grok', { 'switch-backup': item.sha256 }))[0]).toMatchObject({
+      status: 'unchanged',
+    });
+  });
+
+  it('keeps files on a manifest-only store, replaces the set when sent and clears it with {}', async () => {
+    const db = makeDb(false);
+    const service = new HostSkillsService(db as never);
+    const first = await service.store({ slug: 'switch-backup', manifest, files: { 'scripts/bridge.py': bridge } }, host);
+    await expect(
+      service.store({ slug: 'switch-backup', manifest, files: { 'scripts/bridge.py': bridge } }, host),
+    ).resolves.toMatchObject({ status: 'unchanged', sha256: first['sha256'] });
+
+    const second = await service.store({ slug: 'switch-backup', manifest: manifest + 'More.\n' }, host);
+    expect(second).toMatchObject({ status: 'updated', files: 1 });
+    expect(second['sha256']).not.toBe(first['sha256']);
+    expect(db.tables.get(skillFilesTable)).toHaveLength(1);
+
+    const third = await service.store(
+      { slug: 'switch-backup', manifest: manifest + 'More.\n', files: { 'scripts/bridge.py': 'print(2)\n' } },
+      host,
+    );
+    expect(third).toMatchObject({ status: 'updated', files: 1 });
+    expect(db.tables.get(skillFilesTable)?.[0]).toMatchObject({ content: 'print(2)\n' });
+
+    const cleared = await service.store({ slug: 'switch-backup', manifest: manifest + 'More.\n', files: {} }, host);
+    expect(cleared).toMatchObject({ status: 'updated', files: 0, sha256: sha(manifest + 'More.\n') });
+    expect(db.tables.get(skillFilesTable)).toHaveLength(0);
+    expect(db.tables.get(skillsTable)?.[0]).toMatchObject({ bundleSha256: null });
+    const item = (await service.bundle(host, 'grok', {}))[0]!;
+    expect(item).not.toHaveProperty('files');
+    expect(item.sha256).toBe(sha(item.content!));
+  });
+
+  it('rejects paths the wrappers would refuse and oversized or non-text files', async () => {
+    const service = new HostSkillsService(makeDb(false) as never);
+    const errorFor = async (files: unknown) => {
+      try {
+        await service.store({ slug: 'switch-backup', manifest, files }, host);
+      } catch (err) {
+        return JSON.stringify((err as { extra?: { errors?: unknown } }).extra?.errors ?? {});
+      }
+      throw new Error('expected the store to reject');
+    };
+    for (const path of [
+      '../x', '/abs', 'a//b', './a', 'a/./b', 'a/', 'a\\b', 'nul\0x', 'tab\tx', 'SKILL.md', 'skill.MD', '',
+      ' lead.txt', 'trail.txt ', 'dir /x.txt',
+    ]) {
+      expect(await errorFor({ [path]: 'x' })).toMatch(/files/);
+    }
+    expect(await errorFor({ 'A.txt': 'x', 'a.txt': 'y' })).toMatch(/duplicate/);
+    expect(await errorFor({ lib: 'x', 'lib/util.py': 'y' })).toMatch(/file and a directory/);
+    expect(await errorFor({ 'a.txt': 3 })).toMatch(/must be a string/);
+    expect(await errorFor(['a.txt'])).toMatch(/object/);
+    expect(await errorFor({ 'big.txt': 'x'.repeat(512 * 1024 + 1) })).toMatch(/exceeds/);
+  });
+});
+
 describe('HostSkillsService source-owned skills', () => {
   const revision = 'a'.repeat(40);
   const sourceBase = {

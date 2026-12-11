@@ -30,7 +30,9 @@ inventory. Then follow the matching lifecycle below.
    \`description\` frontmatter plus the instructions. Do not store secrets,
    credentials, customer data, or hidden reasoning.
 3. Call \`skill_store\` with \`slug\`, \`manifest\`, and optional \`display_name\`
-   and \`description\`. The operation creates a missing Skill, updates a live Skill,
+   and \`description\`. Put helper scripts or references in \`files\` (relative
+   path to text, read back as \`skill://{slug}/<path>\`) instead of embedding them
+   in the manifest; \`files\` replaces the whole set and omitting it keeps it. The operation creates a missing Skill, updates a live Skill,
    or revives a soft-deleted Skill. It is last-writer-wins, so retrieve immediately
    before a deliberate update and do not claim an edit lock.
 4. Call \`skill_retrieve\` again and verify the returned manifest and SHA-256.
