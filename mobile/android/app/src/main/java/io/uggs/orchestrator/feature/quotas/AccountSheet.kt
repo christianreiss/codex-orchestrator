@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -55,15 +59,28 @@ import io.uggs.orchestrator.ui.theme.Space
 /**
  * The account detail sheet (PLAN §1.4): login sentence and proof gap, what the account is doing, sessions and
  * scopes, every window with absolute and relative reset, Kimi's month totals, the pace mark, "Open in console".
- * Read-only (decision #18). The sheet scrolls itself; it always shows the latest data of [account].
+ * With `auth.manage` on a server that supports it (operator decision 2026-12-11, superseding the read-only
+ * decision #18) it also drains, pauses, verifies and sets limits; sign-in, rename, remove, pool policy and
+ * scope switches stay in the console, which the read-only note says. The sheet scrolls itself; it always shows
+ * the latest data of [account]. [snackbar] shows the results here, because the screen's own host sits under
+ * the sheet.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AccountSheet(engine: EngineAccounts, account: Account, now: Long, onConsole: () -> Unit, onDismiss: () -> Unit) {
+fun AccountSheet(
+    engine: EngineAccounts,
+    account: Account,
+    state: QuotasUiState,
+    actions: AccountActions,
+    snackbar: SnackbarHostState,
+    onConsole: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val now = state.now
     val largeText = LocalDensity.current.fontScale > 1.15f
     AppSheet(onDismiss, Modifier.testTag("account-sheet")) {
-        // The details scroll; the read-only note and the actions stay pinned below them, so "Open in console"
-        // is never hidden under the fold of a long sheet (tablet landscape, font scale 2.0).
+        // The details scroll; the note, the actions and "Open in console" stay pinned below them, so they are
+        // never hidden under the fold of a long sheet (tablet landscape, font scale 2.0).
         Column(
             Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.s6).padding(bottom = Space.s4),
             verticalArrangement = Arrangement.spacedBy(Space.s5),
@@ -74,12 +91,13 @@ fun AccountSheet(engine: EngineAccounts, account: Account, now: Long, onConsole:
             Section(R.string.quotas_sheet_sessions) { SessionsSection(engine, account) }
             Section(R.string.quotas_sheet_windows) { WindowsSection(account, now) }
             account.paceMark?.let { mark -> Section(R.string.quotas_sheet_pace) { PaceMark(mark, account.paceMarkKind) } }
-            // Large text: only the actions stay pinned; the unchanging note scrolls with the details.
-            if (largeText) ReadOnlyNote()
+            // Large text: only "Open in console" stays pinned; the note and the account actions scroll with the details.
+            if (largeText) { ManageNote(state.manage); if (state.canManage) AccountActionButtons(engine.engine, account, state, actions) }
         }
         HorizontalDivider()
         Column(Modifier.fillMaxWidth().padding(horizontal = Space.s6).padding(top = Space.s3), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            if (!largeText) ReadOnlyNote()
+            SnackbarHost(snackbar)
+            if (!largeText) { ManageNote(state.manage); if (state.canManage) AccountActionButtons(engine.engine, account, state, actions) }
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s2, Alignment.End), verticalArrangement = Arrangement.spacedBy(Space.s1), itemVerticalAlignment = Alignment.CenterVertically) {
                 TextButton(onDismiss, Modifier.heightIn(min = Size.TouchMin).testTag("sheet-close")) { Text(stringResource(R.string.quotas_sheet_close)) }
                 Button(onConsole, Modifier.heightIn(min = Size.TouchMin).testTag("open-console")) {
@@ -92,9 +110,54 @@ fun AccountSheet(engine: EngineAccounts, account: Account, now: Long, onConsole:
     }
 }
 
+/** What stays in the console, and when the actions are missing, why. */
 @Composable
-private fun ReadOnlyNote() =
-    Text(stringResource(R.string.quotas_sheet_read_only), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun ManageNote(manage: ManageState) {
+    val text = when (manage) {
+        ManageState.Allowed -> R.string.quotas_sheet_read_only
+        ManageState.NoPermission -> R.string.quotas_sheet_read_only_permission
+        ManageState.NoServerSupport -> R.string.quotas_sheet_read_only_server
+        ManageState.Offline -> R.string.quotas_sheet_read_only_offline
+    }
+    Text(stringResource(text), Modifier.testTag("manage-note"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** Drain, pause, verify and limits of one account; every button waits while one of its actions runs. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AccountActionButtons(engine: String, account: Account, state: QuotasUiState, actions: AccountActions) {
+    val idle = !state.busy(account.id)
+    val draining = account.drain?.let { it.phase != "ended" } == true
+    val verifying = state.actions["verify:${account.id}"] == AccountAction.Running
+    val button = Modifier.heightIn(min = Size.TouchMin)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
+        FlowRow(Modifier.fillMaxWidth().testTag("account-actions"), horizontalArrangement = Arrangement.spacedBy(Space.s1), verticalArrangement = Arrangement.spacedBy(Space.s1), itemVerticalAlignment = Alignment.CenterVertically) {
+            if (account.drainMaxPercent != null) TextButton({ actions.openDialog(AccountDialogKind.Drain, engine, account.id) }, button.testTag("act-drain"), enabled = idle) {
+                Text(stringResource(if (draining) R.string.quotas_action_drain_change else R.string.quotas_action_drain))
+            }
+            if (draining) TextButton({ actions.openDialog(AccountDialogKind.StopDrain, engine, account.id) }, button.testTag("act-stop-drain"), enabled = idle) {
+                Text(stringResource(R.string.quotas_action_drain_stop))
+            }
+            when (account.state) {
+                "enabled" -> TextButton({ actions.openDialog(AccountDialogKind.Pause, engine, account.id) }, button.testTag("act-pause"), enabled = idle) { Text(stringResource(R.string.quotas_action_pause)) }
+                "paused" -> TextButton({ actions.resume(account.id) }, button.testTag("act-resume"), enabled = idle) { Text(stringResource(R.string.quotas_action_resume)) }
+            }
+            TextButton({ actions.verify(account.id) }, button.testTag("act-verify"), enabled = idle) {
+                if (verifying) CircularProgressIndicator(Modifier.size(Size.IconSmall), strokeWidth = 2.dp)
+                Text(stringResource(if (verifying) R.string.quotas_action_verifying else R.string.quotas_action_verify), Modifier.padding(start = if (verifying) Space.s2 else 0.dp))
+            }
+            TextButton({ actions.openDialog(AccountDialogKind.Limits, engine, account.id) }, button.testTag("act-limits"), enabled = idle) { Text(stringResource(R.string.quotas_action_limits)) }
+        }
+        // A failure of an action without a dialog (Resume, Verify) stays here until the next attempt or "Dismiss".
+        listOf("resume", "verify").forEach { verb ->
+            val failed = state.actions["$verb:${account.id}"] as? AccountAction.Failed ?: return@forEach
+            Row(Modifier.fillMaxWidth().testTag("act-failed:$verb"), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.quotas_action_failed, accountActionErrorText(failed.error)), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                TextButton({ actions.dismissFailure("$verb:${account.id}") }, button) { Text(stringResource(R.string.quotas_action_dismiss)) }
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

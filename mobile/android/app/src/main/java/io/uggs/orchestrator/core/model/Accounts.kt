@@ -133,6 +133,26 @@ data class Account(
     @SerialName("server_read") val serverRead: String? = null,
     @SerialName("pace_mark") val paceMark: Double? = null,
     @SerialName("pace_mark_kind") val paceMarkKind: String? = null,
+    /** Account actions (`account_actions_protocol` 1); every field is absent on an older server. */
+    val drain: AccountDrain? = null,
+    @SerialName("drain_min_percent") val drainMinPercent: Int = 50,
+    /** Null: the server offers no drain for this account's engine. */
+    @SerialName("drain_max_percent") val drainMaxPercent: Int? = null,
+    /** Null: no overdrive for this account. */
+    @SerialName("drain_overdrive_max_percent") val drainOverdriveMaxPercent: Int? = null,
+    /** The stored reserve (0..50); [reserveSuspended] says it is not held right now. */
+    @SerialName("reserve_configured_percent") val reserveConfiguredPercent: Int = 0,
+    @SerialName("reserve_suspended") val reserveSuspended: Boolean = false,
+)
+
+/** A drain of one account: `phase` is `open`, `queued`, `waiting`, `returning` or `ended`. */
+@Immutable
+@Serializable
+data class AccountDrain(
+    @SerialName("target_percent") val targetPercent: Int = 0,
+    val overdrive: Boolean = false,
+    val phase: String? = null,
+    @SerialName("started_at") val startedAt: String? = null,
 )
 
 @Immutable

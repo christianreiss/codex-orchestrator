@@ -38,6 +38,8 @@ data class Me(
     @SerialName("feedback_protocol") val feedbackProtocol: Int = 0,
     @SerialName("search_protocol") val searchProtocol: Int = 0,
     @SerialName("portal_queue_protocol") val portalQueueProtocol: Int = 0,
+    /** 1: `/accounts` carries the drain and reserve fields and the account write routes exist. */
+    @SerialName("account_actions_protocol") val accountActionsProtocol: Int = 0,
 ) {
     val supported: Boolean get() = companionApi >= REQUIRED_COMPANION_API
     fun can(capability: String) = capability in capabilities
@@ -48,6 +50,7 @@ data class Me(
 object Capability {
     const val ADMIN_READ = "admin.read"
     const val AUTH_READ_METADATA = "auth.read_metadata"
+    const val AUTH_MANAGE = "auth.manage"
     const val PORTAL_READ = "agent_portal.read"
     const val PORTAL_MANAGE = "agent_portal.manage"
     const val PORTAL_TRANSCRIPT = "agent_portal.reveal_transcript"

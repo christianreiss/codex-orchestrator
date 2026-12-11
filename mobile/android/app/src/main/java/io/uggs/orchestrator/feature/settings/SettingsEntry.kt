@@ -263,6 +263,7 @@ private fun permissionText(permission: Permission): String = stringResource(when
     Permission.ApproveAccess -> R.string.permission_approve_access
     Permission.SeeHosts -> R.string.permission_see_hosts
     Permission.SeeQuotas -> R.string.permission_see_quotas
+    Permission.ManageAccounts -> R.string.permission_manage_accounts
     Permission.ReportProblems -> R.string.permission_report_problems
 })
 

@@ -49,7 +49,7 @@ sealed interface SettingsEffect {
 enum class Permission(val capability: String) {
     SeeAgents(Capability.PORTAL_READ), ReadConversations(Capability.PORTAL_TRANSCRIPT), ManageAgents(Capability.PORTAL_MANAGE),
     SeeRooms(Capability.MESSAGING_READ), ReadRooms(Capability.MESSAGING_CONTENT), WriteRooms(Capability.MESSAGING_MANAGE),
-    ApproveAccess(Capability.HOSTS_ACCESS), SeeHosts(Capability.ADMIN_READ), SeeQuotas(Capability.AUTH_READ_METADATA), ReportProblems(Capability.FEEDBACK);
+    ApproveAccess(Capability.HOSTS_ACCESS), SeeHosts(Capability.ADMIN_READ), SeeQuotas(Capability.AUTH_READ_METADATA), ManageAccounts(Capability.AUTH_MANAGE), ReportProblems(Capability.FEEDBACK);
 
     companion object {
         fun of(me: Me): List<Permission> = entries.filter { me.can(it.capability) }

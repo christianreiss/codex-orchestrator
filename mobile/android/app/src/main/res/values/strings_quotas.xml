@@ -125,7 +125,7 @@
     <string name="quotas_sheet_sessions">Sessions and hosts</string>
     <string name="quotas_sheet_pace">Pace</string>
     <string name="quotas_sheet_close">Close</string>
-    <string name="quotas_sheet_read_only">Switching, draining and sign-in happen in the web console.</string>
+    <string name="quotas_sheet_read_only">Sign-in, rename and remove happen in the web console.</string>
 
     <string name="quotas_login_detail_removing">Waiting for active sessions to finish; then the stored credentials are retired.</string>
     <string name="quotas_login_detail_rejected">The provider no longer accepts this sign-in. Sign in again in the console; nothing is moved onto it until then.</string>
@@ -209,4 +209,87 @@
         <item quantity="one">%1$d account in cooldown until %2$s</item>
         <item quantity="other">%1$d accounts in cooldown, the first until %2$s</item>
     </plurals>
+
+    <!-- Account actions (operator decision 2026-12-11: drain, pause, verify and limits from the sheet). -->
+    <string name="quotas_sheet_read_only_permission">Draining, pausing, checking and limits need the \"Manage accounts\" permission for this device. Sign-in, rename and remove happen in the web console.</string>
+    <string name="quotas_sheet_read_only_server">This server cannot change accounts from the app yet. Sign-in, rename and remove happen in the web console.</string>
+    <string name="quotas_sheet_read_only_offline">Actions need a live connection. Sign-in, rename and remove happen in the web console.</string>
+    <string name="quotas_action_drain">Drain…</string>
+    <string name="quotas_action_drain_change">Change drain…</string>
+    <string name="quotas_action_drain_stop">Stop drain</string>
+    <string name="quotas_action_pause">Pause…</string>
+    <string name="quotas_action_resume">Resume</string>
+    <string name="quotas_action_verify">Verify</string>
+    <string name="quotas_action_verifying">Checking…</string>
+    <string name="quotas_action_limits">Quota limits…</string>
+    <string name="quotas_action_failed">Didn\'t work: %1$s</string>
+    <string name="quotas_action_dismiss">Dismiss</string>
+    <string name="quotas_action_save">Save</string>
+
+    <string name="quotas_drain_title">Drain this account</string>
+    <string name="quotas_drain_change_title">Change the drain</string>
+    <string name="quotas_drain_body">Agents move onto this account until its weekly usage reaches the target.</string>
+    <string name="quotas_drain_target">Weekly target: %1$s</string>
+    <string name="quotas_drain_overdrive">Overdrive</string>
+    <string name="quotas_drain_overdrive_hint">Allows a target up to %1$s.</string>
+    <string name="quotas_drain_ends_other">This ends any other drain on the same engine.</string>
+    <string name="quotas_drain_start">Start drain</string>
+    <string name="quotas_drain_save">Change drain</string>
+    <string name="quotas_drain_stop_title">Stop the drain?</string>
+    <string name="quotas_drain_stop_body">The account goes back to normal use and is no longer filled first.</string>
+    <string name="quotas_pause_title">Pause this account?</string>
+    <string name="quotas_pause_none">No session is running on it. New sessions skip this account until you resume it.</string>
+    <plurals name="quotas_pause_on">
+        <item quantity="one">%1$d running session (%2$s) moves to another account. New sessions skip this one until you resume it.</item>
+        <item quantity="other">%1$d running sessions (%2$s) move to another account. New sessions skip this one until you resume it.</item>
+    </plurals>
+    <string name="quotas_pause_confirm">Pause</string>
+    <string name="quotas_action_pausing">Pausing…</string>
+    <string name="quotas_action_starting">Starting…</string>
+    <string name="quotas_action_saving">Saving…</string>
+
+    <string name="quotas_limits_title">Quota limits</string>
+    <string name="quotas_limits_loading">Loading the limits…</string>
+    <string name="quotas_limits_load_failed">Couldn\'t load the limits: %1$s</string>
+    <string name="quotas_limits_reserve">Reserve (0 to 50 %)</string>
+    <string name="quotas_limits_reserve_hint">Part of the quota kept back from use.</string>
+    <string name="quotas_limits_reserve_suspended">The reserve is not held right now.</string>
+    <string name="quotas_limits_defaults">Use engine defaults</string>
+    <string name="quotas_limits_defaults_hint">The values below are the defaults and cannot be edited.</string>
+    <string name="quotas_limits_unlimited">Unlimited account</string>
+    <string name="quotas_limits_short_warn">5-hour warning at (%)</string>
+    <string name="quotas_limits_long_warn">Weekly warning at (%)</string>
+    <string name="quotas_limits_warn_hint">Empty means no warning. 1 to 100.</string>
+    <string name="quotas_limits_short_resume">Resume by itself after the 5-hour reset</string>
+    <string name="quotas_limits_long_resume">Resume by itself after the weekly reset</string>
+    <string name="quotas_limits_invalid_reserve">Enter a number from 0 to 50.</string>
+    <string name="quotas_limits_invalid_warn">Enter a number from 1 to 100, or leave it empty.</string>
+
+    <string name="quotas_done_drain_started">Drain started: %1$s a week.</string>
+    <string name="quotas_done_drain_started_ended">Drain started: %1$s a week. It ended the drain on %2$s.</string>
+    <string name="quotas_done_drain_stopped">Drain stopped.</string>
+    <string name="quotas_done_paused">Account paused.</string>
+    <string name="quotas_done_resumed">Account resumed.</string>
+    <string name="quotas_done_limits">Limits saved.</string>
+    <string name="quotas_done_verified">Sign-in confirmed.</string>
+    <string name="quotas_done_verify_failed">Check failed: %1$s</string>
+    <string name="quotas_done_verify_failed_plain">The check did not confirm the sign-in.</string>
+
+    <string name="quotas_error_offline">There is no connection to the server.</string>
+    <string name="quotas_error_timeout">The server took too long. Try again; nothing is done twice.</string>
+    <string name="quotas_error_forbidden">This device may not change accounts.</string>
+    <string name="quotas_error_not_found">This account no longer exists.</string>
+    <string name="quotas_error_rate_limited">Too many requests. Wait a moment and try again.</string>
+    <string name="quotas_error_server">The server had a problem. Try again in a moment.</string>
+    <string name="quotas_error_range">That value is out of range.</string>
+    <string name="quotas_error_conflict">The account is in a state that does not allow this right now.</string>
+    <string name="quotas_error_other">The server refused this.</string>
+    <string name="quotas_error_drain_unsupported_engine">This engine cannot be drained.</string>
+    <string name="quotas_error_drain_unavailable">This account cannot be drained right now: it is paused, signed out or being removed.</string>
+    <string name="quotas_error_drain_reserve">The reserve of this account is in the way. Lower the reserve, then try again.</string>
+    <string name="quotas_error_drain_no_reading">There is no usage reading for this account yet, so a drain cannot start. Wait for a reading or verify the account.</string>
+    <string name="quotas_error_drain_at_target">The account is already at or past that target.</string>
+    <string name="quotas_error_drain_target_unproven">The server cannot confirm that this account can reach that target. Pick a lower one.</string>
+    <string name="quotas_error_drain_exists">A drain is already running on this account.</string>
+    <string name="quotas_error_drain_changed">The account changed while you were looking. The view is up to date again; check it and try once more.</string>
 </resources>

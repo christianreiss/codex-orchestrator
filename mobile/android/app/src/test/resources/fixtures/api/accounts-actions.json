@@ -1,0 +1,20 @@
+{
+  "status": "ok",
+  "data": {
+    "generated_at": "2026-12-11T10:00:00Z",
+    "engines": [
+      {
+        "engine": "claude",
+        "accounts": [
+          {
+            "id": 4, "label": "alpha", "state": "enabled",
+            "drain": {"target_percent": 80, "overdrive": true, "phase": "waiting", "started_at": "2026-12-11T09:00:00Z"},
+            "drain_min_percent": 60, "drain_max_percent": 90, "drain_overdrive_max_percent": 100,
+            "reserve_percent": 12, "reserve_configured_percent": 12, "reserve_suspended": true
+          },
+          {"id": 5, "label": "beta", "state": "paused", "drain": null, "drain_min_percent": 50, "drain_max_percent": null, "drain_overdrive_max_percent": null, "reserve_configured_percent": 0, "reserve_suspended": false}
+        ]
+      }
+    ]
+  }
+}

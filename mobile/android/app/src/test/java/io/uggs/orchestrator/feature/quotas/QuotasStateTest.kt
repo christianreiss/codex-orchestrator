@@ -10,6 +10,7 @@ import io.uggs.orchestrator.data.Resource
 import io.uggs.orchestrator.navigation.NavBadge
 import io.uggs.orchestrator.ui.components.StatusTone
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -45,5 +46,28 @@ class QuotasStateTest {
         val fine = snapshot("""{"attention":{"level":"none","count":0},"engines":[{"engine":"claude","pool":{"code":"ok"},"accounts":[{"id":1,"login":{"code":"ok"}}]}]}""")
         assertEquals(NavBadge.None, quotasNavBadge(me, AccountsData(fine, true)))
         assertEquals(NavBadge.None, quotasNavBadge(me, null))
+    }
+
+    @Test fun accountActionsNeedTheRightTheProtocolAndTheLiveLink() {
+        val manager = me.copy(capabilities = me.capabilities + "auth.manage", accountActionsProtocol = 1)
+        assertEquals(ManageState.Allowed, accountManageState(manager, online = true))
+        assertTrue(QuotasUiState(manage = accountManageState(manager, true)).canManage)
+        // Offline: the list stays, the actions go.
+        assertEquals(ManageState.Offline, accountManageState(manager, online = false))
+        // Without the right the sheet names the permission, even on a server that supports actions.
+        assertEquals(ManageState.NoPermission, accountManageState(manager.copy(capabilities = me.capabilities), online = true))
+        // A server without the protocol flag is read-only whatever the right says.
+        assertEquals(ManageState.NoServerSupport, accountManageState(manager.copy(accountActionsProtocol = 0), online = true))
+        assertEquals(ManageState.NoServerSupport, accountManageState(null, online = true))
+        // A 403 on an action takes the right away for the rest of the session.
+        assertEquals(ManageState.NoPermission, accountManageState(manager, online = true, forbidden = true))
+        assertFalse(QuotasUiState(manage = ManageState.NoPermission).canManage)
+    }
+
+    @Test fun anAccountIsBusyWhileOneOfItsActionsRuns() {
+        val state = QuotasUiState(actions = mapOf("verify:4" to AccountAction.Running, "resume:5" to AccountAction.Failed(AppError.Timeout)))
+        assertTrue(state.busy(4))
+        assertFalse(state.busy(5))
+        assertFalse(state.busy(44))
     }
 }

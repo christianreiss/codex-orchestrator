@@ -196,6 +196,9 @@ describe('GET /companion/v1/accounts', () => {
       sessions: { count: 1, hosts: [], runner: true },
       note: null,
     });
+    // Account controls (account_actions_protocol 1): additive fields.
+    expect(codex.accounts[0]).toMatchObject({ drain: null, drain_min_percent: 50, reserve_configured_percent: 0, reserve_suspended: false });
+    expect(typeof codex.accounts[0]!.drain_max_percent).toBe('number');
     expect(codex.accounts[0]!.windows).toEqual([
       { slot: 'short', kind: 'five_hour', label_hours: 5, emulated: false, used_percent: 12, level: 'ok', resets_at: at(100), reset_passed: false, observed_at: at(-30), stale: true, reading_age: { value: 30, unit: 'min' } },
       { slot: 'long', kind: 'weekly', label_hours: 168, emulated: false, used_percent: 88, level: 'warn', resets_at: at(4000), reset_passed: false, observed_at: at(-30), stale: true, reading_age: { value: 30, unit: 'min' } },

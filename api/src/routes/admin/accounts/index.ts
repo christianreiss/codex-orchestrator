@@ -14,7 +14,7 @@ import { readAccountPolicy, readLiveSwitch, writeAccountPolicy, writeLiveSwitch 
 import { registerAdminAccountDrainRoutes, withAccountDrains, withPoolPositions } from './drain.js';
 import { isEngine } from '../../../util/engine.js';
 import { RESERVE_MAX_PERCENT } from '../../../services/account-selection.js';
-import { forgetEnginePace } from '../../../services/quota-pace/cache.js';
+import { accountIdOf as idOf, accountUpdateSchema, updateAccount, verifyAccount } from '../../../services/account-actions.js';
 import { LOGIN_CHECK_GRACE_MS } from '../../../services/account-login-health.js';
 import { createLoginRunnerClient } from '../../../services/login-runner-client.js';
 import { ProviderLoginService, type LoginActor } from '../../../services/provider-login.js';
@@ -26,14 +26,6 @@ const create = z
     engine: z.enum(['codex', 'claude', 'grok', 'kimi']),
     label: z.string().trim().min(1).max(191).optional(),
     payload: z.string().min(1).max(262144),
-  })
-  .strict();
-const update = z
-  .object({
-    label: z.string().trim().min(1).max(191).optional(),
-    state: z.enum(['enabled', 'paused']).optional(),
-    // Quota reserve: points of the subscription the fleet leaves for the operator (0-50).
-    reserve_percent: z.number().int().min(0).max(RESERVE_MAX_PERCENT).optional(),
   })
   .strict();
 const loginHint = z.string().trim().min(3).max(254).optional();
@@ -49,11 +41,6 @@ const loginStart = z.discriminatedUnion('mode', [
     .strict(),
 ]);
 const loginCode = z.object({ code: z.string().min(1).max(4096) }).strict();
-const idOf = (value: unknown) => {
-  const id = Number(value);
-  if (!Number.isSafeInteger(id) || id < 1) throw new ValidationError('Invalid account ID');
-  return id;
-};
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const result = schema.safeParse(body);
   if (!result.success) throw new ValidationError(result.error.issues[0]?.message ?? 'Invalid account input');
@@ -206,22 +193,8 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
   });
   app.patch('/admin/accounts/:id', { preHandler: app.requireAdmin }, async (req) => {
     const id = idOf((req.params as { id: string }).id);
-    const changes = parse(update, req.body);
-    const result = await accounts.update(id, changes, req.admin?.user.email ?? null);
-    if (result.state_changed) {
-      req.log.info({ account_id: id, engine: result.engine, from: result.from, to: result.to }, 'provider account state changed');
-      // A paused account cannot carry on: the policy moves its running scopes
-      // to a proven account now (an `unusable` move, any policy mode). A
-      // resumed one may take scopes back under the automatic policy.
-      await switches.evaluate(result.engine).catch((err) => req.log.warn({ err }, 'account policy evaluation failed'));
-    } else if (result.reserve_changed) {
-      // A raised reserve may put the account at its ceiling: the policy moves
-      // its running scopes now; a lowered one may take scopes back.
-      await switches.evaluate(result.engine).catch((err) => req.log.warn({ err }, 'account policy evaluation failed'));
-    }
-    // The pace counts each account up to its own target (ceiling minus reserve): recompute it.
-    if (result.reserve_changed) forgetEnginePace(result.engine);
-    return { status: 'ok', state: result.to, state_changed: result.state_changed, reserve_percent: result.reserve_percent, reserve_changed: result.reserve_changed };
+    const changes = parse(accountUpdateSchema, req.body);
+    return updateAccount({ ctx, switches, log: req.log }, id, changes, req.admin?.user.email ?? null);
   });
   app.delete('/admin/accounts/:id', { preHandler: app.requireAdmin }, async (req) => {
     const id = idOf((req.params as { id: string }).id);
@@ -245,73 +218,12 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
     wsPublisher.publish('accounts.updated', { account_id: account.id });
     return metadata(result);
   });
-  // Verify is a real live check (docs/interface-api.md → Account switch
-  // safety, decision 3): an enabled account is proven through the live-proof
-  // service, which may spend a Claude/Codex refresh token when that is
-  // spend-safe (nobody holds the account). The answer says what happened
-  // (`live_check`); `verification_state` is the head's verdict afterwards.
-  // A paused account, or a quarantined candidate awaiting its verdict, is
-  // checked by the runner probe as before (no spend).
-  // After the check an enabled account's quota is read at once (`usage`,
-  // 2026-12-10), unless the check showed the login cannot work; a usage
-  // failure never changes the verify answer.
-  const prover = accountProverFor(ctx);
-  const NO_USAGE_READ = new Set(['rejected', 'login_required', 'no_credentials', 'account_unusable']);
-  app.post('/admin/accounts/:id/verify', { preHandler: app.requireAdmin }, async (req) => {
-    const account = await accounts.get(idOf((req.params as { id: string }).id));
-    const engine = account.engine as Engine;
-    const actor = req.admin?.user.email ?? null;
-    const quarantined = (await validation.resolvePendingQuarantine?.(engine, account.id)) ?? null;
-    if (account.state === 'enabled' && !quarantined) {
-      const live = await prover(engine, account.id, { allowSpend: true, reason: 'admin_verify', actor, trigger: 'admin', timeoutMs: VERIFY_TIMEOUT_MS });
-      const usage: AccountUsageRefresh = NO_USAGE_READ.has(live.code)
-        ? { outcome: 'skipped', reason: 'login_not_usable' }
-        : await refreshAccountUsageNow(ctx, engine, account.id);
-      const head = await validation.resolveCanonicalPayload(engine, account.id);
-      wsPublisher.publish('accounts.updated', { account_id: account.id });
-      return {
-        account_id: account.id,
-        verification_state: head?.verificationState ?? 'pending',
-        reason: live.reason ?? head?.verificationReason ?? null,
-        probe: live.code !== 'unverifiable' && live.code !== 'no_credentials' && live.code !== 'account_unusable',
-        live_check: { ok: live.ok, code: live.code, reason: live.reason ?? null },
-        usage,
-      };
-    }
-    const row = quarantined ?? (await validation.resolveCanonicalPayload(engine, account.id));
-    const decoded = validation.validateCanonicalPayload(row);
-    if (!row || !decoded) throw new ValidationError('Account has no usable credential payload');
-    const result = await store.ensureServedVerification({
-      accountId: account.id,
-      engine,
-      hostId: null,
-      row,
-      auth: decoded.auth,
-      digest: decoded.digest,
-      lastRefresh: decoded.last_refresh,
-      ttlSeconds: 0,
-      forceLive: true,
-    });
-    wsPublisher.publish('accounts.updated', { account_id: account.id });
-    return {
-      account_id: account.id,
-      verification_state: result.state,
-      reason: result.reason,
-      probe: result.probe,
-      live_check: {
-        ok: result.state === 'verified' && !!result.probe,
-        // A paused account's login is checked all the same (it is not a move target, so this is no proof for one).
-        code: result.state === 'failed' && result.probe ? 'rejected' : result.probe && result.state === 'verified' ? 'proven' : 'unavailable',
-        reason: result.reason ?? null,
-      },
-      // Paused or awaiting its verdict: the quota pollers skip it, so Verify does too.
-      usage: { outcome: 'skipped', reason: 'not_enabled' } satisfies AccountUsageRefresh,
-    };
-  });
+  // Verify: see `verifyAccount` (services/account-actions.ts).
+  const verifier = { accounts, validation, store, prover: accountProverFor(ctx) };
+  app.post('/admin/accounts/:id/verify', { preHandler: app.requireAdmin }, async (req) =>
+    verifyAccount(ctx, verifier, idOf((req.params as { id: string }).id), req.admin?.user.email ?? null),
+  );
 }
-
-/** A Verify may refresh and probe; it gets more time than a switch's synchronous proof. */
-const VERIFY_TIMEOUT_MS = 25_000;
 
 function decode(payload: string, engine: Engine): Record<string, unknown> {
   try {

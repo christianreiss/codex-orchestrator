@@ -160,8 +160,8 @@ reply → Replied, `failed` → failed.
 
 ## Quotas
 
-Read-only, from `GET /companion/v1/accounts`. The server computes every code with the console's rules,
-and the app translates them (EN and DE).
+From `GET /companion/v1/accounts`. The server computes every code with the console's rules, and the app
+translates them (EN and DE). The list is read-only; the detail sheet can act on an account (below).
 
 - **Summary line:** "All engines OK", or the count of problems; a tap scrolls to the first.
 - **One block per engine** in server order (Codex, Claude, Grok, Kimi; switched-off engines are absent).
@@ -173,7 +173,28 @@ and the app translates them (EN and DE).
   amber at 80 % and red at 95 %, like the console. A stale reading says "last known · 43 h ago". No reading
   shows "—", never 0 %. An account in use has a primary rail on its leading edge.
 - **Tap a row:** the detail sheet (login detail, sessions and hosts, drain, both windows with absolute and
-  relative reset, Kimi month totals, pace) and "Open in console". Quota actions stay in the console.
+  relative reset, Kimi month totals, pace) and "Open in console".
+- **Account actions** (1.0.3; operator decision 2026-12-11, which supersedes the earlier read-only decision
+  #18). The sheet offers them when the device has `auth.manage` ("Manage accounts" in Settings), `/me` says
+  `account_actions_protocol: 1` and the live link is up. All routes sit under `/companion/v1/accounts/{id}`
+  and every write carries an `Idempotency-Key` that is kept across retries of one intent:
+  - **Drain… / Change drain…** (`POST …/drain {target_percent, overdrive}`): a slider from `drain_min_percent`
+    to `drain_max_percent`; an Overdrive switch only when `drain_overdrive_max_percent` is set, which raises
+    the maximum. The dialog says it ends another account's drain on the same engine. Hidden when
+    `drain_max_percent` is null (Grok). **Stop drain** (`DELETE …/drain`) asks first.
+  - **Pause…** (`PATCH … {state:"paused"}`) asks first and names the running sessions and hosts that move;
+    **Resume** (`{state:"enabled"}`) does not ask.
+  - **Verify** (`POST …/verify`, up to 25 s; the call waits 45 s) shows a spinner on the button and the result
+    as a snackbar inside the sheet.
+  - **Quota limits…** loads `GET …/quota-policy` and edits the reserve (0 to 50 %, `PATCH {reserve_percent}`)
+    and the per-account policy (`PUT … {policy}`): unlimited, 5-hour and weekly warning percent (empty: no
+    warning), 5-hour and weekly auto-resume, or "Use engine defaults" (`{"policy": null}`).
+  - Failures read as sentences in EN and DE, including the eight 409 drain codes; a failed drain, pause or
+    limits save stays inside its dialog, a failed Resume or Verify shows a line in the sheet. A 403 on any
+    action drops the actions for the session and the sheet falls back to the note.
+  - **Stays in the console:** sign-in, rename, remove, pool policy and scope switches. Without the right the
+    sheet's note says draining, pausing, checking and limits need the "Manage accounts" permission; on a
+    server without the flag or while offline it says so too.
 - At ≥ 840 dp the engine blocks form a two-column grid.
 
 ## Hosts
@@ -458,6 +479,8 @@ configuration and restart the API. The companion tables are additive, so an olde
 
 ## History
 
+- 1.0.3 (2026-12-11) adds account actions to the Quotas sheet: drain (start, change, stop), pause and
+  resume, verify, reserve and per-account quota limits, with the "Manage accounts" permission in Settings.
 - 1.0.2 (2026-12-03) opens on direct agent chats, adds Rooms and Pending and lets you resolve notices in the chat.
 - 1.0.1 (2026-12-01) displays Markdown tables in conversations with aligned, horizontally scrollable columns.
 

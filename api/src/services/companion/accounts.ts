@@ -6,6 +6,7 @@ import { withAccountDrains, withPoolPositions } from '../../routes/admin/account
 import { readFleetEngineState } from '../engine-switch.js';
 import { readEnginePace } from '../quota-pace/cache.js';
 import type { EnginePace } from '../quota-pace.js';
+import { DRAIN_MIN_TARGET } from '../account-drain.js';
 import { ENGINES, type Engine } from '../../util/engine.js';
 import type { RouteContext } from '../../routes/index.js';
 import {
@@ -102,6 +103,13 @@ function windowsOf(row: AccountRow, now: number) {
   };
 }
 
+/** The account's drain as the app edits it; an ended drain is `phase: "ended"` (the console shows it too). */
+function drainOf(row: AccountRow) {
+  const drain = row.drain as (AccountRow['drain'] & { overdrive?: boolean; started_at?: string }) | null | undefined;
+  if (!drain) return null;
+  return { target_percent: drain.target_percent, overdrive: drain.overdrive === true, phase: drain.phase, started_at: drain.started_at ?? null };
+}
+
 function paceOf(pace: EnginePace | null) {
   if (!pace) return null;
   return {
@@ -195,6 +203,13 @@ export async function companionAccounts(ctx: RouteContext) {
             usable: isUsable(row),
             score: poolScore(row),
             reserve_percent: reservePercent(row),
+            // Account controls (account_actions_protocol 1): the stored reserve the app edits, and the drain with its limits.
+            reserve_configured_percent: Number((row as unknown as { reserve_percent?: number | null }).reserve_percent ?? 0),
+            reserve_suspended: (row as unknown as { reserve_suspended?: boolean }).reserve_suspended === true,
+            drain: drainOf(row),
+            drain_min_percent: DRAIN_MIN_TARGET,
+            drain_max_percent: (row as unknown as { drain_max_percent?: number | null }).drain_max_percent ?? null,
+            drain_overdrive_max_percent: (row as unknown as { drain_overdrive_max_percent?: number | null }).drain_overdrive_max_percent ?? null,
             windows,
             note,
             server_read: serverReadNote(row),

@@ -22,6 +22,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,12 +32,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -95,7 +99,33 @@ fun QuotasEntry(session: SessionGraph, route: QuotasRoute, nav: AppNavigator, mo
         vm.setVisible(true)
         onStopOrDispose { vm.setVisible(false) }
     }
-    QuotasScreen(state, route, onRefresh = vm::refresh, onCheckAgain = vm::checkAgain, onConsole = { nav.openConsole(CONSOLE_ACCOUNTS) }, modifier = modifier)
+    val snackbar = remember { SnackbarHostState() }
+    val resources = LocalResources.current
+    LaunchedEffect(vm) {
+        vm.effect.collect { effect -> snackbar.showSnackbar(effectText(effect, resources)) }
+    }
+    QuotasScreen(
+        state, route, onRefresh = vm::refresh, onCheckAgain = vm::checkAgain, onConsole = { nav.openConsole(CONSOLE_ACCOUNTS) },
+        modifier = modifier, actions = AccountActions.of(vm), snackbar = snackbar,
+    )
+}
+
+/** The snackbar sentence of a finished account action. */
+private fun effectText(effect: QuotasEffect, resources: android.content.res.Resources): String = when (effect) {
+    is QuotasEffect.DrainStarted -> {
+        val target = resources.getString(R.string.quotas_percent, effect.target)
+        val ended = effect.superseded.firstOrNull()
+        if (ended == null) resources.getString(R.string.quotas_done_drain_started, target)
+        else resources.getString(R.string.quotas_done_drain_started_ended, target, effect.superseded.joinToString(", ") { it.accountLabel ?: resources.getString(R.string.quotas_account_other) })
+    }
+    QuotasEffect.DrainStopped -> resources.getString(R.string.quotas_done_drain_stopped)
+    QuotasEffect.Paused -> resources.getString(R.string.quotas_done_paused)
+    QuotasEffect.Resumed -> resources.getString(R.string.quotas_done_resumed)
+    QuotasEffect.LimitsSaved -> resources.getString(R.string.quotas_done_limits)
+    is QuotasEffect.Verified -> verifyOutcome(effect.result).let { outcome ->
+        if (outcome.ok) resources.getString(R.string.quotas_done_verified)
+        else outcome.reason?.let { resources.getString(R.string.quotas_done_verify_failed, it) } ?: resources.getString(R.string.quotas_done_verify_failed_plain)
+    }
 }
 
 /** The Quotas badge: a red or amber dot (PLAN §1.2). */
@@ -110,10 +140,16 @@ fun QuotasScreen(
     onCheckAgain: () -> Unit,
     onConsole: () -> Unit,
     modifier: Modifier = Modifier,
+    actions: AccountActions = AccountActions.None,
+    snackbar: SnackbarHostState = remember { SnackbarHostState() },
 ) {
+    // "engine/id" of the open sheet; it shows the account's current data and closes when the account is gone.
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
     AppScaffold(
         stringResource(R.string.nav_quotas), modifier.testTag("screen-quotas"),
         actions = { if (state.phase is QuotasPhase.Content || state.phase is QuotasPhase.Empty) UpdatedButton(state, onRefresh) },
+        // While the sheet is open it shows the results itself (the sheet window covers this host).
+        snackbarHost = { if (open == null) SnackbarHost(snackbar) },
     ) { padding ->
         when (val phase = state.phase) {
             QuotasPhase.Loading -> QuotasSkeleton()
@@ -127,7 +163,7 @@ fun QuotasScreen(
                 stringResource(R.string.quotas_empty_title), Modifier.testTag("quotas-empty"), icon = AppIcons.Quotas,
                 body = stringResource(R.string.quotas_empty_body), primary = StateAction(stringResource(R.string.quotas_open_console), onConsole),
             )
-            is QuotasPhase.Content -> QuotasContent(phase.snapshot, state, route, padding, onRefresh, onConsole)
+            is QuotasPhase.Content -> QuotasContent(phase.snapshot, state, route, padding, open, { open = it }, actions, snackbar, onRefresh, onConsole)
         }
     }
 }
@@ -154,13 +190,15 @@ private fun QuotasContent(
     state: QuotasUiState,
     route: QuotasRoute,
     padding: PaddingValues,
+    open: String?,
+    setOpen: (String?) -> Unit,
+    actions: AccountActions,
+    snackbar: SnackbarHostState,
     onRefresh: () -> Unit,
     onConsole: () -> Unit,
 ) {
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
-    // "engine/id" of the open sheet; it shows the account's current data and closes when the account is gone.
-    var open by rememberSaveable { mutableStateOf<String?>(null) }
     // A deep link opens its sheet once (not again after closing it or rotating).
     var linkHandled by rememberSaveable(route.engine, route.account) { mutableStateOf(false) }
     val summary = quotaSummary(snapshot)
@@ -172,14 +210,14 @@ private fun QuotasContent(
         val target = findAccount(snapshot, route.engine, route.account)
         if (route.account != null && target == null) return@LaunchedEffect // Not loaded (yet): wait for the next snapshot.
         (target?.first?.engine ?: route.engine)?.let(engineIndex)?.let { grid.scrollToItem(it) }
-        if (target != null) open = "${target.first.engine}/${target.second.id}"
+        if (target != null) setOpen("${target.first.engine}/${target.second.id}")
         linkHandled = true
     }
 
     PullToRefreshBox(state.refreshing, onRefresh, Modifier.fillMaxSize().testTag("quotas-pull")) {
         QuotasGrid(snapshot, state, grid, padding, summaryClick = {
             summary.firstProblemEngine?.let(engineIndex)?.let { scope.launch { grid.animateScrollToItem(it) } }
-        }, onAccount = { engine, account -> open = "$engine/$account" }, onRefresh = onRefresh)
+        }, onAccount = { engine, account -> setOpen("$engine/$account") }, onRefresh = onRefresh)
     }
 
     val selected = open?.let { key ->
@@ -187,8 +225,10 @@ private fun QuotasContent(
         findAccount(snapshot, engine, key.substringAfter('/'))
     }
     val gone = open != null && selected == null
-    LaunchedEffect(gone) { if (gone) open = null }
-    if (selected != null) AccountSheet(selected.first, selected.second, state.now, onConsole = onConsole, onDismiss = { open = null })
+    LaunchedEffect(gone) { if (gone) setOpen(null) }
+    if (selected != null) AccountSheet(selected.first, selected.second, state, actions, snackbar, onConsole = onConsole, onDismiss = { setOpen(null) })
+    // The dialogs sit above the sheet; they close with the sheet's account, or when the right is gone.
+    state.dialog?.let { AccountDialogHost(it, snapshot, actions) }
 }
 
 @Composable

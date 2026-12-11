@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,18 +47,23 @@ fun ConfirmDialog(
     busy: Boolean = false,
     error: String? = null,
     busyLabel: String = stringResource(R.string.action_working),
+    /** Disables the confirm button without showing progress (a form that is not valid yet). */
+    confirmEnabled: Boolean = true,
+    /** More content under [body] (a form); the dialog scrolls when it is taller than the screen. */
+    extra: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(title) },
         text = {
-            Column {
-                Text(body, style = MaterialTheme.typography.bodyMedium)
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (body.isNotEmpty()) Text(body, style = MaterialTheme.typography.bodyMedium)
+                extra?.invoke(this)
                 if (error != null) Text(error, Modifier.padding(top = Space.s3), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = {
-            TextButton(onConfirm, Modifier.testTag("confirm-dialog-confirm"), enabled = !busy,
+            TextButton(onConfirm, Modifier.testTag("confirm-dialog-confirm"), enabled = !busy && confirmEnabled,
                 // Busy is disabled for input, not greyed out: the progress word stays readable (4.5:1).
                 colors = ButtonDefaults.textButtonColors(
                     contentColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,

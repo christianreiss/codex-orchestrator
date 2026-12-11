@@ -307,6 +307,12 @@ The paired user's role gates each route by capability; where a line names capabi
 - `GET /companion/v1/hosts` — device bearer: hosts visible to the paired device (needs `admin.read`)
 - `GET /companion/v1/quotas` — device bearer: engine quotas (`admin.read` and `auth.read_metadata`) ([spec](interface-api.md#android-engine-quotas-059))
 - `GET /companion/v1/accounts` — device bearer: provider accounts per engine as status codes (`admin.read` and `auth.read_metadata`) ([spec](interface-api.md#companion-api-2-app-10))
+- `PATCH /companion/v1/accounts/{id}` — device bearer: pause/resume an account or set its reserve (`auth.read_metadata` and `auth.manage`) ([spec](interface-api.md#account-actions))
+- `POST /companion/v1/accounts/{id}/drain` — device bearer: start or change an account drain (`auth.read_metadata` and `auth.manage`) ([spec](interface-api.md#account-actions))
+- `DELETE /companion/v1/accounts/{id}/drain` — device bearer: stop an account drain (`auth.read_metadata` and `auth.manage`) ([spec](interface-api.md#account-actions))
+- `POST /companion/v1/accounts/{id}/verify` — device bearer: verify an account's login live (`auth.read_metadata` and `auth.manage`) ([spec](interface-api.md#account-actions))
+- `GET /companion/v1/accounts/{id}/quota-policy` — device bearer: an account's quota policy override and effective policy (`auth.read_metadata` and `auth.manage`) ([spec](interface-api.md#account-actions))
+- `PUT /companion/v1/accounts/{id}/quota-policy` — device bearer: set or clear an account's quota policy override (`auth.read_metadata` and `auth.manage`) ([spec](interface-api.md#account-actions))
 - `POST /companion/v1/daemon-sessions` — device bearer: start a daemon session on a host
 - `POST /companion/v1/daemon-sessions/{id}/stop` — device bearer: stop a daemon session (`agent_messaging.manage`)
 - `POST /companion/v1/daemon-sessions/{id}/permission-mode` — device bearer: change daemon-session permission mode (`agent_messaging.manage`, `agent_portal.manage`)

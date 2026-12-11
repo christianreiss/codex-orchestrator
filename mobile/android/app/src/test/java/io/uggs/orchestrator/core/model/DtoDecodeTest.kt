@@ -112,6 +112,33 @@ class DtoDecodeTest {
         assertEquals("build-02", claude.scopes.single().hostShortName)
     }
 
+    @Test fun anOlderServersAccountsDecodeWithoutTheActionFields() {
+        val alpha = decode("GET /accounts", "accounts.json", AccountsSnapshot.serializer()).engines.single().accounts[0]
+        assertNull(alpha.drain)
+        assertNull(alpha.drainMaxPercent)
+        assertNull(alpha.drainOverdriveMaxPercent)
+        assertEquals(50, alpha.drainMinPercent)
+        assertEquals(0, alpha.reserveConfiguredPercent)
+        assertFalse(alpha.reserveSuspended)
+        assertEquals(0, decode("GET /me", "me.json", Me.serializer()).accountActionsProtocol)
+    }
+
+    @Test fun accountActionFieldsDecode() {
+        val accounts = decode("GET /accounts", "accounts-actions.json", AccountsSnapshot.serializer()).engines.single().accounts
+        val draining = accounts[0]
+        assertEquals(80, draining.drain!!.targetPercent)
+        assertTrue(draining.drain!!.overdrive)
+        assertEquals("waiting", draining.drain!!.phase)
+        assertEquals(90, draining.drainMaxPercent)
+        assertEquals(100, draining.drainOverdriveMaxPercent)
+        assertEquals(60, draining.drainMinPercent)
+        assertEquals(12, draining.reserveConfiguredPercent)
+        assertTrue(draining.reserveSuspended)
+        assertEquals("paused", accounts[1].state)
+        assertNull(accounts[1].drain)
+        assertNull(accounts[1].drainMaxPercent)
+    }
+
     @Test fun hostsDecodeBothShapes() {
         val fleet = decode("GET /hosts?view=fleet", "hosts-fleet.json", HostsSnapshot.serializer())
         assertTrue(fleet.fleetWindow!!.open)

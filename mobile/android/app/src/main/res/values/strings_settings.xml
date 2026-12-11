@@ -17,6 +17,7 @@
     <string name="permission_approve_access">Allow open access</string>
     <string name="permission_see_hosts">See hosts</string>
     <string name="permission_see_quotas">See quotas</string>
+    <string name="permission_manage_accounts">Manage accounts</string>
     <string name="permission_report_problems">Report problems</string>
 
     <string name="settings_section_notifications">Notifications</string>

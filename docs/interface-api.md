@@ -5191,7 +5191,7 @@ fields. Clients treat an absent field as "not supported".
 
 #### /me and device
 
-- `GET /companion/v1/me` adds `companion_api: 2`, `server_version` (the build's git commit, null when unknown), `device_expires_at`, `push_protocol` (the device's stored value), `resolved_push_protocol: 1`, `banked_push_protocol: 1`, and the four view flags `accounts_protocol`, `delivery_protocol`, `rooms_live_protocol`, `hosts_fleet_protocol`, each `1`. All earlier flags stay. App 1.0 requires `companion_api >= 2`; a missing or `0` flag means "not supported".
+- `GET /companion/v1/me` adds `companion_api: 2`, `server_version` (the build's git commit, null when unknown), `device_expires_at`, `push_protocol` (the device's stored value), `resolved_push_protocol: 1`, `banked_push_protocol: 1`, and the four view flags `accounts_protocol`, `delivery_protocol`, `rooms_live_protocol`, `hosts_fleet_protocol`, each `1`, and `account_actions_protocol: 1` (account controls, see "Account actions" below). All earlier flags stay. App 1.0 requires `companion_api >= 2`; a missing or `0` flag means "not supported".
 
   | Field | Value | Advertises |
   |---|---|---|
@@ -5200,6 +5200,7 @@ fields. Clients treat an absent field as "not supported".
   | `resolved_push_protocol` | `1` | `kind:"resolved"` pushes to protocol 2 devices ("Pushes") |
   | `banked_push_protocol` | `1` | `kind:"banked_reset"` and `kind:"quota_reset"` pushes to protocol 3 devices only ("Pushes") |
   | `accounts_protocol` | `1` | `GET /companion/v1/accounts` ("Accounts") |
+  | `account_actions_protocol` | `1` | `PATCH|POST|DELETE|GET|PUT /companion/v1/accounts/{id}...` ("Account actions") |
   | `delivery_protocol` | `1` | the S5 snapshot fields, per-message `delivery`, `deliveries` and 409 `agent_offline` ("Agent snapshot and delivery") |
   | `rooms_live_protocol` | `1` | `GET /companion/v1/rooms?view=live`, the per-room fields and room delivery fields ("Rooms live view") |
   | `hosts_fleet_protocol` | `1` | `GET /companion/v1/hosts?view=fleet`, start replay, approval fields and daemon `liveness` ("Hosts fleet view, approvals, starts") |
@@ -5307,6 +5308,27 @@ Owned control-plane path only; the legacy DB path omits every field below.
   - `accounts[]` in the console's order (`sortAccounts`: by the next long reset — weekly, Grok's billing period — soonest first, accounts without a known reset (paused, removing, unlimited, unread or past) last, then by name; since 2026-12-10, before that problems first; `rank` still carries the urgency): `id`, `name` (`displayName`), `email` (provider e-mail or null), `label` (the stored label, null when it is a default label like "Claude 1"), `state`, `unlimited`, `rank` (0 attention, 1 paused/not checked/near quota, 2 other), `login {code, tone: success|warning|danger|neutral, proof_gap: bool, proof_gap_code, checked_at, rejected_host, access_expires_at, sign_in}`, `usage {code, until, target_percent, weekly_percent, waiting_reason} | null` (null: idle, removing or engine off), `sessions {count, hosts: [short host name], runner}`, `in_use`, `near_quota`, `pool_covered`, `usable`, `score`, `windows[]`, `note: unsupported|no_reading|waiting|null`, `server_read` (Claude: `read_by_server` when the newest reading came from the server's own read after a reset, else why that read failed: `no_window|access_expired|no_credentials|rejected|unavailable`; null otherwise), `pace_mark` (points ahead (+) or behind (−) linear pace on the long window, null when not counted or when its pace is assumed) and `pace_mark_kind: ahead|behind|on_pace|null`.
   - `windows[] {slot: short|long|extra, kind: five_hour|weekly|monthly|period|emulated|month_total|month_code, label_hours, emulated, used_percent|null, level: ok|warn|critical|none (≥ 80 warn, ≥ 95 critical, as the console bar), resets_at, reset_passed, observed_at, stale, reading_age {value, unit: min|h|days}|null}`. No reading is `used_percent: null` (show "—", never 0 %); Kimi's month totals are `extra`.
   - `scopes[] {id, host_id, host_short_name, account_id, bound_reason, pending_switch_account_id}` for live host scopes.
+
+Account read-model additions (`account_actions_protocol: 1`, all additive, on every `accounts[]` entry; `reserve_percent` keeps its meaning, the pool's effective reserve):
+
+- `drain`: `null` or `{target_percent, overdrive, phase: open|queued|waiting|returning|ended, started_at}` (the console's drain view; `overdrive` is `false` when absent).
+- `drain_min_percent`: `50` (the minimum drain target). `drain_max_percent`: the highest target, `null` where no drain is possible (Grok). `drain_overdrive_max_percent`: the highest target with overdrive, `null` without a reserve to run into.
+- `reserve_configured_percent`: the stored reserve, 0..50 (the value the app edits). `reserve_suspended`: `true` while an active overdrive drain suspends it.
+
+#### Account actions
+
+Operator decision 2026-12-11: the app drives the account controls the console already has. Rename, remove, sign-in, pool policy, scope switch and the fleet limit stay console-only. The logic is shared with the console routes (`api/src/services/account-actions.ts`), so answers, status codes and errors (404 unknown or removed account, 409 `account_drain_*`, 422 target below the minimum or above the maximum) are the console's.
+
+Every route is device bearer and needs **both** `auth.read_metadata` and `auth.manage` (403 `capability_required` otherwise). The audit actor of every row it writes (account update, drain start/stop, verify proof, `quota.policy.updated`) is `<admin e-mail> via app device #<device id>` (the user's name when there is no e-mail). Bodies are strict: an unknown field is a 422.
+
+| Route | Body | Answer |
+|---|---|---|
+| `PATCH /companion/v1/accounts/{id}` | `{state?: enabled|paused, reserve_percent?: int 0..50}` (no `label`, no `removing`) | as `PATCH /admin/accounts/{id}`: `{status, state, state_changed, reserve_percent, reserve_changed}` |
+| `POST /companion/v1/accounts/{id}/drain` | `{target_percent?: int, overdrive?: bool}` | as admin: `{account_id, drain, superseded?}` |
+| `DELETE /companion/v1/accounts/{id}/drain` | none | `{account_id, drain}` |
+| `POST /companion/v1/accounts/{id}/verify` | `{}` (may be empty) | as admin verify: `{account_id, verification_state, reason, probe, live_check, usage}` |
+| `GET /companion/v1/accounts/{id}/quota-policy` | none | `{defaults, override, effective}` |
+| `PUT /companion/v1/accounts/{id}/quota-policy` | `{policy: QuotaPolicy | null}` (no `emulation`; `null` returns to the engine default) | as the GET, after the write |
 
 Login codes, evaluated in this order (console `accountStatus`; the row status shows "OK" for `ok`):
 

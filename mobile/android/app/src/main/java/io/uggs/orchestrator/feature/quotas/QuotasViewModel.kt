@@ -5,9 +5,20 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.uggs.orchestrator.app.SessionGraph
 import io.uggs.orchestrator.core.live.LiveScopes
+import io.uggs.orchestrator.core.live.LinkState
 import io.uggs.orchestrator.core.model.AccountsSnapshot
+import io.uggs.orchestrator.core.model.Capability
 import io.uggs.orchestrator.core.model.Me
+import io.uggs.orchestrator.core.model.QuotaPolicy
+import io.uggs.orchestrator.core.model.QuotaPolicyResponse
+import io.uggs.orchestrator.core.model.SupersededDrain
+import io.uggs.orchestrator.core.model.VerifyResponse
+import io.uggs.orchestrator.core.network.ApiResult
 import io.uggs.orchestrator.core.network.AppError
+import io.uggs.orchestrator.core.network.FailureKind
+import io.uggs.orchestrator.core.network.Idempotency
+import io.uggs.orchestrator.core.network.failureKind
+import io.uggs.orchestrator.feature.hosts.FleetDialogState
 import io.uggs.orchestrator.data.AccountsData
 import io.uggs.orchestrator.data.LoadStatus
 import io.uggs.orchestrator.data.RefreshReason
@@ -16,6 +27,7 @@ import io.uggs.orchestrator.domain.QuotaAlert
 import io.uggs.orchestrator.domain.quotaAlert
 import io.uggs.orchestrator.navigation.NavBadge
 import io.uggs.orchestrator.ui.components.StatusTone
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +36,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -50,7 +64,70 @@ data class QuotasUiState(
     val refreshError: AppError? = null,
     /** Wall clock for relative resets, ticking once a minute while the screen is shown. */
     val now: Long = 0,
+    /** Whether the account sheet offers actions, and if not, why. */
+    val manage: ManageState = ManageState.NoServerSupport,
+    /** Keys: `<verb>:<account>` with verb `drain`, `stop`, `pause`, `resume`, `verify`, `limits`. */
+    val actions: Map<String, AccountAction> = emptyMap(),
+    val dialog: AccountDialog? = null,
+) {
+    val canManage: Boolean get() = manage == ManageState.Allowed
+    fun busy(account: Long): Boolean = actions.any { (key, action) -> action == AccountAction.Running && key.endsWith(":$account") }
+}
+
+/** A running or failed per-account action (PLAN §2.3: no global busy flag). */
+sealed interface AccountAction {
+    data object Running : AccountAction
+    data class Failed(val error: AppError) : AccountAction
+}
+
+/** Why the account sheet does or does not offer actions. */
+enum class ManageState { Allowed, NoPermission, NoServerSupport, Offline }
+
+/**
+ * Actions need the `auth.manage` right, a server that says `account_actions_protocol` 1 and the live link
+ * (an offline list is shown, its actions are not). A 403 on an action ([forbidden]) counts as a missing right.
+ */
+fun accountManageState(me: Me?, online: Boolean, forbidden: Boolean = false): ManageState = when {
+    me == null -> ManageState.NoServerSupport
+    me.accountActionsProtocol < 1 -> ManageState.NoServerSupport
+    !me.can(Capability.AUTH_MANAGE) || forbidden -> ManageState.NoPermission
+    !online -> ManageState.Offline
+    else -> ManageState.Allowed
+}
+
+enum class AccountDialogKind { Drain, StopDrain, Pause, Limits }
+
+/** The one open account dialog: [progress] keeps a failed attempt's reason inside it; [limits] is the policy read. */
+@Immutable
+data class AccountDialog(
+    val kind: AccountDialogKind,
+    val engine: String,
+    val account: Long,
+    val progress: FleetDialogState = FleetDialogState(),
+    val limits: LimitsLoad = LimitsLoad.None,
 )
+
+sealed interface LimitsLoad {
+    data object None : LimitsLoad
+    data object Loading : LimitsLoad
+    data class Loaded(val policy: QuotaPolicyResponse) : LimitsLoad
+    data class Failed(val error: AppError) : LimitsLoad
+}
+
+/** What to do with the quota policy when the limits dialog saves. */
+sealed interface PolicyChange {
+    data object UseDefaults : PolicyChange
+    data class Set(val policy: QuotaPolicy) : PolicyChange
+}
+
+sealed interface QuotasEffect {
+    data class DrainStarted(val target: Int, val superseded: List<SupersededDrain>) : QuotasEffect
+    data object DrainStopped : QuotasEffect
+    data object Paused : QuotasEffect
+    data object Resumed : QuotasEffect
+    data object LimitsSaved : QuotasEffect
+    data class Verified(val result: VerifyResponse) : QuotasEffect
+}
 
 /** The Quotas phase from `/me` and the accounts resource (pure; unit tested). */
 fun quotasPhase(me: Me?, resource: Resource<AccountsData>): QuotasPhase {
@@ -70,6 +147,14 @@ fun quotasPhase(me: Me?, resource: Resource<AccountsData>): QuotasPhase {
  */
 class QuotasViewModel(private val session: SessionGraph, private val clock: () -> Long = System::currentTimeMillis) : ViewModel() {
     private val pulling = MutableStateFlow(false)
+    private val actions = MutableStateFlow<Map<String, AccountAction>>(emptyMap())
+    private val dialog = MutableStateFlow<AccountDialog?>(null)
+    /** A 403 on an action: the right is gone, the sheet falls back to the read-only note. */
+    private val forbidden = MutableStateFlow(false)
+    private val effects = Channel<QuotasEffect>(Channel.BUFFERED)
+    val effect = effects.receiveAsFlow()
+    /** One idempotency key per operator intent, kept across retries of a lost or failed answer. */
+    private val keys = mutableMapOf<String, String>()
 
     private val minutes: Flow<Long> = flow {
         while (true) {
@@ -79,13 +164,20 @@ class QuotasViewModel(private val session: SessionGraph, private val clock: () -
         }
     }
 
-    val state: StateFlow<QuotasUiState> = combine(session.me.me, session.accounts.accounts, pulling, minutes) { me, resource, pull, now ->
+    private val local = combine(pulling, actions, dialog, forbidden) { pull, acts, dlg, denied -> Local(pull, acts, dlg, denied) }
+
+    private data class Local(val pulling: Boolean, val actions: Map<String, AccountAction>, val dialog: AccountDialog?, val forbidden: Boolean)
+
+    val state: StateFlow<QuotasUiState> = combine(session.me.me, session.accounts.accounts, minutes, session.live.state, local) { me, resource, now, link, local ->
         QuotasUiState(
             phase = quotasPhase(me.data, resource),
             loadedAt = resource.loadedAt,
-            refreshing = pull || resource.status == LoadStatus.Refreshing,
+            refreshing = local.pulling || resource.status == LoadStatus.Refreshing,
             refreshError = if (resource.data != null) (resource.status as? LoadStatus.Failed)?.error else null,
             now = now,
+            manage = accountManageState(me.data, link is LinkState.Live, local.forbidden),
+            actions = local.actions,
+            dialog = local.dialog,
         )
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), QuotasUiState(now = clock()))
 
@@ -112,6 +204,103 @@ class QuotasViewModel(private val session: SessionGraph, private val clock: () -
             session.accounts.refresh(RefreshReason.Action)
         }
     }
+
+    fun openDialog(kind: AccountDialogKind, engine: String, account: Long) {
+        if (dialog.value != null) return
+        dialog.value = AccountDialog(kind, engine, account, limits = if (kind == AccountDialogKind.Limits) LimitsLoad.Loading else LimitsLoad.None)
+        if (kind == AccountDialogKind.Limits) loadLimits(account)
+    }
+
+    /** The dialog stays while a request is in flight. */
+    fun closeDialog() { if (dialog.value?.progress?.busy != true) dialog.value = null }
+
+    fun retryLimits() { dialog.value?.takeIf { it.kind == AccountDialogKind.Limits }?.let { d -> dialog.value = d.copy(limits = LimitsLoad.Loading); loadLimits(d.account) } }
+
+    private fun loadLimits(account: Long) {
+        viewModelScope.launch {
+            val result = session.accounts.quotaPolicy(account)
+            if (result is ApiResult.Err && result.error is AppError.Forbidden) denied()
+            dialog.update { d ->
+                if (d == null || d.kind != AccountDialogKind.Limits || d.account != account) d
+                else d.copy(limits = when (result) { is ApiResult.Ok -> LimitsLoad.Loaded(result.value); is ApiResult.Err -> LimitsLoad.Failed(result.error) })
+            }
+        }
+    }
+
+    private fun denied() { forbidden.value = true; dialog.value = null }
+
+    /** Sends [send] with this intent's key; the key is kept for a retry unless the server gave its final answer. */
+    private suspend fun <T> call(op: String, send: suspend (String) -> ApiResult<T>): ApiResult<T> {
+        val result = send(keys.getOrPut(op) { Idempotency.newKey() })
+        if (result is ApiResult.Ok || (result is ApiResult.Err && result.error.failureKind() == FailureKind.Definitive)) keys.remove(op)
+        return result
+    }
+
+    /** One account action: Running while in flight; a failure shows in the open dialog, else inline at the account. */
+    private fun <T> act(verb: String, account: Long, op: String, send: suspend (String) -> ApiResult<T>, done: (T) -> QuotasEffect) {
+        val key = "$verb:$account"
+        if (actions.value[key] == AccountAction.Running) return
+        val inDialog = dialog.value?.account == account
+        actions.update { it + (key to AccountAction.Running) }
+        if (inDialog) dialog.update { it?.copy(progress = FleetDialogState(busy = true)) }
+        viewModelScope.launch {
+            when (val result = call(op, send)) {
+                is ApiResult.Ok -> {
+                    actions.update { it - key }
+                    if (inDialog) dialog.value = null
+                    effects.trySend(done(result.value))
+                }
+                is ApiResult.Err -> {
+                    if (result.error is AppError.Forbidden) denied()
+                    actions.update { if (inDialog) it - key else it + (key to AccountAction.Failed(result.error)) }
+                    if (inDialog) dialog.update { it?.copy(progress = FleetDialogState(error = result.error)) }
+                }
+            }
+        }
+    }
+
+    fun startDrain(account: Long, target: Int, overdrive: Boolean) =
+        act("drain", account, "drain:$account:$target:$overdrive", { session.accounts.startDrain(account, target, overdrive, it) }) { QuotasEffect.DrainStarted(target, it.superseded) }
+
+    fun stopDrain(account: Long) =
+        act("stop", account, "stop:$account", { session.accounts.stopDrain(account, it) }) { QuotasEffect.DrainStopped }
+
+    fun pause(account: Long) =
+        act("pause", account, "pause:$account", { session.accounts.patch(account, "paused", null, it) }) { QuotasEffect.Paused }
+
+    fun resume(account: Long) =
+        act("resume", account, "resume:$account", { session.accounts.patch(account, "enabled", null, it) }) { QuotasEffect.Resumed }
+
+    fun verify(account: Long) =
+        act("verify", account, "verify:$account", { session.accounts.verify(account, it) }) { QuotasEffect.Verified(it) }
+
+    /** Saves the limits dialog: the reserve first (when [reserve] changed), then the policy (when [policy] changed). */
+    fun saveLimits(account: Long, reserve: Int?, policy: PolicyChange?) {
+        val key = "limits:$account"
+        if (actions.value[key] == AccountAction.Running || (reserve == null && policy == null)) return
+        actions.update { it + (key to AccountAction.Running) }
+        dialog.update { it?.copy(progress = FleetDialogState(busy = true)) }
+        viewModelScope.launch {
+            var failure: AppError? = null
+            if (reserve != null) {
+                val result = call("reserve:$account:$reserve") { session.accounts.patch(account, null, reserve, it) }
+                if (result is ApiResult.Err) failure = result.error
+            }
+            if (failure == null && policy != null) {
+                val body = (policy as? PolicyChange.Set)?.policy
+                val result = call("policy:$account:$body") { session.accounts.setQuotaPolicy(account, body, it) }
+                if (result is ApiResult.Err) failure = result.error
+            }
+            actions.update { it - key }
+            if (failure == null) { dialog.value = null; effects.trySend(QuotasEffect.LimitsSaved) }
+            else {
+                if (failure is AppError.Forbidden) denied()
+                dialog.update { it?.copy(progress = FleetDialogState(error = failure)) }
+            }
+        }
+    }
+
+    fun dismissFailure(key: String) = actions.update { if (it[key] is AccountAction.Failed) it - key else it }
 
     /** The 5-minute foreground backstop runs only while the Quotas screen is shown (PLAN §2.3). */
     fun setVisible(visible: Boolean) = session.sync.setVisible(LiveScopes.QUOTAS, visible)

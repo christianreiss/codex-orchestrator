@@ -11,21 +11,7 @@ import { ProviderAccountsService } from '../../../services/provider-accounts.js'
 import { SettingsService } from '../../../services/settings.js';
 import { ENGINES, isEngine, type Engine } from '../../../util/engine.js';
 
-const startInput = z
-  .object({
-    target_percent: z.number().int().optional(),
-    // Overdrive: the drain may run into the account's quota reserve. Absent on a change: kept.
-    overdrive: z.boolean().optional(),
-    // Accepted from older consoles and ignored: every drain pulls (2026-11-30).
-    pull: z.boolean().optional(),
-  })
-  .strict();
-
-const idOf = (value: unknown) => {
-  const id = Number(value);
-  if (!Number.isSafeInteger(id) || id < 1) throw new ValidationError('Invalid account ID');
-  return id;
-};
+import { accountIdOf as idOf, drainStartSchema, startDrain, stopAccountDrain } from '../../../services/account-actions.js';
 
 async function limitPercent(db: Database) {
   return Math.max(50, Math.min(100, await new SettingsService(db).getInt('quota_limit_percent', 95)));
@@ -123,47 +109,14 @@ export async function withAccountDrains<T extends ListedAccount>(db: Database, r
  * the policy and scope switch routes beside them.
  */
 export function registerAdminAccountDrainRoutes(app: FastifyInstance, ctx: RouteContext, switches: AccountSwitchService) {
-  const accounts = new ProviderAccountsService(ctx.db, ctx.keyring);
-  const listed = async (id: number) => {
-    const account = await accounts.get(id);
-    if (!isEngine(account.engine)) throw new NotFoundError('Account not found');
-    return { account, engine: account.engine as Engine };
-  };
-  const respond = async (engine: Engine, id: number) => {
-    const policy = await readAccountPolicy(ctx.db, engine);
-    const limit = await limitPercent(ctx.db);
-    const pool = await switches.pool(engine);
-    const views = drainViews(await readStoredDrains(ctx.db, engine), (a) => pool.find((p) => p.id === a), (a) => accountCeiling(policy, a, policyCeiling(policy, limit)));
-    return { account_id: id, drain: views.get(id) ?? null };
-  };
   app.post('/admin/accounts/:id/drain', { preHandler: app.requireAdmin }, async (req) => {
     const id = idOf((req.params as { id: string }).id);
-    const parsed = startInput.safeParse(req.body ?? {});
+    const parsed = drainStartSchema.safeParse(req.body ?? {});
     if (!parsed.success) throw new ValidationError(parsed.error.issues[0]?.message ?? 'Invalid drain input');
-    const { engine } = await listed(id);
-    const pool = await switches.pool(engine);
-    const { superseded } = await startAccountDrain(ctx.db, {
-      engine,
-      accountId: id,
-      account: pool.find((a) => a.id === id),
-      policy: await readAccountPolicy(ctx.db, engine),
-      limitPercent: await limitPercent(ctx.db),
-      target_percent: parsed.data.target_percent,
-      overdrive: parsed.data.overdrive,
-      actor: req.admin?.user.email ?? null,
-      prove: () => switches.proveTarget(engine, id, 'admin', req.admin?.user.email ?? null, 'drain_target'),
-    });
-    // Launch steering holds at once; running scopes move on this pass.
-    void switches.evaluate(engine).catch((err) => req.log.warn({ err }, 'account policy evaluation failed'));
-    // One active drain per engine: the drain this one ended, if any.
-    const answer = await respond(engine, id);
-    return superseded.length ? { ...answer, superseded: superseded.map((d) => ({ account_id: d.account_id, account_label: pool.find((a) => a.id === d.account_id)?.label ?? null })) } : answer;
+    return startDrain({ ctx, switches, log: req.log }, id, parsed.data, req.admin?.user.email ?? null);
   });
   app.delete('/admin/accounts/:id/drain', { preHandler: app.requireAdmin }, async (req) => {
     const id = idOf((req.params as { id: string }).id);
-    const { engine } = await listed(id);
-    await stopDrain(ctx.db, id, req.admin?.user.email ?? null);
-    void switches.evaluate(engine).catch((err) => req.log.warn({ err }, 'account policy evaluation failed'));
-    return respond(engine, id);
+    return stopAccountDrain({ ctx, switches, log: req.log }, id, req.admin?.user.email ?? null);
   });
 }

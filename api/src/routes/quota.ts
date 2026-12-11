@@ -1,31 +1,21 @@
-import { readEmulation, emulationSettingsSchema, emulationKey, parseEmulation } from '../services/quota-emulation.js';
-import {persistAuditLog} from '../services/audit-log.js';
-import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
-import { stageDelete } from '../control-plane/state/rows.js';
 import { ChatGptUsageService } from '../services/chatgpt-usage.js';
 import { GrokUsageService } from '../services/grok-usage.js';
 import { KimiUsageService } from '../services/kimi-usage.js';
 import { createGrokAuthOwner } from '../services/grok-auth-owner.js';
 import { createKimiAuthOwner } from '../services/kimi-auth-owner.js';
 import { createRunnerClient } from '../services/runner-client.js';
-import { wsPublisher } from '../ws/publisher.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RouteContext } from './index.js';
-import { SettingsService } from '../services/settings.js';
-import { quotaPolicySchema, quotaPolicyKey, readQuotaPolicy } from '../services/quota-policy.js';
+import { quotaPolicyInputSchema, readQuotaPolicyView, writeQuotaPolicy } from '../services/account-actions.js';
 import { quotaSnapshot } from '../services/quota-observation.js';
 import { ProviderAccountsService } from '../services/provider-accounts.js';
 import { AccountSwitchService } from '../services/account-switch.js';
 import { agentPaceSummary, readEnginePace } from '../services/quota-pace/cache.js';
-import { ValidationError } from '../http/errors.js';
 import { WatchdogsService } from '../services/watchdogs.js';
 import { parseEngine, type Engine } from '../util/engine.js';
-import { versions, quotaEmulationStates } from '../db/schema.js';
 
 export async function registerQuotaRoutes(app: FastifyInstance, ctx: RouteContext) {
-  const settings = new SettingsService(ctx.db);
   const accounts = new ProviderAccountsService(ctx.db, ctx.keyring);
   const resolve = async (params: unknown) => {
     const p = z.object({ engine: z.string().optional(), id: z.coerce.number().int().positive().optional() }).parse(params);
@@ -34,50 +24,12 @@ export async function registerQuotaRoutes(app: FastifyInstance, ctx: RouteContex
   };
   const getPolicy = async (req: FastifyRequest) => {
     const { engine, id } = await resolve(req.params);
-    return { ...await readQuotaPolicy(ctx.db, engine, id), emulation: await readEmulation(ctx.db, engine) };
+    return readQuotaPolicyView(ctx, { engine, id });
   };
   const putPolicy = async (req: FastifyRequest) => {
-    const { engine, id } = await resolve(req.params);
-    const input = z.object({ policy: quotaPolicySchema.nullable(), emulation: emulationSettingsSchema.optional() }).strict().parse(req.body);
-    if (id && input.emulation) throw new ValidationError('Emulation is configured per engine');
-    const key = quotaPolicyKey(engine, id);
-    const owner=ownerRuntimeFor(ctx.db);
-    if(owner){
-      await mutateOwnerState(owner,{kind:'quota.policy.update',payload:{engine,accountId:id??null,policy:input.policy,emulation:input.emulation??null},prepare(command){
-        if(id&&command.snapshot.table('providerAccounts').get(id)?.engine!==engine)throw new Error('Quota account changed');
-        const now=new Date().toISOString();
-        if(input.policy===null)stageDelete(command,'versions',key);
-        else{const row={name:key,version:JSON.stringify(input.policy),updatedAt:now};command.draft.upsert('versions',row);command.write(tx=>tx.insert(versions).values(row).onDuplicateKeyUpdate({set:{version:row.version,updatedAt:now}}));}
-        if (input.policy?.unlimited) {
-          for (const state of command.snapshot.table('quotaEmulationStates').all().filter(r => r.engine === engine && (!id || r.accountId === id))) command.draft.remove('quotaEmulationStates', state.accountId);
-          command.write(tx => tx.delete(quotaEmulationStates).where(id ? eq(quotaEmulationStates.accountId, id) : eq(quotaEmulationStates.engine, engine)));
-        }
-        if (input.emulation) {
-          const before = parseEmulation(command.snapshot.setting(emulationKey(engine)));
-          const row = { name: emulationKey(engine), version: JSON.stringify(input.emulation), updatedAt: now };
-          command.draft.upsert('versions', row);
-          command.write(tx => tx.insert(versions).values(row).onDuplicateKeyUpdate({ set: row }));
-          if (before.enabled !== input.emulation.enabled) {
-            for (const state of command.snapshot.table('quotaEmulationStates').all().filter(r => r.engine === engine)) command.draft.remove('quotaEmulationStates', state.accountId);
-            command.write(tx => tx.delete(quotaEmulationStates).where(eq(quotaEmulationStates.engine, engine)));
-          }
-        }
-        command.write(tx=>persistAuditLog(tx, {action:'quota.policy.updated',details:JSON.stringify({engine,account_id:id??null,...input}),createdAt:now}));return null;
-      }});
-      wsPublisher.publish('quota.policy.updated',{engine,account_id:id??null});
-      return { ...await readQuotaPolicy(ctx.db,engine,id), emulation: await readEmulation(ctx.db,engine) };
-    }
-    if (input.policy === null) await ctx.db.delete(versions).where(eq(versions.name, key));
-    else await settings.set(key, JSON.stringify(input.policy));
-    if (input.policy?.unlimited) await ctx.db.delete(quotaEmulationStates).where(id ? eq(quotaEmulationStates.accountId, id) : eq(quotaEmulationStates.engine, engine));
-    if (input.emulation) {
-      const before = await readEmulation(ctx.db, engine);
-      await settings.set(emulationKey(engine), JSON.stringify(input.emulation));
-      if (before.enabled !== input.emulation.enabled) await ctx.db.delete(quotaEmulationStates).where(eq(quotaEmulationStates.engine, engine));
-    }
-    await persistAuditLog(ctx.db, { action: 'quota.policy.updated', details: JSON.stringify({ engine, account_id: id ?? null, ...input }), createdAt: new Date().toISOString() });
-    wsPublisher.publish('quota.policy.updated', { engine, account_id: id ?? null });
-    return { ...await readQuotaPolicy(ctx.db, engine, id), emulation: await readEmulation(ctx.db, engine) };
+    const target = await resolve(req.params);
+    const input = quotaPolicyInputSchema.parse(req.body);
+    return writeQuotaPolicy(ctx, target, input);
   };
   app.get('/admin/quota-policy/:engine', { preHandler: app.requireAdmin }, getPolicy);
   app.put('/admin/quota-policy/:engine', { preHandler: app.requireAdmin }, putPolicy);

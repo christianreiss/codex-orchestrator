@@ -1,0 +1,29 @@
+{
+ "device_id": "test-device",
+ "name": "Chris",
+ "actor": "chris",
+ "capabilities": [
+  "admin.read",
+  "auth.read_metadata",
+  "agent_portal.read",
+  "agent_portal.manage",
+  "agent_portal.reveal_transcript",
+  "agent_messaging.read",
+  "agent_messaging.manage",
+  "agent_messaging.reveal_content",
+  "hosts.activate_insecure",
+  "feedback.manage",
+  "auth.manage"
+ ],
+ "notifications": true,
+ "follows": [],
+ "companion_api": 2,
+ "server_version": "2026.11.29-a1b2c3d",
+ "device_expires_at": "2027-05-29T10:00:00Z",
+ "push_protocol": 2,
+ "feedback_protocol": 1,
+ "accounts_protocol": 1,
+ "delivery_protocol": 1,
+ "hosts_fleet_protocol": 1,
+ "account_actions_protocol": 1
+}

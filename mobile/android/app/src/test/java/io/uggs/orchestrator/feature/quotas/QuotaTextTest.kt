@@ -5,6 +5,7 @@ import io.uggs.orchestrator.core.model.LoginCode
 import io.uggs.orchestrator.core.model.PaceVerdict
 import io.uggs.orchestrator.core.model.PoolCode
 import io.uggs.orchestrator.core.model.UsageCode
+import io.uggs.orchestrator.core.network.AppError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -71,6 +72,30 @@ class QuotaTextTest {
         assertEquals(PROOF_GAP_CODES.size, PROOF_GAP_CODES.map { proofGapText(it) }.toSet().size)
     }
 
+    @Test fun everyAccountActionErrorHasASentenceInBothLanguages() {
+        val errors = listOf(
+            AppError.Offline, AppError.Tls, AppError.Timeout, AppError.Forbidden("forbidden"), AppError.NotFound(null), AppError.RateLimited(5),
+            AppError.Rejected(422, "validation_error"), AppError.Rejected(400, null), AppError.Server(503, null), AppError.Local(IllegalStateException()),
+            AppError.Conflict(null), AppError.Conflict("something_new"),
+        ) + DRAIN_CODES.map { AppError.Conflict(it) }
+        errors.forEach { assertWorded("error $it", stringName(accountActionErrorRes(it))) }
+        // Each of the eight drain codes reads differently from the generic conflict and from the others.
+        val drain = DRAIN_CODES.map { accountActionErrorRes(AppError.Conflict(it)) }
+        assertEquals(8, drain.toSet().size)
+        assertTrue(drain.none { it == accountActionErrorRes(AppError.Conflict("other")) })
+        assertEquals(R.string.quotas_error_range, accountActionErrorRes(AppError.Rejected(422, null)))
+        assertEquals(R.string.quotas_error_forbidden, accountActionErrorRes(AppError.Forbidden(null)))
+    }
+
+    @Test fun aVerificationIsOkOnTheLiveCheckAndOtherwiseCarriesTheServersReason() {
+        fun result(json: String) = io.uggs.orchestrator.core.model.AppJson.decodeFromString(io.uggs.orchestrator.core.model.VerifyResponse.serializer(), json)
+        assertEquals(VerifyOutcome(true, null), verifyOutcome(result("""{"account_id":1,"live_check":{"ok":true,"reason":"fine"}}""")))
+        assertEquals(VerifyOutcome(false, "token rejected"), verifyOutcome(result("""{"account_id":1,"live_check":{"ok":false,"reason":"token rejected"},"reason":"x"}""")))
+        assertEquals(VerifyOutcome(false, "x"), verifyOutcome(result("""{"account_id":1,"verification_state":"fail","reason":"x"}""")))
+        assertEquals(VerifyOutcome(true, null), verifyOutcome(result("""{"account_id":1,"verification_state":"ok"}""")))
+        assertEquals(VerifyOutcome(false, null), verifyOutcome(result("""{"account_id":1}""")))
+    }
+
     @Test fun englishAndGermanDefineTheSameStrings() {
         assertEquals(english - german, emptySet<String>())
         assertEquals(german - english, emptySet<String>())
@@ -85,5 +110,12 @@ class QuotaTextTest {
         val inNineteenDays = now + 19 * 86_400_000L
         assertEquals(QuotaTimes.weekdayTime(inThreeDays, java.util.Locale.GERMANY, zone), QuotaTimes.resetAt(inThreeDays, now, java.util.Locale.GERMANY, zone))
         assertEquals("19.12.2026", QuotaTimes.resetAt(inNineteenDays, now, java.util.Locale.GERMANY, zone))
+    }
+
+    private companion object {
+        val DRAIN_CODES = listOf(
+            "account_drain_unsupported_engine", "account_drain_unavailable", "account_drain_reserve", "account_drain_no_reading",
+            "account_drain_at_target", "account_drain_target_unproven", "account_drain_exists", "account_drain_changed",
+        )
     }
 }

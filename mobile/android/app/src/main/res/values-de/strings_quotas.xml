@@ -116,7 +116,7 @@
     <string name="quotas_sheet_sessions">Sitzungen und Hosts</string>
     <string name="quotas_sheet_pace">Tempo</string>
     <string name="quotas_sheet_close">Schließen</string>
-    <string name="quotas_sheet_read_only">Wechseln, Aufbrauchen und Anmelden erledigst du in der Web-Konsole.</string>
+    <string name="quotas_sheet_read_only">Anmelden, Umbenennen und Entfernen erledigst du in der Web-Konsole.</string>
 
     <string name="quotas_login_detail_removing">Wartet, bis aktive Sitzungen enden; dann werden die gespeicherten Zugangsdaten entfernt.</string>
     <string name="quotas_login_detail_rejected">Der Anbieter akzeptiert diese Anmeldung nicht mehr. Melde dich in der Konsole neu an; bis dahin wird nichts auf dieses Konto verschoben.</string>
@@ -200,4 +200,87 @@
         <item quantity="one">%1$d Konto im Cooldown bis %2$s</item>
         <item quantity="other">%1$d Konten im Cooldown, das erste bis %2$s</item>
     </plurals>
+
+    <!-- Kontoaktionen (Entscheidung 2026-12-11: Aufbrauchen, Pausieren, Prüfen und Limits im Detailblatt). -->
+    <string name="quotas_sheet_read_only_permission">Aufbrauchen, Pausieren, Prüfen und Limits brauchen die Berechtigung \"Konten verwalten\" für dieses Gerät. Anmelden, Umbenennen und Entfernen erledigst du in der Web-Konsole.</string>
+    <string name="quotas_sheet_read_only_server">Dieser Server kann Konten noch nicht aus der App ändern. Anmelden, Umbenennen und Entfernen erledigst du in der Web-Konsole.</string>
+    <string name="quotas_sheet_read_only_offline">Aktionen brauchen eine bestehende Verbindung. Anmelden, Umbenennen und Entfernen erledigst du in der Web-Konsole.</string>
+    <string name="quotas_action_drain">Aufbrauchen…</string>
+    <string name="quotas_action_drain_change">Aufbrauchen ändern…</string>
+    <string name="quotas_action_drain_stop">Aufbrauchen beenden</string>
+    <string name="quotas_action_pause">Pausieren…</string>
+    <string name="quotas_action_resume">Fortsetzen</string>
+    <string name="quotas_action_verify">Prüfen</string>
+    <string name="quotas_action_verifying">Prüft…</string>
+    <string name="quotas_action_limits">Kontingent-Limits…</string>
+    <string name="quotas_action_failed">Hat nicht geklappt: %1$s</string>
+    <string name="quotas_action_dismiss">Schließen</string>
+    <string name="quotas_action_save">Speichern</string>
+
+    <string name="quotas_drain_title">Dieses Konto aufbrauchen</string>
+    <string name="quotas_drain_change_title">Aufbrauchen ändern</string>
+    <string name="quotas_drain_body">Agenten wechseln auf dieses Konto, bis seine Wochennutzung das Ziel erreicht.</string>
+    <string name="quotas_drain_target">Wochenziel: %1$s</string>
+    <string name="quotas_drain_overdrive">Overdrive</string>
+    <string name="quotas_drain_overdrive_hint">Erlaubt ein Ziel bis %1$s.</string>
+    <string name="quotas_drain_ends_other">Damit endet ein anderes Aufbrauchen derselben Engine.</string>
+    <string name="quotas_drain_start">Aufbrauchen starten</string>
+    <string name="quotas_drain_save">Aufbrauchen ändern</string>
+    <string name="quotas_drain_stop_title">Aufbrauchen beenden?</string>
+    <string name="quotas_drain_stop_body">Das Konto wird wieder normal genutzt und nicht mehr zuerst gefüllt.</string>
+    <string name="quotas_pause_title">Dieses Konto pausieren?</string>
+    <string name="quotas_pause_none">Es läuft keine Sitzung darauf. Neue Sitzungen überspringen dieses Konto, bis du es fortsetzt.</string>
+    <plurals name="quotas_pause_on">
+        <item quantity="one">%1$d laufende Sitzung (%2$s) wechselt auf ein anderes Konto. Neue Sitzungen überspringen dieses, bis du es fortsetzt.</item>
+        <item quantity="other">%1$d laufende Sitzungen (%2$s) wechseln auf ein anderes Konto. Neue Sitzungen überspringen dieses, bis du es fortsetzt.</item>
+    </plurals>
+    <string name="quotas_pause_confirm">Pausieren</string>
+    <string name="quotas_action_pausing">Pausiert…</string>
+    <string name="quotas_action_starting">Startet…</string>
+    <string name="quotas_action_saving">Speichert…</string>
+
+    <string name="quotas_limits_title">Kontingent-Limits</string>
+    <string name="quotas_limits_loading">Lädt die Limits…</string>
+    <string name="quotas_limits_load_failed">Die Limits ließen sich nicht laden: %1$s</string>
+    <string name="quotas_limits_reserve">Reserve (0 bis 50 %)</string>
+    <string name="quotas_limits_reserve_hint">Teil des Kontingents, der nicht genutzt wird.</string>
+    <string name="quotas_limits_reserve_suspended">Die Reserve wird gerade nicht gehalten.</string>
+    <string name="quotas_limits_defaults">Standard der Engine verwenden</string>
+    <string name="quotas_limits_defaults_hint">Die Werte unten sind die Standardwerte und nicht änderbar.</string>
+    <string name="quotas_limits_unlimited">Konto ohne Limit</string>
+    <string name="quotas_limits_short_warn">Warnung im 5-Stunden-Fenster ab (%)</string>
+    <string name="quotas_limits_long_warn">Warnung im Wochenfenster ab (%)</string>
+    <string name="quotas_limits_warn_hint">Leer heißt keine Warnung. 1 bis 100.</string>
+    <string name="quotas_limits_short_resume">Nach dem 5-Stunden-Reset von selbst fortsetzen</string>
+    <string name="quotas_limits_long_resume">Nach dem Wochen-Reset von selbst fortsetzen</string>
+    <string name="quotas_limits_invalid_reserve">Gib eine Zahl von 0 bis 50 ein.</string>
+    <string name="quotas_limits_invalid_warn">Gib eine Zahl von 1 bis 100 ein oder lass das Feld leer.</string>
+
+    <string name="quotas_done_drain_started">Aufbrauchen gestartet: %1$s pro Woche.</string>
+    <string name="quotas_done_drain_started_ended">Aufbrauchen gestartet: %1$s pro Woche. Das Aufbrauchen von %2$s ist damit beendet.</string>
+    <string name="quotas_done_drain_stopped">Aufbrauchen beendet.</string>
+    <string name="quotas_done_paused">Konto pausiert.</string>
+    <string name="quotas_done_resumed">Konto fortgesetzt.</string>
+    <string name="quotas_done_limits">Limits gespeichert.</string>
+    <string name="quotas_done_verified">Anmeldung bestätigt.</string>
+    <string name="quotas_done_verify_failed">Prüfung fehlgeschlagen: %1$s</string>
+    <string name="quotas_done_verify_failed_plain">Die Prüfung hat die Anmeldung nicht bestätigt.</string>
+
+    <string name="quotas_error_offline">Keine Verbindung zum Server.</string>
+    <string name="quotas_error_timeout">Der Server hat zu lange gebraucht. Versuch es noch einmal; nichts wird doppelt ausgeführt.</string>
+    <string name="quotas_error_forbidden">Dieses Gerät darf Konten nicht ändern.</string>
+    <string name="quotas_error_not_found">Dieses Konto gibt es nicht mehr.</string>
+    <string name="quotas_error_rate_limited">Zu viele Anfragen. Warte kurz und versuch es noch einmal.</string>
+    <string name="quotas_error_server">Der Server hat ein Problem. Versuch es gleich noch einmal.</string>
+    <string name="quotas_error_range">Der Wert liegt außerhalb des erlaubten Bereichs.</string>
+    <string name="quotas_error_conflict">Das Konto ist gerade in einem Zustand, der das nicht erlaubt.</string>
+    <string name="quotas_error_other">Der Server hat das abgelehnt.</string>
+    <string name="quotas_error_drain_unsupported_engine">Diese Engine lässt sich nicht aufbrauchen.</string>
+    <string name="quotas_error_drain_unavailable">Dieses Konto lässt sich gerade nicht aufbrauchen: Es ist pausiert, abgemeldet oder wird entfernt.</string>
+    <string name="quotas_error_drain_reserve">Die Reserve dieses Kontos steht im Weg. Senk die Reserve und versuch es noch einmal.</string>
+    <string name="quotas_error_drain_no_reading">Für dieses Konto gibt es noch keinen Nutzungswert, deshalb lässt sich das Aufbrauchen nicht starten. Warte auf einen Wert oder prüf das Konto.</string>
+    <string name="quotas_error_drain_at_target">Das Konto liegt schon auf oder über diesem Ziel.</string>
+    <string name="quotas_error_drain_target_unproven">Der Server kann nicht bestätigen, dass dieses Konto das Ziel erreicht. Wähl ein niedrigeres.</string>
+    <string name="quotas_error_drain_exists">Auf diesem Konto läuft schon ein Aufbrauchen.</string>
+    <string name="quotas_error_drain_changed">Das Konto hat sich währenddessen geändert. Die Ansicht ist wieder aktuell; sieh nach und versuch es noch einmal.</string>
 </resources>

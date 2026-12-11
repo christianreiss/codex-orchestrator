@@ -1,0 +1,5 @@
+{
+ "defaults": {"unlimited": false, "short_warn_percent": 80, "long_warn_percent": 90, "short_auto_resume": true, "long_auto_resume": false},
+ "override": null,
+ "effective": {"unlimited": false, "short_warn_percent": 80, "long_warn_percent": 90, "short_auto_resume": true, "long_auto_resume": false}
+}

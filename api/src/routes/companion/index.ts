@@ -1,6 +1,7 @@
 import { registerCompanionQuotas } from './quotas.js';
 import { companionQuotas } from '../../services/companion/quotas.js';
 import { registerCompanionAccounts } from './accounts.js';
+import { registerCompanionAccountActions } from './account-actions.js';
 import { companionAccounts } from '../../services/companion/accounts.js';
 import { CompanionChanges } from '../../services/companion/changes.js';
 import { subscribeActivityObservations } from '../../services/agent-activity.js';
@@ -206,6 +207,8 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
       read: () => companionQuotas(ctx),
     });
     registerCompanionAccounts(app, { authorize: async req => { await auth(req, 'admin.read'); await auth(req, 'auth.read_metadata'); }, read: () => companionAccounts(ctx) });
+    // Account controls (state, reserve, drain, verify, quota policy): auth.manage, audited per device.
+    registerCompanionAccountActions(app, ctx, { auth });
     registerCompanionRooms(app, ctx);
     registerCompanionSearch(app, ctx, {
       auth,
@@ -266,6 +269,8 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
         // `kind:"banked_reset"` pushes go to push protocol 3 devices only.
         banked_push_protocol: 1,
         accounts_protocol: 1,
+        // Account controls: PATCH/drain/verify/quota-policy under /companion/v1/accounts/:id (auth.manage).
+        account_actions_protocol: 1,
         delivery_protocol: 1,
         rooms_live_protocol: 1,
         hosts_fleet_protocol: 1,

@@ -82,21 +82,22 @@ class ApiClient(
     suspend fun <T> get(path: String, response: DeserializationStrategy<T>): ApiResult<T> =
         execute(request(path, "GET", null, null), response)
 
-    suspend fun <B, T> send(method: String, path: String, body: B, bodySerializer: SerializationStrategy<B>, response: DeserializationStrategy<T>, idempotencyKey: String? = null): ApiResult<T> =
-        execute(request(path, method, json.encodeToString(bodySerializer, body), idempotencyKey ?: Idempotency.newKey()), response)
+    /** [readTimeoutSeconds] lifts the read timeout for this call only (a verification can take 25 s). */
+    suspend fun <B, T> send(method: String, path: String, body: B, bodySerializer: SerializationStrategy<B>, response: DeserializationStrategy<T>, idempotencyKey: String? = null, readTimeoutSeconds: Int? = null): ApiResult<T> =
+        execute(request(path, method, json.encodeToString(bodySerializer, body), idempotencyKey ?: Idempotency.newKey()), response, readTimeoutSeconds)
 
     /** POSTs [body] byte for byte: an outbox retry repeats the frozen request exactly, with the same key. */
     suspend fun <T> postRaw(path: String, body: String, response: DeserializationStrategy<T>, idempotencyKey: String?): ApiResult<T> =
         execute(request(path, "POST", body, idempotencyKey ?: Idempotency.newKey()), response)
 
-    suspend fun <T> delete(path: String, response: DeserializationStrategy<T>): ApiResult<T> =
-        execute(request(path, "DELETE", null, Idempotency.newKey()), response)
+    suspend fun <T> delete(path: String, response: DeserializationStrategy<T>, idempotencyKey: String? = null): ApiResult<T> =
+        execute(request(path, "DELETE", null, idempotencyKey ?: Idempotency.newKey()), response)
 
     suspend inline fun <reified T> get(path: String): ApiResult<T> = get(path, serializer<T>())
     suspend inline fun <reified B, reified T> post(path: String, body: B, idempotencyKey: String? = null): ApiResult<T> =
         send("POST", path, body, serializer<B>(), serializer<T>(), idempotencyKey)
-    suspend inline fun <reified B, reified T> put(path: String, body: B): ApiResult<T> = send("PUT", path, body, serializer<B>(), serializer<T>())
-    suspend inline fun <reified B, reified T> patch(path: String, body: B): ApiResult<T> = send("PATCH", path, body, serializer<B>(), serializer<T>())
+    suspend inline fun <reified B, reified T> put(path: String, body: B, idempotencyKey: String? = null): ApiResult<T> = send("PUT", path, body, serializer<B>(), serializer<T>(), idempotencyKey)
+    suspend inline fun <reified B, reified T> patch(path: String, body: B, idempotencyKey: String? = null): ApiResult<T> = send("PATCH", path, body, serializer<B>(), serializer<T>(), idempotencyKey)
 
     /** Downloads into [output] through a `.part` file; at most [maxBytes]. */
     suspend fun download(path: String, output: File, maxBytes: Long): ApiResult<File> = withContext(Dispatchers.IO) {
@@ -134,8 +135,9 @@ class ApiClient(
         }.build()
     }
 
-    private suspend fun <T> execute(request: Request, response: DeserializationStrategy<T>): ApiResult<T> = try {
-        http.newCall(request).await().use { answer ->
+    private suspend fun <T> execute(request: Request, response: DeserializationStrategy<T>, readTimeoutSeconds: Int? = null): ApiResult<T> = try {
+        val client = if (readTimeoutSeconds == null) http else http.newBuilder().readTimeout(readTimeoutSeconds.toLong(), TimeUnit.SECONDS).build()
+        client.newCall(request).await().use { answer ->
             val text = withContext(Dispatchers.IO) { answer.body?.string().orEmpty() }
             if (!answer.isSuccessful) return ApiResult.Err(httpError(answer.code, text, answer.header("Retry-After")))
             decode(text, response)

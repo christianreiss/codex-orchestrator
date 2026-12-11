@@ -17,6 +17,7 @@
     <string name="permission_approve_access">Offenen Zugriff erlauben</string>
     <string name="permission_see_hosts">Hosts sehen</string>
     <string name="permission_see_quotas">Kontingente sehen</string>
+    <string name="permission_manage_accounts">Konten verwalten</string>
     <string name="permission_report_problems">Probleme melden</string>
 
     <string name="settings_section_notifications">Benachrichtigungen</string>

@@ -3,18 +3,25 @@ package io.uggs.orchestrator
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -186,6 +193,9 @@ class QuotasUiTest {
         compose.onNodeWithTag("scope:sc-22b").assert(hasText(str(R.string.quotas_scope_switching_to, "nas", "private")))
         compose.onNodeWithTag("pace-mark").assert(hasText(plural(R.plurals.quotas_pace_mark_ahead, 8)))
         compose.screenshot("quotas-sheet")
+        // A server without the account actions says so and offers none.
+        compose.onNodeWithTag("manage-note").assert(hasText(str(R.string.quotas_sheet_read_only_server)))
+        Assert.assertFalse(exists("act-drain") || exists("act-verify"))
         // "Open in console" leaves the app; the test only checks it is offered.
         compose.onNodeWithTag("open-console").assertIsDisplayed()
         compose.onNodeWithTag("sheet-close").performClick()
@@ -266,6 +276,174 @@ class QuotasUiTest {
         waitForBadge("error")
         scrollTo("account:21")
         compose.onNodeWithTag("account:21").assertIsDisplayed()
+    }
+
+    // --- Account actions (operator decision 2026-12-11) ---------------------------------------------------
+
+    private val drainStarted = """{"account_id":61,"drain":{"target_percent":70,"overdrive":false,"phase":"open","started_at":"2026-12-11T10:00:00Z"},"superseded":[]}"""
+
+    private fun openSheet(id: Int, me: String = "quotas/me-account-actions.json") {
+        server.me = Fixtures.read(me)
+        openQuotas("quotas/accounts-actions.json")
+        scrollTo("account:$id")
+        compose.onNodeWithTag("account:$id").performClick()
+        compose.waitForTag("account-sheet")
+    }
+
+    /** Buttons below the fold of a scrolling sheet (large text) are scrolled to first; pinned ones just click. */
+    private fun tap(tag: String) {
+        compose.waitForTag(tag)
+        val node = compose.onNodeWithTag(tag)
+        runCatching { node.performScrollTo() }
+        node.performClick()
+    }
+
+    private fun confirm() = compose.onNodeWithTag("confirm-dialog-confirm").performClick()
+    private fun waitForRequest(method: String, path: String) = compose.waitUntil(10_000) { server.requests(method, path).isNotEmpty() }
+    private fun waitForNoDialog() = compose.waitUntil(10_000) { !exists("confirm-dialog-confirm") }
+
+    @Test fun withTheRightTheSheetStartsADrainAtTheChosenTarget() {
+        openSheet(61)
+        compose.waitForTag("act-verify")
+        Assert.assertFalse("an idle account has nothing to stop", exists("act-stop-drain"))
+        compose.onNodeWithTag("act-drain").assert(hasText(str(R.string.quotas_action_drain)))
+        compose.screenshot("quotas-sheet-actions")
+        server.on("POST", "/accounts/61/drain") { drainStarted }
+        tap("act-drain")
+        compose.waitForTag("drain-slider")
+        Assert.assertFalse("this account has no overdrive", exists("drain-overdrive"))
+        compose.onNodeWithTag("drain-target").assert(hasText(str(R.string.quotas_drain_target, pct(90))))
+        compose.onNodeWithTag("drain-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(70f) }
+        compose.onNodeWithTag("drain-target").assert(hasText(str(R.string.quotas_drain_target, pct(70))))
+        compose.screenshot("quotas-drain-dialog")
+        confirm()
+        waitForRequest("POST", "/accounts/61/drain")
+        Assert.assertEquals("""{"target_percent":70,"overdrive":false}""", server.requests("POST", "/accounts/61/drain").single().body)
+        waitForNoDialog()
+        // The accounts are read again after the write.
+        compose.waitUntil(10_000) { server.requests("GET", "/accounts").size >= 2 }
+    }
+
+    @Test fun aRunningDrainCanBeChangedWithOverdriveAndStoppedAfterConfirming() {
+        openSheet(62)
+        compose.waitForTag("act-stop-drain")
+        compose.onNodeWithTag("act-drain").assert(hasText(str(R.string.quotas_action_drain_change)))
+        server.on("DELETE", "/accounts/62/drain") { """{"account_id":62,"drain":null,"superseded":[]}""" }
+        tap("act-stop-drain")
+        compose.waitForTag("confirm-dialog-confirm")
+        Assert.assertTrue("nothing is sent before the confirmation", server.requests("DELETE", "/accounts/62/drain").isEmpty())
+        compose.screenshot("quotas-stop-drain-confirm")
+        confirm()
+        waitForRequest("DELETE", "/accounts/62/drain")
+        waitForNoDialog()
+        // Changing the drain shows the overdrive switch of this account and starts from its current target.
+        server.on("POST", "/accounts/62/drain") { drainStarted }
+        tap("act-drain")
+        compose.waitForTag("drain-overdrive")
+        compose.onNodeWithTag("drain-target").assert(hasText(str(R.string.quotas_drain_target, pct(80))))
+        compose.onNodeWithTag("drain-overdrive").performClick()
+        compose.onNodeWithTag("drain-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(100f) }
+        confirm()
+        waitForRequest("POST", "/accounts/62/drain")
+        Assert.assertEquals("""{"target_percent":100,"overdrive":true}""", server.requests("POST", "/accounts/62/drain").single().body)
+    }
+
+    @Test fun pausingNamesTheSessionsAndAsksFirst() {
+        openSheet(61)
+        server.on("PATCH", "/accounts/61") { """{"status":"ok","state":"paused","state_changed":true,"reserve_percent":5,"reserve_changed":false}""" }
+        tap("act-pause")
+        compose.waitForTag("confirm-dialog-confirm")
+        compose.onNodeWithText(context.resources.getQuantityString(R.plurals.quotas_pause_on, 2, 2, "build-02, nas")).assertExists()
+        Assert.assertTrue(server.requests("PATCH", "/accounts/61").isEmpty())
+        compose.screenshot("quotas-pause-confirm")
+        confirm()
+        waitForRequest("PATCH", "/accounts/61")
+        Assert.assertEquals("""{"state":"paused"}""", server.requests("PATCH", "/accounts/61").single().body)
+        waitForNoDialog()
+    }
+
+    @Test fun aPausedAccountResumesWithOneTap() {
+        openSheet(63)
+        server.on("PATCH", "/accounts/63") { """{"status":"ok","state":"enabled","state_changed":true,"reserve_percent":5,"reserve_changed":false}""" }
+        Assert.assertFalse(exists("act-pause"))
+        tap("act-resume")
+        waitForRequest("PATCH", "/accounts/63")
+        Assert.assertEquals("""{"state":"enabled"}""", server.requests("PATCH", "/accounts/63").single().body)
+        Assert.assertFalse("resume has no confirmation", exists("confirm-dialog-confirm"))
+    }
+
+    @Test fun verifyPostsAnEmptyBodyAndReportsTheResult() {
+        openSheet(61)
+        server.on("POST", "/accounts/61/verify") {
+            """{"account_id":61,"verification_state":"ok","reason":null,"probe":{"ok":true},"live_check":{"ok":true,"code":"ok","reason":null},"usage":{"outcome":"read","reason":null}}"""
+        }
+        tap("act-verify")
+        waitForRequest("POST", "/accounts/61/verify")
+        Assert.assertEquals("{}", server.requests("POST", "/accounts/61/verify").single().body)
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(str(R.string.quotas_done_verified)).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun quotaLimitsLoadThePolicyAndSaveReserveAndPolicy() {
+        openSheet(61)
+        server.on("GET", "/accounts/61/quota-policy") { Fixtures.read("quotas/quota-policy.json") }
+        server.on("PATCH", "/accounts/61") { """{"status":"ok","state":"enabled","state_changed":false,"reserve_percent":20,"reserve_changed":true}""" }
+        server.on("PUT", "/accounts/61/quota-policy") { Fixtures.read("quotas/quota-policy.json") }
+        tap("act-limits")
+        compose.waitForTag("limits-reserve")
+        compose.onNodeWithTag("limits-reserve").performTextReplacement("20")
+        // The engine defaults are on: the fields show them and cannot be edited until the switch is turned off.
+        compose.onNodeWithTag("limits-short-warn").assertIsNotEnabled()
+        compose.onNodeWithTag("limits-defaults").performClick()
+        compose.onNodeWithTag("limits-short-warn").assertIsEnabled()
+        compose.onNodeWithTag("limits-short-warn").performTextReplacement("75")
+        compose.screenshot("quotas-limits-dialog")
+        confirm()
+        waitForRequest("PUT", "/accounts/61/quota-policy")
+        Assert.assertEquals("""{"reserve_percent":20}""", server.requests("PATCH", "/accounts/61").single().body)
+        val body = server.requests("PUT", "/accounts/61/quota-policy").single().body
+        Assert.assertTrue(body, body.contains(""""short_warn_percent":75""") && body.startsWith("""{"policy":{"""))
+        waitForNoDialog()
+    }
+
+    @Test fun anInvalidLimitKeepsSaveDisabled() {
+        openSheet(61)
+        server.on("GET", "/accounts/61/quota-policy") { Fixtures.read("quotas/quota-policy.json") }
+        tap("act-limits")
+        compose.waitForTag("limits-reserve")
+        compose.onNodeWithTag("limits-reserve").performTextReplacement("60")
+        compose.onNodeWithTag("confirm-dialog-confirm").assertIsNotEnabled()
+        compose.onNodeWithTag("limits-reserve").performTextReplacement("50")
+        compose.onNodeWithTag("confirm-dialog-confirm").assertIsEnabled()
+    }
+
+    @Test fun aDrainTheServerRefusesShowsItsReasonInsideTheDialog() {
+        openSheet(61)
+        server.respond("POST", "/accounts/61/drain") { CompanionTestServer.error(409, "account_drain_no_reading") }
+        tap("act-drain")
+        compose.waitForTag("drain-slider")
+        confirm()
+        waitForRequest("POST", "/accounts/61/drain")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(str(R.string.quotas_error_drain_no_reading)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("confirm-dialog-confirm").assertIsEnabled()
+    }
+
+    @Test fun withoutTheManageRightTheSheetNamesThePermission() {
+        openSheet(61, "quotas/me-account-actions-no-right.json")
+        compose.onNodeWithTag("manage-note").assert(hasText(str(R.string.quotas_sheet_read_only_permission)))
+        Assert.assertFalse(exists("act-drain") || exists("act-pause") || exists("act-verify") || exists("act-limits"))
+        compose.screenshot("quotas-sheet-no-manage")
+    }
+
+    @Test fun aForbiddenAnswerFallsBackToTheReadOnlyNote() {
+        openSheet(61)
+        server.respond("POST", "/accounts/61/drain") { CompanionTestServer.error(403, "forbidden") }
+        tap("act-drain")
+        compose.waitForTag("drain-slider")
+        confirm()
+        waitForRequest("POST", "/accounts/61/drain")
+        compose.waitUntil(10_000) { !exists("act-drain") }
+        compose.onNodeWithTag("manage-note").assert(hasText(str(R.string.quotas_sheet_read_only_permission)))
+        Assert.assertFalse(exists("confirm-dialog-confirm"))
     }
 
     private fun str(id: Int, vararg args: Any): String = context.getString(id, *args)

@@ -70,6 +70,10 @@ object Endpoints {
     fun permissionMode(session: String) = "/daemon-sessions/${seg(session)}/permission-mode"
 
     const val ACCOUNTS = "/accounts"
+    fun account(id: Long) = "/accounts/$id"
+    fun accountDrain(id: Long) = "/accounts/$id/drain"
+    fun accountVerify(id: Long) = "/accounts/$id/verify"
+    fun accountQuotaPolicy(id: Long) = "/accounts/$id/quota-policy"
 
     fun search(query: String, cursor: String? = null, limit: Int = 20) =
         "/search?q=${q(query)}&scope=all&limit=$limit" + (cursor?.let { "&cursor=${q(it)}" } ?: "")
