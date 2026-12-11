@@ -25,7 +25,7 @@ import type { Keyring } from '../../security/keyring.js';
 import { nextOccurrence, scheduleInput, type ScheduleInput } from './timing.js';
 import { SCHEDULE_TARGET_GRACE_SECONDS } from './staleness.js';
 import { recoveryBudget } from '../agent-supervisor/policy.js';
-import { recoveryDelaySeconds } from './recovery.js';
+import { recoveryDelaySeconds, retryClientMessageId } from './recovery.js';
 import {
   NATIVE_SESSION_UNKNOWN_MESSAGE,
   REPLACED_BY_UPDATE,
@@ -188,6 +188,59 @@ async function advance(
     else set({ quotaRecovery: { ...run.quotaRecovery!, attempts: q.attempts + 1, attempt_at: timestamp } });
     return true;
   };
+  /** Queues a wake of the run: a new conversation from the server carrying the run's prompt. */
+  const queueWake = async (address: NonNullable<typeof target>, clientMessageId: string, patch: Partial<Run> = {}) => {
+    const sender = stageServerAddress(context, timestamp),
+      conversationId = randomUUID(),
+      messageId = randomUUID();
+    const conversation = {
+      status: 'active',
+      canceledAt: null,
+      canceledBy: null,
+      cancelReason: null,
+      id: conversationId,
+      addressAId: sender.id,
+      addressBId: address.id,
+      createdByAddressId: sender.id,
+      nextSequence: 2,
+      lastActivityAt: timestamp,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    draft.upsert('agentBusConversations', conversation);
+    context.write(async (tx) => {
+      await tx.insert(agentBusConversations).values(conversation);
+    });
+    const prompt =
+      freshPrompt ??
+      (
+        await db
+          .select({ encrypted: agentScheduleRuns.promptEnc })
+          .from(agentScheduleRuns)
+          .where(eq(agentScheduleRuns.id, run.id))
+      )[0]?.encrypted;
+    if (!prompt) throw new Error('Schedule run prompt is missing');
+    // Only now is it known which account the session continues on.
+    const content = quotaSwitch ? quotaSwitchContinuation(decrypt(prompt, keyring), continuesOn) : decrypt(prompt, keyring);
+    stageQueuedMessage(
+      context,
+      newQueuedMessage({
+        id: messageId,
+        conversationId,
+        sequence: 1,
+        sender,
+        senderSessionId: null,
+        target: address,
+        kind: 'schedule',
+        content,
+        contentEnc: quotaSwitch ? encrypt(content, keyring) : prompt,
+        clientMessageId,
+        expiresAt: '9999-12-31T00:00:00.000Z',
+        now: timestamp,
+      }),
+    );
+    set({ ...patch, messageId, status: 'queued' });
+  };
   if (run.messageId) {
     if (!message) {
       set({ status: 'blocked', lastError: 'delivery_missing' });
@@ -199,7 +252,24 @@ async function advance(
       return;
     }
     // A lost transport never grants permission to repeat an accepted execution.
-    if (message.acceptedAt && !message.taskResultStatus) {
+    // A provider capacity refusal is no lost transport (feedback d693ac89): the
+    // accepted turn of a persistent wake that ended ambiguous at a usage limit
+    // runs again after the reset, as a fresh wake of the same run, through the
+    // recovery below. Evidence is the relay's `schedule_capacity`, or a reset the
+    // quota hook recorded that was still ahead when this wake was accepted (a
+    // run keeps its quota recovery across attempts, and a quota-stop resume run
+    // starts with the stop's reset, so an older reset proves nothing here).
+    const capacityRetry =
+      !!message.acceptedAt &&
+      !message.taskResultStatus &&
+      message.status === 'ambiguous' &&
+      !watchdog &&
+      enabled &&
+      !!run.persistent &&
+      !!target &&
+      (message.lastErrorCode === 'schedule_capacity' ||
+        Date.parse(run.quotaRecovery?.reset_at ?? '') > Date.parse(message.acceptedAt));
+    if (message.acceptedAt && !message.taskResultStatus && !capacityRetry) {
       // An ordinary wake whose execution ended without a result (ambiguous, dead,
       // expired) is settled, not repeated: pinned at `accepted` it held the
       // schedule for good, and even pausing could not cancel it.
@@ -247,8 +317,11 @@ async function advance(
         const hinted = marker ? Date.parse(marker[1]!) : NaN;
         if (Number.isFinite(hinted)) retry = Math.max(retry, hinted);
       }
+      // The reset the quota hook recorded for the refused turn.
+      const reset = capacityRetry ? Date.parse(run.quotaRecovery?.reset_at ?? '') : NaN;
+      if (Number.isFinite(reset)) retry = Math.max(retry, reset);
       set({
-        status: message.lastErrorCode === 'schedule_capacity' ? 'capacity_wait' : 'recovering',
+        status: capacityRetry || message.lastErrorCode === 'schedule_capacity' ? 'capacity_wait' : 'recovering',
         lastError: message.lastErrorCode ?? message.status,
         nextAttemptAt: new Date(retry).toISOString(),
       });
@@ -259,6 +332,15 @@ async function advance(
       set({status:'blocked',lastError:'recovery_limit'}); return;
     }
     if (run.nextAttemptAt > timestamp || !(await quotaGate())) return;
+    if (capacityRetry) {
+      // Never the accepted message again: it stays settled history. The run
+      // points at its fresh wake in this same commit, so the relay sees that
+      // wake as the persistent run's (host-daemon/standing.ts).
+      await queueWake(target!, retryClientMessageId(run.id, run.recoveryCount + 1), {
+        recoveryCount: run.recoveryCount + 1,
+      });
+      return;
+    }
     stageUpdate(context, 'agentBusMessages', message.id, {
       status: 'queued',
       attempts: 0,
@@ -339,56 +421,7 @@ async function advance(
     }
   }
   if (!(await quotaGate())) return;
-  const sender = stageServerAddress(context, timestamp),
-    conversationId = randomUUID(),
-    messageId = randomUUID();
-  const conversation = {
-    status: 'active',
-    canceledAt: null,
-    canceledBy: null,
-    cancelReason: null,
-    id: conversationId,
-    addressAId: sender.id,
-    addressBId: target.id,
-    createdByAddressId: sender.id,
-    nextSequence: 2,
-    lastActivityAt: timestamp,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  };
-  draft.upsert('agentBusConversations', conversation);
-  context.write(async (tx) => {
-    await tx.insert(agentBusConversations).values(conversation);
-  });
-  const prompt =
-    freshPrompt ??
-    (
-      await db
-        .select({ encrypted: agentScheduleRuns.promptEnc })
-        .from(agentScheduleRuns)
-        .where(eq(agentScheduleRuns.id, run.id))
-    )[0]?.encrypted;
-  if (!prompt) throw new Error('Schedule run prompt is missing');
-  // Only now is it known which account the session continues on.
-  const content = quotaSwitch ? quotaSwitchContinuation(decrypt(prompt, keyring), continuesOn) : decrypt(prompt, keyring);
-  stageQueuedMessage(
-    context,
-    newQueuedMessage({
-      id: messageId,
-      conversationId,
-      sequence: 1,
-      sender,
-      senderSessionId: null,
-      target,
-      kind: 'schedule',
-      content,
-      contentEnc: quotaSwitch ? encrypt(content, keyring) : prompt,
-      clientMessageId: run.id,
-      expiresAt: '9999-12-31T00:00:00.000Z',
-      now: timestamp,
-    }),
-  );
-  set({ messageId, status: 'queued' });
+  await queueWake(target, run.id);
 }
 export async function tickOwnedSchedules(db: Database, keyring: Keyring, now = new Date()) {
   const owner = requireOwnerRuntime(db),

@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { CommandExecutor } from '../../../src/control-plane/commands.js';
 import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
-import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
+import { bindOwnerRuntime, mutateOwnerState, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
+import { stageUpdate } from '../../../src/control-plane/state/rows.js';
 import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
 import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
 import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
@@ -169,6 +170,37 @@ describe('owned scheduled recovery', () => {
       f.close();
     },
   );
+  it('keeps a watchdog run accepted when its wake ended ambiguous at a usage limit', async () => {
+    const f = fixture('claude');
+    await mutateOwnerState(f.runtime, {
+      kind: 'test.capacity',
+      payload: {},
+      prepare(context) {
+        stageUpdate(context, 'agentBusMessages', 'message', { status: 'ambiguous', lastErrorCode: 'schedule_capacity' });
+        stageUpdate(context, 'agentScheduleRuns', 'run', {
+          quotaRecovery: {
+            account_id: 1,
+            window: 'short',
+            native_session_id: 'native',
+            reset_at: '2099-01-01T00:00:00.000Z',
+            attempts: 0,
+            attempt_at: null,
+          },
+        });
+        return null;
+      },
+    });
+    await tickOwnedSchedules(f.db, testKeyring());
+    // The watchdog owns its recovery: no fresh wake from the schedule.
+    expect(f.state.snapshot().table('agentScheduleRuns').get('run')).toMatchObject({
+      status: 'accepted',
+      lastError: 'schedule_capacity',
+      messageId: 'message',
+    });
+    expect(f.state.snapshot().table('agentBusMessages').all()).toHaveLength(1);
+    expect(f.errors).not.toHaveBeenCalled();
+    f.close();
+  });
   it('enforces an actual watchdog deadline without making accepted execution retryable', async () => {
     const f = fixture('codex', '2000-01-01T00:00:00.000Z');
     await tickOwnedWatchdogs(f.db);
