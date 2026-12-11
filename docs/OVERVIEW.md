@@ -2022,7 +2022,7 @@ The project file editor identifies the rejected field when the admin service ret
 Local durable project artifacts can be uploaded with `cxx project file put SLUG FILE`
 (or `cdx`/`clx`/`cgx`) without passing the bytes through model context. The wrapper
 uses existing project-file authorization and limits and verifies the server's
-size/SHA-256 receipt; `cxx project file get SLUG STORED_NAME --output FILE` downloads one
+size/SHA-256 receipt; `cxx project file get SLUG NAME --output FILE` downloads one
 the same way (SHA-256 verified before an atomic write, `--overwrite` required to replace);
 see [the CLI contract](interface-cdx.md#local-durable-project-files-and-bootstrap-reconciliation).
 Fleet credentials can likewise be saved from a key file or a pipe with
