@@ -742,10 +742,14 @@ describe('shared_memory_* tools', () => {
     expect(names).toContain('shared_memory_delete');
   });
 
-  it('shared_memory_replace requires all four fields but allows an empty new_text', async () => {
+  it('shared_memory_replace requires slug and expected_sha256 and passes text and labels through', async () => {
     const def = reg.list().find((t) => t.name === 'shared_memory_replace');
-    expect(def?.inputSchema['required']).toEqual(['slug', 'old_text', 'new_text', 'expected_sha256']);
+    expect(def?.inputSchema['required']).toEqual(['slug', 'expected_sha256']);
+    expect(Object.keys(def?.inputSchema['properties'] as Record<string, unknown>)).toEqual(
+      expect.arrayContaining(['old_text', 'new_text', 'title', 'summary', 'tags']),
+    );
     expect(def?.description).toMatch(/exactly one occurrence/i);
+    expect(def?.description).toMatch(/body only/i);
 
     const args = { slug: 'a', old_text: 'stale line', new_text: '', expected_sha256: 'abc' };
     await expect(reg.dispatch('shared_memory_replace', args, host, 'host', 'claude')).resolves.toMatchObject({
@@ -753,12 +757,15 @@ describe('shared_memory_* tools', () => {
     });
     expect(sharedCalls.at(-1)).toMatchObject({ method: 'replace', args, engine: 'claude' });
 
+    const labelsOnly = { slug: 'a', title: 'Done', summary: 'shipped', tags: ['decided'], expected_sha256: 'abc' };
+    await expect(reg.dispatch('shared_memory_replace', labelsOnly, host)).resolves.toMatchObject({ isError: false });
+    expect(sharedCalls.at(-1)).toMatchObject({ method: 'replace', args: labelsOnly });
+
     const before = sharedCalls.length;
-    for (const missing of ['slug', 'old_text', 'new_text', 'expected_sha256']) {
-      const partial: Record<string, unknown> = { ...args };
-      if (missing === 'new_text') delete partial[missing];
-      else partial[missing] = '';
-      await expect(reg.dispatch('shared_memory_replace', partial, host)).resolves.toMatchObject({ isError: true });
+    for (const missing of ['slug', 'expected_sha256']) {
+      await expect(
+        reg.dispatch('shared_memory_replace', { ...args, [missing]: '' }, host),
+      ).resolves.toMatchObject({ isError: true });
     }
     expect(sharedCalls).toHaveLength(before);
   });

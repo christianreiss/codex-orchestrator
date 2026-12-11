@@ -387,7 +387,79 @@ describe('SharedMemoriesService.replace', () => {
     expect(await fieldErrors(service(db).replace({ ...base, expected_sha256: '' }))).toMatch(/expected_sha256/);
     expect(await fieldErrors(service(db).replace({ ...base, old_text: '' }))).toMatch(/old_text/);
     expect(await fieldErrors(service(db).replace({ ...base, new_text: undefined }))).toMatch(/new_text/);
+    expect(await fieldErrors(service(db).replace({ ...base, old_text: undefined }))).toMatch(/old_text/);
     expect(await fieldErrors(service(db).replace({ ...base, slug: '' }))).toMatch(/slug/);
+  });
+
+  it('changes only the labels when the text pair is left out, keeping the body and its digest', async () => {
+    const { db, sha } = await seeded();
+    const before = (db.tables.get(sharedMemories) ?? [])[0]!;
+    const body = before['content'];
+    const out = (await service(db).replace(
+      { slug: 'doc', title: 'Crane (done)', summary: 'implemented', tags: ['ops', 'decided'], expected_sha256: sha },
+      otherHost,
+      'claude',
+    )) as Record<string, unknown>;
+
+    expect(out).toMatchObject({ status: 'updated', replacements: 0, revision: 2 });
+    const row = (db.tables.get(sharedMemories) ?? [])[0]!;
+    expect(row['content']).toBe(body);
+    expect(row['contentSha256']).toBe(sha);
+    expect((out['memory'] as Record<string, unknown>)['sha256']).toBe(sha);
+    expect(row['title']).toBe('Crane (done)');
+    expect(row['summary']).toBe('implemented');
+    expect(row['tags']).toEqual(['ops', 'decided']);
+    expect(row['tagsText']).toBe('ops decided');
+    expect(row['metadata']).toEqual({ owner: 'sre' });
+    expect(chunkRowsFor(db, Number(row['id'])).every((r) => r['revision'] === 2)).toBe(true);
+    expect(db.tables.get(sharedMemoryRevisions) ?? []).toHaveLength(2);
+  });
+
+  it('keeps labels a label-only change did not supply and lets tags: [] clear the tag list', async () => {
+    const { db, sha } = await seeded();
+    await service(db).replace({ slug: 'doc', summary: 'now shipped', expected_sha256: sha });
+    let row = (db.tables.get(sharedMemories) ?? [])[0]!;
+    expect(row).toMatchObject({ title: 'Crane', summary: 'now shipped', tags: ['ops'] });
+    await service(db).replace({ slug: 'doc', tags: [], expected_sha256: sha });
+    row = (db.tables.get(sharedMemories) ?? [])[0]!;
+    expect(row).toMatchObject({ title: 'Crane', summary: 'now shipped', tags: null });
+  });
+
+  it('applies a text replacement and new labels in one revision', async () => {
+    const { db, sha } = await seeded();
+    const out = (await service(db).replace(
+      { slug: 'doc', old_text: 'manual', new_text: 'automatic', title: 'Crane CD', expected_sha256: sha },
+      host,
+    )) as Record<string, unknown>;
+    expect(out).toMatchObject({ status: 'updated', replacements: 1, revision: 2 });
+    const row = (db.tables.get(sharedMemories) ?? [])[0]!;
+    expect(row['content']).toContain('Deploys are automatic.');
+    expect(row).toMatchObject({ title: 'Crane CD', summary: 'how crane ships', tags: ['ops'] });
+  });
+
+  it('reports identical labels as unchanged without a new revision', async () => {
+    const { db, sha } = await seeded();
+    const out = (await service(db).replace(
+      { slug: 'doc', title: 'Crane', tags: ['ops'], expected_sha256: sha },
+      host,
+    )) as Record<string, unknown>;
+    expect(out).toMatchObject({ status: 'unchanged', replacements: 0 });
+    expect((db.tables.get(sharedMemories) ?? [])[0]!['revision']).toBe(1);
+  });
+
+  it('guards a label-only change with the body digest and rejects an empty request', async () => {
+    const { db, sha } = await seeded();
+    await expect(
+      service(db).replace({ slug: 'doc', title: 'New', expected_sha256: 'stale' }),
+    ).rejects.toMatchObject({ code: 'shared_memory_conflict' });
+    expect(await fieldErrors(service(db).replace({ slug: 'doc', expected_sha256: sha }))).toMatch(/nothing to change/);
+    expect(
+      await fieldErrors(service(db).replace({ slug: 'doc', summary: '  ', expected_sha256: sha })),
+    ).toMatch(/nothing to change/);
+    expect(
+      await fieldErrors(service(db).replace({ slug: 'doc', title: 7, expected_sha256: sha })),
+    ).toMatch(/title must be a string/);
+    expect((db.tables.get(sharedMemories) ?? [])[0]!).toMatchObject({ title: 'Crane', revision: 1 });
   });
 
   it('reports a missing or soft-deleted document as not found', async () => {
