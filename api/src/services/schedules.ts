@@ -479,19 +479,21 @@ export class SchedulesService {
             .update(agentSchedules)
             .set({ enabled: 0, ...patch, version: sql`${agentSchedules.version} + 1`, updatedBy: actor, updatedAt: timestamp })
             .where(eq(agentSchedules.id, id));
+        // A persistent schedule exists to resume a dormant agent (see owner.ts).
+        const keepsDormant = !!schedule.persistent && !!target && !target.archivedAt;
         if (schedule.kind === 'once' && schedule.nextDueAt === null) {
           // Already fired. Delete once the last run is old enough, or its agent is gone.
           const [last] = await tx.select({ updatedAt: agentScheduleRuns.updatedAt }).from(agentScheduleRuns)
             .where(eq(agentScheduleRuns.scheduleId, id)).orderBy(desc(agentScheduleRuns.updatedAt)).limit(1);
           const finishedAt = active.length ? null : (last?.updatedAt ?? schedule.updatedAt);
           const old = finishedAt !== null && Date.parse(finishedAt) <= now.getTime() - SCHEDULE_TARGET_GRACE_SECONDS * 1000;
-          if (!old && !(gone && active.length)) return null;
+          if (!old && !(gone && active.length && !keepsDormant)) return null;
           await retire({ deletedAt: timestamp });
           await this.cancelWaiting(tx, id, timestamp);
           return 'expired' as const;
         }
         if (!schedule.enabled || !gone) return null;
-        if (schedule.persistent && target && !target.archivedAt) return null;
+        if (keepsDormant) return null;
         await retire({ pauseReason: 'agent_gone' });
         await this.cancelWaiting(tx, id, timestamp);
         return 'paused_agent_gone' as const;

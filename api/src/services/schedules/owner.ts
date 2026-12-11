@@ -543,6 +543,10 @@ export async function sweepOwnedSchedules(db: Database, now = new Date(), actor 
             ? null
             : target.lastSeenAt));
     const gone = since !== null && Date.parse(since) <= grace;
+    // A persistent schedule exists to resume a dormant agent: while its address
+    // exists the sweep neither pauses nor deletes it, not even mid-run (a quota
+    // stop's one-shot resume waits out a long limit this way; d693ac89).
+    const keepsDormant = !!schedule.persistent && !!target && !target.archivedAt;
     const runs = state.table('agentScheduleRuns').by('scheduleId', schedule.id),
       active = runs.some((run) => ACTIVE_RUNS.includes(run.status));
     if (
@@ -555,12 +559,10 @@ export async function sweepOwnedSchedules(db: Database, now = new Date(), actor 
             .sort()
             .at(-1) ?? schedule.updatedAt,
         ) <= grace) ||
-        (gone && active))
+        (gone && active && !keepsDormant))
     )
       return 'expired' as const;
-    return schedule.enabled && gone && !(schedule.persistent && target && !target.archivedAt)
-      ? ('paused_agent_gone' as const)
-      : null;
+    return schedule.enabled && gone && !keepsDormant ? ('paused_agent_gone' as const) : null;
   };
   // Pure decision prevents transactions for schedules with no due retirement.
   const probe = owner.state.begin(snapshot.revision);

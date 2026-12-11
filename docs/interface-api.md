@@ -5462,8 +5462,10 @@ Stale wake-ups retire themselves. Every 10 minutes the schedules worker sweeps s
 name stays reserved: its session ended or its bridge expired, or the address is archived
 or missing. A finished one-shot (`once`, no further wake) is deleted 24 hours after its
 last run; a recurring one is paused with `pause_reason: agent_gone` and its waiting work
-canceled (Enable restores it). Persistent schedules are left alone while their address
-exists, since resuming a dormant agent is their purpose. Actions are recorded as
+canceled (Enable restores it). An unfinished one-shot whose agent is gone is deleted too.
+Persistent schedules are left alone while their address exists, since resuming a dormant
+agent is their purpose: neither paused nor deleted, even while a one-shot's run waits (a
+quota stop's resume can wait out a weekly limit). Actions are recorded as
 `schedule.expired` / `schedule.paused_agent_gone` admin events by `system:sweep`.
 
 - `POST /admin/agent-messaging/messages/:id/fresh-start` — requires agent_messaging.manage; closed body `{version, reason}`, authorizes one ordinary replacement session after native_transcript_missing. Wakes are rejected; version conflicts return 409; repeated identical approval is idempotent.

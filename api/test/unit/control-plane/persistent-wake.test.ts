@@ -12,7 +12,7 @@ import { acknowledgeOwnedDelivery, type OwnedAckInput } from '../../../src/servi
 import { replyOwnedMessage } from '../../../src/services/agent-messaging/owned-reply.js';
 import { newQueuedMessage } from '../../../src/services/agent-messaging/views.js';
 import type { MessageDelivery } from '../../../src/services/agent-messaging/types.js';
-import { mutateOwnedSchedule, tickOwnedSchedules } from '../../../src/services/schedules/owner.js';
+import { mutateOwnedSchedule, sweepOwnedSchedules, tickOwnedSchedules } from '../../../src/services/schedules/owner.js';
 import { REPLACED_BY_UPDATE } from '../../../src/services/schedules/pending-runs.js';
 import { retryClientMessageId } from '../../../src/services/schedules/recovery.js';
 import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
@@ -880,5 +880,56 @@ describe('a persistent wake refused at a usage limit runs again after the reset 
     expect(message(f, delivery.message_id)).toEqual(settled);
     // The helper the refused turn left `unknown` takes the replacement's wake.
     expect((await relayClaim(f, relay))?.message_id).toBe(replacement.messageId);
+  });
+});
+
+describe('stale sweep and persistent one-shot wakes (d693ac89)', () => {
+  async function dormantSince(f: Fixture, iso: string) {
+    await mutateOwnerState(f.owner, {
+      kind: 'fixture.dormant',
+      payload: {},
+      prepare(c) {
+        stageUpdate(c, 'agentBusAddresses', f.ids.helper, { lastSeenAt: iso });
+        return null;
+      },
+    });
+  }
+  async function persistence(f: Fixture, persistent: 0 | 1) {
+    await mutateOwnerState(f.owner, {
+      kind: 'fixture.persistence',
+      payload: {},
+      prepare(c) {
+        stageUpdate(c, 'agentSchedules', SCHEDULE, { persistent });
+        return null;
+      },
+    });
+  }
+
+  it('keeps a persistent one-shot whose wake waits for an agent dormant for days', async () => {
+    const f = helperFixture('unknown', { kind: 'once' });
+    await makeDue(f);
+    await tickOwnedSchedules(f.db, f.keyring);
+    const [run] = f.state.snapshot().table('agentScheduleRuns').by('scheduleId', SCHEDULE);
+    expect(run).toMatchObject({ status: 'queued' });
+    expect(scheduleRow(f)).toMatchObject({ nextDueAt: null, enabled: 1 });
+    await dormantSince(f, at(-3 * 24 * HOUR));
+    expect(await sweepOwnedSchedules(f.db)).toEqual([]);
+    expect(scheduleRow(f)).toMatchObject({ enabled: 1, deletedAt: null });
+    expect(runRow(f, run!.id).status).toBe('queued');
+    // The helper the failed run left `unknown` still takes that wake.
+    const relay = await relayFor(f);
+    expect((await relayClaim(f, relay))?.message_id).toBe(run!.messageId);
+  });
+
+  it('still deletes an ordinary one-shot whose wake waits for an agent gone for a day', async () => {
+    const f = helperFixture('idle', { kind: 'once' });
+    await persistence(f, 0);
+    await makeDue(f);
+    await tickOwnedSchedules(f.db, f.keyring);
+    await dormantSince(f, at(-25 * HOUR));
+    expect(await sweepOwnedSchedules(f.db)).toEqual([{ id: SCHEDULE, action: 'expired' }]);
+    // A deleted schedule leaves the owner's working set.
+    const row = f.state.snapshot().table('agentSchedules').get(SCHEDULE);
+    expect(row === undefined || row.deletedAt !== null).toBe(true);
   });
 });
