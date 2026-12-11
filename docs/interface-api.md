@@ -1778,6 +1778,11 @@ All four engine config GET/store routes share the revision contract: `revision` 
   merge verdict, and the reason names them as "another worktree of your own
   session", never as peer worktrees. Like peer declarations they never make a
   request wait. Registrations without a recorded session are never own.
+  When the lease on the branch is held by the requester's own earlier granted
+  request (same worktree or same agent session) that was never released, the
+  `wait` reason says so, names that `request_id` and tells the requester to
+  `git_release` it if the merge is done, instead of "another worktree holds the
+  lease". Nothing is released automatically.
   Each listed worktree's `branch` and `head_sha` are the snapshot its agent last
   reported, never a live read; `head_observed_at` (additive, nullable) is when
   that `head_sha` was reported. `git_register` sets both (an omitted `head_sha`

@@ -113,6 +113,20 @@ describe('resolveVerdict', () => {
     expect(out.reason).toContain('holds the lease');
   });
 
+  it('names the requester\'s own unreleased request as the holder', () => {
+    const out = resolveVerdict({
+      holderPresent: true,
+      holderOwn: { request_id: 'req-1', same_worktree: true },
+      overlap: ['a.ts'],
+      judged: null,
+      judgeConsulted: false,
+    });
+    expect(out.verdict).toBe('wait');
+    expect(out.reason).not.toContain('another worktree holds');
+    expect(out.reason).toContain('your own earlier request req-1');
+    expect(out.reason).toContain('git_release request req-1');
+  });
+
   it('falls back to a deterministic wait when no arbiter answered', () => {
     // The property that decides whether this feature survives an inference
     // outage: a missing judge must never turn into a missing answer.
