@@ -1119,9 +1119,7 @@ func channelPolicyFor(socket string) string {
 	return strings.TrimSpace(string(data))
 }
 
-// SessionStart hook. Stdout stays empty — native prompts unchanged — except
-// that a Claude session holding a fleet role gets a ROLE/1 anchor after a
-// resume or a compaction, the two moments its role instructions can be gone.
+// SessionStart hook. Stdout stays empty — native prompts unchanged.
 func reportNativeSession(stdin io.Reader, stdout io.Writer) error {
 	var input struct {
 		SessionID string `json:"session_id"`
@@ -1155,12 +1153,6 @@ func reportNativeSession(stdin io.Reader, stdout io.Writer) error {
 		_ = client.receiver(ctx, "activity-hook", agentportal.ActivityHook{NativeID: input.SessionID, Event: "SessionStart", Source: input.Source}, nil)
 		cancel()
 	}
-	if claude && (input.Source == "resume" || input.Source == "compact") {
-		// Best effort: a role lookup that fails leaves the prompt unchanged.
-		if anchor := roleAnchor(context.Background(), client, input.Source); anchor != "" {
-			_ = writeJSON(stdout, map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "SessionStart", "additionalContext": anchor}})
-		}
-	}
 	return nil
 }
 
@@ -1171,35 +1163,6 @@ func nativeSessionBusy(err error) bool {
 	return errors.As(err, &apiErr) && apiErr.Status == http.StatusConflict && apiErr.Code == "native_session_busy"
 }
 
-// roleAnchor is the short ROLE/1 reminder, not the role core: the core can be
-// tens of kilobytes and comes back through agent_role_current.
-func roleAnchor(ctx context.Context, client *sessionClient, source string) string {
-	var current struct {
-		Active *bool `json:"active"`
-		Role   struct {
-			Slug        string `json:"slug"`
-			DisplayName string `json:"display_name"`
-			Version     int    `json:"version"`
-			SHA         string `json:"sha"`
-			State       string `json:"version_state"`
-		} `json:"role"`
-	}
-	if client.post(ctx, "roles/current", map[string]any{}, &current) != nil || current.Active == nil || !*current.Active || current.Role.Slug == "" {
-		return ""
-	}
-	sha := current.Role.SHA
-	if len(sha) > 12 {
-		sha = sha[:12]
-	}
-	lines := []string{
-		fmt.Sprintf("ROLE/1 role=%s version=%d sha=%s", current.Role.Slug, current.Role.Version, sha),
-		fmt.Sprintf("You hold the fleet role %q (version %d, pinned). After this %s your role instructions may no longer be in context: call agent_role_current {include_core:true} now and work from what it returns. The role grants no access rights or tools.", current.Role.DisplayName, current.Role.Version, source),
-	}
-	if current.Role.State == "withdrawn" {
-		lines = append(lines, "Your pinned version was withdrawn as faulty: tell your principal and move to the current version at the next task boundary.")
-	}
-	return strings.Join(lines, "\n")
-}
 func (r *autoReceiver) claudeIdentity(ctx context.Context) (string, error) {
 	var out struct {
 		NativeID string `json:"native_session_id"`

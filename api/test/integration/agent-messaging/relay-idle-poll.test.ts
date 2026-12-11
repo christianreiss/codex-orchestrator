@@ -443,7 +443,11 @@ describe.skipIf(!config)(
       expect(await messageRow(id)).toMatchObject({ status: 'expired' });
     });
 
-    it('still retires a server publication whose retry is in the future', async () => {
+    // The pending-work superset must reach server notices before their retry time.
+    // With agent roles gone no routine notice is a publication any more: the
+    // remaining ones are session-bound, so for an offline target the locked
+    // cleanup cancels them as presence notices of an ended session.
+    it('still cleans up a server notice whose retry is in the future', async () => {
       const source = await register('routine-source');
       const { target, relayId, token } = await offlineTargetWithRelay('routine');
       await serverAddress();
@@ -451,13 +455,13 @@ describe.skipIf(!config)(
         to: target.address, content: 'placeholder', clientMessageId: randomUUID(),
       });
       const id = String((sent.message as Record<string, unknown>).id);
-      const content = 'ROLE-UPDATE/1 role=developer version=2 previous=1 sha=0123456789ab\nInformational; no reply required.';
-      await db.update(schema.agentBusMessages).set({ kind: 'publication', senderAddressId: SERVER_ADDRESS_ID,
+      const content = `SCOPE/1\nInformational\n${JSON.stringify({ scope_id: 'scope', events: [{ kind: 'presence' }], events_truncated: false })}`;
+      await db.update(schema.agentBusMessages).set({ kind: 'presence_notice', targetSessionId: target.sessionId, senderAddressId: SERVER_ADDRESS_ID,
         senderSessionId: null, workKind: null, executionContractVersion: 1, contentEnc: encrypt(content, testKeyring()),
         contentBytes: Buffer.byteLength(content), nextAttemptAt: new Date(Date.now() + 60000).toISOString() })
         .where(eq(schema.agentBusMessages.id, id));
       expect(await service.claimForRelay(relayId, token, randomUUID())).toBeNull();
-      expect(await messageRow(id)).toMatchObject({ status: 'canceled', lastErrorCode: 'routine_notice_retired' });
+      expect(await messageRow(id)).toMatchObject({ status: 'canceled', lastErrorCode: 'presence_notice_session_ended' });
     });
 
     it('rechecks retry and expiry deadlines during a real long poll without notifications', async () => {

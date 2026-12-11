@@ -20,7 +20,6 @@ export const HANDOFF_TARGETS = {
   'git-director': '/admin/git-director',
   workflows: '/admin/workflows',
   limits: '/admin/limits',
-  roles: '/admin/library?type=roles',
   retention: '/admin/settings#retention',
   supervisor: '/admin/settings#agent-supervisor',
   schedules: '/admin/schedules',

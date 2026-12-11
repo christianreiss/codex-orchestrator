@@ -8,7 +8,7 @@ import { getTestDb } from '../helpers/test-db.js';
 const handle = await getTestDb();
 const prefix = 'feedback_retention_';
 const tables = ['agent_sessions', 'agent_bus_addresses', 'agent_schedules', 'agent_watchdogs',
-  'agent_reboot_handoffs', 'agent_role_proposals', 'agent_bus_messages', 'agent_messages', 'agent_resource_claims'];
+  'agent_reboot_handoffs', 'agent_bus_messages', 'agent_messages', 'agent_resource_claims'];
 describe.skipIf(!handle)('mixed UUID collations in retention guards', () => {
   afterAll(async () => { await handle?.pool.end(); });
   it('retains pinned sessions and recently active addresses across legacy/new table defaults', async () => {

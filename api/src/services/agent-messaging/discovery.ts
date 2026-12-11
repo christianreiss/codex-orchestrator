@@ -11,7 +11,10 @@ export interface AgentDiscoveryFilters {
   fqdns?: string[];
   includeOffline?: boolean;
   name?: string;
-  /** Only addresses currently holding this role slug. */
+  /**
+   * Retired agent-role filter. Wrappers from cxx 0.9.220 still send it; agent
+   * roles were removed, so nobody holds one and it matches no address.
+   */
   role?: string;
   /**
    * Only addresses whose current session works in this repository

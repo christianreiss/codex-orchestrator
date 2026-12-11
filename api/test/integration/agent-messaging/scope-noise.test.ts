@@ -191,27 +191,6 @@ describe.skipIf(!handle)(
       expect(rows).toHaveLength(257);
       expect(rows.every((r) => r.status === 'canceled' && r.attempts === 0)).toBe(true);
     });
-    it('retires automatic role updates/proposals but preserves explicit review and user publications', async () => {
-      const p = await peer('codex', false, false);
-      await bus.noticeAddresses(
-        [p.addressId],
-        'ROLE-UPDATE/1 role=test version=2 previous=1 sha=012345abcdef\nInformational; no reply required.',
-      );
-      await bus.noticeAddresses(
-        [p.addressId],
-        'ROLE-PROPOSAL/1 role=test proposal_id=00000000-0000-4000-8000-000000000000 status=applied version=2\nInformational; no reply required.',
-      );
-      const review: any = await bus.noticeAddresses([p.addressId], 'ROLE-REVIEW/1 Please review');
-      await bus.noticeAddresses([p.addressId], 'PUBLICATION/1\nROLE-UPDATE/1 user data');
-      const d = await claim(p);
-      expect(d?.content).toBe('ROLE-REVIEW/1 Please review');
-      const rows = await handle!.db
-        .select()
-        .from(s.agentBusMessages)
-        .where(eq(s.agentBusMessages.targetAddressId, p.addressId));
-      expect(rows.filter((r) => r.status === 'canceled')).toHaveLength(2);
-      expect(rows.filter((r) => r.status === 'queued')).toHaveLength(1);
-    });
     it('preserves accepted, presented, attempted, leased and uncertain rows', async () => {
       const p = await peer(),
         now = new Date().toISOString();

@@ -42,7 +42,7 @@ export function ownerStateInvalidations(payload: unknown): QueryKey[] {
     else if (name.startsWith("git")) events=["git_director.changed"];
     else if (name.startsWith("coordProject")) events=["project.changed"];
     else if (name.startsWith("workflow")) events=["workflow.run.changed","workflow.changed"];
-    else if (name.startsWith("agentRole") || name.startsWith("agentPolicy")) events=["agent_roles.changed","agents.stored"];
+    else if (name.startsWith("agentPolicy")) events=["agents.stored"];
     else if (name.startsWith("agentRoom") || name.startsWith("agentScope") || name.startsWith("agentResource")) events=["agent_coordination.changed","agent_room_chat.changed"];
     else if (name.startsWith("agentBus") || name.startsWith("agentTask") || name.startsWith("agentFreshStart") || name.startsWith("agentName")) events=["agent_messaging.queue.changed","schedules.changed"];
     else if (name.startsWith("agentSession") || name.startsWith("agentPrompt") || name.startsWith("agentMessage") || name.startsWith("agentNative") || name.startsWith("agentReboot") || name==="sessionHousekeepingReservations") events=["agent_portal.sessions.changed"];
@@ -77,11 +77,6 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   "communicator.disconnected": [["communicators"], ["topology"]],
   "communicator.terminated": [["communicators"], ["topology"]],
   'feedback.changed': [['feedback'], ['agents']],
-  // Roles live in the Library; an assignment also changes what agent_list shows.
-  'agent_roles.changed': [['roles']],
-  'agent_roles.state.changed': [['roles'], ['agents']],
-  'agent_roles.assignment.changed': [['roles'], ['agent-messaging']],
-  'agent_roles.proposal.changed': [['roles']],
   "chatty.settings": [["chatty"]],
   "chatty.changed": [["chatty"]],
  "host.daemon.changed": [["host-daemons"], ["daemon-sessions"], ["topology"]],

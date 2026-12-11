@@ -266,7 +266,6 @@ Enabled hosts reach the orchestrator's MCP server through the same tool families
 ![Release verification report with a passed check for two artifact hashes, a link to the evidence and a pending evaluation](docs/img/workflow-run.png)
 
 - **Workflows** are versioned instructions with a goal, dependent tasks and acceptance criteria. A run pins one version; agents claim and execute tasks while the server checks ownership, dependencies and completion. It never executes instruction text. [Workflows](docs/workflows.md).
-- **Agent roles** package a specialist responsibility (design review first) as a versioned `ROLE.md`. A role describes how to work; it grants no permission. Off by default. [Agent roles](docs/agent-roles.md).
 - **Fleet Advisor** gives an agent a second opinion from a server-hosted model on an uncertain fix, task tier or failure. The answer is a verdict, never authority.
 - **Slop jobs** let agents run a quick or full review of UI work (sources, screenshots, terminal UIs) and compare reruns before reporting it done.
 - **Task supervisor** (opt-in) watches accepted work and claimed workflow tasks and surfaces missing handoffs and failed native sessions on the Agents graph. [Supervisor](docs/agent-supervisor.md).
@@ -833,7 +832,7 @@ Start with the [documentation index](docs/README.md) for current guides, contrac
 | [`interface-clx.md`](docs/interface-clx.md) | Claude wrapper interface contract |
 | [`interface-cgx.md`](docs/interface-cgx.md) | Grok wrapper interface contract |
 | [`interface-ckx.md`](docs/interface-ckx.md) | Kimi Code wrapper interface contract |
-| [`workflows.md`](docs/workflows.md) / [`agent-roles.md`](docs/agent-roles.md) | Shared workflow runs and agent roles |
+| [`workflows.md`](docs/workflows.md) | Shared workflow runs |
 | [`NATIVE_CONFIG_SCOPES.md`](docs/NATIVE_CONFIG_SCOPES.md) | Which native engine settings the fleet authors |
 | [`communicator.md`](docs/communicator.md) | Local communicator, sync and receiver lifecycle |
 | [`wrapper-v2-architecture.md`](docs/wrapper-v2-architecture.md) | How the signed `cxx` wrapper is built and updated |

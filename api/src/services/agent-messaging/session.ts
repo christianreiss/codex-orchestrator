@@ -14,7 +14,6 @@ import { markWaitingForPresence, discardPresenceNotices } from './presence-feedb
 import { normalizeFqdnFilter, pageAgentAddresses, type AgentDiscoveryFilters } from './discovery.js';
 import { normalizeWorkspace, readWorkspace, workspaceCoverage, workspaceMatch } from './workspace.js';
 import { sessionTaskTitles } from './task-titles.js';
-import { activeRolesForAddresses, addressesHoldingRole, endAssignmentOnContinuityReset } from '../roles/assignments.js';
 import type { Keyring } from '../../security/keyring.js';
 import { assignLaunchNameLocked, endLaunchNamesLocked } from './names.js';
 import { receiverView, receiverState } from '../agent-receiver-state.js';
@@ -306,8 +305,6 @@ export class SessionRegistry {
             updatedAt: now,
           })
           .where(eq(agentBusAddresses.id, address.id));
-        // A new lifecycle without the transcript that was told its role ends that role.
-        if (address.currentSessionId !== sessionId && nextContinuity === 'reset') await endAssignmentOnContinuityReset(tx, address.id);
         address = {
           ...address,
           currentSessionId: sessionId,
@@ -529,7 +526,7 @@ export class SessionRegistry {
   }
 
   async listAddresses(sessionId: string, bridgeToken: string, filters: AgentDiscoveryFilters = {}): Promise<Record<string, unknown>> {
-    const owner=ownerRuntimeFor(this.core.db);if(owner)return discoverOwnedAddresses(this.core.db,owner,sessionId,bridgeToken,filters);
+    const owner=ownerRuntimeFor(this.core.db);if(owner)return discoverOwnedAddresses(owner,sessionId,bridgeToken,filters);
     const authenticated = await this.core.authenticateBridge(sessionId, bridgeToken);
     const scope = filters.scope ?? 'fleet';
     const currentAddressId = authenticated.session.agentBusAddressId;
@@ -547,10 +544,8 @@ export class SessionRegistry {
     const fqdns = normalizeFqdnFilter(filters.fqdns);
     // Stored fqdns are only trimmed at registration, so normalize the column too.
     if (fqdns) predicates.push(inArray(sql`lower(trim(trailing '.' from ${hosts.fqdn}))`, [...fqdns]));
-    if (filters.role) {
-      const holders = await addressesHoldingRole(this.core.db, filters.role);
-      predicates.push(holders.length ? inArray(agentBusAddresses.id, holders) : sql`false`);
-    }
+    // Agent roles were removed: a role filter from an older wrapper matches nobody.
+    if (filters.role) predicates.push(sql`false`);
     const rows = await this.core.db.transaction(async (tx) => {
       await this.core.requireEnabledLocked(tx);
       const current = await this.core.requireAddressLocked(tx, currentAddressId);
@@ -605,7 +600,6 @@ export class SessionRegistry {
       );
     const page = pageAgentAddresses(ranked, filters);
     const titles = await sessionTaskTitles(this.core.db, this.core.keyring, page.addresses.flatMap((row) => row.session ? [row.session] : []));
-    const roles = await activeRolesForAddresses(this.core.db, page.addresses.map((row) => row.address.id));
     const coverage = workspaceCoverage(authenticated.session, eligible.map((row) => ({
       hostId: row.address.hostId, cwd: row.session?.cwd ?? row.address.cwd, workspace: row.session?.workspace,
     })), scope);
@@ -618,7 +612,8 @@ export class SessionRegistry {
         ...publicAddress(row.address, row.fqdn, row.presence), receiver: row.receiver,
         cwd: readWorkspace(row.session?.workspace)?.cwd ?? row.session?.cwd ?? row.address.cwd,
         task_title: row.session ? titles.get(row.session.id) ?? null : null,
-        role: roles.get(row.address.id) ?? null,
+        // Retired agent roles: kept as null so older clients see no shape change.
+        role: null,
         match_reason: row.match,
       })),
     };

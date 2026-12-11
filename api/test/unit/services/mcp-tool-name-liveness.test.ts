@@ -46,7 +46,6 @@ const ALL_DEPS = {
   board: {},
   schedules: {},
   taskMessaging: {},
-  roles: {},
   workflows: {},
 } as unknown as ToolDeps;
 
@@ -75,7 +74,6 @@ const NON_TOOL_TOKENS: Record<string, string> = {
   tier_check: 'advisor_ask kind value, not a tool.',
   delivery_class: 'Explicit queue routing argument.',
   task_result: 'Explicit outcome argument on agent_reply for accepted work.',
-  include_core: 'agent_role_current argument that returns the pinned role instructions, not a tool.',
   allow_implicit_invocation: 'skill_list listing field gating implicit Skill use, not a tool.',
   coalesce_key: 'Explicit pending event stream key.',
   answer_mode: 'Operator question answer mode argument, not a tool.',
@@ -156,7 +154,6 @@ const CONTENT: Array<{ source: string; text: string }> = [
       fileTransfer: { ...enabled, count: 1 },
       feedback: enabled,
       advisor: enabled,
-      roles: enabled,
       // The Workflows section names `workflow_*` (clx) and `agent_workflow_*`
       // (cxx-agent); rendered off, none of those names would be checked.
       workflows: enabled,

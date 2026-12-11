@@ -1,4 +1,3 @@
-import type { Database } from '../../db/client.js';
 import type { Host } from '../../db/schema.js';
 import { ConflictError, NotFoundError } from '../../http/errors.js';
 import type { OwnerRuntime } from '../../control-plane/state/runtime.js';
@@ -14,7 +13,6 @@ import { ownedReceiverView } from '../../control-plane/streams/receiver.js';
 import { translateOwnedAgent } from '../../control-plane/state/names.js';
 import { activeHostEngines } from '../host-engine-policy.js';
 import { isPresent, AGENT_PRESENCE_RANK } from '../agent-presence.js';
-import { activeRolesForAddresses, roleLabelsForAddress, addressesHoldingRole } from '../roles/assignments.js';
 import { isTruthyFlagValue } from '../settings.js';
 import { nowIso } from '../../util/timestamp.js';
 import type { Engine } from '../../util/engine.js';
@@ -47,7 +45,6 @@ function withDelivery<T extends Record<string, unknown> | null>(
 }
 
 export async function ownedSelf(
-  db: Database,
   runtime: OwnerRuntime,
   id: string,
   token: string,
@@ -72,8 +69,6 @@ export async function ownedSelf(
     .table('agentNameLeases')
     .all()
     .filter((row) => row.addressId === address.id || row.sessionId === id);
-  const roles = await activeRolesForAddresses(db, [address.id], snapshot),
-    labels = await roleLabelsForAddress(db, address.id, snapshot);
   ownedBridge(runtime.state.snapshot(), id, token, { generation: session.bindingGeneration });
   return {
     identity_version: 1,
@@ -86,12 +81,12 @@ export async function ownedSelf(
     binding_generation: session.bindingGeneration,
     previous_names: [...new Set(previous.map((row) => row.name))],
     task_title: session.taskTitleNativeId === session.upstreamSessionId ? session.taskTitle : null,
-    role: roles.get(address.id) ?? null,
-    role_labels: labels,
+    // Retired agent roles: kept constant so older wrappers see no shape change.
+    role: null,
+    role_labels: [],
   };
 }
 export async function discoverOwnedAddresses(
-  db: Database,
   runtime: OwnerRuntime,
   id: string,
   token: string,
@@ -106,7 +101,6 @@ export async function discoverOwnedAddresses(
   const self = ownedAddress(snapshot, me.agentBusAddressId);
   if (self.currentSessionId !== id || self.bindingGeneration !== me.bindingGeneration)
     throw new ConflictError('Address binding changed', 'agent_messaging_binding_stale');
-  const holders = filters.role ? new Set(await addressesHoldingRole(db, filters.role, snapshot)) : undefined;
   const fqdns = normalizeFqdnFilter(filters.fqdns);
   const eligible = snapshot.addresses.all().flatMap((address) => {
     if (
@@ -114,7 +108,8 @@ export async function discoverOwnedAddresses(
       (filters.engine && address.engine !== filters.engine) ||
       (filters.hostId && address.hostId !== filters.hostId) ||
       (fqdns && !fqdns.has(normalizeFqdn(snapshot.hosts.get(address.hostId)?.fqdn ?? ''))) ||
-      (holders && !holders.has(address.id)) ||
+      // Agent roles were removed: a role filter from an older wrapper matches nobody.
+      Boolean(filters.role) ||
       // The advisor's host stays invisible; external clients are ordinary peers.
       (snapshot.hosts.get(address.hostId)?.internalRole && snapshot.hosts.get(address.hostId)?.internalRole !== EXTERNAL_ROLE)
     )
@@ -173,12 +168,7 @@ export async function discoverOwnedAddresses(
         b.address.lastSeenAt.localeCompare(a.address.lastSeenAt) ||
         a.address.address.localeCompare(b.address.address),
     );
-  const page = pageAgentAddresses(ranked, filters),
-    roles = await activeRolesForAddresses(
-      db,
-      page.addresses.map((row) => row.address.id),
-      snapshot,
-    );
+  const page = pageAgentAddresses(ranked, filters);
   ownedBridge(runtime.state.snapshot(), id, token, { generation: me.bindingGeneration });
   return {
     ...page,
@@ -202,7 +192,8 @@ export async function discoverOwnedAddresses(
         row.session?.taskTitleNativeId === row.session?.upstreamSessionId
           ? (row.session?.taskTitle ?? null)
           : null,
-      role: roles.get(row.address.id) ?? null,
+      // Retired agent roles: kept as null so older clients see no shape change.
+      role: null,
       match_reason: row.match,
     })),
   };

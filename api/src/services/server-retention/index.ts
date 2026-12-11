@@ -774,9 +774,6 @@ export class ServerRetentionService {
         });
         await tx.execute(sql`DELETE FROM agent_name_leases WHERE address_id = ${id}`);
         await tx.execute(
-          sql`UPDATE agent_role_assignments SET status = 'ended', active_address_id = NULL, ended_at = ${cutoff}, end_reason = 'retention' WHERE address_id = ${id} AND status = 'active'`,
-        );
-        await tx.execute(
           sql`UPDATE git_worktrees SET agent_bus_address_id = NULL WHERE agent_bus_address_id = ${id}`,
         );
         await tx.execute(sql`DELETE FROM agent_bus_addresses WHERE id = ${id}`);
@@ -786,11 +783,6 @@ export class ServerRetentionService {
         );
         this.projection?.removeWhere('agentBusPublications', (row) => row.senderAddressId === id);
         this.projection?.removeWhere('agentNameLeases', (row) => row.addressId === id);
-        this.projection?.patchWhere(
-          'agentRoleAssignments',
-          (row) => row.addressId === id && row.status === 'active',
-          { status: 'ended', activeAddressId: null, endedAt: cutoff, endReason: 'retention' },
-        );
         this.projection?.patchWhere('gitWorktrees', (row) => row.agentBusAddressId === id, {
           agentBusAddressId: null,
         });

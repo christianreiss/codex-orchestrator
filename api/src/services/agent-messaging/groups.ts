@@ -690,13 +690,11 @@ export class AgentMessagingGroups {
   }
   /**
    * A Server-originated informational notice to named addresses, outside any
-   * topic: the role system's ROLE-UPDATE / ROLE-REVIEW / ROLE-PROPOSAL lines.
-   * The body carries its own protocol header; ineligible addresses are skipped.
+   * topic. The body carries its own protocol header; ineligible addresses are
+   * skipped.
    */
-  async noticeAddressesOwned(context:OwnerMutationContext,addressIds:string[],content:string,noticeId?:string){return groupCommand.run(context,()=>this.noticeAddresses(addressIds,content,noticeId));}
   async noticeAddresses(addressIds: string[], content: string, noticeId?: string) {
     const body = normalizeMessageBody(content);
-    const roleWithdrawal = /^ROLE-UPDATE\/1 [^\n]* severity=withdrawn(?:\n|$)/.test(body);
     const result = await this.transaction(async (tx) => {
       await this.core.requireEnabledLocked(tx);
       const sender = await this.server(tx);
@@ -711,17 +709,6 @@ export class AgentMessagingGroups {
           if (!(error instanceof ApiError)) throw error;
           receipts.skipped.push({ address_id: id, reason: 'address_ineligible' });
           continue;
-        }
-        if (roleWithdrawal) {
-          const [session] = target.currentSessionId
-            // The address lock fences binding/finish cleanup. Do not take the
-            // session lock after it: finishSession locks session then address.
-            ? this.snapshot()?[this.snapshot()!.sessions.get(target.currentSessionId)].filter(s=>s!==undefined):await tx.select().from(agentSessions).where(eq(agentSessions.id,target.currentSessionId))
-            : [];
-          if (!session || session.endedAt || session.agentBusAddressId !== target.id || session.bindingGeneration !== target.bindingGeneration) {
-            receipts.skipped.push({ address_id: id, reason: 'session_ineligible' });
-            continue;
-          }
         }
         if (noticeId) {
           const known=this.snapshot()?.messages.by('clientMessageId',noticeId).find(m=>m.senderAddressId===sender.id&&m.targetAddressId===target.id);
@@ -751,18 +738,14 @@ export class AgentMessagingGroups {
             sender,
             senderSessionId: null,
             target,
-            kind: noticeId || roleWithdrawal ? 'presence_notice' : 'publication',
+            kind: noticeId ? 'presence_notice' : 'publication',
             content: body,
             contentEnc: encrypt(body, this.core.keyring),
             clientMessageId: noticeId ?? randomUUID(),
             expiresAt: isoOffsetSeconds(7 * 86400),
             now,
           });
-        if (noticeId || roleWithdrawal) message.targetSessionId = target.currentSessionId;
-        if (roleWithdrawal) {
-          message.targetBindingGeneration = target.bindingGeneration;
-          message.deliveryClass = 'coordination';
-        }
+        if (noticeId) message.targetSessionId = target.currentSessionId;
         await this.queued(tx,message);
         receipts.deliveries.push({ address_id: target.id, message_id: messageId });
       }

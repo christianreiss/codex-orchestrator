@@ -1092,7 +1092,7 @@ describe('managed Agent Messaging guidance', () => {
     // The advisor_* tools are named by their own opt-in block, the
     // agent_workflow_* tools as a family by the Workflows block, and
     // MANAGED_BLOCK_UNNAMED_TOOLS records the deliberate omissions.
-    const body = renderManagedAgentFeatures('# Base\n', context(ENGINE_CODEX, { agentMessaging: enabled(), advisor: enabled(), roles: enabled(), workflows: enabled() })).body;
+    const body = renderManagedAgentFeatures('# Base\n', context(ENGINE_CODEX, { agentMessaging: enabled(), advisor: enabled(), workflows: enabled() })).body;
     for (const tool of AGENT_MESSAGING_TOOLS) {
       if (tool in MANAGED_BLOCK_UNNAMED_TOOLS) continue;
       if (tool.startsWith('agent_workflow_') && body.includes('`agent_workflow_*`')) continue;

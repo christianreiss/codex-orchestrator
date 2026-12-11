@@ -19,7 +19,7 @@ const DIGEST_MEMBER_LIMIT = 50;
 export function routineNoticeKind(
   message: AgentBusMessage,
   keyring: Keyring,
-): 'scope' | 'role' | 'director' | null {
+): 'scope' | 'director' | null {
   if (
     message.senderAddressId !== SERVER_ADDRESS_ID ||
     message.senderSessionId !== null ||
@@ -34,7 +34,6 @@ export function routineNoticeKind(
   } catch {
     return null;
   }
-  if (message.kind === 'publication' && isRoutineRoleNotice(content)) return 'role';
   if (message.kind !== 'presence_notice' || !message.targetSessionId) return null;
   try {
     const body = JSON.parse(content.slice(content.lastIndexOf('\n') + 1));
@@ -67,21 +66,6 @@ export function routineNoticeKind(
   } catch {
     return null;
   }
-}
-
-/** Match the generated informational version/outcome headers, preserving
- * withdrawal alerts, reviews, unknown severities and malformed extensions. */
-export function isRoutineRoleNotice(content: string): boolean {
-  const [header, instruction] = content.split('\n', 2);
-  if (instruction !== 'Informational; no reply required.') return false;
-  return (
-    /^ROLE-UPDATE\/1 role=[a-z0-9][a-z0-9._-]* version=[1-9]\d* previous=(?:none|[1-9]\d*) sha=[a-f0-9]{12}$/.test(
-      header!,
-    ) ||
-    /^ROLE-PROPOSAL\/1 role=[a-z0-9][a-z0-9._-]* proposal_id=[a-f0-9-]{36} status=(?:applied|rejected|superseded|held)(?: version=[1-9]\d*)?$/.test(
-      header!,
-    )
-  );
 }
 
 async function mayRetire(tx: AgentMessagingDb, message: AgentBusMessage, keyring: Keyring): Promise<boolean> {

@@ -405,8 +405,9 @@ export class ExternalBridge {
   }
 
   /**
-   * Peer discovery, projected to what an external client may know: who exists,
-   * whether they are reachable, and their role. No hosts, paths or task titles,
+   * Peer discovery, projected to what an external client may know: who exists
+   * and whether they are reachable. `role` is always null since agent roles were
+   * removed; it stays in the shape for existing clients. No hosts, paths or task titles,
    * except that `scope: 'project'` (only with an admin-set project view) lists
    * the agents of that repository with their task titles and last-seen time.
    */
@@ -430,7 +431,7 @@ export class ExternalBridge {
     const repositoryKey = project ? v.client.projectRepositoryKey : undefined;
     if (project && !repositoryKey)
       throw new ExternalCallError(403, 'scope_not_granted', 'This client has no project view');
-    const found = (await discoverOwnedAddresses(this.db, v.runtime, v.sessionId, v.token, {
+    const found = (await discoverOwnedAddresses(v.runtime, v.sessionId, v.token, {
       scope: 'fleet',
       repositoryKey: repositoryKey ?? undefined,
       name: filters.name,
@@ -447,7 +448,7 @@ export class ExternalBridge {
         alias: row.alias ?? null,
         engine: row.engine,
         presence: row.presence,
-        role: row.role ?? null,
+        role: null,
         // The project view adds what the project's agents are doing; still no hosts or paths.
         ...(project ? { task_title: row.task_title ?? null, last_seen_at: row.last_seen_at ?? null } : {}),
       })),

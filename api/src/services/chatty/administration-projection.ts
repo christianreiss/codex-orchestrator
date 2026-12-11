@@ -45,28 +45,6 @@ export function administrationProjection(
       add('workflows', (row) => row.id === workflow?.id);
       add('workflowVersions', (row) => row.workflowId === workflow?.id);
     }
-  } else if (name.startsWith('role_')) {
-    add('versions', (row) => row.name === 'roles_enabled');
-    if (name !== 'role_state_set') {
-      const proposal =
-        name === 'role_proposal_decide' ? state.table('agentRoleProposals').get(String(args.id)) : undefined;
-      const role = state
-        .table('agentRoles')
-        .all()
-        .find((row) => row.slug === args.slug || row.id === proposal?.roleId);
-      add('agentRoles', (row) => row.id === role?.id);
-      add('agentRoleVersions', (row) => row.roleId === role?.id);
-      const versionIds = new Set(
-        state
-          .table('agentRoleVersions')
-          .all()
-          .filter((row) => row.roleId === role?.id)
-          .map((row) => row.id),
-      );
-      add('agentRoleVersionFiles', (row) => versionIds.has(String(row.versionId)));
-      add('agentRoleAssignments', (row) => row.roleId === role?.id);
-      add('agentRoleProposals', (row) => row.roleId === role?.id);
-    }
   } else if (name.startsWith('supervisor_')) {
     add('versions', (row) =>
       ['agent_supervisor_enabled', 'agent_messaging_enabled', 'api_disabled'].includes(String(row.name)),

@@ -30,8 +30,6 @@ describe('Chatty admin surface coverage', () => {
       'supervisor_pause',
       'workflow_create',
       'workflow_revise',
-      'role_create',
-      'role_publish',
       'server_retention_policy_set',
       'server_retention_run',
       'quota_policy_update',

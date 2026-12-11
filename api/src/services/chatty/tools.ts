@@ -7,7 +7,7 @@ import { handoffTool } from './handoff-tools.js';
 import { actorAccess, linksCheckTool } from './elements.js';
 import { actionsCheckTool } from './actions.js';
 import { workflowTools } from './workflow-tools.js';
-import { roleRetentionTools } from './role-retention-tools.js';
+import { retentionTools } from './retention-tools.js';
 import { quotaTools } from './quota-tools.js';
 import { supervisorTools } from './supervisor-tools.js';
 import { agentSessionTools } from './agent-session-tools.js';
@@ -903,7 +903,7 @@ export function administrationTools(): ChattyTool[] {
     linksCheckTool(),
     actionsCheckTool(actorAccess),
   );
-  tools.push(...workflowTools(), ...roleRetentionTools(), ...quotaTools(), ...supervisorTools(), ...agentSessionTools());
+  tools.push(...workflowTools(), ...retentionTools(), ...quotaTools(), ...supervisorTools(), ...agentSessionTools());
   return tools;
 }
 

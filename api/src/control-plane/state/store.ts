@@ -121,7 +121,6 @@ function projectionColumns(name: OwnedTableName): ReadonlySet<string> {
   if (name === 'agentRoomReads') columns.add('unreadCount');
   if (name === 'coordProjects') columns.add('recentEvents');
   if (name === 'authPayloads') columns.add('canonicalBodyProof');
-  if (name === 'agentRoleVersions') columns.add('roleLabel');
   if (name === 'adminUsers') columns.add('credentialDigest');
   if (name === 'coordProjectNotes' || name === 'coordProjectChangelog') {
     columns.add('bodyPreview');
@@ -174,7 +173,6 @@ function projectRow<K extends OwnedTableName>(name: K, record: RecordRow): State
   const projected: RecordRow = {};
   for (const field of projectionColumns(name))
     if (Object.hasOwn(record, field)) projected[field] = record[field];
-  if (name === 'agentRoleVersions') projected.roleLabel ??= null;
   if (['agentBusGroups', 'agentBusConferences', 'agentScopes'].includes(name))
     projected.roomHead ??= { eventCount: 0, lastAt: null, actorCounts: {} };
   if (name === 'agentRoomReads') projected.unreadCount = Number(projected.unreadCount ?? 0);

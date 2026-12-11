@@ -9,7 +9,6 @@ import type { SlopJobsService } from './slop-jobs.js';
 import { ApiError, ValidationError } from '../http/errors.js';
 import type { HostSpawnService } from './host-spawn.js';
 import type { WorkflowsService } from './workflows.js';
-import type { RolesService } from './roles.js';
 import type { FeedbackService } from './feedback.js';
 import { FEEDBACK_TYPES, FEEDBACK_STATUSES, FEEDBACK_PRIORITIES, feedbackUpdateSchema } from './feedback-contract.js';
 import { versionStates, reviewStates, deliveryStates } from './feedback/contract.js';
@@ -103,12 +102,6 @@ export interface ToolDeps {
    * serve, while this only decides whether the tools exist at all.
    */
   transfers?: AgentTransfersService;
-  /**
-   * Agent roles catalog. Optional like `secrets`: when omitted `role_list` is
-   * neither listed nor callable; when present it is listed only while the
-   * `roles_enabled` switch is on.
-   */
-  roles?: RolesService;
   workflows?: WorkflowsService;
   /** Slop jobs. Optional: when omitted the slop_job_* tools are neither listed nor callable. */
   slopJobs?: SlopJobsService;
@@ -142,13 +135,11 @@ export class McpToolsRegistry {
   /** Re-read the switch on every discovery; a live admin toggle needs no restart. */
   async listAvailable(capability: Capability = 'host'): Promise<ToolDefinition[]> {
     const enabled = await this.deps.feedback?.getEnabled().catch(() => false) ?? false;
-    const roles = await this.deps.roles?.isEnabled().catch(() => false) ?? false;
     const slop = await this.deps.slopJobs?.getEnabled().catch(() => false) ?? false;
     const changelog = await this.deps.changelog?.getEnabled().catch(() => false) ?? false;
     return this.list(capability).filter(
       (entry) =>
         (enabled || !entry.name.startsWith('feedback_')) &&
-        (roles || entry.name !== 'role_list') &&
         (slop || !entry.name.startsWith('slop_job_')) &&
         (changelog || !entry.name.startsWith(PROJECT_CHANGELOG_TOOL_PREFIX)),
     );
@@ -1776,26 +1767,6 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
     ];
     for (const definition of definitions) inputs.push({ definition: { name: definition.name, description: definition.description,
       inputSchema: { type: 'object', additionalProperties: false, properties: definition.properties, required: definition.required } }, handler: definition.handler });
-  }
-
-  if (deps.roles) {
-    const roles = deps.roles;
-    inputs.push({
-      definition: {
-        name: 'role_list',
-        description:
-          'List the fleet\'s agent roles (specialist responsibilities such as design review) with slug, summary and current version. Use it when you are explicitly assigned a role ("you are the design agent") or need to find which role covers a task; then follow skill://roles. A catalog entry is not an activation, and a role grants no permission.',
-        inputSchema: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            query: { type: 'string', description: 'Optional text matched against slug, name and summary.' },
-            include_retired: { type: 'boolean' },
-          },
-        },
-      },
-      handler: async (args) => roles.catalog(args),
-    });
   }
 
   if (deps.resources) {

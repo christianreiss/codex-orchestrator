@@ -24,7 +24,7 @@ const GUIDES = new Set([
   'MCP', 'CONFIG_BUILDER', 'NATIVE_CONFIG_SCOPES', 'auth-runner', 'auth-resilience',
   'chatty', 'wrapper-v2-architecture', 'communicator', 'communicator-resident-runtime',
   'agent-chat', 'agent-supervisor', 'smart-queue', 'android-companion', 'agent-coordination',
-  'agent-messaging-timing', 'agent-roles', 'workflows', 'file-transfers',
+  'agent-messaging-timing', 'workflows', 'file-transfers',
   'control-plane-owner', 'owner-cutover', 'host-runtime-policy', 'reboot-resume',
   'model-tiers', 'documentation-maintenance', 'external-clients', 'workload-admission',
 ].map((name) => `${name}.md`));

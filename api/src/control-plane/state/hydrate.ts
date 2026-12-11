@@ -8,7 +8,6 @@ import {
 } from './companion-index.js';
 import { hydrateMessagingTotals } from './messaging-totals.js';
 import { emptyRoomHead, ROOM_CHANGE_HEAD_SETTING, type RoomHead } from './room-heads.js';
-import { parseRoleManifest } from '../../services/roles/contract.js';
 import { boundedProjectEvents, type ProjectEventMetadata } from './project-history.js';
 import type { Keyring } from '../../security/keyring.js';
 import { decrypt } from '../../security/secret-box.js';
@@ -94,7 +93,6 @@ export async function hydrateOwnerState(
     }
     if (name === 'companionDevices')
       columns.pushTokenDigest = sql<string | null>`SHA2(${schema.companionDevices.fcmTokenEnc}, 256)`;
-    if (name === 'agentRoleVersions') columns.manifest = schema.agentRoleVersions.manifest;
     if (name === 'adminUsers')
       columns.credentialDigest = sql<string>`SHA2(${schema.adminUsers.passwordHash}, 256)`;
     if (name === 'agentScopes')
@@ -105,18 +103,6 @@ export async function hydrateOwnerState(
       .from(schema[name])
       .where(workingSetPredicate(name))
       .limit(limits.rowsPerTable + 1);
-    if (name === 'agentRoleVersions')
-      for (const row of rows) {
-        const role = ((seed.agentRoles ?? []) as Array<{ id: string; slug: string }>).find(
-          (role) => role.id === row.roleId,
-        );
-        try {
-          row.roleLabel = role ? parseRoleManifest(role.slug, row.manifest).label : null;
-        } catch {
-          row.roleLabel = null;
-        }
-        delete row.manifest;
-      }
     if (rows.length > limits.rowsPerTable) throw new Error(`Owner hydration exceeds row limit for ${name}`);
     totalRows += rows.length;
     if (totalRows > limits.totalRows) throw new Error('Owner hydration exceeds total row limit');

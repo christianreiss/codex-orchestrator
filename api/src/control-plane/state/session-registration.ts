@@ -304,15 +304,6 @@ export async function registerOwnedMessagingSession(
           (address.currentSessionId === sessionId ? current.upstreamSessionId : null) ??
           normalizeOptionalText(input.upstreamSessionId, 255) ??
           (continuity === 'reset' ? null : address.lastUpstreamSessionId);
-        if (address.currentSessionId !== sessionId && continuity === 'reset')
-          for (const assignment of draft.table('agentRoleAssignments').by('activeAddressId', address.id))
-            stageUpdate(context, 'agentRoleAssignments', assignment.id, {
-              status: 'ended',
-              activeAddressId: null,
-              endedAt: now,
-              endReason: 'continuity_reset',
-              updatedAt: now,
-            });
         address = stageUpdate(context, 'agentBusAddresses', address.id, {
           currentSessionId: sessionId,
           lastUpstreamSessionId: upstream,

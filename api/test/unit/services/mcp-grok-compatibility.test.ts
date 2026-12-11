@@ -9,7 +9,7 @@ import type { Host } from '../../../src/db/schema.js';
 // database, filesystem, credential, schedule or another agent. These service
 // doubles test the transport contract, not each service's business semantics.
 const groups = ['feedback', 'memories', 'sharedMemories', 'projects', 'skills', 'resources',
-  'fs', 'secrets', 'gitDirector', 'transfers', 'board', 'schedules', 'taskMessaging', 'workflows', 'hostSpawn', 'roles'];
+  'fs', 'secrets', 'gitDirector', 'transfers', 'board', 'schedules', 'taskMessaging', 'workflows', 'hostSpawn'];
 function harness(fail = false) {
   const calls: Array<{ group: string; method: string; args: unknown[] }> = [];
   const deps = Object.fromEntries(groups.map(group => [group, new Proxy({}, {
@@ -48,8 +48,8 @@ describe.each(['codex', 'claude', 'grok', 'kimi'] as const)('%s MCP full server 
   it('exposes the fresh-start grant and filesystem helpers only to the operator', async () => {
     const { registry, server, calls } = harness();
     const hostTools = new Set(registry.list('host').map(tool => tool.name));
-    expect(hostTools.size).toBe(91);
-    expect(all).toHaveLength(98);
+    expect(hostTools.size).toBe(90);
+    expect(all).toHaveLength(97);
     expect(all.map(tool => tool.name).filter(name => !hostTools.has(name)).sort()).toEqual([
       'agent_fresh_start_approve', 'fs_file_exists', 'fs_list_dir', 'fs_read_file',
       'fs_search_in_files', 'fs_stat', 'fs_write_file',

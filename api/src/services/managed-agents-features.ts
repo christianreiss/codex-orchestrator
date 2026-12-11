@@ -64,8 +64,6 @@ export interface ManagedAgentFeatureContext {
   fileTransfer: ManagedFeatureState;
   /** Fleet Advisor; requires Agent Messaging because its tools are served by `cxx-agent`. */
   advisor?: ManagedFeatureState;
-  /** Agent roles; needs the clx MCP (catalog) and Agent Messaging (`agent_role_*` on `cxx-agent`). */
-  roles?: ManagedFeatureState;
   workflows?: ManagedFeatureState;
   gitCommitSettings?: GitCommitSettings;
   /** Recommendable models of the host's active engines, grouped by tier. */
@@ -108,7 +106,6 @@ export interface ManagedAgentFeatureSections {
   model_tiers?: ManagedAgentFeatureSection;
   subagent_model_selection?: ManagedAgentFeatureSection;
   advisor?: ManagedAgentFeatureSection;
-  roles?: ManagedAgentFeatureSection;
   workflows?: ManagedAgentFeatureSection;
 }
 
@@ -158,7 +155,6 @@ const FEATURE_SECTION_LABELS: Partial<Record<keyof ManagedAgentFeatureSections, 
   feedback: 'Orchestrator Feedback (fleet setting)',
   model_tiers: 'Model Class Check (fleet setting)',
   subagent_model_selection: 'Subagent Model Selection (fleet setting)',
-  roles: 'Agent Roles (fleet setting)',
   workflows: 'Workflows (fleet setting)',
   // Also one console switch for every host. Unlike its neighbours this one is
   // not an MCP surface: it reaches the wrapper through the signed host config,
@@ -817,19 +813,6 @@ After resume: \`agent_self\`, then \`agent_workflow_run_current\`; reconcile bin
 Finish work and evaluation before completion. Return report_url; also send \`agent_task_result\`
 when the original request, Conference or Wake delivery requires it.
 `) : null;
-  const rolesState = context.roles ?? { enabled: false, reason: 'roles_disabled' };
-  const roles = rolesState.enabled && context.agentMessaging.enabled ? present(rolesState, `## Agent Roles
-
-A role is a specialist responsibility (design, for example) packaged as a versioned role prompt; it
-never grants a permission. Take one only on an explicit assignment such as "you are the design agent":
-follow the \`roles\` Skill, then \`role_list\` and \`agent_role_activate\`; a catalog entry is not an
-activation. After a resume or compaction, if \`agent_self\` reports a \`role\` whose instructions are
-not in your context, call \`agent_role_current\` with \`include_core: true\` before continuing. Your
-version stays pinned; \`ROLE-UPDATE/1\` never changes it on its own, and only your principal ends or
-switches the role (\`agent_role_release\`). Find a holder with \`agent_list\` \`role\` and request reviews
-with \`REVIEW/1\`. Holders improve a role with \`agent_role_propose\`, read proposals with
-\`agent_role_proposals\` and answer \`ROLE-REVIEW/1\` with \`agent_role_review\`, as the Skill describes.
-`) : null;
   const modelTiersState: ManagedFeatureState = context.modelTiers?.enabled && context.modelTiers.table.length === 0
     ? { enabled: false, reason: 'no_models' }
     : context.modelTiers ?? { enabled: false, reason: 'disabled' };
@@ -886,7 +869,6 @@ with \`REVIEW/1\`. Holders improve a role with \`agent_role_propose\`, read prop
     subagent_model_selection: subagentModelSelection?.metadata ?? absent(subagentState),
     advisor: advisor?.metadata ?? absent(context.agentMessaging.enabled ? advisorState : context.agentMessaging),
     workflows: workflows?.metadata ?? absent(context.agentMessaging.enabled ? workflowsState : context.agentMessaging),
-    roles: roles?.metadata ?? absent(context.agentMessaging.enabled ? rolesState : context.agentMessaging),
   };
 
   // Appended last on purpose: provider order is part of `managed_sha256`, so
@@ -908,7 +890,6 @@ with \`REVIEW/1\`. Holders improve a role with \`agent_role_propose\`, read prop
     { key: 'model_tiers', section: modelTiers },
     { key: 'subagent_model_selection', section: subagentModelSelection },
     ...(advisor ? [{ key: 'advisor' as const, section: advisor }] : []),
-    ...(roles ? [{ key: 'roles' as const, section: roles }] : []),
     ...(workflows ? [{ key: 'workflows' as const, section: workflows }] : []),
   ];
   const presentFeatures = orderedFeatures.filter(

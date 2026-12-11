@@ -154,12 +154,14 @@ export const TABLE_POLICY = {
   externalClients: 'cold',
   agentRoomOperations: 'owned',
   agentRoomDeliveries: 'owned',
-  agentRoles: 'owned',
-  agentRoleVersions: 'owned',
+  // Retired agent roles: no code reads these tables any more. They stay cold
+  // (never hydrated) until the follow-up migration drops them.
+  agentRoles: 'cold',
+  agentRoleVersions: 'cold',
   agentRoleBlobs: 'cold',
-  agentRoleVersionFiles: 'owned',
-  agentRoleAssignments: 'owned',
-  agentRoleProposals: 'owned',
+  agentRoleVersionFiles: 'cold',
+  agentRoleAssignments: 'cold',
+  agentRoleProposals: 'cold',
   agentRoleProposalEvents: 'cold',
   workflows: 'owned',
   workflowVersions: 'owned',
@@ -201,9 +203,7 @@ export type StateRow<K extends OwnedTableName> = Omit<Row<K>, Extract<keyof Row<
       ? { roomHead: RoomHead }
       : K extends 'agentRoomReads'
         ? { unreadCount: number }
-        : K extends 'agentRoleVersions'
-          ? { roleLabel: string | null }
-          : K extends 'chattySessions'
+        : K extends 'chattySessions'
             ? { eventCursor: number }
             : K extends 'coordProjects'
               ? { recentEvents: ProjectEventMetadata[] }

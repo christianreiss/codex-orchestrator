@@ -64,7 +64,6 @@ export const PAGE_TARGETS = {
   library: { path: '/library', label: 'Library', capability: 'content.read' },
   'agent-rules': { path: '/library/agent-rules', label: 'Agent rules', capability: 'content.read' },
   memories: { path: '/library?type=memories', label: 'Memories', capability: 'memory.read' },
-  roles: { path: '/library?type=roles', label: 'Roles', capability: 'content.read' },
   people: { path: '/people', label: 'People', capability: 'users.read' },
   'api-keys': { path: '/api-keys', label: 'API keys', capability: 'auth.read_metadata' },
   secrets: { path: '/secrets', label: 'Secrets', capability: 'secrets.read_metadata' },

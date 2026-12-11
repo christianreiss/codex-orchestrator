@@ -1,7 +1,6 @@
 import { retryEmulatedWork } from '../../services/quota-emulation-work.js';
 import { registerCoordinationRoutes } from './coordination.js';
 import { createWorkflowsService, registerWorkflowBridgeRoutes } from './workflows.js';
-import { registerRoleRoutes } from './roles.js';
 import { queuePolicySchema } from '../../services/agent-messaging/smart-queue.js';
 import { AGENT_DISCOVERY_FQDN_LIMIT } from '../../services/agent-messaging/discovery.js';
 import { RebootHandoffs } from '../../services/reboot-handoffs.js';
@@ -46,7 +45,6 @@ export async function registerAgentMessagingRoutes(
   const messaging = createAgentMessagingService(ctx.db, ctx.env, ctx.keyring);
   registerAgentGroupRoutes(app, ctx, messaging);
   registerCoordinationRoutes(app, ctx, messaging);
-  registerRoleRoutes(app, ctx, messaging);
   registerWorkflowBridgeRoutes(app, createWorkflowsService(ctx, messaging), messaging);
   const reboot = new RebootHandoffs(ctx.db, ctx.keyring);
   const rebootHandler = (operation: 'prepare' | 'arm' | 'status' | 'restore' | 'disarm') => async (req: FastifyRequest) => {

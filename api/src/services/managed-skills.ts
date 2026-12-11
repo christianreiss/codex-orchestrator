@@ -13,7 +13,6 @@
  * admin store/delete paths.
  */
 import { isManagedWorkflowSlug, managedWorkflowSkills } from './managed-workflows-skill.js';
-import { getManagedRolesSkillIfEnabled, isManagedRolesSlug } from './managed-roles-skill.js';
 import { buildManagedWatchdogSkill, isManagedWatchdogSlug } from './managed-watchdog-skill.js';
 import { buildManagedWakeCronSkill, isManagedWakeCronSlug } from './managed-wake-cron-skill.js';
 import type { Database } from '../db/client.js';
@@ -46,6 +45,17 @@ export const MANAGED_CONTEXT_SKILL_SLUG = 'context';
 
 export function isManagedContextSlug(slug: string): boolean {
   return slug.trim().toLowerCase() === MANAGED_CONTEXT_SKILL_SLUG;
+}
+
+/**
+ * `roles` is retired together with agent roles (2026-12-11). Like `context`,
+ * only the slug reservation remains, so the admin store/delete paths keep
+ * refusing it and no stored row can start serving under the old name.
+ */
+export const MANAGED_ROLES_SKILL_SLUG = 'roles';
+
+export function isManagedRolesSlug(slug: string): boolean {
+  return slug.trim().toLowerCase() === MANAGED_ROLES_SKILL_SLUG;
 }
 
 /**
@@ -94,8 +104,6 @@ export async function listManagedSkills(db: Database): Promise<ManagedSkillManif
   out.push(buildManagedRebootSafeSkill(MANAGED_UPDATED_AT));
   out.push(buildManagedAccountSwitchSkill(MANAGED_UPDATED_AT));
   out.push(...await managedWorkflowSkills(db, MANAGED_UPDATED_AT));
-  const roles = await getManagedRolesSkillIfEnabled(db, MANAGED_UPDATED_AT);
-  if (roles) out.push(roles);
   out.sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
   return out;
 }

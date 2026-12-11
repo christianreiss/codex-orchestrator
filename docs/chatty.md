@@ -147,8 +147,8 @@ Tools expose strict argument schemas and call domain services directly. The
 registry covers hosts, provider accounts, engine switches, models/configuration,
 skills, fleet instructions, Claude artifacts, projects, notes, board cards, shared
 memory, users, gateway-key state, metadata, schedules and watchdog suspension.
-It also reads workflow runs and manages workflow definitions, agent roles and
-proposals, fleet/account quota policies, quota advice, server retention,
+It also reads workflow runs and manages workflow definitions, fleet/account
+quota policies, quota advice, server retention,
 and fleet supervisor configuration, and lists external clients (read-only).
 Phase C adds read tools for the questions operators ask most: `overview_read`
 (the Overview's Needs-you rows, `admin.read`), `agent_sessions_list` and

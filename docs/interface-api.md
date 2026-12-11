@@ -372,7 +372,7 @@ so a change applies without a restart.
   `quota_exhausted` or `quota_emulation_limit`; with `quota_hard_fail` off
   and emulation off (the defaults) neither occurs. An engine without any leasable account keeps the
   canonical head. The same choice serves Chatty, AI assist drafts and the
-  server's Claude judges (Git Director, roles). Before 2026-12-05 the gateway
+  server's Claude judge (Git Director). Before 2026-12-05 the gateway
   always used the canonical head and refused at its reserve even when another
   account had room.
 - Controls follow the backend: a control it cannot honour fails with
@@ -6213,8 +6213,8 @@ for confirmation, also from a tool that would otherwise run directly.
 whose message asks to reload).
 
 The typed administration registry includes confirmed mutations for workflow
-definitions, roles/proposals, quota policies, server retention and fleet
-supervisor configuration. Workflow runs and recovery are observable; launching
+definitions, quota policies, server retention and fleet supervisor
+configuration. Workflow runs and recovery are observable; launching
 work, creating/reactivating schedules and activating task recovery remain
 excluded. Retention-run success is admission of an asynchronous product cleanup,
 not evidence that deletion completed.
@@ -6734,39 +6734,16 @@ safe routine-only digests. Work, chat, critical alerts, current or ambiguously
 bound lease waiters, malformed payloads and accepted/uncertain deliveries are kept.
 
 
-### Agent role endpoints
+### Retired agent roles
 
-Contract: [agent-roles.md](agent-roles.md). Module switch `roles_enabled` (default off). Admin reads need `content.read`, writes `content.manage`; every write is audited as `agent_roles.*`.
-
-- `GET /admin/roles/state` — module switch `{enabled}`.
-- `POST /admin/roles/state` — set `{enabled:boolean}`; the `roles` Skill and the Agent Roles guidance follow on sync.
-- `GET /admin/roles` — roles with current version, policy, holder and open-proposal counts.
-- `POST /admin/roles` — create `{slug, display_name, summary, policy?}`; `state` and `proposals` are reserved slugs.
-- `GET /admin/roles/:slug` — role, published versions, draft and active holders.
-- `PATCH /admin/roles/:slug` — `display_name`, `summary`, `status`, `policy` with `expected_version`.
-- `GET /admin/roles/:slug/timeline` — versions and proposals with gates, judge and reviews.
-- `GET /admin/roles/:slug/versions/:version` — one version's manifest and text files.
-- `PUT /admin/roles/:slug/draft` — save the operator draft `{manifest, files, changelog?}`.
-- `DELETE /admin/roles/:slug/draft` — discard the draft.
-- `POST /admin/roles/:slug/publish` — publish the draft as the next immutable version; holders discover it through `agent_role_current` or role reads.
-- `POST /admin/roles/:slug/revert` — `{version, reason}` publishes a new version carrying an earlier one.
-- `POST /admin/roles/:slug/versions/:version/withdraw` — `{reason}` blocks new activations of a faulty version.
-- `GET /admin/roles/proposals/:id` — proposal with current and proposed bodies and its event trail.
-- `POST /admin/roles/proposals/:id/decide` — `{verdict: accept|reject, reason, expected_version}`; reject on an applied proposal vetoes it by reverting.
-- `POST /host/agent-sessions/:id/agent-messaging/roles/activate` — `agent_role_activate`; see [agent-roles.md](agent-roles.md).
-- `POST /host/agent-sessions/:id/agent-messaging/roles/current` — `agent_role_current`.
-- `POST /host/agent-sessions/:id/agent-messaging/roles/release` — `agent_role_release`.
-- `POST /host/agent-sessions/:id/agent-messaging/roles/propose` — `agent_role_propose`.
-- `POST /host/agent-sessions/:id/agent-messaging/roles/proposals` — `agent_role_proposals`.
-- `POST /host/agent-sessions/:id/agent-messaging/roles/review` — `agent_role_review`.
-
-Routine role version updates and proposal outcomes are pull-only through
-`agent_role_current`, `agent_role_proposals`, role resources and the audit/timeline.
-They do not queue automatic `ROLE-UPDATE/1` or `ROLE-PROPOSAL/1` information for
-resumable addresses. Explicit `ROLE-REVIEW/1` requests remain delivered. Faulty-role
-withdrawals retain a `ROLE-UPDATE/1 severity=withdrawn` alert, bound to the current
-live session and binding as a coordination notice; ended or replaced holders do
-not inherit it. User publications retain their normal delivery semantics.
+Agent roles were removed on 2026-12-11. The `/admin/roles/*` and
+`/host/agent-sessions/:id/agent-messaging/roles/*` routes, the clx MCP tool
+`role_list`, the `role://` resources and the `roles` Skill no longer exist. For
+compatibility `agent_self` still returns `role: null` and `role_labels: []`,
+`agent_list` entries and `GET /external/v1/agents` return `role: null`, and
+`agent_list` still accepts the `role` filter that older wrappers send; it
+matches no address. The `agent_role_*` tables stay in the database, no longer
+read, until a follow-up migration drops them.
 
 ### Scope coordination endpoints
 

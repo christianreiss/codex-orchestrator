@@ -16,7 +16,6 @@ export const PORTAL_MAINTENANCE_TABLES = [
   'agentResourceClaims',
   'agentSchedules',
   'agentWatchdogs',
-  'agentRoleProposals',
   'agentChatNotices',
   'agentChatAttachments',
   'hostDaemonPortalBindings',

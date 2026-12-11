@@ -260,26 +260,6 @@ describe.skipIf(!config)('Chatty administration owner on real MySQL', () => {
         expect(revisions.find((revision) => revision.version === 1)?.document).toEqual(workflowDocument);
         expect(revisions.find((revision) => revision.version === 3)?.document).toEqual(workflowDocument);
 
-        await execute('role_create', {
-          slug,
-          display_name: 'Integration role',
-          summary: 'Explicit operator configuration',
-        });
-        const [role] = await db.select().from(schema.agentRoles).where(eq(schema.agentRoles.slug, slug));
-        expect(role).toMatchObject({ displayName: 'Integration role', currentVersionId: null, version: 1 });
-        await execute('role_update', {
-          slug,
-          expected_version: 1,
-          summary: 'Updated operator configuration',
-          policy: { mutation: 'frozen' },
-        });
-        expect(
-          (await db.select().from(schema.agentRoles).where(eq(schema.agentRoles.slug, slug)))[0],
-        ).toMatchObject({
-          summary: 'Updated operator configuration',
-          version: 2,
-          policy: { mutation: 'frozen' },
-        });
         const quotaPolicy = {
           unlimited: false,
           short_warn_percent: 79,
@@ -458,7 +438,6 @@ describe.skipIf(!config)('Chatty administration owner on real MySQL', () => {
             .delete(schema.workflowVersions)
             .where(eq(schema.workflowVersions.workflowId, definition.id));
         await db.delete(schema.workflows).where(inArray(schema.workflows.slug, [slug, failedSlug]));
-        await db.delete(schema.agentRoles).where(eq(schema.agentRoles.slug, slug));
         if (sessionId) await db.delete(schema.adminSessions).where(eq(schema.adminSessions.id, sessionId));
         if (userId) await db.delete(schema.adminUsers).where(eq(schema.adminUsers.id, userId));
         await db.delete(schema.versions).where(inArray(schema.versions.name, keys));

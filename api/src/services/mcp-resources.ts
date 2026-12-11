@@ -11,7 +11,6 @@
  *   - `skill://<slug>/<path>`                   — bundled skill support file
  */
 import type { WorkflowsService } from './workflows.js';
-import type { RolesService } from './roles.js';
 import type { Host } from '../db/schema.js';
 import type { McpMemoriesService } from './mcp-memories.js';
 import type { SharedMemoriesService } from './shared-memories.js';
@@ -25,8 +24,6 @@ export interface ResourceDeps {
   sharedMemories?: SharedMemoriesService;
   projects: HostProjectsService;
   skills: HostSkillsService;
-  /** Agent roles; `role://` is served only when present and the module is on. */
-  roles?: RolesService;
   workflows?: WorkflowsService;
 }
 
@@ -225,13 +222,6 @@ export class McpResourcesService {
       { uriTemplate: 'workflow://{slug}', name: 'workflow', description: 'Current reusable workflow definition; read only', mimeType: 'application/json' },
       { uriTemplate: 'workflow://{slug}@{version}', name: 'workflow_version', description: 'Pinned immutable workflow definition; read only', mimeType: 'application/json' },
     );
-    if (this.deps.roles) {
-      templates.push(
-        { uriTemplate: 'role://{slug}', name: 'role', description: 'Agent role: current published manifest plus file index (JSON). A read is not an activation.', mimeType: 'application/json' },
-        { uriTemplate: 'role://{slug}@{version}', name: 'role_version', description: 'One published version of an agent role (JSON)', mimeType: 'application/json' },
-        { uriTemplate: 'role://{slug}@{version}/{path}', name: 'role_file', description: 'One file of a role version: text, or a base64 blob for binary material', mimeType: 'text/plain' },
-      );
-    }
     if (this.deps.sharedMemories) {
       templates.push({
         uriTemplate: 'shared://{slug}',
@@ -357,7 +347,6 @@ export class McpResourcesService {
       const value = await this.deps.workflows.get(match[1]!, match[2] ? Number(match[2]) : undefined);
       return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(value) }] };
     }
-    if (uri.startsWith('role://') && this.deps.roles) return await this.deps.roles.readResource(uri);
     const parsed = parseUri(uri);
     const { scheme, id } = parsed;
     if (scheme === 'memory') {

@@ -21,7 +21,6 @@ function addressHold(id: SQL, live: boolean): SQL {
     OR EXISTS (SELECT 1 FROM agent_work_dependencies d WHERE (d.waiter_address_id = ${id} OR d.dependency_address_id = ${id}) AND d.status IN ('waiting','attention'))
     OR EXISTS (SELECT 1 FROM agent_watchdogs w WHERE w.target_address_id = ${id} AND w.status IN ('watching','recovering','capacity_wait'))
     OR EXISTS (SELECT 1 FROM agent_reboot_handoffs r WHERE r.address_id = ${id} AND r.status IN ('prepared','armed','resuming'))
-    OR EXISTS (SELECT 1 FROM agent_role_proposals p WHERE (p.author_address_id = ${id} OR p.reviewer_address_id = ${id}) AND p.status NOT IN ('applied','rejected','withdrawn','superseded'))
     OR EXISTS (SELECT 1 FROM agent_bus_messages m WHERE (m.target_address_id = ${id} OR m.sender_address_id = ${id}) AND ${bus})
   )`;
 }
@@ -42,7 +41,7 @@ export const RETENTION_SERVER_ADDRESS_ID = '00000000-0000-4000-8000-000000000001
 
 /**
  * What keeps a conversation's history: a live hold of an agent address (a
- * schedule, watchdog, work state, pending delivery, reboot or proposal; the
+ * schedule, watchdog, work state, pending delivery or reboot; the
  * server address excluded, see RETENTION_SERVER_ADDRESS_ID) keeps every
  * conversation of that address, and a held message (pending, ambiguous or with
  * an unknown task result) keeps its own conversation. A settled-uncertain

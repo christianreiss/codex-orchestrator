@@ -52,30 +52,15 @@ describe('trusted routine notice classification', () => {
   ])('preserves chat, malformed/truncated payloads, work and peer spoofing %#', (row) => {
     expect(routineNoticeKind(row, keyring)).toBeNull();
   });
-  it('recognizes only proven routine automatic role publications', () => {
+  it('retires no publication, including the headers of the removed agent roles', () => {
     for (const header of [
       'ROLE-UPDATE/1 role=test version=2 previous=1 sha=012345abcdef',
       'ROLE-PROPOSAL/1 role=test proposal_id=00000000-0000-4000-8000-000000000000 status=applied version=2',
-    ]) {
-      const content = header + '\nInformational; no reply required.\nDetails';
-      expect(
-        routineNoticeKind(message(content, { kind: 'publication', targetSessionId: null }), keyring),
-      ).toBe('role');
-      expect(
-        routineNoticeKind(message(content, { kind: 'publication', senderAddressId: 'peer' }), keyring),
-      ).toBeNull();
-    }
-    for (const header of [
       'ROLE-REVIEW/1 action required',
-      'PUBLICATION/1\nROLE-UPDATE/1 data',
-      'ROLE-UPDATE/1 role=test withdrawn=1 severity=withdrawn',
-      'ROLE-UPDATE/1 role=test version=2 previous=1 sha=012345abcdef severity=unknown',
-      'ROLE-PROPOSAL/1 role=test proposal_id=00000000-0000-4000-8000-000000000000 status=unknown',
-      'ROLE-UPDATE/1 malformed',
     ])
       expect(
         routineNoticeKind(
-          message(header + '\nInformational; no reply required.', { kind: 'publication' }),
+          message(header + '\nInformational; no reply required.', { kind: 'publication', targetSessionId: null }),
           keyring,
         ),
       ).toBeNull();

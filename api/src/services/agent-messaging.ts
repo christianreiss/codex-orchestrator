@@ -26,7 +26,6 @@ import { quotaSnapshot } from './quota-observation.js';
 import { scheduleQuota, scheduleQuotaGate } from './schedules/quota-gate.js';
 import { preparePeerBatch, presentationOrder } from './agent-messaging/peer-batch.js';
 import { ApiError } from '../http/errors.js';
-import { activeRolesForAddresses, roleLabelsForAddress } from './roles/assignments.js';
 import { newQueuedMessage } from './agent-messaging/views.js';
 import { captureQueuePolicy, isImmediateInformation, queuePolicy, assertQueuePolicyReplay, validateRelatedWork, smartQueueAllowed, peerBatchAllowed, prepareSmartDigest, restoreUnpresentedDigests, presentDigest, coalescePendingRepeats, type QueuePolicy } from './agent-messaging/smart-queue.js';
 import { WORKFLOWS_MIN_CXX_VERSION } from './managed-workflows-skill.js';
@@ -472,7 +471,6 @@ export class AgentMessagingService {
   listAdminSubscriptions() { return this.groups.subscriptionsAdmin(); }
   publishAdmin(input: {topic: string; content: string; clientMessageId: string; ttlSeconds?: number | null; deliveryTiming?: 'immediate' | 'after_turn'}) { return this.groups.publishAdmin(input); }
   noticeAddresses(addressIds: string[], content: string, noticeId?: string) { return this.groups.noticeAddresses(addressIds, content, noticeId); }
-  noticeAddressesOwned(command: import('../control-plane/state/runtime.js').OwnerMutationContext, addressIds: string[], content: string) { return this.groups.noticeAddressesOwned(command,addressIds,content); }
   listGroups(sessionId: string, token: string) { return this.groups.listForAgent(sessionId, token); }
   createGroup(sessionId: string, token: string, input: {slug: string; title: string; description?: string | null}) { return this.groups.createForAgent(sessionId, token, input); }
   groupMembers(sessionId: string, token: string, slug: string) { return this.groups.detailForAgent(sessionId, token, slug); }
@@ -1450,7 +1448,7 @@ export class AgentMessagingService {
   }
 
   async self(sessionId: string, bridgeToken: string): Promise<Record<string, unknown>> {
-    const owner=ownerRuntimeFor(this.db);if(owner)return ownedSelf(this.db,owner,sessionId,bridgeToken);
+    const owner=ownerRuntimeFor(this.db);if(owner)return ownedSelf(owner,sessionId,bridgeToken);
     await this.authenticateBridge(sessionId, bridgeToken);
     // A pure read, polled by every live receiver every 15 s. It used to take the bus mutex (versions FOR UPDATE) and
     // host/session/address/name-lease row locks. One read-only repeatable-read transaction (its snapshot starts at the
@@ -1480,8 +1478,8 @@ export class AgentMessagingService {
       return { identity_version: 1, name: session.launchName, uuid: address.id, address: `agent:${address.id}`,
         session_id: session.id, native_session_id: session.upstreamSessionId, engine: session.engine,
         binding_generation: session.bindingGeneration, previous_names: [...new Set(leases.map(row => row.name))], task_title: taskTitle,
-        role: (await activeRolesForAddresses(tx, [address.id])).get(address.id) ?? null,
-        role_labels: await roleLabelsForAddress(tx, address.id) };
+        // Retired agent roles: kept constant so older wrappers see no shape change.
+        role: null, role_labels: [] };
     }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
   }
 

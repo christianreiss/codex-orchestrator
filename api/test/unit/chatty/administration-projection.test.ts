@@ -56,24 +56,6 @@ describe('Chatty administrative approval targets', () => {
       ),
     );
   });
-  it('binds role proposal targets and current holder membership', () => {
-    const rows = {
-      agentRoles: [{ id: 'r', slug: 'reviewer' }],
-      agentRoleProposals: [{ id: 'p', roleId: 'r', version: 1 }],
-      agentRoleAssignments: [{ id: 'a', roleId: 'r', addressId: 'agent-a' }],
-    };
-    const before = proof('role_proposal_decide', { id: 'p' }, rows);
-    expect(
-      proof(
-        'role_proposal_decide',
-        { id: 'p' },
-        { ...rows, agentRoleProposals: [{ id: 'p', roleId: 'r', version: 2 }] },
-      ),
-    ).not.toBe(before);
-    expect(proof('role_publish', { slug: 'reviewer' }, rows)).not.toBe(
-      proof('role_publish', { slug: 'reviewer' }, { ...rows, agentRoleAssignments: [] }),
-    );
-  });
   it('binds actual retention policy keys and affected ended sessions', () => {
     const rows = {
       versions: [{ name: RETENTION_POLICY_KEY, version: 'old' }],

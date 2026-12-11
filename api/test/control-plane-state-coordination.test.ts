@@ -281,7 +281,7 @@ describe('connection-owned coordination claims', () => {
     await h.service.update(h.sessionId, h.token, {
       workspace: { cwd: '/repo/audit', git_status: 'repository', git_root: '/repo/audit', git_common_dir: '/repo/audit/.git' },
     });
-    const list = (scope: 'project' | 'fleet') => discoverOwnedAddresses(h.db, h.owner, h.sessionId, h.token, {
+    const list = (scope: 'project' | 'fleet') => discoverOwnedAddresses(h.owner, h.sessionId, h.token, {
       scope, includeOffline: false,
     });
     expect(await list('project')).toMatchObject({ total: 0, coverage: { limited: true, peers_without_workspace: 1 } });
@@ -303,8 +303,8 @@ describe('connection-owned coordination claims', () => {
     draft.upsert('agentBusAddresses', { ...draft.table('agentBusAddresses').get(remote.addressId)!, hostId: 2, lastSeenAt: '2026-01-01T00:00:00.000Z' });
     draft.upsert('agentSessions', { ...draft.table('agentSessions').get(remote.id)!, hostId: 2 });
     h.state.publish(draft.seal({ ...revision, sequence: revision.sequence + 1n }));
-    const list = (filters: Parameters<typeof discoverOwnedAddresses>[4]) =>
-      discoverOwnedAddresses(h.db, h.owner, h.sessionId, h.token, filters) as Promise<{
+    const list = (filters: Parameters<typeof discoverOwnedAddresses>[3]) =>
+      discoverOwnedAddresses(h.owner, h.sessionId, h.token, filters) as Promise<{
         total: number; addresses: Array<{ address: string; match_reason: string }>; coverage: { limited: boolean; peers_without_workspace: number };
       }>;
     expect((await list({})).total).toBe(2);

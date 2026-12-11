@@ -90,7 +90,6 @@ export function bindOwnerRetention(
     'agentWorkStates',
     'agentWorkDependencies',
     'agentRebootHandoffs',
-    'agentRoleProposals',
     'agentBusMessages',
     'agentBusSubscriptions',
     'agentBusConferenceMembers',
@@ -126,7 +125,6 @@ export function bindOwnerRetention(
     agentWorkStates: ['addressId','sessionId','state','escalation'],
     agentWorkDependencies: ['waiterAddressId','dependencyAddressId','status'],
     agentRebootHandoffs: ['addressId', 'oldSessionId', 'newSessionId', 'status'],
-    agentRoleProposals: ['authorAddressId', 'reviewerAddressId', 'status'],
     agentBusMessages: [
       'senderAddressId',
       'targetAddressId',

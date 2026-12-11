@@ -484,7 +484,11 @@ session cursor and event ID support reconnect and replies into cold history.
 
 An operator conference records its real admin owner in `owner_admin_id`; the reserved Server address is only its transport identity. Existing agent chairs retain native protocol ownership. Attachments use the canonical room UUID in their existing conversation column, with room membership and unpublished-draft ownership checked at the route boundary. Source-room deletion removes orphan room contributions and attachments through maintenance.
 
-## Agent roles (migration 0081)
+## Agent roles (migration 0081, retired)
+
+Retired 2026-12-11: agent roles were removed, and no code reads or writes these
+tables any more. The control-plane owner keeps them `cold` (never hydrated) until
+a follow-up migration drops them. The description below records what they hold.
 
 A role is a versioned package: a `ROLE.md` manifest plus optional support files. Published versions are immutable; a revert publishes a new version carrying older content. Assignments bind one role version to one agent address (the identity a resume keeps), and agents improve roles through proposals that the server gates, judges and, for changes to existing content, sends to an independent holder before it publishes them itself. The module flag `roles_enabled` lives in `versions` and defaults off. No migration seeds role content. The role policy JSON carries the operator's steering levers: mutation mode (autonomous, supervised, frozen), protected paths, a daily version budget, the holder upgrade mode and whether verdicts bind.
 
@@ -572,7 +576,7 @@ itself, its conversation (results, fresh-start grants) and both addresses, and i
 owner mode the session in its `delivery_session_id`; it does not keep the other
 ended sessions of those addresses. Only live bus work (`queued`, `leased`,
 `accepted`, `reboot_hold`, `batched`) and the other live holds (wakes, watchdogs,
-work states, dependencies, reboot handoffs, open role proposals) keep every session
+work states, dependencies, reboot handoffs) keep every session
 of an address. The legacy SQL path has no index on `delivery_session_id` and does
 not keep the delivery session.
 Grok quota storage is one current snapshot per account and is not historical data.

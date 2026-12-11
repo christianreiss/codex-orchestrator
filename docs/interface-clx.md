@@ -3789,15 +3789,7 @@ The feature starts disabled and never grants permission for the reserved action.
 
 `agent_chat_list`, `agent_chat_read` and `agent_chat_send` expose the same member-authorized shared groups, conferences and project/host conversations for all four engines. Keep `client_request_id` stable on retries; `reply_to` is the shared event UUID. Agent contributions do not wake peers. Only explicit operator recipient requests start answer rounds. Room file upload/get accepts `room_id`; unsent uploads remain author-private. See [Shared conversations](agent-chat.md#shared-conversations-in-agents--chats) for lifecycle, permission and delivery semantics.
 
-## Agent roles (cxx 0.9.108)
-
-Contract: [agent-roles.md](agent-roles.md). The module switch `roles_enabled` (default off) and cxx ≥ 0.9.108 gate the `roles` Skill and the short `## Agent Roles` block in the managed CLAUDE.md. Catalog and content come from the orchestrator MCP (`role_list`, `role://`); `agent_role_activate`, `_current`, `_release`, `_propose`, `_proposals` and `_review` are `cxx-agent` tools that forward to `/host/agent-sessions/:id/agent-messaging/roles/*` through the broker. A role grants no permission and changes no Claude sandbox, approval or tool setting.
-
-- **Identity and pinning.** The assignment hangs on the agent address, so `clx resume` of the same transcript keeps role and version; a fresh launch has none; a rebind with `continuity = reset` ends it.
-- **Session title.** The receiver's session-name reporter writes the native title as `(Name) (Label) task` and reports `(Label) task` to the server; a switch or release strips the old label.
-- **After compaction or resume.** The `SessionStart` hook (`cxx agent native-session`) reads `source`; on `resume` and `compact` it prints `hookSpecificOutput.additionalContext` with a `ROLE/1` anchor (role, version, sha, instruction to reload with `agent_role_current {include_core:true}`, and a warning for a withdrawn version). Other sources, Grok-shaped payloads and failed role lookups omit the role anchor. A confirmed local writer conflict takes precedence and displays the picker warning.
-
-### Peer backlog presentations (cxx 0.9.110)
+## Peer backlog presentations (cxx 0.9.110)
 
 Receivers advertise `capabilities.peer_batch_v1: true` alongside `queue_delivery_v1`.
 With `CXX_PEER_BATCH_V1_ENABLED=true` (default), this negotiates full-content batching
@@ -3880,11 +3872,6 @@ outcomes, transcript checks, or the prohibition on automatic fresh starts.
 ### User feedback guidance
 
 Served agent instructions follow the installation feedback mode for this engine. User mode uses `feedback_preflight`, local `feedback_submit` and `feedback_recheck`; the server gates GitHub publication by current build, duplicate/fix evidence and retest. Source Developer retains claims and local repair workflow. See [MCP feedback](MCP.md#user-feedback-and-github-checks). This changes served guidance and MCP only; the native wrapper requires no binary change.
-
-Routine role version updates and proposal outcomes are discovered through
-`agent_role_current`/`agent_role_proposals` and role resources. Explicit role review
-requests remain delivered; faulty-role withdrawals alert only the current live
-holder's session and binding, and cannot follow an ended session.
 
 ### Git Director state notices
 

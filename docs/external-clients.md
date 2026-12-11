@@ -187,6 +187,8 @@ message_not_found` if `work_id` is not a work message for this client.
 Peer discovery. Query: `name`, `engine`, `include_offline`, `limit` (≤50),
 `offset`, `scope` (`fleet`, default, or `project`). Returns
 `{ agents: [{ address, name, alias, engine, presence, role }], total, next_offset }`.
+`role` is always `null`: agent roles were removed on 2026-12-11, and the field
+stays only so existing clients see no change in shape.
 
 **Project view.** With `scope=project` the list holds only agents whose current
 session works in the client's project (the same `repository_key` that

@@ -9,7 +9,6 @@ describe('Chatty product handoffs', () => {
     const cases = {
       workflows: '/admin/workflows',
       limits: '/admin/limits',
-      roles: '/admin/library?type=roles',
       retention: '/admin/settings#retention',
       supervisor: '/admin/settings#agent-supervisor',
       'agent-sessions': '/admin/agents',

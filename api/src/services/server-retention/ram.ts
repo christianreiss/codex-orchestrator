@@ -65,11 +65,6 @@ export function retentionFacts(state: OwnerStateSnapshot, cutoff: string, presen
       if (row.oldSessionId) protectedSessions.add(row.oldSessionId);
       if (row.newSessionId) protectedSessions.add(row.newSessionId);
     }
-  for (const row of state.table('agentRoleProposals').all())
-    if (!['applied', 'rejected', 'withdrawn', 'superseded'].includes(row.status)) {
-      add(row.authorAddressId);
-      add(row.reviewerAddressId);
-    }
   for (const row of state.messages.all())
     if (liveBusPending.has(row.status)) {
       add(row.senderAddressId);
