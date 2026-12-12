@@ -101,6 +101,7 @@ func TestIdentityGateNamesKnownRegistrationRefusal(t *testing.T) {
 	}{
 		{"name-conflict", `{"code":"agent_resume_name_conflict","message":"Cannot resume Vivian: the name is\nassigned to another agent"}`, "registration unavailable (HTTP 409: Cannot resume Vivian: the name is assigned to another agent); native launch refused (agent_resume_name_conflict)", "", 409},
 		{"stale-binding", `{"error":{"code":"agent_messaging_binding_stale","message":"Binding generation is stale"}}`, "(HTTP 409: Binding generation is stale); native launch refused (agent_messaging_binding_stale)", "", 409},
+		{"housekeeping", `{"code":"session_housekeeping_busy","message":"Session housekeeping is in progress"}`, "(HTTP 409: Session housekeeping is in progress); native launch refused; try again in a minute, and if it stays, close running sessions and run: cxx housekeeping run (session_housekeeping_busy)", "", 409},
 		{"unknown-code", `{"code":"private_fixture_code","message":"private-fixture-body"}`, "registration unavailable (HTTP 409); native launch refused (api_rejected)", "private-fixture", 409},
 		{"url-message", `{"code":"agent_session_conflict","message":"see https://private-fixture/token"}`, "registration unavailable (HTTP 409); native launch refused (agent_session_conflict)", "private-fixture", 409},
 	}
