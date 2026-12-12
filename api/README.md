@@ -57,19 +57,19 @@ never resolves `frontend/tsconfig.json` and its `./.svelte-kit/tsconfig.json`
 base. No `svelte-kit sync` is needed in a clean checkout or in CI.
 
 For the complete coverage gate, configure `DB_HOST`, `DB_PORT`, `DB_DATABASE`,
-`DB_USERNAME`, `DB_PASSWORD` and `ENCRYPTION_ACTIVE_KEY` for an empty disposable
-MySQL database, then run from `api/`:
+`DB_USERNAME`, `DB_PASSWORD` and `ENCRYPTION_ACTIVE_KEY` for a disposable MySQL
+server and an account that may create databases, then run from `api/`:
 
 ```sh
-npm run test:db:setup
-npm run migrate
 npm run test:coverage
 ```
 
-`test:coverage` enables real-DB tests and runs every test file serially because
-the migration tests share a database and deliberately change its schema. It
-enforces the existing global floors: 65% lines/statements, 74% functions and
-73% branches. Use `npm run test:db` for the integration tier alone. Never point
+`test:coverage` enables real-DB tests. Every test worker creates a database of
+its own, named after `DB_DATABASE`, and the run drops them at the end, so files
+run in parallel and several runs may use one server. Files on the same worker
+share its database: a suite that changes the schema must restore it, and a MySQL
+lock name must derive from `testDatabaseName()`, because locks are server-wide.
+The coverage floors are in `vitest.config.ts`, just under the measured values. Use `npm run test:db` for the integration tier alone. Never point
 these commands at a production database. Fixtures prepare the current schema
 through the migration runner; tests for historical migrations deliberately
 construct their old schema and must restore the current schema afterward.

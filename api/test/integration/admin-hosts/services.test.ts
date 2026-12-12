@@ -4,7 +4,7 @@ import { invalidateFleetEngineState } from '../../../src/services/engine-switch.
  * real Drizzle ORM against the hand-rolled in-memory store from
  * test/helpers/in-memory-db.ts to verify the actual SQL the services issue.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { createMockDb } from '../../helpers/in-memory-db.js';
 import { HostManagementService } from '../../../src/services/host-management.js';
 import { InsecureWindowAdminService } from '../../../src/services/insecure-window-admin.js';
@@ -455,7 +455,6 @@ describe('InsecureWindowAdminService', () => {
   async function setup() {
     const mock = createMockDb();
     const env = buildEnv();
-    const keyring = await buildKeyring();
     const events = makeAdminEventsWriter(mock.db);
     const svc = new InsecureWindowAdminService({ db: mock.db, env, events });
     return { mock, svc };

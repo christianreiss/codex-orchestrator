@@ -15,7 +15,7 @@ import { decrypt } from '../../security/secret-box.js';
 import type { Json } from '../../control-plane/commands.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import { mutateOwnerState, type OwnerRuntime } from '../../control-plane/state/runtime.js';
-import { ownedAddress, requireOwnedMessaging } from '../../control-plane/state/messaging.js';
+import { ownedAddress } from '../../control-plane/state/messaging.js';
 import { stageUpdate } from '../../control-plane/state/rows.js';
 import { receiverState } from '../agent-receiver-state.js';
 import { ownedReceiverReady } from '../../control-plane/streams/receiver.js';

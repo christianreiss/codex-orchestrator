@@ -118,6 +118,7 @@ export function normalizeSkillFiles(raw: unknown): SkillStoreFile[] | undefined 
       path.startsWith('/') ||
       // Control characters, and whitespace around a segment, would be stored
       // but not read back: skill://{slug}/<path> reads trim the path.
+      // eslint-disable-next-line no-control-regex -- rejecting control characters is the point
       /[\u0000-\u001f\u007f]/.test(path) ||
       pathPosix.normalize(path) !== path ||
       path.split('/').some((part) => part === '' || part === '.' || part === '..' || part !== part.trim())

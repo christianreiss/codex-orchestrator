@@ -27,7 +27,7 @@ import { createPooledAuthStoreService as createCanonicalAuthStoreService } from 
 import { advicePool, readQuotaAdvice, quotaAdviceSnapshot, type AdvicePool } from '../../services/quota-advice.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { join, resolve } from 'node:path';
-import { and, eq, inArray, isNull, desc, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, desc } from 'drizzle-orm';
 import {
   providerAccounts,
   authPayloads,
@@ -1955,7 +1955,6 @@ async function handleStore(
     app.log.warn({ err, host: host.fqdn, engine }, 'auth store failed');
     throw err;
   }
-  const now = nowIso();
   // Atomic SQL increment — avoids lost updates from concurrent requests
   // reading the same stale `host.apiCalls` snapshot.
   const apiCalls = await recordAuthCall(ctx.db, host);

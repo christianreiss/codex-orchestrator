@@ -85,11 +85,12 @@ describe('a Finish watchdog_observation', () => {
     });
 
     it('never fails the Finish because of the observation', async () => {
-      const { response, order } = await finish({ status: 'failed', watchdog_observation: carried }, async () => {
+      const { response, applied, order } = await finish({ status: 'failed', watchdog_observation: carried }, async () => {
         throw new Error('watchdog bridge gone');
       });
       expect(response.statusCode, response.body).toBe(200);
       expect(order).toEqual(['activity', 'finish']);
+      applied.mockClear();
       const ignored = await finish({ status: 'completed', watchdog_observation: { nonsense: true } }, async () => ({}));
       expect(ignored.response.statusCode).toBe(200);
       expect(ignored.applied).not.toHaveBeenCalled();

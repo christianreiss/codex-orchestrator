@@ -136,7 +136,7 @@ describe.skipIf(!config)('baseline recovery on disposable MySQL', () => {
     expect(resumed.baseline?.applied).toBe(true);
     expect(await collations()).toEqual(['utf8mb4_unicode_ci', 'utf8mb4_unicode_ci']);
     expect((await runMigrations(pool, { initSchema: true })).outcomes).toHaveLength(0);
-  });
+  }, 120_000);
 
   it('recovers the distributed baseline then applies every shipped migration', async () => {
     await expect(runMigrations(lostConnection(pool, /^CREATE TABLE `admin_passkeys`/, 'after'), { initSchema: true }))

@@ -1,29 +1,8 @@
 import { WorkflowsService } from '../../../src/services/workflows.js';
 import { SettingsService } from '../../../src/services/settings.js';
 import { stageUpdate } from '../../../src/control-plane/state/rows.js';
-import { GrokUsageService } from '../../../src/services/grok-usage.js';
-import { ChatGptUsageService } from '../../../src/services/chatgpt-usage.js';
-import {
-  requestOwnedEngineDestroy,
-  recordOwnedDestroyReport,
-  purgeOwnedEngine,
-  ownedDestroyProgress,
-} from '../../../src/control-plane/streams/engine-destroy.js';
-import { LegacyDrainRegistry, captureLegacyDrainManifest } from '../../../src/control-plane/legacy-drain.js';
-import {
-  registerOwnedReceiver,
-  updateOwnedReceiver,
-  ownedReceiverReady,
-  statusOwnedReceiver,
-} from '../../../src/control-plane/streams/receiver.js';
-import {
-  registerOwnedRelay,
-  ownedRelayTargets,
-  heartbeatOwnedRelay,
-} from '../../../src/control-plane/streams/relay.js';
 import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
-import { recordOwnedNativeReceipt } from '../../../src/control-plane/streams/native-control.js';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
 import { CommandExecutor } from '../../../src/control-plane/commands.js';
@@ -42,8 +21,6 @@ import { testKeyring, loadTestEnv } from '../../helpers/test-keyring.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
 import { daemonSettingsSchema } from '../../../src/services/host-daemon/policy.js';
-import { NativeStopService } from '../../../src/services/native-stop.js';
-import { daemonSweepObligations } from '../../../src/control-plane/streams/daemon-deadlines.js';
 import { protectOwnerReadHandle, scopedDatabase } from '../../../src/db/fresh-read.js';
 
 const queues: DeadlineQueue[] = [];

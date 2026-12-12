@@ -30,13 +30,10 @@ let cached: TestDbHandle | null | undefined = undefined;
  * `TEST_USE_DB=1` gates both branches: the integration suites issue destructive
  * DDL (they drop the migration ledger and drop indexes), so an ambient
  * `TEST_DATABASE_URL` must not be enough to make the plain `npm test` run reach
- * a real server. Opting in also means opting into `--no-file-parallelism`.
+ * a real server. Inside a test run the database named here is the worker's own
+ * (`test/setup/worker-database.ts`), so files may run in parallel.
  *
- * Exported so `test/fixtures/apply-schema-baseline.ts` resolves the target the
- * same way the suites do; a setup script that picked a different database than
- * the tests would be worse than none. That script applies
- * `src/db/baseline/schema.sql` — the same artifact `migrate.js --init-schema`
- * provisions a fresh installation from.
+ * Exported so `test/setup/create-database.ts` reaches the same server as the suites.
  */
 export function readDbConfig(): mysql.PoolOptions | null {
   // Require an explicit signal so we don't accidentally hit production DB.
@@ -78,6 +75,14 @@ export function readDbConfig(): mysql.PoolOptions | null {
 }
 
 /**
+ * The database the suite runs in. MySQL advisory locks are server-wide, so a
+ * lock name must derive from it and not from a constant.
+ */
+export function testDatabaseName(): string {
+  return String(readDbConfig()?.database ?? '');
+}
+
+/**
  * Returns a singleton test DB. Returns null when no DB is configured for tests.
  * Run loadTestEnv() side-effect to ensure encryption env is set.
  */
@@ -94,8 +99,6 @@ export async function getTestDb(): Promise<TestDbHandle | null> {
   cached = { db, pool };
   return cached;
 }
-
-
 
 // A fresh schema (baseline plus all real migrations) took 352 s to create and
 // 84 s to drop on a durable MySQL 8.4 Btrfs volume. Only fixture hooks use

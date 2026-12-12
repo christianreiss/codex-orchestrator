@@ -51,12 +51,6 @@ const intish = (def?: number) =>
     })
     .pipe(z.number().int().or(z.undefined())).prefault('');
 
-const optionalTrimmed = <T extends z.ZodTypeAny>(inner: T) =>
-  z.preprocess(
-    (value) => (typeof value === 'string' ? (value.trim() === '' ? undefined : value.trim()) : value),
-    inner.optional(),
-  );
-
 const schema = z
   .object({
     NODE_ENV: z.string().default('production'),

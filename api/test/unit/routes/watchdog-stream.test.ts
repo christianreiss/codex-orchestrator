@@ -7,6 +7,21 @@ import { WatchdogsService } from '../../../src/services/watchdogs.js';
 import { ForbiddenError } from '../../../src/http/errors.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+
+// The stream waits 15 s between frames. Record that wait and shorten it; every
+// other timer in this file stays real.
+const keepAlive = vi.hoisted(() => ({ waits: 0 }));
+vi.mock('node:timers/promises', async (importOriginal) => {
+  const timers = await importOriginal<typeof import('node:timers/promises')>();
+  return {
+    ...timers,
+    setTimeout: (ms: number, ...rest: [unknown?, { signal?: AbortSignal }?]) => {
+      if (ms === 15_000) keepAlive.waits += 1;
+      return timers.setTimeout(ms === 15_000 ? 100 : ms, ...rest);
+    },
+  };
+});
+
 const id = '11111111-1111-4111-8111-111111111111';
 const apps: FastifyInstance[] = [],
   clients: ClientRequest[] = [];
@@ -70,16 +85,15 @@ describe('Watchdog real HTTP keep-alives', () => {
     expect(s.response.headers['content-type']).toContain('text/event-stream');
     await vi.waitFor(() => expect(s.body()).toContain('event: watchdog'));
     expect(s.response.complete).toBe(false);
-    await vi.waitFor(() => expect(s.body().match(/event: watchdog/g)).toHaveLength(2), {
-      timeout: 16000,
-      interval: 100,
-    });
+    keepAlive.waits = 0;
+    await vi.waitFor(() => expect(s.body().match(/event: watchdog/g)!.length).toBeGreaterThanOrEqual(3), { interval: 10 });
+    expect(keepAlive.waits).toBeGreaterThanOrEqual(1);
     s.client.destroy();
     await delay(25);
     const reads = f.read.mock.calls.length;
     await delay(30);
     expect(f.read).toHaveBeenCalledTimes(reads);
-  }, 20000);
+  });
   it('drains during shutdown, even with a snapshot read pending', async () => {
     const f = await fixture();
     let resolveRead!: (v: any) => void;

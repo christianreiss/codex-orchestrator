@@ -700,9 +700,6 @@ def instance_dispatch(path, package_scripts):
         reader = "frontend/scripts/readme-shots/capture.ts"
         return "terminal transcript read by persona at " + at(reader, "${persona}.ansi")
     if path.endswith(".md"):
-        consumer = "scripts/check-engine-parity.py"
-        if Path(path).name in read(consumer):
-            return "parity-check input referenced at " + at(consumer, Path(path).name)
         return "operator documentation " + path
     if path.endswith(".py"):
         tree = ast.parse(body)

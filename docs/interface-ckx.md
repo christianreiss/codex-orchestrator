@@ -776,13 +776,13 @@ and require a native login in `$KIMI_CODE_HOME` (default `~/.kimi-code`).
 Binary lookup checks `CKX_KIMI_BIN`, the read-only `~/.ckx/state/kimi-bin` cache,
 and the native `kimi` on `PATH`.
 
-## Parity exemptions
+## Engine coverage check
 
-Every tracked file that mentions Grok but not Kimi must be corrected or carry a reviewed
-exemption. The exemption table and its audit notes live in
-[`scripts/engine-parity-exemptions.md`](../scripts/engine-parity-exemptions.md), the data file of
-`scripts/check-engine-parity.py` (enforced by `api/test/unit/contract/engine-parity.test.ts`).
-Exemptions are scoped to the stated reason, not permission for a new engine enumeration to omit Kimi.
+`api/test/unit/contract/engine-parity.test.ts` reads the TypeScript sources of the API and the
+console and fails when an engine-keyed map, list or union in the API, or an engine-keyed map in the
+console, names some engines but not all of them. A deliberate subset is declared in the test's
+`PARTIAL` table with its reason; an entry that no longer matches the code fails too. The wrappers are
+not covered by it.
 
 ## Native speech input policy
 

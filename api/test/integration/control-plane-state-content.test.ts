@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { eq, inArray } from 'drizzle-orm';
 import * as schema from '../../src/db/schema.js';
-import { getTestDb } from '../helpers/test-db.js';
+import { getTestDb, testDatabaseName } from '../helpers/test-db.js';
 import { testKeyring } from '../helpers/test-keyring.js';
 import { ControlPlaneOwnership } from '../../src/control-plane/owner.js';
 import { OwnerPersistence } from '../../src/control-plane/persistence.js';
@@ -26,7 +26,7 @@ describe.skipIf(!handle)('owner content atomicity against real MySQL', () => {
     const suffix = randomUUID(),
       slug = 'owner-' + suffix,
       now = new Date().toISOString(),
-      owner = new ControlPlaneOwnership(handle!.pool, 'owner_refactor_test'),
+      owner = new ControlPlaneOwnership(handle!.pool, testDatabaseName()),
       deadlines = new DeadlineQueue((e) => {
         throw e;
       }),
@@ -99,7 +99,7 @@ describe.skipIf(!handle)('owner content atomicity against real MySQL', () => {
       await board.todoCreate(slug, { title: 'Task', detail: 'Task content' }, hostId);
       await projects.upsertMemory(slug, { id: 'context', content: 'M'.repeat(800) }, hostRow);
       const shared = await memories.create('shared', { id: slug, content: 'Initial' }, 7);
-      const changed = await memories.update(
+      await memories.update(
         'shared',
         shared.memory.record_id,
         { content: 'Changed', expected_etag: shared.memory.etag },
@@ -128,7 +128,7 @@ describe.skipIf(!handle)('owner content atomicity against real MySQL', () => {
       expect(before.table('coordProjects').get(projectId)?.recentEvents.length).toBeGreaterThan(0);
       await executor.drain();
       await owner.close();
-      const next = new ControlPlaneOwnership(handle!.pool, 'owner_refactor_test');
+      const next = new ControlPlaneOwnership(handle!.pool, testDatabaseName());
       try {
         await next.acquire();
         const reloaded = await next.hydrate((connection, epoch) =>

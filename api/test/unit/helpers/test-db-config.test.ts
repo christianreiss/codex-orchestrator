@@ -5,9 +5,8 @@ import { readDbConfig } from '../../helpers/test-db.js';
  * `readDbConfig()` is the only thing standing between the ordinary `npm test`
  * run and a real MySQL server: `vitest.config.ts` includes `test/**` wholesale,
  * so `test/integration/**` is always collected and skips only because
- * `getTestDb()` hands back null. Those suites drop the migration ledger and drop
- * indexes, and they need `--no-file-parallelism` to not race each other — none
- * of which the plain gate supplies. So an ambient `TEST_DATABASE_URL` in a
+ * `getTestDb()` hands back null. Those suites create databases, drop the
+ * migration ledger and drop indexes. So an ambient `TEST_DATABASE_URL` in a
  * developer's shell must not be enough; `TEST_USE_DB=1` is the opt-in, on both
  * branches.
  */

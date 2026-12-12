@@ -698,12 +698,6 @@ function stringParam(params: unknown, key: string): string {
   return value.trim();
 }
 
-function positiveId(params: unknown): number {
-  const value = Number((params as Record<string, unknown> | null)?.id ?? 0);
-  if (!Number.isSafeInteger(value) || value <= 0) throw new ValidationError('id must be a positive integer', { param: 'id' });
-  return value;
-}
-
 function optionalString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }

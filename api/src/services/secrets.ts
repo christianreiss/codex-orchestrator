@@ -1,7 +1,6 @@
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
 import { adminAudit } from '../control-plane/state/admin.js';
-import type { StateRow } from '../control-plane/state/catalog.js';
 import type { Json } from '../control-plane/commands.js';
 /**
  * Fleet secrets store: the WORKING credentials agents use once they are running

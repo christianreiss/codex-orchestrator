@@ -19,9 +19,9 @@ import { fileURLToPath } from 'node:url';
  *
  * The scan reads every `*.test.ts` under `test/integration` that imports
  * `getTestDb` as a value and fails when either half of the convention is
- * missing. It also pins both database test commands: the suites' docstrings
- * call `--no-file-parallelism` non-optional (the index-drop tests race the
- * migration suite), and that requirement lives only in the npm script.
+ * missing. It also pins both database test commands and the per-worker
+ * database: suites drop indexes and rewrite the migration ledger, so two files
+ * running at the same time must not share a schema.
  */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -85,14 +85,11 @@ describe('DB-backed integration suites', () => {
 });
 
 describe('database test scripts', () => {
-  it.each(['test:db', 'test:coverage'])('%s opts into the database and disables file parallelism', (name) => {
+  it.each(['test:db', 'test:coverage'])('%s opts into the database', (name) => {
     const scripts = (JSON.parse(readFileSync(PACKAGE_JSON, 'utf8')) as { scripts: Record<string, string> })
       .scripts;
     const testDb = scripts[name] ?? '';
     expect(testDb).toContain('TEST_USE_DB=1');
-    expect(testDb, 'the index-drop suites race the migration suite when files run in parallel').toContain(
-      '--no-file-parallelism',
-    );
   });
 
   it('measures coverage across the full suite, including real-DB tests', () => {
