@@ -25,11 +25,8 @@
   let autoPasskeyActive = $state(false);
   let resetRequested = $state(false);
 
-  type LoginMethodResponse = {
-    method?: "password" | "passkey" | "none";
-    methods?: string[];
-    username?: string;
-  };
+  /** What the console offers; the same for every username, so both ways stay reachable. */
+  type LoginMethodResponse = { methods: Array<"password" | "passkey"> };
 
   /**
    * Where to land after sign-in. `?next=` is a base-relative path (e.g.
@@ -81,15 +78,14 @@
       const res = await api.post<LoginMethodResponse>("/admin/auth/login/method", {
         username: username.trim(),
       });
-      const methods = res.methods ?? (res.method ? [res.method] : []);
-      if (methods.includes("passkey")) {
+      if (passkeySupported && res.methods.includes("passkey")) {
         selectPhase("passkey");
       } else {
         selectPhase("password");
       }
     } catch (err) {
-      // Even if probe fails, allow password attempt.
-      selectPhase("password");
+      // A refused address cannot sign in either; any other failure still allows a password.
+      if (!(err instanceof ApiError && err.status === 429)) selectPhase("password");
       if (err instanceof ApiError) error = err.message;
     } finally {
       probing = false;
@@ -231,6 +227,12 @@
       {#if phase === "password" && passkeySupported}
         <Button type="button" variant="outline" class="w-full" onclick={() => selectPhase("passkey")}>
           <Fingerprint class="h-4 w-4" /> Use a passkey instead
+        </Button>
+      {/if}
+
+      {#if phase === "passkey" && !autoPasskeyActive && username.trim()}
+        <Button type="button" variant="outline" class="w-full" onclick={() => selectPhase("password")}>
+          Use your password instead
         </Button>
       {/if}
 

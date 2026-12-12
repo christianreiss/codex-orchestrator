@@ -1,8 +1,8 @@
 ---
 title: Admin login and access
 section: Admin access and identity
-verified: 2026-10-17
-sources: api/src/http/plugins/auth-admin.ts, api/src/security/authorization-mode.ts, api/src/http/plugins/client-ip.ts, api/src/services/admin-auth.ts, api/src/services/admin-passkey.ts, api/src/services/admin-password.ts, api/src/services/mailer.ts, api/src/routes/admin/auth/index.ts, api/src/routes/admin/pages/static.ts, api/src/env.ts, caddy/Caddyfile, frontend/src/routes/login/+page.svelte
+verified: 2026-12-12
+sources: api/src/http/plugins/auth-admin.ts, api/src/security/authorization-mode.ts, api/src/http/plugins/client-ip.ts, api/src/services/admin-auth.ts, api/src/services/admin-auth-throttle.ts, api/src/services/admin-passkey.ts, api/src/services/admin-password.ts, api/src/services/mailer.ts, api/src/routes/admin/auth/index.ts, api/src/routes/admin/pages/static.ts, api/src/env.ts, caddy/Caddyfile, frontend/src/routes/login/+page.svelte
 ---
 
 The admin surface has one gate: a session cookie, enforced once at least one admin user exists. Transport security is whatever your proxy provides. This server does not issue, request or verify client certificates.
@@ -77,11 +77,11 @@ The login page is a three-phase state machine: `username` → `password` or `pas
 
 ### Auto-passkey on mount
 
-When the login page loads, if the browser supports `PublicKeyCredential` and the user is not already signed in and the username field is empty, the page immediately calls `submitPasskey(true)`. This sends an empty-username `POST /admin/auth/passkey/login/options`. Server-side, `AdminPasskeyService.beginAuthentication` (`api/src/services/admin-passkey.ts`) treats a blank username as "the only active admin user": it succeeds only when exactly one active row exists in `admin_users`, and builds `allowCredentials` from that user's registered passkeys. This is a normal, non-resident WebAuthn ceremony scoped server-side to one account — passkeys are registered with `authenticatorSelection.residentKey: 'discouraged'`, not as discoverable/username-less credentials. Once a second admin user is active, the blank-username lookup always fails and the page silently reverts to the `username` phase with no error shown; the same silent revert happens if the browser prompt is dismissed or the ceremony fails for any other reason. In practice, this means users are often authenticated before typing anything only on installs with a single active admin account.
+When the login page loads, if the browser supports `PublicKeyCredential` and the user is not already signed in and the username field is empty, the page immediately calls `submitPasskey(true)`. This sends an empty-username `POST /admin/auth/passkey/login/options`. Server-side, `AdminPasskeyService.beginAuthentication` (`api/src/services/admin-passkey.ts`) treats a blank username as "the only active admin user": it succeeds only when exactly one active row exists in `admin_users` (any typed name then means that user too), and builds `allowCredentials` from that user's registered passkeys. This is a normal, non-resident WebAuthn ceremony scoped server-side to one account — passkeys are registered with `authenticatorSelection.residentKey: 'discouraged'`, not as discoverable/username-less credentials. Once a second admin user is active, the blank-username lookup always fails and the page silently reverts to the `username` phase with no error shown; the same silent revert happens if the browser prompt is dismissed or the ceremony fails for any other reason. In practice, this means users are often authenticated before typing anything only on installs with a single active admin account.
 
 ### Phase: username
 
-Shows a username input and a **Continue** button. On submit, `POST /admin/auth/login/method` is called. The server returns `{ method: "password"|"passkey" }`. The client reads `res.methods` (array) first and falls back to `res.method` (scalar) for forward compatibility. The phase then transitions to `password` or `passkey` accordingly.
+Shows a username input and a **Continue** button. On submit, `POST /admin/auth/login/method` is called. The server returns `{ methods }`, the same for every name: `["password"]`, or `["passkey", "password"]` once any user has a passkey. The page continues with the passkey if the browser supports it, else with the password. Each step has a button for the other one.
 
 ### Phase: password
 
@@ -91,7 +91,7 @@ On successful sign-in, `POST /admin/auth/login` is called with `{ username, pass
 
 ### Phase: passkey
 
-Shows descriptive text identifying the user and an **Authenticate with passkey** button (fingerprint icon). The client requests WebAuthn options from `POST /admin/auth/passkey/login/options`, performs the assertion ceremony in the browser, then submits the result to `POST /admin/auth/passkey/login`. On success the server returns `{ user, expires_at }` and sets the session cookie. **The token is not present in the response body.** The audit event written is `admin.auth.passkey.login`. After the ceremony the frontend calls `authActions.refresh()` (re-fetches `/admin/auth/status`) rather than the standard login action used by the password path.
+Shows descriptive text identifying the user, an **Authenticate with passkey** button (fingerprint icon) and **Use your password instead**. A name without a passkey gets options that no device can answer, so the page does not reveal who has one. The client requests WebAuthn options from `POST /admin/auth/passkey/login/options`, performs the assertion ceremony in the browser, then submits the result to `POST /admin/auth/passkey/login`. On success the server returns `{ user, expires_at }` and sets the session cookie. **The token is not present in the response body.** The audit event written is `admin.auth.passkey.login`. After the ceremony the frontend calls `authActions.refresh()` (re-fetches `/admin/auth/status`) rather than the standard login action used by the password path.
 
 ## Password change
 
@@ -105,17 +105,26 @@ Authenticated admins can change their own password via `POST /admin/auth/passwor
 
 `/admin/auth/password/request` and `/admin/auth/password/reset` exist, but delivering the email needs `SMTP_HOST` set (`api/src/services/mailer.ts`); `SMTP_PORT`/`SMTP_USERNAME`/`SMTP_PASSWORD`/`SMTP_FROM` are optional with fallbacks. Without `SMTP_HOST`, `createMailer` returns a `NoopMailer` that never contacts a server — but `AdminPasswordService.requestReset` still creates and stores a 1-hour reset token in `admin_password_resets` and the endpoint always reports `{ delivered: true }` regardless; the token only surfaces in the API's warn-level logs. So the flow isn't truly disabled without SMTP, there's just no email for the end user to click. Use passkeys.
 
+## Sign-in limits
+
+Sign-in routes without a session are limited per client address: 60 requests a minute, 30 failed attempts in 15 minutes, 10 of them on one account. After 50 failures on one account from anywhere, each address gets 3 on it, so other people's attempts never lock an operator out. Every failure is on the **Logs** page as `admin.login_failed`, with the address and, if the account exists, its name.
+
+A user has at most 3 open reset links. Further requests answer the same but send no mail; the last link still works.
+
 ## Failure modes you will see
+
+- **429 Too many attempts from your address** — wait for the time shown, or sign in from another address. The limit is in memory, so an API restart clears it. If everybody is refused at once, the API sees your proxy instead of the clients: set `TRUST_X_FORWARDED` and `TRUSTED_PROXY_CIDRS`.
 
 - **401 Admin session required** — session cookie missing or expired, and the route is gated by `requireAdmin`. Note that `/admin/auth/logout` is also gated; calling it without a valid session returns 401.
 - **403 `admin_role_required`** — the session is valid but its role lacks the capability the route names; the response carries `required_capability`. See [Roles and capabilities](/admin/manual/roles).
-- **403 Passkey login required for this user** — the user has at least one registered passkey and cannot fall back to password. Remove the passkey from *Account → Security → Passkeys* (`/account#security`) if you need to restore password access.
+- **403 Passkey login required for this user** — the password was right, but the user has at least one registered passkey and cannot fall back to password. Remove the passkey from *Account → Security → Passkeys* (`/account#security`) if you need to restore password access.
 
 ## Source references
 
 - api/src/http/plugins/auth-admin.ts (requireAdmin decorator, resolveAdmin, cookie validation, session-row rolling clamp)
 - api/src/http/plugins/client-ip.ts (client IP resolution from proxy-forwarded headers, gated on TRUSTED_PROXY_CIDRS)
 - api/src/services/admin-auth.ts (login, sessions, session-cookie TTL clamp, password verification + rehash)
+- api/src/services/admin-auth-throttle.ts (sign-in limits)
 - api/src/services/admin-passkey.ts (WebAuthn registration + assertion, residentKey: 'discouraged', single-active-user lookup)
 - api/src/services/admin-password.ts (password reset token lifecycle)
 - api/src/services/mailer.ts (NoopMailer vs SmtpMailer, SMTP_HOST-gated delivery)

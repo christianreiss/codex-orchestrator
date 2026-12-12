@@ -21,6 +21,16 @@ import type { Mailer } from './mailer.js';
  */
 
 const RESET_TTL_SECONDS = 60 * 60;
+/**
+ * Links that may be valid at once for one user. Further requests send nothing:
+ * the last mail still works, so nobody can use up an operator's way back in.
+ */
+export const MAX_OPEN_RESETS = 3;
+
+function openResets(rows: Iterable<{ usedAt: string | null; expiresAt: string }>): number {
+  const now = nowIso();
+  return [...rows].filter((row) => row.usedAt === null && row.expiresAt > now).length;
+}
 
 export class AdminPasswordService {
   constructor(
@@ -93,6 +103,7 @@ export class AdminPasswordService {
   /**
    * Issue a single-use reset token + email it to the address on file.
    * For privacy we always return success even when the username/email is unknown.
+   * The time this takes tells the two apart, so the route answers without waiting.
    */
   async requestReset(identifier: string): Promise<{ delivered: boolean }> {
     const normalized = identifier.trim().toLowerCase();
@@ -108,21 +119,7 @@ export class AdminPasswordService {
           .limit(1)
       : [];
     const user = userRows[0] ?? null;
-    if (!user || user.active !== 1) {
-      // Do equivalent-cost dummy work (token generation + a side-effect-free
-      // DB round trip) so an unknown username produces neither a latency nor
-      // a response-shape signal distinguishable from a known one, and always
-      // report success per the docstring above.
-      const dummyToken = randomHex(32);
-      const dummyHash = sha256(dummyToken);
-      if (owner) { void dummyHash; return { delivered: true }; }
-      await this.db
-        .select({ id: adminPasswordResets.id })
-        .from(adminPasswordResets)
-        .where(eq(adminPasswordResets.tokenHash, dummyHash))
-        .limit(1);
-      return { delivered: true };
-    }
+    if (!user || user.active !== 1) return { delivered: true };
 
     const token = randomHex(32);
     const tokenHash = sha256(token);
@@ -138,6 +135,7 @@ export class AdminPasswordService {
       await mutateOwnerState(owner, { kind: 'admin.password.reset.issue', payload: { userId: user.id, tokenHash }, prepare(ctx) {
         const current = requireCurrentUser(ctx, user.id);
         if (!current.active || current.email !== user.email) throw new ConflictError('User changed during reset request', 'user_changed');
+        if (openResets(ctx.draft.table('adminPasswordResets').by('userId', user.id)) >= MAX_OPEN_RESETS) return null;
         const values = { userId: user.id, tokenHash, expiresAt, usedAt: null, createdAt: nowIso() };
         ctx.write(async tx => {
           const inserted = await tx.insert(adminPasswordResets).values(values); const id = Number(inserted[0]?.insertId);
@@ -148,12 +146,14 @@ export class AdminPasswordService {
         ctx.effect({ id: effectId, kind: 'admin.password.reset.email', target: String(user.id), payload: email, availableAt: nowIso() });
         return null;
       } });
-    } else await this.db.insert(adminPasswordResets).values({ userId: user.id, tokenHash, expiresAt, usedAt: null, createdAt: nowIso() });
-
-    if (owner) return { delivered: true };
+      return { delivered: true };
+    }
+    const issued = await this.db.select().from(adminPasswordResets).where(eq(adminPasswordResets.userId, user.id));
+    if (openResets(issued) >= MAX_OPEN_RESETS) return { delivered: true };
+    await this.db.insert(adminPasswordResets).values({ userId: user.id, tokenHash, expiresAt, usedAt: null, createdAt: nowIso() });
     const result = await this.mailer.send(email);
 
-    if (!owner) await this.events.record(
+    await this.events.record(
       {
         type: 'admin.auth.password.request',
         payload: { user_id: user.id, delivered: result.delivered },

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import bcrypt from 'bcryptjs';
 import { buildAdminTestApp } from '../../helpers/build-admin-app.js';
 import { hash as argonHash, verify as verifyPassword } from '../../../src/security/password.js';
@@ -90,7 +90,7 @@ describe('POST /admin/auth/login', () => {
 });
 
 describe('POST /admin/auth/login/method', () => {
-  it('returns "password" when the user has no passkeys registered', async () => {
+  it('offers only a password while nobody has a passkey', async () => {
     const { app, store } = await buildAdminTestApp();
     store.users.push({
       id: store.nextId++,
@@ -110,21 +110,7 @@ describe('POST /admin/auth/login/method', () => {
       payload: { username: 'owner' },
     });
     expect(r.statusCode).toBe(200);
-    const body = JSON.parse(r.payload) as { method: string };
-    expect(body.method).toBe('password');
-    await app.close();
-  });
-
-  it('returns "password" when the username is unknown (no info leak)', async () => {
-    const { app } = await buildAdminTestApp();
-    const r = await app.inject({
-      method: 'POST',
-      url: '/admin/auth/login/method',
-      payload: { username: 'unknown' },
-    });
-    expect(r.statusCode).toBe(200);
-    const body = JSON.parse(r.payload) as { method: string };
-    expect(body.method).toBe('password');
+    expect((JSON.parse(r.payload) as { methods: string[] }).methods).toEqual(['password']);
     await app.close();
   });
 });
@@ -265,7 +251,7 @@ describe('admin password recovery', () => {
     });
 
     expect(response.statusCode).toBe(200);
-    expect(store.passwordResets).toHaveLength(1);
+    await vi.waitFor(() => expect(store.passwordResets).toHaveLength(1));
     expect(store.passwordResets[0]?.userId).toBe(1);
     await app.close();
   });

@@ -32,14 +32,16 @@
   - `ADMIN_WEBAUTHN_ORIGIN` overrides the exact origin used for ceremony validation; when unset, the app prefers `PUBLIC_BASE_URL` before deriving origin from the trusted request scheme/host.
 - Admin API endpoints:
   - `GET /admin/auth/status` — returns `has_users`, `admin_count` (active owners/admins), `enforced`, `authenticated`, `passkeys_registered`, `passkey_login_available`, and `user`, whose `access_level` is the caller's role.
-  - `POST /admin/auth/login/method` — `{username}`; returns the required next step for that active user (`passkey` or `password`).
-  - `POST /admin/auth/login` — `{username, password}`; on success issues an HTTP-only session cookie and returns the sanitized user plus `expires_at`. Users with registered passkeys are rejected and must use passkey login.
+  - `POST /admin/auth/login/method` — `{username}`; returns `{methods}`, the ways this console offers to sign in: `["password"]`, or `["passkey","password"]` once anybody has a passkey. The answer is the same for every name.
+  - `POST /admin/auth/login` — `{username, password}`; on success issues an HTTP-only session cookie and returns the sanitized user plus `expires_at`. With the correct password, a user who has a passkey gets 403 `passkey_required` and must use passkey login; every other refusal is 401 `invalid_credentials`.
   - `POST /admin/auth/logout` — clears the current session and expires the cookie.
-  - `POST /admin/auth/passkey/login/options` — `{username}`; returns WebAuthn request options for that user’s registered passkeys only.
+  - `POST /admin/auth/passkey/login/options` — `{username}`; returns WebAuthn request options with that user’s passkeys. A name without a passkey gets invented credentials, so the answer does not reveal accounts.
   - `POST /admin/auth/passkey/login` — completes passkey login and issues the same admin session cookie as password login.
   - `POST /admin/auth/password/change` — `{current_password, new_password, confirm_password}`; requires a session, verifies the caller's current password, applies password policy, then expires the caller's other sessions and any outstanding reset tokens.
-  - `POST /admin/auth/password/request` — `{username}` or `{email}`; always returns the same success shape and sends a one-hour, single-use reset link when an active account matches.
+  - `POST /admin/auth/password/request` — `{username}` or `{email}`; always returns the same success shape and sends a one-hour, single-use reset link when an active account matches, with at most 3 open links per user.
   - `POST /admin/auth/password/reset` — `{token, new_password, confirm_password}`; consumes the token, applies password policy, expires existing sessions, and invalidates outstanding reset tokens.
+
+The public routes above answer 429 `too_many_attempts` with `Retry-After` when an address is over its limit ([Security](SECURITY.md)).
 
 Setup bootstrap uses `GET /admin/setup/status` (public only while there are no users, then session-gated) and `POST /admin/setup/owner` (atomic fixed-owner claim plus immediate login). Concurrent or later unauthenticated claims are rejected. `GET`/`POST /admin/setup/wizard` follow the same visibility rule and carry only first-run wizard position and completion — no credential material. Because the owner claim issues the session inline, the wizard never bounces a brand-new operator through `/admin/login`.
 

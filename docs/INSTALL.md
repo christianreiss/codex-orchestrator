@@ -582,7 +582,7 @@ The host installer recognises TrueNAS SCALE / Community Edition and, because `/u
 - In production keep `PUBLIC_BASE_URL` set.
 - If you enable `AUTH_RUNNER_IP_BYPASS`, scope `AUTH_RUNNER_BYPASS_SUBNETS` to
   internal CIDRs only.
-- The API does not meter request rates. Put traffic shaping at the proxy when
+- Apart from admin sign-in, the API does not meter request rates. Put traffic shaping at the proxy when
   the deployment requires it.
 
 ## Retention maintenance without an additional backup

@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { canonicalConnectorOrigin } from '../util/connector-origin.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { adminAudit, requireCurrentUser, type PasskeyPrincipal } from '../control-plane/state/admin.js';
@@ -24,7 +25,7 @@ import {
   type AdminUser,
 } from '../db/schema.js';
 import type { Env } from '../env.js';
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../http/errors.js';
+import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from '../http/errors.js';
 import { sha256 } from '../security/hash.js';
 import { isoOffsetSeconds, nowIso } from '../util/timestamp.js';
 import type { AdminEventsService } from './admin-events.js';
@@ -336,25 +337,21 @@ export class AdminPasskeyService {
 
   // ---------- authentication ----------
 
+  /**
+   * Every name gets options while anybody has a passkey, so the answer does
+   * not tell which accounts exist: a name without a passkey gets invented
+   * credentials, and with a single active user every name means that user.
+   */
   async beginAuthentication(username = '', req?: WebAuthnRequestContext): Promise<unknown> {
     const normalized = username.trim().toLowerCase();
-    const user = normalized
-      ? await this.findActiveUserByUsername(normalized)
-      : await this.findOnlyActiveUser();
-    if (!user) {
-      if (!normalized) throw new ValidationError('Username is required', { param: 'username' });
-      throw new NotFoundError('Unknown or inactive user', 'user_not_found');
+    const { users, passkeys } = await this.activePasskeys();
+    const user = users.length === 1 ? users[0]! : users.find((candidate) => candidate.username === normalized);
+    if (!user && !normalized) throw new ValidationError('Username is required', { param: 'username' });
+    if (passkeys.length === 0) {
+      throw new ConflictError('No passkeys are registered', 'no_passkeys');
     }
-
-    const runtime = ownerRuntimeFor(this.db);
-    if (runtime) runtime.assertOwner();
-    const credentials = runtime ? runtime.state.snapshot().table('adminPasskeys').by('userId', user.id) : await this.db
-      .select()
-      .from(adminPasskeys)
-      .where(eq(adminPasskeys.userId, user.id));
-    if (credentials.length === 0) {
-      throw new ConflictError('No passkeys registered for user', 'no_passkeys');
-    }
+    const own = passkeys.filter((passkey) => passkey.userId === user?.id);
+    const credentials = own.length > 0 ? own : this.inventCredentials(normalized, passkeys);
     await this.purgeExpiredChallenges();
 
     const options = await generateAuthenticationOptions({
@@ -366,7 +363,7 @@ export class AdminPasskeyService {
       })),
     });
 
-    await this.storeChallenge(options.challenge, user.id, 'authentication');
+    await this.storeChallenge(options.challenge, own.length > 0 ? user!.id : null, 'authentication');
     return options;
   }
 
@@ -404,10 +401,8 @@ export class AdminPasskeyService {
       .where(eq(adminPasskeys.credentialIdHash, credentialIdHash))
       .limit(1);
     const credential = credRows[0];
-    if (!credential) throw new NotFoundError('Unknown credential', 'credential_unknown');
-    if (row.userId !== credential.userId) {
-      throw new ConflictError('Challenge user mismatch', 'challenge_user_mismatch');
-    }
+    if (!credential) throw passkeyRefused('unknown credential');
+    if (row.userId !== credential.userId) throw passkeyRefused('credential of another user');
 
     const publicKey = this.decodePublicKey(credential.publicKeyPem);
 
@@ -425,10 +420,10 @@ export class AdminPasskeyService {
       expectedRPID: this.rpId(req),
       credential: webauthnCredential,
       requireUserVerification: true,
+    }).catch((cause: unknown) => {
+      throw passkeyRefused(cause);
     });
-    if (!verification.verified) {
-      throw new ConflictError('Authentication verification failed', 'verification_failed');
-    }
+    if (!verification.verified) throw passkeyRefused('signature does not match');
 
     const newCounter = verification.authenticationInfo.newCounter;
     const lastUsed = nowIso();
@@ -437,7 +432,7 @@ export class AdminPasskeyService {
         const current = ctx.draft.table('adminPasskeys').get(credential.id);
         if (!current || current.credentialIdHash !== credentialIdHash || current.publicKeyPem !== credential.publicKeyPem || current.signCount !== credential.signCount) throw new ConflictError('Credential changed during verification', 'credential_changed');
         const user = requireCurrentUser(ctx, current.userId);
-        if (!user.active) throw new ConflictError('User inactive or not found', 'user_inactive');
+        if (!user.active) throw passkeyRefused('user is inactive or gone');
         const patch = { signCount: Math.max(current.signCount, newCounter), lastUsedAt: lastUsed };
         ctx.draft.upsert('adminPasskeys', { ...current, ...patch });
         ctx.write(async tx => tx.update(adminPasskeys).set(patch).where(eq(adminPasskeys.id, current.id)));
@@ -464,7 +459,7 @@ export class AdminPasskeyService {
       .limit(1);
     const user = userRows[0];
     if (!user || user.active !== 1) {
-      throw new ConflictError('User inactive or not found', 'user_inactive');
+      throw passkeyRefused('user is inactive or gone');
     }
     return user;
   }
@@ -530,30 +525,42 @@ export class AdminPasskeyService {
     return rows[0] ?? null;
   }
 
-  private async findActiveUserByUsername(username: string): Promise<Omit<AdminUser, 'passwordHash'> | null> {
+  private async activePasskeys(): Promise<{
+    users: Array<Pick<AdminUser, 'id' | 'username'>>;
+    passkeys: AdminPasskey[];
+  }> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) { owner.assertOwner(); return owner.state.snapshot().table('adminUsers').by('username', username).find(user => user.active === 1) ?? null; }
-    const rows = await this.db
-      .select()
-      .from(adminUsers)
-      .where(and(eq(adminUsers.username, username), eq(adminUsers.active, 1)))
-      .limit(1);
-    return rows[0] ?? null;
+    if (owner) owner.assertOwner();
+    const users = owner
+      ? owner.state.snapshot().table('adminUsers').all().filter((user) => user.active === 1)
+      : await this.db.select().from(adminUsers).where(eq(adminUsers.active, 1));
+    const all = owner ? owner.state.snapshot().table('adminPasskeys').all() : await this.db.select().from(adminPasskeys);
+    const active = new Set(users.map((user) => user.id));
+    const passkeys = all.filter((passkey) => active.has(passkey.userId)).sort((a, b) => a.id - b.id);
+    return { users: [...users], passkeys };
   }
 
-  private async findOnlyActiveUser(): Promise<Omit<AdminUser, 'passwordHash'> | null> {
-    const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner(); const users = owner.state.snapshot().table('adminUsers').all().filter(user => user.active === 1);
-      return users.length === 1 ? users[0]! : null;
-    }
-    const rows = await this.db
-      .select()
-      .from(adminUsers)
-      .where(eq(adminUsers.active, 1))
-      .orderBy(asc(adminUsers.username))
-      .limit(2);
-    return rows.length === 1 ? (rows[0] ?? null) : null;
+  /**
+   * Credentials for a name without a passkey: random to the caller, the same
+   * on every request, and as many, as long and of the kind some real user has.
+   */
+  private inventCredentials(username: string, passkeys: AdminPasskey[]): Array<Pick<AdminPasskey, 'credentialId' | 'transports'>> {
+    const secret =
+      this.env.ENCRYPTION_ACTIVE_KEY ?? this.env.AUTH_ENCRYPTION_KEY ?? this.env.ENCRYPTION_KEYS ?? this.env.AUTH_ENCRYPTION_KEYS ?? '';
+    const derive = (use: string | number) =>
+      createHmac('sha256', secret).update(JSON.stringify(['passkey options', username, use])).digest();
+    const rank = new Map(passkeys.map((passkey) => [passkey.userId, derive(`model ${passkey.userId}`).toString('hex')]));
+    const model = [...rank].sort((a, b) => a[1].localeCompare(b[1]))[0]![0];
+    return passkeys
+      .filter((passkey) => passkey.userId === model)
+      .map((passkey, index) => {
+        const bytes = Buffer.from(this.credentialIdToBase64Url(passkey.credentialId), 'base64url').length;
+        const blocks = Array.from({ length: Math.ceil(bytes / 32) }, (_, block) => derive(`${index} ${block}`));
+        return {
+          credentialId: Buffer.concat(blocks).subarray(0, bytes).toString('base64url'),
+          transports: passkey.transports,
+        };
+      });
   }
 
   /**
@@ -600,7 +607,7 @@ export class AdminPasskeyService {
 
   private async storeChallenge(
     challenge: string,
-    userId: number,
+    userId: number | null,
     type: 'registration' | 'authentication',
   ): Promise<void> {
     // Truncate / coerce to the schema-mandated 64 char column. WebAuthn
@@ -610,8 +617,7 @@ export class AdminPasskeyService {
     const owner = ownerRuntimeFor(this.db);
     if (owner) {
       await mutateOwnerState(owner, { kind: 'admin.passkey.challenge.issue', payload: { userId, type, challenge: stored }, prepare(ctx) {
-        const user = requireCurrentUser(ctx, userId);
-        if (!user.active) throw new ForbiddenError('User inactive', 'user_inactive');
+        if (userId !== null && !requireCurrentUser(ctx, userId).active) throw new ForbiddenError('User inactive', 'user_inactive');
         const values = { challenge: stored, userId, type, expiresAt: isoOffsetSeconds(CHALLENGE_TTL_SECONDS), createdAt: nowIso() };
         ctx.write(async tx => {
           const inserted = await tx.insert(adminWebauthnChallenges).values(values); const id = Number(inserted[0]?.insertId);
@@ -679,6 +685,11 @@ export class AdminPasskeyService {
       .delete(adminWebauthnChallenges)
       .where(sql`${adminWebauthnChallenges.expiresAt} <= ${now}`);
   }
+}
+
+/** One answer for every failed assertion; the cause is for the server log. */
+function passkeyRefused(cause: unknown): UnauthorizedError {
+  return Object.assign(new UnauthorizedError('Passkey sign-in failed', 'invalid_credentials'), { cause });
 }
 
 export function credentialIdToBase64Url(stored: string | Buffer | Uint8Array): string {

@@ -581,7 +581,7 @@ Admin routes:
 - Memory Atlas delete is a hard, permanent delete in every scope. There is no
   trash, restore, revision-body diff, or rollback action; the confirmation
   dialog is the final safety boundary.
-- No in-process request-rate limiter is installed. Authentication and authorization failures are returned directly without a frequency bucket.
+- Admin sign-in is limited per address and account ([Security](SECURITY.md)); other routes are not metered.
 
 ### Native engine configuration
 
