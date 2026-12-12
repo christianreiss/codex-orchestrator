@@ -163,7 +163,13 @@ func identityStartupError(err error) error {
 		if reason := refusalReason(apiErr.Message); known && apiErr.Status >= 400 && apiErr.Status <= 499 && reason != "" {
 			detail += ": " + reason
 		}
-		return &PortalError{Status: apiErr.Status, Code: code, Message: fmt.Sprintf("agent identity: registration unavailable (%s); native launch refused", detail)}
+		message := fmt.Sprintf("agent identity: registration unavailable (%s); native launch refused", detail)
+		if code == "session_housekeeping_busy" {
+			// Registration precedes the local launch guard, whose own message
+			// names this command, so the remedy has to be stated here too.
+			message += "; try again in a minute, and if it stays, close running sessions and run: cxx housekeeping run"
+		}
+		return &PortalError{Status: apiErr.Status, Code: code, Message: message}
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return fmt.Errorf("agent identity: registration timed out; native launch refused")

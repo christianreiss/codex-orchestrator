@@ -291,13 +291,17 @@ func Run(ctx context.Context, o Options) (r Result, err error) {
 		if j.Engine != o.Engine || !uuidRE.MatchString(j.Token) {
 			return r, errors.New("invalid housekeeping journal")
 		}
-		busy, e := o.Busy(o.Engine)
-		if e != nil || busy {
-			r.Reason = "native_process_active"
-			if busy {
-				r.Detail = o.busyDetail()
+		// A purge only deletes quarantined files whose index entries are gone, so
+		// a running session cannot use them and must not keep launches fenced.
+		if j.Phase != "purging" {
+			busy, e := o.Busy(o.Engine)
+			if e != nil || busy {
+				r.Reason = "native_process_active"
+				if busy {
+					r.Detail = o.busyDetail()
+				}
+				return r, e
 			}
-			return r, e
 		}
 		if _, e = o.Server.Reserve(ctx, j.Token); e != nil {
 			return r, e
@@ -460,8 +464,10 @@ func completeJournal(ctx context.Context, root, path string, j *journal, dbs []d
 		}
 		return os.Remove(path)
 	}
-	if err := checkIdle(); err != nil {
-		return err
+	if j.Phase != "purging" {
+		if err := checkIdle(); err != nil {
+			return err
+		}
 	}
 	if j.Phase == "rolling_back" {
 		return rollbackJournal(ctx, root, path, j, server, checkIdle)
@@ -489,8 +495,10 @@ func completeJournal(ctx context.Context, root, path string, j *journal, dbs []d
 		ids[id] = true
 	}
 	for _, m := range j.Moves {
-		if err := checkIdle(); err != nil {
-			return err
+		if j.Phase != "purging" {
+			if err := checkIdle(); err != nil {
+				return err
+			}
 		}
 		if err := validateMove(root, j.Token, m); err != nil {
 			return err
@@ -545,8 +553,11 @@ func completeJournal(ctx context.Context, root, path string, j *journal, dbs []d
 			return err
 		}
 	}
+	// Past this point only quarantined copies are deleted. A native process that
+	// starts now cannot reach them; stopping would leave the journal and the
+	// server reservation behind and refuse every managed launch until recovery.
 	for _, m := range j.Moves {
-		if err := checkIdle(); err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if err := safePath(root, m.Quarantine); err != nil && !os.IsNotExist(err) {
@@ -555,7 +566,11 @@ func completeJournal(ctx context.Context, root, path string, j *journal, dbs []d
 		if err := os.Remove(m.Quarantine); err != nil && !os.IsNotExist(err) {
 			return err
 		}
-		removeEmptyParents(root, filepath.Dir(m.Original))
+		// The original's directory is live: a starting session may have just
+		// created it. An empty one left behind is harmless.
+		if checkIdle() == nil {
+			removeEmptyParents(root, filepath.Dir(m.Original))
+		}
 		removeEmptyParents(root, filepath.Dir(m.Quarantine))
 	}
 	// The local exclusive guard stays held through remote release and journal
