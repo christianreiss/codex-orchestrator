@@ -129,8 +129,7 @@ func TestOnlyIdenticalReadScopesCoalesce(t *testing.T) {
 	}
 }
 func TestSocketDirectoryIsolation(t *testing.T) {
-	root := t.TempDir()
-	os.Chmod(root, 0700)
+	root := testhome.SocketDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", root)
 	a, err := socketPath("https://one.example")
 	if err != nil {

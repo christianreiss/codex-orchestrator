@@ -10,11 +10,14 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/backoff"
 )
 
 func runDaemonPeersControlled(ctx context.Context, version string, mu *sync.Mutex, active map[string]context.CancelFunc, stderr io.Writer, controller *ResidentController) {
 	instanceID := newUUID()
 	logs := newPeerRelayLog(stderr)
+	retry := backoff.New(relayRetryFirst, relayRetryMax)
 	for ctx.Err() == nil {
 		configs, client, settings, err := daemonConfigWithController(ctx, controller)
 		if err != nil || !settings.Enabled || daemonLocalExpired() {
@@ -26,7 +29,11 @@ func runDaemonPeersControlled(ctx context.Context, version string, mu *sync.Mute
 			default:
 				logs.printf("config", "daemon peer relay not registered: host daemon deadline expired")
 			}
-			if !waitContext(ctx, 5*time.Second) {
+			wait := 5 * time.Second // a switched-off daemon is a setting, not an outage
+			if err != nil {
+				wait = retry.Next(retryHint(err))
+			}
+			if !waitContext(ctx, wait) {
 				return
 			}
 			continue
@@ -38,12 +45,13 @@ func runDaemonPeersControlled(ctx context.Context, version string, mu *sync.Mute
 		registration, err := client.register(ctx, settings.Username+":daemon", instanceID, version)
 		if err != nil {
 			logs.printf("register", "daemon peer relay registration as %s:daemon failed: %v", settings.Username, err)
-			if !waitContext(ctx, 5*time.Second) {
+			if !reconnectWait(ctx, retry.Next(retryHint(err))) {
 				return
 			}
 			continue
 		}
 		logs.printf("registered", "daemon peer relay registered as %s:daemon (relay %s)", settings.Username, registration.RelayID)
+		retry.Connected()
 		client.id, client.token = registration.RelayID, registration.RelayToken
 		client.beforeDelivery = func(parent context.Context, delivery *relayDelivery) (context.Context, func()) {
 			runCtx, stop := context.WithCancel(parent)
@@ -83,18 +91,19 @@ func runDaemonPeersControlled(ctx context.Context, version string, mu *sync.Mute
 			}
 		}()
 
-		if err := client.pollParallel(poolCtx, configs, stderr, settings.MaxParallel); err != nil && ctx.Err() == nil {
+		err = client.pollParallel(poolCtx, configs, stderr, settings.MaxParallel)
+		if err != nil && ctx.Err() == nil {
 			logs.printf("ended", "daemon peer relay connection ended; registering again: %v", err)
 		}
 		cancel()
 		<-replayDone
-		if !waitContext(ctx, 5*time.Second) {
+		if !reconnectWait(ctx, retry.Next(retryHint(err))) {
 			return
 		}
 	}
 }
 
-// The peer loop retries every 5 s. A silent loop once hid a daemon that never
+// A silent retry loop once hid a daemon that never
 // registered its <user>:daemon relay for days (feedback f4b31207), so each
 // condition is logged: an unchanged line at most every peerRelayLogEvery, a
 // changed line in the same category at most every peerRelayLogChanged.

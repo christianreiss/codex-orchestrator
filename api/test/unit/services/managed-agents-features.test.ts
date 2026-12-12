@@ -341,7 +341,8 @@ describe('served document size budget', () => {
       // retryable occupancy check (feedback 8e2444b9).
       // 2026-12-09: +200 so native children never run the parent's closing cleanup (feedback 09f237f6);
       // the Session name cross-reference was cut by 49 bytes first.
-      expect(Buffer.byteLength(out.body, 'utf8')).toBeLessThan(31_750);
+      // 2026-12-12: +100 for the sentence that names the orchestrator server as a sender.
+      expect(Buffer.byteLength(out.body, 'utf8')).toBeLessThan(31_850);
       expect(out.body).toContain('Before heavy work or large delegation call `quota_get`');
       expect(out.body).toContain('report unavailable and continue authorized work');
       expect(out.body).toContain('`#reboot-safe` before `agent_reboot`');
@@ -353,7 +354,8 @@ describe('served document size budget', () => {
       };
       expect(section('Scope Coordination').length).toBeLessThan(2_400);
       // 2026-12-09: +200 for the native-child cleanup rule (feedback 09f237f6).
-      expect(section('Agent Messaging').length).toBeLessThan(6_050);
+      // 2026-12-12: +100 for the server sender.
+      expect(section('Agent Messaging').length).toBeLessThan(6_150);
       expect(section('Git Director').length).toBeLessThan(3_100);
       expect(section('File Transfer').length).toBeLessThan(1_400);
       // 2026-10-19: +50 to name `cxx-agent` as the server: agents searched the orchestrator MCP.
@@ -462,9 +464,10 @@ describe('served document byte invariance', () => {
     // 2026-12-07: questions on held work go through agent_send (feedback 88f9a33a).
     // 2026-12-09: native children never run a closing cleanup of the shared work root, lists,
     // worktrees or branches; only the parent removes them (feedback 09f237f6).
-    expect(out.features_sha256).toBe('857005f498f4bccbbe82915ff00fa022758a3c83979f784d376611ff1a730ed4');
-    expect(out.managed_sha256).toBe('cd38d61ca16f1f92b2795b19882aed10a863b5e2e9d2c0f239341cb36e2cc55e');
-    expect(sha256(out.body)).toBe('108f595c0d104ec67837a97b278025f735dcfe1a2720be016c8c4253672b834b');
+    // 2026-12-12: a delivery with sender engine `server` is the orchestrator server's, not an agent's.
+    expect(out.features_sha256).toBe('ecc40ccc91acf636881c42fe28986d26b22ce7156d869b9026647eab3f825305');
+    expect(out.managed_sha256).toBe('ee67086b62210634ca19b3ad33e2977acfe3de73a032382d9f346e2eff58f0da');
+    expect(sha256(out.body)).toBe('f418ca43030e73672c27578d42d762ee35593f52746a8446c2b98c378d83e96a');
   });
 });
 

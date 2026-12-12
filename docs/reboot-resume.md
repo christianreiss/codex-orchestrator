@@ -106,7 +106,7 @@ unknown. Local process completion and task success are different facts.
 A tmux setup failure, a killed pane/server or a missing supervisor result fails
 this continuation. It never falls back to a second native launch. Private handoff,
 gate and completion files exist only for this run and are removed afterward;
-the root-owned boot journal, frozen executable and diagnostic log remain.
+the root-owned boot journal and diagnostic log remain.
 A pre-existing session with the same request name is never replaced or stopped.
 
 ## Failure and manual recovery
@@ -116,7 +116,8 @@ exec loses the automatic continuation. Cron unlink failure, missing transcript,
 changed identity, cancellation, denied auth, busy writer or startup failure never
 creates a fresh session and never retries native execution. The consumed native
 UUID is a permanent rearm guard, even under a different request ID. Journal rows
-and frozen binaries are retained for diagnosis.
+are retained for diagnosis. The frozen binary is deleted once its job is finished,
+failed or disarmed; while a process still runs from it, a later job deletes it.
 
 Use `cxx reboot status --id UUID` and the private
 `/var/lib/cxx/reboot-resume/UUID.log` for local evidence; MCP status reports the

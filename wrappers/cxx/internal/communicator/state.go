@@ -374,7 +374,7 @@ type stateRelay struct {
 }
 
 func (s *server) state(w http.ResponseWriter, r *http.Request) {
-	c := s.waitConnection(r.Context())
+	c := s.awaitConnection(r.Context(), false)
 	if c == nil {
 		s.writeControlUnavailable(w)
 		return

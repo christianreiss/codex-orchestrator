@@ -76,6 +76,13 @@ export const AGENT_PORTAL_MESSAGE_MAX_BYTES = 32 * 1024;
 export const AGENT_PORTAL_EVENT_TEXT_MAX_BYTES = 128 * 1024;
 export const AGENT_PORTAL_MAX_DELIVERY_ATTEMPTS = 12;
 /**
+ * `undelivered`: the receiver could not hand the instruction to the model. An
+ * accepted one ends as not delivered and is never repeated by itself; a lease
+ * the server never saw accepted goes back to the queue.
+ */
+export const PORTAL_ACK_OUTCOMES = ['accepted', 'retry', 'failed', 'undelivered'] as const;
+export type PortalAckOutcome = (typeof PORTAL_ACK_OUTCOMES)[number];
+/**
  * Operator messages accepted while the agent's receiver is connected but not
  * ready wait in `queued`. At most this many undelivered (`queued`/`leased`)
  * messages may stand per session while it is not ready; the next is refused
@@ -1346,7 +1353,7 @@ export class AgentPortalService {
     }
   }
 
-  async acknowledgeMessage(sessionId: string, bridgeToken: string, input: { messageId: string; leaseOwner: string; outcome: 'accepted' | 'retry' | 'failed'; upstreamId?: string | null; error?: string | null }, hostId?: number): Promise<Record<string, unknown>> {
+  async acknowledgeMessage(sessionId: string, bridgeToken: string, input: { messageId: string; leaseOwner: string; outcome: PortalAckOutcome; upstreamId?: string | null; error?: string | null }, hostId?: number): Promise<Record<string, unknown>> {
     const owner = this.owned(); if (owner) { return await owner.ack(sessionId,bridgeToken,input,hostId) as Record<string,unknown>; }
     const authenticated = await this.authenticateBridge(sessionId, bridgeToken, hostId);
     const updated = await this.db.transaction(async (tx) => {
@@ -1365,6 +1372,16 @@ export class AgentPortalService {
         .for('update');
       const row = rows[0];
       if (!row) throw new NotFoundError('Message not found', 'agent_message_not_found');
+      if (row.status === 'accepted' && row.leaseOwner === input.leaseOwner && input.outcome === 'undelivered') {
+        const now = nowIso(),
+          change = { status: 'dead', lastError: normalizeOptionalText(input.error, 2000) ?? 'not delivered', leaseUntil: null, terminalReason: 'not_delivered', updatedAt: now };
+        await tx.update(agentMessages).set(change).where(eq(agentMessages.id, row.id));
+        if (row.upstreamId)
+          await tx.update(agentSessions).set({ activeTurnId: null, updatedAt: now })
+            .where(and(eq(agentSessions.id, sessionId), eq(agentSessions.activeTurnId, row.upstreamId), isNull(agentSessions.endedAt)));
+        await this.releaseUndeliveredAnswerPrompt(row, session, now, tx);
+        return { ...row, ...change };
+      }
       if (row.status === 'accepted') {
         if (row.leaseOwner !== input.leaseOwner || input.outcome !== 'accepted' || row.upstreamId !== normalizeOptionalText(input.upstreamId, 255)) {
           throw new ConflictError('Acceptance receipt belongs to a different claim or payload', 'agent_message_lease_lost');
@@ -1402,7 +1419,7 @@ export class AgentPortalService {
           .update(agentSessions)
           .set({ status: 'active', ...(upstreamId ? { activeTurnId: upstreamId } : {}), updatedAt: now })
           .where(and(eq(agentSessions.id, sessionId), isNull(agentSessions.endedAt)));
-      } else if (input.outcome === 'retry' && row.attempts < AGENT_PORTAL_MAX_DELIVERY_ATTEMPTS) {
+      } else if (input.outcome !== 'failed' && row.attempts < AGENT_PORTAL_MAX_DELIVERY_ATTEMPTS) {
         await tx
           .update(agentMessages)
           .set({

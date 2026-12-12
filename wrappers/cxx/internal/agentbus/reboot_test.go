@@ -117,7 +117,7 @@ func TestRebootTranscriptMissingCannotBecomeFreshSession(t *testing.T) {
 			if engine == "kimi" {
 				id = "session_" + id
 			}
-			if err := checkRebootTranscript(engine, id); err == nil {
+			if err := checkNativeTranscript(engine, id); err == nil {
 				t.Fatal("missing transcript allowed")
 			}
 			var path string
@@ -138,10 +138,10 @@ func TestRebootTranscriptMissingCannotBecomeFreshSession(t *testing.T) {
 			if err := os.WriteFile(path, raw, 0600); err != nil {
 				t.Fatal(err)
 			}
-			if err := checkRebootTranscript(engine, id); err != nil {
+			if err := checkNativeTranscript(engine, id); err != nil {
 				t.Fatal(err)
 			}
-			if err := checkRebootTranscript(engine, "22222222-2222-4222-8222-222222222222"); err == nil {
+			if err := checkNativeTranscript(engine, "22222222-2222-4222-8222-222222222222"); err == nil {
 				t.Fatal("different transcript allowed")
 			}
 			args := nativeArgs(engine, id)

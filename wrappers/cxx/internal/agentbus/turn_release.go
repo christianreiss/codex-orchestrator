@@ -510,7 +510,7 @@ func (r *autoReceiver) releaseStaleClaudeHeld(ctx context.Context, now time.Time
 			release = append(release, h.MessageID)
 			continue
 		}
-		_ = r.tracker.abandonUnseen(ctx, h.MessageID, "native_channel_unconfirmed")
+		r.tracker.abandonUnseen(ctx, h.MessageID, "native_channel_unconfirmed")
 	}
 	if len(release) > 0 {
 		_, _ = r.tracker.releaseSeen(ctx, release)
@@ -540,24 +540,17 @@ func claudeTranscriptPath(id string) string {
 
 // abandonUnseen ends one informational delivery the model provably never read
 // as ambiguous, so it stops holding reception closed without claiming receipt.
-func (t *channelTracker) abandonUnseen(ctx context.Context, id, code string) error {
+func (t *channelTracker) abandonUnseen(ctx context.Context, id, code string) {
 	p := t.get(id)
 	if p == nil {
-		return nil
+		return
 	}
 	p.opMu.Lock()
 	defer p.opMu.Unlock()
 	if t.get(id) != p || p.workKind != "" || p.admissionPending() || p.completion() != nil || p.reply() != nil {
-		return nil
+		return
 	}
-	err := t.acknowledge(ctx, id, p, "ambiguous", code)
-	var apiErr *APIError
-	if err == nil || (errors.As(err, &apiErr) && (apiErr.Status == 403 || apiErr.Status == 404 || apiErr.Status == 409)) {
-		p.cancel()
-		t.drop(id, p)
-		return nil
-	}
-	return err
+	t.settleAmbiguous(ctx, id, p, code)
 }
 
 func (t *channelTracker) releaseNativeTurn(ctx context.Context, busyAt time.Time) error {

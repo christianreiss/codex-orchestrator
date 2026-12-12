@@ -213,17 +213,9 @@ func TestResidentCombinedAdaptersDrainAndRecoverLostCompletionWithoutReplay(t *t
 			t.Parallel()
 			home := t.TempDir()
 			runtimeRoot := socketFixtureDir(t)
-			fixture := &combinedResidentFixture{op: daemonOperation{ID: uuid.NewString(), Claim: uuid.NewString(), Session: uuid.NewString(), Engine: engine, Cwd: home, Title: "test", Prompt: "hello", Upstream: "native-fixture"}, settings: daemonSettings{Enabled: true, ResidentEnabled: true, Username: currentUserName(), MaxParallel: 1}, replySeen: make(chan struct{}, 1), stopReply: make(chan bool, 1), errors: make(chan error, 8)}
-			if engine == "kimi" {
-				fixture.op.Upstream = testKimiID
-				path := filepath.Join(home, ".kimi-code", "sessions", "wd_probe", testKimiID, "agents", "main", "wire.jsonl")
-				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte("{}\n"), 0600); err != nil {
-					t.Fatal(err)
-				}
-			}
+			fixture := &combinedResidentFixture{op: daemonOperation{ID: uuid.NewString(), Claim: uuid.NewString(), Session: uuid.NewString(), Engine: engine, Cwd: home, Title: "test", Prompt: "hello", Upstream: headlessNativeID(engine)}, settings: daemonSettings{Enabled: true, ResidentEnabled: true, Username: currentUserName(), MaxParallel: 1}, replySeen: make(chan struct{}, 1), stopReply: make(chan bool, 1), errors: make(chan error, 8)}
+			store := map[string]string{"codex": "codex", "claude": ".claude", "grok": ".grok", "kimi": ".kimi-code"}[engine]
+			writeNativeSession(t, filepath.Join(home, store, headlessTranscript(engine)))
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/host/communicator/connect" {
 					websocket.Handler(fixture.handle).ServeHTTP(w, r)
@@ -258,10 +250,10 @@ func TestResidentCombinedAdaptersDrainAndRecoverLostCompletionWithoutReplay(t *t
 printf '%s\n' "$1" >> "$CXX_RESIDENT_FIXTURE_ROOT/launches"
 while [ ! -f "$CXX_RESIDENT_FIXTURE_ROOT/release" ]; do sleep 0.02; done
 case "$1" in
- codex) printf '%s\n' '{"type":"thread.started","thread_id":"native-fixture"}' '{"type":"item.completed","item":{"type":"agent_message","text":"hello"}}' ;;
- claude) printf '%s\n' '{"result":"hello","session_id":"native-fixture","subtype":"success"}' ;;
+ codex) printf '%s\n' '{"type":"thread.started","thread_id":"11111111-1111-4111-8111-111111111111"}' '{"type":"item.completed","item":{"type":"agent_message","text":"hello"}}' ;;
+ claude) printf '%s\n' '{"result":"hello","session_id":"11111111-1111-4111-8111-111111111111","subtype":"success"}' ;;
  kimi) printf '%s\n' '{"role":"assistant","content":"hello"}' '{"role":"meta","type":"session.resume_hint","session_id":"session_11111111-1111-4111-8111-111111111111"}' ;;
- grok) printf '%s\n' '{"text":"hello","sessionId":"native-fixture","stopReason":"end_turn"}' ;;
+ grok) printf '%s\n' '{"text":"hello","sessionId":"11111111-1111-4111-8111-111111111111","stopReason":"end_turn"}' ;;
 esac
 `
 			native := filepath.Join(binDir, "native-fixture")

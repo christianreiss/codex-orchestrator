@@ -22,6 +22,7 @@ import {
   AGENT_BRIDGE_EVENT_TYPES,
   createAgentPortalService,
   type AgentEventInput,
+  PORTAL_ACK_OUTCOMES,
 } from '../../services/agent-portal.js';
 import { createHostAuthService } from '../../services/host-auth.js';
 import { createInsecureWindowService } from '../../services/insecure-window.js';
@@ -463,7 +464,7 @@ export async function registerAgentPortalAdminHostRoutes(
       .object({
         session_id: z.string(),
         lease_owner: z.string(),
-        outcome: z.enum(['accepted', 'retry', 'failed']),
+        outcome: z.enum(PORTAL_ACK_OUTCOMES),
         upstream_id: z.string().nullable().optional(),
         error: z.string().nullable().optional(),
       })

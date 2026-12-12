@@ -32,6 +32,7 @@
       "attempts_exhausted": { "en_short": "too many attempts", "en_long": "after {attempt} attempts", "de_short": "zu viele Versuche", "de_long": "nach {attempt} Versuchen", "glyph": null, "tone": null },
       "refused": { "en_short": "refused by agent", "en_long": "refused by agent", "de_short": "vom Agent abgelehnt", "de_long": "vom Agent abgelehnt", "glyph": null, "tone": null },
       "operator_inactive": { "en_short": "you were away too long", "en_long": "you were away too long", "de_short": "zu lange abwesend", "de_long": "zu lange abwesend", "glyph": null, "tone": null },
+      "not_delivered": { "en_short": "did not reach the agent", "en_long": "did not reach the agent, send it again", "de_short": "kam nicht beim Agent an", "de_long": "kam nicht beim Agent an, bitte erneut senden", "glyph": null, "tone": null },
       "busy": { "en_short": "agent busy", "en_long": "agent busy", "de_short": "Agent beschäftigt", "de_long": "Agent beschäftigt", "glyph": null, "tone": null },
       "receiver_not_ready": { "en_short": "agent not ready", "en_long": "agent not ready", "de_short": "Agent nicht bereit", "de_long": "Agent nicht bereit", "glyph": null, "tone": null },
       "agent_offline": { "en_short": "agent offline", "en_long": "agent offline", "de_short": "Agent offline", "de_long": "Agent offline", "glyph": null, "tone": null, "source": "send error" },

@@ -59,9 +59,7 @@ func TestFailedNativeTurnPreservesUncertainExplicitResult(t *testing.T) {
 	cancelled := false
 	pending := &channelPending{claimID: "claim", cancel: func() { cancelled = true }, completionBody: map[string]any{"task_result": map[string]any{"status": "succeeded"}}}
 	tracker.items["held"] = pending
-	if err := tracker.abandonFailedTurn(context.Background(), "crash"); err != nil {
-		t.Fatal(err)
-	}
+	tracker.abandonFailedTurn(context.Background(), "crash")
 	if cancelled || tracker.get("held") != pending {
 		t.Fatal("native failure discarded an explicit result receipt awaiting retry")
 	}

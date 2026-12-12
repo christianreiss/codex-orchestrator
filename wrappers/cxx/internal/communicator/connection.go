@@ -472,7 +472,7 @@ func handshakeRejection(ctx context.Context, cfg *config.Config, transport *http
 	if detail == "" {
 		detail = oneLine(string(raw), 120)
 	}
-	return &handshakeRefusal{Status: res.StatusCode, Code: strings.TrimSpace(verdict.Code), Body: raw, detail: oneLine(detail, 200)}
+	return &handshakeRefusal{Status: res.StatusCode, Code: strings.TrimSpace(verdict.Code), Body: raw, RetryAfter: time.Duration(busyRetryAfter(res.Header)) * time.Second, detail: oneLine(detail, 200)}
 }
 
 // handshakeRefusal is the server's own verdict on a refused upgrade. Its text is
@@ -482,7 +482,9 @@ type handshakeRefusal struct {
 	Status int
 	Code   string
 	Body   []byte
-	detail string
+	// RetryAfter is the delta-seconds Retry-After of the answer, zero without one.
+	RetryAfter time.Duration
+	detail     string
 }
 
 func (e *handshakeRefusal) Error() string {

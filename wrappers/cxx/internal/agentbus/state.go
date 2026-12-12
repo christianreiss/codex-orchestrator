@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/backoff"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 )
@@ -15,6 +16,12 @@ import (
 // relayStateLostAfter bounds how long a registration may go without a live
 // owner state stream before the worker re-registers from scratch.
 const relayStateLostAfter = time.Minute
+
+// A lost state stream is opened again somewhere within these windows.
+const (
+	streamRetryFirst = 2 * time.Second
+	streamRetryMax   = 15 * time.Second
+)
 
 // relayRegistrationLost reports a claim refusal that no retry of this exact
 // registration can cure: its token, generation or instance is no longer valid.
@@ -46,15 +53,15 @@ func (c *relayClient) pollState(ctx context.Context, configs map[string]*config.
 	dirty := true
 	revision := ""
 	var lostSince time.Time
+	redial := backoff.New(streamRetryFirst, streamRetryMax)
+	redial.Connected()
 	for {
 		if state == nil {
 			if lostSince.IsZero() {
 				lostSince = time.Now()
 			}
-			select {
-			case <-ctx.Done():
+			if !reconnectWait(ctx, redial.Next(0)) {
 				return ctx.Err()
-			case <-time.After(time.Second):
 			}
 			var dialErr error
 			state, dialErr = communicator.DialState(ctx, c.baseURL, communicator.StateScope{Topic: "relay", RelayID: c.id, NativeInstanceID: c.instanceID, BindingGeneration: c.generation}, communicator.StateAuth{RelayToken: c.token})
@@ -74,6 +81,7 @@ func (c *relayClient) pollState(ctx context.Context, configs map[string]*config.
 		}
 		frame, changed, live := state.Snapshot(&view)
 		if live {
+			redial.Connected()
 			lostSince = time.Time{}
 		}
 		if !live {
