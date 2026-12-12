@@ -1010,9 +1010,18 @@ handshake`. The host-daemon channel is unaffected in behaviour: its WebSocket cl
 refused upgrade as "bad status" whatever the code, and the daemon retries with backoff either way
 (as it did over direct HTTPS), so there the verdict only reaches diagnostics.
 
-The reconnect delay grows from one to thirty seconds with jitter. A request that finds the
-connection down never sits through that backoff: it asks the connect loop to redial at
-once and waits for that one attempt: at most 10 s for the very first connect of a cold owner
+Every reconnect draws its delay at random from a window that doubles with each failure and
+starts over once a connection has held for 30 seconds (`internal/backoff`). A server that
+stops drops all hosts in the same instant; the draw brings them back spread out. The control
+connection starts with a window of 3 s and grows to 30 s. State streams (2 s to 15 s),
+receivers (5 s to 20 s), relays and the host daemon (5 s to 60 s) have their own windows. A
+`Retry-After` from the server is the earliest moment of the next attempt, at most five
+minutes away.
+
+A request that finds the connection just lost waits for the first redial, at most 3 s away.
+Later it never sits through the backoff: it asks the connect loop to redial at
+once and waits for that one attempt. State streams wait for a redial but never ask for one.
+An attempt may take at most 10 s for the very first connect of a cold owner
 and 3 s for a redial after the connection was lost. Both end inside the 15 s deadline of the
 credential sync worker (a worker killed while its request still waits would never learn that
 nothing was sent) and are shared by all requests during one attempt, so against a hung API

@@ -6,12 +6,13 @@ import (
 	"time"
 )
 
+// Stable is how long a connection must hold before the next loss counts as a
+// new outage instead of one more failed attempt. A variable for tests.
+var Stable = 30 * time.Second
+
 const (
 	// Floor keeps a lucky draw from retrying at once.
 	Floor = 250 * time.Millisecond
-	// Stable is how long a connection must hold before the next loss counts
-	// as a new outage instead of one more failed attempt.
-	Stable = 30 * time.Second
 	// maxHint bounds a server's Retry-After; a wrong value must not park a
 	// host for hours.
 	maxHint = 5 * time.Minute
@@ -37,8 +38,13 @@ func New(first, limit time.Duration) *Backoff {
 }
 
 // Connected notes that the connection stands. The window starts over only if
-// it holds: a server that accepts and drops at once keeps its backoff.
-func (b *Backoff) Connected() { b.connected = b.now() }
+// it holds: a server that accepts and drops at once keeps its backoff. A loop
+// of short requests calls it after every success; the first one counts.
+func (b *Backoff) Connected() {
+	if b.connected.IsZero() {
+		b.connected = b.now()
+	}
+}
 
 // Next returns the delay before the next attempt. A server's hint is the
 // earliest moment, and the hosts that got the same hint spread after it.

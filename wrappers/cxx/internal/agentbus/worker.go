@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/backoff"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/httpguard"
 	"io"
@@ -140,6 +141,7 @@ func RunWorker(parent context.Context, version string, stdout, stderr io.Writer)
 	instanceID := newUUID()
 	fmt.Fprintln(stdout, "cxx background worker: starting")
 	var stale staleConfigClock
+	retry := backoff.New(relayRetryFirst, relayRetryMax)
 	for ctx.Err() == nil {
 		configs, seed, err := workerLoadConfigs()
 		if err != nil || seed == nil {
@@ -177,11 +179,12 @@ func RunWorker(parent context.Context, version string, stdout, stderr io.Writer)
 				fmt.Fprintln(stderr, "agent messaging relay: this host is not persistent; background worker exits")
 				break
 			}
-			if !waitContext(ctx, retryDelay(err)) {
+			if !reconnectWait(ctx, retry.Next(retryHint(err))) {
 				break
 			}
 			continue
 		}
+		retry.Connected()
 		client.id, client.token = registration.RelayID, registration.RelayToken
 		fmt.Fprintln(stdout, "agent messaging relay: connected")
 		err = client.poll(ctx, configs, stderr)
@@ -198,7 +201,7 @@ func RunWorker(parent context.Context, version string, stdout, stderr io.Writer)
 		if err != nil {
 			fmt.Fprintln(stderr, "agent messaging relay: reconnecting:", sanitizedError(err))
 		}
-		if !waitContext(ctx, reconnectDelay(err)) {
+		if !reconnectWait(ctx, retry.Next(retryHint(err))) {
 			break
 		}
 	}
@@ -816,18 +819,11 @@ func truncateUTF8(value string, maxBytes int) string {
 	return string(raw)
 }
 
-// reconnectDelay is how long the relay waits before rebuilding its session
-// after poll() returns. A poll that ended in a shut door or a spent request
-// budget must back off exactly like a failed registration does: the previous
-// flat 2s meant a rate-limited relay re-registered, re-claimed and re-stopped
-// about three times every two seconds, which is what kept the budget spent and
-// stopped it recovering on its own. A clean exit keeps the original 2s.
-func reconnectDelay(err error) time.Duration {
-	if err == nil {
-		return 2 * time.Second
-	}
-	return retryDelay(err)
-}
+// A relay that lost its server registers again somewhere within these windows.
+const (
+	relayRetryFirst = 5 * time.Second
+	relayRetryMax   = time.Minute
+)
 
 // relayNotPersistent reports the server's refusal of a per-user relay on a host
 // without the persistent flag.
@@ -946,12 +942,8 @@ func retryHint(err error) time.Duration {
 	return 0
 }
 
-func retryDelay(err error) time.Duration {
-	if hint := retryHint(err); hint > 0 {
-		return hint
-	}
-	return 3 * time.Second
-}
+// reconnectWait is the wait of every loop that returns to a lost server.
+var reconnectWait = waitContext
 
 func waitContext(ctx context.Context, duration time.Duration) bool {
 	timer := time.NewTimer(duration)

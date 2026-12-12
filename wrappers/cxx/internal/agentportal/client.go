@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/backoff"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/httpguard"
 	"io"
@@ -185,6 +186,8 @@ type PortalError struct {
 	// Extra holds the server's structured error fields beyond message and code
 	// (claim_connection, claim_ids, ...); the broker passes them on unchanged.
 	Extra map[string]any
+	// RetryAfter is the server's Retry-After hint, zero without one.
+	RetryAfter time.Duration
 }
 
 // portalErrorExtra returns a failure body's fields other than the envelope,
@@ -350,19 +353,9 @@ func Start(parent context.Context, cfg *config.Config, input StartInput) (*Sessi
 	var response registerResponse
 	var registerErr error
 	register := func() {
-		for attempt := 0; attempt < 2; attempt++ {
-			ctx, cancel := context.WithTimeout(parent, 8*time.Second)
-			registerErr = doJSON(ctx, client, strings.TrimRight(cfg.Orchestrator.BaseURL, "/"), http.MethodPost, "/host/agent-sessions", body, cfg.Orchestrator.APIKey, "", &response)
-			cancel()
-			if registerErr == nil || !isRetryableAmbiguous(registerErr) || attempt > 0 {
-				return
-			}
-			select {
-			case <-parent.Done():
-				return
-			case <-time.After(150 * time.Millisecond):
-			}
-		}
+		registerErr = retryAmbiguous(parent, 8*time.Second, func(ctx context.Context) error {
+			return doJSON(ctx, client, strings.TrimRight(cfg.Orchestrator.BaseURL, "/"), http.MethodPost, "/host/agent-sessions", body, cfg.Orchestrator.APIKey, "", &response)
+		})
 	}
 	register()
 	// Stopping a session with mail waiting lets the host daemon resume the same
@@ -419,6 +412,9 @@ func Start(parent context.Context, cfg *config.Config, input StartInput) (*Sessi
 var (
 	// A state attachment that lasted this long was healthy.
 	stateHealthyAfter = 10 * time.Second
+	// A lost state stream is opened again somewhere within these windows.
+	streamRetryFirst = 2 * time.Second
+	streamRetryMax   = 15 * time.Second
 	// A stream failing this long is probed over HTTP.
 	stateProbeAfter    = 30 * time.Second
 	headlessHolderWait = 3 * time.Minute
@@ -468,6 +464,7 @@ func (s *Session) startHeartbeat(parent context.Context, interval time.Duration)
 		defer close(done)
 		delay := interval
 		var streamFailingSince, lastStateProbe time.Time
+		redial := backoff.New(streamRetryFirst, streamRetryMax)
 		for {
 			if ctx.Err() != nil {
 				return
@@ -499,10 +496,11 @@ func (s *Session) startHeartbeat(parent context.Context, interval time.Duration)
 						return
 					}
 				}
-				select {
-				case <-ctx.Done():
+				if time.Since(attached) >= backoff.Stable {
+					redial = backoff.New(streamRetryFirst, streamRetryMax)
+				}
+				if !wait(ctx, redial.Next(0)) {
 					return
-				case <-time.After(time.Second):
 				}
 				continue
 			}
@@ -525,12 +523,8 @@ func (s *Session) startHeartbeat(parent context.Context, interval time.Duration)
 				}
 				delay = interval
 			}
-			timer := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
+			if !wait(ctx, max(delay, retryAfter(err))) {
 				return
-			case <-timer.C:
 			}
 			// Backing off past the interval would let held claims expire.
 			if err != nil && delay < 4*interval && !s.hasActiveClaims() {
@@ -705,20 +699,57 @@ func retryAmbiguous(parent context.Context, attemptTimeout time.Duration, operat
 	return retryAmbiguousIf(parent, attemptTimeout, operation, isRetryableAmbiguous)
 }
 
+// retryAmbiguousIf repeats a request once, after the server's Retry-After. A
+// caller waits behind it, so a longer hint ends with the refusal itself.
 func retryAmbiguousIf(parent context.Context, attemptTimeout time.Duration, operation func(context.Context) error, retryable func(error) bool) error {
-	var err error
-	for attempt := 0; attempt < 2; attempt++ {
-		if parentErr := parent.Err(); parentErr != nil {
-			return parentErr
-		}
-		attemptCtx, cancel := context.WithTimeout(parent, attemptTimeout)
-		err = operation(attemptCtx)
-		cancel()
-		if err == nil || !retryable(err) {
+	attempt := func() error {
+		if err := parent.Err(); err != nil {
 			return err
 		}
+		ctx, cancel := context.WithTimeout(parent, attemptTimeout)
+		defer cancel()
+		return operation(ctx)
 	}
-	return err
+	err := attempt()
+	hint := retryAfter(err)
+	if err == nil || !retryable(err) || hint > attemptTimeout {
+		return err
+	}
+	if !wait(parent, backoff.New(repeatWindow, repeatWindow).Next(hint)) {
+		return err
+	}
+	return attempt()
+}
+
+// repeatWindow spreads the one repeat of requests a server refused together.
+const repeatWindow = time.Second
+
+func retryAfter(err error) time.Duration {
+	var failure *PortalError
+	if errors.As(err, &failure) {
+		return failure.RetryAfter
+	}
+	return 0
+}
+
+// parseRetryAfter reads the delta-seconds form, the only one this API sends.
+func parseRetryAfter(raw string) time.Duration {
+	seconds, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || seconds <= 0 || seconds > 3600 {
+		return 0
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+func wait(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
 }
 
 func (s *Session) bridgeJSON(ctx context.Context, method, path string, body, out any) (err error) {
@@ -935,7 +966,7 @@ func doJSON(ctx context.Context, client *http.Client, baseURL, method, path stri
 		if failure.Message == "" {
 			failure.Message = http.StatusText(resp.StatusCode)
 		}
-		return &PortalError{Status: resp.StatusCode, Code: failure.Code, Message: failure.Message, Path: path, Extra: portalErrorExtra(raw)}
+		return &PortalError{Status: resp.StatusCode, Code: failure.Code, Message: failure.Message, Path: path, Extra: portalErrorExtra(raw), RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
 	}
 	if out == nil || len(bytes.TrimSpace(raw)) == 0 {
 		return nil

@@ -354,6 +354,9 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var portalErr *PortalError
 		if errors.As(err, &portalErr) {
+			if seconds := int(portalErr.RetryAfter / time.Second); seconds > 0 {
+				w.Header().Set("Retry-After", strconv.Itoa(seconds))
+			}
 			writeBrokerErrorExtra(w, portalErr.Status, portalErr.Code, portalErr.Message, portalErr.Extra)
 			return
 		}

@@ -112,3 +112,36 @@ func TestWaitConnectionHonoursCancellation(t *testing.T) {
 		t.Fatalf("cancellation ignored (%v)", time.Since(started))
 	}
 }
+
+// A stopping server drops every host at once. The waiting requests of a busy
+// host must not pull its redial into that same instant.
+func TestWaitConnectionKeepsTheSpreadOfTheFirstRedial(t *testing.T) {
+	want := &connection{}
+	s := newTestServer(1, time.Now())
+	s.redialAt = time.Now().Add(150 * time.Millisecond)
+	time.AfterFunc(150*time.Millisecond, func() {
+		s.mu.Lock()
+		s.conn, s.failures = want, 0
+		s.mu.Unlock()
+	})
+	if got := s.waitConnection(context.Background()); got != want {
+		t.Fatal("did not wait for the scheduled redial")
+	}
+	select {
+	case <-s.kick:
+		t.Fatal("the request brought the redial forward")
+	default:
+	}
+}
+
+func TestStateStreamsNeverBringARedialForward(t *testing.T) {
+	s := newTestServer(3, time.Now().Add(-time.Hour))
+	if c := s.awaitConnection(context.Background(), false); c != nil {
+		t.Fatal("no connection exists")
+	}
+	select {
+	case <-s.kick:
+		t.Fatal("a state stream brought the redial forward")
+	default:
+	}
+}

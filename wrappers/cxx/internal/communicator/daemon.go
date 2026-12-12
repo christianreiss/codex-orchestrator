@@ -129,13 +129,23 @@ func (s *server) daemon(w http.ResponseWriter, r *http.Request) {
 // A redial after the connection was lost is expected within moments (TCP, TLS and the
 // upgrade of a server that is back take well under a second), so it gets a much
 // shorter budget, redialWait, than the very first connection of a cold owner.
+//
+// A server that stops drops every host in the same instant. connectLoop therefore
+// draws its first redial at random from redialWait, and a request waits for that
+// moment instead of bringing it forward.
 const (
 	connectWaitFirst = authWorkerTimeout - 5*time.Second
 	redialWait       = 3 * time.Second
 	reconnectSpacing = time.Second
+	redialGrace      = 100 * time.Millisecond // for connectLoop to start the due attempt
 )
 
-func (s *server) waitConnection(ctx context.Context) *connection {
+func (s *server) waitConnection(ctx context.Context) *connection { return s.awaitConnection(ctx, true) }
+
+// awaitConnection waits like waitConnection. Without demand it never brings a
+// redial forward: the state streams of a whole fleet retry in the background
+// and must not decide when their host comes back.
+func (s *server) awaitConnection(ctx context.Context, demand bool) *connection {
 	deadline := time.Now().Add(connectWaitFirst)
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
@@ -143,7 +153,7 @@ func (s *server) waitConnection(ctx context.Context) *connection {
 	var kickedAt uint64
 	for {
 		s.mu.Lock()
-		c, failures, attempting, attempts, ended, began := s.conn, s.failures, s.attempting, s.attempts, s.lastAttemptEnd, s.attemptStarted
+		c, failures, attempting, attempts, ended, began, redialAt := s.conn, s.failures, s.attempting, s.attempts, s.lastAttemptEnd, s.attemptStarted, s.redialAt
 		s.mu.Unlock()
 		if attempting && !began.IsZero() {
 			// Waiters share the attempt's budget rather than starting their own.
@@ -162,6 +172,10 @@ func (s *server) waitConnection(ctx context.Context) *connection {
 			return nil
 		case attempting, failures == 0:
 			// The first connect, or an attempt already in flight, will say.
+		case failures == 1 && !kicked && !redialAt.IsZero() && time.Until(redialAt) <= redialWait && time.Since(redialAt) < redialGrace:
+			// The connection was just lost and its first redial is near.
+		case !demand:
+			return nil
 		case kicked && attempts > kickedAt:
 			return nil // the attempt requested above failed: the outage is real
 		case !kicked && failures >= 2 && time.Since(ended) < reconnectSpacing:

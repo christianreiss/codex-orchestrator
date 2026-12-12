@@ -865,19 +865,19 @@ func TestChannelRenewalRetainsCorrelationOnTransientFailure(t *testing.T) {
 // back off like a shut door rather than like a transient fault.
 func TestRelayBacksOffHardWhileTheAllowedWindowIsClosed(t *testing.T) {
 	closed := &APIError{Status: http.StatusForbidden, Code: "agent_messaging_insecure_window_closed"}
-	if got := retryDelay(closed); got != 30*time.Second {
+	if got := retryHint(closed); got != 30*time.Second {
 		t.Fatalf("closed allowed window retried after %v, want 30s", got)
 	}
-	if got := retryDelay(&APIError{Status: http.StatusConflict, Code: "agent_messaging_disabled"}); got != 30*time.Second {
+	if got := retryHint(&APIError{Status: http.StatusConflict, Code: "agent_messaging_disabled"}); got != 30*time.Second {
 		t.Fatalf("fleet-disabled retried after %v, want 30s", got)
 	}
-	if got := retryDelay(&APIError{Status: http.StatusConflict, Code: "agent_messaging_relay_uncertain"}); got != 30*time.Second {
+	if got := retryHint(&APIError{Status: http.StatusConflict, Code: "agent_messaging_relay_uncertain"}); got != 30*time.Second {
 		t.Fatalf("uncertain relay ownership retried after %v, want 30s", got)
 	}
-	if got := retryDelay(&APIError{Status: http.StatusBadGateway, Code: "upstream_hiccup"}); got != 3*time.Second {
+	if got := retryHint(&APIError{Status: http.StatusBadGateway, Code: "upstream_hiccup"}); got != 0 {
 		t.Fatalf("transient failure retried after %v, want 3s", got)
 	}
-	if got := retryDelay(errors.New("connection reset")); got != 3*time.Second {
+	if got := retryHint(errors.New("connection reset")); got != 0 {
 		t.Fatalf("transport failure retried after %v, want 3s", got)
 	}
 }
@@ -888,23 +888,23 @@ func TestRelayBacksOffHardWhileTheAllowedWindowIsClosed(t *testing.T) {
 // and never recovered on its own.
 func TestRelayBacksOffWhenRateLimited(t *testing.T) {
 	limited := &APIError{Status: http.StatusTooManyRequests, Code: "rate_limited"}
-	if got := retryDelay(limited); got != 30*time.Second {
+	if got := retryHint(limited); got != 30*time.Second {
 		t.Fatalf("rate limited without a hint retried after %v, want 30s", got)
 	}
 
 	withHint := &APIError{Status: http.StatusTooManyRequests, Code: "rate_limited", RetryAfter: 42 * time.Second}
-	if got := retryDelay(withHint); got != 42*time.Second {
+	if got := retryHint(withHint); got != 42*time.Second {
 		t.Fatalf("rate limited retried after %v, want the server's 42s hint", got)
 	}
 
 	// Clamped at both ends: a server that says "1s" must not reopen the hot
 	// loop, and one that says "an hour" must not park the relay indefinitely.
 	tiny := &APIError{Status: http.StatusTooManyRequests, RetryAfter: time.Second}
-	if got := retryDelay(tiny); got != 5*time.Second {
+	if got := retryHint(tiny); got != 5*time.Second {
 		t.Fatalf("tiny Retry-After produced %v, want the 5s floor", got)
 	}
 	huge := &APIError{Status: http.StatusTooManyRequests, RetryAfter: time.Hour}
-	if got := retryDelay(huge); got != 5*time.Minute {
+	if got := retryHint(huge); got != 5*time.Minute {
 		t.Fatalf("huge Retry-After produced %v, want the 5m ceiling", got)
 	}
 }
@@ -926,16 +926,9 @@ func TestReconnectDelayMatchesTheRegisterBackoff(t *testing.T) {
 		{"uncertain relay", &APIError{Status: http.StatusConflict, Code: "agent_messaging_relay_uncertain"}, 30 * time.Second},
 		{"wrapped uncertain relay", errors.Join(errors.New("register failed"), &APIError{Status: http.StatusConflict, Code: "agent_messaging_relay_uncertain"}), 30 * time.Second},
 	} {
-		if got := reconnectDelay(tc.err); got != tc.want {
+		if got := retryHint(tc.err); got != tc.want {
 			t.Fatalf("%s reconnected after %v, want %v", tc.name, got, tc.want)
 		}
-	}
-	// A transient fault still reconnects promptly; the floor is the old 2s.
-	if got := reconnectDelay(errors.New("connection reset")); got != 3*time.Second {
-		t.Fatalf("transient reconnect after %v, want 3s", got)
-	}
-	if got := reconnectDelay(nil); got != 2*time.Second {
-		t.Fatalf("clean poll exit reconnected after %v, want 2s", got)
 	}
 }
 
@@ -944,7 +937,7 @@ func TestUncertainRelayBackoffRemainsCancelable(t *testing.T) {
 	defer cancel()
 	done := make(chan bool, 1)
 	go func() {
-		done <- waitContext(ctx, retryDelay(&APIError{Status: http.StatusConflict, Code: "agent_messaging_relay_uncertain"}))
+		done <- waitContext(ctx, retryHint(&APIError{Status: http.StatusConflict, Code: "agent_messaging_relay_uncertain"}))
 	}()
 	cancel()
 	select {

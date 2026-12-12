@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/backoff"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"io"
 	"net/http"
@@ -68,6 +69,8 @@ type autoReceiver struct {
 	// view. The server's heartbeat_at is no substitute: with a connection-owned
 	// receiver it is the registration instant, not liveness.
 	disconnectedSince time.Time
+	connectedAt       time.Time
+	heldFor           time.Duration // how long the last ready connection lasted
 	reconnectAttempts int
 	lastConnectError  string
 	// turnBusyAt and turnIdleSince follow a Codex/Grok thread through the turn
@@ -84,7 +87,7 @@ type receiverPace struct {
 	heartbeat time.Duration // between liveness proofs, 15 s
 	poll      time.Duration // between claims without a state stream, 1 s
 	activity  time.Duration // between native activity readings, 2 s
-	reconnect time.Duration // before a lost connection is retried, 5 s
+	reconnect time.Duration // first window before a lost connection is retried, 5 s
 }
 
 func paceOr(d, fallback time.Duration) time.Duration {
@@ -125,6 +128,9 @@ var (
 func (r *autoReceiver) setConnected(up bool) {
 	r.mu.Lock()
 	if up {
+		if !r.connected {
+			r.connectedAt = time.Now()
+		}
 		r.lastBeatOK = time.Now()
 		r.disconnectedSince, r.reconnectAttempts, r.lastConnectError = time.Time{}, 0, ""
 	} else {
@@ -132,6 +138,7 @@ func (r *autoReceiver) setConnected(up bool) {
 			// Only a real ready->down transition starts an outage. The deferred
 			// call of an attempt that never got ready changes nothing.
 			r.disconnectedSince = time.Now()
+			r.heldFor = time.Since(r.connectedAt)
 		}
 		r.gate, r.gateSince = "", time.Time{}
 	}
@@ -370,6 +377,8 @@ func (c *sessionClient) sessionPostHeaders(ctx context.Context, suffix string, b
 }
 
 func (r *autoReceiver) run(ctx context.Context, stderr io.Writer) {
+	first := paceOr(r.pace.reconnect, 5*time.Second)
+	retry := backoff.New(first, 4*first)
 	for ctx.Err() == nil {
 		err := r.connection(ctx)
 		if ctx.Err() != nil {
@@ -377,10 +386,15 @@ func (r *autoReceiver) run(ctx context.Context, stderr io.Writer) {
 		}
 		r.noteConnectFailure(err)
 		fmt.Fprintln(stderr, "cxx receiver: unavailable; reconnecting:", sanitizedError(err))
-		select {
-		case <-ctx.Done():
+		r.mu.Lock()
+		held := r.heldFor
+		r.heldFor = 0
+		r.mu.Unlock()
+		if held >= backoff.Stable {
+			retry = backoff.New(first, 4*first)
+		}
+		if !reconnectWait(ctx, retry.Next(retryHint(err))) {
 			return
-		case <-time.After(paceOr(r.pace.reconnect, 5*time.Second)):
 		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/backoff"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"net/http"
 	"net/url"
@@ -77,17 +78,15 @@ func (s *Session) withNativeControl(ctx context.Context) context.Context {
 			// Register this exact native process once, then let its authenticated
 			// subscription carry requests. No empty poll runs in connection mode.
 			var feed *communicator.StateClient
+			redial := backoff.New(streamRetryFirst, streamRetryMax)
 			if communicator.StateRequired(s.BaseURL) || portalStateAvailable(pollCtx, s.BaseURL) {
 				for feed == nil && pollCtx.Err() == nil {
-					if _, err := call(pollCtx, nil); err == nil {
+					_, err := call(pollCtx, nil)
+					if err == nil {
 						feed, _ = dialPortalState(pollCtx, s.BaseURL, communicator.StateScope{Topic: "session", SessionID: s.ID, Engine: s.Engine, NativeInstanceID: instance}, communicator.StateAuth{BridgeToken: s.BridgeToken})
 					}
-					if feed == nil {
-						select {
-						case <-pollCtx.Done():
-							return
-						case <-time.After(time.Second):
-						}
+					if feed == nil && !wait(pollCtx, redial.Next(retryAfter(err))) {
+						return
 					}
 				}
 				if pollCtx.Err() != nil {
@@ -104,10 +103,8 @@ func (s *Session) withNativeControl(ctx context.Context) context.Context {
 				lastClaims := "\x00"
 				for pollCtx.Err() == nil {
 					if feed == nil {
-						select {
-						case <-pollCtx.Done():
+						if !wait(pollCtx, redial.Next(0)) {
 							return
-						case <-time.After(time.Second):
 						}
 						feed, _ = dialPortalState(pollCtx, s.BaseURL, communicator.StateScope{Topic: "session", SessionID: s.ID, Engine: s.Engine, NativeInstanceID: instance}, communicator.StateAuth{BridgeToken: s.BridgeToken})
 						lastClaims = "\x00"
@@ -123,6 +120,7 @@ func (s *Session) withNativeControl(ctx context.Context) context.Context {
 						feed = nil
 						continue
 					}
+					redial.Connected()
 					var identity struct {
 						BindingGeneration int `json:"binding_generation"`
 					}

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/rand"
 	"net"
 	"net/http"
 	"os"
@@ -19,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/backoff"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/operatorerror"
@@ -70,6 +70,7 @@ type server struct {
 	attempts       uint64
 	attemptStarted time.Time
 	lastAttemptEnd time.Time
+	redialAt       time.Time // when connectLoop dials again by itself
 	kick           chan struct{}
 	policyBusy     atomic.Bool
 
@@ -341,7 +342,7 @@ func (s *server) requestReconnect() {
 }
 
 func (s *server) connectLoop(ctx context.Context) {
-	delay := time.Second
+	retry := backoff.New(redialWait, 30*time.Second)
 	for ctx.Err() == nil {
 		s.beginAttempt()
 		// Reload the signed file on reconnect so a credential rotation is observed.
@@ -404,7 +405,7 @@ func (s *server) connectLoop(ctx context.Context) {
 			firstConnect := !s.everConnected
 			s.everConnected = true
 			s.mu.Unlock()
-			delay = time.Second
+			retry.Connected()
 			s.signalResidentPolicy()
 			if firstConnect {
 				// Nothing was missed by an owner that never had a connection, and a
@@ -458,8 +459,15 @@ func (s *server) connectLoop(ctx context.Context) {
 		if c != nil {
 			c.ws.Close()
 		}
+		var refused *handshakeRefusal
+		var hint time.Duration
+		if errors.As(err, &refused) {
+			hint = refused.RetryAfter
+		}
+		delay := retry.Next(hint)
 		s.mu.Lock()
 		s.noteAttemptFailedLocked(err, time.Now())
+		s.redialAt = time.Now().Add(delay)
 		s.mu.Unlock()
 		// The policy read may block on a dead network for its whole timeout; it must
 		// not hold back the next (possibly requested) connection attempt.
@@ -473,13 +481,7 @@ func (s *server) connectLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-s.kick:
-		case <-time.After(delay + time.Duration(rand.Int63n(int64(delay/2)))):
-		}
-		if delay < 30*time.Second {
-			delay *= 2
-		}
-		if delay > 30*time.Second {
-			delay = 30 * time.Second
+		case <-time.After(delay):
 		}
 	}
 }

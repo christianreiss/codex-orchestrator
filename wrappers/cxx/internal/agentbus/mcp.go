@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/authnotice"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/backoff"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/contentnotice"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
@@ -1754,12 +1755,16 @@ func forwardedGuidance(delivery map[string]any) string {
 }
 
 func runChannelPump(ctx context.Context, client *sessionClient, output *mcpWriter, stderr io.Writer, state *channelTracker) {
+	retry := backoff.New(2*time.Second, 30*time.Second)
 	for ctx.Err() == nil {
-		if err := channelPumpOnce(ctx, client, output, state); err != nil {
-			if ctx.Err() == nil {
-				fmt.Fprintln(stderr, "cxx agent channel:", err)
-				time.Sleep(time.Second)
-			}
+		err := channelPumpOnce(ctx, client, output, state)
+		if err == nil {
+			retry.Connected()
+			continue
+		}
+		if ctx.Err() == nil {
+			fmt.Fprintln(stderr, "cxx agent channel:", err)
+			reconnectWait(ctx, retry.Next(retryHint(err)))
 		}
 	}
 }

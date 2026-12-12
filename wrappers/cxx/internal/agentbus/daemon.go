@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/backoff"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/clihelp"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"io"
-	"math/rand/v2"
 	"net/http"
 	"os"
 	"os/signal"
@@ -207,7 +207,7 @@ func daemonConfig(ctx context.Context) (map[string]*config.Config, *relayClient,
 }
 
 func daemonConfigWithController(ctx context.Context, controller *ResidentController) (map[string]*config.Config, *relayClient, daemonSettings, error) {
-	configs, seed, err := loadMessagingConfigs()
+	configs, seed, err := workerLoadConfigs()
 	if controller == nil && seed == nil && err == nil && residentConfigurationEnabled() {
 		configs, seed, err = loadResidentConfigs()
 	}
@@ -540,12 +540,8 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 			_ = os.Remove(filepath.Join(dir, j.Operation.ID+".json"))
 		}
 	}
-	backoff := time.Second
-	retry := func() bool {
-		delay := backoff + time.Duration(rand.IntN(1000))*time.Millisecond
-		backoff = min(backoff*2, 60*time.Second)
-		return waitContext(ctx, delay)
-	}
+	reconnect := backoff.New(relayRetryFirst, relayRetryMax)
+	retry := func(err error) bool { return reconnectWait(ctx, reconnect.Next(retryHint(err))) }
 	connectionOwned := false
 	for ctx.Err() == nil {
 		activeMu.Lock()
@@ -557,7 +553,7 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 		configs, client, settings, err := daemonConfigWithController(ctx, controller)
 		if err != nil {
 			fmt.Fprintln(stderr, "daemon configuration unavailable:", err)
-			if !retry() {
+			if !retry(err) {
 				break
 			}
 			continue
@@ -575,7 +571,7 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 		ws, err := controller.openDaemon(ctx, client)
 		if err != nil {
 			fmt.Fprintln(stderr, "daemon connection unavailable:", err)
-			if !retry() {
+			if !retry(err) {
 				break
 			}
 			continue
@@ -626,7 +622,7 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 		if err != nil {
 			fmt.Fprintln(stderr, "daemon registration rejected:", err)
 			ws.Close()
-			if !retry() {
+			if !retry(err) {
 				break
 			}
 			continue
@@ -636,6 +632,7 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 			ws.Close()
 			return err
 		}
+		reconnect.Connected()
 		fmt.Fprintln(stdout, "host daemon connected")
 		replayDaemonPeerReceipts(ctx, client)
 		// An accepted launch found after process restart is ambiguous, never replayed.
@@ -667,7 +664,7 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 		state, stateErr := communicator.DialState(ctx, client.baseURL, communicator.StateScope{Topic: "daemon", NativeInstanceID: instance}, communicator.StateAuth{})
 		if stateErr != nil && (connectionOwned || communicator.StateRequired(client.baseURL)) {
 			ws.Close()
-			if !retry() {
+			if !retry(stateErr) {
 				break
 			}
 			continue
@@ -850,7 +847,6 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 				} else {
 					heartbeat.Settings = settings
 				}
-				backoff = time.Second
 				activeMu.Lock()
 				for _, id := range heartbeat.Stop {
 					if stop := active[id]; stop != nil {
@@ -897,7 +893,7 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 			connection = nil
 		}
 		connectionMu.Unlock()
-		if !retry() {
+		if !retry(nil) {
 			break
 		}
 	}
