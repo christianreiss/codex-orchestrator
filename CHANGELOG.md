@@ -1,3 +1,61 @@
+# 2026-12-13
+
+**Action needed for some installations**
+
+- **The only active admin becomes the owner if an installation has none.** With several active admins and no owner, choose one on the People page.
+- **The client address now comes from your own proxy's entry in `X-Forwarded-For`.** If several proxies stand in a row, all of them must be listed in `TRUSTED_PROXY_CIDRS`.
+- **Session cleanup now really runs.** Claude sessions are cleaned up beside running ones, and Codex cleanup is no longer stopped by the desktop app's own database. Sessions older than the configured retention are deleted for good. Preview with `cxx housekeeping run --dry-run`, protect a session with `cxx housekeeping pin UUID`.
+
+**Access and security**
+
+- A host is checked the same way on `/auth`, MCP and Skills: address, expiry and access window. Refusals appear in Logs.
+- A host with temporary access gets an MCP token only while its window is open. Calls that are already running survive a change of the window.
+- Failed console sign-ins are limited and logged. The passkey step offers the password as an alternative.
+- Gateway keys are stored only as a hash. After this update an older build needs `ALTER TABLE openai_api_keys ADD COLUMN key_enc LONGTEXT NULL` to start.
+- AI turns on the server (gateways, Chatty, judge, drafts) run without the engine's built-in tools, on all four engines.
+- The auth runner container is read-only and has CPU, memory and process limits.
+- Unexpected MCP errors show a request ID that leads to the server log.
+
+**Hosts and cxx (0.9.248)**
+
+- cxx installs only the release named in the host's signed configuration, and only after the new binary passes a self-check on that host. Otherwise the installed version stays and the reason is shown. `cxx self-check` runs the same test by hand.
+- Uninstall removes all fleet content: the MCP credential, the memory reminder, the fleet instructions and Claude's channel policy file. Your own settings and MCP servers stay.
+- Finished agent results survive a restart of the worker, the host or the connection, and work is not run twice.
+- An instruction that never reached the agent is shown as not delivered and no longer blocks the session.
+- Hosts reconnect spread out after a server restart.
+- Agent output that mentions a missing transcript or full capacity no longer changes how a run is judged.
+- Messages from the orchestrator server are introduced as such, not as messages from an agent.
+- Claude stays suspended during an API outage if the fleet suspended it.
+- Codex and Grok react at once to a pushed account switch.
+- Grok and Kimi remove a retired fleet MCP server even if its entry was edited locally.
+- `cxx housekeeping status` shows what keeps the space and since when no cleanup has completed. Codex cleanup also counts compressed transcripts and keeps threads pinned in the desktop app.
+- A persistent wake refused by the configured usage limit runs again after the reset.
+- Old notice files, reboot binaries and communicator directories are cleaned up.
+
+**Accounts and quotas**
+
+- The account policy no longer undoes an operator's account switch.
+- Gateways, Chatty and the judge respect the same quota limits as hosts.
+- Grok accounts with a weekly limit can be drained, and a drain past the reserve runs to its target on hosts too.
+- Grok and Kimi accounts recover by themselves after a longer runner outage. Their replaced logins are deleted after 7 days.
+
+**Server and console**
+
+- Finished transfers and unused Git Director records are deleted after 90 days, external command records after 180 days when cleanup is on. New installations start with cleanup on (audit history 14 days).
+- The Overview warns when the server has used 70 % of a record limit. The server no longer refuses to start with data it has already accepted.
+- Settings, Retention lists hosts whose session cleanup has not completed for a week, with the reason.
+- The console refreshes only the views whose data changed.
+- A waiting merge request no longer slows down other claims.
+- Hosts stay connected when a newer cxx sends fields the server does not know.
+
+**Installation and gateways**
+
+- The installer starts console sign-in, stops early without root and keeps special characters in passwords. New installations get live console updates.
+- `doctor` checks every container, and all container logs are bounded.
+- A deploy removes only untagged images of its own project.
+- Claude API keys are checked without naming a model. Large system prompts work on the Grok backend.
+- The setting `ANTHROPIC_API_KEY` on the server is gone; it had no effect.
+
 # 2026-12-12
 
 - **A session cleanup no longer locks out its own launch (cxx 0.9.247).** Every launch starts background maintenance and then asks the engine for its version. The cleanup took that version query for a running session, stopped halfway and left the host locked: each later launch ended with "Session housekeeping is in progress" until `cxx housekeeping run` was run by hand.
