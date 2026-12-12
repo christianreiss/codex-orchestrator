@@ -16,6 +16,7 @@
   import { Switch } from "$lib/components/ui/switch";
   import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
   import * as Table from "$lib/components/ui/table";
+  import { Alert, AlertDescription } from "$lib/components/ui/alert";
   import { Section, Toolbar, DataTable } from "$lib/components/page";
   import SortableHead from "$lib/components/data-table/SortableHead.svelte";
   import RowActions from "$lib/components/data-table/RowActions.svelte";
@@ -58,6 +59,7 @@
   let pendingActiveIds = $state(new Set<number | string>());
 
   const users = $derived(($usersQuery.data ?? []) as AdminUser[]);
+  const hasOwner = $derived(users.some((u) => u.active && String(u.access_level ?? "").toLowerCase() === "owner"));
   const displayName = (u: AdminUser) => (u.name?.trim() || u.username || "").toLowerCase();
 
   function onSort(key: SortKey) {
@@ -172,6 +174,11 @@
         {#if canManage}<Button onclick={openAdd}><Plus class="h-4 w-4" />Add person</Button>{/if}
       {/snippet}
     </Toolbar>
+    {#if $usersQuery.isSuccess && !hasOwner}
+      <Alert variant="warning" role="status" class="rounded-md px-3 py-2">
+        <AlertDescription>No active account is the owner. Agents treat only the owner's room messages as instructions. {canManage ? "Edit the right person and choose the role Owner." : "An admin can choose the owner here."}</AlertDescription>
+      </Alert>
+    {/if}
 
     <DataTable
       items={rows}

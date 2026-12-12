@@ -18,7 +18,7 @@ import {
 import { runMigrations } from '../../src/db/migrator.js';
 import { AgentMessagingService } from '../../src/services/agent-messaging.js';
 import { AgentRoomChat } from '../../src/services/agent-room-chat/index.js';
-import { encrypt } from '../../src/security/secret-box.js';
+import { decrypt, encrypt } from '../../src/security/secret-box.js';
 import { getTestDb } from '../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../helpers/test-keyring.js';
 import { markPersistentHost, persistRelayUsers } from '../helpers/persistent-host.js';
@@ -143,6 +143,14 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
       const read = (await service.read(actor(0), { room_id: id })) as unknown as { events: { id: string; author_role?: string }[] };
       const roles = new Map(read.events.map((e) => [e.id, e.author_role]));
       expect([roles.get(fromOwner.id), roles.get(fromAdmin.id), roles.get(fromAgent.id)]).toEqual(['owner', undefined, undefined]);
+      const notice = async (adminId: number) => {
+        const event = await service.send({ adminId, name: 'Display Owner' }, { room_id: id, client_request_id: randomUUID(), content: 'Answer please', recipients: [members[0]!.addressId] });
+        const [row] = await db.select({ body: agentBusMessages.contentEnc }).from(agentBusMessages)
+          .innerJoin(agentRoomDeliveries, eq(agentRoomDeliveries.messageId, agentBusMessages.id)).where(eq(agentRoomDeliveries.eventId, event.id));
+        return decrypt(row!.body!, testKeyring());
+      };
+      expect(await notice(ownerRow!.id)).toContain('The author is the fleet owner.');
+      expect(await notice(adminRow!.id)).not.toContain('fleet owner');
     } finally {
       await db.delete(adminUsers).where(inArray(adminUsers.id, [ownerRow!.id, adminRow!.id]));
     }

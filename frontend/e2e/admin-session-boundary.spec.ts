@@ -55,6 +55,27 @@ test("a role change updates controls in an open console", async ({ page }) => {
   await expect(create).toHaveCount(0);
 });
 
+test("the People page asks for an owner when no active account is one, and an admin can choose it", async ({ page }) => {
+  const person = (id: number, access_level: string) => ({ id, name: `Person ${id}`, username: `person-${id}`, email: `person-${id}@example.test`, access_level, active: true });
+  const users = [person(1, "admin"), person(2, "admin")];
+  await installFixtures(page);
+  await page.route("**/admin/users", route => route.fulfill({ json: { users } }));
+  await page.route("**/admin/users/2", route => {
+    Object.assign(users[1], route.request().postDataJSON());
+    return route.fulfill({ json: { user: users[1] } });
+  });
+  await page.goto("/admin/people");
+  const notice = page.getByRole("status").filter({ hasText: "No active account is the owner" });
+  await expect(notice).toContainText("choose the role Owner");
+  await page.getByRole("row", { name: /Person 2/ }).getByRole("button").last().click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await page.getByLabel("Role").click();
+  await page.getByRole("option", { name: "Owner" }).click();
+  await page.getByRole("button", { name: /save/i }).click();
+  await expect.poll(() => users[1].access_level).toBe("owner");
+  await expect(notice).toHaveCount(0);
+});
+
 test("a failed sign-out keeps the operator in place with a retry, and a lost acknowledgement reconciles the session", async ({ page }) => {
   let signedIn = true;
   await installFixtures(page, path => path === "/admin/auth/status" ? {
