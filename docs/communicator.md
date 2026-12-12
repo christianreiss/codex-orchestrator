@@ -791,7 +791,9 @@ per kind:
 
 When any digest moved, the worker publishes one opaque generation under
 `~/.cache/codex-orchestrator/content-notices/<engine>-<scope>` (the
-`authnotice` mechanism, without content). Claude content passes now also refresh
+`authnotice` mechanism, without content). Host maintenance removes the
+per-session files of either mailbox a week after that session's last notice;
+a notice itself expires after a day. Claude content passes now also refresh
 the `/skills` fingerprint, because MCP-served Skills leave no file behind.
 `~/.claude.json` is not digested: Claude Code rewrites it on its own.
 
