@@ -81,7 +81,9 @@ func TestRealRecoveryCommandWithoutNativeLease(t *testing.T) {
 				if err := os.WriteFile(cfgPath+".sig", ed25519.Sign(priv, raw), 0600); err != nil {
 					t.Fatal(err)
 				}
-				runtimeRoot, err := os.MkdirTemp("", "cc-reconcile-")
+				// The command is no test binary: below a long TMPDIR it would put
+				// its socket directory into the user's real /tmp/cxx-<uid>.
+				runtimeRoot, err := os.MkdirTemp(os.Getenv("CXX_TEST_SHORT_ROOT"), "cc-reconcile-")
 				if err != nil {
 					t.Fatal(err)
 				}
