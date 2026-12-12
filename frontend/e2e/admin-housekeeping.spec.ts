@@ -40,6 +40,15 @@ test('saves independent engine rules and validates minimum age', async ({ page }
   await pick(page, card.getByLabel('Engine', { exact: true }), 'Codex'); await expect(card.getByLabel('Retention (days)')).toHaveValue('30');
   await card.getByLabel('Minimum age under pressure (days)').fill('31'); await expect(card.getByRole('button', { name: 'Save rule', exact: true })).toBeDisabled();
 });
+test('names hosts whose cleanup has not completed for a week', async ({ page }) => {
+  const f = await fixture(page);
+  Object.assign(f.policies, { stalled: [{ host_id: 7, fqdn: 'biest.example', engine: 'codex', reason: 'native_process_active', skipped_since: '2026-11-01T08:00:00Z' }] });
+  await page.goto('/admin/settings#session-housekeeping');
+  const row = page.getByRole('list', { name: 'Hosts without a completed cleanup' }).getByRole('listitem');
+  await expect(row).toContainText('biest.example, Codex');
+  await expect(row).toContainText('the engine is always running there');
+  await expect(row.getByRole('link')).toHaveAttribute('href', '/admin/hosts/7?tab=operations');
+});
 test('preserves drafts and blocks overwriting a remotely changed rule', async ({ page }) => {
   const f = await fixture(page); await page.goto('/admin/settings#session-housekeeping');
   const card = page.locator('#session-housekeeping'); await expect(card.getByLabel('Retention (days)')).toHaveValue('30');

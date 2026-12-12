@@ -26,7 +26,7 @@ function providers() {
   accounts[3].plan = { name: 'Kimi subscription', source: 'kimi_userinfo', observed_at: now, stale: false };
   return accounts;
 }
-async function fixtures(page: Page, accounts: ProviderAccount[], options: { wait?: Promise<void>; fail?: boolean; disabled?: Engine[]; engineWait?: Promise<void>; unknownState?: boolean; engineFail?: boolean; updates?: boolean; capabilities?: string[]; runner?: unknown; seen?: string[] } = {}) {
+async function fixtures(page: Page, accounts: ProviderAccount[], options: { wait?: Promise<void>; fail?: boolean; disabled?: Engine[]; engineWait?: Promise<void>; unknownState?: boolean; engineFail?: boolean; updates?: boolean; capabilities?: string[]; runner?: unknown; seen?: string[]; setup?: Record<string, unknown> } = {}) {
   let emit: ((data: string) => void) | undefined;
   if (options.updates) await page.routeWebSocket("**/dashboard-usage-ws", socket => {
     ownerStream(socket);
@@ -38,7 +38,7 @@ async function fixtures(page: Page, accounts: ProviderAccount[], options: { wait
     let data: unknown = {};
     options.seen?.push(path);
     if (path === "/admin/auth/status") data = { authenticated: true, enforced: true, user: { id: 1, name: "Operator", username: "operator", access_level: "owner" }, roles: ["owner"], capabilities: options.capabilities ?? ["settings.read", "auth.read_metadata"] };
-    else if (path === "/admin/setup/status") data = { setup_complete: true, next_actions: [], checks: [], wizard: { completed_at: now } };
+    else if (path === "/admin/setup/status") data = { setup_complete: true, next_actions: [], checks: [], wizard: { completed_at: now }, ...options.setup };
     else if (path === "/admin/ws/info") data = options.updates ? { enabled: true, url: "ws://127.0.0.1:4173/dashboard-usage-ws" } : { enabled: false };
     else if (path === "/admin/theme") data = { theme: "auto" };
     else if (path === "/admin/overview") data = { totals: { hosts: 3 }, last_refresh: now, versions: {},
@@ -369,4 +369,15 @@ test("links from the former tabs land on their section", async ({ page }) => {
     await expect(page).toHaveURL(new RegExp(`/admin/dashboard#${id}$`));
     await expect(page.locator(`section#${id}`)).toBeInViewport();
   }
+});
+
+test("warns while the server is close to a record limit and offers cleanup", async ({ page }) => {
+  await fixtures(page, providers(), { setup: {
+    checks: [{ id: "capacity", label: "Record limits", ok: false, critical: false, detail: "82 % used: 820000 of 1000000 rows" }],
+    next_actions: [{ id: "server_cleanup", complete: false, label: "Turn on automatic cleanup", href: "/admin/settings?group=retention" }],
+  } });
+  await page.goto("/admin/dashboard");
+  const notice = page.getByRole("region", { name: "The server is running out of room for records" });
+  await expect(notice).toContainText("82 % used: 820000 of 1000000 rows. Automatic cleanup of server history is off.");
+  await expect(notice.getByRole("link", { name: "Turn on cleanup" })).toHaveAttribute("href", "/admin/settings?group=retention");
 });

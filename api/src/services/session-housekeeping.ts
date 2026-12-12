@@ -5,7 +5,9 @@ import { versions} from '../db/schema.js';
 import { and, eq, isNull, inArray } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { agentBusAddresses, agentSessions, agentWatchdogs, hosts, sessionHousekeepingReservations } from '../db/schema.js';
-import type { Engine } from '../util/engine.js';
+import { ENGINES, type Engine } from '../util/engine.js';
+import { activeHostEngines } from './host-engine-policy.js';
+import { readFleetEngineState } from './engine-switch.js';
 import { SettingsService } from './settings.js';
 import { ConflictError, ValidationError } from '../http/errors.js';
 import { nowIso } from '../util/timestamp.js';
@@ -60,6 +62,52 @@ export async function storeHousekeeping(db: Database, engine: Engine, value: unk
 
   await new SettingsService(db).set(key(engine, hostId), value === null && hostId != null ? '' : JSON.stringify(validateHousekeeping(value)));
   return housekeepingPolicy(db, engine, hostId);
+}
+
+/** What a host last reported for one engine. A skip carries why, and since when no run has completed. */
+export interface HousekeepingReport { engine: Engine; observed_at: string; outcome?: string; reason?: string; skipped_since?: string; [count: string]: string | number | undefined }
+const reportKey = (engine: Engine, hostId: number) => `session_housekeeping_report_${engine}_host_${hostId}`;
+/** Counts, codes and one date: transcripts, paths and process names never leave the host's own output. */
+export async function storeHousekeepingReport(db: Database, hostId: number, engine: Engine, value: unknown) {
+  const report = (value ?? {}) as Record<string, unknown>;
+  const safe: HousekeepingReport = { engine, observed_at: nowIso() };
+  for (const name of ['bytes_before', 'bytes_after', 'freed_bytes', 'deleted', 'protected', 'candidates']) {
+    const count = report[name];
+    if (typeof count === 'number' && Number.isSafeInteger(count) && count >= 0) safe[name] = count;
+  }
+  for (const name of ['outcome', 'reason'] as const) {
+    const code = report[name];
+    if (typeof code === 'string' && /^[a-z_]{1,80}$/.test(code)) safe[name] = code;
+  }
+  const since = typeof report.skipped_since === 'string' ? Date.parse(report.skipped_since) : NaN;
+  if (since <= Date.now()) safe.skipped_since = new Date(since).toISOString();
+  await new SettingsService(db).set(reportKey(engine, hostId), JSON.stringify(safe), { publish: false });
+}
+export async function housekeepingReports(db: Database, hostId: number): Promise<Record<Engine, HousekeepingReport | null>> {
+  const settings = new SettingsService(db);
+  return Object.fromEntries(await Promise.all(ENGINES.map(async engine => {
+    const raw = await settings.getRaw(reportKey(engine, hostId));
+    return [engine, raw ? JSON.parse(raw) as HousekeepingReport : null];
+  }))) as Record<Engine, HousekeepingReport | null>;
+}
+const STALLED_AFTER_MS = 7 * 86_400_000;
+/** Hosts whose cleanup is switched on and has not completed for a week, longest first. */
+export async function stalledHousekeeping(db: Database, now = Date.now()) {
+  const owner = ownerRuntimeFor(db);
+  owner?.assertOwner();
+  const rows = owner ? owner.state.snapshot().hosts.all() : await db.select({ id: hosts.id, fqdn: hosts.fqdn, engines: hosts.engines }).from(hosts);
+  const fleet = await readFleetEngineState(db);
+  const found = await Promise.all(rows.map(async host => {
+    const [reports, active] = [await housekeepingReports(db, host.id), activeHostEngines(host.engines, fleet)];
+    const stalled = [];
+    for (const engine of ENGINES) {
+      const since = reports[engine]?.skipped_since;
+      if (!since || !active.includes(engine) || now - Date.parse(since) < STALLED_AFTER_MS) continue;
+      if ((await housekeepingPolicy(db, engine, host.id)).enabled) stalled.push({ host_id: host.id, fqdn: host.fqdn, engine, reason: reports[engine]!.reason ?? null, skipped_since: since, observed_at: reports[engine]!.observed_at });
+    }
+    return stalled;
+  }));
+  return found.flat().sort((a, b) => a.skipped_since.localeCompare(b.skipped_since) || a.fqdn.localeCompare(b.fqdn));
 }
 
 // Reservations intentionally have no expiry: a lost process may have renamed

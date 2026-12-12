@@ -6384,14 +6384,14 @@ kept alive merely because the daemon is online.
 
 ## Local session housekeeping
 
-- `GET /admin/session-housekeeping` returns effective fleet rules for Codex, Claude, Grok and Kimi.
+- `GET /admin/session-housekeeping` returns effective fleet rules for Codex, Claude, Grok and Kimi, plus `stalled`: hosts with cleanup on and no completed run for 7 days (`host_id, fqdn, engine, reason, skipped_since, observed_at`), longest first.
 - `POST /admin/session-housekeeping/:engine` saves a complete fleet rule (settings.manage).
-- `GET /admin/hosts/:id/session-housekeeping` returns effective rules, fleet values, overrides and last reported run (hosts.read).
+- `GET /admin/hosts/:id/session-housekeeping` returns effective rules, fleet values, overrides and `last_runs`, the last report per engine or null (hosts.read).
 - `POST /admin/hosts/:id/session-housekeeping/:engine` saves a complete host rule or `{ "inherit": true }` to reset it (hosts.manage).
 - `POST /host/session-housekeeping/inspect` returns the current effective policy and protected native IDs.
 - `POST /host/session-housekeeping/reserve` reserves this host/engine with a durable UUID journal token and returns a fresh protection snapshot.
 - `POST /host/session-housekeeping/release` releases only the matching token.
-- `POST /host/session-housekeeping/report` records bounded counts and bytes without transcripts or paths.
+- `POST /host/session-housekeeping/report` records, per engine, bounded counts and bytes, the outcome and reason codes and `skipped_since`; anything else (paths, process names, free text) is dropped.
 
 Host requests use the host API key, host/IP policy and engine assignment/master switch. Host maintenance does not extend an insecure interactive window. Rules contain `enabled`, `retention_days` (1–3650), `max_bytes` (1 MiB–1 TiB), and `min_age_days` (1–retention_days). Defaults are enabled, 30 days, 5 GiB and 7 days, separately per engine/local user. Overrides replace the entire rule; disabling preserves its durations. API responses identify source (fleet/host) and return fleet and override values.
 

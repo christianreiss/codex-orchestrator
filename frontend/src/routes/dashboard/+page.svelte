@@ -17,6 +17,7 @@
   import { overviewQuery } from "$lib/api/overview";
   import { hostsKeys } from "$lib/api/hosts";
   import { agentSessionKeys } from "$lib/api/agentSessions";
+  import CapacityNotice from "$lib/components/dashboard/CapacityNotice.svelte";
   import OnboardingNotice from "$lib/components/dashboard/OnboardingNotice.svelte";
   import NeedsYou from "$lib/components/dashboard/NeedsYou.svelte";
   import FleetHealth from "$lib/components/dashboard/FleetHealth.svelte";
@@ -97,6 +98,8 @@
 
   <div class="flex flex-col gap-8">
     <NeedsYou />
+
+    <CapacityNotice />
 
     <OnboardingNotice />
 

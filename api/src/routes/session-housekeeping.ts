@@ -10,9 +10,8 @@ import { createHostAuthService } from '../services/host-auth.js';
 import { createInsecureWindowService } from '../services/insecure-window.js';
 import { assertHostEngineEnabled } from '../services/host-engine-policy.js';
 import { readFleetEngineState } from '../services/engine-switch.js';
-import { housekeepingPolicy, housekeepingProtection, storeHousekeeping, reserveHousekeeping, releaseHousekeeping } from '../services/session-housekeeping.js';
+import { housekeepingPolicy, housekeepingProtection, storeHousekeeping, storeHousekeepingReport, housekeepingReports, stalledHousekeeping, reserveHousekeeping, releaseHousekeeping } from '../services/session-housekeeping.js';
 import { wsPublisher } from '../ws/publisher.js';
-import { SettingsService } from '../services/settings.js';
 import { nowIso } from '../util/timestamp.js';
 
 function engineOf(value: unknown): Engine {
@@ -29,14 +28,14 @@ export async function registerHousekeepingRoutes(app: FastifyInstance, ctx: Rout
     if (owner ? !owner.state.snapshot().hosts.has(id) : !(await ctx.db.select({ id: hosts.id }).from(hosts).where(eq(hosts.id, id)).limit(1)).length) throw new NotFoundError('Host not found');
     return id;
   };
-  app.get('/admin/session-housekeeping', { preHandler: app.requireAdmin }, async () => policies());
+  app.get('/admin/session-housekeeping', { preHandler: app.requireAdmin }, async () => ({ ...(await policies()), stalled: await stalledHousekeeping(ctx.db) }));
   app.post<{ Params: { engine: string } }>('/admin/session-housekeeping/:engine', { preHandler: app.requireAdmin }, async req => {
     const engine=engineOf(req.params.engine);const result=await storeHousekeeping(ctx.db,engine,req.body);
     if(!ownerRuntimeFor(ctx.db))await persistAuditLog(ctx.db, {hostId:null,action:'admin.session_housekeeping',details:JSON.stringify({engine,policy:result}),createdAt:nowIso()});return result;
   });
   app.get<{ Params: { id: string } }>('/admin/hosts/:id/session-housekeeping', { preHandler: app.requireAdmin }, async req => {
     const id = await hostId(req.params.id);
-    return { policies: await policies(id), last_run: await new SettingsService(ctx.db).getRaw(`session_housekeeping_report_host_${id}`) };
+    return { policies: await policies(id), last_runs: await housekeepingReports(ctx.db, id) };
   });
   app.post<{ Params: { id: string; engine: string } }>('/admin/hosts/:id/session-housekeeping/:engine', { preHandler: app.requireAdmin }, async req => {
     const id = await hostId(req.params.id);
@@ -52,13 +51,7 @@ export async function registerHousekeepingRoutes(app: FastifyInstance, ctx: Rout
       assertHostEngineEnabled(host, engine, await readFleetEngineState(ctx.db));
       if (action === 'inspect') return { policy: await housekeepingPolicy(ctx.db, engine, host.id), protected_ids: await housekeepingProtection(ctx.db, host.id, engine) };
       if (action === 'report') {
-        const report = body.report as Record<string, unknown>;
-        const safe: Record<string, unknown> = { engine, observed_at: nowIso() };
-        for (const k of ['bytes_before', 'bytes_after', 'freed_bytes', 'deleted', 'protected', 'candidates', 'outcome']) {
-          const v = report?.[k];
-          if (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 || k === 'outcome' && typeof v === 'string' && v.length <= 80) safe[k] = v;
-        }
-        await new SettingsService(ctx.db).set(`session_housekeeping_report_host_${host.id}`, JSON.stringify(safe), { publish: false });
+        await storeHousekeepingReport(ctx.db, host.id, engine, body.report);
         return { reported: true };
       }
       if (typeof body.token !== 'string' || !/^[0-9a-f-]{36}$/.test(body.token)) throw new ValidationError('a UUID journal token is required');

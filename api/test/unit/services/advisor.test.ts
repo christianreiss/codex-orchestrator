@@ -121,6 +121,10 @@ describe('Advisor terminal diagnostics', () => {
     expect(await f.status()).toMatchObject({ status: 'failed', verdict: null,
       diagnostic: { code: 'native_exit', exit_status: 1, startup_stage: 'registration', startup_code: code, http_status: 409 } });
   });
+  it('names a launch refused by the configured usage limit', async () => {
+    const f = fixture('Native process exited unsuccessfully; exit_status=1; startup stage=account code=quota_emulation_limit http=429');
+    expect(await f.status()).toMatchObject({ diagnostic: { startup_stage: 'account', startup_code: 'quota_emulation_limit', http_status: 429 } });
+  });
   it.each([
     'Native process exited unsuccessfully; inspect the native session on the host',
     'Provider refused private-account-data',

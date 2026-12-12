@@ -4,6 +4,7 @@
   import DraftGuard from "$lib/components/page/DraftGuard.svelte";
   import { untrack } from "svelte";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
+  import { base } from "$app/paths";
   import { api } from "$lib/api/client";
   import { hostOverridesQuery } from "$lib/api/settings";
   import { authStore } from "$lib/stores/auth";
@@ -16,7 +17,18 @@
   type Engine = "codex" | "claude" | "grok" | "kimi";
   type Policy = { enabled: boolean; retention_days: number; max_bytes: number; min_age_days: number };
   type Effective = Policy & { source: "fleet" | "host"; override: Policy | null; fleet: Policy };
-  type Policies = Record<Engine, Effective>;
+  type Stalled = { host_id: number; fqdn: string; engine: Engine; reason: string | null; skipped_since: string };
+  type Policies = Record<Engine, Effective> & { stalled?: Stalled[] };
+  const WAITS_FOR: Record<string, string> = {
+    native_process_active: "the engine is always running there",
+    active_native_runtime: "the engine is always running there",
+    active_launch_or_maintenance: "a launch or another cleanup holds the lock",
+    native_session_unidentified: "a running Claude process has no recognisable session",
+    unsupported_native_database: "the engine keeps its data in a format cxx does not know yet",
+    unsupported_native_index: "the engine keeps its data in a format cxx does not know yet",
+    unsupported_or_locked_native_database: "the engine's database is locked or unknown",
+    protection_unavailable: "the host could not ask the server which sessions to keep",
+  };
   /** The fleet-wide rule. Per-host overrides are edited on the host's page; here they are only counted. */
   const qc = useQueryClient();
   const endpoint = "/admin/session-housekeeping";
@@ -62,7 +74,7 @@
   stacked
   label="Clean up old agent sessions"
   help="Keep recent conversations and remove older sessions to reclaim disk space, per engine and local user."
-  details="Deletion permanently removes transcripts and their session history. Active sessions, pins, open goals, queued work and fleet resume or wake bindings stay protected. Protected or young sessions may exceed the budget. cxx waits for an idle engine and checks at most daily after a successful run."
+  details="Deletion permanently removes transcripts and their session history. Active sessions, pins, open goals, queued work and fleet resume or wake bindings stay protected. Protected or young sessions may exceed the budget. Claude is cleaned beside running sessions; the other engines are cleaned once none of their processes runs, at most daily."
   overrideCount={$overrides.data?.session_housekeeping?.[engine] ?? null}
   overrideNoun={`${ENGINE_META[engine].label} rule`}
 >
@@ -96,5 +108,18 @@
       {#if $save.error}<p role="alert" class="text-body text-destructive">Save failed: {$save.error.message}</p>{/if}
       {#if $save.isSuccess}<p role="status" class="text-body text-muted-foreground">Rule saved.</p>{/if}
     </form>
+    {#if $query.data.stalled?.length}
+      <div class="space-y-1">
+        <h4 class="text-body-sm font-medium">No completed cleanup for over a week</h4>
+        <ul class="divide-y rounded-md border text-body-sm" aria-label="Hosts without a completed cleanup">
+          {#each $query.data.stalled as row (`${row.host_id}:${row.engine}`)}
+            <li class="px-3 py-2">
+              <a class="font-medium underline-offset-4 hover:underline focus-visible:underline" href={`${base}/hosts/${row.host_id}?tab=operations`}>{row.fqdn}</a>, {ENGINE_META[row.engine].label}
+              <span class="block text-muted-foreground">Since {formatDateTime(row.skipped_since)}: {WAITS_FOR[row.reason ?? ""] ?? "the run failed"}. <code class="font-mono">cxx housekeeping status</code> on the host names the cause.</span>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
   {/if}
 </PolicyRow>

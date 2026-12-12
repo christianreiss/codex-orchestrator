@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hosts, agentBusAddresses, agentSessions, agentWatchdogs, sessionHousekeepingReservations, versions } from '../../../src/db/schema.js';
 import { registerHousekeepingRoutes } from '../../../src/routes/session-housekeeping.js';
-import { reserveHousekeeping, releaseHousekeeping, assertHousekeepingAvailable, validateHousekeeping } from '../../../src/services/session-housekeeping.js';
+import { reserveHousekeeping, releaseHousekeeping, assertHousekeepingAvailable, validateHousekeeping, storeHousekeepingReport } from '../../../src/services/session-housekeeping.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { buildRouteApp } from '../../helpers/build-route-app.js';
 import { createDbFake } from '../../helpers/db-fake.js';
@@ -54,6 +54,28 @@ describe('session housekeeping', () => {
     expect(db.tables.get(sessionHousekeepingReservations)).toHaveLength(1);
     await releaseHousekeeping(database, 32, 'codex', token);
     await expect(assertHousekeepingAvailable(database, 32, 'codex')).resolves.toBeUndefined();
+    await app.close();
+  });
+  it('keeps one report per engine and lists hosts without a completed run for a week', async () => {
+    const { app, db } = await build();
+    db.tables.set(hosts, [{ id: 32, fqdn: 'biest.example', engines: 'codex,claude' }, { id: 33, fqdn: 'other.example', engines: 'claude' }]);
+    const database = db as unknown as RouteContext['db'];
+    const since = new Date(Date.now() - 8 * 86_400_000).toISOString();
+    await storeHousekeepingReport(database, 32, 'codex', { outcome: 'skipped', reason: 'native_process_active', skipped_since: since, detail: 'pid 4 codex', deleted: -1 });
+    await storeHousekeepingReport(database, 32, 'claude', { outcome: 'completed', reason: 'budget exceeded by young sessions', deleted: 4, freed_bytes: 10 });
+    await storeHousekeepingReport(database, 33, 'claude', { outcome: 'skipped', reason: 'policy_changed', skipped_since: new Date(Date.now() - 86_400_000).toISOString() });
+    // Not assigned to this host any more.
+    await storeHousekeepingReport(database, 33, 'grok', { outcome: 'skipped', reason: 'native_process_active', skipped_since: since });
+
+    const runs = (await app.inject({ method: 'GET', url: '/admin/hosts/32/session-housekeeping' })).json().last_runs;
+    expect(runs.codex).toEqual({ engine: 'codex', observed_at: expect.any(String), outcome: 'skipped', reason: 'native_process_active', skipped_since: since });
+    expect(runs.claude).toEqual({ engine: 'claude', observed_at: expect.any(String), outcome: 'completed', deleted: 4, freed_bytes: 10 });
+    expect(runs.grok).toBeNull();
+
+    const stalled = async () => (await app.inject({ method: 'GET', url: '/admin/session-housekeeping' })).json().stalled;
+    expect(await stalled()).toEqual([{ host_id: 32, fqdn: 'biest.example', engine: 'codex', reason: 'native_process_active', skipped_since: since, observed_at: expect.any(String) }]);
+    await app.inject({ method: 'POST', url: '/admin/hosts/32/session-housekeeping/codex', payload: { ...rule, enabled: false } });
+    expect(await stalled()).toEqual([]);
     await app.close();
   });
   it('accepts boundary values without coercing invalid policies', () => {
