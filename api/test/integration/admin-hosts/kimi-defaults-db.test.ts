@@ -2,7 +2,7 @@ import type { ManagedHost } from '../../../src/control-plane/state/host-registra
 import { randomUUID } from 'node:crypto';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clientConfigDocuments, hosts, type Host } from '../../../src/db/schema.js';
+import { clientConfigDocuments, hosts } from '../../../src/db/schema.js';
 import { ClientConfigService } from '../../../src/services/client-config.js';
 import { ModelDefaultsService } from '../../../src/services/model-defaults.js';
 import { HostManagementService } from '../../../src/services/host-management.js';

@@ -17,7 +17,6 @@ describe('topology terminate evidence', () => {
     const second = await registry.terminate(id, 'fixture:other-key', { ackMs: 30, closeMs: 30 });
     registry.unregister(id);
     await first;
-    console.info('second stop after ACK effects', { second, sends: send.mock.calls.length });
     expect(second.outcome).toBe('in_progress');
     expect(send).toHaveBeenCalledTimes(1);
   });
@@ -61,7 +60,6 @@ describe('topology terminate evidence', () => {
     registry.setCapabilities(id, { terminate: true, pid: process.pid, started_at: new Date().toISOString(), instance_id: id, runtime_id: 'aaaaaaaaaaaaaaaa' });
     const outcome = await registry.terminate(id, 'fixture', { ackMs: 30, closeMs: 30 });
     expect(() => process.kill(process.pid, 0)).not.toThrow();
-    console.info('transport-only termination result with live PID', outcome);
     expect(outcome).toMatchObject({ outcome: 'acknowledged_closed', pid: process.pid });
     expect(outcome.outcome).not.toBe('terminated');
   });

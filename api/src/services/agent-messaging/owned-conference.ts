@@ -5,7 +5,6 @@ import {
   agentBusConferences,
   agentBusConferenceMembers,
   agentBusConversations,
-  agentRoomEvents,
   agentRoomDeliveries,
   type AgentBusConference,
   type AgentBusConferenceMember,

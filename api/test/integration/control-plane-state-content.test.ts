@@ -99,7 +99,7 @@ describe.skipIf(!handle)('owner content atomicity against real MySQL', () => {
       await board.todoCreate(slug, { title: 'Task', detail: 'Task content' }, hostId);
       await projects.upsertMemory(slug, { id: 'context', content: 'M'.repeat(800) }, hostRow);
       const shared = await memories.create('shared', { id: slug, content: 'Initial' }, 7);
-      const changed = await memories.update(
+      await memories.update(
         'shared',
         shared.memory.record_id,
         { content: 'Changed', expected_etag: shared.memory.etag },

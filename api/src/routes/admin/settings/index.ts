@@ -42,7 +42,6 @@ import { ModelDefaultsService } from '../../../services/model-defaults.js';
 import { assertFleetEngineEnabledForAdmin } from '../../../services/engine-switch.js';
 import { ValidationError } from '../../../http/errors.js';
 import { ok } from '../../../http/reply.js';
-import { logs } from '../../../db/schema.js';
 import { nowIso } from '../../../util/timestamp.js';
 import { ENGINE_LABELS, ENGINES, isEngine, parseEngine, type Engine } from '../../../util/engine.js';
 import {

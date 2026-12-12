@@ -16,6 +16,11 @@ export default tseslint.config(
     },
   },
   {
+    // Command-line scripts print their result.
+    files: ['scripts/**'],
+    rules: { 'no-console': 'off' },
+  },
+  {
     ignores: ['dist/**', 'node_modules/**', 'src/db/migrations/**'],
   }
 );

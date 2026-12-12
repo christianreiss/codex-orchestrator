@@ -4,7 +4,7 @@ import { discardPresenceNotices } from '../../../src/services/agent-messaging/pr
 import { randomBytes, randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { agentBusAddresses, agentBusMessages, agentSessions, hosts } from '../../../src/db/schema.js';
+import { agentBusMessages, agentSessions, hosts } from '../../../src/db/schema.js';
 import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
 import { AgentReceiverService } from '../../../src/services/agent-receiver.js';
 import { getTestDb } from '../../helpers/test-db.js';

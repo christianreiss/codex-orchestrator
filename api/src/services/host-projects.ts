@@ -22,7 +22,6 @@ import type { Database } from '../db/client.js';
 import {
   coordProjects,
   coordProjectNotes,
-  coordProjectTodos,
   coordProjectFiles,
   coordProjectFeedback,
   coordProjectMemories,

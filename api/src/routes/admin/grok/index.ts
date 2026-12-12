@@ -7,7 +7,6 @@ import { SettingsService } from '../../../services/settings.js';
 import { ClientConfigService } from '../../../services/client-config.js';
 import { createGrokModelsService, GROK_DEFAULT_MODEL, normalizeGrokModel, type GrokModel } from '../../../services/grok-models.js';
 import { normalizeBool } from '../../../services/config-normalizer.js';
-import { logs } from '../../../db/schema.js';
 import { nowIso } from '../../../util/timestamp.js';
 
 export async function registerAdminGrokRoutes(app: FastifyInstance, ctx: RouteContext): Promise<void> {

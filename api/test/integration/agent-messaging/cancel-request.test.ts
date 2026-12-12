@@ -123,30 +123,6 @@ describe.skipIf(!config)('requester cancels its own queued request on real MySQL
     });
     return { id, token, generation, address: address.address, addressId: address.id };
   }
-  type Peer = Awaited<ReturnType<typeof peer>>;
-  async function send(
-    source: Peer,
-    target: Peer,
-    content: string,
-    extra: Partial<Parameters<typeof service.sendMessage>[2]> = {},
-  ) {
-    return (await service.sendMessage(source.id, source.token, {
-      to: target.address,
-      content,
-      clientMessageId: randomUUID(),
-      ...extra,
-    })) as { message: { id: string } };
-  }
-  async function claim(p: Peer, id = randomUUID(), info = false) {
-    return service.claimForSession(p.id, p.token, id, p.generation, info);
-  }
-  async function ack(
-    p: Peer,
-    d: NonNullable<Awaited<ReturnType<typeof claim>>>,
-    outcome: 'accepted' | 'completed',
-  ) {
-    return service.acknowledgeSessionDelivery(p.id, p.token, d.message_id, { claimId: d.claim_id, outcome });
-  }
   for (const engine of ENGINES) {
     it(`${engine}: agent_request conversation id cancels the queued request`, async () => {
       const source = await peer(engine),

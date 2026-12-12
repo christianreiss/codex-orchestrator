@@ -265,24 +265,6 @@ function transferCapabilities(enabled: boolean): Record<string, boolean> {
   };
 }
 
-/**
- * Same contract as `gitDirectorCapabilities`, plus the two lines that say out
- * loud what the board does NOT do. An agent should not have to discover by
- * experiment that a role mismatch is advice rather than a refusal.
- */
-function projectBoardCapabilities(enabled: boolean): Record<string, boolean> {
-  return {
-    list: true,
-    create: enabled,
-    claim: enabled,
-    move: enabled,
-    release: enabled,
-    update: enabled,
-    enforce_roles: false,
-    enforce_wip: false,
-  };
-}
-
 export function wrapContent(data: unknown, isError = false): ToolResult {
   if (
     data !== null &&

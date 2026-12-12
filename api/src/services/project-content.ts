@@ -17,13 +17,11 @@ import type { Json } from '../control-plane/commands.js';
  *  - returns a snake_cased payload that mirrors the legacy PHP responses.
  */
 import { and, asc, desc, eq } from 'drizzle-orm';
-import { createHash } from 'node:crypto';
 import type { Database } from '../db/client.js';
 import {
   coordProjectFeedback,
   coordProjectFiles,
   coordProjectNotes,
-  coordProjectTodos,
 } from '../db/schema.js';
 import { NotFoundError, ValidationError } from '../http/errors.js';
 import { nowIso } from '../util/timestamp.js';
@@ -39,8 +37,6 @@ import {
   STORED_NAME_TOO_LONG_MESSAGE,
   acceptFileBody,
   hasProjectFileBody,
-  decodedByteLength,
-  decodedLengthFromStored,
   inferMimeType,
   storedNameTooLong,
   type FileBodyRejection,

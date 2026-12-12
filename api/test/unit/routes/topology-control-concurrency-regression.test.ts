@@ -95,7 +95,6 @@ describe('topology concurrent control idempotency', () => {
     const [a, again] = await Promise.all([first, retry]);
     await Promise.all(others);
     const sameKeyAudits = audits.filter((row) => (row.payload as { client_message_id?: string }).client_message_id === key);
-    console.info('cache saturation effects', { statuses: [a.statusCode, again.statusCode], closes: target.close.mock.calls.length, sameKeyAudits: sameKeyAudits.length, replayed: [body(a).replayed, body(again).replayed] });
     expect([a.statusCode, again.statusCode]).toEqual([200, 200]);
     expect(target.close).toHaveBeenCalledTimes(1);
     expect(sameKeyAudits).toHaveLength(1);
@@ -106,7 +105,6 @@ describe('topology concurrent control idempotency', () => {
     const target = socket();
     const responses = await overlap(target.id, target.id, randomUUID());
     expect(responses.map((r) => r.statusCode)).toEqual([200, 200]);
-    console.info('same-target effects', { closes: target.close.mock.calls.length, audits: audits.length, replayed: responses.map((r) => body(r).replayed) });
     expect(target.close).toHaveBeenCalledTimes(1);
     expect(audits).toHaveLength(1);
     expect(responses.map((r) => body(r).replayed).sort()).toEqual([false, true]);
@@ -116,7 +114,6 @@ describe('topology concurrent control idempotency', () => {
     const first = socket();
     const other = socket();
     const responses = await overlap(first.id, other.id, randomUUID());
-    console.info('cross-target effects', { statuses: responses.map((r) => r.statusCode), firstCloses: first.close.mock.calls.length, otherCloses: other.close.mock.calls.length, audits: audits.length });
     expect(responses.map((r) => r.statusCode)).toEqual([200, 409]);
     expect(first.close).toHaveBeenCalledTimes(1);
     expect(other.close).not.toHaveBeenCalled();
@@ -163,7 +160,6 @@ describe('topology concurrent terminate idempotency', () => {
     if (phase === 'pending_ack') acknowledge(commands[0]!);
     communicatorRegistry.unregister(id);
     const responses = await Promise.all([first, second]);
-    console.info('different-key route effects', { phase, statuses: responses.map((r) => r.statusCode), sends: send.mock.calls.length });
     expect(responses.map((r) => r.statusCode)).toEqual([200, 409]);
     expect(send).toHaveBeenCalledTimes(1);
     expect(commands.every((command) => command.owner_instance_id === instance)).toBe(true);
@@ -172,7 +168,6 @@ describe('topology concurrent terminate idempotency', () => {
   it('joins a concurrent retry for the same socket without another audit or denial', async () => {
     const target = terminateSocket();
     const responses = await overlap(target.id, target.id, randomUUID(), 'terminate');
-    console.info('same-target terminate effects', { statuses: responses.map((r) => r.statusCode), sends: target.send.mock.calls.length, audits: audits.length });
     expect(responses.map((r) => r.statusCode)).toEqual([200, 200]);
     expect(target.send).toHaveBeenCalledTimes(1);
     expect(audits).toHaveLength(1);
@@ -183,7 +178,6 @@ describe('topology concurrent terminate idempotency', () => {
     const first = terminateSocket();
     const other = terminateSocket();
     const responses = await overlap(first.id, other.id, randomUUID(), 'terminate');
-    console.info('cross-target terminate effects', { statuses: responses.map((r) => r.statusCode), firstSends: first.send.mock.calls.length, otherSends: other.send.mock.calls.length, audits: audits.length });
     expect(responses.map((r) => r.statusCode)).toEqual([200, 409]);
     expect(first.send).toHaveBeenCalledTimes(1);
     expect(other.send).not.toHaveBeenCalled();
@@ -199,10 +193,6 @@ describe('cross-action reuse and stale topology selection', () => {
   ])('rejects a pending %s key used for %s on the same socket', async (action, secondAction) => {
     const target = terminateSocket();
     const responses = await overlap(target.id, target.id, randomUUID(), action, secondAction);
-    console.info('same-socket cross-action effects', {
-      action, secondAction, statuses: responses.map((r) => r.statusCode),
-      closes: target.close.mock.calls.length, sends: target.send.mock.calls.length, audits: audits.length,
-    });
     expect(responses.map((r) => r.statusCode)).toEqual([200, 409]);
     expect(target.close.mock.calls.length + target.send.mock.calls.length).toBe(1);
     expect(audits).toHaveLength(1);
@@ -215,11 +205,6 @@ describe('cross-action reuse and stale topology selection', () => {
     const first = terminateSocket();
     const other = terminateSocket();
     const responses = await overlap(first.id, other.id, randomUUID(), action, secondAction);
-    console.info('cross-action effects', {
-      action, secondAction, statuses: responses.map((r) => r.statusCode),
-      firstCloses: first.close.mock.calls.length, firstSends: first.send.mock.calls.length,
-      otherCloses: other.close.mock.calls.length, otherSends: other.send.mock.calls.length, audits: audits.length,
-    });
     expect(responses.map((r) => r.statusCode)).toEqual([200, 409]);
     expect(other.close).not.toHaveBeenCalled();
     expect(other.send).not.toHaveBeenCalled();

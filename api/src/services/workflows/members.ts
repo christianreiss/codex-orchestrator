@@ -3,9 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import {
   workflowRunInvitations,
-  workflowRunMembers,
   workflowTaskAttempts,
-  workflowRuns,
 } from '../../db/schema.js';
 import { ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from '../../http/errors.js';
 import {

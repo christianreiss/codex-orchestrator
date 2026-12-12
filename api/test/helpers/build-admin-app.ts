@@ -172,18 +172,6 @@ function buildChain(method: string, args: unknown[], onResolve: (chain: CallNode
   return builder;
 }
 
-interface DriverContext {
-  resolveTable: (raw: unknown) => keyof AdminStore | null;
-  evalWhere: (chain: CallNode | undefined, row: Record<string, unknown>, table: keyof AdminStore) => boolean;
-  evalJoin: (
-    chain: CallNode | undefined,
-    a: Record<string, unknown>,
-    b: Record<string, unknown>,
-    aTable: keyof AdminStore,
-    bTable: keyof AdminStore,
-  ) => boolean;
-}
-
 const TABLE_BY_NAME: Record<string, keyof AdminStore> = {
   admin_users: 'users',
   admin_sessions: 'sessions',
