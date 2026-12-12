@@ -4,7 +4,8 @@ const port = Number(process.env.PLAYWRIGHT_PORT ?? 4173);
 
 export default defineConfig({
   testDir: "./e2e",
-  fullyParallel: false,
+  // Every test installs its own routes, so a long file can be spread over the workers (and over shards).
+  fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   use: {
