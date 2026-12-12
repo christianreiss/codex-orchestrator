@@ -1003,6 +1003,7 @@ export const coordProjectCards = mysqlTable(
     columnIdx: index('idx_coord_project_cards_column').on(t.columnId, t.priority, t.enteredColumnAt),
     projectIdx: index('idx_coord_project_cards_project').on(t.projectId, t.archivedAt, t.updatedAt),
     claimIdx: index('idx_coord_project_cards_claim').on(t.claimedAgentBusAddressId, t.claimExpiresAt),
+    dueIdx: index('idx_coord_project_cards_due').on(t.projectId, t.dueAt),
   }),
 );
 
