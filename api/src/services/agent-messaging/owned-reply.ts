@@ -22,7 +22,10 @@ import {
   type QueuePolicy,
 } from './smart-queue.js';
 import {
+  adoptLateReceipt,
   assertOwnedDelivery,
+  replacedReceiptError,
+  stageReplacedReceipt,
   stageConferenceCharge,
   stageConferenceSettlement,
   stageOwnedTaskResult,
@@ -227,7 +230,17 @@ export async function replyOwnedMessage(
           'A delivered message requires its current claim; use send for a new follow-up',
           'agent_messaging_lease_lost',
         );
-      if (claimId) assertOwnedDelivery(snapshot, parent, claimId, leaseOwner, relay?.generation ?? null);
+      let late = false;
+      if (relay && claimId) {
+        const now = nowIso(),
+          receipt = await adoptLateReceipt(db, ctx, parent, claimId, relay, now);
+        if (receipt.replaced) {
+          stageReplacedReceipt(ctx, parent, parent.workKind ? (input.taskResult ?? null) : null, keyring, now);
+          return { replaced: true };
+        }
+        ({ message: parent, late } = receipt);
+      }
+      if (claimId) assertOwnedDelivery(snapshot, parent, claimId, leaseOwner, relay?.generation ?? null, late);
       const canceledAccepted = !!parent.cancelRequestedAt && !!parent.acceptedAt;
       if (
         relay &&
@@ -445,7 +458,8 @@ export async function replyOwnedMessage(
           ...(recorded ? { task_result: recorded } : {}),
         });
     },
-  })) as { message: Record<string, unknown> };
+  })) as { message: Record<string, unknown>; replaced?: true };
+  if (result.replaced) throw replacedReceiptError();
   const current = runtime.state.snapshot(),
     message = current.messages.get(String(result.message.id)),
     sender = message && current.addresses.get(message.senderAddressId),

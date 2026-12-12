@@ -3138,8 +3138,8 @@ uncertain outcome rather than replaying work automatically. Legacy timed accepte
 lease expiry becomes `ambiguous`; connection-owned work retains its claim through
 disconnect/restart until authoritative completion or explicit resolution.
 Relay-held work is the bounded exception, because every relay worker process
-registers with a new instance id and no successor can ever report its
-predecessor's work. Once the exact relay incarnation holding a `leased` or
+registers with a new instance id and a successor never takes over its
+predecessor's running work. Once the exact relay incarnation holding a `leased` or
 `accepted` delivery has been detached for the owner reconnect grace (5 minutes,
 measured from the later of its last attachment and owner start), or its relay
 row/generation/instance no longer matches the lease, owner maintenance settles
@@ -3157,8 +3157,20 @@ session_holder_lost` (`accepted` → `ambiguous`, `leased` → `queued`). A sess
 resumed from the same transcript has its own lease identity and cannot
 acknowledge its predecessor's receipts, so it does not defer settlement; without
 this the stale row kept every later delivery to the address in flight forever.
-A late explicit task result for settled work still records. Planned reboots move
-held work through `reboot_hold`, not this path.
+Planned reboots move held work through `reboot_hold`, not this path.
+
+A relay worker keeps the outcome of a finished run in a private journal until the
+server has it, so a successor process of the same relay may still report it. `/reply`
+and a terminal `/ack` (`completed`, `ambiguous`, `dead`) are accepted from a later
+generation when the relay row and the original `claim_id` match and the message is
+`accepted`, or `ambiguous` with `relay_instance_lost`. The message then ends as if the
+worker had never stopped: the requester gets the one reply in the same conversation,
+correcting the uncertain state. The same claim and body again return the stored
+outcome; a different body is a conflict. Any other uncertain outcome stays as it is
+(`agent_messaging_lease_lost`). If an operator redrove the message meanwhile, the
+answer is `409 agent_message_replaced`: the report is kept under `task_results` of the
+original message and as `agent_message.late_result` in the audit log, does not count as
+its result, and must not be sent again.
 Only an owner/admin may explicitly redrive a `dead` or `ambiguous` message; the
 redrive is a new queued row and conversation sequence linked by
 `redrive_of_message_id`, while the terminal original remains unchanged.
@@ -5513,7 +5525,9 @@ A result-only peer completion also queues one correlated reply containing its su
 This procedure applies to Codex, Claude, Grok and Kimi. It reconciles evidence with the
 requester/operator; it does **not** formally complete the original bus request.
 There is no general agent or admin operation to attach a new late result to an
-interrupted ambiguous execution or restore its acceptance.
+interrupted ambiguous execution or restore its acceptance. The one exception is
+automatic: a restarted relay worker reports the runs its predecessor had finished
+(see `relay_instance_lost`).
 
 `accepted_lease_lost` clears the lease owner while the old claim UUID may remain.
 A receiver's explicit

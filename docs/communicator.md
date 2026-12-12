@@ -132,12 +132,13 @@ An explicit `agent_messaging_relay_uncertain` refusal uses the existing
 30-second, cancelable shut-door retry/reconnect delay. It never transfers or
 releases the protected predecessor's accepted work. The refusal is bounded:
 every worker process registers with a new instance id, so a predecessor that
-died uncleanly can never report its held work again. Once that exact relay
+died uncleanly never reports its held work itself. Once that exact relay
 incarnation has been detached for the owner reconnect grace (5 minutes, as for
 resource claims and Git registrations), owner maintenance settles its work
 with `relay_instance_lost` (`accepted` becomes `ambiguous`, never replayed;
 `leased` work, which was never started, is requeued) and the next 30-second
-retry registers. The refusal names `relay_id`, `generation` and
+retry registers. The new worker then sends what the predecessor had finished
+but not delivered, from the journal under `~/.cxx/receipts`. The refusal names `relay_id`, `generation` and
 `settles_after`. Work held by a receiving session (`session:` lease owner)
 settles the same way with `session_holder_lost` once that session ended or was
 detached past the grace (cxx/API 0.9.163).
