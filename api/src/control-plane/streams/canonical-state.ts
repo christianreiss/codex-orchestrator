@@ -1,21 +1,15 @@
 import { deriveCanonicalBodyProof } from '../state/canonical-metadata.js';
 import type { Keyring } from '../../security/keyring.js';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { authPayloads, grokAuthRefreshState, kimiAuthRefreshState } from '../../db/schema.js';
-import { ownerRuntimeFor, mutateOwnerState, type OwnerMutationContext } from '../state/runtime.js';
+import { ownerRuntimeFor, mutateOwnerState } from '../state/runtime.js';
+import { canonicalContext, canonicalState, runInCanonicalContext } from './canonical-context.js';
 import { stageUpdate } from '../state/rows.js';
 import { ConflictError } from '../../http/errors.js';
 
 export type CanonicalDb = Pick<Database, 'select' | 'insert' | 'update' | 'delete'>;
-const context = new AsyncLocalStorage<OwnerMutationContext>();
-export function canonicalContext() {
-  return context.getStore();
-}
-export function canonicalState(db: object) {
-  return context.getStore()?.draft ?? ownerRuntimeFor(db)?.state.snapshot();
-}
+export { canonicalContext, canonicalState };
 
 /** A credential domain transaction publishes only its explicitly staged metadata rows. */
 export async function canonicalTransaction(
@@ -32,7 +26,7 @@ export async function canonicalTransaction(
     kind,
     payload: {},
     prepare(c) {
-      c.write((tx) => context.run(c, () => run(tx)));
+      c.write((tx) => runInCanonicalContext(c, () => run(tx)));
       return null;
     },
   });
