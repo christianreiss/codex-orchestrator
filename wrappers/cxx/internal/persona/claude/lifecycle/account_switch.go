@@ -34,10 +34,6 @@ const (
 	// switch (about five minutes at the retry interval).
 	accountSwitchFinishTries = accountpool.SwitchFinishTries
 	accountAdoptSettle       = 10 * time.Second
-	// accountRepairReportAfter: see accountpool.DefaultRepairReportAfter.
-	accountRepairReportAfter = accountpool.DefaultRepairReportAfter
-	// accountSwitchBusyWait: see accountpool.DefaultSwitchBusyWait.
-	accountSwitchBusyWait = accountpool.DefaultSwitchBusyWait
 )
 
 // errTurnBusy matches accountpool.ErrTurnBusy under errors.Is.
@@ -105,13 +101,13 @@ type accountSwitchDeps struct {
 	// when the repair flag was set (zero: unknown, never reported).
 	reportRepair func(context.Context) error
 	repairSince  func() time.Time
-	// repairReportAfter overrides accountRepairReportAfter (tests).
+	// repairReportAfter overrides accountpool.DefaultRepairReportAfter (tests).
 	repairReportAfter time.Duration
 	logger            *slog.Logger
 	pollEvery         time.Duration
 	gateEvery         time.Duration
 	retryEvery        time.Duration
-	// busyWait overrides accountSwitchBusyWait (tests).
+	// busyWait overrides accountpool.DefaultSwitchBusyWait (tests).
 	busyWait time.Duration
 }
 

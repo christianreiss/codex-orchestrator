@@ -449,13 +449,25 @@ func TestReplayAfterASwitchIsSentStampedOnlyToAServerThatAttributesIt(t *testing
 			if err := reportWatchdogEvent(strings.NewReader(hookQuotaPayload("claude", nativeID, time.Now().Add(time.Hour).Unix()))); err != nil {
 				t.Fatal(err)
 			}
+			if spooled := spooledObservations(t); len(spooled) != 1 {
+				t.Fatalf("failed report not spooled: %v", spooled)
+			}
 			generation := int64(4)
 			if _, _, err := pool.ApplySwitch(&accountpool.LeaseResponse{AccountID: 8, BindingGeneration: &generation}); err != nil {
 				t.Fatal(err)
 			}
-			activities := waitActivities(t, upstream, 2)
+			if features {
+				waitActivities(t, upstream, 2)
+			} else {
+				// Dropping the report is what takes it out of the spool.
+				for deadline := time.Now().Add(10 * time.Second); len(spooledObservations(t)) != 0; time.Sleep(20 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatal("the replay never settled the report")
+					}
+				}
+			}
 			time.Sleep(300 * time.Millisecond)
-			activities, _ = upstream.snapshot()
+			activities, _ := upstream.snapshot()
 			if !features {
 				if len(activities) != 1 {
 					t.Fatalf("an older server got the replay of a moved binding: %v", activities)
