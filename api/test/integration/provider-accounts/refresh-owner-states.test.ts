@@ -117,7 +117,7 @@ describe.skipIf(!config).each(engines)('$label refresh states', (c) => {
     /** What a process that died after its durable intent leaves behind. */
     const intent = async () => {
       const base = await head();
-      const attempt = { attemptId: 'lost-attempt', basePayloadId: base.id, baseGeneration: base.generation };
+      const attempt: { attemptId: string; basePayloadId: number; baseGeneration: number | null | undefined } = { attemptId: 'lost-attempt', basePayloadId: base.id, baseGeneration: base.generation };
       await c.setState(db, accountId, { state: 'refreshing', ...attempt, pendingPayloadId: null, responseEnc: null, updatedAt: new Date().toISOString() });
       return attempt;
     };
@@ -230,6 +230,58 @@ describe.skipIf(!config).each(engines)('$label refresh states', (c) => {
       await refresh();
       expect([sent.length, checks, (await rows()).length]).toEqual([1, 3, 2]);
       expect(await headRefreshToken()).toBe(token('refresh', 'rotated'));
+    });
+
+    describe('when the runner was away until the new access ran out', () => {
+      /** The runner needs 300 s of access life; 200 s are left. */
+      const lapse = async () => {
+        answer = () => json({ ...rotated('first'), expires_in: 200 });
+        verdict = unreachable;
+        await expect(refresh()).rejects.toMatchObject(code('refresh_pending'));
+        await db.update(schema.authPayloads).set({ createdAt: new Date(Date.now() - 600_000).toISOString() }).where(eq(schema.authPayloads.id, (await ledger()).pendingPayloadId!));
+        answer = () => json(rotated('second'));
+      };
+
+      it('renews from the waiting login instead of checking it forever', async () => {
+        await lapse();
+        verdict = verified;
+        await refresh();
+        expect(sent).toEqual([token('refresh', 'original'), token('refresh', 'first')]);
+        expect(await headRefreshToken()).toBe(token('refresh', 'second'));
+        expect(await ledger()).toMatchObject({ state: 'idle', pendingPayloadId: null, responseEnc: null });
+      });
+
+      it('keeps the waiting login through a temporary refusal', async () => {
+        await lapse();
+        const waiting = (await ledger()).pendingPayloadId;
+        answer = () => json({ error: 'temporarily_unavailable' }, 503, { 'retry-after': '20' });
+        await expect(refresh()).rejects.toMatchObject(code('refresh_transient'));
+        expect(await ledger()).toMatchObject({ state: 'pending_verification', pendingPayloadId: waiting, errorCode: 'temporarily_unavailable' });
+        await expect(refresh()).rejects.toMatchObject(code('refresh_transient'));
+        expect(sent).toHaveLength(2);
+      });
+
+      it('never sends the waiting token again after an intent without a known outcome', async () => {
+        await lapse();
+        answer = () => Promise.reject(new Error('socket hang up'));
+        await expect(refresh()).rejects.toMatchObject(code('refresh_uncertain'));
+        await expect(refresh()).rejects.toMatchObject(code('refresh_uncertain'));
+        expect(sent).toHaveLength(2);
+      });
+
+      it('finishes from the answer captured for the waiting login', async () => {
+        await lapse();
+        const { basePayloadId, baseGeneration, pendingPayloadId } = await ledger();
+        const attempt = { attemptId: 'second-attempt', basePayloadId: basePayloadId!, baseGeneration };
+        await c.setState(db, accountId, { state: 'refreshing', ...attempt, pendingPayloadId, responseEnc: null, updatedAt: new Date().toISOString() });
+        // Grok may leave the refresh token out: the one of the waiting login stays valid then.
+        const { refresh_token: _kept, ...withoutRefresh } = rotated('second');
+        await capture(attempt, JSON.stringify(c.engine === 'grok' ? withoutRefresh : rotated('second')));
+        verdict = verified;
+        await refresh();
+        expect(sent).toHaveLength(1);
+        expect(await headRefreshToken()).toBe(token('refresh', c.engine === 'grok' ? 'first' : 'second'));
+      });
     });
 
     it('closes the ledger when the promotion was committed and nothing else', async () => {

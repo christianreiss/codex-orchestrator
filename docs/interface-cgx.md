@@ -1138,7 +1138,10 @@ lock. A durable `grok_auth_refresh_state` fence
 records intent before the token request. A successful raw response is encrypted
 immediately, and the replacement is staged in the auth ledger before static
 verification and compare-and-swap promotion. Retryable verification rechecks the
-staged replacement, never resends the original refresh token. Ambiguous spends
+staged replacement, never resends the original refresh token. The runner checks
+only a bearer with at least 300 seconds left. If it was away for so long that
+the staged replacement has less, the renewal continues from the replacement's
+own, unspent refresh token. Ambiguous spends
 remain `uncertain`; invalid grants require login. A verified distinct login can
 recover the account. A replaced login is deleted after 7 days; the head, a
 staged replacement and the predecessor named by the fence are kept. OAuth

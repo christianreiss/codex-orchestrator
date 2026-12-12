@@ -26,10 +26,18 @@ import { createRunnerValidationService, type CanonicalPayloadRow } from './runne
  *   idle -> refreshing (intent stored) -> one POST -> answer stored encrypted
  *        -> candidate row (pending_verification) -> runner check -> head -> idle
  *
+ * A candidate whose access ran out while the runner was away can no longer be
+ * checked; its refresh token is unspent, so the renewal continues from it.
+ *
  * A refresh token is sent at most once. A lost outcome ends in `uncertain`, a
  * refusal in `login_required`; both need a new login. A stored answer is
  * finished by the next caller, never requested again.
  */
+
+/** Access life the runner needs for its check (`REFRESH_BUFFER_SECONDS` in runner/grok.py and runner/kimi.py). */
+const RUNNER_MIN_LIFETIME_MS = 300_000;
+/** A login the provider issues with less life than that is renewed at most this often. */
+const LAPSED_RENEWAL_EVERY_MS = 60_000;
 
 export type RefreshEngine = 'grok' | 'kimi';
 type RefreshStateRow = typeof grokAuthRefreshState.$inferSelect;
@@ -164,13 +172,18 @@ export function createRefreshOwner<C extends RefreshCredential>(deps: AuthOwnerD
         const metadata = provider.projectionMetadata(payload.auth) as { access_token_digest: string; expires_at: string };
         return { row, auth: provider.hostProjection(payload.auth), digest: payload.digest, last_refresh: payload.last_refresh, canonical_generation: row.generation ?? 0, ...metadata, refresh_state: refreshState };
       }
-      async function verifyPending(payloadId: number) {
+      async function loadCandidate(payloadId: number) {
         const pending = (await db.select().from(authPayloads).where(eq(authPayloads.id, payloadId)))[0];
-        const candidate = pending ? validation.validateCanonicalPayload(pending) : null;
-        if (!pending || !candidate || pending.accountId !== account.id) {
+        const payload = pending ? validation.validateCanonicalPayload(pending) : null;
+        return pending && payload && pending.accountId === account.id ? { pending, payload } : null;
+      }
+      async function verifyPending(payloadId: number) {
+        const loaded = await loadCandidate(payloadId);
+        if (!loaded) {
           await setState('uncertain', { errorCode: 'candidate_missing' });
           throw unavailable('refresh_uncertain');
         }
+        const { pending, payload: candidate } = loaded;
         const remaining = deadline - Date.now();
         const verify = provider.verify(deps.runner);
         if (remaining <= 50 || !verify || !deps.runner.isConfigured()) throw unavailable('refresh_pending');
@@ -201,12 +214,24 @@ export function createRefreshOwner<C extends RefreshCredential>(deps: AuthOwnerD
       // head a later caller happens to resolve. Keep it durable on conflicts.
       if (state?.responseEnc && (state.basePayloadId !== base.id || state.baseGeneration !== base.generation))
         throw new ConflictError(`${label} canonical changed after refresh response capture`, `${engine}_generation_conflict`);
-      if (state?.state === 'pending_verification' && state.pendingPayloadId) return verifyPending(state.pendingPayloadId);
+      // Where the renewal starts: the head, or the candidate that outlived its access.
+      let source = { credential, auth: full.auth, lastRefresh: full.last_refresh };
+      let waiting: number | null = null;
+      if (state?.pendingPayloadId && (state.state === 'pending_verification' || (state.state === 'refreshing' && state.responseEnc))) {
+        const loaded = await loadCandidate(state.pendingPayloadId);
+        const held = loaded && provider.select(loaded.payload.auth);
+        const lapsed = held && state.basePayloadId === base.id && Date.parse(held.expiresAt) < Date.now() + RUNNER_MIN_LIFETIME_MS && Date.parse(loaded.pending.createdAt) < Date.now() - LAPSED_RENEWAL_EVERY_MS;
+        if (state.state === 'pending_verification' && !(lapsed && held.refresh)) return verifyPending(state.pendingPayloadId);
+        if (held) {
+          source = { credential: held, auth: loaded.payload.auth, lastRefresh: loaded.payload.last_refresh };
+          waiting = state.pendingPayloadId;
+        }
+      }
       if (state?.state === 'refreshing' && !state.responseEnc) {
         await setState('uncertain', { errorCode: 'owner_lost_after_intent' });
         await audit('uncertain');
       }
-      if (!force && !state?.responseEnc && Date.parse(credential.expiresAt) > Date.now() + provider.renewBelowSeconds(credential, minValidity) * 1000) {
+      if (!force && !waiting && !state?.responseEnc && Date.parse(credential.expiresAt) > Date.now() + provider.renewBelowSeconds(credential, minValidity) * 1000) {
         return snapshot(base, (state?.state ?? 'idle') as RefreshState);
       }
       if (state?.state === 'uncertain' && !state.responseEnc) throw unavailable('refresh_uncertain');
@@ -215,7 +240,7 @@ export function createRefreshOwner<C extends RefreshCredential>(deps: AuthOwnerD
 
       let body: string;
       let receivedAt: string;
-      if (state?.responseEnc) {
+      if (state?.responseEnc && state.state !== 'pending_verification') {
         try {
           const capture = JSON.parse(decrypt(state.responseEnc, deps.keyring)) as { body: string; received_at: string };
           body = capture.body;
@@ -225,25 +250,26 @@ export function createRefreshOwner<C extends RefreshCredential>(deps: AuthOwnerD
           throw unavailable('refresh_uncertain');
         }
       } else {
-        if (!credential.refresh) {
+        if (!source.credential.refresh) {
           await setState('login_required', { errorCode: 'refresh_token_missing' });
           throw loginRequired(`${label} subscription refresh token is missing`);
         }
-        const refusal = provider.refuse?.(full.auth, credential);
+        const refusal = provider.refuse?.(source.auth, source.credential);
         if (refusal) {
           await setState('login_required', { errorCode: refusal.errorCode });
           throw loginRequired(refusal.message);
         }
         let endpoint: string;
-        try { endpoint = await provider.endpoint(full.auth, request, deadline); } catch { throw unavailable('refresh_transient'); }
+        try { endpoint = await provider.endpoint(source.auth, request, deadline); } catch { throw unavailable('refresh_transient'); }
         if (Date.now() >= deadline) throw unavailable('refresh_transient');
         const attempt = { attemptId: randomUUID(), basePayloadId: base.id, baseGeneration: base.generation };
-        await setState('refreshing', { ...attempt, pendingPayloadId: null, responseEnc: null, errorCode: null, nextAttemptAt: null, startedAt: nowIso() });
+        await setState('refreshing', { ...attempt, pendingPayloadId: waiting, responseEnc: null, errorCode: null, nextAttemptAt: null, startedAt: nowIso() });
         await audit('started');
         // Persistence/owner queueing can consume the caller's whole budget.
         // Nothing has been sent yet: leave the grant retryable, not uncertain.
         if (Date.now() >= deadline) {
-          await setState('idle', { attemptId: null, basePayloadId: null, baseGeneration: null, errorCode: 'deadline_before_send' });
+          if (waiting) await setState('pending_verification', { errorCode: 'deadline_before_send' });
+          else await setState('idle', { attemptId: null, basePayloadId: null, baseGeneration: null, errorCode: 'deadline_before_send' });
           await audit('deferred', { error_code: 'deadline_before_send' });
           throw unavailable('refresh_transient');
         }
@@ -252,7 +278,7 @@ export function createRefreshOwner<C extends RefreshCredential>(deps: AuthOwnerD
           // Once sent, conserve the rotating response independently of the
           // caller's admission/verification deadline. A tiny remaining caller
           // budget must never manufacture an ambiguous spend.
-          response = await request(endpoint, { method: 'POST', redirect: 'error', headers: { ...provider.headers?.(full.auth), 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: credential.refresh, client_id: credential.clientId }), signal: AbortSignal.timeout(15000) });
+          response = await request(endpoint, { method: 'POST', redirect: 'error', headers: { ...provider.headers?.(source.auth), 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: source.credential.refresh, client_id: source.credential.clientId }), signal: AbortSignal.timeout(15000) });
           body = await response.text();
         } catch {
           await setState('uncertain', { errorCode: 'transport_outcome_unknown' });
@@ -270,7 +296,8 @@ export function createRefreshOwner<C extends RefreshCredential>(deps: AuthOwnerD
           }
           if (error === 'temporarily_unavailable' || error === 'server_error' || response.status === 429) {
             const retry = Number(response.headers.get('retry-after'));
-            await setState('idle', { errorCode: error || 'rate_limited', nextAttemptAt: new Date(Date.now() + Math.min(60, Number.isFinite(retry) && retry > 0 ? retry : 5) * 1000).toISOString() });
+            // A waiting candidate stays the source of the next attempt.
+            await setState(waiting ? 'pending_verification' : 'idle', { errorCode: error || 'rate_limited', nextAttemptAt: new Date(Date.now() + Math.min(60, Number.isFinite(retry) && retry > 0 ? retry : 5) * 1000).toISOString() });
             await audit('transient');
             throw unavailable('refresh_transient');
           }
@@ -288,8 +315,8 @@ export function createRefreshOwner<C extends RefreshCredential>(deps: AuthOwnerD
 
       let replacement: Record<string, unknown>;
       try {
-        const lastRefresh = new Date(Math.max(Date.parse(receivedAt), Date.parse(full.last_refresh) + 1)).toISOString();
-        replacement = provider.renewed(JSON.parse(body) as Record<string, unknown>, { auth: full.auth, credential, receivedAt, lastRefresh });
+        const lastRefresh = new Date(Math.max(Date.parse(receivedAt), Date.parse(source.lastRefresh) + 1)).toISOString();
+        replacement = provider.renewed(JSON.parse(body) as Record<string, unknown>, { auth: source.auth, credential: source.credential, receivedAt, lastRefresh });
       } catch {
         await setState('uncertain', { errorCode: 'response_invalid' });
         throw unavailable('refresh_uncertain');

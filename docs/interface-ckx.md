@@ -188,7 +188,8 @@ digests and license are recorded in `api/test/fixtures/kimi-native-2.6/`.
   `X-Msh-Device-Name`, `X-Msh-Device-Model`, `X-Msh-Os-Version`. The response
   rotates the refresh token (a response without `refresh_token` is an error).
   The owner refreshes when fewer than `max(300 s, expires_in/2)` remain, fenced
-  by `kimi_auth_refresh_state` exactly like Grok. Replaced logins are deleted
+  by `kimi_auth_refresh_state` exactly like Grok, including the renewal from a
+  staged replacement whose access ran out while the runner was away. Replaced logins are deleted
   after 7 days.
 - Host projection (served by `/auth` retrieve and the communicator) drops the
   refresh token and pins expiry to zero:
