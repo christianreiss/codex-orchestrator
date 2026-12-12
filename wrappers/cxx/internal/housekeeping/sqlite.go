@@ -117,7 +117,12 @@ func (d database) require(table string, cols ...string) error {
 	return nil
 }
 
-var codexSupportedDatabases = map[string]bool{"state_5.sqlite": true, "thread_history_1.sqlite": true, "goals_1.sqlite": true, "queue_1.sqlite": true, "logs_2.sqlite": true, "memories_1.sqlite": true, "memories_v2_1.sqlite": true}
+var codexSupportedDatabases = map[string]bool{"state_5.sqlite": true, "thread_history_1.sqlite": true, "goals_1.sqlite": true, "queue_1.sqlite": true, "logs_2.sqlite": true, "memories_1.sqlite": true, "memories_v2_1.sqlite": true, "turn_metadata_1.sqlite": true, desktopState: true}
+
+// desktopState is the key/value store of the Codex desktop app. It names pinned
+// threads and queued follow-ups; cxx reads those and never writes to it.
+const desktopState = ".codex-global-state.sqlite"
+
 var versionedDatabase = regexp.MustCompile(`^([a-z][a-z_]*?)_([0-9]+)\.sqlite$`)
 
 // supersededDatabase reports whether name is an older version of a supported
@@ -144,6 +149,92 @@ func supersededDatabase(name string, present map[string]bool) bool {
 	}
 	return false
 }
+
+// familyOf is the name of a database file without its version.
+func familyOf(name string) string {
+	if m := versionedDatabase.FindStringSubmatch(name); m != nil {
+		return m[1]
+	}
+	return strings.TrimSuffix(name, ".sqlite")
+}
+
+// supportedFamily reports whether another version of this database is known. A
+// new version of it holds session data by definition.
+func supportedFamily(name string) bool {
+	for known := range codexSupportedDatabases {
+		if familyOf(known) == familyOf(name) {
+			return true
+		}
+	}
+	return false
+}
+
+var sessionColumn = regexp.MustCompile(`(?i)thread|session|rollout|conversation`)
+var anyUUID = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
+
+// refersToSessions reports whether a database cxx does not know mentions a
+// session: by the name of a table or column, or by the id of an existing
+// session in any value. Only a database that can be read in full and mentions
+// none may be left out of account.
+func refersToSessions(root, path string) (bool, error) {
+	d, err := inspectDB(root, path)
+	if err != nil {
+		return false, err
+	}
+	for table, cols := range d.tables {
+		if sessionColumn.MatchString(table) {
+			return true, nil
+		}
+		for col := range cols {
+			if sessionColumn.MatchString(col) {
+				return true, nil
+			}
+		}
+	}
+	sessions, err := scan(root, "codex")
+	if err != nil {
+		return false, err
+	}
+	ids := map[string]bool{}
+	for _, s := range sessions {
+		ids[strings.ToLower(s.ID)] = true
+	}
+	db, err := openDB(path, false)
+	if err != nil {
+		return false, err
+	}
+	defer db.Close()
+	for table, cols := range d.tables {
+		for col := range cols {
+			found, err := columnNames(db, table, col, ids)
+			if found || err != nil {
+				return found, err
+			}
+		}
+	}
+	return false, nil
+}
+
+// columnNames reports whether a value of the column contains one of ids.
+func columnNames(db *sql.DB, table, col string, ids map[string]bool) (bool, error) {
+	rows, err := db.Query(`SELECT CAST(` + quote(col) + ` AS BLOB) FROM ` + quote(table) + ` WHERE typeof(` + quote(col) + `) IN ('text','blob')`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var value sql.RawBytes
+		if err = rows.Scan(&value); err != nil {
+			return false, err
+		}
+		for _, id := range anyUUID.FindAll(value, -1) {
+			if ids[strings.ToLower(string(id))] {
+				return true, nil
+			}
+		}
+	}
+	return false, rows.Err()
+}
 func nativeDatabases(root, engine string) ([]database, error) {
 	var paths []string
 	if engine == "codex" {
@@ -165,6 +256,12 @@ func nativeDatabases(root, engine string) ([]database, error) {
 			if !codexSupportedDatabases[n] {
 				if supersededDatabase(n, present) {
 					continue
+				}
+				if !supportedFamily(n) {
+					refers, err := refersToSessions(root, filepath.Join(root, n))
+					if err == nil && !refers {
+						continue
+					}
 				}
 				return nil, fmt.Errorf("%w version: %s", errUnsupportedNative, n)
 			}
@@ -198,6 +295,10 @@ func nativeDatabases(root, engine string) ([]database, error) {
 		case "memories_1.sqlite", "memories_v2_1.sqlite":
 			// Codex 0.165 memory v2 reuses the v1 stage1_outputs layout.
 			err = d.require("stage1_outputs", "thread_id")
+		case "turn_metadata_1.sqlite":
+			err = d.require("turns", "rollout")
+		case desktopState:
+			err = d.require("settings", "key", "value")
 		case "session_search.sqlite":
 			err = d.require("session_docs", "session_id", "title", "content")
 			if err == nil {
@@ -289,6 +390,21 @@ func databaseProtection(dbs []database, sessions []session) ([]session, error) {
 				}
 				return nil
 			})
+		case desktopState:
+			err = query(`SELECT value FROM settings WHERE key LIKE '%pinned%' OR key LIKE '%queued-follow-ups%'`, func(rs *sql.Rows) error {
+				var value string
+				if e := rs.Scan(&value); e != nil {
+					return e
+				}
+				for _, id := range anyUUID.FindAllString(value, -1) {
+					nativeProtected[id] = true
+					if i, ok := byID[id]; ok {
+						sessions[i].Protected = true
+						sessions[i].Reason = "native_pin"
+					}
+				}
+				return nil
+			})
 		case "queue_1.sqlite":
 			err = query(`SELECT DISTINCT thread_id FROM queued_items`, func(rs *sql.Rows) error {
 				var id string
@@ -345,6 +461,9 @@ func databaseProtection(dbs []database, sessions []session) ([]session, error) {
 }
 func cleanDatabases(ctx context.Context, dbs []database, ids map[string]bool) error {
 	for _, d := range dbs {
+		if filepath.Base(d.path) == desktopState {
+			continue // the desktop app's own file
+		}
 		db, err := openDB(d.path, true)
 		if err != nil {
 			return err
@@ -379,6 +498,14 @@ func cleanDatabases(ctx context.Context, dbs []database, ids map[string]bool) er
 							if _, e = tx.ExecContext(ctx, `DELETE FROM `+quote(table)+` WHERE thread_id=?`, id); e != nil {
 								return e
 							}
+						}
+					}
+				}
+				if filepath.Base(d.path) == "turn_metadata_1.sqlite" {
+					// The facts of a turn go with it (ON DELETE CASCADE).
+					for id := range ids {
+						if _, e = tx.ExecContext(ctx, `DELETE FROM turns WHERE rollout=?`, id); e != nil {
+							return e
 						}
 					}
 				}
