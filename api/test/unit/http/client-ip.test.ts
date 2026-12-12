@@ -61,7 +61,7 @@ describe('client-ip forwarded-header trust gate', () => {
     await app.close();
   });
 
-  it('takes the first X-Forwarded-For hop from a trusted proxy', async () => {
+  it('takes the last X-Forwarded-For hop that is not an own proxy', async () => {
     const app = await buildProbe({ TRUST_X_FORWARDED: true, TRUSTED_PROXY_CIDRS: '10.0.0.0/8' });
     expect(
       await clientIp(app, '10.1.2.3', {
@@ -69,12 +69,12 @@ describe('client-ip forwarded-header trust gate', () => {
         'x-real-ip': '203.0.113.8',
       }),
     ).toBe('198.51.100.9');
-    // Duplicated header: the first occurrence wins.
+    // A second header is the later part of the same list; the first one came with the request.
     expect(
       await clientIp(app, '10.1.2.3', {
         'x-forwarded-for': ['198.51.100.9', '203.0.113.7'],
       }),
-    ).toBe('198.51.100.9');
+    ).toBe('203.0.113.7');
     await app.close();
   });
 

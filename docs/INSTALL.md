@@ -229,7 +229,9 @@ Prefer `bin/install.sh` to generate `.env`. If you edit manually instead:
      decide which peers may speak for the client — they gate `X-Forwarded-For`,
      `X-Real-IP`, `X-Forwarded-Proto` and `X-Forwarded-Host`. Both default to off, so an
      unconfigured server believes no forwarded header at all. Scope the CIDRs
-     tightly; anything inside them can claim to be any client.
+     tightly; anything inside them can claim to be any client. List every proxy or
+     CDN in the chain: the last address in `X-Forwarded-For` that is not listed
+     counts as the client.
    - Origin policy: `MCP_ALLOW_REQUEST_HOST_ORIGIN`, `APP_ENV`,
      `PUBLIC_BASE_URL`, `PUBLIC_BASE_URL_REQUIRED` (refuses to build an installer
      command while no base URL is set; request `Host` headers are not validated).

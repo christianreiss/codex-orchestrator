@@ -35,8 +35,12 @@ function resolveClientIp(req: FastifyRequest, trust: ProxyTrust): string {
 
   const xff = headerOne(req, 'x-forwarded-for');
   if (xff) {
-    const first = xff.split(',')[0]?.trim();
-    if (first) return normaliseIp(first);
+    // Each proxy appends the address it saw, so only the entries our own proxies
+    // wrote are facts: from the right, the first one that is not such a proxy.
+    // Whatever stands left of it came with the request.
+    const hops = xff.split(',').map((hop) => normaliseIp(hop.trim())).filter(Boolean);
+    const client = hops.findLast((hop) => !trust.trusts(hop)) ?? hops[0];
+    if (client) return client;
   }
   const real = headerOne(req, 'x-real-ip');
   if (real) return normaliseIp(real);
@@ -45,6 +49,6 @@ function resolveClientIp(req: FastifyRequest, trust: ProxyTrust): string {
 
 function headerOne(req: FastifyRequest, key: string): string | undefined {
   const v = req.headers[key];
-  if (Array.isArray(v)) return v[0];
+  if (Array.isArray(v)) return v.join(',');
   return typeof v === 'string' && v.length ? v : undefined;
 }

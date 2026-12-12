@@ -158,7 +158,7 @@ Conversely, some features are **Claude-only** (`clx`) because Codex has no on-di
 - **A new install has no `client_config_documents` row, and without one the managed feature context reports `config_missing` and disables skills, memory, projects and secrets before their own switches are read.** `POST /admin/model-defaults/:engine` (and the admin config store routes) create it; the `GET` returns an unpersisted default. The wizard's Fleet defaults step writes Codex defaults even on Skip for exactly this reason, and setup status keeps a `fleet_defaults` next action open until the row exists.
 - Troubleshoot hosts with `CODEX_DEBUG=1 cdx --version`; shows baked base URL + masked API key.
 - Validate local `~/.codex/auth.json`: must include `last_refresh` + either `auths` entries or `tokens.access_token`. Server synthesizes `auths = {"api.openai.com": ...}` when only tokens exist.
-- Insecure hosts auto-open on register for 30 minutes unless `duration_minutes` overrides it; stored sliding window is clamped 0–480 minutes (default 10). Insecure retrieve/MCP/lane calls extend the active window.
+- Insecure hosts auto-open on register for 30 minutes unless `duration_minutes` overrides it; stored sliding window is clamped 0–480 minutes (default 10). Insecure retrieve and lane calls extend the active window; MCP calls do not.
 - Pruning runs on register/auth flows and admin stale-host passes: removes expired hosts, inactive hosts (`inactivity_window_days`, default 30, max 60, 0 disables inactivity pruning), and never-provisioned hosts older than 30 minutes; logs `host.pruned`.
 - ChatGPT snapshots use the `ChatGptUsageService` (`api/src/services/chatgpt-usage.ts`) with 5-minute minimum refresh cadence; errors/success log under `chatgpt.usage`.
 

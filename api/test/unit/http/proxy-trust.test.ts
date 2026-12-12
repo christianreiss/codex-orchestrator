@@ -33,6 +33,9 @@ describe('one proxy rule for address, protocol and host', () => {
     ['trusted peer, no headers', PROXY, {}, on, direct(PROXY)],
     ['untrusted peer, headers', STRANGER, FORWARDED, on, direct(STRANGER)],
     ['untrusted peer, no headers', STRANGER, {}, on, direct(STRANGER)],
+    ['a client that sent the header itself', PROXY, { ...FORWARDED, 'x-forwarded-for': '203.0.113.1, 198.51.100.9' }, on, forwarded],
+    ['two own proxies in a row', PROXY, { ...FORWARDED, 'x-forwarded-for': '203.0.113.1, 198.51.100.9, 10.9.9.9' }, on, forwarded],
+    ['a client inside the own network', PROXY, { 'x-forwarded-for': '10.7.7.7' }, on, direct('10.7.7.7')],
     ['switch off', PROXY, FORWARDED, { ...on, TRUST_X_FORWARDED: false }, direct(PROXY)],
     ['no network configured', PROXY, FORWARDED, { ...on, TRUSTED_PROXY_CIDRS: '' }, direct(PROXY)],
   ])('%s', async (_name, peer, headers, settings, expected) => {

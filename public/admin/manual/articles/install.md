@@ -136,7 +136,7 @@ These are the variables consumed by `api/src/env.ts`. The file is parsed with Zo
 ### Proxy / host validation
 
 - `TRUST_X_FORWARDED` — trust the `X-Forwarded-*` headers from upstream proxies.
-- `TRUSTED_PROXY_CIDRS` — networks your proxy calls from, in CIDR form. Forwarded headers from any other address are ignored, and with none listed all of them are (the API warns at boot).
+- `TRUSTED_PROXY_CIDRS` — networks your proxy calls from, in CIDR form. Forwarded headers from any other address are ignored, and with none listed all of them are (the API warns at boot). With several proxies in a row, list all of them: the last unlisted address in `X-Forwarded-For` counts as the client.
 - `MCP_ALLOW_REQUEST_HOST_ORIGIN` — bool, default `false`.
 - `INSECURE_GRACE_MINUTES` — default `60`. Grace window for insecure hosts.
 
