@@ -7198,7 +7198,8 @@ Current runtime state and command/receipt semantics are specified in [control-pl
 
 `GET /admin/server-retention` (`settings.read`) returns effective policy, opaque
 revision, validation limits, bounded run status, deadline obligations and fixed
-receipt/Docker-log retention facts. Policy writes use
+receipt (`receipt_result_days`, `receipt_record_days`, `internal_receipt_days`) and
+Docker-log retention facts. Policy writes use
 `POST /admin/server-retention` (`settings.manage`), with `{policy,expected_revision}`.
 Allowed policy fields are `audit_days` and `quota_days` (integers 1–3650),
 `history_hours` (1–87600), and `armed` (boolean). A stale revision returns 409
@@ -7236,7 +7237,9 @@ no longer every other conversation of those addresses.
 External/legacy command results become compact fences after 14 days unless an
 open effect/work binding needs them. A repeated matching command returns
 `410 command_result_expired`; it is never prepared or executed again. A different
-payload conflicts with 409, and current authorization is checked first. Explicit
+payload conflicts with 409, and current authorization is checked first. 180 days
+after the command the fence is deleted too, in hourly groups and under the same
+guards; a repeat after that counts as a new command. Explicit
 internal IDs become eligible for deletion after seven days once unreferenced.
 After the first indexed wake, the automatic worker collects internal deletions at
 30-second UTC boundaries. External and legacy results keep their own deadlines.

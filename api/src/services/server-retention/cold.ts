@@ -3,7 +3,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import type { PersistenceTransaction } from '../../control-plane/persistence.js';
 import type { OwnerMutationContext } from '../../control-plane/state/runtime.js';
 import { workingSetPredicate } from '../../control-plane/state/catalog.js';
-import { INTERNAL_RECEIPT_DAYS, RECEIPT_RESULT_DAYS, type ServerRetentionPolicy } from './policy.js';
+import { INTERNAL_RECEIPT_DAYS, RECEIPT_RECORD_DAYS, RECEIPT_RESULT_DAYS, type ServerRetentionPolicy } from './policy.js';
 
 export const COLD_FAMILIES = ['auditlogs', 'adminaudit', 'quota', 'receipts'] as const;
 export type ColdFamily = (typeof COLD_FAMILIES)[number];
@@ -75,6 +75,14 @@ export function coldTasks(family: ColdFamily, p: ServerRetentionPolicy, includeD
       clockGuard: sql`replay_class<>'internal' AND result_state='available'`,
       guard: sql`replay_class<>'internal' AND result_state='available' AND (${free})`,
       action: 'expire',
+    },
+    {
+      table: 'control_plane_command_receipts',
+      column: 'created_at',
+      delay: RECEIPT_RECORD_DAYS * DAY,
+      seekIndex: 'command_receipts_state_age',
+      clockGuard: sql`replay_class<>'internal' AND result_state='expired'`,
+      guard: sql`replay_class<>'internal' AND result_state='expired' AND (${free})`,
     },
   ];
 }

@@ -15,6 +15,8 @@ export const DEFAULT_SERVER_RETENTION: Readonly<ServerRetentionPolicy> = Object.
 });
 export const RECEIPT_RESULT_DAYS = 14;
 export const INTERNAL_RECEIPT_DAYS = 7;
+/** Request ID and checksum of an external command whose result already expired. */
+export const RECEIPT_RECORD_DAYS = 180;
 export function validateServerRetention(value: unknown): ServerRetentionPolicy {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ValidationError('A retention policy is required');
   const p = value as Record<string, unknown>;

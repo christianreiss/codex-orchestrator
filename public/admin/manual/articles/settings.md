@@ -429,9 +429,9 @@ current state in bounded batches. Active native sessions, paused wakes, pending
 work, claims and unresolved outcomes stay protected even when older than the
 chosen interval. A completed cleanup means the guarded pass finished.
 
-External command results expire after 14 days, but compact request IDs and
-checksums remain to prevent duplicate execution. Old repeats return an explicit
-expired-result error rather than running again. Unreferenced internal receipts
+External command results expire after 14 days. Their request IDs and checksums
+remain for 180 days to prevent duplicate execution: a repeat in that time returns
+an explicit expired-result error rather than running again. Unreferenced internal receipts
 expire after seven days. Account credentials, auth-generation protection,
 library version limits and host-specific transcript rules are separate.
 
