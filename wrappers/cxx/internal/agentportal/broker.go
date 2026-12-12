@@ -149,14 +149,8 @@ func (s *Session) StartBroker(parent context.Context) (*Broker, error) {
 		IdleTimeout:       35 * time.Second,
 	}
 	if s.receiverAllowed {
-		if cache, err := os.UserCacheDir(); err == nil {
-			directory := filepath.Join(cache, "codex-orchestrator", "receivers")
-			if os.MkdirAll(directory, 0700) == nil {
-				broker.registryPath = filepath.Join(directory, s.ID+".json")
-				data, _ := json.Marshal(map[string]string{"session_id": s.ID, "socket": socketPath, "engine": s.Engine})
-				_ = os.WriteFile(broker.registryPath, data, 0600)
-			}
-		}
+		_, _ = LocalReceivers() // clears the entries of killed sessions
+		broker.registryPath, _ = LocalReceiver{SessionID: s.ID, Socket: socketPath, Engine: s.Engine}.register()
 	}
 	go func() {
 		if serveErr := broker.server.Serve(listener); serveErr != nil &&

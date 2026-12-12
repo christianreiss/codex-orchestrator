@@ -1111,30 +1111,21 @@ func (r *autoReceiver) reply(ctx context.Context, args map[string]any) (map[stri
 func runReceiverDoctor(stdout io.Writer) error {
 	client, err := sessionClientFromEnv(10 * time.Second)
 	if err != nil {
-		cache, err := os.UserCacheDir()
+		receivers, err := agentportal.LocalReceivers()
 		if err != nil {
 			return err
 		}
-		files, _ := filepath.Glob(filepath.Join(cache, "codex-orchestrator", "receivers", "*.json"))
 		sessions := []map[string]any{}
-		for _, file := range files {
-			data, err := os.ReadFile(file)
-			if err != nil {
-				continue
-			}
-			var entry map[string]string
-			if json.Unmarshal(data, &entry) != nil {
-				continue
-			}
-			c := sessionClientAt(entry["socket"], entry["session_id"], 2*time.Second)
+		for _, entry := range receivers {
+			c := sessionClientAt(entry.Socket, entry.SessionID, 2*time.Second)
 			var status map[string]any
 			if err := c.receiver(context.Background(), "status", map[string]any{}, &status); err != nil {
 				status = map[string]any{"state": "unavailable", "reason": "broker or server unavailable"}
 			}
-			if policy := channelPolicyFor(entry["socket"]); policy != "" {
+			if policy := channelPolicyFor(entry.Socket); policy != "" {
 				status["channel_policy"] = policy
 			}
-			sessions = append(sessions, map[string]any{"session_id": entry["session_id"], "engine": entry["engine"], "evidence": status})
+			sessions = append(sessions, map[string]any{"session_id": entry.SessionID, "engine": entry.Engine, "evidence": status})
 		}
 		return writeJSON(stdout, map[string]any{"sessions": sessions})
 	}
