@@ -66,7 +66,8 @@ func (r *autoReceiver) observeFailure(ctx context.Context, nativeID string) erro
 	} else {
 		r.acknowledgeWatchdogTurn(turnID) // Nothing to report.
 	}
-	return r.tracker.abandonFailedTurn(ctx, failure)
+	r.tracker.abandonFailedTurn(ctx, failure)
+	return nil
 }
 
 // watchdogReport is one failure report of a native turn, sent with the same
@@ -139,14 +140,13 @@ func permanentReportError(err error) bool {
 	return s >= 400 && s < 500 && s != 408 && s != 409 && s != 425 && s != 429
 }
 
-func (t *channelTracker) abandonFailedTurn(ctx context.Context, failure string) error {
+func (t *channelTracker) abandonFailedTurn(ctx context.Context, failure string) {
 	t.mu.Lock()
 	pending := make(map[string]*channelPending, len(t.items))
 	for id, item := range t.items {
 		pending[id] = item
 	}
 	t.mu.Unlock()
-	var result error
 	for id, item := range pending {
 		item.opMu.Lock()
 		// An explicit result already being stored outranks inferred failure.
@@ -156,12 +156,8 @@ func (t *channelTracker) abandonFailedTurn(ctx context.Context, failure string) 
 			if failure == "user_stop" {
 				code = "native_turn_interrupted"
 			}
-			result = errors.Join(result, t.acknowledge(ctx, id, item, "ambiguous", code))
-			// Even an unavailable server must no longer receive renewals. Its
-			// lease expiry remains the fallback for an uncertain ACK response.
-			t.drop(id, item)
+			t.settleAmbiguous(ctx, id, item, code)
 		}
 		item.opMu.Unlock()
 	}
-	return result
 }

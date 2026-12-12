@@ -137,8 +137,7 @@ func (r *autoReceiver) reconcileAdmission(ctx context.Context, id string, pendin
 			pending.mu.Unlock()
 			return nil
 		}
-		_ = r.tracker.acknowledge(ctx, id, pending, "ambiguous", "native_submission_uncertain")
-		r.tracker.drop(id, pending)
+		r.tracker.settleAmbiguous(ctx, id, pending, "native_submission_uncertain")
 		return err
 	}
 	r.mu.Lock()

@@ -1806,8 +1806,7 @@ func channelPumpOnce(ctx context.Context, client *sessionClient, output *mcpWrit
 		"content": content,
 		"meta":    meta,
 	}}); err != nil {
-		_ = state.acknowledge(ctx, messageID, pending, "ambiguous", "channel_notification_ambiguous")
-		state.drop(messageID, pending)
+		state.settleAmbiguous(ctx, messageID, pending, "channel_notification_ambiguous")
 		return err
 	}
 

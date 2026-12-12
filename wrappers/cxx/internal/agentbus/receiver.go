@@ -498,8 +498,7 @@ func (r *autoReceiver) connection(parent context.Context) error {
 		r.tracker.mu.Unlock()
 		for id, p := range pending {
 			p.opMu.Lock()
-			_ = r.tracker.acknowledge(ctx, id, p, "ambiguous", "native_session_changed")
-			r.tracker.drop(id, p)
+			r.tracker.settleAmbiguous(ctx, id, p, "native_session_changed")
 			p.opMu.Unlock()
 		}
 		r.mu.Lock()

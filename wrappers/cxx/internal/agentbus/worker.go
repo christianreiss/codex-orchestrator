@@ -86,11 +86,13 @@ type relayClient struct {
 	token                string
 	heartbeatEvery       time.Duration
 	completionRenewEvery time.Duration
+	stderr               io.Writer
 }
 
 type nativeResult struct {
 	Reply             string
 	UpstreamSessionID string
+	Accepted          bool
 	Started           bool
 	MissingTranscript bool
 	Capacity          bool
@@ -328,6 +330,10 @@ func (c *relayClient) pollParallel(ctx context.Context, configs map[string]*conf
 	if loops < 1 {
 		loops = 1
 	}
+	c.stderr = stderr
+	replayCtx, stopReplay := context.WithCancel(ctx)
+	replayed := c.replayReceipts(replayCtx)
+	defer func() { stopReplay(); replayed() }()
 	state, stateErr := communicator.DialState(ctx, c.baseURL, communicator.StateScope{Topic: "relay", RelayID: c.id, NativeInstanceID: c.instanceID, BindingGeneration: c.generation}, communicator.StateAuth{RelayToken: c.token})
 	if stateErr == nil {
 		c.connectionOwned.Store(true)
@@ -468,12 +474,12 @@ func (c *relayClient) processDelivery(ctx context.Context, configs map[string]*c
 		defer finish()
 	}
 	if delivery.Kind == "presence_notice" {
-		return c.ack(ctx, delivery, "dead", "presence_notice_live_session_only", nil)
+		return c.settle(ctx, delivery, "dead", "presence_notice_live_session_only", nil)
 	}
 	engine := stringArg(delivery.Target, "engine")
 	cfg := configs[engine]
 	if cfg == nil {
-		return c.ack(ctx, delivery, "retry", "engine_config_unavailable", nil)
+		return c.settle(ctx, delivery, "retry", "engine_config_unavailable", nil)
 	}
 	upstream := stringArg(delivery.Target, "upstream_session_id")
 	if stringArg(delivery.Target, "continuity") != "native" {
@@ -482,7 +488,7 @@ func (c *relayClient) processDelivery(ctx context.Context, configs map[string]*c
 	if stringArg(delivery.Target, "watchdog_id") != "" {
 		deadline, err := time.Parse(time.RFC3339Nano, stringArg(delivery.Target, "watchdog_deadline_at"))
 		if err != nil || !deadline.After(time.Now()) || upstream == "" || upstream != stringArg(delivery.Target, "watchdog_native_session_id") {
-			return c.ack(ctx, delivery, "dead", "watchdog_recovery_unavailable", nil)
+			return c.settle(ctx, delivery, "dead", "watchdog_recovery_unavailable", nil)
 		}
 	}
 	lockKey := upstream
@@ -495,7 +501,7 @@ func (c *relayClient) processDelivery(ctx context.Context, configs map[string]*c
 	}
 	lock, err := ipc.TryAcquireExclusivePath(lockPath)
 	if errors.Is(err, ipc.ErrHeld) {
-		return c.ack(ctx, delivery, "retry", "native_session_busy", nil)
+		return c.settle(ctx, delivery, "retry", "native_session_busy", nil)
 	}
 	if err != nil {
 		return err
@@ -503,43 +509,43 @@ func (c *relayClient) processDelivery(ctx context.Context, configs map[string]*c
 	defer lock.Release()
 
 	if delivery.Kind == "schedule" && (upstream == "" || !boolArg(delivery.Target, "schedule_persistent")) {
-		return c.ack(ctx, delivery, "dead", "schedule_transcript_missing", nil)
+		return c.settle(ctx, delivery, "dead", "schedule_transcript_missing", nil)
 	}
 	if boolArg(delivery.Target, "fresh_start_approved") && delivery.Kind != "schedule" {
 		upstream = ""
 	}
 	if delivery.WorkKind != "" && upstream == "" && !boolArg(delivery.Target, "fresh_start_approved") && delivery.Kind != "schedule" {
-		return c.ack(ctx, delivery, "dead", "native_transcript_missing", nil)
+		return c.settle(ctx, delivery, "dead", "native_transcript_missing", nil)
 	}
 	result := runNativeAdapter(c, ctx, cfg, delivery, upstream, false)
 
 	if result.Err != nil || result.Capacity || result.MissingTranscript || (delivery.WorkKind == "" && strings.TrimSpace(result.Reply) == "") {
-		outcome := "retry"
-		if result.Started {
-			outcome = "ambiguous"
-		}
-		code := "native_start_failed"
-		if result.Started {
-			code = "native_outcome_ambiguous"
-		}
-		if result.MissingTranscript {
+		outcome, code := "retry", "native_start_failed"
+		switch {
+		case result.MissingTranscript && delivery.Kind == "schedule":
+			outcome, code = "dead", "schedule_transcript_missing"
+		case result.MissingTranscript:
 			outcome, code = "dead", "native_transcript_missing"
+		case result.Started && result.Capacity && delivery.Kind == "schedule":
+			outcome, code = "ambiguous", "schedule_capacity"
+		case result.Started:
+			outcome, code = "ambiguous", "native_outcome_ambiguous"
+		case result.Accepted:
+			outcome, code = "dead", "native_start_failed_after_accept"
 		}
-		if delivery.Kind == "schedule" {
-			if result.MissingTranscript {
-				outcome, code = "dead", "schedule_transcript_missing"
-			} else if result.Capacity {
-				code = "schedule_capacity"
-			}
+		err := c.settle(ctx, delivery, outcome, code, &result) // logs its own failure
+		var refused *APIError
+		if outcome == "retry" && errors.As(err, &refused) && refused.Code == "agent_messaging_ack_invalid" {
+			// The server did store an acceptance whose answer was lost.
+			_ = c.settle(ctx, delivery, "dead", "native_start_failed_after_accept", &result)
 		}
-		_ = c.settleAck(ctx, delivery, outcome, code, &result)
 		if result.Err != nil {
 			return result.Err
 		}
 		return errors.New("native agent returned no final response")
 	}
 	if (delivery.Kind == "reply" || delivery.Kind == "publication") && strings.TrimSpace(result.Reply) == noReplyMarker(delivery) {
-		return c.settleAck(ctx, delivery, "completed", "", &result)
+		return c.settle(ctx, delivery, "completed", "", &result)
 	}
 	var report *taskResult
 	if delivery.WorkKind != "" {
@@ -552,31 +558,32 @@ func (c *relayClient) processDelivery(ctx context.Context, configs map[string]*c
 		return c.completeTask(ctx, delivery, report, &result)
 	}
 	reply := truncateUTF8(result.Reply, maxBodyBytes)
-	var replyOut map[string]any
 	replyBody := map[string]any{"claim_id": delivery.ClaimID, "content": reply, "client_message_id": newUUID(), "upstream_session_id": emptyToNil(result.UpstreamSessionID)}
 	if report != nil {
 		replyBody["task_result"] = report
 	}
-	if err := c.storeCompletion(ctx, delivery, "/deliveries/"+url.PathEscape(delivery.MessageID)+"/reply", replyBody, &replyOut); err != nil {
-		_ = c.settleAck(ctx, delivery, "ambiguous", "reply_store_ambiguous", &result)
+	if err := c.report(ctx, delivery, "reply", replyBody); err != nil {
+		if receiptRefused(err) {
+			_ = c.settle(ctx, delivery, "ambiguous", "reply_store_ambiguous", &result)
+		}
 		return err
 	}
-	return c.settleAck(ctx, delivery, "completed", "", &result)
+	// The stored reply has settled the delivery; this only adds the native
+	// session to the address, so it is not worth keeping.
+	ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), terminalAckGrace)
+	defer cancel()
+	return c.ack(ackCtx, delivery, "completed", "", &result)
 }
 
-// terminalAckGrace bounds a terminal ack once the worker is shutting down.
-const terminalAckGrace = 5 * time.Second
+// terminalAckGrace bounds a terminal report once the worker is shutting down.
+var terminalAckGrace = 5 * time.Second
 
-// settleAck sends the terminal ack of a delivery whose native run is over. It
-// outlives the worker's context, the way stop() does: SIGTERM must not leave
-// the message accepted under a vanished relay, where its successor waits out
-// the owner grace on agent_messaging_relay_uncertain (feedback 4ecdca3a).
-func (c *relayClient) settleAck(ctx context.Context, delivery *relayDelivery, outcome, code string, result *nativeResult) error {
-	ackCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	defer cancel()
-	stop := context.AfterFunc(ctx, func() { time.AfterFunc(terminalAckGrace, cancel) })
-	defer stop()
-	return c.ack(ackCtx, delivery, outcome, code, result)
+// settle ends a delivery without an answer. It outlives the worker's context:
+// SIGTERM must not leave the message accepted under a vanished relay, where
+// its successor waits out the owner grace on agent_messaging_relay_uncertain
+// (feedback 4ecdca3a).
+func (c *relayClient) settle(ctx context.Context, delivery *relayDelivery, outcome, code string, result *nativeResult) error {
+	return c.report(ctx, delivery, "ack", ackBody(delivery, outcome, code, result))
 }
 
 func (c *relayClient) runNative(ctx context.Context, cfg *config.Config, delivery *relayDelivery, upstream string, alreadyAccepted bool) nativeResult {
@@ -681,9 +688,9 @@ func (c *relayClient) runNative(ctx context.Context, cfg *config.Config, deliver
 			return result
 		}
 	}
+	result.Accepted = true
 	if err := startNativeCommand(cmd); err != nil {
 		result.Err = err
-		_ = c.settleAck(ctx, delivery, "dead", "native_start_failed_after_accept", nil)
 		return result
 	}
 	result.Started = true
@@ -844,7 +851,7 @@ func (c *relayClient) renew(ctx context.Context, delivery *relayDelivery) error 
 	return c.relayPost(ctx, "/deliveries/"+url.PathEscape(delivery.MessageID)+"/renew", map[string]any{"claim_id": delivery.ClaimID}, &out)
 }
 
-func (c *relayClient) ack(ctx context.Context, delivery *relayDelivery, outcome, code string, result *nativeResult) error {
+func ackBody(delivery *relayDelivery, outcome, code string, result *nativeResult) map[string]any {
 	body := map[string]any{"claim_id": delivery.ClaimID, "outcome": outcome}
 	if code != "" {
 		body["error_code"] = code
@@ -855,6 +862,12 @@ func (c *relayClient) ack(ctx context.Context, delivery *relayDelivery, outcome,
 	if result != nil && result.UpstreamSessionID != "" {
 		body["upstream_session_id"] = result.UpstreamSessionID
 	}
+	return body
+}
+
+// ack sends one receipt. Terminal outcomes go through settle.
+func (c *relayClient) ack(ctx context.Context, delivery *relayDelivery, outcome, code string, result *nativeResult) error {
+	body := ackBody(delivery, outcome, code, result)
 	var out map[string]any
 	err := c.relayPost(ctx, "/deliveries/"+url.PathEscape(delivery.MessageID)+"/ack", body, &out)
 	if err != nil && outcome == "accepted" {
@@ -872,20 +885,18 @@ func (c *relayClient) ack(ctx context.Context, delivery *relayDelivery, outcome,
 	return nil
 }
 
-func (c *relayClient) storeCompletion(ctx context.Context, delivery *relayDelivery, suffix string, body any, out any) error {
-	// Native execution has finished, but its result still belongs to this claim.
-	// Keep that lease alive through slow storage and lost-response retries. The
-	// native runner's renewal loop ends when its child exits.
+// keepLease renews the claim while its finished result is being stored; the
+// renewal of the native run ended with its child. A connection that owns its
+// deliveries needs none.
+func (c *relayClient) keepLease(ctx context.Context, delivery *relayDelivery) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
-	every := paceOr(c.completionRenewEvery, deliveryRenewEvery)
 	go func() {
 		defer close(done)
 		if c.connectionOwned.Load() {
-			<-ctx.Done()
 			return
 		}
-		ticker := time.NewTicker(every)
+		ticker := time.NewTicker(paceOr(c.completionRenewEvery, deliveryRenewEvery))
 		defer ticker.Stop()
 		for {
 			select {
@@ -900,34 +911,17 @@ func (c *relayClient) storeCompletion(ctx context.Context, delivery *relayDelive
 			}
 		}
 	}()
-	defer func() { cancel(); <-done }()
-	for {
-		err := c.relayPost(ctx, suffix, body, out)
-		if err == nil {
-			return nil
-		}
-		var apiErr *APIError
-		if errors.As(err, &apiErr) && (apiErr.Status == 400 || apiErr.Status == 401 || apiErr.Status == 403 || apiErr.Status == 404 || apiErr.Status == 409 || apiErr.Status == 422) {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(time.Second):
-		}
-	}
+	return func() { cancel(); <-done }
 }
 
 func (c *relayClient) completeTask(ctx context.Context, delivery *relayDelivery, report *taskResult, result *nativeResult) error {
 	if delivery.WorkKind == "" {
-		return c.ack(ctx, delivery, "completed", "", result)
+		return c.settle(ctx, delivery, "completed", "", result)
 	}
 	if report == nil {
 		report = unknownResult()
 	}
-	body := map[string]any{"claim_id": delivery.ClaimID, "outcome": "completed", "task_result": report, "upstream_session_id": emptyToNil(result.UpstreamSessionID)}
-	var out map[string]any
-	return c.storeCompletion(ctx, delivery, "/deliveries/"+url.PathEscape(delivery.MessageID)+"/ack", body, &out)
+	return c.report(ctx, delivery, "ack", map[string]any{"claim_id": delivery.ClaimID, "outcome": "completed", "task_result": report, "upstream_session_id": emptyToNil(result.UpstreamSessionID)})
 }
 
 func (c *relayClient) stop(ctx context.Context) error {
@@ -1150,32 +1144,36 @@ func relayNotPersistent(err error) bool {
 	return errors.As(err, &apiErr) && apiErr.Code == "agent_messaging_relay_not_persistent"
 }
 
-func retryDelay(err error) time.Duration {
+// retryHint is how long the server asks to stay away: its Retry-After, or half
+// a minute for a refusal that only time or an operator ends. Zero leaves the
+// delay to the caller's own backoff.
+func retryHint(err error) time.Duration {
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) {
-		return 3 * time.Second
+		return 0
 	}
-	// Being rate limited is the one failure a 3-second retry actively makes
-	// worse: every attempt spends more of the budget that is already gone, so
-	// the relay keeps itself locked out. Honour the server's Retry-After when
-	// it sent one, clamped so neither a tiny nor an absurd value gets through.
-	if apiErr.Status == http.StatusTooManyRequests {
-		if hint := apiErr.RetryAfter; hint > 0 {
-			return min(max(hint, 5*time.Second), 5*time.Minute)
-		}
-		return 30 * time.Second
+	// Being rate limited is the one failure a fast retry makes worse: every
+	// attempt spends more of the budget that is already gone. The clamp keeps
+	// a tiny hint from reopening that loop and an absurd one from parking the
+	// relay.
+	if apiErr.RetryAfter > 0 {
+		return min(max(apiErr.RetryAfter, 5*time.Second), 5*time.Minute)
 	}
-	// A shut door, not a transient fault. An insecure host outside its allowed
-	// window is refused for as long as the window stays closed, which is
-	// minutes to hours; retrying every 3 seconds would make every such host
-	// hammer the API and burn its own request-rate budget for nothing.
-	// Uncertain relay ownership also requires reconciliation, not fast retries.
+	// A closed allowed window or the disabled switch lasts minutes to hours,
+	// and uncertain relay ownership needs reconciliation first.
 	switch {
-	case apiErr.Code == "agent_messaging_disabled",
+	case apiErr.Status == http.StatusTooManyRequests,
+		apiErr.Code == "agent_messaging_disabled",
 		apiErr.Code == "agent_messaging_insecure_window_closed",
-		apiErr.Code == "agent_messaging_relay_uncertain",
-		apiErr.Status == http.StatusServiceUnavailable:
+		apiErr.Code == "agent_messaging_relay_uncertain":
 		return 30 * time.Second
+	}
+	return 0
+}
+
+func retryDelay(err error) time.Duration {
+	if hint := retryHint(err); hint > 0 {
+		return hint
 	}
 	return 3 * time.Second
 }

@@ -417,14 +417,8 @@ func (r *autoReceiver) rebindKimiNative(ctx context.Context, nativeID string) er
 	r.tracker.mu.Unlock()
 	for id, p := range pending {
 		p.opMu.Lock()
-		err := r.tracker.acknowledge(ctx, id, p, "ambiguous", "native_session_changed")
-		if err == nil {
-			r.tracker.drop(id, p)
-		}
+		r.tracker.settleAmbiguous(ctx, id, p, "native_session_changed")
 		p.opMu.Unlock()
-		if err != nil {
-			return err
-		}
 	}
 	r.mu.Lock()
 	r.pendingPortal, r.portalReplyBody = nil, nil

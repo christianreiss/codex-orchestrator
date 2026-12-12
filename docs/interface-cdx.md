@@ -1737,7 +1737,16 @@ terminal message. Disabling the fleet switch or removing host eligibility revoke
 cancels queued or leased work, marks accepted work ambiguous, and cancels open
 conversations; re-enable starts a clean boundary with no automatic replay.
 
-The worker has no listener and persists only opaque instance/deployment ids in
+The answer and the terminal receipt of a finished run are written to
+`~/.cxx/receipts/<server digest>/deliveries/` (0600) before the first attempt and
+repeated with the same claim and client message ID until the server stored or refused
+them. What a stopping worker leaves open is sent after the next registration of the same
+relay; the run behind it never starts again. A file goes with the server's final answer,
+after seven days, or when more than 256 wait; each such drop and each refusal is logged
+with the message ID. A managed session repeats its `ambiguous` receipts the same way in
+memory, because the server settles what a finished session leaves open.
+
+The worker has no listener and otherwise persists only opaque instance/deployment ids in
 `~/.cxx/agent`. Linux uses a systemd user unit and macOS a LaunchAgent. Routine
 cron reconciliation is idempotent and does not restart an unchanged active
 worker; a changed binary/unit is restarted deliberately. An install that runs
