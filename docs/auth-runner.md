@@ -374,8 +374,8 @@ instead.
 - `AUTH_RUNNER_VERIFY_MAX_INTERVAL_SECONDS` (API): ceiling for the dynamic probe schedule. Default: `21600` (6h). The re-check interval grows with how long the credential has been proven good; successful gateway traffic also counts as proof and advances `runner_last_check*` without a probe.
 - `AUTH_RUNNER_IP_BYPASS` / `AUTH_RUNNER_BYPASS_SUBNETS` (API): controls runner CIDR IP-bypass behavior in host authentication.
 - `CODEX_SYNC_BASE_URL` (runner container): used by runner probe process; fallback in runner code is `http://api`.
-- `RUNNER_HOME_PARENT` (runner container): parent directory for isolated temp homes used by runner Codex calls. The bundled image sets this to `/dev/shm`.
-- `RUNNER_CODEX_PROBE_MODEL` (runner container): model passed as `--model` to the Codex "Reply Banana" probe. Code default: `gpt-6-astra`; a value that is blank after trimming drops the flag and lets the CLI pick.
+- `RUNNER_HOME_PARENT` (runner container): parent directory for isolated temp homes used by runner Codex calls. The bundled image sets this to `/dev/shm`, `docker-compose.yml` to `/runs`.
+- `RUNNER_CODEX_PROBE_MODEL` (runner container): set as `AUTH_RUNNER_CODEX_PROBE_MODEL` in `.env`; model passed as `--model` to the Codex "Reply Banana" probe. Code default: `gpt-6-astra`; a value that is blank after trimming drops the flag and lets the CLI pick.
 - `ANTHROPIC_API_BASE` (runner container): base URL of the API-key half of `POST /verify-claude`. Code default: `https://api.anthropic.com`, with trailing slashes stripped.
 - `RUNNER_SHARED_SECRET` (runner container): validates incoming `X-Runner-Auth` for every POST — `/verify`, `/verify-claude`, `/refresh-claude`, `/refresh-codex`, `/skills/generate`, `/skills/assist`, `/projects/assist`, and `/exec`.
 
@@ -425,6 +425,21 @@ docker run --rm --network none --entrypoint python <runner image> /app/probe_no_
 ```
 
 The image build itself fails when a new Codex pin refuses one of the switches.
+
+## Container limits
+
+`docker-compose.yml` confines `auth-runner` like the other containers: read-only
+root, no capabilities, `no-new-privileges`, bounded log. Writable are only two
+in-memory paths: `/tmp` (64 MB) and
+`/runs` (1 GB, private to the runner user: the home of every run, removed when the run ends).
+Both count against the memory limit. (Docker also leaves its default, unused
+64 MB `/dev/shm`.)
+
+| `.env` | Default | Meaning |
+| --- | --- | --- |
+| `AUTH_RUNNER_MEMORY` | `8g` | Memory of all parallel CLI runs together. One run takes roughly 150-400 MB; above the limit the kernel ends a run, and the caller gets an error. |
+| `AUTH_RUNNER_CPUS` | `2` | CPUs for all runs together; one run needs about one second of CPU time. Docker refuses a value above the host's CPU count. |
+| `RUNNER_MAX_IMAGES`, `RUNNER_MAX_IMAGE_BYTES`, `RUNNER_MAX_IMAGE_TOTAL_BYTES` | 8, 10 MB, 32 MB | Image limits of one `/exec` request. |
 
 ## Kimi execution isolation
 

@@ -69,7 +69,7 @@ test in `test_advisor_bootstrap.py` and errors most others.
 - `CODEX_SYNC_BASE_URL` (optional) — passed to the probe process; defaults to `http://api` when unset.
 - `ANTHROPIC_API_BASE` (optional) — Anthropic API base URL used by `POST /verify-claude`; defaults to `https://api.anthropic.com`.
 - `RUNNER_SHARED_SECRET` (required) — every POST and `GET /chatty/capabilities` require header `X-Runner-Auth` with an exact secret match. The guard fails closed: a wrong or missing header returns HTTP 401, and an unset `RUNNER_SHARED_SECRET` returns HTTP 500 rather than skipping auth. `GET /health` and the readiness GETs answer without the secret.
-- `RUNNER_HOME_PARENT` (optional) — parent directory for the isolated temporary runner `$HOME`; the bundled image sets it to `/dev/shm`, which is writable in the hardened container while still avoiding CLI homes under `/tmp`.
+- `RUNNER_HOME_PARENT` (optional) — parent directory for the isolated temporary runner `$HOME`; the bundled image sets it to `/dev/shm`, `docker-compose.yml` to `/runs`. With `/tmp` that is the only writable path of the confined container (`docs/auth-runner.md` → *Container limits*).
 - `RUNNER_REQUIRED_ENGINES` (optional) — comma-separated engines that must be installed and answering `--version` before the process serves traffic; the bundled image sets it to `codex,claude,grok,kimi`. Unset means "whatever is installed is fine", which suits a source checkout but never an image. An unknown name here is a startup error, not a warning.
 - `RUNNER_MAX_IMAGES` (optional, default `8`) — how many images one `/exec` request may attach.
 - `RUNNER_MAX_IMAGE_BYTES` (optional, default `10485760`) — per-image ceiling. For a data URL the encoded length is checked *before* decoding, so an oversized payload is refused without being materialized in memory.
@@ -167,7 +167,7 @@ Request body:
 Fields:
 - `auth_json` (required object) — written to `~/.codex/auth.json` for the probe and resolved exactly like native Codex. Explicit `auth_mode:"apikey"` requires top-level `OPENAI_API_KEY`; explicit `chatgpt` / `chatgptAuthTokens` requires `tokens.access_token`. With no mode, native inference selects personal-access-token/Bedrock first (unsupported here), then a present top-level `OPENAI_API_KEY`, otherwise ChatGPT tokens. The API normalizes legacy `tokens.openai_api_key` / `auths.api.openai.com.token` inputs into one native mode before calling the runner.
 - `timeout_seconds` (optional float) — probe timeout in seconds; defaults to 8.0 when omitted.
-- `RUNNER_CODEX_PROBE_MODEL` (environment) — model used for the Codex “Reply Banana” probe; defaults to `gpt-6-astra`.
+- `RUNNER_CODEX_PROBE_MODEL` (environment; `AUTH_RUNNER_CODEX_PROBE_MODEL` in `.env`) — model used for the Codex “Reply Banana” probe; defaults to `gpt-6-astra`.
 
 Example:
 
