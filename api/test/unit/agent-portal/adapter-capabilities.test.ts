@@ -29,7 +29,7 @@ describe('adapter capabilities shared with the wrapper', () => {
   });
 
   it('keeps every protocol of the launch across a later bind', () => {
-    const launch = { ...sent.session, ...sent.launch, supervisor_model: 'opus' };
+    const launch: Record<string, unknown> = { ...sent.session, ...sent.launch, supervisor_model: 'opus' };
     const bound = { ...sent.session, listen: true, ...launchCapabilities(launch) };
     // control_state_protocol is negotiated at registration and not read later.
     const { control_state_protocol: _negotiated, ...kept } = launch;
