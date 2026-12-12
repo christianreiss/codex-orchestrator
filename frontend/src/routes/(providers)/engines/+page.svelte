@@ -14,6 +14,7 @@
   import { advancedEngineForHash, movedAnchorTarget, tabEngineForHash } from "$lib/components/engines/engine-anchors";
   import { ENGINES, ENGINE_META, isEngine, type Engine } from "$lib/constants/engines";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
+  import { scrollToAnchor } from "$lib/utils/anchor";
 
   const fleet = useFleetEngines();
 
@@ -49,9 +50,7 @@
     await tick();
     // Forms above the target load after the first paint and push it down, so
     // scroll again once they have settled. Tab and Advanced are already open.
-    for (const delay of [0, 250, 700]) {
-      setTimeout(() => requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: "start" })), delay);
-    }
+    scrollToAnchor(id);
   }
 
   // A client-side navigation to another section of this page (the command palette's

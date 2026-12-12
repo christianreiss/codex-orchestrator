@@ -4,6 +4,7 @@
   import { page } from "$app/state";
   import { PageShell } from "$lib/components/page";
   import { authStore } from "$lib/stores/auth";
+  import { scrollToAnchor } from "$lib/utils/anchor";
   import * as Tabs from "$lib/components/ui/tabs";
   import { SETTINGS_GROUPS, SETTINGS_GROUP_LABEL, isSettingsGroup, settingsGroupForHash, type SettingsGroup } from "$lib/components/settings/settings-anchors";
   import HostsTab from "$lib/components/settings/tabs/HostsTab.svelte";
@@ -37,9 +38,7 @@
     if (!id) return;
     await tick();
     // Rows above the target load after the first paint and push it down: scroll again once they settle.
-    for (const delay of [0, 250, 700]) {
-      setTimeout(() => requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: "start" })), delay);
-    }
+    scrollToAnchor(id);
   }
 
   // A client-side navigation (the command palette) changes the hash without `hashchange`.

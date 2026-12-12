@@ -28,6 +28,7 @@
   import { loadFailure } from "$lib/api/access-denied";
   import { engineActiveQuery } from "$lib/api/settings";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
+  import { scrollToAnchor } from "$lib/utils/anchor";
 
   const qc = useQueryClient();
   // Same key as the fleet store, so Refresh re-reads which engines belong to the fleet.
@@ -72,7 +73,7 @@
       void goto(`${query ? `?${query}` : page.url.pathname}#${target}`, { replaceState: true, noScroll: true, keepFocus: true }).then(async () => {
         await tick();
         // Sections above the target load after the first paint and push it down: scroll again once settled.
-        for (const delay of [0, 250, 700]) setTimeout(() => document.getElementById(target)?.scrollIntoView({ block: "start" }), delay);
+        scrollToAnchor(target);
       });
     });
   });

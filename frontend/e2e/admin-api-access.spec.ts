@@ -504,7 +504,8 @@ test('Change backend: a gateway key switches at once, keeps its fallback and ask
 test('Routing reflows at 320 px with the Answered by column reachable', async ({ page }) => {
   await fixture(page, { sources: { anthropic: 'upstream', grok: 'upstream' }, fallbacks: { grok: 'emulated' }, usable: { anthropic: 1 } });
   await page.setViewportSize({ width: 320, height: 800 });
-  await page.goto('/admin/api-keys?tab=routing#exposed-apis');
+  // Without the hash: a linked section is scrolled to again while the page settles, against this test's own scrolling.
+  await page.goto('/admin/api-keys?tab=routing');
   const select = backendMenu(page, '/grok/v1');
   await select.scrollIntoViewIfNeeded();
   await expect(select).toBeInViewport();
