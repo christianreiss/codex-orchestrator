@@ -214,7 +214,7 @@ Options
   -h, --help                 This text.
 
 Steps, in order
-  prereqs secrets urls dataroot tls wrappers datatier schema apptier signer
+  prereqs secrets urls dataroot tls wrappers datatier schema signer apptier
   owner verify
 
 Examples
@@ -378,12 +378,30 @@ ENV_PATH=""
 
 env_get() { instance_env_get "$1"; }
 
+# Writes a value so that `env_get` and Docker Compose both read back exactly it.
+# Compose expands `$` and cuts at ` #` unless the value is in single quotes, and
+# neither reader has an escape the other one knows.
+ENV_QUOTED=""
+env_quote() {
+  local key="$1" value="$2"
+  if [[ "$value" != *[$'\n\r']* ]]; then
+    if [[ "$value" != *[[:space:]\$\#\"]* && "$value" != \'* ]]; then
+      ENV_QUOTED="$value"; return 0
+    elif [[ "$value" != *\'* && "$value" != *\\ ]]; then
+      ENV_QUOTED="'$value'"; return 0
+    fi
+  fi
+  fatal "$key cannot be stored in $ENV_PATH: use one line, and do not combine ' or a final \\ with spaces, \$, # or \""
+}
+
 env_set() {
-  local key="$1" value="$2" tmp
+  local key="$1" tmp
   (( DRY_RUN )) && { info "would set $key"; return 0; }
+  env_quote "$key" "$2"
   tmp="$(mktemp)"
-  awk -v k="$key" -v v="$value" '
-    BEGIN { done=0; re="^[ \t]*#?[ \t]*" k "=" }
+  # Through the environment: `awk -v` would interpret backslashes.
+  ENV_SET_KEY="$key" ENV_SET_VALUE="$ENV_QUOTED" awk '
+    BEGIN { done=0; k=ENVIRON["ENV_SET_KEY"]; v=ENVIRON["ENV_SET_VALUE"]; re="^[ \t]*#?[ \t]*" k "=" }
     $0 ~ re { if (!done) { print k "=" v; done=1; next } }
     { print }
     END { if (!done) print k "=" v }
@@ -696,23 +714,34 @@ step_dataroot() {
   [[ "$chosen" != /* ]] && chosen="$ROOT_DIR/${chosen#./}"
 
   if (( ! DRY_RUN )); then
-    mkdir -p "$chosen"/{store,store/sql,store/logs,store/transfers,store/agent-chat,store/advisor,store/slop,mysql_data,caddy/tls,backups} ||
+    mkdir -p "$chosen"/{store,store/transfers,store/agent-chat,store/advisor,store/slop,mysql_data,caddy/tls} ||
       fatal "cannot create data directories under $chosen (try sudo, or pick a writable path)"
     # Deliberately not `chmod -R` over the whole store: the wrapper signing key
     # lives under it at mode 0600, and a recursive widen would quietly publish
     # this installation's private key to every local user. Directories only.
-    find "$chosen/store" "$chosen/caddy" "$chosen/backups" \
+    find "$chosen/store" "$chosen/caddy" \
       -type d -not -path "*/wrapper/v2/keys*" -not -path "*/agent-chat*" -not -path "*/advisor*" -not -path "*/slop*" -exec chmod 775 {} + 2>/dev/null || true
     # Private runtime files are written by the API and media worker (uid 10001).
     # Keep the rest of the store root-owned and preserve existing media modes.
-    for runtime_directory in "$chosen/store/transfers" "$chosen/store/agent-chat" "$chosen/store/advisor" "$chosen/store/slop" "$chosen/store/slop/runs"; do
-      mkdir -p "$runtime_directory"
-      chown 10001:10001 "$runtime_directory" 2>/dev/null ||
-        warn "could not chown $runtime_directory to 10001:10001; runtime uploads will fail until it is owned by the container user"
-      chmod 700 "$runtime_directory" 2>/dev/null || true
+    local runtime_path foreign="" quoted
+    # Fail harmlessly when the path already belongs to the container user.
+    mkdir -p "$chosen/store/slop/runs" 2>/dev/null || true
+    (umask 077; : >> "$chosen/store/.control-plane-owner.lock") 2>/dev/null || true
+    for runtime_path in "$chosen"/store/{slop/runs,slop,transfers,agent-chat,advisor,.control-plane-owner.lock}; do
+      [[ ! -d "$runtime_path" ]] || chmod 700 "$runtime_path" 2>/dev/null || true
+      chown 10001:10001 "$runtime_path" 2>/dev/null && continue
+      # Without root, slop/runs cannot be looked up once slop itself is right.
+      [[ "$runtime_path" == */slop/runs ]] && continue
+      [[ "$(stat -c '%u:%g' "$runtime_path" 2>/dev/null)" == 10001:10001 ]] && continue
+      printf -v quoted '%q' "$runtime_path"
+      foreign+=" $quoted"
     done
   fi
+  # Recorded before a possible stop, so the next run offers the same path.
   env_set DATA_ROOT "$chosen"
+  [[ -z "${foreign:-}" ]] ||
+    fatal "the containers run as uid 10001 and need to own their data; only root can give them away. Run this, then repeat the same command:
+        sudo chown -R 10001:10001$foreign"
   DATA_ROOT_RESOLVED="$chosen"
   step_done "$chosen"
 }
@@ -1038,7 +1067,7 @@ build_wrapper_matrix() {
   # which sits under DATA_ROOT, *outside* the repo. Mounting the key directory
   # explicitly rather than rewriting its path into /src matters: a path that
   # does not resolve makes the Makefile's `base64` fail silently, and the build
-  # falls back to the tracked CI public key. That produces four binaries that
+  # falls back to the tracked CI public key. That produces binaries that
   # look fine and trust the wrong installation.
   #
   # Running as the invoking user keeps the published binaries owned by whoever
@@ -1092,7 +1121,7 @@ step_schema() {
 }
 
 step_apptier() {
-  (( DRY_RUN )) && { step_skipped "would start api, media-worker, slop-worker and configured caddy"; return 0; }
+  (( DRY_RUN )) && { step_skipped "would start api, media-worker, slop-worker, auth-login and configured caddy"; return 0; }
   if [[ -z "$OWNER_CUTOVER_DIR" ]]; then
     instance_compose_init
     owner_cutover_prepare || fatal "writer quiescence failed"
@@ -1104,8 +1133,14 @@ step_apptier() {
   info "starting ${services[*]}"
   compose "${up[@]}" "${services[@]}" >&2 ||
     fatal "the API or a worker did not become healthy; check \`docker compose logs api media-worker slop-worker\`"
+  # Optional: without it only "Sign in here" on the Accounts page is missing.
+  local login="" login_up=(up -d)
+  [[ " ${up[*]} " != *" --wait "* ]] || login_up+=(--wait --wait-timeout 120)
+  info "starting auth-login"
+  if compose "${login_up[@]}" auth-login >&2; then login=", console sign-in ready"
+  else warn "auth-login did not become healthy; signing in to a provider from the console stays unavailable. \`docker compose logs auth-login\`"; fi
   # Provider usage deadlines run inside the API owner.
-  step_done "api healthy"
+  step_done "api healthy$login"
 }
 
 step_signer() {
@@ -1263,6 +1298,25 @@ run_checks() {
 
 # ─── doctor ──────────────────────────────────────────────────────────────────
 
+# The API names its own failing checks; the other containers are only visible
+# from here. auth-login is optional, so its absence is a warning.
+check_containers() {
+  local services service id state level broken=0
+  services="$(compose config --services 2>/dev/null)" || { fail "docker compose cannot read the configuration"; return 1; }
+  for service in $services; do
+    [[ "$service" != api ]] || continue
+    id="$(compose ps --all -q "$service" 2>/dev/null | head -n 1)"
+    state=missing
+    [[ -z "$id" ]] ||
+      state="$(docker inspect --format '{{.State.Status}}{{if .State.Health}} {{.State.Health.Status}}{{end}}' "$id" 2>/dev/null || echo unknown)"
+    case "$state" in "running healthy"|running) good "container $service"; continue ;; esac
+    level=fail
+    if [[ "$service" == auth-login ]]; then level=warn; else broken=1; fi
+    "$level" "container $service is $state — \`docker compose logs $service\`, then \`bin/orchestrator start\`"
+  done
+  return "$broken"
+}
+
 cmd_doctor() {
   banner
   ui "  Diagnosis"
@@ -1290,6 +1344,16 @@ cmd_doctor() {
 
   [[ -z "$(env_get AUTH_ENCRYPTION_KEY || true)" ]] &&
     { fail "AUTH_ENCRYPTION_KEY is unset — the API cannot boot; \`bin/install.sh --only secrets\`"; failed=1; }
+
+  # docker-compose.yml falls back to the same published values.
+  local pair secret
+  for pair in DB_PASSWORD:codex-pass DB_ROOT_PASSWORD:root-pass; do
+    secret="$(env_get "${pair%%:*}" || true)"
+    [[ -n "$secret" && "$secret" != "${pair#*:}" ]] ||
+      warn "${pair%%:*} is the published default; change it in MySQL (ALTER USER) and in $ENV_PATH"
+  done
+
+  if docker info >/dev/null 2>&1; then check_containers || failed=1; fi
 
   # Everything above works with the stack down. Everything below needs the API,
   # and being down is exactly when someone runs doctor — so a missing API is one

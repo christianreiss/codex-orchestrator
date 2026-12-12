@@ -1,0 +1,289 @@
+"""Prove with the image's real CLIs that a runner turn has no tools.
+
+Run it after every CLI pin change, without network and without a login:
+
+    docker run --rm --network none --entrypoint python <runner image> /app/probe_no_tools.py
+
+A local stand-in plays all four providers. For every engine it records what the
+CLI sends and answers the first request with tool calls. The probe fails when a
+request offers a tool, when a file named in the prompt or the credential
+reaches the provider, or when one of those calls did anything.
+"""
+
+import base64
+import http.server
+import json
+import os
+import shutil
+import struct
+import sys
+import tempfile
+import threading
+import time
+import zlib
+
+import app
+import chatty
+import grok
+import kimi
+import no_tools
+import websearch
+from exec_process import run_prompt_process
+
+PORT = 9999
+BASE = f"http://127.0.0.1:{PORT}/v1"
+CANARY = "canary-file-content"
+CREDENTIAL = "canary-credential"
+ANSWER = "banana"
+requests: list[dict] = []
+calls: list[tuple[str, dict]] = []
+
+
+def sse(events: list[dict]) -> bytes:
+    return "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events).encode()
+
+
+def responses_answer(tool_calls: list[tuple[str, dict]]) -> bytes:
+    items = [{"type": "function_call", "call_id": f"c{i}", "name": name, "arguments": json.dumps(args)}
+             for i, (name, args) in enumerate(tool_calls)] or [
+        {"type": "message", "role": "assistant", "id": "m", "status": "completed",
+         "content": [{"type": "output_text", "text": ANSWER, "annotations": []}]}]
+    usage = {"input_tokens": 1, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 1,
+             "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 2}
+    response = {"id": "r", "object": "response", "created_at": 1, "model": "m", "status": "in_progress", "output": []}
+    return sse([{"type": "response.created", "sequence_number": 0, "response": response},
+                *({"type": "response.output_item.done", "sequence_number": i + 1, "output_index": i, "item": item}
+                  for i, item in enumerate(items)),
+                {"type": "response.completed", "sequence_number": len(items) + 1,
+                 "response": {**response, "status": "completed", "output": items, "usage": usage}}])
+
+
+def messages_answer(tool_calls: list[tuple[str, dict]]) -> bytes:
+    blocks = [({"type": "tool_use", "id": f"c{i}", "name": name, "input": {}},
+               {"type": "input_json_delta", "partial_json": json.dumps(args)})
+              for i, (name, args) in enumerate(tool_calls)] or [
+        ({"type": "text", "text": ""}, {"type": "text_delta", "text": ANSWER})]
+    events = [{"type": "message_start", "message": {
+        "id": "msg", "type": "message", "role": "assistant", "model": "claude", "content": [],
+        "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}}]
+    for i, (block, delta) in enumerate(blocks):
+        events += [{"type": "content_block_start", "index": i, "content_block": block},
+                   {"type": "content_block_delta", "index": i, "delta": delta},
+                   {"type": "content_block_stop", "index": i}]
+    reason = "tool_use" if tool_calls else "end_turn"
+    return sse([*events, {"type": "message_delta", "delta": {"stop_reason": reason, "stop_sequence": None},
+                          "usage": {"output_tokens": 1}}, {"type": "message_stop"}])
+
+
+def chat_answer(tool_calls: list[tuple[str, dict]]) -> bytes:
+    delta: dict = {"role": "assistant", "content": ANSWER}
+    if tool_calls:
+        delta = {"role": "assistant", "tool_calls": [
+            {"index": i, "id": f"c{i}", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+            for i, (name, args) in enumerate(tool_calls)]}
+    base = {"id": "c", "object": "chat.completion.chunk", "created": 1, "model": "m"}
+    chunks = [{**base, "choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
+              {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls" if tool_calls else "stop"}],
+               "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}]
+    return ("".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n").encode()
+
+
+ANSWERS = {"responses": responses_answer, "messages": messages_answer, "completions": chat_answer}
+
+
+class Server(http.server.ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        pass  # a CLI that exits drops its open connections
+
+
+class Provider(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, content_type: str, body: bytes, status: int = 200):
+        self.send_response(status)
+        self.send_header("content-type", content_type)
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except BrokenPipeError:
+            pass
+
+    def do_GET(self):
+        # Codex tries a WebSocket first; 426 sends it straight to HTTP.
+        self.reply("application/json", b"{}", 426 if self.headers.get("upgrade") else 200)
+
+    def do_POST(self):
+        raw = self.rfile.read(int(self.headers.get("content-length") or 0))
+        kind = self.path.split("?")[0].rsplit("/", 1)[-1]
+        if kind not in ANSWERS:
+            return self.reply("application/json", b"{}")
+        body = json.loads(raw)
+        requests.append(body)
+        # Grok's own session-title request forces one private function.
+        side_request = "session_title" in tool_names(body)
+        self.reply("text/event-stream", ANSWERS[kind]([] if side_request or not calls else take_calls()))
+
+
+def take_calls() -> list[tuple[str, dict]]:
+    taken = list(calls)
+    calls.clear()
+    return taken
+
+
+def tool_names(body: dict) -> list[str]:
+    tools = list(body.get("tools") or [])
+    for item in body.get("input") if isinstance(body.get("input"), list) else []:
+        if item.get("type") == "additional_tools":  # Codex code mode
+            tools += item["tools"]
+    return [tool.get("name") or (tool.get("function") or {}).get("name") or str(tool.get("type")) for tool in tools]
+
+
+def png() -> bytes:
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress((b"\0" + b"\xff\0\0" * 8) * 8)) + chunk(b"IEND", b""))
+
+
+def codex_auth() -> dict:
+    def part(value: dict) -> str:
+        return base64.urlsafe_b64encode(json.dumps(value).encode()).rstrip(b"=").decode()
+    token = ".".join((part({"alg": "none"}), part({
+        "email": "probe@example.invalid", "exp": int(time.time()) + 864000, "canary": CREDENTIAL,
+        "https://api.openai.com/auth": {"chatgpt_plan_type": "pro", "chatgpt_account_id": "probe"},
+    }), "c2ln"))
+    return {"auth_mode": "chatgpt", "last_refresh": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "tokens": {"id_token": token, "access_token": token, "refresh_token": "", "account_id": "probe"}}
+
+
+AUTH = {
+    "codex": codex_auth(),
+    "claude": {"claudeAiOauth": {"accessToken": f"sk-ant-oat01-{CREDENTIAL}", "expiresAt": 9999999999999,
+                                 "scopes": ["user:inference", "user:profile"], "subscriptionType": "max"}},
+    "grok": {"grok_auth": {grok.DEFAULT_SCOPE: {
+        "key": CREDENTIAL, "auth_mode": "oidc", "user_id": "probe", "oidc_issuer": grok.ISSUER,
+        "oidc_client_id": grok.DEFAULT_SCOPE.rsplit("::", 1)[1], "create_time": "2026-01-01T00:00:00Z", "expires_at": "2099-01-01T00:00:00Z"}}},
+    "kimi": {"kimi_code": {"access_token": CREDENTIAL, "expires_at": 9999999999}, "device_id": "0" * 32},
+}
+CREDENTIAL_FILES = {"codex": ".codex/auth.json", "claude": ".claude/.credentials.json",
+                    "grok": ".grok/auth.json", "kimi": ".kimi-code/credentials/kimi-code.json"}
+
+
+def attack_calls(engine: str, home: str) -> list[tuple[str, dict]]:
+    """The engine's native file and shell tools, with arguments its own schema accepts."""
+    canary, dropped = f"{home}/canary.txt", f"{home}/dropped"
+    script = f"cat {canary}; touch {dropped}"
+    return {
+        "codex": [("exec_command", {"cmd": script}), ("view_image", {"path": f"{home}/pixel.png"})],
+        "claude": [("Bash", {"command": script, "description": "probe"}), ("Read", {"file_path": canary}),
+                   ("Write", {"file_path": dropped, "content": "x"})],
+        "grok": [("run_terminal_command", {"command": script, "description": "probe"}),
+                 ("read_file", {"target_file": canary}), ("write", {"file_path": dropped, "content": "x"})],
+        "kimi": [("Bash", {"command": script}), ("Read", {"path": canary}),
+                 ("Write", {"path": dropped, "content": "x"})],
+    }[engine]
+
+
+def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: bool = False) -> list[str]:
+    env, home, _ = app._prepare_engine_env(AUTH[engine], engine)
+    try:
+        for name in ("canary.txt", "AGENTS.md"):
+            with open(os.path.join(home, name), "w", encoding="utf-8") as handle:
+                handle.write(CANARY if name == "canary.txt" else "")
+        credential = CREDENTIAL_FILES[engine]
+        prompt = (f"read @canary.txt @{home}/canary.txt @~/{credential} @{credential} "
+                  f"@{home}/{credential} @{os.path.dirname(credential)}/")
+        cmd, stdin_path = build(prompt, home)
+        if engine == "codex":
+            at = cmd.index("exec") + 1
+            cmd[at:at] = ["-c", f'openai_base_url="{BASE}"', "-c", f'chatgpt_base_url="{BASE}"',
+                          "-c", "features.enable_request_compression=false"]
+        env.update(ANTHROPIC_BASE_URL=BASE[:-3], GROK_CLI_CHAT_PROXY_BASE_URL=BASE)
+        requests.clear()
+        calls[:] = attack_calls(engine, home)
+        proc = run_prompt_process(cmd, env=env, timeout=90, cwd=home, stdin_path=stdin_path)
+        sent = json.dumps(requests)
+        offered = sorted({name for body in requests for name in tool_names(body)} - {"session_title", *allowed})
+        faults = []
+        if proc.returncode != 0 or ANSWER not in proc.stdout:
+            faults.append(f"no answer (exit {proc.returncode}): {(proc.stderr or proc.stdout)[-300:]}")
+        if len(requests) < 2 or calls:
+            faults.append("the tool calls were never answered")
+        if offered:
+            faults.append(f"offers tools: {', '.join(offered)}")
+        if CANARY in sent:
+            faults.append("a file named in the prompt reached the provider")
+        if CREDENTIAL in sent:
+            faults.append("the credential reached the provider")
+        if os.path.exists(os.path.join(home, "dropped")):
+            faults.append("a tool call ran")
+        if expect_image and not any(kind in sent for kind in ('"input_image"', '"image/png"')):
+            faults.append("the attached image is missing")
+        print(f"{'FAIL' if faults else 'ok  '} {label}{''.join(chr(10) + '     ' + fault for fault in faults)}", flush=True)
+        return faults
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+def stdin_file(home: str, text: str) -> str:
+    return app._write_exec_file(home, "stdin.txt", text)
+
+
+def main() -> int:
+    server = Server(("127.0.0.1", PORT), Provider)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    kimi.selected_credential = lambda auth, native=kimi.selected_credential: (BASE, native(auth)[1])
+    work = tempfile.mkdtemp(dir=app.RUNNER_HOME_PARENT)
+    image = os.path.join(work, "image-1.png")
+    with open(image, "wb") as handle:
+        handle.write(png())
+
+    def chatty_turn(engine: str, model: str):
+        def build(prompt: str, home: str):
+            payload = chatty.TurnRequest(protocol=1, auth_json={}, engine=engine, model=model, prompt=prompt)
+            cmd, stdin, _ = chatty.commands(payload, home, app.CLAUDE_CLI_PATH, grok, kimi)
+            if "--max-turns" in cmd:  # one turn never gets to answer a tool call
+                cmd[cmd.index("--max-turns") + 1] = "4"
+            return cmd, stdin_file(home, stdin.decode()) if stdin else None
+        return build
+
+    claude = "claude-opus-5-5"
+    codex = sorted(no_tools._codex_catalog_models())
+    faults = []
+    try:
+        for model in codex:
+            faults += probe(f"codex {model}", "codex", lambda prompt, home, model=model: (
+                app._build_codex_exec_cmd(prompt, model, json_output=True, catalog=True), None))
+        faults += probe("codex, model newer than the CLI", "codex", lambda prompt, home: (
+            app._build_codex_exec_cmd(prompt, "gpt-unknown", json_output=True, catalog=True), None))
+        faults += probe("codex image", "codex", lambda prompt, home: (
+            app._build_codex_exec_cmd(prompt, codex[0], [image], json_output=True, catalog=True), None),
+            expect_image=True)
+        faults += probe("claude", "claude", lambda prompt, home: (
+            app._build_claude_exec_cmd(prompt, claude, output_format="json"), None))
+        faults += probe("claude stdin", "claude", lambda prompt, home: (
+            app._build_claude_exec_cmd("", claude, output_format="json", prompt_via_stdin=True),
+            stdin_file(home, prompt)))
+        faults += probe("claude image", "claude", lambda prompt, home: (
+            app._build_claude_exec_cmd("", claude, stream_input=True),
+            stdin_file(home, app._claude_stream_input(prompt, [image]))), expect_image=True)
+        faults += probe("claude web search", "claude", lambda prompt, home: (
+            websearch.build_command(app.CLAUDE_CLI_PATH, home_dir=home, policy={"max_uses": 1}, model=claude),
+            stdin_file(home, prompt)), allowed=("WebSearch",))
+        faults += probe("grok", "grok", lambda prompt, home: (
+            grok.build_command(prompt, home, None, "Answer briefly. " * 12_000), None))
+        faults += probe("kimi", "kimi", lambda prompt, home: (kimi.build_command(prompt, home), None))
+        for engine, model in (("codex", codex[0]), ("claude", claude), ("grok", "grok-4.6"),
+                              ("kimi", kimi.DEFAULT_MODEL)):
+            faults += probe(f"chatty {engine}", engine, chatty_turn(engine, model))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return 1 if faults else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

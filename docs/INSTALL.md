@@ -13,7 +13,7 @@ Managed launches receive access-only credentials; the server owns refresh. See
 
 
 Setting up the Codex Auth stack with Docker, admin login, and the common `cxx`
-wrapper exposed through the `cdx` / `clx` / `cgx` aliases.
+wrapper exposed through the `cdx` / `clx` / `cgx` / `ckx` aliases.
 
 ## Prerequisites
 
@@ -34,8 +34,7 @@ wrapper exposed through the `cdx` / `clx` / `cgx` aliases.
     `X-Forwarded-*` headers (`--tls none`), or
   - the bundled Caddy profile, which serves :443 with ACME or supplied certs.
 - Host paths for persistent data, all created under the data root you choose:
-  `store` (wrapper artifacts, SQL exports, logs), `mysql_data`, `caddy/tls`,
-  `backups`. ACME state lives in the `caddy_data` / `caddy_config` named volumes
+  `store` (wrapper artifacts, uploads), `mysql_data`, `caddy/tls`. ACME state lives in the `caddy_data` / `caddy_config` named volumes
   so certificates survive `docker compose down`.
 
 ## Install
@@ -61,13 +60,13 @@ Twelve, in order, each independently re-runnable:
 | `prereqs` | Checks the host commands listed above and Docker/Compose v2. Reports whether wrapper builds will use the host toolchain or a container. |
 | `secrets` | `.env` from `.env.example` at mode 0600; generates `AUTH_ENCRYPTION_KEY`, `INSTALLATION_ID`, database credentials, and one runner shared secret written to both names. |
 | `urls` | `PUBLIC_BASE_URL`, `CODEX_SYNC_BASE_URL`, and `CADDY_DOMAIN`. (`--runner-url` is accepted and ignored.) |
-| `dataroot` | Prompts for `DATA_ROOT` (default `/var/docker_data/<public host>`) and creates the directory tree. |
+| `dataroot` | Prompts for `DATA_ROOT` (default `/var/docker_data/<public host>`) and creates the directory tree. The containers run as uid 10001 and own a few paths in it, which only root can give away: without root the step stops and prints the one `sudo chown` command to run before repeating the install. |
 | `tls` | `acme`, `file`, `selfsigned` or `none`; sets `TRUST_X_FORWARDED` + `TRUSTED_PROXY_CIDRS` to match. |
-| `wrappers` | Generates this installation's Ed25519 keypair, then cross-compiles and publishes `cxx` for four platforms with that public key baked in. |
+| `wrappers` | Generates this installation's Ed25519 keypair, then cross-compiles and publishes `cxx` for five platforms with that public key baked in. |
 | `datatier` | Builds images, starts `mysql` and `auth-runner`, waits for both to be healthy. |
 | `schema` | `migrate.js --init-schema` — creates the schema on an empty database, then migrates. |
 | `signer` | Imports the private signing key encrypted into the database, then deletes the plaintext copy. |
-| `apptier` | Starts `api`, `media-worker`, and configured `caddy`, waiting for health when Compose supports it. Provider usage runs inside the API owner. Starts only — image building happens in `datatier`. |
+| `apptier` | Starts `api`, `media-worker`, `slop-worker` and configured `caddy`, waiting for health when Compose supports it, then `auth-login` (console sign-in), which may fail without stopping the install. Provider usage runs inside the API owner. Starts only — image building happens in `datatier`. |
 | `owner` | Creates the first owner through the one-time claim and signs it in. |
 | `verify` | `/healthz`, all six critical `/readyz` checks, and the public URL. |
 
@@ -136,13 +135,18 @@ bin/install.sh print-env    # resolved configuration, secrets masked
 ```
 
 `doctor` works with the stack down: it reports what it can reach and names the
-API as unreachable rather than failing inside it.
+API as unreachable rather than failing inside it. It checks every container (a
+stopped `auth-login` is a warning: only console sign-in is missing) and warns
+when a database password is still the published default.
 
 ### Notes
 
-- The default data root is `/var/docker_data/codex-auth.example.com`. Override
-  with `--data-root` when running as non-root or keeping data inside the repo for
-  a throwaway VM; use a dedicated path for anything real.
+- The default data root is `/var/docker_data/<public host>`. Override with
+  `--data-root` when running as non-root or keeping data inside the repo for a
+  throwaway VM; use a dedicated path for anything real.
+- `.env` holds each value on one line. The installer quotes what Compose would
+  otherwise change (`$`, `#`, spaces) and refuses the few combinations with `'`
+  or a final `\` that no quoting keeps.
 - First build pulls `mysql:8.4`, `node:22-alpine`, `python:3.12-slim` and
   `caddy:2`. Expect a few minutes.
 - Building the API image typechecks the API and builds the admin console, one
@@ -342,6 +346,7 @@ The installer does this. To do it yourself:
 docker compose up -d --wait mysql auth-runner
 docker compose run --rm -T api node migrate.js --init-schema
 docker compose up -d --wait --wait-timeout 420 api media-worker slop-worker
+docker compose up -d auth-login
 ```
 
 The API listens only after it has loaded owner state, which took about two
@@ -386,7 +391,7 @@ tag. Backups belong to the host backup system and git is the rollback: deploy an
 earlier commit. `--no-backup` is accepted and ignored; `--backup` was removed.
 
 It also publishes the `cxx` wrapper matrix. When `VERSION` in
-`wrappers/Makefile` is not yet the served version, it builds all four platforms
+`wrappers/Makefile` is not yet the served version, it builds all five platforms
 in the `wrappers/Dockerfile.build` toolchain container (no Go, make or python
 build tooling needed on the host beyond `python3`), embeds the database's single
 active signing key and proves every binary carries it, publishes into the
@@ -396,7 +401,7 @@ if wrapper sources changed since the served binary's commit without a
 `VERSION` bump it warns and continues. `--skip-wrappers` opts out, and the step
 refuses to run while a signing-key rotation leaves more than one active key.
 
-- Starts `api`, `auth-runner`, `mysql`, and `media-worker`. Add `--profile caddy`
+- Starts `api`, `auth-runner`, `auth-login`, `mysql`, `media-worker` and `slop-worker`. Add `--profile caddy`
   for the TLS proxy.
 - API defaults to `http://localhost:8488`.
 - Setup wizard: `/admin/setup`. Nine steps from a bare console to a configured

@@ -102,8 +102,8 @@ export interface ClaudeTurnOptions {
   webSearch?: WebSearchPolicy;
   /**
    * A turn of the gateway tool protocol (`gateway-tools/`): the client's tools
-   * are in the system instruction, so the runner starts the CLI without its
-   * own built-in tools where the CLI allows that (Claude).
+   * are in the system instruction. The CLI never has tools of its own; the
+   * runner only logs the turn as one.
    */
   toolTurn?: boolean;
   /**

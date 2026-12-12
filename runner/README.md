@@ -69,7 +69,7 @@ test in `test_advisor_bootstrap.py` and errors most others.
 - `CODEX_SYNC_BASE_URL` (optional) — passed to the probe process; defaults to `http://api` when unset.
 - `ANTHROPIC_API_BASE` (optional) — Anthropic API base URL used by `POST /verify-claude`; defaults to `https://api.anthropic.com`.
 - `RUNNER_SHARED_SECRET` (required) — every POST and `GET /chatty/capabilities` require header `X-Runner-Auth` with an exact secret match. The guard fails closed: a wrong or missing header returns HTTP 401, and an unset `RUNNER_SHARED_SECRET` returns HTTP 500 rather than skipping auth. `GET /health` and the readiness GETs answer without the secret.
-- `RUNNER_HOME_PARENT` (optional) — parent directory for the isolated temporary runner `$HOME`; the bundled image sets it to `/dev/shm`, which is writable in the hardened container while still avoiding CLI homes under `/tmp`.
+- `RUNNER_HOME_PARENT` (optional) — parent directory for the isolated temporary runner `$HOME`; the bundled image sets it to `/dev/shm`, `docker-compose.yml` to `/runs`. With `/tmp` that is the only writable path of the confined container (`docs/auth-runner.md` → *Container limits*).
 - `RUNNER_REQUIRED_ENGINES` (optional) — comma-separated engines that must be installed and answering `--version` before the process serves traffic; the bundled image sets it to `codex,claude,grok,kimi`. Unset means "whatever is installed is fine", which suits a source checkout but never an image. An unknown name here is a startup error, not a warning.
 - `RUNNER_MAX_IMAGES` (optional, default `8`) — how many images one `/exec` request may attach.
 - `RUNNER_MAX_IMAGE_BYTES` (optional, default `10485760`) — per-image ceiling. For a data URL the encoded length is checked *before* decoding, so an oversized payload is refused without being materialized in memory.
@@ -77,9 +77,6 @@ test in `test_advisor_bootstrap.py` and errors most others.
 
   All three are read once at import. An unparseable or out-of-range value fails startup rather than silently restoring the default.
 - `RUNNER_CODEX_VERSION` / `RUNNER_CLAUDE_VERSION` / `RUNNER_GROK_VERSION`, `RUNNER_KIMI_VERSION` (optional) — the versions the image installed. When set, a CLI reporting anything else is treated as unavailable, so a hand-patched container cannot silently answer probes with a different CLI than the one that was verified at build time.
-- `RUNNER_DEBUG_DUMP_AUTH=1` (optional) — enables debug dumping only when `RUNNER_ALLOW_SECRET_DUMP=1` is also set and `APP_ENV` is not `production`. Dumps land at `/tmp/last-auth.json` (Codex) and `/tmp/last-claude-auth.json` (Claude).
-- `RUNNER_ALLOW_SECRET_DUMP=1` (optional) — second explicit opt-in for debug secret dumps.
-- `APP_ENV` (optional) — when `production`, secret dump is always disabled.
 
 ## HTTP API
 
@@ -170,7 +167,7 @@ Request body:
 Fields:
 - `auth_json` (required object) — written to `~/.codex/auth.json` for the probe and resolved exactly like native Codex. Explicit `auth_mode:"apikey"` requires top-level `OPENAI_API_KEY`; explicit `chatgpt` / `chatgptAuthTokens` requires `tokens.access_token`. With no mode, native inference selects personal-access-token/Bedrock first (unsupported here), then a present top-level `OPENAI_API_KEY`, otherwise ChatGPT tokens. The API normalizes legacy `tokens.openai_api_key` / `auths.api.openai.com.token` inputs into one native mode before calling the runner.
 - `timeout_seconds` (optional float) — probe timeout in seconds; defaults to 8.0 when omitted.
-- `RUNNER_CODEX_PROBE_MODEL` (environment) — model used for the Codex “Reply Banana” probe; defaults to `gpt-6-astra`.
+- `RUNNER_CODEX_PROBE_MODEL` (environment; `AUTH_RUNNER_CODEX_PROBE_MODEL` in `.env`) — model used for the Codex “Reply Banana” probe; defaults to `gpt-6-astra`.
 
 Example:
 
@@ -301,14 +298,12 @@ Response (failure):
 ```
 
 Behavior details:
-- API-key payloads POST to `${ANTHROPIC_API_BASE}/v1/messages` (default
-  `https://api.anthropic.com/v1/messages`) with `model:
-  "claude-haiku-4-5-20251001"`, `max_tokens: 16`, and a one-line "Reply Banana"
-  probe prompt.
+- API-key payloads are checked by listing `${ANTHROPIC_API_BASE}/v1/models?limit=1`:
+  no model name to keep current, no tokens spent. A model list answers `ok`.
 - Claude Code OAuth payloads create a temp `$HOME` under `RUNNER_HOME_PARENT`,
   project the canonical envelope onto the native `claudeAiOauth`-only
   `~/.claude/.credentials.json` shape, clear `ANTHROPIC_API_KEY`, and run
-  `/usr/local/bin/claude --print "Reply Banana if this works."`.
+  `/usr/local/bin/claude --print <no-tools switches> -- "Reply Banana if this works."`.
 - Runner readback compares against that same native projection. Orchestrator
   metadata such as `last_refresh` and derived `auths` entries therefore cannot
   masquerade as a Claude credential rotation.
@@ -316,7 +311,7 @@ Behavior details:
   definitive credential rejection. If Claude clears the temporary native file
   while returning that error, the API routes the host into canonical repair or
   interactive login instead of treating the empty file as an unsafe rotation.
-- `status` is `ok` only when the API/CLI response contains `banana`
+- For the CLI, `status` is `ok` only when its response contains `banana`
   (case-insensitive), or when the CLI exits non-zero with a subscription usage
   limit ("You've hit your weekly limit · resets …", "usage limit
   reached|<epoch>"): the provider checks the limit only after authenticating
@@ -345,10 +340,10 @@ When `engine: "claude"`, the runner:
    `~/.claude/.credentials.json`, and exports `ANTHROPIC_API_KEY=<token>` only
    for genuine API-key credentials. Native Claude Code OAuth credentials run
    without `ANTHROPIC_API_KEY`.
-3. Runs `/usr/local/bin/claude --print --no-input [--model MODEL] [--max-tokens N] [--system-prompt SYS] PROMPT`.
+3. Runs `/usr/local/bin/claude --print [--model MODEL] [--system-prompt SYS] <no-tools switches> -- PROMPT` (`runner/no_tools.py`; `docs/auth-runner.md` → *Inference only*).
 4. Emits `claude_version` in the response instead of `codex_version`.
 
-When `engine` is omitted or set to `"codex"`, the runner uses the existing Codex path unchanged.
+When `engine` is omitted or set to `"codex"`, the runner uses the Codex path.
 
 ### `GET /skills/generate`
 

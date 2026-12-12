@@ -12,6 +12,7 @@ from typing import Literal
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field, ConfigDict
 
+import no_tools
 from exec_process import signal_group, TERMINATE_GRACE_SECONDS
 
 PROTOCOL = 1
@@ -34,23 +35,16 @@ def commands(payload, home, claude_path, grok_module, kimi_module=None):
         output = os.path.join(home, "answer.txt")
         return ["/usr/local/bin/codex", "exec", "--model", payload.model,
                 "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral",
-                "-c", "features.shell_tool=false", "-c", "features.unified_exec=false",
-                "-c", "features.multi_agent=false", "-c", "features.apply_patch_freeform=false",
-                "-c", 'web_search="disabled"', "-c", "mcp_servers={}",
+                *no_tools.codex_args(payload.model),
                 "--output-last-message", output, "--", "-"], payload.prompt.encode(), output
     if payload.engine == "claude":
-        config = os.path.join(home, "mcp.json")
-        Path(config).write_text('{"mcpServers":{}}', encoding="utf-8")
-        return [claude_path, "--print", "--model", payload.model, "--tools", "",
-                "--strict-mcp-config", "--mcp-config", config, "--setting-sources", "",
-                "--no-session-persistence", "--output-format", "json",
+        return [claude_path, "--print", "--model", payload.model, *no_tools.CLAUDE_SWITCHES,
+                "--output-format", "json",
                 "--max-turns", "1"], payload.prompt.encode(), None
     if payload.engine == "kimi":
         return kimi_module.build_command(payload.prompt, home, payload.model), None, None
     if payload.engine == "grok":
-        cmd = grok_module.build_command(payload.prompt, home, payload.model)
-        cmd.extend(["--deny", "*"])
-        return cmd, None, None
+        return grok_module.build_command(payload.prompt, home, payload.model), None, None
     raise HTTPException(400, "unknown engine")
 
 
@@ -127,6 +121,8 @@ def register_chatty(app, require_auth, prepare_env, claude_path, grok_module, ru
                            {"CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"} if payload.engine == "claude" else {"GROK_HOME"} if payload.engine == "grok" else
                            {"KIMI_CODE_HOME", "KIMI_DISABLE_TELEMETRY", "KIMI_CODE_NO_AUTO_UPDATE"})
             env = {k: v for k, v in env.items() if k in allowed}
+            env.update(no_tools.CODEX_ENV if payload.engine == "codex" else
+                       no_tools.CLAUDE_ENV if payload.engine == "claude" else {})
             proc = None
             tasks = []
             readers = []

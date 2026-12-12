@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import logging
 import os
@@ -18,22 +19,19 @@ from pydantic import BaseModel, Field
 import claude_stream
 import grok
 import kimi
+import no_tools
 import oauth_refresh
 import runner_engines
 import websearch
 from chatty import register_chatty
 from exec_process import ExecCancelled, NativeOutputError, run_prompt_process
-from images import ImageLimits, ImagePolicyError, materialize_images
+from images import ImageLimits, ImagePolicyError, materialize_images, sniff_image_type
 
 app = FastAPI()
 
 DEFAULT_TIMEOUT = 8.0
-DEBUG_DUMP_AUTH = os.getenv("RUNNER_DEBUG_DUMP_AUTH") == "1"
-ALLOW_SECRET_DUMP = os.getenv("RUNNER_ALLOW_SECRET_DUMP") == "1"
-APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
 RUNNER_SHARED_SECRET = os.getenv("RUNNER_SHARED_SECRET", "").strip()
 RUNNER_HOME_PARENT = os.getenv("RUNNER_HOME_PARENT", "/var/tmp").strip() or "/var/tmp"
-DEBUG_DUMP_ENABLED = DEBUG_DUMP_AUTH and ALLOW_SECRET_DUMP and APP_ENV != "production"
 
 
 # Probed once at import: the binaries cannot appear or change version inside a
@@ -211,17 +209,6 @@ def _prepare_codex_env(auth_json: dict) -> tuple[dict, str, str]:
     # rotating refresh token (see _codex_probe_auth). The deliberate, fenced
     # spend is /refresh-codex, which writes no HOME (oauth_refresh.py).
     auth_json = _codex_probe_auth(auth_json)
-    if DEBUG_DUMP_ENABLED:
-        # Debug helper: persist the incoming auth.json so it can be inspected from the container.
-        # WARNING: contains secrets; enable only when debugging runner probes.
-        try:
-            debug_path = "/tmp/last-auth.json"
-            with open(debug_path, "w", encoding="utf-8") as fh:
-                json.dump(auth_json, fh, indent=2)
-            os.chmod(debug_path, 0o600)
-        except Exception:
-            pass
-
     token = _extract_openai_token(auth_json)
     if token is None or token.strip() == "":
         raise HTTPException(status_code=400, detail="no usable token in auth_json")
@@ -250,6 +237,7 @@ def _prepare_codex_env(auth_json: dict) -> tuple[dict, str, str]:
     env.setdefault("CODEX_SYNC_BASE_URL", os.environ.get("CODEX_SYNC_BASE_URL", "http://api"))
     env["CODEX_SYNC_OPTIONAL"] = "1"
     env["CODEX_SYNC_BAKED"] = "0"
+    env.update(no_tools.CODEX_ENV)
 
     return env, home_dir, auth_path
 
@@ -465,15 +453,6 @@ def _prepare_claude_env(auth_json: dict) -> tuple[dict, str, str]:
     # Apply the same projection to optional debug captures as to the CLI HOME.
     # A persistent debug file must not retain the fleet's spendable refresh grant.
     credentials = _claude_probe_credentials(auth_json)
-    if DEBUG_DUMP_ENABLED:
-        try:
-            debug_path = "/tmp/last-claude-auth.json"
-            with open(debug_path, "w", encoding="utf-8") as fh:
-                json.dump(credentials, fh, indent=2)
-            os.chmod(debug_path, 0o600)
-        except Exception:
-            pass
-
     token = _extract_anthropic_token(auth_json)
     if token is None or token.strip() == "":
         raise HTTPException(status_code=400, detail="no usable Anthropic token in auth_json")
@@ -489,9 +468,9 @@ def _prepare_claude_env(auth_json: dict) -> tuple[dict, str, str]:
     env["TMPDIR"] = tmp_dir
     env["TMP"] = tmp_dir
     env["TEMP"] = tmp_dir
-    # Never load the account's claude.ai connectors into a runner process
-    # (see _build_claude_exec_cmd's mcp_config).
+    # Never load the account's claude.ai connectors into a runner process.
     env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
+    env.update(no_tools.CLAUDE_ENV)
 
     # Store only the refresh-incapable native credentials for CLI execution.
     # Native Claude Code account-login credentials are *not* public Anthropic API
@@ -601,29 +580,19 @@ def _run_claude_probe(payload) -> dict:
     version = _claude_version()
     start = time.perf_counter()
     try:
-        resp = httpx.post(
-            f"{ANTHROPIC_API_BASE}/v1/messages",
-            headers={
-                **_anthropic_auth_headers(token),
-                "anthropic-version": "2023-06-01",
-                "content-type": "application/json",
-            },
-            json={
-                "model": "claude-haiku-4-5-20251001",
-                "max_tokens": 16,
-                "messages": [{"role": "user", "content": "Reply Banana if this works."}],
-            },
+        # The model list needs a valid key and no model name: naming one would
+        # fail every key on the day that model retires.
+        resp = httpx.get(
+            f"{ANTHROPIC_API_BASE}/v1/models",
+            params={"limit": 1},
+            headers={**_anthropic_auth_headers(token), "anthropic-version": "2023-06-01"},
             timeout=timeout,
         )
         latency_ms = int((time.perf_counter() - start) * 1000)
 
         if resp.status_code == 200:
             body = resp.json()
-            text = ""
-            for block in body.get("content", []):
-                if block.get("type") == "text":
-                    text += block.get("text", "")
-            ok = "banana" in text.lower()
+            ok = isinstance(body, dict) and isinstance(body.get("data"), list)
             result = {
                 "status": "ok" if ok else "fail",
                 "latency_ms": latency_ms,
@@ -633,10 +602,9 @@ def _run_claude_probe(payload) -> dict:
                 "claude_version": version,
             }
             if not ok:
-                result["reason"] = f"unexpected response: {text[:200]}"
+                result["reason"] = f"unexpected response: {resp.text[:200]}"
             return result
 
-        latency_ms = int((time.perf_counter() - start) * 1000)
         error_text = resp.text[:400]
         error_type = ""
         try:
@@ -658,8 +626,7 @@ def _run_claude_probe(payload) -> dict:
                 "reason": "Anthropic accepted the credential but returned rate_limit_error",
                 "claude_version": version,
             }
-        # A permission error can be model/account policy (the probe model may
-        # be unavailable) rather than bad credentials. Only Anthropic's
+        # A permission error can be account policy rather than bad credentials. Only Anthropic's
         # authentication_error/401 is safe to turn into a fleet-wide auth
         # failure.
         auth_rejected = resp.status_code == 401 or (
@@ -701,21 +668,21 @@ def _run_claude_probe(payload) -> dict:
 def _build_claude_exec_cmd(
     prompt: str,
     model: Optional[str] = None,
-    image_paths: Optional[list[str]] = None,
     system: Optional[str] = None,
     max_tokens: Optional[int] = None,
     output_format: Optional[str] = None,
-    builtin_tools: bool = True,
     system_file: Optional[str] = None,
     prompt_via_stdin: bool = False,
+    stream_input: bool = False,
     debug_file: Optional[str] = None,
-    mcp_config: Optional[str] = None,
 ) -> list[str]:
-    """The `claude --print` command line.
+    """The `claude --print` command line, without any built-in tool.
 
     `system_file` replaces `--system-prompt` with `--system-prompt-file`, and
     `prompt_via_stdin` leaves the prompt off the command line (the caller feeds
     it as stdin): both for payloads too large for one argv entry.
+    `stream_input` reads stdin as the stream-json message of
+    `_claude_stream_input`, the only way to hand the CLI an image.
     """
     cmd = [CLAUDE_CLI_PATH, "--print"]
     if isinstance(model, str) and model.strip():
@@ -728,15 +695,11 @@ def _build_claude_exec_cmd(
         cmd.extend(["--system-prompt-file", system_file])
     elif isinstance(system, str) and system.strip():
         cmd.extend(["--system-prompt", system.strip()])
-    if not builtin_tools:
-        # The empty list switches every built-in tool off. With images, Read
-        # stays: it is how the model sees them (the CLI has no image flag).
-        cmd.extend(["--tools", "Read" if image_paths else ""])
-    # The images live in the exec HOME, outside the working directory, and
-    # `--print` cannot ask for permission: without the directory grant the
-    # CLI (2.1.336) refuses the Read and the model never sees the image.
-    for image_dir in dict.fromkeys(os.path.dirname(path) for path in image_paths or []):
-        cmd.extend(["--add-dir", image_dir])
+    cmd.extend(no_tools.CLAUDE_SWITCHES)
+    if stream_input:
+        # The CLI accepts this input only together with stream-json output.
+        cmd.extend(["--input-format", "stream-json"])
+        output_format = "stream-json"
     if isinstance(output_format, str) and output_format.strip():
         cmd.extend(["--output-format", output_format.strip()])
         if output_format.strip() == "json":
@@ -746,23 +709,14 @@ def _build_claude_exec_cmd(
         elif output_format.strip() == "stream-json":
             # Text as it is written, for the stop texts (claude_stream.StopWatch).
             cmd.extend(["--verbose", "--include-partial-messages"])
-    if mcp_config:
-        # Only the MCP servers of this (empty) file: without it the CLI loads
-        # the account's claude.ai connectors, which `--tools ""` does not
-        # remove. A gateway turn then called tools natively ("No such tool
-        # available" for the caller's tools) and reported results it never
-        # got (Hermes, 2026-12-06). They are the subscription owner's
-        # private connectors, never the caller's.
-        cmd.extend(["--strict-mcp-config", "--mcp-config", mcp_config])
     if debug_file:
         # The CLI's own trace of its API calls (first byte, stream stalls,
         # retries), read by _log_exec when a run is slow or does not finish.
         cmd.extend(["--debug-file", debug_file])
-    if prompt_via_stdin:
+    if prompt_via_stdin or stream_input:
         return cmd
     # "--" prevents a prompt that begins with "-" from being parsed as a CLI flag.
-    cmd.append("--")
-    cmd.append(_claude_prompt_with_images(prompt, image_paths))
+    cmd.extend(["--", prompt])
     return cmd
 
 
@@ -823,12 +777,17 @@ def _log_exec(engine: str, payload: "ExecRequest", outcome: str, proc, elapsed_m
             EXEC_LOG.info("exec trace %s", line)
 
 
-def _claude_prompt_with_images(prompt: str, image_paths: Optional[list[str]]) -> str:
-    # Claude Code CLI does not have an --image flag; embed file references in the prompt.
-    if not image_paths:
-        return prompt
-    image_notes = "\n".join(f"[Attached image: {p}]" for p in image_paths)
-    return f"{prompt}\n\n{image_notes}"
+def _claude_stream_input(prompt: str, image_paths: list[str]) -> str:
+    """The turn as one stream-json user message: the images, then the prompt."""
+    content: list[dict] = []
+    for path in image_paths:
+        with open(path, "rb") as handle:
+            raw = handle.read()
+        content.append({"type": "image", "source": {
+            "type": "base64", "media_type": sniff_image_type(raw), "data": base64.b64encode(raw).decode("ascii"),
+        }})
+    content.append({"type": "text", "text": prompt})
+    return json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"
 
 
 def _claude_stdout_messages(stdout: str) -> object:
@@ -1519,8 +1478,8 @@ class ExecRequest(BaseModel):
     builtin_tools: Optional[bool] = Field(
         None,
         description=(
-            "False on a gateway tool turn: the client's tools are in the system prompt, so the "
-            "CLI runs without its own built-in tools (Claude: --tools \"\"; other engines ignore it)"
+            "False on a gateway tool turn (the client's tools are in the system prompt). Only "
+            "logged: no turn has built-in tools"
         ),
     )
     stop_texts: Optional[list[str]] = Field(
@@ -1635,12 +1594,15 @@ def _parse_codex_json_result(stdout: str) -> Optional[dict]:
 
 def _build_codex_exec_cmd(
     prompt: str, model: Optional[str], image_paths: Optional[list[str]] = None, *, json_output: bool = False,
+    catalog: bool = False,
 ) -> list[str]:
+    """`catalog` also takes the tools out of the model's own description; the
+    verification probe goes without, so its verdict never hangs on that file."""
     # Codex 0.174 exec honours the configured approval policy instead of forcing
     # `never` as 0.172 did, and then rejects every approval request it raises
     # (plus a stderr WARNING that would prefix failure messages). Pin the
     # pre-0.174 headless semantics; the read-only sandbox below is unchanged.
-    cmd = ["/usr/local/bin/codex", "exec", "-c", 'approval_policy="never"']
+    cmd = ["/usr/local/bin/codex", "exec", "-c", 'approval_policy="never"', *no_tools.codex_args(model if catalog else None)]
     if json_output:
         cmd.append("--json")
     if isinstance(model, str) and model.strip():
@@ -1700,25 +1662,24 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
         watch = None
         if engine == "claude":
             debug_file = os.path.join(home_dir, "cli-debug.log")
-            mcp_config = _write_exec_file(home_dir, "mcp.json", '{"mcpServers":{}}')
-            full_prompt = _claude_prompt_with_images(prompt, image_paths)
             system_file = None
             if payload.system and len(payload.system.strip().encode("utf-8")) > ARGV_SAFE_BYTES:
                 system_file = _write_exec_file(home_dir, "system-prompt.txt", payload.system.strip())
-            if len(full_prompt.encode("utf-8")) > ARGV_SAFE_BYTES:
-                stdin_path = _write_exec_file(home_dir, "prompt.txt", full_prompt)
+            if image_paths:
+                stdin_path = _write_exec_file(home_dir, "input.jsonl", _claude_stream_input(prompt, image_paths))
+                shutil.rmtree(os.path.dirname(image_paths[0]), ignore_errors=True)
+            elif len(prompt.encode("utf-8")) > ARGV_SAFE_BYTES:
+                stdin_path = _write_exec_file(home_dir, "prompt.txt", prompt)
             cmd = _build_claude_exec_cmd(
                 prompt,
                 payload.model,
-                image_paths=image_paths,
                 system=payload.system,
                 max_tokens=payload.max_tokens,
                 output_format="stream-json" if payload.stop_texts or payload.call_tags or payload.end_texts else "json",
-                builtin_tools=payload.builtin_tools is not False,
                 system_file=system_file,
                 prompt_via_stdin=stdin_path is not None,
+                stream_input=bool(image_paths),
                 debug_file=debug_file,
-                mcp_config=mcp_config,
             )
             if payload.stop_texts or payload.call_tags or payload.end_texts:
                 pairs = [(pair[0][:200], pair[1][:200]) for pair in payload.call_tags or [] if len(pair) == 2]
@@ -1731,9 +1692,9 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
             if len(prompt.encode("utf-8")) > ARGV_SAFE_BYTES:
                 # `codex exec -` reads the prompt from stdin.
                 stdin_path = _write_exec_file(home_dir, "prompt.txt", prompt)
-                cmd = _build_codex_exec_cmd("-", payload.model, image_paths, json_output=True)
+                cmd = _build_codex_exec_cmd("-", payload.model, image_paths, json_output=True, catalog=True)
             else:
-                cmd = _build_codex_exec_cmd(prompt, payload.model, image_paths, json_output=True)
+                cmd = _build_codex_exec_cmd(prompt, payload.model, image_paths, json_output=True, catalog=True)
         start = time.perf_counter()
         proc = None
         outcome = "error"
@@ -1864,14 +1825,16 @@ def _exec_claude_web_search(
     protocol marker the API requires before it answers with search blocks,
     the provider searches that ran and the ordered text/search blocks.
     """
+    system = (payload.system or "").strip()
     cmd = websearch.build_command(
-        CLAUDE_CLI_PATH, prompt, home_dir=home_dir, policy=policy,
-        model=payload.model, system=payload.system,
+        CLAUDE_CLI_PATH, home_dir=home_dir, policy=policy, model=payload.model,
+        system_file=_write_exec_file(home_dir, "system-prompt.txt", system) if system else None,
     )
+    stdin_path = _write_exec_file(home_dir, "prompt.txt", prompt)
     start = time.perf_counter()
     # The private HOME is the working directory: the CLI has no file tools,
     # and nothing under the runner's own directory is in reach.
-    proc = run_prompt_process(cmd, env=env, timeout=timeout, cancelled=cancelled, cwd=home_dir)
+    proc = run_prompt_process(cmd, env=env, timeout=timeout, cancelled=cancelled, cwd=home_dir, stdin_path=stdin_path)
     result: dict = {"latency_ms": int((time.perf_counter() - start) * 1000), "reachable": True}
     parsed = websearch.parse_stream_result((proc.stdout or "").strip())
     if proc.returncode != 0 or parsed is None or parsed["is_error"]:
