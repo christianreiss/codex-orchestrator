@@ -7,14 +7,10 @@ import { effectiveReserve, reserveSuspended } from '../../../services/account-dr
 import { accountCeiling, policyCeiling, readAccountPolicy, type AccountPolicy } from '../../../services/account-policy.js';
 import { drainHandover, drainMaxTarget, drainViews, readStoredDrains, type DrainAccount, type DrainView } from '../../../services/account-drain.js';
 import { ProviderAccountsService } from '../../../services/provider-accounts.js';
-import { SettingsService } from '../../../services/settings.js';
+import { readQuotaLimits } from '../../../services/quota-limits.js';
 import { ENGINES, type Engine } from '../../../util/engine.js';
 
 import { accountIdOf as idOf, drainStartSchema, startDrain, stopAccountDrain } from '../../../services/account-actions.js';
-
-async function limitPercent(db: Database) {
-  return Math.max(50, Math.min(100, await new SettingsService(db).getInt('quota_limit_percent', 95)));
-}
 
 type Listed = Awaited<ReturnType<ProviderAccountsService['list']>>[number];
 
@@ -36,7 +32,7 @@ export async function withPoolPositions<T extends Listed>(db: Database, listed: 
 type ListedAccount = Awaited<ReturnType<ProviderAccountsService['list']>>[number] & { pool: PoolPosition };
 
 export async function withAccountDrains<T extends ListedAccount>(db: Database, rows: T[], now: number) {
-  const limit = await limitPercent(db);
+  const { limitPercent: limit } = await readQuotaLimits(db);
   const perEngine = new Map<string, { policy: AccountPolicy; ceiling: number; handover: number; drains: Awaited<ReturnType<typeof readStoredDrains>> }>();
   for (const engine of ENGINES) {
     if (!rows.some((r) => r.engine === engine)) continue;

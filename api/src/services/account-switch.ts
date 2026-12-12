@@ -14,7 +14,7 @@ import { accountScore, quotaWindowScore, reservePercentOf } from './account-sele
 import { emulationBlocks } from './quota-emulation.js';
 import { grokPoolWindow, type GrokUsageWindow } from './grok-usage.js';
 import { ProviderAccountsService } from './provider-accounts.js';
-import { SettingsService } from './settings.js';
+import { readQuotaLimits } from './quota-limits.js';
 import { AccountPauseRounds, type PauseReportState, type PauseScopeView } from './account-switch/pause.js';
 import {
   SWITCH_TARGET_RULES,
@@ -1577,7 +1577,7 @@ export class AccountSwitchService {
 
   /** The fleet quota limit (`/admin/quota-mode`), clamped like the auth routes. */
   private async limitPercent(): Promise<number> {
-    return Math.max(50, Math.min(100, await new SettingsService(this.db).getInt('quota_limit_percent', 95)));
+    return (await readQuotaLimits(this.db)).limitPercent;
   }
 
   /**

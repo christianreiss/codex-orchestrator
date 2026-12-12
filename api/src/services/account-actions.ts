@@ -7,6 +7,7 @@ import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtim
 import { stageDelete } from '../control-plane/state/rows.js';
 import { persistAuditLog } from './audit-log.js';
 import { wsPublisher } from '../ws/publisher.js';
+import { readQuotaLimits } from './quota-limits.js';
 import { SettingsService } from './settings.js';
 import { ProviderAccountsService } from './provider-accounts.js';
 import { AccountSwitchService } from './account-switch.js';
@@ -86,10 +87,6 @@ export async function updateAccount(
   return { status: 'ok', state: result.to, state_changed: result.state_changed, reserve_percent: result.reserve_percent, reserve_changed: result.reserve_changed };
 }
 
-async function limitPercent(ctx: RouteContext) {
-  return Math.max(50, Math.min(100, await new SettingsService(ctx.db).getInt('quota_limit_percent', 95)));
-}
-
 async function listedEngine({ ctx }: AccountActionDeps, id: number) {
   const account = await new ProviderAccountsService(ctx.db, ctx.keyring).get(id);
   if (!isEngine(account.engine)) throw new NotFoundError('Account not found');
@@ -98,7 +95,7 @@ async function listedEngine({ ctx }: AccountActionDeps, id: number) {
 
 async function drainAnswer({ ctx, switches }: AccountActionDeps, engine: Engine, id: number) {
   const policy = await readAccountPolicy(ctx.db, engine);
-  const limit = await limitPercent(ctx);
+  const limit = (await readQuotaLimits(ctx.db)).limitPercent;
   const pool = await switches.pool(engine);
   const views = drainViews(await readStoredDrains(ctx.db, engine), (a) => pool.find((p) => p.id === a), (a) => accountCeiling(policy, a, policyCeiling(policy, limit)));
   return { account_id: id, drain: views.get(id) ?? null };
@@ -113,7 +110,7 @@ export async function startDrain(deps: AccountActionDeps, id: number, input: z.i
     accountId: id,
     account: pool.find((a) => a.id === id),
     policy: await readAccountPolicy(ctx.db, engine),
-    limitPercent: await limitPercent(ctx),
+    limitPercent: (await readQuotaLimits(ctx.db)).limitPercent,
     target_percent: input.target_percent,
     overdrive: input.overdrive,
     actor,

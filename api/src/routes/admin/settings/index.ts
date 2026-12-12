@@ -13,6 +13,7 @@ import { appendAuditLog } from '../../../services/audit-log.js';
 import type { FastifyInstance } from 'fastify';
 import type { RouteContext } from '../../index.js';
 import { readQuotaAdvice, parseQuotaAdvice, QUOTA_ADVICE_KEY } from '../../../services/quota-advice.js';
+import { readQuotaLimits } from '../../../services/quota-limits.js';
 import { AUTO_UPDATE_ENABLED_KEY, SettingsService } from '../../../services/settings.js';
 import { CLAUDE_AUTO_COMPACT_KEY, loadClaudeAutoCompact, parseClaudeAutoCompact } from '../../../services/claude-auto-compact.js';
 import { CLAUDE_SKIP_ACCOUNT_DIALOG_KEY, loadClaudeSkipAccountDialog } from '../../../services/claude-account-dialog.js';
@@ -462,9 +463,7 @@ export async function registerAdminSettingsRoutes(
 
   // ── quota-mode ────────────────────────────────────────────────────────────
   app.get('/admin/quota-mode', { preHandler: app.requireAdmin }, async () => {
-    const hardFail = await settings.getFlag('quota_hard_fail', true);
-    const limitRaw = await settings.getInt('quota_limit_percent', 95);
-    const limitPercent = clampInt(limitRaw, 50, 100, 95);
+    const { hardFail, limitPercent } = await readQuotaLimits(ctx.db);
     const partitionRaw = (await settings.getString('quota_week_partition', 'off')) ?? 'off';
     const partition = ['off', '5', '7'].includes(partitionRaw) ? partitionRaw : 'off';
     return ok({ hard_fail: hardFail, limit_percent: limitPercent, week_partition: partition, advice: await readQuotaAdvice(settings) });
@@ -481,7 +480,7 @@ export async function registerAdminSettingsRoutes(
 
     let limitPercent: number;
     if (body.limit_percent === undefined || body.limit_percent === null) {
-      limitPercent = clampInt(await settings.getInt('quota_limit_percent', 95), 50, 100, 95);
+      ({ limitPercent } = await readQuotaLimits(ctx.db));
     } else {
       const n = Number(body.limit_percent);
       if (!Number.isFinite(n) || n < 50 || n > 100) {
