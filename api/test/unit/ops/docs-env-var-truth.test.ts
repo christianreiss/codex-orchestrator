@@ -61,6 +61,7 @@ const RUNNER = resolve(ROOT, 'runner/app.py');
 const NON_API_VARS: Record<string, string> = {
   ENGINE_KIMI: 'api/src/util/engine.ts (engine constant, not an environment variable)',
   KIMI_CODE_HOME: 'api/src/services/install-token.ts (generated Kimi seed script)',
+  ANTHROPIC_API_KEY: 'api/src/services/runner-validation.ts (a field of an uploaded Claude credential, not an API setting)',
   ANTHROPIC_MODEL: 'wrappers/cxx/internal/persona/claude/summary/local_settings.go',
   BIN_DIR: 'api/src/services/wrapper-transition.ts (generated installer)',
   CXX_AGENT_NAME: 'wrappers/cxx/internal/agentportal/broker.go (launch name exported to child processes)',

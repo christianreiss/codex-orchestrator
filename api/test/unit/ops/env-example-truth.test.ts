@@ -27,11 +27,8 @@ const apiReads = (name: string) => new RegExp(`\\b(?:env|e)\\.${name}\\b`).test(
 
 /** Read by a library from the API's environment. */
 const LIBRARY = ['OTEL_EXPORTER_OTLP_ENDPOINT'];
-/**
- * Published placeholders the installer replaces, and one open question: the
- * template turns live console updates off, the compose default turns them on.
- */
-const DIFFERENT = ['DB_PASSWORD', 'DB_ROOT_PASSWORD', 'ADMIN_WS_ENABLED'];
+/** Published placeholders the installer replaces. */
+const DIFFERENT = ['DB_PASSWORD', 'DB_ROOT_PASSWORD'];
 
 describe('.env.example', () => {
   it('offers only settings something reads', () => {

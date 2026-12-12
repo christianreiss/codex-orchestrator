@@ -237,8 +237,6 @@ const schema = z
     // Default engines
     DEFAULT_HOST_ENGINES: z.string().default('codex'),
 
-    ANTHROPIC_API_KEY: z.string().optional(),
-
     // Quota cron
     CHATGPT_USAGE_CRON_INTERVAL: intish(900),
     CHATGPT_BASE_URL: z.string().default('https://chatgpt.com/backend-api'),

@@ -574,8 +574,10 @@ fi
 rm -f /tmp/codex-orchestrator-deploy-log-hits.$$
 
 if [[ "${cleanup}" -eq 1 ]]; then
-  log "pruning unused Docker images"
-  docker image prune -f >/dev/null
+  log "pruning this installation's replaced images and old build cache"
+  # Other projects on the same Docker host keep their untagged images.
+  project="$("${compose[@]}" config | sed -n 's/^name: //p')"
+  [[ -z "${project}" ]] || docker image prune -f --filter "label=com.docker.compose.project=${project}" >/dev/null
   docker builder prune -f --filter until=24h >/dev/null
 fi
 
