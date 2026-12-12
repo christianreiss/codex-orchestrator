@@ -80,7 +80,7 @@ async function main() {
   await app.register(multipart, { limits: { fileSize: 16 * 1024 * 1024 } });
   await app.register(requestIdPlugin);
   await app.register(makeClientIpPlugin(env));
-  await app.register(makeAuthHostPlugin(db));
+  await app.register(makeAuthHostPlugin(db, env));
   await app.register(makeAuthAdminPlugin(db, env));
   await app.register(envelopePlugin);
 

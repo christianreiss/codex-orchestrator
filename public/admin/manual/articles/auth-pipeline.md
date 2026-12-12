@@ -87,6 +87,8 @@ their age.
 
 - First successful auth from a given address family binds that column.
 - Subsequent requests must match the bound address unless `allowRoamingIps=1` or the insecure window is active.
+- The same rule covers `POST /mcp` and every other host route. Only `/wrapper/v2/*` stays open to any address, so a host can always update itself.
+- A refusal appears on the Logs page as `host.access_refused` with the host, the cause and the address seen, at most once per host and cause in 15 minutes.
 - Addresses in `AUTH_RUNNER_BYPASS_SUBNETS` bypass IP binding entirely (for runner/admin calls).
 
 Toggle per-host roaming at `POST /admin/hosts/{id}/roaming`. Toggle reverse-DNS enforcement at `POST /admin/hosts/{id}/reverse-dns` or the fleet-wide default at `POST /admin/reverse-dns`.

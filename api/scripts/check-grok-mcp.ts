@@ -38,7 +38,7 @@ const server = createServer(async (req, res) => {
   if (request.method === 'tools/list') seen.add(name);
   if (name === 'cgx') {
     const response = await dispatcher.handlePayload(request, {
-      host: { id: 7 } as never, engine: 'grok', capability: 'operator', clientIp: null, serverVersion: 'fixture',
+      host: { id: 7 } as never, engine: 'grok', capability: 'operator', serverVersion: 'fixture',
     });
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify(response));

@@ -88,7 +88,7 @@ export async function buildAppWithDb(
   await app.register(requestIdPlugin);
   await app.register(makeClientIpPlugin(env));
   if (!opts.minimal) {
-    await app.register(makeAuthHostPlugin(db));
+    await app.register(makeAuthHostPlugin(db, env));
     await app.register(makeAuthAdminPlugin(db, env));
     // Authorization, not just authentication. Leaving this out gave a caller
     // that had authenticated as anyone the run of every governed route the

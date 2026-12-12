@@ -4,7 +4,7 @@ import {addOwnerResponseProof} from '../../control-plane/state/runtime.js';
 import { requireOwnerRuntime } from '../../control-plane/state/runtime.js';
 import { ownedBridge,ownedEngineState } from '../../control-plane/state/messaging.js';
 import { withNativePrincipal } from '../../control-plane/state/native-principal.js';
-import { recordHostContact } from '../../services/host-lifecycle.js';
+import { assertHostNotExpired, recordHostContact } from '../../services/host-lifecycle.js';
 import { HostSpawnService } from '../../services/host-spawn.js';
 import { createAgentMessagingService } from '../../services/agent-messaging.js';
 /**
@@ -17,7 +17,8 @@ import { createAgentMessagingService } from '../../services/agent-messaging.js';
  *
  * POST /mcp — JSON-RPC 2.0 dispatcher. Accepts an mcp-session token in
  * Authorization: Bearer, falling back to a host API key for compatibility
- * with cdx/clx clients that go straight from auth to MCP.
+ * with cdx/clx clients that go straight from auth to MCP. Both pass the host
+ * decision of `/auth` (`app.admitHost`).
  */
 import { SchedulesService } from '../../services/schedules.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -185,13 +186,6 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: RouteContext)
     return app.resolveHostFromKey(hostLookupReq);
   }
 
-  function clientIp(req: FastifyRequest): string | null {
-    const fwd = req.headers['x-forwarded-for'];
-    if (typeof fwd === 'string' && fwd.length > 0) return fwd.split(',')[0]?.trim() ?? null;
-    if (Array.isArray(fwd) && fwd[0]) return fwd[0].split(',')[0]?.trim() ?? null;
-    return req.ip ?? null;
-  }
-
   // Every branch that answers through `reply` returns it. An async handler that
   // resolves to undefined after send() makes Fastify send a second time while
   // the async onSend hooks are still running, and the uncaught
@@ -240,6 +234,10 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: RouteContext)
     if (host.status && host.status !== 'active') {
       throw new ForbiddenError(`Host ${host.status}`, `host_${host.status}`);
     }
+    // The operator bearer stands for an operator, whose machine is not the
+    // host the key selects: address and window rules are about that host.
+    if (capability === 'operator') assertHostNotExpired(host);
+    else host = await app.admitHost(req, host);
 
     const body = req.body;
     // `isEngine(header) ? header : ENGINE_CODEX` used to live here, so
@@ -267,7 +265,6 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: RouteContext)
     if(nativePrincipal){const proof=nativePrincipal;addOwnerResponseProof('mcp-native',snapshot=>{const {session}=ownedBridge(snapshot,proof.sessionId,proof.bridgeToken);if(session.hostId!==host.id||session.engine!==engine)throw new UnauthorizedError('Native binding changed');});}
     const dispatch=()=>server.handlePayload(body, {
       host,
-      clientIp: clientIp(req),
       serverVersion: '2.0.0',
       capability,
       engine,

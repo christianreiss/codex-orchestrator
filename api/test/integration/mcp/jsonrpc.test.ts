@@ -13,6 +13,7 @@ import type { Host } from '../../../src/db/schema.js';
 // Persistence is covered by host-lifecycle tests; this suite uses a stub DB.
 vi.mock('../../../src/services/host-lifecycle.js', () => ({
   recordHostContact: async (_db: unknown, host: Host) => host,
+  assertHostNotExpired: () => {},
 }));
 
 /**
@@ -50,6 +51,7 @@ async function buildApp(opts: BuildOpts | boolean = {}): Promise<FastifyInstance
   o.configure?.(app);
 
   app.decorate('resolveHostFromKey', async (_req: FastifyRequest) => makeStubHost());
+  app.decorate('admitHost', async (_req: FastifyRequest, host: Host) => host);
   app.decorate('requireHost', async (req: FastifyRequest) => {
     req.authHost = makeStubHost();
   });

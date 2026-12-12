@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { makeAuthHostPlugin } from '../../../src/http/plugins/auth-host.js';
 import { createDbFake } from '../../helpers/db-fake.js';
+import { loadTestEnv } from '../../helpers/test-keyring.js';
 import { hosts as hostsTable, type Host } from '../../../src/db/schema.js';
 import type { Database } from '../../../src/db/client.js';
 import { ApiError, UnauthorizedError } from '../../../src/http/errors.js';
@@ -43,7 +44,7 @@ async function buildProbe(rows: Host[]): Promise<Probe> {
   const errors: unknown[] = [];
 
   const app = Fastify({ logger: false });
-  await app.register(makeAuthHostPlugin(db as unknown as Database));
+  await app.register(makeAuthHostPlugin(db as unknown as Database, loadTestEnv()));
   // resolveHostFromKey has no gate of its own -- it only answers "which row?".
   app.get('/resolve', async (req) => ({ id: (await app.resolveHostFromKey(req))?.id ?? null }));
   app.get('/probe', { preHandler: app.requireHost }, async (req) => ({

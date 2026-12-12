@@ -146,7 +146,7 @@ export async function buildServer() {
   await app.register(multipart, { limits: { fileSize: 16 * 1024 * 1024 } });
   await app.register(requestIdPlugin);
   await app.register(makeClientIpPlugin(env));
-  await app.register(makeAuthHostPlugin(db));
+  await app.register(makeAuthHostPlugin(db, env));
   await app.register(makeAuthAdminPlugin(db, env));
   // Must precede route registration: its onRoute hook only sees routes added
   // after it, and a route it never saw is a route it never gated.

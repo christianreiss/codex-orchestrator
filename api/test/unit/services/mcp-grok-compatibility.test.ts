@@ -44,7 +44,7 @@ const addFormats = createRequire(import.meta.url)('ajv-formats') as (instance: A
 addFormats(ajv);
 describe.each(['codex', 'claude', 'grok', 'kimi'] as const)('%s MCP full server catalogue', (engine) => {
   const context = { host: { id: 7 } as Host, engine,
-    capability: 'operator' as const, clientIp: null, serverVersion: 'test' };
+    capability: 'operator' as const, serverVersion: 'test' };
   it('exposes the fresh-start grant and filesystem helpers only to the operator', async () => {
     const { registry, server, calls } = harness();
     const hostTools = new Set(registry.list('host').map(tool => tool.name));

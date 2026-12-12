@@ -37,7 +37,6 @@ export interface JsonRpcResponse {
 
 export interface DispatchContext {
   host: Host;
-  clientIp: string | null;
   serverVersion: string;
   /**
    * Caller capability. Defaults to 'host' when omitted so tests + callers

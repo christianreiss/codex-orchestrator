@@ -61,7 +61,6 @@ function operatorToolsRegistry(reads: Record<string, unknown>[]): McpToolsRegist
 
 const ctx: DispatchContext = {
   host: { id: 1, fqdn: 'a.example' } as unknown as Host,
-  clientIp: '127.0.0.1',
   serverVersion: 'test',
 };
 
