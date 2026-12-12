@@ -185,6 +185,7 @@ func TestLocalContentTargetedPushPreservesUnrelatedContentAndDeniesPrivateOfflin
 }
 
 func TestLocalContentRealNativeWarmLaunchStillRequiresLiveAdmission(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds a signed real binary")
 	}

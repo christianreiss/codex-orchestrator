@@ -4,11 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/ed25519"
-	cryptorand "crypto/rand"
-	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
@@ -30,23 +26,13 @@ import (
 // Real processes, signed configurations and sockets exercise the first-start
 // race, all three MCP entrypoints, lost transport and a crashed local owner.
 func TestProcessesShareConnectionAndRecover(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds the real multicall binary")
 	}
 	root := t.TempDir()
 	runtimeRoot := testhome.SocketDir(t)
-	pub, priv, err := ed25519.GenerateKey(cryptorand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	der, _ := x509.MarshalPKIXPublicKey(pub)
-	key := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
-	binary := filepath.Join(root, "cxx")
-	build := exec.Command("go", "build", "-o", binary, "-ldflags", "-X github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing.buildPublicKeyB64="+key, "./cmd/cxx")
-	build.Dir = "../.."
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build: %v %s", err, out)
-	}
+	binary, pub, priv := fixtureBinary(t, root)
 	var connected atomic.Int32
 	var total atomic.Int32
 	var peak atomic.Int32
@@ -145,11 +131,7 @@ func TestProcessesShareConnectionAndRecover(t *testing.T) {
 		stderr *bytes.Buffer
 	}
 	children := []child{}
-	t.Setenv("XDG_RUNTIME_DIR", runtimeRoot)
-	socket, err := socketPath(upstream.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	socket := fixtureSocket(t, runtimeRoot, upstream.URL)
 	readStatus := func() map[string]any {
 		res, err := unixClient(socket, time.Second).Get("http://communicator.local/_comm/status")
 		if err != nil {

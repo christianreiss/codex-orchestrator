@@ -34,6 +34,7 @@ func TestClaimStatusRetriesOnlyTransientSafeReads(t *testing.T) {
 		{"rooms/send", "native_attachment_unavailable", 503, false, 1},
 	} {
 		t.Run(tc.suffix+tc.code, func(t *testing.T) {
+			t.Parallel()
 			calls := 0
 			client := &sessionClient{id: "session", http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 				calls++

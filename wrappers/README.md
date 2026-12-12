@@ -150,13 +150,16 @@ Build:
 
 ```
 make all          # local wrappers/bin/cxx
+make fmt          # format with the Go release pinned in cxx/go.mod
+make fmt-check    # fail if that formatter would change a file
+make lint         # pinned staticcheck; waivers in cxx/staticcheck.conf
 make test         # unified module tests and release-metadata tests
 make test-race    # complete Go race-detector suite
 make release      # stage one cxx build per platform under wrappers/bin/release
 make publish-release # explicitly publish the staged VERSION to the served store
 
 make cxx-traced   # opt-in OpenTelemetry build -> wrappers/bin/cxx-traced
-make test-traced  # vet + test under -tags cxx_otel
+make test-traced  # vet under -tags cxx_otel, tests of the packages that link tracing
 make test-terminal # production renderers in real PTYs and redirected output
 ```
 

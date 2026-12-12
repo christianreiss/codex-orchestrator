@@ -891,10 +891,7 @@ func (c *relayClient) storeCompletion(ctx context.Context, delivery *relayDelive
 	// native runner's renewal loop ends when its child exits.
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
-	every := c.completionRenewEvery
-	if every <= 0 {
-		every = deliveryRenewEvery
-	}
+	every := paceOr(c.completionRenewEvery, deliveryRenewEvery)
 	go func() {
 		defer close(done)
 		if c.connectionOwned.Load() {

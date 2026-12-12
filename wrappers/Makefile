@@ -21,6 +21,8 @@ GO_PIN := $(shell awk '$$1 == "go" { print $$2; exit }' cxx/go.mod)
 PINNED_GO := GOTOOLCHAIN=go$(GO_PIN) $(GO)
 STATICCHECK_VERSION := 2025.1.1
 GO_TEST_EXEC := -exec='sh "$(CURDIR)/scripts/go-test-home.sh"'
+# The parallel tests mostly wait for child processes, not for the CPU.
+GO_TEST_FLAGS ?= -parallel 8
 LDFLAGS := -s -w \
 	-X 'main.Version=$(VERSION)' \
 	-X 'main.Commit=$(COMMIT)' \
@@ -65,18 +67,24 @@ test-terminal: terminal-preview
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) scripts/check-terminal-ui.py --binary bin/terminal-preview
 
 test:
-	cd cxx && $(GO) test $(GO_TEST_EXEC) ./...
+	cd cxx && $(GO) test $(GO_TEST_FLAGS) $(GO_TEST_EXEC) ./...
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) scripts/test-merge-manifest.py
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) scripts/test-publish-release.py
 
 test-race:
-	cd cxx && $(GO) test $(GO_TEST_EXEC) -race ./...
+	cd cxx && $(GO) test $(GO_TEST_FLAGS) $(GO_TEST_EXEC) -race ./...
 
 # The tracing egress guard and the span-hygiene tests only build under the tag,
-# so `test` alone never executes them. CI runs both targets.
+# so `test` alone never executes them. CI runs both targets. The tag changes one
+# package; tests run for it and for every package that links it, the rest would
+# only repeat `test`.
+TRACING_PKG := github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/observability/tracing
+TRACED_FILTER := {{$$p := .ImportPath}}{{if eq $$p "$(TRACING_PKG)"}}{{$$p}}{{end}}{{range .Deps}}{{if eq . "$(TRACING_PKG)"}}{{$$p}}{{end}}{{end}}
 test-traced:
 	cd cxx && $(GO) vet -tags cxx_otel ./...
-	cd cxx && $(GO) test $(GO_TEST_EXEC) -tags cxx_otel ./...
+	@cd cxx; pkgs="$$($(GO) list -tags cxx_otel -f '$(TRACED_FILTER)' ./...)"; \
+	[ -n "$$pkgs" ] || { echo "no package links $(TRACING_PKG)" >&2; exit 1; }; \
+	set -x; $(GO) test $(GO_TEST_FLAGS) $(GO_TEST_EXEC) -tags cxx_otel $$pkgs
 
 fmt:
 	@goroot="$$($(PINNED_GO) env GOROOT)"; cd cxx; "$$goroot/bin/gofmt" -w .

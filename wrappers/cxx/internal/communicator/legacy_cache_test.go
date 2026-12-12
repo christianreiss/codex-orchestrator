@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/operatorerror"
@@ -93,6 +94,8 @@ func TestCacheAdmissionReportsTLSFailureWithoutChanging409(t *testing.T) {
 			req := httptest.NewRequest("POST", "/sync/bootstrap", strings.NewReader(`{"engine":"codex"}`))
 			req.Header.Set("X-Cxx-Cache-Protocol", "2")
 			rec := httptest.NewRecorder()
+			// This owner has no connect loop; end its first-connect wait soon.
+			owner.attempting, owner.attemptStarted = true, time.Now().Add(-connectWaitFirst+300*time.Millisecond)
 			owner.ServeHTTP(rec, req)
 			return rec.Code, rec.Body.Bytes(), nil
 		}},

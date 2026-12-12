@@ -3,11 +3,8 @@ package communicator
 import (
 	"context"
 	"crypto/ed25519"
-	"crypto/rand"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -26,21 +23,11 @@ import (
 // Status does not enter the native lifecycle. Exercise actual option parsing,
 // signature verification and expiry repair before its first control request.
 func TestRecoveredAndCustomConfigsRouteEveryEngineStatus(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds the real signed wrapper")
 	}
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	der, _ := x509.MarshalPKIXPublicKey(pub)
-	key := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
-	binary := filepath.Join(t.TempDir(), "cxx")
-	build := exec.Command("go", "build", "-o", binary, "-ldflags", "-X github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing.buildPublicKeyB64="+key, "./cmd/cxx")
-	build.Dir = "../.."
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build: %v %s", err, out)
-	}
+	binary, _, priv := fixtureBinary(t, t.TempDir())
 	for _, engine := range []string{"codex", "claude", "grok", "kimi"} {
 		for _, mode := range []string{"expired-default", "custom-path"} {
 			t.Run(engine+"/"+mode, func(t *testing.T) {
@@ -93,11 +80,7 @@ func TestRecoveredAndCustomConfigsRouteEveryEngineStatus(t *testing.T) {
 				if err := os.WriteFile(path+".sig", ed25519.Sign(priv, raw), 0600); err != nil {
 					t.Fatal(err)
 				}
-				t.Setenv("XDG_RUNTIME_DIR", root)
-				socket, err := socketPath(upstream.URL)
-				if err != nil {
-					t.Fatal(err)
-				}
+				socket := fixtureSocket(t, root, upstream.URL)
 				defer func() {
 					res, err := unixClient(socket, time.Second).Get("http://communicator.local/_comm/status")
 					if err != nil {

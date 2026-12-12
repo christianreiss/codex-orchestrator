@@ -4,11 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	cryptorand "crypto/rand"
-	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -46,15 +42,7 @@ func newHungFixture(t *testing.T, base string) *hungFixture {
 	}
 	root := t.TempDir()
 	runtimeRoot := testhome.SocketDir(t)
-	pub, priv, _ := ed25519.GenerateKey(cryptorand.Reader)
-	der, _ := x509.MarshalPKIXPublicKey(pub)
-	key := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
-	binary := filepath.Join(root, "cxx")
-	build := exec.Command("go", "build", "-o", binary, "-ldflags", "-X github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing.buildPublicKeyB64="+key, "./cmd/cxx")
-	build.Dir = "../.."
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build: %v %s", err, out)
-	}
+	binary, _, priv := fixtureBinary(t, root)
 	hostname, _ := os.Hostname()
 	cfg := config.Config{SchemaVersion: 1, Engine: "codex", IssuedAt: "2026-10-13T00:00:00Z", Orchestrator: config.Orchestrator{BaseURL: base, APIKey: "fixture-host-key", InstallationID: "fixture", CommunicatorProtocol: 1, CommunicatorSyncProtocol: 1}, Host: config.Host{ID: 1, FQDN: hostname, Secure: true}, Wrapper: config.Wrapper{Version: "0.9.73", Track: "stable", BinaryURL: base + "/download", BinarySHA256: strings.Repeat("0", 64)}}
 	path := filepath.Join(root, "codex.json")
@@ -79,8 +67,7 @@ func newHungFixture(t *testing.T, base string) *hungFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = daemon.Process.Kill(); _ = daemon.Wait() })
-	t.Setenv("XDG_RUNTIME_DIR", runtimeRoot)
-	f.socket, _ = socketPath(base)
+	f.socket = fixtureSocket(t, runtimeRoot, base)
 	f.client = unixClient(f.socket, 40*time.Second)
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -127,6 +114,7 @@ func (f *hungFixture) marker() string {
 // ever sent. The wait must therefore end in a definitive "not sent" inside the
 // worker's deadline, and the worker must clear its marker.
 func TestHungFirstDialLetsTheAuthWorkerFinishAndClearItsMarker(t *testing.T) {
+	t.Parallel()
 	hung, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -185,6 +173,7 @@ func TestHungFirstDialLetsTheAuthWorkerFinishAndClearItsMarker(t *testing.T) {
 // The mirror image: once the frame was written, the worker can be killed with the
 // outcome unknown. The marker must then stay, and the owner must say so.
 func TestHungReplyAfterSendKeepsTheMarkerAndReportsUnknown(t *testing.T) {
+	t.Parallel()
 	var frames atomic.Int32
 	remote := httptest.NewServer(websocket.Handler(func(ws *websocket.Conn) {
 		defer ws.Close()

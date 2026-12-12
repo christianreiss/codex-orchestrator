@@ -14,6 +14,7 @@ import (
 // separately. Status must report what forwarded MCP calls experienced, and
 // doctor must fail while the newest one was refused.
 func TestStatusReportsMCPRefusalWhileTransportIsConnected(t *testing.T) {
+	t.Parallel()
 	f := newMCPFixture(t)
 	c := f.start("claude")
 	c.send(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)

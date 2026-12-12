@@ -108,6 +108,7 @@ func TestInteractiveLostResultSurvivesTerminalRenewal(t *testing.T) {
 		return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}}
 	tracker := newChannelTracker(client)
+	tracker.renewEvery = 50 * time.Millisecond
 	pending := tracker.track(ctx, "message", "claim")
 	args := map[string]any{"message_id": "message", "task_result": map[string]any{"status": "succeeded", "summary": "Checked fixture"}}
 	if _, err := callMCPTool(ctx, client, tracker, "agent_task_result", args); err == nil {

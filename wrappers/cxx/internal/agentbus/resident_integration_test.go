@@ -190,6 +190,7 @@ func TestResidentCombinedAdaptersDrainAndRecoverLostCompletionWithoutReplay(t *t
 	if runtime.GOOS != "linux" || testing.Short() {
 		t.Skip("Linux signed composed-process fixture")
 	}
+	t.Parallel()
 	root := t.TempDir()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -198,7 +199,8 @@ func TestResidentCombinedAdaptersDrainAndRecoverLostCompletionWithoutReplay(t *t
 	der, _ := x509.MarshalPKIXPublicKey(pub)
 	key := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
 	helper := filepath.Join(root, "resident-helper")
-	build := exec.Command("go", "test", "-race", "-c", "-o", helper, "-ldflags", "-X github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing.buildPublicKeyB64="+key, ".")
+	args := append([]string{"test", "-c", "-o", helper, "-ldflags", "-X github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing.buildPublicKeyB64=" + key}, raceFlag...)
+	build := exec.Command("go", append(args, ".")...)
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("helper build: %v %s", err, out)
 	}
@@ -208,6 +210,7 @@ func TestResidentCombinedAdaptersDrainAndRecoverLostCompletionWithoutReplay(t *t
 	}
 	for _, engine := range []string{"codex", "claude", "grok", "kimi"} {
 		t.Run(engine, func(t *testing.T) {
+			t.Parallel()
 			home := t.TempDir()
 			runtimeRoot := socketFixtureDir(t)
 			fixture := &combinedResidentFixture{op: daemonOperation{ID: uuid.NewString(), Claim: uuid.NewString(), Session: uuid.NewString(), Engine: engine, Cwd: home, Title: "test", Prompt: "hello", Upstream: "native-fixture"}, settings: daemonSettings{Enabled: true, ResidentEnabled: true, Username: currentUserName(), MaxParallel: 1}, replySeen: make(chan struct{}, 1), stopReply: make(chan bool, 1), errors: make(chan error, 8)}
