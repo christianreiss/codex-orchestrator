@@ -216,13 +216,13 @@ type ModelPolicy struct {
 }
 
 type EngineOptions struct {
-	NativeFullAccess                     bool         `json:"native_full_access,omitempty"`
-	ModelPolicy                          *ModelPolicy `json:"model_policy,omitempty"`
-	Silent                               bool         `json:"silent"`
-	ModelOverride                        *string      `json:"model_override,omitempty"`
-	ReasoningEffortOverride              *string      `json:"reasoning_effort_override,omitempty"`
-	AdminThemeHint                       *string      `json:"admin_theme_hint,omitempty"`
-	ClaudeModelOverride                  *string      `json:"claude_model_override,omitempty"`
+	NativeFullAccess        bool         `json:"native_full_access,omitempty"`
+	ModelPolicy             *ModelPolicy `json:"model_policy,omitempty"`
+	Silent                  bool         `json:"silent"`
+	ModelOverride           *string      `json:"model_override,omitempty"`
+	ReasoningEffortOverride *string      `json:"reasoning_effort_override,omitempty"`
+	AdminThemeHint          *string      `json:"admin_theme_hint,omitempty"`
+	ClaudeModelOverride     *string      `json:"claude_model_override,omitempty"`
 	// ClaudeAutoCompact is the fleet's auto-compact choice as Claude Code
 	// settings keys (top-level autoCompactWindow and/or
 	// modelSettings.<model>.autoCompactWindow). The wrapper puts it into the
@@ -232,12 +232,12 @@ type EngineOptions struct {
 	// "This session belongs to another account" guard (2.1.339+) through the
 	// --settings overlay, so pool account moves neither prompt nor stop a
 	// `-p --resume`. Absent means the fleet leaves the guard on.
-	ClaudeSkipAccountDialog bool `json:"claude_skip_account_dialog,omitempty"`
-	KimiModelOverride                    *string      `json:"kimi_model_override,omitempty"`
-	KimiReasoningEffortOverride          *string      `json:"kimi_reasoning_effort_override,omitempty"`
-	GrokModelOverride                    *string      `json:"grok_model_override,omitempty"`
-	GrokReasoningEffortOverride          *string      `json:"grok_reasoning_effort_override,omitempty"`
-	DangerouslyBypassApprovalsAndSandbox bool         `json:"dangerously_bypass_approvals_and_sandbox,omitempty"`
+	ClaudeSkipAccountDialog              bool    `json:"claude_skip_account_dialog,omitempty"`
+	KimiModelOverride                    *string `json:"kimi_model_override,omitempty"`
+	KimiReasoningEffortOverride          *string `json:"kimi_reasoning_effort_override,omitempty"`
+	GrokModelOverride                    *string `json:"grok_model_override,omitempty"`
+	GrokReasoningEffortOverride          *string `json:"grok_reasoning_effort_override,omitempty"`
+	DangerouslyBypassApprovalsAndSandbox bool    `json:"dangerously_bypass_approvals_and_sandbox,omitempty"`
 	// ModelCatalog is the model/effort menu offered by the bare-cxx launchpad.
 	// Configs signed before it existed decode it as nil.
 	ModelCatalog *ModelCatalog `json:"model_catalog,omitempty"`

@@ -13,6 +13,13 @@ PUBLISH_ROOT ?= ../storage/wrapper/v2/bin
 
 GO ?= go
 PYTHON ?= python3
+# gofmt output and staticcheck findings change between Go releases, so format
+# and lint always use the toolchain pinned in go.mod, whatever Go is installed.
+# The go command fetches it once. A bare gofmt ignores GOTOOLCHAIN, hence the
+# call by path.
+GO_PIN := $(shell awk '$$1 == "go" { print $$2; exit }' cxx/go.mod)
+PINNED_GO := GOTOOLCHAIN=go$(GO_PIN) $(GO)
+STATICCHECK_VERSION := 2025.1.1
 GO_TEST_EXEC := -exec='sh "$(CURDIR)/scripts/go-test-home.sh"'
 LDFLAGS := -s -w \
 	-X 'main.Version=$(VERSION)' \
@@ -30,7 +37,7 @@ endif
 # Platform matrix kept in sync with .github/workflows/wrappers.yml.
 PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 freebsd/amd64
 
-.PHONY: all build cxx cxx-traced cdx clx cgx ckx terminal-preview test-terminal test test-race test-traced vet windows-check darwin-check lint clean release publish-release pubkey
+.PHONY: all build cxx cxx-traced cdx clx cgx ckx terminal-preview test-terminal test test-race test-traced fmt fmt-check lint vet windows-check darwin-check clean release publish-release pubkey
 
 all: cxx
 
@@ -70,6 +77,22 @@ test-race:
 test-traced:
 	cd cxx && $(GO) vet -tags cxx_otel ./...
 	cd cxx && $(GO) test $(GO_TEST_EXEC) -tags cxx_otel ./...
+
+fmt:
+	@goroot="$$($(PINNED_GO) env GOROOT)"; cd cxx; "$$goroot/bin/gofmt" -w .
+
+fmt-check:
+	@goroot="$$($(PINNED_GO) env GOROOT)"; cd cxx; \
+	unformatted="$$("$$goroot/bin/gofmt" -l .)"; \
+	if [ -n "$$unformatted" ]; then \
+		echo "not formatted with go$(GO_PIN); run 'make fmt':" >&2; \
+		echo "$$unformatted" >&2; \
+		exit 1; \
+	fi
+
+# Waivers live in cxx/staticcheck.conf with their reasons.
+lint:
+	cd cxx && $(PINNED_GO) run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...
 
 vet:
 	cd cxx && $(GO) vet ./...

@@ -32,10 +32,11 @@ func packageFixture(t *testing.T, mutate func(map[string]string)) []byte {
 		library = "codex-resources/voice/lib/libgstreamer-1.0.0.dylib"
 	}
 	files := map[string]string{
-		"bin/codex":                                  "#!/bin/sh\necho 'codex 9.9.9'\n",
-		"bin/codex-code-mode-host":                   "#!/bin/sh\necho companion\n",
-		"bin/codex-exec-server":                      "#!/bin/sh\nexit 0\n",
-		"codex-path/rg":                              "#!/bin/sh\nexit 0\n",
+		"bin/codex":                "#!/bin/sh\necho 'codex 9.9.9'\n",
+		"bin/codex-code-mode-host": "#!/bin/sh\necho companion\n",
+		"bin/codex-exec-server":    "#!/bin/sh\nexit 0\n",
+		"codex-path/rg":            "#!/bin/sh\nexit 0\n",
+
 		"codex-resources/voice/bin/codex-voice-host": fakeVoiceHelper(commit),
 		"codex-resources/voice/runtime.json":         "{}\n",
 		library:                                      "runtime\n",
