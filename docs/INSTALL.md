@@ -161,7 +161,8 @@ Prefer `bin/install.sh` to generate `.env`. If you edit manually instead:
    - `AUTH_ENCRYPTION_KEY` — 32 raw bytes, base64. **Required**; the API refuses
      to boot without it (or its preferred spelling `ENCRYPTION_ACTIVE_KEY`).
      Keyring mode for rotation is `ENCRYPTION_KEYS` + `ENCRYPTION_ACTIVE_KID`
-     (legacy `AUTH_ENCRYPTION_KEYS` + `AUTH_ENCRYPTION_ACTIVE_KID`).
+     (legacy `AUTH_ENCRYPTION_KEYS` + `AUTH_ENCRYPTION_ACTIVE_KID`). To replace
+     the key, see "Changing the encryption key" in `docs/SECURITY.md`.
    - `INSTALLATION_ID` — UUID. Written by the installer.
    - `DATA_ROOT` for the bind-mount root. Compose mounts `${DATA_ROOT}/store`
      into the API container as `/app/storage` and sets the container's own

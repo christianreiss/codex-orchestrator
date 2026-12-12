@@ -1,5 +1,7 @@
 # 2026-12-12
 
+- **The encryption key can be replaced.** `node rotate-encryption-key.js` in the API image re-encrypts everything the installation stores under one new key, in one transaction, and checks the result before it commits. The old key opens nothing afterwards. Steps: `docs/SECURITY.md` → *Changing the encryption key*.
+- A malformed encryption key list no longer repeats the entry in the startup error.
 - **GPT-6.3 Astra:** OpenAI's new flagship (released 2026-12-11) is available in the admin pickers, gateway model lists, signed launch menus and Tier 5 guidance, with default effort `low` and the six efforts from `low` to `ultra`.
   - It needs Codex 0.177.1. OpenAI's catalog says 0.177.0, but the provider rejects the model from that version; 0.177.1 and 0.177.3 were tested and work.
   - Where "latest models only" is on, every Astra selection now runs as GPT-6.3 Astra with its effort unchanged. A host below Codex 0.177.1 then gets no new Codex config until it runs `cdx update`. Where the policy is off, nothing moves; the fleet default stays GPT-6 Astra.
