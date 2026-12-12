@@ -3,6 +3,8 @@ import type { Json } from './commands.js';
 
 export const CONTROL_STATE_CAPABILITY = 'control_state_v1';
 export const COMMUNICATOR_STATE_LIVENESS_CAPABILITY = 'communicator_state_liveness_v1';
+// Frames and their nested objects drop unknown fields and validate known ones:
+// a rejected frame closes the connection of the whole host.
 export const stateScopeSchema = z
   .object({
     topic: z.enum(['session', 'receiver', 'relay', 'daemon', 'sync', 'provider']),
@@ -16,8 +18,7 @@ export const stateScopeSchema = z
       .regex(/^[a-f0-9]{32}$/)
       .optional(),
     engine: z.enum(['codex', 'claude', 'grok', 'kimi']).optional(),
-  })
-  .strict();
+  });
 export const stateFrameSchema = z
   .object({
     type: z.enum([
@@ -46,13 +47,11 @@ export const stateFrameSchema = z
         bridge_token: z.string().min(1).max(4096).optional(),
         relay_token: z.string().min(1).max(4096).optional(),
       })
-      .strict()
       .optional(),
     command_id: z.guid().optional(),
     payload: z.unknown().optional(),
     code: z.string().max(100).optional(),
-  })
-  .strict();
+  });
 export type StateScope = z.infer<typeof stateScopeSchema>;
 export type StateFrame = z.infer<typeof stateFrameSchema>;
 

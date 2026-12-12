@@ -6672,12 +6672,12 @@ The server adds `received_at`, `age_s`, and `stale` (older than 45 seconds).
 These are self-reported diagnostics, never admission or process-exit evidence.
 
 The server advertises `resident_runtime` in `ready.control`; a signed-runtime
-owner sends a strict `resident_status` frame with those report fields only after
+owner sends a `resident_status` frame with those report fields only after
 negotiated `owner_identity` capabilities. Counters are integers from 0 to
 1,000,000, sequences are positive safe integers, and executable hashes are
-64 lowercase hexadecimal characters. Invalid/unknown diagnostic fields and
-missing/mismatched process identity are ignored without publishing or closing
-the shared control connection. Diagnostics add no separate authorization read:
+64 lowercase hexadecimal characters. Unknown fields are dropped. A report with an
+invalid value or a missing/mismatched process identity is ignored without
+publishing or closing the shared control connection. Diagnostics add no separate authorization read:
 existing heartbeats recheck host authorization every 15 seconds and close a
 revoked connection with 1008. Late/duplicate sequences leave the newest report untouched. Every report
 belongs to one connection and one instance; disconnect or identity change

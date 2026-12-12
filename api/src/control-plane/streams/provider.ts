@@ -14,19 +14,18 @@ import { schedulePolicy, watchdogPolicy } from './policies.js';
 import { receiverState, RECEIVER_CLAIM_GATES } from '../../services/agent-receiver-state.js';
 import { ForbiddenError } from '../../http/errors.js';
 
+// Volatile reports drop fields a newer wrapper adds; a rejected one ends its stream.
 const receiverUpdate = z
   .object({
     generation: z.string(),
     gate: z
       .object({ state: z.enum(RECEIVER_CLAIM_GATES), seconds: z.number().int().min(0).max(604800) })
-      .strict()
       .optional(),
     capacity: z.boolean().optional(),
     informational_only: z.boolean().optional(),
     immediate_only: z.boolean().optional(),
-  })
-  .strict();
-const relayUpdate = z.object({ capacity: z.number().int().min(0).max(64) }).strict();
+  });
+const relayUpdate = z.object({ capacity: z.number().int().min(0).max(64) });
 const json = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
 
 /** One authenticated transport; projections contain no credentials or SQL access. */
@@ -291,7 +290,6 @@ export class OwnerStateProvider implements StateProvider {
         } else if (scope.topic === 'session' && scope.native_instance_id) {
           const report = z
             .object({ active_claim_ids: z.array(z.guid()).max(1024) })
-            .strict()
             .parse(payload);
           presence.update(
             handle.attachment.id,

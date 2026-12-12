@@ -208,6 +208,10 @@ describe('owner state projections', () => {
     const update = (state: string, seconds: number) =>
       receiver.update({ generation: h.receiver, gate: { state, seconds }, capacity: true });
     await update('thread_active', 10);
+    // A newer wrapper's additional fields are dropped, wrong values still refused.
+    await receiver.update({ generation: h.receiver, gate: { state: 'thread_active', seconds: 10, future: 1 }, capacity: true, future: 1 });
+    expect(JSON.stringify(h.presence.details(native.id))).not.toContain('future');
+    await expect(async () => receiver.update({ generation: h.receiver, gate: { state: 'nope', seconds: 1 } })).rejects.toThrow();
     await vi.advanceTimersByTimeAsync(5000);
     await update('thread_active', 15);
     expect(h.presence.details(native.id)).toMatchObject({

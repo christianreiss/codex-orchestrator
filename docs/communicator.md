@@ -444,6 +444,11 @@ direct reads, the agent daemon, portal, transfers, housekeeping). The `hello` fr
 owner: older servers parse `hello` strictly and would refuse the unknown key. A refused
 handshake drops the field again, so a rolled-back server reconnects on the next attempt.
 
+Since 2026-12-12 the server ignores unknown fields in `hello`, `capabilities`, `heartbeat`
+(including its scope and auth objects), `resident_status`, `terminate_ack`, request envelopes and `state_*`
+frames with their volatile updates. Known fields are still checked, and a wrong value or a
+failed authorization still closes the connection.
+
 The server may declare two top-level integers, `api_version` (its current level, S) and
 `min_api` (the effective minimum, M), in `/versions`, the
 communicator `ready` frame and its `heartbeat`/`pong` acknowledgements. They are
