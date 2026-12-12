@@ -5,27 +5,23 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 /**
- * `.github/workflows/frontend.yml` fired on `frontend/**` and itself, but the
- * frontend suite is not confined to `frontend/`: `auth/capability-parity.test.ts`
- * reads the capability vocabulary out of the api to pin the SPA's copy against
- * it. A commit that edited only the api therefore ran no frontend job at all —
- * and the api workflow does not run this suite — so the parity that test
- * exists to catch shipped unseen. Only the local gate,
- * which always runs everything, saw it.
+ * CI runs a suite only when a path it depends on changed, and
+ * `.github/ci-paths.json` holds those paths. The frontend suite is not confined
+ * to `frontend/`: `auth/capability-parity.test.ts` reads the capability
+ * vocabulary out of the api to pin the SPA's copy against it. A path missing
+ * from the map means such a drift ships unseen.
  *
- * So the filters are held against the suite itself: every quoted path literal
- * under `frontend/src` that resolves outside `frontend/` has to have its
- * top-level segment listed by both the `push` and the `pull_request` filter.
- * The scan is deliberately literal — a path spelled in code counts — because
- * an extra segment costs one cheap CI job and a missing one costs the
+ * So the map is held against the suite itself: every quoted path literal under
+ * `frontend/src` that resolves outside `frontend/` has to be covered by the
+ * `frontend` entries. The scan is deliberately literal — a path spelled in code
+ * counts — because an extra entry costs one CI job and a missing one costs the
  * guarantee the test was written for.
  */
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const FRONTEND = resolve(ROOT, "frontend");
 const SRC = resolve(FRONTEND, "src");
-const WORKFLOW = ".github/workflows/frontend.yml";
-const EVENTS = ["push", "pull_request"] as const;
+const PATHS = ".github/ci-paths.json";
 
 /** The cross-package read this guard was written for, named from the root. */
 const PARITY_TEST = "frontend/src/lib/auth/capability-parity.test.ts";
@@ -74,6 +70,8 @@ function testFiles(): string[] {
 interface Reference {
   /** The repo-root-relative top-level segment, e.g. `api`. */
   segment: string;
+  /** The whole repo-root-relative path. */
+  path: string;
   /** `frontend/src/lib/auth/capability-parity.test.ts:30 ../../../../api/src/security/capabilities.ts` */
   where: string;
 }
@@ -103,74 +101,30 @@ function referencesOutsideFrontend(files: string[]): Reference[] {
           if (!existsSync(absolute)) continue;
           const segment = fromRoot.split(sep)[0];
           if (!segment) continue;
-          found.push({ segment, where: `${file}:${index + 1} ${literal}` });
+          found.push({ segment, path: fromRoot.split(sep).join("/"), where: `${file}:${index + 1} ${literal}` });
         }
       });
   }
   return found;
 }
 
-/**
- * The `paths:` list of each event under `on:`. The frontend carries no YAML
- * parser — the suite runs on bare `node --test` and a guard is not worth a
- * dependency — so the block is read directly. That is enough for this file:
- * one `on:` mapping, whose events each hold a flat list of quoted scalars.
- */
-function workflowFilters(source: string): Record<string, string[]> {
-  const filters: Record<string, string[]> = {};
-  let inOn = false;
-  let event = "";
-  let collecting: string[] | null = null;
-
-  for (const line of source.split("\n")) {
-    const stripped = line.trim();
-    if (!stripped || stripped.startsWith("#")) continue;
-    const indent = line.length - line.trimStart().length;
-
-    if (collecting) {
-      if (indent >= 6 && stripped.startsWith("- ")) {
-        collecting.push(stripped.slice(2).trim().replace(/^(['"])(.*)\1$/, "$2"));
-        continue;
-      }
-      collecting = null;
-    }
-
-    if (indent === 0) {
-      inOn = stripped === "on:";
-      event = "";
-    } else if (inOn && indent === 2 && stripped.endsWith(":")) {
-      event = stripped.slice(0, -1);
-    } else if (event && indent === 4 && stripped === "paths:") {
-      collecting = filters[event] = [];
-    }
-  }
-
-  return filters;
-}
-
-/** `api/**` and `docker-compose.yml` alike admit their first segment. */
-function triggeredSegments(entries: string[] | undefined): Set<string> {
-  return new Set((entries ?? []).map((entry) => entry.replace(/\/.*$/, "")));
+/** An entry ending in `/` covers a directory, anything else one exact file. */
+function covered(entries: string[], path: string): boolean {
+  return entries.some((entry) => (entry.endsWith("/") ? `${path}/`.startsWith(entry) : entry === path));
 }
 
 const FILES = testFiles();
 const REFERENCES = referencesOutsideFrontend(FILES);
-const FILTERS = workflowFilters(readFileSync(resolve(ROOT, WORKFLOW), "utf8"));
-const TRIGGERS = EVENTS.map((event) => ({ event, segments: triggeredSegments(FILTERS[event]) }));
+const ENTRIES = (JSON.parse(readFileSync(resolve(ROOT, PATHS), "utf8")) as Record<string, string[]>).frontend ?? [];
 
-describe("frontend workflow path triggers", () => {
-  it("reads the workflow and the suite it guards", () => {
-    // A walk, a filter or a pattern that quietly matched nothing would pass
+describe("frontend entries in the CI path map", () => {
+  it("reads the map and the suite it guards", () => {
+    // A walk, a map or a pattern that quietly matched nothing would pass
     // everything below.
     assert.ok(FILES.length > 20, `only ${FILES.length} test files found under ${SRC}`);
     assert.ok(FILES.includes("frontend/src/lib/ci-workflow-paths.test.ts"), FILES.join(" "));
-    for (const { event, segments } of TRIGGERS) {
-      assert.ok(segments.has("frontend"), `no frontend/ entry in the ${event} paths`);
-      assert.ok(segments.has(".github"), `no workflow entry in the ${event} paths`);
-      // Every entry is read as an include, so a negation would be honoured
-      // backwards.
-      assert.deepEqual([...segments].filter((segment) => segment.startsWith("!")), []);
-    }
+    assert.ok(covered(ENTRIES, "frontend/src/app.html"), `no frontend/ entry in ${PATHS}`);
+    assert.ok(!covered(["api/"], "api-old"));
 
     const literals = (text: string): string[] =>
       [...text.matchAll(PATH_LITERAL)].map((match) => match[2] ?? "");
@@ -187,7 +141,7 @@ describe("frontend workflow path triggers", () => {
     assert.deepEqual(literals('assert.equal(entry.name, "README.md");'), []);
     assert.deepEqual(literals("readFileSync(`${ROOT}/api/src/server.ts`)"), []);
     // Prose naming a file is not a read of it. The fixtures below stay inside
-    // `api/` for the same reason the workflow lists it: a literal spelled here
+    // `api/` for the same reason the map lists it: a literal spelled here
     // is a reference like any other.
     assert.ok(
       stripComments('/**\n * `api/src/server.ts`\n */\nconst SERVICE = "api/src/server.ts";\n').includes(
@@ -206,15 +160,14 @@ describe("frontend workflow path triggers", () => {
     );
   });
 
-  it("triggers on every tree the frontend suite reads", () => {
+  it("covers every path the frontend suite reads", () => {
     const uncovered = REFERENCES.filter(
-      ({ segment }) =>
-        !(segment in ALLOWED) && TRIGGERS.some(({ segments }) => !segments.has(segment)),
+      ({ segment, path }) => !(segment in ALLOWED) && !covered(ENTRIES, path),
     );
     assert.deepEqual(
       [
         ...new Set(
-          uncovered.map(({ segment, where }) => `${where} — ${segment} is missing from ${WORKFLOW}`),
+          uncovered.map(({ where, path }) => `${where} — ${path} is missing from "frontend" in ${PATHS}`),
         ),
       ].sort(),
       [],

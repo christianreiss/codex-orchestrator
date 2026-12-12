@@ -1,47 +1,20 @@
 name: frontend
 
+# Called by ci.yml, which decides from .github/ci-paths.json whether to run it.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'frontend/**'
-      # Brand regression tests compare the source SVG against the committed
-      # static admin artifact, so an asset-only change must run this suite too.
-      - 'public/admin/**'
-      # The frontend suite is not confined to frontend/:
-      # `capability-parity.test.ts` reads api/src/security/capabilities.ts to
-      # pin the SPA's capability vocabulary against the api. Without this, a
-      # commit touching only the api runs no frontend job and the parity that
-      # test exists to catch ships. `frontend/src/lib/ci-workflow-paths.test.ts` holds both
-      # filters below against what the tests actually read.
-      - 'api/**'
-      # `npm run check` runs the design gate kept at the repo root.
-      - 'scripts/slop-grep.sh'
-      # `lib/agents/vocabulary.ts` reads the shared agent-state vocabulary.
-      - 'docs/contracts/**'
-      - '.github/workflows/frontend.yml'
-  pull_request:
-    paths:
-      - 'frontend/**'
-      # Keep generated/preserved admin brand assets under the same parity gate.
-      - 'public/admin/**'
-      # Same trees as `push`; GitHub Actions has no YAML anchors, so the list
-      # is spelled twice and the test above requires both copies to carry it.
-      - 'api/**'
-      - 'scripts/slop-grep.sh'
-      - 'docs/contracts/**'
-      - '.github/workflows/frontend.yml'
+  workflow_call:
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: frontend
 
 jobs:
-  ci:
+  check:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -52,18 +25,45 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run check
       - run: npm run build
-      - name: committed admin artifact matches a fresh build
-        working-directory: .
-        run: |
-          if [ -n "$(git status --porcelain --untracked-files=all -- public/admin)" ]; then
-            echo "public/admin is stale; run 'npm run build' in frontend/ and commit the result" >&2
-            git status --short --untracked-files=all -- public/admin >&2
-            exit 1
-          fi
-      # The browser suite existed but no workflow ran it, so it rotted: an
-      # assertion written against the older flat sidebar had been failing
-      # unnoticed. Browsers are installed explicitly because the runner image
-      # ships none.
-      - run: npx playwright install --with-deps chromium firefox webkit
-      - run: npm run test:e2e
-      - run: npm run test:e2e:cross-browser
+        if: ${{ !cancelled() }}
+
+  # Playwright builds the console itself before it opens a browser.
+  e2e:
+    name: e2e ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: chromium-1, browser: chromium, script: 'test:e2e', args: '--shard=1/3' }
+          - { name: chromium-2, browser: chromium, script: 'test:e2e', args: '--shard=2/3' }
+          - { name: chromium-3, browser: chromium, script: 'test:e2e', args: '--shard=3/3' }
+          - { name: firefox, browser: firefox, script: 'test:e2e:cross-browser', args: '--project=firefox' }
+          - { name: webkit, browser: webkit, script: 'test:e2e:cross-browser', args: '--project=webkit' }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >>"$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ steps.playwright.outputs.version }}
+      # Downloads only what the cache did not bring; the system packages are
+      # never cached.
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npm run ${{ matrix.script }} -- ${{ matrix.args }}
+      # Also after a pass: a test that only passed on its retry leaves a trace.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: playwright-${{ matrix.name }}
+          path: frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 14

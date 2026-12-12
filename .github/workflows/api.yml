@@ -1,55 +1,20 @@
 name: api
 
+# Called by ci.yml, which decides from .github/ci-paths.json whether to run it.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'api/**'
-      - 'bin/**'
-      # The api suite is not confined to api/: its doc-truth, contract and
-      # liveness scans open docs/, the Go wrappers, the frontend sources, the
-      # manual articles under public/, runner/app.py, scripts/deploy.sh, the
-      # Caddy configs and the compose file. Without these, a commit touching
-      # only one of them runs no api job and the drift those tests exist to
-      # catch ships. `api/test/unit/ops/ci-workflow-path-coverage.test.ts`
-      # holds both filters below against what the tests actually read.
-      - 'caddy/**'
-      - 'docker-compose.yml'
-      - 'docs/**'
-      - 'frontend/**'
-      - 'public/**'
-      - 'runner/**'
-      - 'scripts/**'
-      - 'slop-worker/**'
-      - 'wrappers/**'
-      - '.github/workflows/api.yml'
-  pull_request:
-    paths:
-      - 'api/**'
-      - 'bin/**'
-      # Same trees as `push`; GitHub Actions has no YAML anchors, so the list
-      # is spelled twice and the test above requires both copies to carry it.
-      - 'caddy/**'
-      - 'docker-compose.yml'
-      - 'docs/**'
-      - 'frontend/**'
-      - 'public/**'
-      - 'runner/**'
-      - 'scripts/**'
-      - 'slop-worker/**'
-      - 'wrappers/**'
-      - '.github/workflows/api.yml'
+  workflow_call:
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: api
 
 jobs:
-  ci:
+  static:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: api
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -58,23 +23,25 @@ jobs:
           cache: npm
           cache-dependency-path: api/package-lock.json
       - run: npm ci --no-audit --no-fund
-      - run: npm ci --ignore-scripts --no-audit --no-fund --prefix ../slop-worker/vendor/slop-detector
       - run: npm run typecheck
       - run: npm run lint
-      - run: npm test
+        if: ${{ !cancelled() }}
       - run: npm run build
+        if: ${{ !cancelled() }}
 
-  # The real-MySQL tier. `ci` above runs without a database, so every suite that
-  # needs one skips there — which is where migration idempotency, FULLTEXT
-  # ranking, unique indexes and FK cascade live. `test:db:setup` turns the empty
-  # service database into the schema the migrations expect to evolve. Coverage
-  # is enforced here across the complete suite, including DB-dependent code;
-  # the fast tier above cannot measure behavior it deliberately skips.
+  # The complete suite against real MySQL. Without a database every suite that
+  # needs one skips, which is where migration idempotency, FULLTEXT ranking,
+  # unique indexes and FK cascade live. `test:db:setup` turns the empty service
+  # database into the schema the migrations expect to evolve. Within a shard the
+  # files run one after the other, because they share that shard's database.
   db:
+    name: db ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: api
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       mysql:
         image: mysql:8.4
@@ -112,4 +79,37 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund --prefix ../slop-worker/vendor/slop-detector
       - run: npm run test:db:setup
       - run: npm run migrate
-      - run: npm run test:coverage
+      # A single shard is far below the coverage floors; `coverage` below checks
+      # them on the merged result.
+      - run: >-
+          npm run test:coverage --
+          --shard=${{ matrix.shard }}/4
+          --reporter=default --reporter=github-actions
+          --reporter=blob --outputFile.blob=blob/blob-${{ matrix.shard }}.json
+          --coverage.reporter=json-summary
+          --coverage.thresholds.lines=0 --coverage.thresholds.branches=0
+          --coverage.thresholds.functions=0 --coverage.thresholds.statements=0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: api-coverage-${{ matrix.shard }}
+          path: api/blob/
+          retention-days: 1
+
+  coverage:
+    needs: db
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: api-coverage-*
+          path: api/blob
+          merge-multiple: true
+      - run: npx vitest run --merge-reports=blob --coverage

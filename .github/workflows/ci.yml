@@ -1,0 +1,124 @@
+name: ci
+
+# The only workflow that runs on a pull request or a push to main. Each suite
+# is a reusable workflow of its own; .github/ci-paths.json says which paths it
+# depends on. `all-green` is the one result to look at.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push replaces the running check of a pull request. On main every commit
+# gets its own group: in a shared one, GitHub drops a waiting run as soon as the
+# next one is queued, even without cancel-in-progress.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      suites: ${{ steps.select.outputs.suites }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - id: select
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          base=""
+          if [ "$EVENT" = pull_request ]; then
+            # HEAD is the merge of the pull request into its base branch.
+            base="$(git rev-parse HEAD^1)"
+          elif [ "$EVENT" = push ] && git rev-parse -q --verify origin/stable >/dev/null \
+            && git merge-base --is-ancestor origin/stable HEAD \
+            && ! git merge-base --is-ancestor HEAD origin/stable; then
+            # Compare with the last green commit, not with the previous push.
+            # Otherwise a docs-only push after a red one would skip the red
+            # suite, pass, and carry the broken commit into stable.
+            base="$(git rev-parse origin/stable)"
+          fi
+          # No base: first run, manual run or re-run of a green commit. All suites.
+          suites="$(python3 scripts/changed-suites.py ${base:+"$base" HEAD})"
+          echo "base: ${base:-none}"; echo "$suites"
+          echo "suites=$(jq -Rnc '[inputs | select(length > 0)]' <<<"$suites")" >>"$GITHUB_OUTPUT"
+
+  api:
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.suites), 'api') }}
+    uses: ./.github/workflows/api.yml
+
+  frontend:
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.suites), 'frontend') }}
+    uses: ./.github/workflows/frontend.yml
+
+  wrappers:
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.suites), 'wrappers') }}
+    uses: ./.github/workflows/wrappers.yml
+
+  runner:
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.suites), 'runner') }}
+    uses: ./.github/workflows/runner.yml
+
+  plasmoid:
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.suites), 'plasmoid') }}
+    uses: ./.github/workflows/plasmoid.yml
+
+  android:
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.suites), 'android') }}
+    uses: ./.github/workflows/android.yml
+
+  website:
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.suites), 'website') }}
+    uses: ./.github/workflows/website.yml
+
+  all-green:
+    needs: [changes, api, frontend, wrappers, runner, plasmoid, android, website]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: every selected suite passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          # Only a suite that was not selected may be skipped.
+          jq -e '
+            (.changes.outputs.suites // "" | if . == "" then [] else fromjson end) as $selected
+            | .changes.result == "success" and all(
+                to_entries[] | select(.key != "changes");
+                .value.result == "success"
+                or (.value.result == "skipped" and (.key | IN($selected[]) | not)))
+          ' <<<"$NEEDS" >/dev/null
+
+  # `bin/orchestrator update` and `scripts/deploy.sh` follow this branch.
+  stable:
+    needs: all-green
+    # The explicit result check is needed: without a status function in the
+    # condition, a skipped suite further up would skip this job as well.
+    if: ${{ !cancelled() && needs.all-green.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - run: scripts/promote-stable.sh "$GITHUB_SHA"

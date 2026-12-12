@@ -375,7 +375,7 @@ existing managed-content behavior. No service is started by this maintenance run
 - `clx` is the Claude persona of the static `cxx` Go binary built from `wrappers/cxx/cmd/cxx`; the installed `clx` path is a relative `clx -> cxx` symlink. During legacy self-update migration, a `clx-<major>.<minor>.<patch>` filename selects the same persona.
 - The current source version is **cxx 0.8.4** (see `wrappers/Makefile`).
 - Build locally with `cd wrappers && make cxx`; `cd wrappers && make release` only stages the complete cross-platform matrix under `wrappers/bin/release`.
-- Publish that staged matrix explicitly with `cd wrappers && make publish-release`; set `OUTROOT` for an extracted CI release fragment and `PUBLISH_ROOT` for a non-default served store. Publication validates the complete incoming matrix before its first served payload write.
+- Publish that staged matrix explicitly with `cd wrappers && make publish-release`; set `OUTROOT` for another stage root and `PUBLISH_ROOT` for a non-default served store. Publication validates the complete incoming matrix before its first served payload write.
 - New publication writes only `storage/wrapper/v2/bin/cxx/<os>-<arch>/v<version>/cxx`. On compatible old per-engine URLs, exact historical split bytes win when present; otherwise the URL may stream the matching published `cxx` bytes for pre-migration clients.
 
 Claude settings and MCP merges preserve unreadable or non-object user files and report the failure instead of replacing them. Fleet partials must also be JSON objects. Missing or stale settings mirrors are repaired even when the primary settings already match. Normal interactive cached-auth fallback remains available; an explicit `sync` still exits nonzero when it could not complete.

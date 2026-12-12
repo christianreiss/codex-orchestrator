@@ -158,8 +158,9 @@ npm run migrate         # then evolve it like any other database
 npm run test:db
 ```
 
-`.github/workflows/api.yml` runs exactly that sequence in its `db` job against a
-`services: mysql` container — so the baseline-then-migrate path a fresh install
+`.github/workflows/api.yml` runs that sequence in every shard of its `db` job,
+each against its own `services: mysql` container, with the complete suite in place
+of the last step — so the baseline-then-migrate path a fresh install
 depends on is exercised on every CI run, not only on install day.
 
 Run these destructive suites only against a disposable MySQL instance. The

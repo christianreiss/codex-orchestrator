@@ -44,8 +44,9 @@ npm run build    # esbuild -> dist/server.js
 ## Tests and coverage
 
 `npm test` is the fast database-free tier. Real-MySQL suites are collected but
-skip unless `TEST_USE_DB=1` is set. CI runs typecheck, lint, this fast tier and
-the build, then enforces coverage in a separate MySQL 8.4 job.
+skip unless `TEST_USE_DB=1` is set. CI runs typecheck, lint and the build in one
+job. The complete suite, this tier included, runs against MySQL 8.4 in four
+shards, and a last job enforces coverage on the merged result.
 
 The API tests import the vendored Slop scanner. Install its locked dependencies
 with the second `npm ci` command above, as CI does. Some tests read or import frontend
