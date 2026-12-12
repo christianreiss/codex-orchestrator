@@ -88,7 +88,7 @@ Conversely, some features are **Claude-only** (`clx`) because Codex has no on-di
 - Re-read a target file immediately before editing when concurrent work is possible.
 - Stage only task-owned paths. Use `git add -A` or `git add .` only after a full-tree audit when the user explicitly requests committing everything.
 - Commits are allowed without asking (operator decision 2026-12-03): commit verified, task-owned changes and merge them back to the target branch under the Git Director contract. An explicit restriction in the request (for example "no commits") still wins.
-- Push only when explicitly requested. Use `origin` unless the user names another remote; a remote named `github` is never implicit.
+- Push only when explicitly requested. Use `origin` unless the user names another remote; a remote named `github` is never implicit. One exception: an instruction to deploy covers pushing the same `main` commit to `github`, because CI runs there and the deploy accepts only commits that passed.
 - Before a push to `main` run `scripts/gate.sh`: the fast checks CI runs, for the changed trees only (`--all` for every suite). `git config core.hooksPath .githooks` makes Git run it on every push to `main`. A red check is fixed, not pushed, whoever caused it.
 - Never create or switch Git branches unless explicitly instructed; the Git Director's task branch and linked worktree for an occupied checkout are the standing exception.
 
