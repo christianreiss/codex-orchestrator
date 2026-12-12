@@ -133,15 +133,17 @@ class HookTest(unittest.TestCase):
 class CommandTest(unittest.TestCase):
     def test_only_the_web_search_tool_and_no_inherited_settings(self):
         with tempfile.TemporaryDirectory() as home:
-            cmd = websearch.build_command("/usr/local/bin/claude", "user: hi", home_dir=home,
-                                          policy={"max_uses": 3}, model="claude-opus-5-5", system="Be brief.")
+            cmd = websearch.build_command("/usr/local/bin/claude", home_dir=home, policy={"max_uses": 3},
+                                          model="claude-opus-5-5", system_file="/h/system.txt")
         joined = " ".join(cmd)
         for expected in ("--tools WebSearch", "--allowedTools WebSearch", "--strict-mcp-config",
                          "--no-session-persistence", "--max-turns 5", "--output-format stream-json",
-                         "--verbose", "--model claude-opus-5-5", "--system-prompt Be brief."):
+                         "--verbose", "--model claude-opus-5-5", "--system-prompt-file /h/system.txt"):
             self.assertIn(expected, joined)
         self.assertEqual(cmd[cmd.index("--setting-sources") + 1], "")
-        self.assertEqual(cmd[-2:], ["--", "user: hi"])
+        settings = json.loads(cmd[cmd.index("--settings") + 1])
+        self.assertEqual(settings["permissions"]["deny"], ["Read"])
+        self.assertIn("PreToolUse", settings["hooks"])
 
     def test_dockerfile_ships_the_module(self):
         with open(os.path.join(HERE, "Dockerfile"), encoding="utf-8") as fh:
@@ -224,8 +226,8 @@ class ParseTest(unittest.TestCase):
 
 class ExecTest(unittest.TestCase):
     def payload(self, **extra):
-        return runner_app.ExecRequest(auth_json=AUTH, engine="claude", prompt="user: hi", model="claude-opus-5-5",
-                                      timeout_seconds=30, **extra)
+        return runner_app.ExecRequest(**{"auth_json": AUTH, "engine": "claude", "prompt": "user: hi",
+                                         "model": "claude-opus-5-5", "timeout_seconds": 30, **extra})
 
     def test_runs_the_bounded_turn_in_the_private_home(self):
         stdout = fixture("claude-2.1.332-web-search-max-uses.stream.jsonl")
@@ -242,13 +244,29 @@ class ExecTest(unittest.TestCase):
         self.assertEqual(result["native_stop_reason"], "end_turn")
         self.assertNotIn("is_error", result)
 
+    def test_a_large_conversation_stays_off_the_command_line(self):
+        big = "x" * (runner_app.ARGV_SAFE_BYTES + 10)
+        seen = {}
+
+        def run(cmd, **kwargs):
+            with open(kwargs["stdin_path"], encoding="utf-8") as prompt, \
+                    open(cmd[cmd.index("--system-prompt-file") + 1], encoding="utf-8") as system:
+                seen.update(cmd=cmd, env=kwargs["env"], prompt=prompt.read(), system=system.read())
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="x")
+
+        with patch.object(runner_app, "run_prompt_process", side_effect=run):
+            runner_app._exec_prompt(self.payload(web_search={}, prompt=big, system=big))
+        self.assertEqual((seen["prompt"], seen["system"]), (big, big))
+        self.assertLess(max(map(len, seen["cmd"])), 4096)
+        self.assertEqual(seen["env"]["CLAUDE_CODE_DISABLE_ATTACHMENTS"], "1")
+
     def test_plain_claude_exec_is_unchanged(self):
         proc = subprocess.CompletedProcess([], 0, stdout=json.dumps({"result": "hi", "usage": {}}), stderr="")
         with patch.object(runner_app, "run_prompt_process", return_value=proc) as launch:
             result = runner_app._exec_prompt(self.payload())
         cmd = launch.call_args.args[0]
         self.assertEqual(cmd[cmd.index("--output-format") + 1], "json")
-        self.assertNotIn("--tools", cmd)
+        self.assertEqual(cmd[cmd.index("--tools") + 1], "")
         self.assertNotIn("web_search", result)
 
     def test_failures_never_return_the_transcript(self):

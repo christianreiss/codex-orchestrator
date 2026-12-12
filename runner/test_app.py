@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
 import app as runner_app
+import no_tools
 from images import ImageLimits
 
 # A one-pixel PNG: the magic-byte check means test fixtures have to be real
@@ -93,24 +94,89 @@ class RunnerAppTest(unittest.TestCase):
         self.assertEqual("", seen["cmd"][seen["cmd"].index("--tools") + 1])
         self.assertTrue(all(len(arg.encode()) <= runner_app.ARGV_SAFE_BYTES for arg in seen["cmd"]))
 
-    def test_small_claude_and_codex_payloads_keep_argv_and_builtin_tools(self):
+    def test_small_claude_payload_stays_on_the_command_line(self):
         cmd = runner_app._build_claude_exec_cmd("hi", system="be brief", output_format="json")
         self.assertEqual(["--", "hi"], cmd[-2:])
         self.assertIn("--system-prompt", cmd)
-        self.assertNotIn("--tools", cmd)
 
-    def test_claude_exec_grants_the_image_directory_so_print_mode_can_read_it(self):
-        images = ["/h/exec-images/img-0.jpg", "/h/exec-images/img-1.png"]
-        cmd = runner_app._build_claude_exec_cmd("look", image_paths=images, output_format="json")
-        self.assertEqual(1, cmd.count("--add-dir"))
-        self.assertEqual("/h/exec-images", cmd[cmd.index("--add-dir") + 1])
-        self.assertIn("[Attached image: /h/exec-images/img-1.png]", cmd[-1])
-        # A tool turn keeps Read when it carries images, and nothing else.
-        tool_turn = runner_app._build_claude_exec_cmd("look", image_paths=images, builtin_tools=False)
-        self.assertEqual("Read", tool_turn[tool_turn.index("--tools") + 1])
-        no_images = runner_app._build_claude_exec_cmd("look", builtin_tools=False)
-        self.assertEqual("", no_images[no_images.index("--tools") + 1])
-        self.assertNotIn("--add-dir", no_images)
+    def test_every_claude_turn_runs_without_tools_or_file_mentions(self):
+        seen = []
+
+        def run(cmd, **kwargs):
+            seen.append((cmd, kwargs["env"]))
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps({"result": "Banana", "usage": {}}), stderr="")
+
+        auth = {"claudeAiOauth": {"accessToken": "sk-ant-oat01-test-token"}}
+        with patch.object(runner_app, "run_prompt_process", side_effect=run), \
+                patch.object(runner_app, "_claude_version", return_value="test"):
+            for builtin_tools in (None, True, False):
+                runner_app._exec_prompt(runner_app.ExecRequest(
+                    auth_json=auth, engine="claude", prompt="hi", builtin_tools=builtin_tools))
+            runner_app._run_claude_probe(runner_app.VerifyRequest(auth_json=auth))
+            env, home, _ = runner_app._prepare_engine_env(auth, "claude")
+            runner_app._run_engine_exec("draft", env, 5, "claude")
+            shutil.rmtree(home)
+        self.assertEqual(5, len(seen))
+        for cmd, env in seen:
+            self.assertEqual("", cmd[cmd.index("--tools") + 1])
+            self.assertEqual("", cmd[cmd.index("--setting-sources") + 1])
+            self.assertIn("--strict-mcp-config", cmd)
+            self.assertEqual(["Read"], json.loads(cmd[cmd.index("--settings") + 1])["permissions"]["deny"])
+            self.assertEqual("1", env["CLAUDE_CODE_DISABLE_ATTACHMENTS"])
+
+    def test_every_codex_turn_runs_without_tools_or_an_execution_environment(self):
+        seen = []
+
+        def run(cmd, **kwargs):
+            seen.append((cmd, kwargs["env"]))
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="x")
+
+        auth = {"tokens": {"access_token": "test-token"}}
+        with patch.object(runner_app, "run_prompt_process", side_effect=run), \
+                patch.object(runner_app, "_codex_version", return_value="test"), \
+                patch.object(no_tools, "_codex_catalog_models", return_value=frozenset({"gpt-6-astra"})):
+            for model in ("gpt-6-astra", "gpt-newer"):
+                runner_app._exec_prompt(runner_app.ExecRequest(auth_json=auth, prompt="hi", model=model))
+            runner_app._run_probe(runner_app.VerifyRequest(auth_json=auth))
+            env, home, _ = runner_app._prepare_engine_env(auth, "codex")
+            runner_app._run_engine_exec("draft", env, 5, "codex")
+            shutil.rmtree(home)
+        for cmd, env in seen:
+            settings = cmd[:cmd.index("--")]
+            for setting in ("features.shell_tool=false", "features.unified_exec=false", "features.view_image=false",
+                            "agents.enabled=false", "mcp_servers={}", 'web_search="disabled"'):
+                self.assertIn(setting, settings)
+            self.assertEqual("none", env["CODEX_EXEC_SERVER_URL"])
+        # The catalog without tools covers the models of the pinned CLI. The
+        # verification probe goes without it.
+        self.assertEqual([True, False, False, False],
+                         [any(part.startswith("model_catalog_json=") for part in cmd) for cmd, _ in seen])
+
+    def test_claude_exec_sends_images_as_input_instead_of_files_to_read(self):
+        png = b"\x89PNG\r\n\x1a\n" + b"pixels"
+        seen = {}
+
+        def run(cmd, **kwargs):
+            with open(kwargs["stdin_path"], encoding="utf-8") as handle:
+                seen.update(cmd=cmd, message=json.loads(handle.read()))
+            lines = [{"type": "assistant", "message": {"content": [{"type": "text", "text": "red"}]}},
+                     {"type": "result", "result": "red", "usage": {}, "stop_reason": "end_turn"}]
+            return subprocess.CompletedProcess(cmd, 0, stdout="\n".join(map(json.dumps, lines)), stderr="")
+
+        data = base64.b64encode(png).decode()
+        with patch.object(runner_app, "run_prompt_process", side_effect=run):
+            result = runner_app._exec_prompt(runner_app.ExecRequest(
+                auth_json={"claudeAiOauth": {"accessToken": "sk-ant-oat01-test-token"}}, engine="claude",
+                prompt="what colour?", images=[{"url": f"data:image/png;base64,{data}"}]))
+        self.assertEqual(("ok", "red", "stop"), (result["status"], result["output"], result["finish_reason"]))
+        self.assertEqual([
+            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}},
+            {"type": "text", "text": "what colour?"},
+        ], seen["message"]["message"]["content"])
+        self.assertEqual("stream-json", seen["cmd"][seen["cmd"].index("--input-format") + 1])
+        self.assertEqual("", seen["cmd"][seen["cmd"].index("--tools") + 1])
+        self.assertNotIn("--add-dir", seen["cmd"])
+        self.assertNotIn("--", seen["cmd"])
 
     def test_claude_exec_logs_each_run_and_the_cli_trace_of_a_cancelled_one(self):
         payload = runner_app.ExecRequest(
@@ -123,8 +189,7 @@ class RunnerAppTest(unittest.TestCase):
             seen["cmd"] = cmd
             # Only the MCP servers of an empty config: no claude.ai connectors.
             self.assertIn("--strict-mcp-config", cmd)
-            with open(cmd[cmd.index("--mcp-config") + 1], encoding="utf-8") as handle:
-                seen["mcp"] = json.load(handle)
+            seen["mcp"] = json.loads(cmd[cmd.index("--mcp-config") + 1])
             debug_file = cmd[cmd.index("--debug-file") + 1]
             with open(debug_file, "w", encoding="utf-8") as handle:
                 handle.write("2026-12-06T15:00:53Z [DEBUG] [API REQUEST] /v1/messages x-client-request-id=abc\n")
@@ -243,6 +308,7 @@ class RunnerAppTest(unittest.TestCase):
                 "exec",
                 "-c",
                 'approval_policy="never"',
+                *no_tools.CODEX_SWITCHES,
                 "--model",
                 "gpt-6-astra",
                 "--image",
@@ -266,6 +332,7 @@ class RunnerAppTest(unittest.TestCase):
                 "exec",
                 "-c",
                 'approval_policy="never"',
+                *no_tools.CODEX_SWITCHES,
                 "--model",
                 "gpt-6-astra",
                 "-s",
@@ -289,7 +356,7 @@ class RunnerAppTest(unittest.TestCase):
     def test_build_claude_exec_cmd_uses_supported_print_flag(self):
         cmd = runner_app._build_claude_exec_cmd("Reply Banana.")
 
-        self.assertEqual([runner_app.CLAUDE_CLI_PATH, "--print", "--", "Reply Banana."], cmd)
+        self.assertEqual([runner_app.CLAUDE_CLI_PATH, "--print", *no_tools.CLAUDE_SWITCHES, "--", "Reply Banana."], cmd)
         self.assertNotIn("--no-input", cmd)
 
     def test_build_claude_exec_cmd_drops_unsupported_max_tokens_flag(self):
@@ -300,13 +367,14 @@ class RunnerAppTest(unittest.TestCase):
         cmd = runner_app._build_claude_exec_cmd("Reply Banana.", max_tokens=512)
 
         self.assertNotIn("--max-tokens", cmd)
-        self.assertEqual([runner_app.CLAUDE_CLI_PATH, "--print", "--", "Reply Banana."], cmd)
+        self.assertEqual([runner_app.CLAUDE_CLI_PATH, "--print", *no_tools.CLAUDE_SWITCHES, "--", "Reply Banana."], cmd)
 
     def test_build_claude_exec_cmd_appends_output_format_flag(self):
         cmd = runner_app._build_claude_exec_cmd("hi", output_format="json")
 
         self.assertEqual(
-            [runner_app.CLAUDE_CLI_PATH, "--print", "--output-format", "json", "--verbose", "--", "hi"],
+            [runner_app.CLAUDE_CLI_PATH, "--print", *no_tools.CLAUDE_SWITCHES,
+             "--output-format", "json", "--verbose", "--", "hi"],
             cmd,
         )
 
@@ -869,11 +937,10 @@ class RunnerAppTest(unittest.TestCase):
         finally:
             shutil.rmtree(home_dir, ignore_errors=True)
 
-    def test_debug_auth_dumps_never_keep_refresh_material(self):
+    def test_prepared_homes_never_keep_refresh_material(self):
         cases = [
             (
                 runner_app._prepare_codex_env,
-                "/tmp/last-auth.json",
                 {
                     "tokens": {
                         "access_token": "test-access",
@@ -884,7 +951,6 @@ class RunnerAppTest(unittest.TestCase):
             ),
             (
                 runner_app._prepare_claude_env,
-                "/tmp/last-claude-auth.json",
                 {
                     "last_refresh": "2026-09-07T00:00:00Z",
                     "claudeAiOauth": {
@@ -902,34 +968,14 @@ class RunnerAppTest(unittest.TestCase):
                 },
             ),
         ]
-        original_open = open
-        original_chmod = os.chmod
-        for prepare, debug_path, source, expected in cases:
-            with self.subTest(debug_path=debug_path), tempfile.TemporaryDirectory() as debug_dir:
-                # Redirect only the optional persistent dump; never overwrite a
-                # developer's real debug capture while testing synthetic tokens.
-                captured_path = os.path.join(debug_dir, "auth.json")
-
-                def debug_open(path, *args, **kwargs):
-                    return original_open(captured_path if path == debug_path else path, *args, **kwargs)
-
-                def debug_chmod(path, mode):
-                    return original_chmod(captured_path if path == debug_path else path, mode)
-
+        for prepare, source, expected in cases:
+            with self.subTest(prepare=prepare.__name__):
                 original_source = json.dumps(source, sort_keys=True)
-                with (
-                    patch.object(runner_app, "DEBUG_DUMP_ENABLED", True),
-                    patch.object(runner_app, "open", debug_open, create=True),
-                    patch.object(runner_app.os, "chmod", debug_chmod),
-                ):
-                    _, home_dir, auth_path = prepare(source)
+                _, home_dir, auth_path = prepare(source)
                 try:
-                    for path in (captured_path, auth_path):
-                        with original_open(path, "r", encoding="utf-8") as fh:
-                            written = json.load(fh)
-                        self.assertEqual(expected, written)
-                        self.assertNotIn("test-refresh-secret", json.dumps(written))
-                        self.assertEqual(0o600, stat.S_IMODE(os.stat(path).st_mode))
+                    with open(auth_path, "r", encoding="utf-8") as fh:
+                        self.assertEqual(expected, json.load(fh))
+                    self.assertEqual(0o600, stat.S_IMODE(os.stat(auth_path).st_mode))
                     self.assertEqual(original_source, json.dumps(source, sort_keys=True))
                 finally:
                     shutil.rmtree(home_dir, ignore_errors=True)
@@ -2362,8 +2408,10 @@ class RunnerSubprocessEnvIsolationTest(unittest.TestCase):
         "CODEX_SYNC_BASE_URL",
         "CODEX_SYNC_OPTIONAL",
         "CODEX_SYNC_BAKED",
+        "CODEX_EXEC_SERVER_URL",
     }
-    CLAUDE_OWN_KEYS = {"HOME", "TMPDIR", "TMP", "TEMP", "ANTHROPIC_API_KEY", "ENABLE_CLAUDEAI_MCP_SERVERS"}
+    CLAUDE_OWN_KEYS = {"HOME", "TMPDIR", "TMP", "TEMP", "ANTHROPIC_API_KEY", "ENABLE_CLAUDEAI_MCP_SERVERS",
+                       "CLAUDE_CODE_DISABLE_ATTACHMENTS"}
 
     def setUp(self):
         self._home_parent = tempfile.mkdtemp(prefix="runner-env-isolation-")

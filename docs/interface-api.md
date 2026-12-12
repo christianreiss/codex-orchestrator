@@ -2354,10 +2354,9 @@ was in Claude's own `<invoke name="…">` format, where nothing separates a batc
 from a chain, so the gateway also sends `end_texts` (the closing `invoke` tags):
 an answer in that format ends right after its first call.
 
-Backend behaviour: on a tool turn the runner starts Claude with `--tools ""`
-(no built-in tools: no shell, file or web access of its own); Codex, Grok and
-Kimi have no switch for that, so there the instruction alone says that only the
-caller's tools exist. Schemas are given to the model, not enforced: a call is
+Backend behaviour: the runner starts every CLI without built-in tools (no
+shell, file or web access of its own; `docs/auth-runner.md` → *Inference only*),
+so only the caller's tools exist. Schemas are given to the model, not enforced: a call is
 checked for a known tool name and an object input, not against the schema
 (the client validates, as it must with the provider's API too). No
 fine-grained tool streaming, no `strict` guarantee, no `pause_turn`. The

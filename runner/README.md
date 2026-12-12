@@ -77,9 +77,6 @@ test in `test_advisor_bootstrap.py` and errors most others.
 
   All three are read once at import. An unparseable or out-of-range value fails startup rather than silently restoring the default.
 - `RUNNER_CODEX_VERSION` / `RUNNER_CLAUDE_VERSION` / `RUNNER_GROK_VERSION`, `RUNNER_KIMI_VERSION` (optional) — the versions the image installed. When set, a CLI reporting anything else is treated as unavailable, so a hand-patched container cannot silently answer probes with a different CLI than the one that was verified at build time.
-- `RUNNER_DEBUG_DUMP_AUTH=1` (optional) — enables debug dumping only when `RUNNER_ALLOW_SECRET_DUMP=1` is also set and `APP_ENV` is not `production`. Dumps land at `/tmp/last-auth.json` (Codex) and `/tmp/last-claude-auth.json` (Claude).
-- `RUNNER_ALLOW_SECRET_DUMP=1` (optional) — second explicit opt-in for debug secret dumps.
-- `APP_ENV` (optional) — when `production`, secret dump is always disabled.
 
 ## HTTP API
 
@@ -306,7 +303,7 @@ Behavior details:
 - Claude Code OAuth payloads create a temp `$HOME` under `RUNNER_HOME_PARENT`,
   project the canonical envelope onto the native `claudeAiOauth`-only
   `~/.claude/.credentials.json` shape, clear `ANTHROPIC_API_KEY`, and run
-  `/usr/local/bin/claude --print "Reply Banana if this works."`.
+  `/usr/local/bin/claude --print <no-tools switches> -- "Reply Banana if this works."`.
 - Runner readback compares against that same native projection. Orchestrator
   metadata such as `last_refresh` and derived `auths` entries therefore cannot
   masquerade as a Claude credential rotation.
@@ -343,10 +340,10 @@ When `engine: "claude"`, the runner:
    `~/.claude/.credentials.json`, and exports `ANTHROPIC_API_KEY=<token>` only
    for genuine API-key credentials. Native Claude Code OAuth credentials run
    without `ANTHROPIC_API_KEY`.
-3. Runs `/usr/local/bin/claude --print --no-input [--model MODEL] [--max-tokens N] [--system-prompt SYS] PROMPT`.
+3. Runs `/usr/local/bin/claude --print [--model MODEL] [--system-prompt SYS] <no-tools switches> -- PROMPT` (`runner/no_tools.py`; `docs/auth-runner.md` → *Inference only*).
 4. Emits `claude_version` in the response instead of `codex_version`.
 
-When `engine` is omitted or set to `"codex"`, the runner uses the existing Codex path unchanged.
+When `engine` is omitted or set to `"codex"`, the runner uses the Codex path.
 
 ### `GET /skills/generate`
 

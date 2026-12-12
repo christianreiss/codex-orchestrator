@@ -30,6 +30,9 @@ import shlex
 import sys
 from typing import Optional
 
+if __name__ != "__main__":  # the hook runs isolated (`-I`), without this directory on its path
+    import no_tools
+
 PROTOCOL = 1
 TOOL_NAME = "WebSearch"
 # The CLI shows a hook's deny reason to the model and records it in the
@@ -111,26 +114,26 @@ def prepare(home_dir: str, policy: dict) -> tuple[str, str]:
     with open(mcp_path, "w", encoding="utf-8") as fh:
         fh.write('{"mcpServers":{}}')
     hook = " ".join(shlex.quote(part) for part in (sys.executable, "-I", os.path.abspath(__file__), "hook", policy_path))
-    settings = {"hooks": {"PreToolUse": [{"matcher": TOOL_NAME, "hooks": [{"type": "command", "command": hook}]}]}}
+    settings = {**no_tools.CLAUDE_SETTINGS, "hooks": {"PreToolUse": [{"matcher": TOOL_NAME, "hooks": [{"type": "command", "command": hook}]}]}}
     return json.dumps(settings), mcp_path
 
 
 def build_command(
     cli_path: str,
-    prompt: str,
     *,
     home_dir: str,
     policy: dict,
     model: Optional[str] = None,
-    system: Optional[str] = None,
+    system_file: Optional[str] = None,
 ) -> list[str]:
-    """`claude --print` with the native WebSearch tool as its only tool."""
+    """`claude --print` with the native WebSearch tool as its only tool. The
+    caller feeds the prompt as stdin: a conversation can outgrow one argument."""
     settings, mcp_path = prepare(home_dir, policy)
     cmd = [cli_path, "--print"]
     if isinstance(model, str) and model.strip():
         cmd.extend(["--model", model.strip()])
-    if isinstance(system, str) and system.strip():
-        cmd.extend(["--system-prompt", system.strip()])
+    if system_file:
+        cmd.extend(["--system-prompt-file", system_file])
     cmd.extend([
         "--tools", TOOL_NAME,
         "--allowedTools", TOOL_NAME,
@@ -142,7 +145,6 @@ def build_command(
         "--output-format", "stream-json",
         "--verbose",
     ])
-    cmd.extend(["--", prompt])
     return cmd
 
 

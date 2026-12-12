@@ -54,7 +54,7 @@ class ChattyTest(unittest.TestCase):
         def prepare(_auth, _engine):
             home = tempfile.mkdtemp(prefix="chatty-test-")
             homes.append(home)
-            return {"HOME": home, "PATH": os.defpath, "RUNNER_SHARED_SECRET": "never-in-child", "DATABASE_PASSWORD": "never-in-child"}, home, None
+            return {"HOME": home, "PATH": os.defpath, "CODEX_EXEC_SERVER_URL": "ws://wrong", "RUNNER_SHARED_SECRET": "never-in-child", "DATABASE_PASSWORD": "never-in-child"}, home, None
         chatty.register_chatty(app, auth, prepare, "claude", grok, {"codex": types.SimpleNamespace(available=True), "grok": types.SimpleNamespace(available=False)})
         return TestClient(app)
 
@@ -63,7 +63,7 @@ class ChattyTest(unittest.TestCase):
         client = self.app(homes)
         def command(_request, home, *_):
             output = str(Path(home) / "answer.txt")
-            script = "import os,json,pathlib; assert 'RUNNER_SHARED_SECRET' not in os.environ; assert 'DATABASE_PASSWORD' not in os.environ; pathlib.Path('answer.txt').write_text(json.dumps({'kind':'answer','text':'Hallo','sources':[]}))"
+            script = "import os,json,pathlib; assert os.environ['CODEX_EXEC_SERVER_URL'] == 'none'; assert 'RUNNER_SHARED_SECRET' not in os.environ; assert 'DATABASE_PASSWORD' not in os.environ; pathlib.Path('answer.txt').write_text(json.dumps({'kind':'answer','text':'Hallo','sources':[]}))"
             return [sys.executable, "-c", script], b"", output
         with patch.object(chatty, "commands", command):
             response = client.post("/chatty/turn", headers={"x-runner-auth": "test"}, json={"protocol": 1, "engine": "codex", "model": "test", "auth_json": {}, "prompt": "test"})
