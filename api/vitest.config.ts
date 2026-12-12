@@ -39,6 +39,7 @@ export default defineConfig({
       // the documented default of 24; dedicated validation tests cover it.
       TOKEN_MIN_LENGTH: '8',
     },
+    setupFiles: ['test/setup/offline.ts'],
     include: ['test/**/*.test.ts'],
     exclude: ['node_modules', 'dist'],
     coverage: {
