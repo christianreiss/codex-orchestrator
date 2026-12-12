@@ -173,6 +173,7 @@ test("a sleeping session wakes through the composer: stable retry, Waking agentâ
   state.events.push({ cursor: 2, session_id: NATIVE, type: "user_message", source: "operator", payload: { text: "Continue the review" }, created_at: stamp() });
   state.remote.status = "queued";
   await state.update();
+  await state.update("agent_portal.sessions.changed");
   await expect(page.getByRole("region", { name: "Session timeline" })).toContainText("Waking agentâ€¦");
   state.remote.status = "running";
   state.agents[0].relay_ready = false;

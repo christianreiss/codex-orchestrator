@@ -79,9 +79,9 @@ class QuotaTextTest {
             AppError.Conflict(null), AppError.Conflict("something_new"),
         ) + DRAIN_CODES.map { AppError.Conflict(it) }
         errors.forEach { assertWorded("error $it", stringName(accountActionErrorRes(it))) }
-        // Each of the eight drain codes reads differently from the generic conflict and from the others.
+        // Each drain code reads differently from the generic conflict and from the others.
         val drain = DRAIN_CODES.map { accountActionErrorRes(AppError.Conflict(it)) }
-        assertEquals(8, drain.toSet().size)
+        assertEquals(DRAIN_CODES.size, drain.toSet().size)
         assertTrue(drain.none { it == accountActionErrorRes(AppError.Conflict("other")) })
         assertEquals(R.string.quotas_error_range, accountActionErrorRes(AppError.Rejected(422, null)))
         assertEquals(R.string.quotas_error_forbidden, accountActionErrorRes(AppError.Forbidden(null)))
