@@ -404,6 +404,7 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 				return confirmed, err
 			})
 			if poolErr != nil {
+				agentportal.RecordAccountRefusal(poolErr)
 				return 1, fmt.Errorf("assign provider account: %w", poolErr)
 			}
 			defer stopAccount()

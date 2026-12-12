@@ -5493,7 +5493,9 @@ that turn: the relay's `last_error_code: schedule_capacity`, or a reset the quot
 on the run (`quota_recovery.reset_at`) that was still ahead when the wake was accepted. The relay
 reports `schedule_capacity` and a retry time only from the engine's typed error events (Codex
 `turn.failed`/`error`, Claude a result with `is_error`, Grok and Kimi `error`), never from text the
-model or a command printed. The run
+model or a command printed. It reports the same when the launch itself was refused with
+`quota_emulation_limit` because no account has budget left: the wrapper records that refusal and
+its `retry_not_before` for the relay, and no engine was started. The run
 waits in `capacity_wait` until the latest of its backoff, the relay's `retry_not_before` and
 that reset, passes the quota gate, and then gets a fresh delivery of the same run: a new
 message and conversation, with the run's `message_id` moved to it; the failed delivery stays

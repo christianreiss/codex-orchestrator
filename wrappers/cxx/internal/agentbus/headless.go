@@ -43,7 +43,8 @@ type headlessResult struct {
 	Started  bool
 	Reply    string
 	NativeID string
-	// Failure is what the engine reported; it is set only without a reply.
+	// Failure is what the engine reported, or a launch refused over a usage
+	// limit; it is set only without a reply.
 	Failure nativeFailure
 	// ExitCode is -1 unless the process ended by itself with a status.
 	ExitCode int
@@ -137,17 +138,23 @@ func (h headlessRun) run(ctx context.Context) headlessResult {
 		result.ExitCode = cmd.ProcessState.ExitCode()
 	}
 	result.Reply, result.NativeID = engine.parse(output.Bytes())
+	var startup agentportal.StartupFailure
 	if waitErr != nil {
 		result.Reply = ""
 		result.Err = fmt.Errorf("native %s exited unsuccessfully", h.Engine)
 		if startupFile != nil {
-			if result.Startup = agentportal.ReadStartupFailure(startupFile); result.Startup != "" {
+			startup = agentportal.ReadStartupFailure(startupFile)
+			if result.Startup = startup.String(); result.Startup != "" {
 				result.Err = fmt.Errorf("native %s exited unsuccessfully: %s", h.Engine, result.Startup)
 			}
 		}
 	}
 	if strings.TrimSpace(result.Reply) == "" {
 		result.Failure = readNativeFailure(h.Engine, output.Bytes(), time.Now())
+	}
+	if startup.UsageLimited() {
+		// The engine never started, so this is all there is to know.
+		result.Failure = nativeFailure{Capacity: true, RetryNotBefore: startup.RetryNotBefore}
 	}
 	return result
 }

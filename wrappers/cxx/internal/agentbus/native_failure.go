@@ -9,7 +9,8 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 )
 
-// nativeFailure is what the engine itself reported about a failed turn.
+// nativeFailure is what the engine itself reported about a failed turn, or the
+// usage limit that kept the wrapper from starting it.
 type nativeFailure struct {
 	Capacity       bool
 	RetryNotBefore string

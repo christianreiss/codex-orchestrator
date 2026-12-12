@@ -2679,7 +2679,9 @@ Terminal advisor status includes nullable bounded `diagnostic` metadata: native
 exit status and vetted startup stage/code/HTTP status. Missing, legacy or ambiguous
 evidence stays null; raw stderr is never forwarded and no verdict is fabricated.
 Known registration conflict codes distinguish exhausted launch names, busy native
-bindings, stale bindings, session conflicts and housekeeping contention. Unknown
+bindings, stale bindings, session conflicts and housekeeping contention. A launch that
+got no account has the stage `account`, with the code `quota_emulation_limit` when the
+configured usage limit is reached. Unknown
 codes remain `api_rejected`; no automatic retry or fresh identity is implied.
 See [interface-api.md](interface-api.md#fleet-advisor).
 
