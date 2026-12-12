@@ -335,6 +335,10 @@ func TestGoldenDecodesToExpectedFields(t *testing.T) {
 			}
 			// sourcePath is loader metadata, never part of the signed document.
 			got.sourcePath = ""
+			if !got.Signed() {
+				t.Fatal("a verified config must be marked as signed")
+			}
+			got.signed = false
 			fixture.want.RTK = goldenRTK(fixture.engine)
 			activation, control := "/voice", "unavailable"
 			if fixture.engine == EngineClaude {

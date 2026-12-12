@@ -131,6 +131,7 @@ func LoadForEngine(configPath string, pubkey ed25519.PublicKey, allowUnsignedFor
 	if err := cfg.ValidateForEngine(expectedEngine); err != nil {
 		return nil, &loadError{configPath, "This wrapper cannot use the signed configuration", "Check that the configuration belongs to this engine. If it does, update the wrapper or use the current installer for this host.", fmt.Errorf("validate config: %w", err)}
 	}
+	cfg.signed = signatureVerified
 	cfg.sourcePath = configPath
 	if absolute, absErr := filepath.Abs(configPath); absErr == nil {
 		cfg.sourcePath = absolute
@@ -150,6 +151,23 @@ func LoadForEngine(configPath string, pubkey ed25519.PublicKey, allowUnsignedFor
 		}
 		return nil, expired
 	}
+	return cfg, nil
+}
+
+// ParseSigned verifies, parses and validates a signed config received from the
+// orchestrator. It does not judge expiry, which only an on-disk config can have.
+func ParseSigned(payload, signature []byte, pubkey ed25519.PublicKey, expectedEngine string) (*Config, error) {
+	if err := VerifyDetached(payload, signature, pubkey); err != nil {
+		return nil, fmt.Errorf("config signature invalid: %w", err)
+	}
+	cfg := &Config{}
+	if err := json.Unmarshal(payload, cfg); err != nil {
+		return nil, fmt.Errorf("decode signed config: %w", err)
+	}
+	if err := cfg.ValidateForEngine(expectedEngine); err != nil {
+		return nil, fmt.Errorf("validate signed config: %w", err)
+	}
+	cfg.signed = true
 	return cfg, nil
 }
 
