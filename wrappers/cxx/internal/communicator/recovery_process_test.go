@@ -91,8 +91,7 @@ func TestRecoveredAndCustomConfigsRouteEveryEngineStatus(t *testing.T) {
 						PID int `json:"pid"`
 					}
 					if json.NewDecoder(res.Body).Decode(&status) == nil && status.PID > 0 {
-						p, _ := os.FindProcess(status.PID)
-						_ = p.Kill()
+						killDetached(status.PID)
 					}
 				}()
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

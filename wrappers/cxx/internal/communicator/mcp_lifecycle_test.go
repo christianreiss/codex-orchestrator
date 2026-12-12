@@ -102,9 +102,7 @@ func newMCPFixture(t *testing.T) *mcpFixture {
 	f.socket = fixtureSocket(t, runtimeRoot, upstream.URL)
 	t.Cleanup(func() {
 		if pid, ok := f.status()["pid"].(float64); ok {
-			if p, err := os.FindProcess(int(pid)); err == nil {
-				p.Kill()
-			}
+			killDetached(int(pid))
 		}
 		if t.Failed() {
 			for i, b := range f.stderr {

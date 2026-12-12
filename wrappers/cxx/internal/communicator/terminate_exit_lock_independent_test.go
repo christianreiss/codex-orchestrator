@@ -137,9 +137,7 @@ func TestIndependentRemoteTerminateExitLockAndSurvivingClients(t *testing.T) {
 		}
 		if s := status(); s != nil {
 			if pid, ok := s["pid"].(float64); ok {
-				if p, err := os.FindProcess(int(pid)); err == nil {
-					p.Kill()
-				}
+				killDetached(int(pid))
 			}
 		}
 	}()

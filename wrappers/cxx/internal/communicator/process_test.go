@@ -145,8 +145,7 @@ func TestProcessesShareConnectionAndRecover(t *testing.T) {
 	cleanupOwner := func() {
 		status := readStatus()
 		if pid, ok := status["pid"].(float64); ok {
-			p, _ := os.FindProcess(int(pid))
-			p.Kill()
+			killDetached(int(pid))
 		}
 	}
 	defer func() {
