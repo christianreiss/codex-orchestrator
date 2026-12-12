@@ -18,7 +18,7 @@ func TestPruneKeepsCurrentAndBusyLedgers(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CODEX_HOME", "")
 	m := &Mailbox[testNotice]{Dir: kinds[0], Label: "test notice", Header: func(n testNotice) Header {
-		return Header{Generation: n.Generation, Engine: n.Engine, UpdatedAt: n.UpdatedAt}
+		return Header(n)
 	}}
 	generation := strings.Repeat("a", 64)
 	if err := m.Publish("codex", generation, func(testNotice) testNotice {

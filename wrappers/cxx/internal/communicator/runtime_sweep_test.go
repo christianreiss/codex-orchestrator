@@ -239,3 +239,17 @@ func TestSocketPathSweepsTheShortRootOfOtherScopes(t *testing.T) {
 		t.Fatalf("abandoned kept = %v, young kept = %v", exists(abandoned), exists(young))
 	}
 }
+
+// A test run must not fill the short root of the machine it runs on.
+func TestTestBinariesKeepTheShortRootInTheirTestHome(t *testing.T) {
+	root := sweepRoot(t)
+	t.Setenv("CXX_TEST_SHORT_ROOT", root)
+	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(t.TempDir(), strings.Repeat("d", 120)))
+	if err := os.MkdirAll(os.Getenv("XDG_RUNTIME_DIR"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path, err := socketPath("https://example.test")
+	if err != nil || !strings.HasPrefix(path, root+string(filepath.Separator)) {
+		t.Fatalf("socket %q (%v), want it below %s", path, err, root)
+	}
+}
