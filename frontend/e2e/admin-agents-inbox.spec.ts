@@ -128,7 +128,8 @@ test("Current groups Needs you, Working and Ready by the server's fields; Recent
   await expect(row(page, ID.offline)).toHaveCount(0);
   await expect(row(page, ID.ended)).toHaveCount(0);
   await expect(page.getByText("Nothing needs you")).toHaveCount(0);
-  expect(state.views).toEqual(["live"]);
+  // However often the list refreshes: the history view is not read before Recent asks for it.
+  expect([...new Set(state.views)]).toEqual(["live"]);
 
   await filter(page, "Recent").click();
   await expect(page).toHaveURL(/list=recent/);

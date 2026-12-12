@@ -67,6 +67,8 @@ async function fixture(page: Page) {
   let loseResponse = false;
   let emit: ((data: string) => void) | undefined;
   await page.routeWebSocket("**/room-ws", ws => { ownerStream(ws); emit = data => ws.send(data); });
+  // The server announces every change of a room, also a reaction or a pin.
+  const announce = () => emit?.(JSON.stringify({ type: "agent_room_chat.changed", payload: { room_id: GROUP }, ts: new Date().toISOString() }));
   await page.addInitScript(() => {
     class MockSource extends EventTarget {
       close() {}
@@ -151,11 +153,13 @@ async function fixture(page: Page) {
       const b = req.postDataJSON();
       const reactions = b.on ? [{ emoji: b.emoji, count: 1, mine: true }] : [];
       events[0].reactions = reactions;
+      announce();
       return json({ reactions });
     }
     if (path.endsWith("/pin")) {
       const b = req.postDataJSON();
       pinned = b.on ? [String(events[0].id)] : [];
+      announce();
       return json({ pinned });
     }
     if (path === "/admin/agent-messaging/chats/send") {
@@ -190,7 +194,7 @@ async function fixture(page: Page) {
   return {
     update: async () => {
       await expect.poll(() => Boolean(emit)).toBe(true);
-      emit!(JSON.stringify({ type: "agent_room_chat.changed", payload: { room_id: GROUP }, ts: new Date().toISOString() }));
+      announce();
     },
     rooms,
     agents,
@@ -510,6 +514,8 @@ for (const width of [320, 390, 1440]) for (const theme of ["light", "dark"]) {
     await history.focus();
     await history.press("Home");
     await expect(lastLink).not.toBeInViewport();
+    // WebKit scrolls in steps and drops an End pressed before Home has arrived.
+    await expect.poll(() => history.evaluate(node => node.scrollTop)).toBe(0);
     await history.press("End");
     await expect(lastLink).toBeInViewport();
     await lastLink.focus();
