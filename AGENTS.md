@@ -89,11 +89,13 @@ Conversely, some features are **Claude-only** (`clx`) because Codex has no on-di
 - Stage only task-owned paths. Use `git add -A` or `git add .` only after a full-tree audit when the user explicitly requests committing everything.
 - Commits are allowed without asking (operator decision 2026-12-03): commit verified, task-owned changes and merge them back to the target branch under the Git Director contract. An explicit restriction in the request (for example "no commits") still wins.
 - Push only when explicitly requested. Use `origin` unless the user names another remote; a remote named `github` is never implicit.
+- Before a push to `main` run `scripts/gate.sh`: the fast checks CI runs, for the changed trees only (`--all` for every suite). `git config core.hooksPath .githooks` makes Git run it on every push to `main`. A red check is fixed, not pushed, whoever caused it.
 - Never create or switch Git branches unless explicitly instructed; the Git Director's task branch and linked worktree for an occupied checkout are the standing exception.
 
 ### Delivery & Runtime Safety
 
 - **NO BACKUPS, NO ROLLBACK IMAGES.** Bareos backs up this system and git is the rollback: to undo a release, deploy an earlier commit. Never create backups, database dumps, storage archives, credential/config copies or rollback image tags (`docker tag … rollback…`), and never keep old images around "just in case". Deploy with `scripts/deploy.sh`; it creates none of these (`--no-backup` is a harmless no-op, `--backup` was removed).
+- CI runs on GitHub (`.github/workflows/ci.yml`). `all-green` is the one result. When it passes on `main`, CI fast-forwards the branch `stable`; `bin/orchestrator update` follows `stable`, and `scripts/deploy.sh` refuses a commit `stable` does not contain. `--allow-untested-commit` overrides that for an emergency only; name it in the report. A suite that reads a new path outside its own tree needs that path in `.github/ci-paths.json`.
 - Deploy, publish, restart production services, and run production migrations only when the user’s request explicitly includes that side effect.
 - Update `CHANGELOG.md` (newest date first, grouped under `# YYYY-MM-DD` headers with items listed below each date) for any behavior visible to humans.
 - For an explicitly requested rollout that changes Docker services or baked wrapper binaries, rebuild + restart the stack.
@@ -175,7 +177,7 @@ Conversely, some features are **Claude-only** (`clx`) because Codex has no on-di
 - Respect existing patterns; route registration lives in `api/src/routes/index.ts`, while business logic should stay in `api/src/services/`.
 - Keep `api/src/db/schema.ts` and Drizzle migrations aligned whenever adding columns/tables.
 - Document API/request/CLI changes in `docs/OVERVIEW.md` plus relevant `docs/interface-*.md` files, and add/update tests in `api/test/` or `wrappers/cxx/`.
-- For wrapper changes, edit `wrappers/cxx/`, run `go build ./...` + `go vet ./...`, and bump `VERSION` in `wrappers/Makefile`; `scripts/deploy.sh` builds, verifies and publishes any unserved `VERSION` and recreates the api (no separate release step).
+- For wrapper changes, edit `wrappers/cxx/`, run `go build ./...` + `go vet ./...`, and bump `VERSION` in `wrappers/Makefile`; `scripts/deploy.sh` builds, verifies and publishes any unserved `VERSION` and recreates the api (no separate release step). It starts the new binary once before publishing. GitHub releases are source-only: push the tag `v<VERSION>` on a commit in `stable`.
 - Behavioral changes that affect hosts/operators require matching dashboard updates and a `CHANGELOG.md` entry.
 
 ## Admin WebUI

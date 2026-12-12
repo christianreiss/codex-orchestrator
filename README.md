@@ -457,10 +457,10 @@ bin/orchestrator status --json
 bin/orchestrator update
 ```
 
-`stop` preserves containers and data. `update` fetches GitHub's latest `main`,
-fast-forwards the checkout, then builds, migrates, restarts and checks
-readiness. It requires a clean `main` checkout with no local commits absent from
-GitHub. Custom env files and Caddy profiles are shared with setup and deployment;
+`stop` preserves containers and data. `update` fetches GitHub's branch `stable`,
+which holds the commits that passed every check, fast-forwards the checkout, then
+builds, migrates, restarts and checks readiness. It requires a clean `main`
+checkout without commits that `stable` lacks. Custom env files and Caddy profiles are shared with setup and deployment;
 see [instance management](docs/INSTALL.md#instance-management).
 
 <details>
@@ -809,6 +809,14 @@ media.
 - **Container boundaries** — the API, media worker and Slop review worker use read-only root filesystems, dropped capabilities and `no-new-privileges`. Both workers run without network access. Database and runner services have their own storage and execution requirements; see [`docker-compose.yml`](docker-compose.yml).
 
 ---
+
+## Contributing
+
+Open a pull request against `main`. The result that counts is `all-green`.
+`scripts/gate.sh` runs the fast checks for the trees you changed, before you
+push; `git config core.hooksPath .githooks` runs it on every push to `main`. See
+[AGENTS.md](AGENTS.md) for conventions and [api/README.md](api/README.md#tests-and-coverage)
+for the test tiers.
 
 ## Documentation
 
