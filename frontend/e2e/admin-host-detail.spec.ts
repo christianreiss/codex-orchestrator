@@ -225,6 +225,20 @@ test('Codex host override names the models its installed version cannot run, wit
   await expect(note).toHaveCount(0);
 });
 
+test('a model list longer than a short window scrolls inside it', async ({ page }) => {
+  await fixture(page);
+  await page.setViewportSize({ width: 1280, height: 320 });
+  await page.goto('/admin/hosts/1');
+  await openAdvanced(page);
+  const claude = page.getByRole('region', { name: 'Claude engine overrides' });
+  await claude.getByRole('button', { name: 'Edit', exact: true }).nth(1).click();
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  const list = page.getByRole('listbox');
+  await expect.poll(() => list.evaluate(el => { const box = el.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; })).toBe(true);
+  await page.getByRole('option', { name: 'Haiku 4.5', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Model', exact: true })).toContainText('Haiku 4.5');
+});
+
 test('Claude host override names the blocked models too, and a latest-only policy drops the replaced ones', async ({ page }) => {
   const { host } = await fixture(page);
   host.claude_client_version = '2.1.290';
