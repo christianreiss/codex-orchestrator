@@ -517,8 +517,9 @@ Admin routes:
     pruning, and retention.
   - Projects module: `GET/POST /admin/projects/state`. Enabling it also publishes the managed `coco` skill with embedded toolkit/help through MCP `skill://coco`; disabling it withdraws that managed skill from the MCP resource list.
   - Quota mode: `GET/POST /admin/quota-mode`.
-    - `hard_fail` boolean.
-    - `limit_percent` normalized to `50..100` (default `100`).
+    - `hard_fail` boolean (default `true`).
+    - `limit_percent` normalized to `50..100` (default `95`).
+    - Both apply to hosts and to server-side runs (gateways, Chatty, AI assist, judges).
     - `week_partition` one of `off|5|7` (stored as `0|5|7`, default `0`).
   - Prune policy: `POST /admin/prune-policy` (`inactivity_days` clamped `0..60`).
   - Fleet codex version lock: `POST /admin/codex-version` (`latest|auto` clears lock, or strict `x.y.z`).

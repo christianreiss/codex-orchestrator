@@ -368,10 +368,13 @@ so a change applies without a restart.
   account). Only when no account is left does the request fail, with the last
   refusal (429 `quota_reserve`, 503 `quota_exhausted`) or 503
   `account_unavailable`. The pool's own refusal 429 `quota_emulation_limit`
-  (opt-in quota emulation) also applies. Head-mode gateways never saw
-  `quota_exhausted` or `quota_emulation_limit`; with `quota_hard_fail` off
-  and emulation off (the defaults) neither occurs. An engine without any leasable account keeps the
-  canonical head. The same choice serves Chatty, AI assist drafts and the
+  (opt-in quota emulation, off by default) also applies. The limits are the
+  hosts' limits (`quota-limits.ts`): without stored values a hard stop at 95 %
+  (until 2026-12-12 server-side runs then took 100 % and no hard stop), and an
+  account with an unlimited quota policy is never stopped. Grok has no short or
+  weekly reading in this check, so its limit only steers the choice of account.
+  An engine without any leasable account keeps the canonical head, under the
+  same limit. The same choice serves Chatty, AI assist drafts and the
   server's Claude judge (Git Director). Before 2026-12-05 the gateway
   always used the canonical head and refused at its reserve even when another
   account had room.

@@ -13,12 +13,12 @@ import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import type { Database } from '../db/client.js';
 import { ApiError, ServiceUnavailableError } from '../http/errors.js';
 import type { Engine } from '../util/engine.js';
-import { assertQuotaReserve } from './account-reserve.js';
-import { reservePercentOf } from './account-selection.js';
+import { assertQuotaReserve, readAccountReserve } from './account-reserve.js';
 import { inspectCredential } from './auth-generation.js';
 import type { ProviderAccountsService } from './provider-accounts.js';
+import { accountQuotaLimit, readQuotaLimits, type QuotaLimits } from './quota-limits.js';
+import { readQuotaPolicy } from './quota-policy.js';
 import type { CanonicalPayloadRow, RunnerValidationService } from './runner-validation.js';
-import { SettingsService } from './settings.js';
 
 /** The engine's renewal owner (Grok, Kimi): the single server-side refresher. */
 export interface RenewalOwner {
@@ -71,8 +71,8 @@ const MAX_PICKS = 16;
  * `quota_reserve`, 503 `quota_exhausted`), else 503 `account_unavailable`.
  *
  * An engine without any leasable account keeps the old behaviour: the
- * canonical head, refused only at its quota reserve. Returns null when that
- * head has no usable credential either.
+ * canonical head, refused at its limit and its quota reserve. Returns null when
+ * that head has no usable credential either.
  */
 export async function acquireServerAccount(
   deps: ServerAccountDeps,
@@ -82,9 +82,7 @@ export async function acquireServerAccount(
   const { db, accounts } = deps;
   if ((await accounts.countLeasable(engine)) === 0) return canonicalHead(deps, engine, options);
 
-  const settings = new SettingsService(db);
-  const limit = Math.max(50, Math.min(100, await settings.getInt('quota_limit_percent', 100)));
-  const hardFail = await settings.getFlag('quota_hard_fail', false);
+  const limits = await readQuotaLimits(db);
   const exclude: number[] = [];
   let refusal: unknown = null;
 
@@ -92,7 +90,7 @@ export async function acquireServerAccount(
     const leaseId = randomUUID();
     let lease: Awaited<ReturnType<ProviderAccountsService['acquire']>>;
     try {
-      lease = await accounts.acquire(0, engine, leaseId, leaseId, limit, undefined, 'connection', exclude.length ? { exclude } : {});
+      lease = await accounts.acquire(0, engine, leaseId, leaseId, limits.limitPercent, undefined, 'connection', exclude.length ? { exclude } : {});
     } catch (error) {
       // Nothing left to pick: the reason the earlier picks were refused says more than "none available".
       if (refusal && error instanceof ApiError && error.code === 'account_unavailable') throw refusal;
@@ -101,13 +99,9 @@ export async function acquireServerAccount(
     const accountId = lease.account.id;
     const release = releaseOnce(accounts, engine, leaseId, deps.db, options.heartbeatMs ?? 30_000);
     try {
-      if (hardFail) {
-        // Per account, as on /auth: the account's quota reserve lowers its limit (never below 50).
-        const reserve = reservePercentOf(lease.account.reservePercent);
-        if (quotaExhausted(await accounts.usage(accountId, engine), reserve ? Math.max(50, limit - reserve) : limit))
-          throw new ServiceUnavailableError('Selected account quota is exhausted', 'quota_exhausted');
-      }
+      // The reserve first: its refusal says when the account is free again.
       await assertQuotaReserve(db, engine, accountId);
+      if (await accountOverHardLimit(db, accounts, engine, accountId, limits)) throw quotaExhaustedError();
       const loaded = await loadCredential(deps, engine, accountId, options);
       if (!loaded) throw new ServiceUnavailableError('Selected account has no usable credentials', 'account_unavailable');
       return { accountId, row: loaded.row, auth: loaded.auth, release: release.run };
@@ -120,6 +114,8 @@ export async function acquireServerAccount(
   }
   throw refusal ?? new ServiceUnavailableError('No provider account available', 'account_unavailable');
 }
+
+const quotaExhaustedError = () => new ServiceUnavailableError('Selected account quota is exhausted', 'quota_exhausted');
 
 /** A refusal that concerns this account only, so another account may still serve. */
 function skippable(error: unknown): boolean {
@@ -172,8 +168,10 @@ async function canonicalHead(
     throw error;
   });
   if (!loaded) return null;
-  await assertQuotaReserve(deps.db, engine, loaded.row.accountId);
-  return { accountId: loaded.row.accountId ?? null, row: loaded.row, auth: loaded.auth, release: async () => {} };
+  const { accountId } = loaded.row;
+  await assertQuotaReserve(deps.db, engine, accountId);
+  if (accountId && (await accountOverHardLimit(deps.db, deps.accounts, engine, accountId, await readQuotaLimits(deps.db)))) throw quotaExhaustedError();
+  return { accountId: accountId ?? null, row: loaded.row, auth: loaded.auth, release: async () => {} };
 }
 
 function releaseOnce(accounts: ProviderAccountsService, engine: Engine, leaseId: string, db: Database, heartbeatMs: number) {
@@ -197,6 +195,13 @@ function releaseOnce(accounts: ProviderAccountsService, engine: Engine, leaseId:
 export function accessExpired(auth: Record<string, unknown>, engine: Engine, at = Date.now()): boolean {
   const expiry = inspectCredential(auth, engine)?.accessExpiresAt;
   return !!expiry && Date.parse(expiry) <= at;
+}
+
+/** Whether the limits refuse a server-side run on this account, by the rule `/auth` gives a host. */
+export async function accountOverHardLimit(db: Database, accounts: Pick<ProviderAccountsService, 'usage'>, engine: Engine, accountId: number, limits: QuotaLimits): Promise<boolean> {
+  if (!limits.hardFail || (await readQuotaPolicy(db, engine, accountId)).effective.unlimited) return false;
+  const limit = accountQuotaLimit(limits.limitPercent, await readAccountReserve(db, accountId));
+  return quotaExhausted(await accounts.usage(accountId, engine), limit);
 }
 
 export function quotaExhausted(usage: unknown, threshold: number, at = Date.now()): boolean {

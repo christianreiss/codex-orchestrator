@@ -4,10 +4,14 @@ import { quotaReserveError } from '../../../src/services/account-reserve.js';
 import { acquireServerAccount, type ServerAccountDeps } from '../../../src/services/server-account-lease.js';
 import type { CanonicalPayloadRow } from '../../../src/services/runner-validation.js';
 
-const f = vi.hoisted(() => ({ reserve: vi.fn(), flag: vi.fn(), limit: vi.fn() }));
+const f = vi.hoisted(() => ({ reserve: vi.fn(), flag: vi.fn(), limit: vi.fn(), unlimited: vi.fn() }));
 vi.mock('../../../src/services/account-reserve.js', async (original) => ({
   ...(await original<typeof import('../../../src/services/account-reserve.js')>()),
   assertQuotaReserve: f.reserve,
+  readAccountReserve: async () => 10,
+}));
+vi.mock('../../../src/services/quota-policy.js', () => ({
+  readQuotaPolicy: async (_db: unknown, _engine: string, accountId: number) => ({ effective: { unlimited: f.unlimited(accountId) } }),
 }));
 vi.mock('../../../src/services/settings.js', () => ({
   SettingsService: class {
@@ -63,6 +67,7 @@ beforeEach(() => {
   f.reserve.mockResolvedValue(undefined);
   f.flag.mockResolvedValue(false);
   f.limit.mockResolvedValue(90);
+  f.unlimited.mockReturnValue(false);
 });
 
 describe('acquireServerAccount', () => {
@@ -110,6 +115,24 @@ describe('acquireServerAccount', () => {
     const lease = await acquireServerAccount(p.deps, 'claude', { heartbeatMs: 3_600_000 });
     expect(lease?.accountId).toBe(2);
     await lease!.release();
+  });
+
+  it('never stops an unlimited account at the limit, as on a host', async () => {
+    f.flag.mockResolvedValue(true);
+    f.unlimited.mockImplementation((accountId: number) => accountId === 1);
+    const p = pool([1, 2]);
+    p.accounts.usage.mockResolvedValue({ weekly_used_percent: 100 });
+    const lease = await acquireServerAccount(p.deps, 'claude', { heartbeatMs: 3_600_000 });
+    expect(lease?.accountId).toBe(1);
+    await lease!.release();
+  });
+
+  it('applies the hard limit to the canonical head of an install without a pool', async () => {
+    f.flag.mockResolvedValue(true);
+    const p = pool([], 0);
+    p.accounts.usage.mockResolvedValue({ weekly_used_percent: 99 });
+    await expect(acquireServerAccount(p.deps, 'claude')).rejects.toMatchObject({ code: 'quota_exhausted' });
+    expect(p.accounts.usage).toHaveBeenCalledWith(7, 'claude');
   });
 
   it('skips an account whose Codex/Claude access has expired', async () => {

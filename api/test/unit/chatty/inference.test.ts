@@ -35,7 +35,8 @@ vi.mock('../../../src/services/provider-accounts.js', () => ({
     countLeasable = async () => 1;
   },
 }));
-vi.mock('../../../src/services/account-reserve.js', () => ({ assertQuotaReserve: async () => {} }));
+vi.mock('../../../src/services/account-reserve.js', () => ({ assertQuotaReserve: async () => {}, readAccountReserve: async () => 0 }));
+vi.mock('../../../src/services/quota-policy.js', () => ({ readQuotaPolicy: async () => ({ effective: { unlimited: false } }) }));
 vi.mock('../../../src/services/settings.js', () => ({
   SettingsService: class {
     getFlag = f.flag;
