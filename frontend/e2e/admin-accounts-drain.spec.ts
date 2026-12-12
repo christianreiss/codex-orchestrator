@@ -161,6 +161,32 @@ for (const live of [true, false]) {
   });
 }
 
+test("a Grok account with a weekly limit can be drained, one with a monthly limit says why not", async ({ page }) => {
+  const writes = await fixtures(page, "grok", true);
+  const grok = (id: number, label: string, period: string, max: number | null) => ({
+    ...account(id, label, 0, null, "grok"), drain_max_percent: max, drain_ceiling_percent: null,
+    usage: { supported: true, fetched_at: reset, checked_at: reset, stale: false, current_window: { used_percent: 40, period, starts_at: null, resets_at: "2099-01-01T00:00:00Z", shared: false } },
+  });
+  await page.route("**/admin/accounts", (route) =>
+    ["fetch", "xhr"].includes(route.request().resourceType())
+      ? route.fulfill({ json: { status: "ok", data: { accounts: [grok(1, "Grok Monthly", "monthly", null), grok(2, "Grok Weekly", "weekly", 95)] } } })
+      : route.fallback(),
+  );
+  await page.goto("/admin/accounts?engine=grok&open=grok");
+  await rowOf(page, /^Grok Monthly/).getByRole("button", { name: "Actions for Grok Monthly" }).click();
+  const blocked = page.getByRole("menuitem", { name: "Drain…" });
+  await expect(blocked).toBeDisabled();
+  await expect(blocked).toHaveAttribute("title", "Drains need a weekly limit; this account has a monthly one");
+  await page.keyboard.press("Escape");
+  await rowOf(page, /^Grok Weekly/).getByRole("button", { name: "Actions for Grok Weekly" }).click();
+  await page.getByRole("menuitem", { name: "Drain…", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Now 40% weekly; the weekly window resets");
+  await expect(dialog).not.toContainText("5-hour");
+  await dialog.getByRole("button", { name: "Start drain" }).click();
+  await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/2/drain")).toMatchObject({ method: "POST", body: { target_percent: 95 } });
+});
+
 test("stopped sessions offer a remote resume or the command to run by hand", async ({ page }) => {
   const writes = await fixtures(page);
   await page.goto("/admin/accounts");

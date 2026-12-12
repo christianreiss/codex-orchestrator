@@ -6,6 +6,7 @@ import { AccountSwitchService, poolPosition, type PoolPosition } from '../../../
 import { effectiveReserve, reserveSuspended } from '../../../services/account-drain/store.js';
 import { accountCeiling, policyCeiling, readAccountPolicy, type AccountPolicy } from '../../../services/account-policy.js';
 import { drainHandover, drainMaxTarget, drainViews, readStoredDrains, type DrainAccount, type DrainView } from '../../../services/account-drain.js';
+import { grokPoolWindow, type GrokUsageWindow } from '../../../services/grok-usage.js';
 import { ProviderAccountsService } from '../../../services/provider-accounts.js';
 import { readQuotaLimits } from '../../../services/quota-limits.js';
 import { ENGINES, type Engine } from '../../../util/engine.js';
@@ -46,8 +47,10 @@ export async function withAccountDrains<T extends ListedAccount>(db: Database, r
   }
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const str = (v: unknown) => (typeof v === 'string' ? v : null);
+  const grokWindow = (row: T) => (row.usage as { current_window?: GrokUsageWindow | null }).current_window;
   const accountOf = (row: T): DrainAccount => {
     const usage = row.usage as Record<string, unknown>;
+    const billing = row.engine === 'grok' ? grokPoolWindow(grokWindow(row), now) : null;
     return {
       id: row.id,
       state: row.state,
@@ -56,8 +59,8 @@ export async function withAccountDrains<T extends ListedAccount>(db: Database, r
       score: row.pool.score,
       short_used_percent: num(usage.short_used_percent),
       short_resets_at: str(usage.short_resets_at),
-      weekly_used_percent: num(usage.weekly_used_percent),
-      weekly_resets_at: str(usage.weekly_resets_at),
+      weekly_used_percent: billing ? billing.weekly : num(usage.weekly_used_percent),
+      weekly_resets_at: billing ? billing.weekly_resets_at : str(usage.weekly_resets_at),
       exhausted_until: row.quota_exhausted?.until ?? null,
       reserve_percent: row.pool.reserve_percent,
       reserve_configured_percent: row.reserve_percent ?? 0,
@@ -80,15 +83,16 @@ export async function withAccountDrains<T extends ListedAccount>(db: Database, r
     );
   return rows.map((row) => {
     const engine = perEngine.get(row.engine);
+    // A drain has a weekly target: a Grok account needs a weekly billing period.
+    const drainable = engine && (row.engine !== 'grok' || grokWindow(row)?.period === 'weekly');
     return {
       ...row,
       drain: views.get(row.engine)?.get(row.id) ?? null,
-      // Grok is unscored in selection; Codex and Kimi drains move running sessions only with live switching on.
       // The account's quota reserve comes off the maximum (a raw weekly target).
-      drain_max_percent: engine && row.engine !== 'grok' ? drainMaxTarget(row.engine as Engine, engine.policy, limit, row.reserve_percent) : null,
+      drain_max_percent: drainable ? drainMaxTarget(row.engine as Engine, engine.policy, limit, row.reserve_percent) : null,
       // Overdrive: the highest target when the drain may run into the reserve (null without a reserve to run into).
       drain_overdrive_max_percent:
-        engine && row.engine !== 'grok' && (row.reserve_percent ?? 0) > 0 ? drainMaxTarget(row.engine as Engine, engine.policy, limit, 0) : null,
+        drainable && (row.reserve_percent ?? 0) > 0 ? drainMaxTarget(row.engine as Engine, engine.policy, limit, 0) : null,
       // The reserve the console shows as suspended while an overdrive drain runs.
       reserve_suspended: reserveSuspended(engine?.drains.find((d) => d.account_id === row.id)),
       // A target above this runs the account past the hand-over ceiling (a drain to 100, Claude under auto).

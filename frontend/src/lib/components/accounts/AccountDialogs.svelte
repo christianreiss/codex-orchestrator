@@ -59,6 +59,8 @@
   const drainInReserve = $derived(drainOverdrive && drainTarget > drainReserveMax);
   const drainHandover = $derived(drainAccount?.drain_ceiling_percent ?? drainMax);
   const drainEngine = $derived(drainAccount?.engine ?? null);
+  // Grok's weekly window is its billing period.
+  const drainResetsAt = $derived(drainAccount?.usage.weekly_resets_at ?? drainAccount?.usage.current_window?.resets_at ?? null);
   // Starting a drain ends the running drain of another account of the engine.
   const drainReplaces = $derived(drainAccount ? runningDrainElsewhere(drainAccount, accounts) : null);
   // A drain started under another policy may have a target above what the engine allows now.
@@ -109,9 +111,10 @@
     },
   });
   const usageLine = (account: ProviderAccount) => {
+    const pct = (value: number | null | undefined) => (typeof value === "number" ? `${Math.round(value)}%` : "no reading");
+    if (account.engine === "grok") return `Now ${pct(account.pool?.weekly ?? account.usage.current_window?.used_percent)} weekly`;
     const weekly = account.pool?.weekly ?? account.usage.weekly_used_percent;
     const short = account.pool?.short ?? account.usage.short_used_percent;
-    const pct = (value: number | null | undefined) => (typeof value === "number" ? `${Math.round(value)}%` : "no reading");
     return `Now ${pct(weekly)} weekly, ${pct(short)} in the 5-hour window`;
   };
 
@@ -241,7 +244,7 @@
         </Dialog.Header>
         <div class="my-4 grid gap-4">
           <p class="text-body-sm text-muted-foreground">
-            {usageLine(drainAccount)}{#if drainAccount.usage.weekly_resets_at}; the weekly window resets <Timestamp value={drainAccount.usage.weekly_resets_at} />{/if}.
+            {usageLine(drainAccount)}{#if drainResetsAt}; the weekly window resets <Timestamp value={drainResetsAt} />{/if}.
           </p>
           {#if drainReplaces}
             <p class="text-body-sm text-foreground" data-testid="drain-replaces">Only one drain per engine runs at a time. Starting this one ends the running drain of {displayName(drainReplaces)}; its running sessions move here like all others while this account has room.</p>

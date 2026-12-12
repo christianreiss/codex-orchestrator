@@ -14,6 +14,9 @@ import { poolContinuePossible, poolHeadroom, poolQuotaState } from '../../../src
 import { readQuotaControls } from '../../../src/routes/auth/index.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { assertQuotaReserve } from '../../../src/services/account-reserve.js';
+import { acquireOwnedProvider } from '../../../src/control-plane/streams/provider-leases.js';
+import { withAccountDrains, withPoolPositions } from '../../../src/routes/admin/accounts/drain.js';
+import { ProviderAccountsService } from '../../../src/services/provider-accounts.js';
 
 const HOST = 94251;
 const A = 1;
@@ -26,7 +29,7 @@ afterEach(() => {
   for (const close of closers.splice(0)) close();
 });
 
-interface Reading { short: number; weekly: number; weeklyReset?: string }
+interface Reading { short: number; weekly: number; weeklyReset?: string; period?: string | null }
 
 /** Two Claude (or Codex) accounts, one scope of the fixture host bound to A six hours ago. */
 function pool(options: { engine?: 'claude' | 'codex' | 'grok' | 'kimi'; a?: Reading; b?: Reading; mode?: 'auto' | 'manual'; strategy?: 'balanced' | 'exhaust' | 'reset_aware'; extraVersions?: { name: string; version: string }[]; reserveB?: number } = {}) {
@@ -43,6 +46,10 @@ function pool(options: { engine?: 'claude' | 'codex' | 'grok' | 'kimi'; a?: Read
     id, accountId, status: 'ok', fetchedAt: now,
     primaryUsedPercent: r.short, primaryResetAt: at(2 * HOUR), primaryLimitSeconds: 18000,
     secondaryUsedPercent: r.weekly, secondaryResetAt: r.weeklyReset ?? weeklyReset, secondaryLimitSeconds: 604800,
+  });
+  const grok = (accountId: number, r: Reading) => ({
+    accountId, usedPercent: r.weekly, periodType: r.period === undefined ? 'weekly' : r.period, periodResetsAt: r.weeklyReset ?? weeklyReset,
+    shared: 0, fetchedAt: now, checkedAt: now, errorCode: null,
   });
   const a = options.a ?? { short: 20, weekly: 40 };
   const b = options.b ?? { short: 10, weekly: 50 };
@@ -62,9 +69,11 @@ function pool(options: { engine?: 'claude' | 'codex' | 'grok' | 'kimi'; a?: Read
     providerAccountSessions: [{
       id: 'lease-a', hostId: HOST, engine, scopeId: 'scope-1', accountId: A, ownershipMode: 'connection', expiresAt: at(HOUR), createdAt: now,
       bindingGeneration: 1, desiredAccountId: null, desiredReason: null, desiredAt: null, boundAt: at(-6 * HOUR), boundReason: null,
+      ...(engine === 'grok' ? { switchModes: 'live' } : {}),
     }],
     claudeUsageSnapshots: engine === 'claude' ? [claude(1, A, a), claude(2, B, b)] : [],
     chatgptUsageSnapshots: engine === 'codex' ? [codex(1, A, a), codex(2, B, b)] : [],
+    grokUsageSnapshots: engine === 'grok' ? [grok(A, a), grok(B, b)] : [],
   } as unknown as StateSeed);
   closers.push(f.close);
   return f;
@@ -116,8 +125,7 @@ describe('starting and stopping an account drain', () => {
     expect(audits(f, 'provider_account.drain_updated')).toHaveLength(1);
   });
 
-  it('refuses Grok, accounts without a weekly reading, targets out of bounds and an account already at its target', async () => {
-    await expect(start(pool({ engine: 'grok' }), { engine: 'grok' })).rejects.toMatchObject({ status: 409, code: 'account_drain_unsupported_engine' });
+  it('refuses accounts without a weekly reading, targets out of bounds and an account already at its target', async () => {
     const f = pool({ b: { short: 10, weekly: 90 } });
     await expect(start(f, { target_percent: 49 })).rejects.toMatchObject({ status: 422, param: 'target_percent' });
     // Balanced under the manual policy: the ceiling is the fleet quota limit (95).
@@ -166,6 +174,51 @@ describe('starting and stopping an account drain', () => {
     await new AccountSwitchService(f.db, f.keyring).evaluate('claude');
     expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: B, desiredReason: 'drain' });
     expect(await stopDrain(f.db, B, null)).toBeNull();
+  });
+});
+
+describe('a Grok drain', () => {
+  const patchGrok = (f: Fixture, accountId: number, patch: Record<string, unknown>) =>
+    mutateOwnerState(f.owner, { kind: 'test.patch', payload: { accountId }, prepare: (ctx) => {
+      stageUpdate(ctx, 'grokUsageSnapshots', accountId as never, patch as never);
+      return null;
+    } });
+
+  it('steers launches and running scopes to a weekly target and hands them back there', async () => {
+    const f = pool({ engine: 'grok' });
+    expect(await start(f, { engine: 'grok', target_percent: 80 })).toMatchObject({ engine: 'grok', target_percent: 80, state: 'active' });
+    expect((await acquireOwnedProvider(f.owner, HOST, 'grok', 'scope-2', 'lease-2', 95)).account.id).toBe(B);
+    const switches = new AccountSwitchService(f.db, f.keyring);
+    await switches.evaluate('grok');
+    expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: B, desiredReason: 'drain' });
+    await patchGrok(f, B, { usedPercent: 81 });
+    await switches.evaluate('grok');
+    expect(stored(f)).toMatchObject({ state: 'returning', ended_reason: 'target_reached' });
+    expect(lease(f).desiredAccountId).toBeNull();
+  });
+
+  it('keeps the hand-over ceiling as its maximum and ends with the weekly window', async () => {
+    await expect(start(pool({ engine: 'grok' }), { engine: 'grok', target_percent: 100 })).rejects.toMatchObject({ status: 422, extra: { max: 95 } });
+    const f = pool({ engine: 'grok' });
+    await start(f, { engine: 'grok' });
+    await patchGrok(f, B, { usedPercent: 2, periodResetsAt: at(240 * HOUR) });
+    await new AccountSwitchService(f.db, f.keyring).evaluate('grok');
+    expect(stored(f)).toMatchObject({ state: 'ended', ended_reason: 'window_reset' });
+  });
+
+  it('is refused for a monthly or untyped billing period, with its own code', async () => {
+    for (const period of ['monthly', null])
+      await expect(start(pool({ engine: 'grok', b: { short: 0, weekly: 50, period } }), { engine: 'grok' }), String(period)).rejects.toMatchObject({ status: 409, code: 'account_drain_unsupported_period' });
+    await expect(start(pool({ engine: 'grok', b: { short: 0, weekly: 50, weeklyReset: at(-HOUR) } }), { engine: 'grok' })).rejects.toMatchObject({ status: 409, code: 'account_drain_no_reading' });
+  });
+
+  it('is offered on the accounts list for a weekly period only, with its reading', async () => {
+    const f = pool({ engine: 'grok', a: { short: 0, weekly: 40, period: 'monthly' } });
+    await start(f, { engine: 'grok' });
+    const now = Date.now();
+    const rows = await withAccountDrains(f.db, await withPoolPositions(f.db, await new ProviderAccountsService(f.db, f.keyring).list('grok'), now), now);
+    expect(rows.find((r) => r.id === A)).toMatchObject({ drain: null, drain_max_percent: null });
+    expect(rows.find((r) => r.id === B)).toMatchObject({ drain_max_percent: 95, drain: { phase: 'open', weekly_percent: 50 } });
   });
 });
 

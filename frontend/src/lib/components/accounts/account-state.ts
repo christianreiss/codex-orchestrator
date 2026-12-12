@@ -93,7 +93,8 @@ export const drainMovesRunning = (engine: Engine, liveSwitch: boolean | null | u
 /** Why "Drain…" cannot be used on this account, or null when it can. */
 export function drainUnavailable(account: ProviderAccount): string | null {
   if (account.drain_max_percent === undefined) return "This server does not offer account drains";
-  if (account.drain_max_percent === null) return "Drains are not available for this engine";
+  if (account.drain_max_percent === null)
+    return account.usage.current_window?.period === "monthly" ? "Drains need a weekly limit; this account has a monthly one" : "Drains need a weekly limit; none is known for this account";
   if (account.state !== "enabled" || account.verification_state !== "verified") return "Only an enabled, verified account can be drained";
   if (account.quota_policy?.unlimited) return "An unlimited account has no usage to drain";
   return null;

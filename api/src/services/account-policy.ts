@@ -111,9 +111,8 @@ export interface PolicyDrain {
  * (`provider_limit`), and the session it stopped goes on by itself because the
  * engine switches running sessions (Claude) and the `auto` policy moves them
  * and arms one continuation (watchdogs.ts, quota-switch watchdog). Codex,
- * Grok and Kimi keep the ceiling: their live switching is off by default and
- * at most restarts the backend, and a refused running session there is not
- * yet shown to continue on another account.
+ * Grok and Kimi keep the ceiling: a refused running session there is not yet
+ * shown to continue on another account.
  */
 export function fullDrainAllowed(engine: Engine, policy: Pick<AccountPolicy, 'mode'>): boolean {
   return ALWAYS_LIVE_SWITCH_ENGINES.has(engine) && policy.mode === 'auto';

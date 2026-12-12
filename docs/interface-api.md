@@ -3697,7 +3697,7 @@ Claude and ChatGPT share one subscription quota between the provider's web chat 
 | Launch selection (`/auth`, owner and SQL acquire) | Ranks and filters by the reserved score. A soft `accounts use` preference applies only while the preferred account is below its ceiling with the reserve added; an explicit `account_id` pin is not reduced. |
 | `/auth` `quota_limit_percent` | Per account: `max(50, limit - reserve)` for the account the response serves (the same for every server-side run, `server-account-lease.ts`, under `quota_hard_fail`). Only Codex hard-stops on it (`quota_hard_fail`); the other wrappers use it for warnings. |
 | Live switching (`account_switch`, policy passes) | The policy moves a running scope off an account at its reserve like off one at its ceiling. An agent switch (`reason: agent`) onto an account at its reserve is refused 409 `account_switch_target_reserved` (`extra.reserve_percent`). An operator's explicit switch (admin/host, `account_id`) may spend the reserve; the answer and the `provider_account.switch_requested` audit carry `spends_reserve: true`. |
-| Drains | `drainMaxTarget` and `drainHandover` subtract the reserve (a Claude drain to 100 stops at `100 - reserve`); a drain whose maximum would fall below 50 is refused 409 `account_drain_reserve`. `drain_max_percent` is per row; `drain_ceiling_percent` stays the engine's hand-over ceiling. **Overdrive** (2026-12-09, operator decision): a drain started or changed with `overdrive: true` may go into the reserve, up to `drain_overdrive_max_percent` (the maximum without it; null for an account without a reserve). While that drain is `active` the reserve counts as 0 everywhere it is scored: the live pool, owner launch selection, the policy's drain ceiling, quota recovery and the console (`effectiveReserve` in `account-drain/store.ts`, the one resolver). Rows say `reserve_suspended: true`, `pool.reserve_percent` is 0 and `reserve_percent` keeps the configured value. The reserve applies again the moment the drain is returning, stopped, superseded or ended. A target past the reserve without overdrive is refused 422 with `extra.overdrive_max`. An auto-drain never sets it. All engines with drains (not Grok). |
+| Drains | `drainMaxTarget` and `drainHandover` subtract the reserve (a Claude drain to 100 stops at `100 - reserve`); a drain whose maximum would fall below 50 is refused 409 `account_drain_reserve`. `drain_max_percent` is per row; `drain_ceiling_percent` stays the engine's hand-over ceiling. **Overdrive** (2026-12-09, operator decision): a drain started or changed with `overdrive: true` may go into the reserve, up to `drain_overdrive_max_percent` (the maximum without it; null for an account without a reserve). While that drain is `active` the reserve counts as 0 everywhere it is scored: the live pool, owner launch selection, the policy's drain ceiling, quota recovery and the console (`effectiveReserve` in `account-drain/store.ts`, the one resolver). Rows say `reserve_suspended: true`, `pool.reserve_percent` is 0 and `reserve_percent` keeps the configured value. The reserve applies again the moment the drain is returning, stopped, superseded or ended. A target past the reserve without overdrive is refused 422 with `extra.overdrive_max`. An auto-drain never sets it. All engines. |
 | Quota pace | Each account counts up to its own target `T - reserve` (capacity, required rate, waste, chart); `accounts[].reserve_percent` is listed. The reserve is neither capacity nor points that expire unused. |
 | Reset recovery | `quotaResumeGate` treats a window at 100 with the reserve added as still blocking, so a resume never spends the reserve. |
 | Emulated gateways and server runner work | The run leases an account from the pool (`server-account-lease.ts`), which skips an account at its reserve. Only when every account is at its reserve is the request refused 429 `quota_reserve` (`rate_limit_error` in each surface's envelope; `extra: {account_id, reserve_percent, resets_at?}`, `Retry-After` when the reset is known) by `assertQuotaReserve` (`account-reserve.ts`). Upstream sources forward with provider keys and are unaffected. |
@@ -4641,8 +4641,9 @@ drain. It is an override on top of the distribution policy, not a strategy, and 
   paragraph after the rules). `pull` is no longer a choice: a body that still sends it (older consoles) is
   accepted and the value ignored, and every drain answers `pull: true`; drains stored earlier with
   `pull: false` read as `true`. Where an engine's live switching is off nothing running can switch, so such a
-  drain steers launches only. 409 `account_drain_unsupported_engine` (Grok: unscored
-  in selection), `account_drain_unavailable` (paused, unverified, unlimited or removed),
+  drain steers launches only. 409 `account_drain_unsupported_period` (Grok with a monthly or
+  unknown billing period: a drain target is weekly; with a weekly period Grok drains like Codex and Kimi, up to the
+  hand-over ceiling), `account_drain_unavailable` (paused, unverified, unlimited or removed),
   `account_drain_no_reading` (no current weekly reading with a proven reset), `account_drain_at_target`,
   `account_drain_target_unproven` (a new drain on an account whose login is not proven and a live check did
   not prove it; *Account switch safety*).
@@ -4719,8 +4720,8 @@ pending `policy` request is withdrawn (`provider_account.switch_withdrawn`, `wit
 `unusable` move off a dead bound account is not. With
 `pause: on` the return of a reached drain, and a hand-back, is urgent (a pause round at once, as at the ceiling); with
 `pause: off` it waits for a natural gap between turns, so the account can pass the target until then,
-bounded by the ceiling and the provider. Without live switching, Codex and Kimi drains steer launches
-only: running sessions keep their account until they exit. With it on, a scope that can only restart its
+bounded by the ceiling and the provider. Without live switching, Codex, Grok and Kimi drains steer launches
+only: running sessions keep their account until they exit. With it on (Grok switches live), a scope that can only restart its
 backend (Codex, Kimi between devices) is moved by every drain: a drain move (onto the drained account, or
 back off it at the target or after a stop) is urgent (`switchUrgent`, `drainPulls`), so the wrapper
 restarts at an idle point. For a drained Codex account `quota_week_partition` is reported as `0` (off)
@@ -4736,12 +4737,11 @@ the pull room, strategy moves onto it, the drain `phase` and the quota recovery'
 window the account is full: a 5-hour refusal sends its scopes elsewhere until that window resets, a weekly
 one ends the drain (`provider_limit`). Peer deliveries and sessions without an agent-bus address get no
 continuation: they stop with the provider's message and use another account at their next launch. Codex,
-Grok and Kimi keep their maximum: their live switching is on by default (since 2026-11-30, `fullDrainAllowed` is independent of it) and at most restarts the backend,
-and a refused running session there is not yet shown to continue on another account; so does Claude under
+Grok and Kimi keep their maximum: a refused running session there is not yet shown to continue on another account; so does Claude under
 `manual`. A running drain keeps `past_ceiling` from the current policy: after a switch to `manual` it
 is bounded by the ceiling again.
 
-**Ends**, latched by every policy pass (also for Codex and Kimi): `target_reached` (weekly reading at the
+**Ends**, latched by every policy pass (for every engine): `target_reached` (weekly reading at the
 target, or at the engine's current maximum when the policy lowered it below the target) and `provider_limit`
 (a refusal marker whose window is `long`; a refusal of the 5-hour window or of an unknown window passes, as in
 `quota_pool`) set `returning`; `window_reset` (a weekly reset later than at the start, or `until` passed) and
@@ -4754,7 +4754,7 @@ target, or at the engine's current maximum when the policy lowered it below the 
 again, when known), `waiting_reason` (`no_reading` | `provider_limit` | `short_window` | `ceiling`, null unless
 waiting), `queued_behind` (the account whose open drain goes first; only legacy duplicates are queued) and
 `pull_room` (while open: whether there are 5 points of room to pull scopes; null otherwise)), `drain_max_percent` and `drain_ceiling_percent` (the highest target within the hand-over ceiling;
-above it, up to `drain_max_percent`, the drain runs past the ceiling; both `null` for Grok). Pool accounts in `quota_pool` and `GET /auth/accounts`
+above it, up to `drain_max_percent`, the drain runs past the ceiling; for Grok the ceiling is always `null`, and the maximum unless its billing period is weekly). Pool accounts in `quota_pool` and `GET /auth/accounts`
 carry the same `drain`. The policy (`GET /admin/accounts/policy/:engine`, `GET /auth/accounts`) carries a
 read-only `drains` list (`{account_id, target_percent, pull, state, started_at, changed_at, past_ceiling?}` of active and
 returning drains; `pull` is always `true`) and a read-only `hand_backs` list (`{account_id, pull, ended_at, until}` of stopped drains
@@ -5318,7 +5318,7 @@ Owned control-plane path only; the legacy DB path omits every field below.
 Account read-model additions (`account_actions_protocol: 1`, all additive, on every `accounts[]` entry; `reserve_percent` keeps its meaning, the pool's effective reserve):
 
 - `drain`: `null` or `{target_percent, overdrive, phase: open|queued|waiting|returning|ended, started_at}` (the console's drain view; `overdrive` is `false` when absent).
-- `drain_min_percent`: `50` (the minimum drain target). `drain_max_percent`: the highest target, `null` where no drain is possible (Grok). `drain_overdrive_max_percent`: the highest target with overdrive, `null` without a reserve to run into.
+- `drain_min_percent`: `50` (the minimum drain target). `drain_max_percent`: the highest target, `null` where no drain is possible (Grok without a weekly billing period). `drain_overdrive_max_percent`: the highest target with overdrive, `null` without a reserve to run into.
 - `reserve_configured_percent`: the stored reserve, 0..50 (the value the app edits). `reserve_suspended`: `true` while an active overdrive drain suspends it.
 
 #### Account actions
