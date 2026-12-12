@@ -567,8 +567,9 @@ The host installer recognises TrueNAS SCALE / Community Edition and, because `/u
 
 ## Uninstalling a Host
 
-- Run `cdx --uninstall` on the host. It removes Codex bits and config and calls
-  `DELETE /auth`.
+- Run `cdx --uninstall` on the host. It removes the Codex login and everything
+  the fleet wrote, keeps the user's own settings, and calls `DELETE /auth`. See
+  [Uninstall](USAGE.md#uninstall--decommission-a-host).
 
 ## Security Notes
 

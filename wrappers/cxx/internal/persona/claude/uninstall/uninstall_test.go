@@ -46,6 +46,7 @@ func TestRemoveFleetSkillsRemovesManifestDirsOnly(t *testing.T) {
 
 func TestRemoveLocalStateReturnsCredentialRemovalFailure(t *testing.T) {
 	home := t.TempDir()
+	t.Setenv("HOME", home)
 	blocked := filepath.Join(home, ".claude", ".credentials.json")
 	if err := os.MkdirAll(blocked, 0o700); err != nil {
 		t.Fatal(err)
@@ -65,6 +66,7 @@ func TestRemoveLocalStateReturnsCredentialRemovalFailure(t *testing.T) {
 
 func TestRemoveLocalStateRemovesKeychainLoginAndStandIn(t *testing.T) {
 	home := t.TempDir()
+	t.Setenv("HOME", home)
 	standIn := filepath.Join(home, ".cxx", "claude-keychain", "security")
 	if err := os.MkdirAll(filepath.Dir(standIn), 0o700); err != nil {
 		t.Fatal(err)

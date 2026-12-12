@@ -386,6 +386,23 @@ home and refuses while another wrapper process is using it, so it cannot remove
 files or registration beneath an active run. Operators can also delete the
 whole host from the dashboard.
 
+An uninstall removes what the fleet put on the host and keeps what the user
+added:
+
+| Content | Removed | Kept |
+| --- | --- | --- |
+| Codex `config.toml` | the fleet's settings and MCP entry | MCP servers the user added |
+| Claude `settings.json`, `~/.claude.json` | owned keys, permission rules and MCP entries | every other key, rule and server |
+| Grok and Kimi `config.toml` | owned keys, and owned MCP entries even if edited | every other key and server |
+| `AGENTS.md` / `CLAUDE.md` | the fleet's document | a document edited since the last sync |
+| Native memory files | the fleet's reminder block | the user's notes |
+
+A file with nothing left in it is deleted. Each sync records the digest of the
+fleet's `AGENTS.md` or `CLAUDE.md`; without that record the file stays. If a
+file cannot be cleaned, for example because it does not parse, the uninstall
+names it, finishes the rest and exits non-zero. The entry in that file may still
+hold the fleet's MCP credential, so remove it by hand.
+
 ## Troubleshooting
 
 ### Quick debug mode

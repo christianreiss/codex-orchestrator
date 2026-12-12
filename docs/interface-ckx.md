@@ -757,7 +757,7 @@ and reject controls requiring exact telemetry instead of inventing values.
 | `doctor` | Diagnose config, binary, runtime and auth readiness. |
 | `update` | Update shared cxx and the pinned verified Kimi binary, then sync. |
 | `cron` | Shared host maintenance schedule. |
-| `uninstall` | Remove managed Kimi content and installation with session fencing. A missing private installation counts as removed. An active private executable, held installer lock, redirected store path or filesystem error is reported. |
+| `uninstall` | Remove managed Kimi content (skills, owned config keys, the memory reminder, an unedited `AGENTS.md`; [what stays](USAGE.md#uninstall--decommission-a-host)) and the installation with session fencing. A missing private installation counts as removed. An active private executable, held installer lock, redirected store path or filesystem error is reported. |
 | `login` | Dedicated throwaway device login and canonical server seed. |
 | `logout` | End the managed auth binding. |
 | `accounts [list\|add\|use]` | Kimi account pool (2026-11-28): `list [--json]`, `add` (isolated device login with a fresh device id, enrolled with `enroll: true`), `use <id\|auto>` (next launch). See [Account pool commands](interface-cdx.md#account-pool-commands-cdx-cgx-ckx-2026-11-28). |

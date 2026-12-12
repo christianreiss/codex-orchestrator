@@ -35,6 +35,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/maintenance"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/managedfile"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/memoryrouting"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/observability/tracing"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/orchestrator"
@@ -1292,7 +1293,10 @@ func bootstrapWithProgress(
 				agentsSync.Err = err
 			} else {
 				agentsSync.Updated = true
+				agentsSync.Err = managedfile.Record(agentsRecordPath(), managedfile.Digest(resp.Agents))
 			}
+		} else if resp.UnchangedAgents != "" {
+			agentsSync.Err = managedfile.Record(agentsRecordPath(), resp.UnchangedAgents)
 		}
 		configSync.Checked = true
 		// Settings: prefer the deep-merge partial (preserves user-owned keys);

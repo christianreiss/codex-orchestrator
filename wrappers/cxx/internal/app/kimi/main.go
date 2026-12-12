@@ -39,6 +39,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/layout"
 	hostmaintenance "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/maintenance"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/managedfile"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/memoryrouting"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/modelpolicy"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeargs"
@@ -1375,25 +1376,18 @@ func uninstall(ctx context.Context, cfg *config.Config, client *orchestrator.Cli
 	}
 	step("removed abandoned private runtimes", native.SweepPrivateDirectories())
 	step("removed pending login", clearPendingLogin())
-	if store, err := native.Skills(); err != nil {
-		step("removed fleet skills", err)
-	} else {
-		step("removed fleet skills", store.Strip())
+	records := []string{"kimi-bin"}
+	contentErr := errors.Join(stripManagedContent(home), managedfile.RemoveIfEmpty(filepath.Join(home, "config.toml")), managedfile.RemoveSidecars(home))
+	step("removed fleet skills, instructions, settings and memory reminder", contentErr)
+	if contentErr == nil {
+		// Otherwise a later install needs the record to finish the cleanup.
+		records = append(records, "managed-keys.json")
 	}
-	step("removed managed config keys", native.SyncConfig(home, nil, []string{}))
 	state, err := native.StateDir()
 	if err != nil {
 		return errors.Join(errs, err)
 	}
-	if digest, err := os.ReadFile(filepath.Join(state, "managed-agents.sha256")); err == nil {
-		if body, err := os.ReadFile(filepath.Join(home, "AGENTS.md")); err == nil {
-			sum := sha256.Sum256(body)
-			if strings.TrimSpace(string(digest)) == hex.EncodeToString(sum[:]) {
-				step("removed managed AGENTS.md", os.Remove(filepath.Join(home, "AGENTS.md")))
-			}
-		}
-	}
-	for _, name := range []string{"kimi-bin", "managed-keys.json", "managed-agents.sha256"} {
+	for _, name := range records {
 		if err := os.Remove(filepath.Join(state, name)); err != nil && !os.IsNotExist(err) {
 			errs = errors.Join(errs, err)
 		}

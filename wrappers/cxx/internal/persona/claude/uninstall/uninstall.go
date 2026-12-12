@@ -8,8 +8,8 @@
 //     passwordless sudo.
 //  2. Best-effort DELETE /auth?force=1&engine=claude — server-side
 //     de-registration.
-//  3. Remove ~/.claude artefacts (settings.json, CLAUDE.md, .credentials.json),
-//     the clx-native tree (~/.clx/), wrapper config
+//  3. Remove the login and the fleet's content in ~/.claude and ~/.claude.json
+//     (instructions, owned settings, MCP entry, skills, memory reminder), the clx-native tree (~/.clx/), wrapper config
 //     (~/.config/codex-orchestrator/clx.json{,.sig}), and the npm-global
 //     @anthropic-ai/claude-code package when detected.
 //  4. Drop the managed cron entry via cron.Remove.
@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -35,6 +36,8 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claudekeychain"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/managedfile"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/lifecycle"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/orchestrator"
 	shareduninstall "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/uninstall"
 )
@@ -222,11 +225,16 @@ func Run(ctx context.Context, cfg *config.Config, stdout, stderr io.Writer) erro
 }
 
 func removeLocalState(home string, stdout, stderr io.Writer) error {
-	var cleanupErr error
+	claudeHome := filepath.Join(home, ".claude")
+	contentErr := errors.Join(lifecycle.RemoveManagedContent(slog.New(slog.DiscardHandler)), managedfile.RemoveSidecars(claudeHome))
+	if contentErr != nil {
+		ui.Say(stderr, "clx", ui.ToneFail, ui.TopicUninstall, "fleet content was left in "+claudeHome+" or ~/.claude.json: "+contentErr.Error())
+	} else {
+		ui.Say(stdout, "clx", ui.ToneOK, "uninstall", "removed fleet content from "+claudeHome)
+	}
+	cleanupErr := contentErr
 	targets := []string{
-		filepath.Join(home, ".claude", "settings.json"),
-		filepath.Join(home, ".claude", "CLAUDE.md"),
-		filepath.Join(home, ".claude", ".credentials.json"),
+		filepath.Join(claudeHome, ".credentials.json"),
 		filepath.Join(home, ".config", "codex-orchestrator", "clx.json"),
 		filepath.Join(home, ".config", "codex-orchestrator", "clx.json.sig"),
 	}
@@ -242,11 +250,23 @@ func removeLocalState(home string, stdout, stderr io.Writer) error {
 	// Drop the entire clx-native tree (auth/, config/, cache). This also takes
 	// state/claude-bin, the pointer that selects the private engine prefix, so
 	// the version store below would otherwise be unreachable gigabytes.
-	for _, dir := range []string{
+	trees := []string{
 		filepath.Join(home, ".clx"),
 		filepath.Join(home, ".cxx", "engines", "claude"),
 		claudekeychain.Dir(home),
-	} {
+	}
+	if contentErr != nil {
+		// The records in ~/.clx/state name what is still ours. A later install
+		// needs them to finish the cleanup.
+		trees = trees[1:]
+		entries, _ := os.ReadDir(filepath.Join(home, ".clx"))
+		for _, entry := range entries {
+			if entry.Name() != "state" {
+				trees = append(trees, filepath.Join(home, ".clx", entry.Name()))
+			}
+		}
+	}
+	for _, dir := range trees {
 		cleanupErr = errors.Join(cleanupErr, removeTreeReport(stdout, stderr, dir))
 	}
 	// macOS: a login written to the Keychain before the stand-in existed, or

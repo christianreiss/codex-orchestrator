@@ -172,7 +172,8 @@ func SyncConfig(home string, body []byte, owned []string) error {
 			continue
 		}
 		parts := configPathParts(path)
-		if value, present := configGet(merged, parts); present && configValueDigest(value) == digest {
+		// An MCP entry carries the fleet credential, so an edited one goes too.
+		if value, present := configGet(merged, parts); present && (strings.HasPrefix(path, "mcp_servers.") || configValueDigest(value) == digest) {
 			configDelete(merged, parts)
 		}
 	}

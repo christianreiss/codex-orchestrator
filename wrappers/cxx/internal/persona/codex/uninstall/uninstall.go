@@ -7,8 +7,9 @@
 //     destructive cleanup on multi-user hosts when the current process has
 //     neither root nor passwordless sudo.
 //  2. Best-effort DELETE /auth?force=1 — server-side de-registration.
-//  3. Remove ~/.codex artefacts (auth.json, AGENTS.md, config.toml), wrapper
-//     config (~/.config/codex-orchestrator/cdx.json{,.sig}), /opt/codex when
+//  3. Remove auth.json and the fleet's content in ~/.codex (instructions,
+//     settings, MCP entry, skills, memory reminder), wrapper config
+//     (~/.config/codex-orchestrator/cdx.json{,.sig}), /opt/codex when
 //     writable, and the npm-global codex-cli package when detected.
 //  4. Drop the managed cron entry via cron.Remove (importable here — uninstall
 //     never re-enters lifecycle, so no circular dep risk).
@@ -33,6 +34,8 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/managedfile"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/lifecycle"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 	shareduninstall "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/uninstall"
 )
@@ -156,13 +159,15 @@ func Run(ctx context.Context, cfg *config.Config, stdout, stderr io.Writer) (run
 	}
 	authTargets := requiredAuthStateTargets(codexHome)
 	requiredCleanupErr := removeRequiredAuthState(stdout, stderr, authTargets)
-	if err := codex.StripSkillEntries(); err != nil {
-		requiredCleanupErr = errors.Join(requiredCleanupErr, fmt.Errorf("remove Codex Fleet Skill entries: %w", err))
+	contentErr := errors.Join(lifecycle.RemoveManagedContent(codexHome), managedfile.RemoveSidecars(codexHome))
+	if contentErr != nil {
+		ui.Say(stderr, "cdx", ui.ToneFail, ui.TopicUninstall, "fleet content was left in "+codexHome+": "+contentErr.Error())
+		requiredCleanupErr = errors.Join(requiredCleanupErr, contentErr)
+	} else {
+		ui.Say(stdout, "cdx", ui.ToneOK, "uninstall", "removed fleet content from "+codexHome)
 	}
 	targets := []string{
 		filepath.Join(codexHome, ".cdx-auth.lock"),
-		filepath.Join(codexHome, "AGENTS.md"),
-		filepath.Join(codexHome, "config.toml"),
 		filepath.Join(home, ".config", "codex-orchestrator", "cdx.json"),
 		filepath.Join(home, ".config", "codex-orchestrator", "cdx.json.sig"),
 		// Pointers into the private engine store removed just below. Leaving
@@ -170,13 +175,12 @@ func Run(ctx context.Context, cfg *config.Config, stdout, stderr io.Writer) (run
 		filepath.Join(home, ".config", "codex-orchestrator", "cdx-codex-bin"),
 		filepath.Join(home, ".config", "codex-orchestrator", "cdx-code-mode-host-state"),
 	}
-	// Fleet-written profile files (`<name>.config.toml`) go with config.toml; the
+	// Fleet-written profile files (`<name>.config.toml`) go as well; the
 	// manifest names exactly those, so a user-authored profile file stays.
 	for name := range codex.ManagedProfileNames(codexHome) {
 		targets = append(targets, filepath.Join(codexHome, name+".config.toml"))
 	}
 	targets = append(targets, filepath.Join(codexHome, codex.ProfileManifestFile))
-	targets = append(targets, filepath.Join(codexHome, codex.MCPManifestFile))
 	for _, p := range targets {
 		_ = removeReport(stdout, stderr, p)
 	}
