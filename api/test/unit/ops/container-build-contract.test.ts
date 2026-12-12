@@ -142,6 +142,51 @@ describe('node images install deterministically', () => {
   });
 });
 
+describe('the console is built inside the image', () => {
+  const runtime = (): string[] => {
+    const lines = instructions(read('Dockerfile'));
+    return lines.slice(lines.findLastIndex((line) => /^FROM /.test(line)));
+  };
+  const stage = (name: string): string[] => {
+    const lines = instructions(read('Dockerfile'));
+    const start = lines.findIndex((line) => new RegExp(`^FROM .* AS ${name}$`).test(line));
+    expect(start, `no ${name} stage`).toBeGreaterThan(-1);
+    const end = lines.findIndex((line, index) => index > start && /^FROM /.test(line));
+    return lines.slice(start, end === -1 ? undefined : end);
+  };
+  /** What copy-build.mjs leaves alone; everything else in public/admin is generated. */
+  const preserved = (): string[] => {
+    const list = /const PRESERVED = new Set\(\[([^\]]*)\]\)/.exec(read('frontend/scripts/copy-build.mjs'))?.[1];
+    return [...(list ?? '').matchAll(/"([^"]+)"/g)].map((match) => match[1]!).sort();
+  };
+
+  it('serves the output of the frontend stage next to the tracked files', () => {
+    expect(stage('frontend-build').some((line) => /^RUN npm run build\b/.test(line))).toBe(true);
+    expect(runtime()).toContain('COPY --from=frontend-build --chown=root:root /app/public/admin /app/public/admin');
+    expect(runtime()).toContain('COPY --chown=root:root public /app/public');
+  });
+
+  it('builds the console and typechecks the api one after the other', () => {
+    // Together they need about 4 GB of memory, which small hosts do not have.
+    const build = stage('build');
+    const wait = build.findIndex((line) => line.startsWith('COPY --from=frontend-build '));
+    expect(wait).toBeGreaterThan(-1);
+    expect(wait).toBeLessThan(build.findIndex((line) => /npm run typecheck/.test(line)));
+  });
+
+  it('keeps the manual out of the frontend stage', () => {
+    expect(stage('frontend-build').filter((line) => /^COPY .*public/.test(line))).toEqual([]);
+  });
+
+  it.each(['.gitignore', '.dockerignore'])('%s ignores everything but the preserved files', (rel) => {
+    const rules = read(rel).split(/\r?\n/).map((line) => line.trim().replace(/^(!?)\//, '$1').replace(/\/$/, ''));
+    expect(preserved().length).toBeGreaterThan(0);
+    expect(rules).toContain('public/admin/*');
+    expect(rules.filter((line) => line.startsWith('!public/')).sort())
+      .toEqual(preserved().map((name) => `!public/admin/${name}`));
+  });
+});
+
 describe('a rebuild reuses the expensive layers', () => {
   it.each(NODE_DOCKERFILES)('%s declares the commit after every install and typecheck', (rel) => {
     // A build argument invalidates each RUN below it, and the commit is new on every deploy.

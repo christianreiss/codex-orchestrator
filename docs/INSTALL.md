@@ -24,7 +24,8 @@ wrapper exposed through the `cdx` / `clx` / `cgx` aliases.
   checks these before proceeding; Python validates rollback configuration.
 - A host Go toolchain and `make` are optional: wrapper compilation uses a
   container when they are absent.
-- Internet egress at build time. The auth-runner image pulls the Codex CLI from
+- Internet egress at build time. The API image installs the API and admin console
+  dependencies from npm. The auth-runner image pulls the Codex CLI from
   GitHub releases, Node from nodejs.org, and `@anthropic-ai/claude-code` plus
   the official `@xai-official/grok-linux-{x64,arm64}` Grok package from npm. An
   air-gapped install needs a mirror for all of them.
@@ -94,9 +95,10 @@ means rolling every deployed host in the same window. See
 
 **Picking up changed code**: image building lives in `datatier`, not `apptier`.
 `--only apptier` restarts the API against the image it already has, so after
-editing the API or rebuilding the admin SPA (`cd frontend && npm run build`) run
-`--only datatier` first — otherwise the container keeps serving the previous
-build and the change appears not to have worked.
+editing the API or the admin console run `--only datatier` first. Otherwise the
+container keeps serving the previous build and the change appears not to have
+worked. The image builds the console from `frontend/` itself; a local
+`npm run build` there does not reach it.
 
 ### Non-interactive and scripted installs
 
@@ -143,6 +145,9 @@ API as unreachable rather than failing inside it.
   a throwaway VM; use a dedicated path for anything real.
 - First build pulls `mysql:8.4`, `node:22-alpine`, `python:3.12-slim` and
   `caddy:2`. Expect a few minutes.
+- Building the API image typechecks the API and builds the admin console, one
+  after the other, and needs about 3 GB of free memory. Later builds reuse the
+  layers whose sources did not change.
 - Existing secrets are preserved. Mismatched keys, mixed wrapper versions,
   incomplete matrices and multiple active database signers all fail closed rather
   than being rotated or overwritten.
