@@ -1140,7 +1140,9 @@ immediately, and the replacement is staged in the auth ledger before static
 verification and compare-and-swap promotion. Retryable verification rechecks the
 staged replacement, never resends the original refresh token. Ambiguous spends
 remain `uncertain`; invalid grants require login. A verified distinct login can
-recover the account. OAuth discovery is constrained to `https://auth.x.ai`;
+recover the account. A replaced login is deleted after 7 days; the head, a
+staged replacement and the predecessor named by the fence are kept. OAuth
+discovery is constrained to `https://auth.x.ai`;
 uploaded issuer URLs cannot redirect credentials to another endpoint.
 
 The caller's admission/static-verification budget is at most six seconds.

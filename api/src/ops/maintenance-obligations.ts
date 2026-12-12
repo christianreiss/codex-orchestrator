@@ -1,6 +1,7 @@
 import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import type { OwnerWorkObligation } from './owner-worker.js';
 import type { MessagingMaintenanceFacts } from './owner-maintenance.js';
+import { authRetentionContext, authRowDueAt } from '../services/auth-retention-rule.js';
 import { INSECURE_FLEET_WINDOW_KEY } from '../services/insecure-fleet-window.js';
 import {
   insecureWindowActiveAt,
@@ -155,30 +156,19 @@ export function transferExpiryObligations(snapshot: OwnerStateSnapshot): OwnerWo
           : [],
     );
 }
+/** Rows the retention rule releases, the longest due first. */
 export function authRetentionObligations(snapshot: OwnerStateSnapshot): OwnerWorkObligation[] {
-  const accounts = snapshot.accounts.all();
-  const protectedIds = new Set([
-    ...snapshot
-      .table('authCanonicalHeads')
-      .all()
-      .map((row) => row.payloadId),
-    ...accounts.map((row) => row.payloadId),
-  ]);
-  const removedAccounts = new Set(accounts.filter((row) => row.state === 'removed').map((row) => row.id));
+  const context = authRetentionContext({
+    heads: snapshot.table('authCanonicalHeads').all(),
+    accounts: snapshot.accounts.all(),
+    refreshes: [...snapshot.table('grokAuthRefreshState').all(), ...snapshot.table('kimiAuthRefreshState').all()],
+  });
   return snapshot
     .table('authPayloads')
     .all()
     .flatMap((row) => {
-      if (
-        protectedIds.has(row.id) ||
-        removedAccounts.has(row.accountId ?? -1) ||
-        !row.supersededAt ||
-        !row.purgeAfter
-      )
-        return [];
-      const at = Math.max(Date.parse(row.supersededAt), Date.parse(row.purgeAfter)) + 1;
-      return Number.isFinite(at)
-        ? [{ key: String(row.id), dueAt: at, revision: `${row.supersededAt}:${row.purgeAfter}` }]
-        : [];
-    });
+      const dueAt = authRowDueAt(row, context);
+      return dueAt === null ? [] : [{ key: String(row.id), dueAt, revision: `${row.supersededAt}:${row.purgeAfter}` }];
+    })
+    .sort((a, b) => a.dueAt - b.dueAt);
 }

@@ -8,7 +8,7 @@ import { authRetentionObligations } from './maintenance-obligations.js';
 export function startAuthRetentionWorker(app: FastifyInstance, db: Database): void {
   const commands = requireOwnerMaintenanceCommands(db);
   startOwnerWorker(app, db, {
-    name: 'auth-retention', tables: ['authPayloads', 'authCanonicalHeads', 'providerAccounts'],
+    name: 'auth-retention', tables: ['authPayloads', 'authCanonicalHeads', 'providerAccounts', 'grokAuthRefreshState', 'kimiAuthRefreshState'],
     select: authRetentionObligations,
     run: obligation => commands.run('auth-retention', obligation),
     error: error => app.log.error({ err: error }, 'owner auth retention failed'),
