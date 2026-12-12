@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -91,6 +92,32 @@ func TestRemoveLocalStateRemovesKeychainLoginAndStandIn(t *testing.T) {
 	err := removeLocalState(home, &stdout, &stderr)
 	if err == nil || !strings.Contains(err.Error(), "security exit 36") || !strings.Contains(stderr.String(), "Claude Code-credentials") {
 		t.Fatalf("keychain residue: err=%v stderr=%q", err, stderr.String())
+	}
+}
+
+// An interrupted housekeeping run leaves sessions set aside. They are the
+// user's and go back before cxx leaves.
+func TestRemoveLocalStateRestoresSessionsSetAside(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	root := filepath.Join(home, ".claude")
+	const id, token = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+	aside := filepath.Join(root, ".cxx-housekeeping", "quarantine", token, "projects", "p", id+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(aside), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(aside, []byte("transcript"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	record := `{"version":1,"token":"` + token + `","sessions":[{"id":"` + id + `","project":"p"}]}`
+	if err := os.WriteFile(filepath.Join(root, ".cxx-housekeeping", "aside.json"), []byte(record), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeLocalState(home, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(root, "projects", "p", id+".jsonl")); err != nil || string(raw) != "transcript" {
+		t.Fatalf("session lost: %q %v", raw, err)
 	}
 }
 
