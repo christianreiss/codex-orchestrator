@@ -583,11 +583,16 @@ test('clouds omit singletons and avoid unrelated rendered nodes and labels acros
     }, [A1, A3]);
     expect(contacts).toEqual([]);
   };
+  // A label keeps its width at every scale: the cloud is drawn around the width measured once.
+  const labelWidth = () => page.locator('text.node-label', { hasText: 'Unrelated label' }).evaluate(text => (text as SVGTextElement).getBBox().width);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const measured = await labelWidth();
   for (const theme of ['light', 'dark', 'system']) {
     await page.evaluate(theme => document.documentElement.classList.toggle('dark', theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)), theme);
     for (const width of [1920, 1440, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 1000 });
       await checkClearance();
+      expect(await labelWidth()).toBeCloseTo(measured, 1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
       if (width === 1440 || width === 390) await page.screenshot({ path: `/tmp/topology-clouds-${theme}-${width}.png`, fullPage: true });
     }
