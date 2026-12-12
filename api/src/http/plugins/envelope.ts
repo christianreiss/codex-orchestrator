@@ -83,7 +83,8 @@ export const envelopePlugin = fp(
   { name: 'envelope' },
 );
 
-function toApiError(err: unknown): ApiError {
+/** A known error as it is; anything else without its text, as `server_error`. */
+export function toApiError(err: unknown): ApiError {
   if (err instanceof ApiError) return err;
   if (err instanceof ZodError) {
     // Do not include input values: validation may concern credentials or text.

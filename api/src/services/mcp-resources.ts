@@ -16,6 +16,7 @@ import type { McpMemoriesService } from './mcp-memories.js';
 import type { SharedMemoriesService } from './shared-memories.js';
 import type { HostProjectsService } from './host-projects.js';
 import type { HostSkillsService } from './host-skills.js';
+import { NotFoundError, ServiceUnavailableError, ValidationError } from '../http/errors.js';
 import { ENGINE_CODEX, type Engine } from '../util/engine.js';
 
 export interface ResourceDeps {
@@ -75,7 +76,7 @@ interface ParsedUri {
 
 function parseUri(uri: string): ParsedUri {
   const m = URI_RE.exec(uri);
-  if (!m || !m[1] || !m[2]) throw new Error('Invalid resource URI: ' + uri);
+  if (!m || !m[1] || !m[2]) throw new ValidationError('Invalid resource URI: ' + uri);
   const scheme = m[1];
   const rest = m[2];
   // Slug must not contain a slash; treat any leading slash-delimited token as
@@ -134,7 +135,7 @@ function buildProjectFileUri(slug: string, storedName: string): string {
  */
 function assertNoSharedSubPath(parsed: ParsedUri, uri: string): void {
   if (parsed.subPath !== null && parsed.subPath !== '' && parsed.subPath !== '/') {
-    throw new Error(`shared:// addresses a whole document and has no sub-resources: ${uri}`);
+    throw new ValidationError(`shared:// addresses a whole document and has no sub-resources: ${uri}`);
   }
 }
 
@@ -169,7 +170,7 @@ function buildSkillFileUri(slug: string, filePath: string): string {
 
 function decodeSkillSubPath(subPath: string): string {
   const raw = subPath.replace(/^\/+/, '');
-  if (!raw) throw new Error('Skill support-file path is required');
+  if (!raw) throw new ValidationError('Skill support-file path is required');
   return raw.split('/').map((segment) => decodeURIComponent(segment)).join('/');
 }
 
@@ -353,7 +354,7 @@ export class McpResourcesService {
   async read(uri: string, host: Host, engine: Engine = ENGINE_CODEX): Promise<ResourceReadResponse> {
     if (uri.startsWith('workflow://') && this.deps.workflows) {
       const match = /^workflow:\/\/([a-z0-9][a-z0-9-]{0,63})(?:@([1-9][0-9]*))?$/.exec(uri);
-      if (!match) throw new Error('Invalid workflow resource URI');
+      if (!match) throw new ValidationError('Invalid workflow resource URI');
       const value = await this.deps.workflows.get(match[1]!, match[2] ? Number(match[2]) : undefined);
       return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(value) }] };
     }
@@ -417,10 +418,10 @@ export class McpResourcesService {
       };
     }
     if (scheme === 'shared') {
-      if (!this.deps.sharedMemories) throw new Error('Shared memory is not available on this server');
+      if (!this.deps.sharedMemories) throw new ServiceUnavailableError('Shared memory is not available on this server');
       assertNoSharedSubPath(parsed, uri);
       const found = await this.deps.sharedMemories.readForResource(stripFragment(id));
-      if (!found) throw new Error('Shared memory not found: ' + id);
+      if (!found) throw new NotFoundError('Shared memory not found: ' + id);
       return {
         contents: [{ uri, name: found.summary.title, mimeType: 'text/markdown', text: found.content }],
       };
@@ -454,7 +455,7 @@ export class McpResourcesService {
         ],
       };
     }
-    throw new Error('Unsupported resource scheme: ' + scheme);
+    throw new ValidationError('Unsupported resource scheme: ' + scheme);
   }
 
   /**
@@ -472,7 +473,7 @@ export class McpResourcesService {
       )) as Record<string, unknown>;
     }
     if (parsed.scheme === 'shared') {
-      if (!this.deps.sharedMemories) throw new Error('Shared memory is not available on this server');
+      if (!this.deps.sharedMemories) throw new ServiceUnavailableError('Shared memory is not available on this server');
       assertNoSharedSubPath(parsed, uri);
       // No engine here: the resource surface carries no engine hint, unlike
       // tools/call which threads the X-Engine header through. Provenance is
@@ -489,7 +490,7 @@ export class McpResourcesService {
       return (await this.deps.sharedMemories.write(write, host, null)) as Record<string, unknown>;
     }
     if (parsed.scheme !== 'memory') {
-      throw new Error('Only memory://, shared://{slug} and project://{slug}/memory/{key} resources can be created');
+      throw new ValidationError('Only memory://, shared://{slug} and project://{slug}/memory/{key} resources can be created');
     }
     return (await this.deps.memories.store({ id: parsed.id, content: text }, host)) as Record<string, unknown>;
   }
@@ -509,12 +510,12 @@ export class McpResourcesService {
       return (await this.deps.projects.deleteMemory(parsed.id, parsed.projectMemory.key, host)) as Record<string, unknown>;
     }
     if (parsed.scheme === 'shared') {
-      if (!this.deps.sharedMemories) throw new Error('Shared memory is not available on this server');
+      if (!this.deps.sharedMemories) throw new ServiceUnavailableError('Shared memory is not available on this server');
       assertNoSharedSubPath(parsed, uri);
       return (await this.deps.sharedMemories.delete({ slug: stripFragment(parsed.id) }, host, null)) as Record<string, unknown>;
     }
     if (parsed.scheme !== 'memory') {
-      throw new Error('Only memory://, shared://{slug} and project://{slug}/memory/{key} resources can be deleted');
+      throw new ValidationError('Only memory://, shared://{slug} and project://{slug}/memory/{key} resources can be deleted');
     }
     return (await this.deps.memories.delete({ id: parsed.id }, host)) as Record<string, unknown>;
   }

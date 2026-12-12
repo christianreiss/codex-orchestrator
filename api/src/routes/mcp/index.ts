@@ -268,6 +268,7 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: RouteContext)
       serverVersion: '2.0.0',
       capability,
       engine,
+      trace: { requestId: req.id, log: req.log },
     });
     const result=await (nativePrincipal?withNativePrincipal(nativePrincipal,dispatch):dispatch());
 

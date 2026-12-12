@@ -3,7 +3,7 @@ import {assertOwnerRequestAuthority,withOwnerRpcResponse} from '../control-plane
  * MCP JSON-RPC 2.0 dispatcher.
  */
 import type { Host } from '../db/schema.js';
-import type { Capability, McpToolsRegistry } from './mcp-tools.js';
+import { callerError, type CallTrace, type Capability, type McpToolsRegistry } from './mcp-tools.js';
 import type { McpResourcesService } from './mcp-resources.js';
 import { ENGINE_CODEX, type Engine } from '../util/engine.js';
 
@@ -45,6 +45,8 @@ export interface DispatchContext {
    */
   capability?: Capability;
   engine?: Engine | null;
+  /** Correlates an unexpected error with the server log. */
+  trace?: CallTrace;
 }
 
 export class McpServer {
@@ -143,7 +145,7 @@ export class McpServer {
             response = errorResponse(id, -32601, 'Method not found', { tool: name });
             break;
           }
-          const result = await this.tools.dispatch(name, args, ctx.host, capability, ctx.engine ?? null);
+          const result = await this.tools.dispatch(name, args, ctx.host, capability, ctx.engine ?? null, ctx.trace);
           response = okResponse(id, result);
           break;
         }
@@ -210,9 +212,7 @@ export class McpServer {
           break;
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      response = errorResponse(id, -32603, 'Internal error', message);
-
+      response = errorResponse(id, -32603, 'Internal error', callerError(err, { method, hostId: ctx.host.id }, ctx.trace).message);
     }
 
     if (isNotification) return null;

@@ -78,7 +78,7 @@ describe.each(['codex', 'claude', 'grok', 'kimi'] as const)('%s MCP full server 
         expect(response.result.content).toHaveLength(1);
         expect(response.result.content[0].type).toBe('text');
         expect(typeof response.result.content[0].text).toBe('string');
-        if (fail) expect(response.result.content[0].text).toBe('fixture service failure');
+        if (fail) expect(JSON.parse(response.result.content[0].text).error.code).toBe('server_error');
         else expect(() => JSON.parse(response.result.content[0].text)).not.toThrow();
       }
     });

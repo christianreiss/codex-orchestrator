@@ -8,6 +8,7 @@ import { OwnerStateSnapshot, OwnerStateStore, type PreparedOwnerState } from '..
 import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
 import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
 import { scopedDatabase } from '../../../src/db/fresh-read.js';
+import { ForbiddenError } from '../../../src/http/errors.js';
 import { ProjectChangelogService, CHANGELOG_BODY_MAX } from '../../../src/services/project-changelog.js';
 import { McpToolsRegistry, type ToolDeps } from '../../../src/services/mcp-tools.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
@@ -225,7 +226,7 @@ describe('project changelog tool gating', () => {
       changelog: {
         getEnabled: async () => enabled,
         assertEnabled: async () => {
-          if (!enabled) throw Object.assign(new Error('disabled'), { code: 'project_changelog_disabled' });
+          if (!enabled) throw new ForbiddenError('disabled', 'project_changelog_disabled');
         },
       },
     }) as unknown as ToolDeps;

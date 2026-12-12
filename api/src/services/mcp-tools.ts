@@ -6,7 +6,9 @@ import {
 } from './project-changelog.js';
 import { normalizeFileEncoding } from './project-file-encoding.js';
 import type { SlopJobsService } from './slop-jobs.js';
-import { ApiError, ValidationError } from '../http/errors.js';
+import type { FastifyBaseLogger } from 'fastify';
+import { ServiceUnavailableError, ValidationError } from '../http/errors.js';
+import { toApiError } from '../http/plugins/envelope.js';
 import type { HostSpawnService } from './host-spawn.js';
 import type { WorkflowsService } from './workflows.js';
 import type { FeedbackService } from './feedback.js';
@@ -176,7 +178,7 @@ export class McpToolsRegistry {
     return canAccess(capability, entry.capability);
   }
 
-  async dispatch(name: string, args: unknown, host: Host, capability: Capability = 'host', engine: Engine | null = null): Promise<ToolResult> {
+  async dispatch(name: string, args: unknown, host: Host, capability: Capability = 'host', engine: Engine | null = null, trace?: CallTrace): Promise<ToolResult> {
     const normalized = this.normalizeName(name);
     const entry = this.entries.get(normalized);
     if (!entry || !canAccess(capability, entry.capability)) {
@@ -195,21 +197,40 @@ export class McpToolsRegistry {
       const result = await entry.handler(argsObj, host, engine);
       return wrapContent(result);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (err instanceof ApiError) {
-        const error = err.toJSON();
-        return { ...wrapContent({ error }, true), structuredContent: { error } };
-      }
-      return wrapContent(message, true);
+      const error = callerError(err, { tool: normalized, hostId: host.id }, trace);
+      return { ...wrapContent({ error }, true), structuredContent: { error } };
     }
   }
 
   normalizeName(name: string): string {
     const normalized = String(name ?? '').trim();
-    if (!normalized) throw new Error('Tool name is required');
-    if (!TOOL_NAME_RE.test(normalized)) throw new Error('Tool name must match ' + String(TOOL_NAME_RE));
+    if (!normalized) throw new ValidationError('Tool name is required');
+    if (!TOOL_NAME_RE.test(normalized)) throw new ValidationError('Tool name must match ' + String(TOOL_NAME_RE));
     return normalized;
   }
+}
+
+/** The request an MCP call belongs to: its id, and the log that names it. */
+export interface CallTrace {
+  requestId: string;
+  log: Pick<FastifyBaseLogger, 'error'>;
+}
+
+/**
+ * What a caller may read about a failed call. An error thrown for the caller
+ * keeps its message and code. Any other is logged with the request id, and
+ * the caller gets that id instead of the text, which can name tables, paths
+ * or addresses.
+ */
+export function callerError(err: unknown, where: Record<string, unknown>, trace?: CallTrace): Record<string, unknown> {
+  const known = toApiError(err);
+  if (known === err || known.status < 500) return known.toJSON();
+  trace?.log.error({ err, ...where, requestId: trace.requestId }, 'MCP call failed');
+  return {
+    ...known.toJSON(),
+    message: `Internal server error${trace ? ` (request ${trace.requestId})` : ''}. The call may have taken effect; check before repeating it. An operator finds the cause in the API log.`,
+    ...(trace ? { request_id: trace.requestId } : {}),
+  };
 }
 
 function canAccess(caller: Capability, required: Capability): boolean {
@@ -1839,8 +1860,9 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
     const board = deps.board;
     const requireBoard = async (): Promise<void> => {
       if (!(await board.getEnabled())) {
-        throw new Error(
+        throw new ServiceUnavailableError(
           'The project board is not enabled for this fleet. An operator turns it on in the console under Projects. `project_todo_*` works regardless.',
+          'project_board_disabled',
         );
       }
     };
@@ -2071,8 +2093,9 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
     };
     const requireEnabled = async (): Promise<void> => {
       if (!(await director.getEnabled())) {
-        throw new Error(
+        throw new ServiceUnavailableError(
           'The Git Director is not enabled for this fleet. An operator turns it on in the console under Git Director.',
+          'git_director_disabled',
         );
       }
     };
@@ -2427,8 +2450,9 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
     };
     const requireEnabledTransfers = async (): Promise<void> => {
       if (!(await transfers.getEnabled())) {
-        throw new Error(
+        throw new ServiceUnavailableError(
           'File transfer is not enabled for this fleet. An operator turns it on in the console under File Transfer.',
+          'transfers_disabled',
         );
       }
     };

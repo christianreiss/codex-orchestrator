@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { NotFoundError } from '../../../src/http/errors.js';
 import {
   MCP_SERVER_INSTRUCTIONS,
   McpServer,
@@ -272,7 +273,7 @@ describe('McpServer batch handling', () => {
 });
 
 describe('McpServer error mapping', () => {
-  it('maps a throwing registry to -32603 with the thrown message as data', async () => {
+  it('maps a throwing registry to -32603 without the thrown message', async () => {
     const throwingTools = {
       list: () => [],
       has: () => true,
@@ -290,7 +291,36 @@ describe('McpServer error mapping', () => {
     expect((r as { error: JsonRpcResponse['error'] }).error).toEqual({
       code: -32603,
       message: 'Internal error',
-      data: 'registry exploded',
+      data: expect.stringMatching(/^Internal server error\. /),
+    });
+  });
+
+  describe('unexpected and expected failures', () => {
+    const INTERNAL = "ER_NO_SUCH_TABLE: Table 'codex.mcp_memories' doesn't exist at 10.0.0.5:3306";
+    const failingWith = (error: Error) => {
+      const memories = { retrieve: async () => { throw error; } } as unknown as McpMemoriesService;
+      const failingResources = { list: async () => { throw error; } } as unknown as McpResourcesService;
+      return new McpServer(new McpToolsRegistry({ memories, projects: stubProjects, skills: stubSkills }), failingResources);
+    };
+    const calls = [
+      ['tool', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'memory_retrieve', arguments: { id: 'x' } } }],
+      ['resource', { jsonrpc: '2.0', id: 1, method: 'resources/list' }],
+    ] as const;
+
+    it.each(calls)('answers an unexpected %s error with the request id and logs the cause', async (_kind, call) => {
+      const log = { error: vi.fn() };
+      const r = await failingWith(new Error(INTERNAL)).handlePayload(call, { ...ctx, trace: { requestId: 'req-42', log } });
+      expect(JSON.stringify(r)).not.toContain('mcp_memories');
+      expect(JSON.stringify(r)).toContain('request req-42');
+      expect(log.error).toHaveBeenCalledTimes(1);
+      expect(log.error.mock.calls[0]![0]).toMatchObject({ err: { message: INTERNAL }, requestId: 'req-42', hostId: ctx.host.id });
+    });
+
+    it.each(calls)('keeps the message of an error meant for the %s caller', async (_kind, call) => {
+      const log = { error: vi.fn() };
+      const r = await failingWith(new NotFoundError('No memory named x')).handlePayload(call, { ...ctx, trace: { requestId: 'req-42', log } });
+      expect(JSON.stringify(r)).toContain('No memory named x');
+      expect(log.error).not.toHaveBeenCalled();
     });
   });
 
