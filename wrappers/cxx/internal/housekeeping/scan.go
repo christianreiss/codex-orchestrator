@@ -15,7 +15,10 @@ import (
 )
 
 var uuidRE = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-var rolloutRE = regexp.MustCompile(`^rollout-.*-([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\.jsonl$`)
+
+// rolloutRE matches a Codex transcript. Codex compresses the transcript of an
+// idle session to .jsonl.zst, keeps its modification time and still resumes it.
+var rolloutRE = regexp.MustCompile(`^rollout-.*-([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\.jsonl(?:\.zst)?$`)
 
 type artifact struct {
 	Path     string
@@ -91,6 +94,8 @@ func scan(root, engine string) ([]session, error) {
 	var result []session
 	switch engine {
 	case "codex":
+		// An interrupted compression or archiving leaves two files of one session.
+		seen := map[string]int{}
 		for _, folder := range []string{"sessions", "archived_sessions"} {
 			base := filepath.Join(root, folder)
 			if _, err := os.Lstat(base); os.IsNotExist(err) {
@@ -110,6 +115,9 @@ func scan(root, engine string) ([]session, error) {
 				if len(m) == 0 {
 					return nil
 				}
+				if i, ok := seen[m[1]]; ok {
+					return addArtifact(root, path, &result[i])
+				}
 				s := session{ID: m[1], IDs: []string{m[1]}}
 				if err := addArtifact(root, path, &s); err != nil {
 					return err
@@ -122,6 +130,7 @@ func scan(root, engine string) ([]session, error) {
 				} else if !os.IsNotExist(err) {
 					return err
 				}
+				seen[s.ID] = len(result)
 				result = append(result, s)
 				return nil
 			})
