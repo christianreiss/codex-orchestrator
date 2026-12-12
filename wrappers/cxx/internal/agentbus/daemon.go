@@ -11,7 +11,6 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"os/user"
 	"path/filepath"
@@ -22,7 +21,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
@@ -921,16 +919,8 @@ func runDaemonOperation(ctx context.Context, op daemonOperation) daemonResult {
 	if err != nil || !info.IsDir() {
 		return daemonResult{Status: "failed", Reply: "Working directory does not exist"}
 	}
-	if op.Engine != "codex" && op.Engine != "claude" && op.Engine != "grok" && op.Engine != "kimi" {
+	if _, known := headlessEngines[op.Engine]; !known {
 		return daemonResult{Status: "failed", Reply: "Unknown engine"}
-	}
-	if err := validateHeadlessPermissionMode(op.Engine, op.PermissionMode); err != nil {
-		return daemonResult{Status: "failed", Reply: err.Error()}
-	}
-	if op.Engine == "kimi" && op.Upstream != "" {
-		if err := checkKimiTranscript(op.Upstream); err != nil {
-			return daemonResult{Status: "failed", Reply: err.Error()}
-		}
 	}
 	if op.Upstream != "" {
 		lockPath, err := writerLockPath(op.Engine, op.Upstream)
@@ -947,86 +937,37 @@ func runDaemonOperation(ctx context.Context, op daemonOperation) daemonResult {
 	if err != nil {
 		return daemonResult{Status: "failed", Reply: err.Error()}
 	}
-	args := nativeArgsWithPermissionMode(op.Engine, op.Upstream, op.Model, op.PermissionMode)
-	prompt := op.Prompt + "\n\nSession title: " + op.Title
-	if op.Engine == config.EngineGrok {
-		file, err := os.CreateTemp("", "cxx-daemon-prompt-*")
-		if err != nil {
-			return daemonResult{Status: "failed", Reply: err.Error()}
-		}
-		defer os.Remove(file.Name())
-		if _, err = file.WriteString(prompt); err != nil {
-			file.Close()
-			return daemonResult{Status: "failed", Reply: err.Error()}
-		}
-		file.Close()
-		args = append(args, "--prompt-file", file.Name())
-	}
-	if op.Engine == config.EngineKimi {
-		if err := checkKimiPrompt(prompt); err != nil {
-			return daemonResult{Status: "failed", Reply: err.Error()}
-		}
-		args = append(args, "-p", prompt)
-	}
-	cmd := exec.Command(exe, args...)
-	cmd.Dir = op.Cwd
-	cmd.Stdin = strings.NewReader(prompt)
-	if op.Engine == config.EngineGrok || op.Engine == config.EngineKimi {
-		cmd.Stdin = nil
-	}
-	cmd.Env = append(os.Environ(), "CXX_DAEMON_OPERATION_ID="+op.ID, "CXX_DAEMON_CLAIM_ID="+op.Claim)
+	env := []string{"CXX_DAEMON_OPERATION_ID=" + op.ID, "CXX_DAEMON_CLAIM_ID=" + op.Claim}
 	if op.Address != "" {
-		cmd.Env = append(cmd.Env, "CXX_AGENT_MESSAGING_ADDRESS="+op.Address, "CXX_AGENT_MESSAGING_BINDING_GENERATION="+strconv.Itoa(op.Generation), "CXX_AGENT_MESSAGING_CONTINUITY=native", "CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID="+op.Upstream)
+		env = append(env, "CXX_AGENT_MESSAGING_ADDRESS="+op.Address, "CXX_AGENT_MESSAGING_BINDING_GENERATION="+strconv.Itoa(op.Generation), "CXX_AGENT_MESSAGING_CONTINUITY=native", "CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID="+op.Upstream)
 	}
 	if op.Upstream != "" {
 		// This parent holds the writer lock until the child has exited.
-		cmd.Env = append(cmd.Env, "CXX_DAEMON_NATIVE_WRITER_ID="+op.Upstream)
+		env = append(env, "CXX_DAEMON_NATIVE_WRITER_ID="+op.Upstream)
 	}
-	startupFile, _ := os.CreateTemp("", "cxx-daemon-startup-*.json")
-	startupPath := ""
-	if startupFile != nil {
-		startupPath = startupFile.Name()
-		defer os.Remove(startupPath)
-		defer startupFile.Close()
-	}
-	cmd.Env = append(cmd.Env, agentportal.StartupFailureEnv+"="+startupPath)
-	var output, diagnostic tailBuffer
-	output.limit = workerOutputLimit
-	diagnostic.limit = 64 * 1024
-	cmd.Stdout = &output
-	cmd.Stderr = &diagnostic
-	prepareDaemonProcess(cmd)
-	if err := cmd.Start(); err != nil {
-		return daemonResult{Status: "failed", Reply: err.Error()}
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	select {
-	case err = <-done:
-	case <-ctx.Done():
-		stopDaemonProcess(cmd, done)
+	native := headlessRun{
+		Engine: op.Engine, Upstream: op.Upstream, Model: op.Model, PermissionMode: op.PermissionMode,
+		Prompt: op.Prompt + "\n\nSession title: " + op.Title, Dir: op.Cwd, Executable: exe, Env: env,
+	}.run(ctx)
+	switch {
+	case native.Started && ctx.Err() != nil:
 		return daemonResult{Status: "stopped", Reply: "Remote process stopped"}
-	}
-	reply, upstream := parseNativeOutput(op.Engine, output.Bytes())
-	if err != nil {
-		failure := "Native process exited unsuccessfully"
-		if cmd.ProcessState != nil {
-			failure += fmt.Sprintf("; exit_status=%d", cmd.ProcessState.ExitCode())
+	case !native.Started:
+		return daemonResult{Status: "failed", Reply: native.Err.Error()}
+	case native.Err != nil:
+		failure := fmt.Sprintf("Native process exited unsuccessfully; exit_status=%d", native.ExitCode)
+		if native.Startup != "" {
+			failure += "; " + native.Startup
 		}
-		if startupFile != nil {
-			if startup := agentportal.ReadStartupFailure(startupFile); startup != "" {
-				failure += "; " + startup
-			}
-		}
-		return daemonResult{Status: "failed", Reply: failure, Upstream: upstream}
-	}
-	if reply == "" || upstream == "" {
+		return daemonResult{Status: "failed", Reply: failure, Upstream: native.NativeID}
+	case native.Reply == "" || native.NativeID == "":
 		return daemonResult{Status: "unknown", Reply: "Native process ended without a verifiable session result"}
 	}
+	reply := native.Reply
 	if len([]rune(reply)) > 99_000 {
 		reply = string([]rune(reply)[:99_000]) + "\n[Remote result truncated; see native session for full output.]"
 	}
-	return daemonResult{Status: "completed", Reply: reply, Upstream: upstream}
+	return daemonResult{Status: "completed", Reply: reply, Upstream: native.NativeID}
 }
 
 func daemonReadyEngines(configs map[string]*config.Config) []string {

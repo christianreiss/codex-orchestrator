@@ -8,62 +8,80 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 )
 
+// promptChannel is how an engine takes the prompt of a headless turn.
+type promptChannel int
+
+const (
+	promptOnStdin promptChannel = iota
+	promptInFile
+	promptAsArgument
+)
+
+// headlessEngine is everything a headless turn needs to know about one engine.
+type headlessEngine struct {
+	args   func(upstream, model string) []string
+	prompt promptChannel
+	parse  func(raw []byte) (reply, sessionID string)
+}
+
+var headlessEngines = map[string]headlessEngine{
+	config.EngineCodex:  {codexArgs, promptOnStdin, parseCodexOutput},
+	config.EngineClaude: {claudeArgs, promptOnStdin, parseClaudeOutput},
+	config.EngineGrok:   {grokArgs, promptInFile, parseGrokOutput},
+	config.EngineKimi:   {kimiArgs, promptAsArgument, parseKimiOutput},
+}
+
+// nativeArgs keeps the wrapper's lifecycle, auth and sync supervision while
+// leaving stdout as the native machine-readable response: the boot and footer
+// rendering would corrupt it. A session-pinned model (Fleet Advisor) is passed
+// on every turn and wins over the host's model override.
 func nativeArgs(engine, upstream string, model ...string) []string {
-	// Keep wrapper lifecycle/auth/sync supervision while leaving stdout as the
-	// native machine-readable response. Boot/footer rendering would corrupt the
-	// single JSON document returned by Claude's print mode.
-	args := []string{engine, "--skip-boot", "run"}
-	// A session-pinned model (Fleet Advisor) is passed on every turn, first and
-	// resumed. An explicit flag also wins over the host's model override.
+	adapter, ok := headlessEngines[engine]
+	if !ok {
+		return nil
+	}
 	pinned := ""
 	if len(model) > 0 {
 		pinned = strings.TrimSpace(model[0])
 	}
-	if engine == config.EngineCodex {
-		if pinned != "" {
-			args = append(args, "--model", pinned)
-		}
-		args = append(args, "exec")
-		if upstream != "" {
-			return append(args, "resume", "--json", "--skip-git-repo-check", upstream, "-")
-		}
-		return append(args, "--json", "--skip-git-repo-check", "-")
-	}
-	if engine == config.EngineKimi {
-		args = append(args, "--output-format", "stream-json")
-		if pinned != "" {
-			args = append(args, "-m", pinned)
-		}
-		if upstream != "" {
-			args = append(args, "-S", upstream)
-		}
-		return args
-	}
-	if engine == config.EngineGrok {
-		args = append(args, "--no-leader", "--output-format", "json")
-		if pinned != "" {
-			args = append(args, "--model", pinned)
-		}
-		if upstream != "" {
-			args = append(args, "--resume", upstream)
-		}
-		return args
-	}
-	if engine != config.EngineClaude {
+	return adapter.args(upstream, pinned)
+}
+
+// option returns the flag with its value, or nothing for an empty value.
+func option(flag, value string) []string {
+	if value == "" {
 		return nil
 	}
+	return []string{flag, value}
+}
+
+func codexArgs(upstream, model string) []string {
+	args := append([]string{"codex", "--skip-boot", "run"}, option("--model", model)...)
 	if upstream != "" {
-		// Use the wrapper's resume subcommand. Passing --resume after `run`
-		// would be consumed as a wrapper-owned flag and turn the preceding `run`
-		// token into native prompt text.
-		args = append(args[:2], "resume", upstream, "-p", "--output-format", "json")
-	} else {
-		args = append(args, "-p", "--output-format", "json")
+		return append(args, "exec", "resume", "--json", "--skip-git-repo-check", upstream, "-")
 	}
-	if pinned != "" {
-		args = append(args, "--model", pinned)
+	return append(args, "exec", "--json", "--skip-git-repo-check", "-")
+}
+
+func claudeArgs(upstream, model string) []string {
+	// Use the wrapper's resume subcommand. Passing --resume after `run` would be
+	// consumed as a wrapper-owned flag and turn the preceding `run` token into
+	// native prompt text.
+	args := []string{"claude", "--skip-boot", "run"}
+	if upstream != "" {
+		args = []string{"claude", "--skip-boot", "resume", upstream}
 	}
-	return args
+	return append(append(args, "-p", "--output-format", "json"), option("--model", model)...)
+}
+
+func grokArgs(upstream, model string) []string {
+	args := append([]string{"grok", "--skip-boot", "run", "--no-leader", "--output-format", "json"}, option("--model", model)...)
+	return append(args, option("--resume", upstream)...)
+}
+
+func kimiArgs(upstream, model string) []string {
+	args := append([]string{"kimi", "--skip-boot", "run", "--output-format", "stream-json"}, option("-m", model)...)
+	return append(args, option("-S", upstream)...)
 }
 
 // daemonPermissionModeVersion is the hello capability: this wrapper passes a
@@ -82,37 +100,43 @@ func nativeArgsWithPermissionMode(engine, upstream, model, mode string) []string
 	return append(args, "--permission-mode", "plan")
 }
 
+// parseNativeOutput returns the final answer and the native session of a
+// finished turn, or no answer if the engine did not complete the turn.
 func parseNativeOutput(engine string, raw []byte) (reply, sessionID string) {
-	if engine == config.EngineKimi {
-		return parseKimiOutput(raw)
-	}
-	if engine == config.EngineGrok {
-		var result struct {
-			Text       string `json:"text"`
-			SessionID  string `json:"sessionId"`
-			Type       string `json:"type"`
-			StopReason string `json:"stopReason"`
-		}
-		if json.Unmarshal(bytes.TrimSpace(raw), &result) == nil && result.Type != "error" && (result.StopReason == "end_turn" || result.StopReason == "refusal") {
-			return result.Text, result.SessionID
-		}
+	adapter, ok := headlessEngines[engine]
+	if !ok {
 		return "", ""
 	}
-	if engine == config.EngineClaude {
-		var result struct {
-			Result    string `json:"result"`
-			SessionID string `json:"session_id"`
-			IsError   bool   `json:"is_error"`
-			Subtype   string `json:"subtype"`
-		}
-		if json.Unmarshal(bytes.TrimSpace(raw), &result) == nil && !result.IsError && (result.Subtype == "" || result.Subtype == "success") {
-			return result.Result, result.SessionID
-		}
-		return "", ""
+	return adapter.parse(raw)
+}
+
+func parseGrokOutput(raw []byte) (reply, sessionID string) {
+	var result struct {
+		Text       string `json:"text"`
+		SessionID  string `json:"sessionId"`
+		Type       string `json:"type"`
+		StopReason string `json:"stopReason"`
 	}
-	if engine != config.EngineCodex {
-		return "", ""
+	if json.Unmarshal(bytes.TrimSpace(raw), &result) == nil && result.Type != "error" && (result.StopReason == "end_turn" || result.StopReason == "refusal") {
+		return result.Text, result.SessionID
 	}
+	return "", ""
+}
+
+func parseClaudeOutput(raw []byte) (reply, sessionID string) {
+	var result struct {
+		Result    string `json:"result"`
+		SessionID string `json:"session_id"`
+		IsError   bool   `json:"is_error"`
+		Subtype   string `json:"subtype"`
+	}
+	if json.Unmarshal(bytes.TrimSpace(raw), &result) == nil && !result.IsError && (result.Subtype == "" || result.Subtype == "success") {
+		return result.Result, result.SessionID
+	}
+	return "", ""
+}
+
+func parseCodexOutput(raw []byte) (reply, sessionID string) {
 	failed := false
 	for _, line := range bytes.Split(raw, []byte("\n")) {
 		var event map[string]any

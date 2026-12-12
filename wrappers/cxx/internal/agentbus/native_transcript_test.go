@@ -58,27 +58,38 @@ func headlessNativeID(engine string) string {
 	return headlessUUID
 }
 
+// headlessTranscript is where an engine keeps the test's session below its home.
+func headlessTranscript(engine string) string {
+	return map[string]string{
+		config.EngineCodex:  "sessions/2026/12/12/rollout-2026-12-12T10-00-00-" + headlessUUID + ".jsonl",
+		config.EngineClaude: "projects/-work/" + headlessUUID + ".jsonl",
+		config.EngineGrok:   "sessions/project/" + headlessUUID + "/summary.json",
+		config.EngineKimi:   "sessions/project/" + testKimiID + "/agents/main/wire.jsonl",
+	}[engine]
+}
+
+func writeNativeSession(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // headlessStores gives every engine an isolated session store that holds one
 // resumable session.
 func headlessStores(t *testing.T) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	for key, dir := range map[string]string{"CODEX_HOME": ".codex", "CLAUDE_CONFIG_DIR": ".claude", "GROK_HOME": ".grok", "KIMI_CODE_HOME": ".kimi-code"} {
-		t.Setenv(key, filepath.Join(home, dir))
-	}
-	for _, path := range []string{
-		".codex/sessions/2026/12/12/rollout-2026-12-12T10-00-00-" + headlessUUID + ".jsonl",
-		".claude/projects/-work/" + headlessUUID + ".jsonl",
-		".grok/sessions/project/" + headlessUUID + "/summary.json",
-		".kimi-code/sessions/project/" + testKimiID + "/agents/main/wire.jsonl",
+	for engine, store := range map[string][2]string{
+		config.EngineCodex: {"CODEX_HOME", ".codex"}, config.EngineClaude: {"CLAUDE_CONFIG_DIR", ".claude"},
+		config.EngineGrok: {"GROK_HOME", ".grok"}, config.EngineKimi: {"KIMI_CODE_HOME", ".kimi-code"},
 	} {
-		path = filepath.Join(home, path)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		dir := filepath.Join(home, store[1])
+		t.Setenv(store[0], dir)
+		writeNativeSession(t, filepath.Join(dir, filepath.FromSlash(headlessTranscript(engine))))
 	}
 }

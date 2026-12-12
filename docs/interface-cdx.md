@@ -1737,6 +1737,13 @@ terminal message. Disabling the fleet switch or removing host eligibility revoke
 cancels queued or leased work, marks accepted work ambiguous, and cancels open
 conversations; re-enable starts a clean boundary with no automatic replay.
 
+The worker, the host daemon and a headless reboot continuation start every engine
+through one launcher: own process group, private prompt file for Grok, no background
+upkeep inside the child, the native session looked up on disk before a resume, and on a
+stop SIGTERM with 20 seconds before the rest of the group is killed. Arguments,
+environment and prompt channel of each start are recorded in
+`wrappers/cxx/internal/agentbus/testdata/headless_launches.golden`.
+
 The answer and the terminal receipt of a finished run are written to
 `~/.cxx/receipts/<server digest>/deliveries/` (0600) before the first attempt and
 repeated with the same claim and client message ID until the server stored or refused

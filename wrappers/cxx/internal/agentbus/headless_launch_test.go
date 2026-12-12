@@ -137,6 +137,7 @@ func TestHeadlessLaunchesMatchTheRecordedContract(t *testing.T) {
 				(&relayClient{}).runNative(context.Background(), &config.Config{Engine: engine}, d, upstream, true)
 				fmt.Fprintf(&got, "%s %s %s\n%s", name, engine, label, headlessRecord(t, out, cwd, map[string]string{peerPrompt(d) + "\n" + taskOutputInstruction: "<peer prompt + task output>"}))
 			}
+			startNativeCommand = func(cmd *exec.Cmd) error { return cmd.Start() }
 			script, out := headlessProbe(t)
 			daemonExecutable = func() (string, error) { return script, nil }
 			cwd := t.TempDir()
@@ -148,7 +149,6 @@ func TestHeadlessLaunchesMatchTheRecordedContract(t *testing.T) {
 			}
 			script, out = headlessProbe(t)
 			cwd = t.TempDir()
-			startNativeCommand = func(cmd *exec.Cmd) error { return cmd.Start() }
 			_ = runRebootContinuation(rebootresume.Record{ID: "reboot", Engine: engine, NativeID: upstream, Cwd: cwd, Executable: script, ResumeBootID: "boot", Continuation: "checkpoint"},
 				map[string]any{"message_ids": []any{"message"}}, io.Discard, io.Discard)
 			fmt.Fprintf(&got, "reboot %s\n%s", engine, headlessRecord(t, out, cwd, map[string]string{rebootOutputInstruction: "<reboot output>"}))

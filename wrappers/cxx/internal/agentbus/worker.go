@@ -25,11 +25,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipv4"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeprocess"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 )
 
@@ -586,177 +584,83 @@ func (c *relayClient) settle(ctx context.Context, delivery *relayDelivery, outco
 }
 
 func (c *relayClient) runNative(ctx context.Context, cfg *config.Config, delivery *relayDelivery, upstream string, alreadyAccepted bool) nativeResult {
-	result := nativeResult{}
+	result := nativeResult{Accepted: alreadyAccepted}
 	exe, err := os.Executable()
 	if err != nil {
 		result.Err = err
 		return result
 	}
-	engine := stringArg(delivery.Target, "engine")
-	if err := validateHeadlessPermissionMode(engine, stringArg(delivery.Target, "daemon_permission_mode")); err != nil {
-		result.Err = err
-		return result
-	}
-	if upstream != "" {
-		if err := checkNativeTranscript(engine, upstream); err != nil && !errors.Is(err, errNativeTranscriptUnproven) {
-			result.Err = err
-			result.MissingTranscript = errors.Is(err, errNativeTranscriptMissing)
-			return result
-		}
-	}
-	args := nativeArgsWithPermissionMode(engine, upstream, stringArg(delivery.Target, "daemon_model"), stringArg(delivery.Target, "daemon_permission_mode"))
 	prompt := peerPrompt(delivery)
 	if delivery.WorkKind != "" {
 		prompt += "\n" + taskOutputInstruction
 	}
-	if engine == config.EngineGrok {
-		file, err := os.CreateTemp("", "cxx-grok-delivery-*.txt")
-		if err != nil {
-			result.Err = err
-			return result
-		}
-		defer os.Remove(file.Name())
-		if err := file.Chmod(0o600); err != nil {
-			file.Close()
-			result.Err = err
-			return result
-		}
-		if _, err := file.WriteString(prompt); err != nil {
-			file.Close()
-			result.Err = err
-			return result
-		}
-		if err := file.Close(); err != nil {
-			result.Err = err
-			return result
-		}
-		args = append(args, "--prompt-file", file.Name())
-	}
-	if engine == config.EngineKimi {
-		if err := checkKimiPrompt(prompt); err != nil {
-			result.Err = err
-			return result
-		}
-		args = append(args, "-p", prompt)
-	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, exe, args...)
-	managed := stringArg(delivery.Target, "daemon_session_id") != ""
-	var supervisor *nativeprocess.Supervisor
-	if managed {
-		cmd = exec.Command(exe, args...)
-		prepareDaemonProcess(cmd)
-	} else {
-		// Allow the inner wrapper's ten-second native shutdown to finish before
-		// forcing this wrapper down. Keep the writer lease until group cleanup.
-		supervisor = nativeprocess.PrepareWithGrace(runCtx, cmd, true, 2*nativeprocess.Grace)
-		defer supervisor.Close()
+	renewed := func() error { return nil }
+	run := headlessRun{
+		Engine: stringArg(delivery.Target, "engine"), Upstream: upstream, Executable: exe,
+		Model: stringArg(delivery.Target, "daemon_model"), PermissionMode: stringArg(delivery.Target, "daemon_permission_mode"),
+		Prompt: prompt, Dir: stringArg(delivery.Target, "cwd"),
+		Env: []string{
+			"CXX_AGENT_MESSAGING_ADDRESS=" + stringArg(delivery.Target, "address"),
+			"CXX_AGENT_MESSAGING_BINDING_GENERATION=" + strconv.Itoa(intArg(delivery.Target, "binding_generation", 0)),
+			"CXX_AGENT_MESSAGING_CONTINUITY=" + map[bool]string{true: "native", false: "reset"}[upstream != ""],
+			"CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=" + upstream,
+			"CXX_AGENT_MESSAGING_MESSAGE_ID=" + delivery.MessageID,
+			"CXX_AGENT_MESSAGING_CLAIM_ID=" + delivery.ClaimID,
+		},
+		BeforeStart: func() error {
+			if !alreadyAccepted {
+				if err := c.ack(ctx, delivery, "accepted", "", nil); err != nil {
+					return fmt.Errorf("accept delivery: %w", err)
+				}
+				result.Accepted = true
+			}
+			renewed = c.renewWhile(runCtx, delivery, cancel)
+			return nil
+		},
 	}
-	cmd.Dir = stringArg(delivery.Target, "cwd")
-	cmd.Stdin = strings.NewReader(prompt)
-	if engine == config.EngineGrok || engine == config.EngineKimi {
-		cmd.Stdin = nil
-	}
-	var output tailBuffer
-	output.limit = workerOutputLimit
-	cmd.Stdout = &output
-	startupFile, _ := os.CreateTemp("", "cxx-native-startup-*.json")
-	startupPath := ""
-	if startupFile != nil {
-		startupPath = startupFile.Name()
-		defer os.Remove(startupPath)
-		defer startupFile.Close()
-	}
-	cmd.Env = append(os.Environ(),
-		agentportal.StartupFailureEnv+"="+startupPath,
-		"CXX_AGENT_MESSAGING_ADDRESS="+stringArg(delivery.Target, "address"),
-		"CXX_AGENT_MESSAGING_BINDING_GENERATION="+strconv.Itoa(intArg(delivery.Target, "binding_generation", 0)),
-		"CXX_AGENT_MESSAGING_CONTINUITY="+map[bool]string{true: "native", false: "reset"}[upstream != ""],
-		"CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID="+upstream,
-		"CXX_AGENT_MESSAGING_MESSAGE_ID="+delivery.MessageID,
-		"CXX_AGENT_MESSAGING_CLAIM_ID="+delivery.ClaimID,
-		// A headless child must not start host upkeep: it would run inside the
-		// worker's own service, whose reinstall restarts that service and kills
-		// this delivery with it (feedback 4ecdca3a).
-		"CXX_BACKGROUND_MAINTENANCE=0",
-	)
-	if !alreadyAccepted {
-		if err := c.ack(ctx, delivery, "accepted", "", nil); err != nil {
-			result.Err = fmt.Errorf("accept delivery: %w", err)
-			return result
-		}
-	}
-	result.Accepted = true
-	if err := startNativeCommand(cmd); err != nil {
-		result.Err = err
+	native := run.run(runCtx)
+	cancel()
+	result.Started, result.Err = native.Started, native.Err
+	result.MissingTranscript = errors.Is(native.Err, errNativeTranscriptMissing)
+	if err := renewed(); err != nil && native.Started {
+		result.Err = fmt.Errorf("delivery revoked while native agent was running: %w", err)
 		return result
 	}
-	result.Started = true
-	renewErr := make(chan error, 1)
-	done := make(chan struct{})
+	result.Capacity, result.RetryNotBefore = native.Failure.Capacity, native.Failure.RetryNotBefore
+	if native.Err == nil {
+		result.Reply, result.UpstreamSessionID = native.Reply, native.NativeID
+	}
+	return result
+}
+
+// renewWhile renews the claim until ctx ends, and calls revoke when the server
+// refuses. The returned function waits and reports that refusal. A connection
+// that owns its deliveries needs no renewal.
+func (c *relayClient) renewWhile(ctx context.Context, delivery *relayDelivery, revoke func()) func() error {
+	if c.connectionOwned.Load() {
+		return func() error { return nil }
+	}
+	refused := make(chan error, 1)
 	go func() {
-		defer close(done)
-		if c.connectionOwned.Load() {
-			<-runCtx.Done()
-			return
-		}
+		defer close(refused)
 		ticker := time.NewTicker(deliveryRenewEvery)
 		defer ticker.Stop()
 		for {
 			select {
-			case <-runCtx.Done():
+			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if err := c.renew(runCtx, delivery); err != nil {
-					select {
-					case renewErr <- err:
-					default:
-					}
-					cancel()
+				if err := c.renew(ctx, delivery); err != nil && ctx.Err() == nil {
+					refused <- err
+					revoke()
 					return
 				}
 			}
 		}
 	}()
-	var waitErr error
-	if managed {
-		done := make(chan error, 1)
-		go func() { done <- cmd.Wait() }()
-		select {
-		case waitErr = <-done:
-		case <-runCtx.Done():
-			stopDaemonProcess(cmd, done)
-			waitErr = runCtx.Err()
-		}
-	} else {
-		waitErr = cmd.Wait()
-		supervisor.Close()
-	}
-	cancel()
-	<-done
-	select {
-	case err := <-renewErr:
-		result.Err = fmt.Errorf("delivery revoked while native agent was running: %w", err)
-		return result
-	default:
-	}
-	failure := readNativeFailure(engine, output.Bytes(), time.Now())
-	if waitErr != nil {
-		result.Capacity, result.RetryNotBefore = failure.Capacity, failure.RetryNotBefore
-		result.Err = fmt.Errorf("native %s exited unsuccessfully", engine)
-		if startupFile != nil {
-			if diagnostic := agentportal.ReadStartupFailure(startupFile); diagnostic != "" {
-				result.Err = fmt.Errorf("native %s exited unsuccessfully: %s", engine, diagnostic)
-			}
-		}
-		return result
-	}
-	result.Reply, result.UpstreamSessionID = parseNativeOutput(engine, output.Bytes())
-	if strings.TrimSpace(result.Reply) == "" {
-		result.Capacity, result.RetryNotBefore = failure.Capacity, failure.RetryNotBefore
-	}
-	return result
+	return func() error { return <-refused }
 }
 
 func (c *relayClient) relayPost(ctx context.Context, suffix string, body any, out any) error {
