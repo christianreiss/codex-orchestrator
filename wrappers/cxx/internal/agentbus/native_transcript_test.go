@@ -44,10 +44,41 @@ func TestGrokResumeChecksDurableTranscriptBeforeStarting(t *testing.T) {
 	if err := os.WriteFile(path, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkGrokTranscript(id); err == nil || errors.Is(err, errNativeTranscriptMissing) {
+	if err := checkNativeTranscript("grok", id); err == nil || errors.Is(err, errNativeTranscriptMissing) {
 		t.Fatalf("corrupt transcript must not authorize fresh start: %v", err)
 	}
-	if isMissingTranscript(`{"type":"error","message":"Couldn't start session: authentication failed"}`) {
-		t.Fatal("generic start failure grants replacement")
+}
+
+const headlessUUID = "11111111-1111-4111-8111-111111111111"
+
+func headlessNativeID(engine string) string {
+	if engine == config.EngineKimi {
+		return testKimiID
+	}
+	return headlessUUID
+}
+
+// headlessStores gives every engine an isolated session store that holds one
+// resumable session.
+func headlessStores(t *testing.T) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for key, dir := range map[string]string{"CODEX_HOME": ".codex", "CLAUDE_CONFIG_DIR": ".claude", "GROK_HOME": ".grok", "KIMI_CODE_HOME": ".kimi-code"} {
+		t.Setenv(key, filepath.Join(home, dir))
+	}
+	for _, path := range []string{
+		".codex/sessions/2026/12/12/rollout-2026-12-12T10-00-00-" + headlessUUID + ".jsonl",
+		".claude/projects/-work/" + headlessUUID + ".jsonl",
+		".grok/sessions/project/" + headlessUUID + "/summary.json",
+		".kimi-code/sessions/project/" + testKimiID + "/agents/main/wire.jsonl",
+	} {
+		path = filepath.Join(home, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

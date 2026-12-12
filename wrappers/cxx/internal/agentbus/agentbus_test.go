@@ -1094,15 +1094,6 @@ func TestNativeAdapterArgumentsKeepPeerContentOnStdin(t *testing.T) {
 	}
 }
 
-func TestMissingTranscriptRecognizesCurrentClaudeOutput(t *testing.T) {
-	if !isMissingTranscript("No conversation found with session ID: 11111111-1111-4111-8111-111111111111") {
-		t.Fatal("current Claude missing-conversation output was not recognized")
-	}
-	if !isMissingTranscript("ERROR: no rollout found for session id 11111111-1111-4111-8111-111111111111") {
-		t.Fatal("Codex missing-rollout output was not recognized")
-	}
-}
-
 func TestTailBufferRetainsFinalCodexEvent(t *testing.T) {
 	final := `{"type":"item.completed","item":{"type":"agent_message","text":"final reply"}}`
 	var output tailBuffer

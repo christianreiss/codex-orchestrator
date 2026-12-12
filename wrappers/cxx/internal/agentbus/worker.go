@@ -591,15 +591,8 @@ func (c *relayClient) runNative(ctx context.Context, cfg *config.Config, deliver
 		result.Err = err
 		return result
 	}
-	if engine == config.EngineKimi && upstream != "" {
-		if err := checkKimiTranscript(upstream); err != nil {
-			result.Err = err
-			result.MissingTranscript = errors.Is(err, errNativeTranscriptMissing)
-			return result
-		}
-	}
-	if engine == config.EngineGrok && upstream != "" {
-		if err := checkGrokTranscript(upstream); err != nil {
+	if upstream != "" {
+		if err := checkNativeTranscript(engine, upstream); err != nil && !errors.Is(err, errNativeTranscriptUnproven) {
 			result.Err = err
 			result.MissingTranscript = errors.Is(err, errNativeTranscriptMissing)
 			return result
@@ -660,9 +653,8 @@ func (c *relayClient) runNative(ctx context.Context, cfg *config.Config, deliver
 		cmd.Stdin = nil
 	}
 	var output tailBuffer
-	var diagnostic tailBuffer
-	output.limit, diagnostic.limit = workerOutputLimit, 256*1024
-	cmd.Stdout, cmd.Stderr = &output, &diagnostic
+	output.limit = workerOutputLimit
+	cmd.Stdout = &output
 	startupFile, _ := os.CreateTemp("", "cxx-native-startup-*.json")
 	startupPath := ""
 	if startupFile != nil {
@@ -743,11 +735,9 @@ func (c *relayClient) runNative(ctx context.Context, cfg *config.Config, deliver
 		return result
 	default:
 	}
+	failure := readNativeFailure(engine, output.Bytes(), time.Now())
 	if waitErr != nil {
-		result.RetryNotBefore = scheduleRetryAt(output.String(), time.Now())
-		result.MissingTranscript = isMissingTranscript(output.String() + "\n" + diagnostic.String())
-		text := strings.ToLower(output.String() + "\n" + diagnostic.String())
-		result.Capacity = strings.Contains(text, "at capacity") || strings.Contains(text, "rate_limit") || strings.Contains(text, "usage limit") || strings.Contains(text, "quota limit") || strings.Contains(text, "overloaded")
+		result.Capacity, result.RetryNotBefore = failure.Capacity, failure.RetryNotBefore
 		result.Err = fmt.Errorf("native %s exited unsuccessfully", engine)
 		if startupFile != nil {
 			if diagnostic := agentportal.ReadStartupFailure(startupFile); diagnostic != "" {
@@ -756,12 +746,9 @@ func (c *relayClient) runNative(ctx context.Context, cfg *config.Config, deliver
 		}
 		return result
 	}
-	text := strings.ToLower(output.String() + "\n" + diagnostic.String())
-	result.Capacity = strings.Contains(text, "at capacity") || strings.Contains(text, "rate_limit") || strings.Contains(text, "usage limit") || strings.Contains(text, "quota limit") || strings.Contains(text, "overloaded")
-	result.RetryNotBefore = scheduleRetryAt(output.String(), time.Now())
 	result.Reply, result.UpstreamSessionID = parseNativeOutput(engine, output.Bytes())
-	if strings.TrimSpace(result.Reply) != "" {
-		result.Capacity = false
+	if strings.TrimSpace(result.Reply) == "" {
+		result.Capacity, result.RetryNotBefore = failure.Capacity, failure.RetryNotBefore
 	}
 	return result
 }
@@ -1036,11 +1023,6 @@ func parseNativeOutput(engine string, raw []byte) (reply, sessionID string) {
 		reply = ""
 	}
 	return reply, sessionID
-}
-
-func isMissingTranscript(text string) bool {
-	lower := strings.ToLower(text)
-	return strings.Contains(lower, "session") && (strings.Contains(lower, "not found") || strings.Contains(lower, "no rollout") || strings.Contains(lower, "does not exist") || strings.Contains(lower, "no conversation found"))
 }
 
 func workerUsername() (string, error) {

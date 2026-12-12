@@ -3,26 +3,50 @@ package agentbus
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/sessionguard"
 	"github.com/google/uuid"
 )
 
-var errNativeTranscriptMissing = errors.New("native transcript missing; fresh start requires operator approval")
+var (
+	errNativeTranscriptMissing = errors.New("native transcript missing; fresh start requires operator approval")
+	// errNativeTranscriptUnproven: not found, but part of the store was not searched.
+	errNativeTranscriptUnproven = errors.New("native transcript not found, and the session store has links that were not searched")
+)
 
-// Grok's generic "Couldn't start session" also covers non-storage failures.
-// Establish absence from its durable session tree, never from that error alone.
-func checkGrokTranscript(id string) error {
+// checkNativeTranscript looks for the session an engine is asked to resume in
+// that engine's own store. Only a complete search without a match is
+// errNativeTranscriptMissing. An engine's error text never proves absence: it
+// shares the stream with what the model and its commands printed.
+func checkNativeTranscript(engine, id string) error {
+	if engine == config.EngineKimi {
+		return checkKimiTranscript(id)
+	}
 	if _, err := uuid.Parse(id); err != nil {
 		return fmt.Errorf("invalid native session UUID: %w", err)
 	}
-	root, err := sessionguard.Root("grok")
+	root, err := sessionguard.Root(engine)
 	if err != nil {
 		return err
 	}
-	root = filepath.Join(root, "sessions")
+	switch engine {
+	case config.EngineCodex:
+		return checkCodexTranscript(root, id)
+	case config.EngineClaude:
+		return checkProjectTranscript(filepath.Join(root, "projects"), id+".jsonl")
+	case config.EngineGrok:
+		return checkProjectTranscript(filepath.Join(root, "sessions"), filepath.Join(id, "summary.json"))
+	}
+	return errors.New("unknown engine")
+}
+
+// checkProjectTranscript finds name below one of the project directories.
+func checkProjectTranscript(root, name string) error {
 	projects, err := os.ReadDir(root)
 	if os.IsNotExist(err) {
 		return errNativeTranscriptMissing
@@ -31,11 +55,10 @@ func checkGrokTranscript(id string) error {
 		return err
 	}
 	for _, project := range projects {
-		if !project.IsDir() {
+		if !project.IsDir() && project.Type()&os.ModeSymlink == 0 {
 			continue
 		}
-		path := filepath.Join(root, project.Name(), id, "summary.json")
-		state, err := os.Stat(path)
+		state, err := os.Stat(filepath.Join(root, project.Name(), name))
 		if os.IsNotExist(err) {
 			continue
 		}
@@ -43,9 +66,54 @@ func checkGrokTranscript(id string) error {
 			return err
 		}
 		if !state.Mode().IsRegular() || state.Size() == 0 {
-			return errors.New("native session summary is not a nonempty regular file")
+			return errors.New("native session transcript is not a nonempty regular file")
 		}
 		return nil
+	}
+	return errNativeTranscriptMissing
+}
+
+// checkCodexTranscript finds the rollout file. Codex compresses the rollout of
+// an idle session to .jsonl.zst and still resumes it.
+func checkCodexTranscript(root, id string) error {
+	found, unproven := false, false
+	for _, sub := range []string{"sessions", "archived_sessions"} {
+		dir, err := filepath.EvalSymlinks(filepath.Join(root, sub))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+			if os.IsNotExist(err) {
+				return nil // moved to the archive or compressed meanwhile
+			}
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			if !strings.HasSuffix(strings.TrimSuffix(entry.Name(), ".zst"), "-"+id+".jsonl") {
+				unproven = unproven || entry.Type()&os.ModeSymlink != 0
+				return nil
+			}
+			if state, err := os.Stat(path); err == nil && state.Mode().IsRegular() && state.Size() > 0 {
+				found = true
+				return filepath.SkipAll
+			}
+			return errors.New("native session transcript is not a nonempty regular file")
+		})
+		if err != nil {
+			return err
+		}
+		if found {
+			return nil
+		}
+	}
+	if unproven {
+		return errNativeTranscriptUnproven
 	}
 	return errNativeTranscriptMissing
 }

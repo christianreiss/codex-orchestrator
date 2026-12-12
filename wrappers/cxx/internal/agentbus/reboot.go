@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/clihelp"
 	"io"
-	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -554,7 +553,7 @@ func runRebootContinuation(r rebootresume.Record, readiness map[string]any, stdo
 		return err
 	}
 	defer lock.Release()
-	if err = checkRebootTranscript(r.Engine, r.NativeID); err != nil {
+	if err = checkNativeTranscript(r.Engine, r.NativeID); err != nil {
 		return err
 	}
 	interactive := r.ExecutionMode == "tmux"
@@ -669,61 +668,6 @@ func rebootHostCall(ctx context.Context, engine, operation string, body any, out
 		return err
 	}
 	return doJSON(ctx, client.http, client.baseURL, http.MethodPost, "/host/reboot-handoffs/"+operation, body, map[string]string{"X-API-Key": client.apiKey}, out)
-}
-
-func checkRebootTranscript(engine, id string) error {
-	if engine == "kimi" {
-		return checkKimiTranscript(id)
-	}
-	root, err := sessionguard.Root(engine)
-	if err != nil {
-		return err
-	}
-	found := false
-	var paths []string
-	switch engine {
-	case "codex":
-		for _, sub := range []string{"sessions", "archived_sessions"} {
-			e := filepath.WalkDir(filepath.Join(root, sub), func(path string, d fs.DirEntry, e error) error {
-				if os.IsNotExist(e) {
-					return nil
-				}
-				if e != nil {
-					return e
-				}
-				if d.Type()&os.ModeSymlink != 0 {
-					return errors.New("symlink in native session tree")
-				}
-				if !d.IsDir() && strings.HasSuffix(d.Name(), "-"+id+".jsonl") {
-					paths = append(paths, path)
-				}
-				return nil
-			})
-			if e != nil {
-				return e
-			}
-		}
-	case "claude":
-		paths, err = filepath.Glob(filepath.Join(root, "projects", "*", id+".jsonl"))
-	case "grok":
-		paths, err = filepath.Glob(filepath.Join(root, "sessions", "*", id, "summary.json"))
-	}
-	if err != nil {
-		return err
-	}
-	for _, p := range paths {
-		s, e := os.Lstat(p)
-		if e != nil {
-			return e
-		}
-		if s.Mode().IsRegular() && s.Size() > 0 {
-			found = true
-		}
-	}
-	if !found {
-		return errors.New("native transcript missing; fresh start and retry are forbidden")
-	}
-	return nil
 }
 
 // Reconstruct accepted work without injecting its original prompt again. The

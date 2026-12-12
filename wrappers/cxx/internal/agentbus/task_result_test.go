@@ -25,6 +25,7 @@ func TestTaskOutputNeverInfersSuccess(t *testing.T) {
 	}
 }
 func TestNativeStartRequiresConfirmedAcceptance(t *testing.T) {
+	headlessStores(t)
 	old := startNativeCommand
 	defer func() { startNativeCommand = old }()
 	for _, confirmed := range []bool{false, true} {
@@ -49,7 +50,7 @@ func TestNativeStartRequiresConfirmedAcceptance(t *testing.T) {
 				}
 				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"message":{"status":"` + status + `"}}`))}, nil
 			})}}
-			result := c.runNative(context.Background(), &config.Config{}, &relayDelivery{MessageID: "message", ClaimID: "claim", Target: map[string]any{"engine": "codex", "cwd": t.TempDir()}}, "native", false)
+			result := c.runNative(context.Background(), &config.Config{}, &relayDelivery{MessageID: "message", ClaimID: "claim", Target: map[string]any{"engine": "codex", "cwd": t.TempDir()}}, headlessUUID, false)
 			if result.Started || result.Err == nil || (!confirmed && starts != 0) || (confirmed && starts != 1) {
 				t.Fatal("unconfirmed execution", starts, result)
 			}

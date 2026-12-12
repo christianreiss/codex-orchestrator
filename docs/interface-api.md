@@ -5479,7 +5479,10 @@ run left `failed` or `unknown` ([Standing agents](#standing-agents); feedback d6
 One exception: a persistent wake (no watchdog, schedule enabled) whose accepted turn ended
 `ambiguous` at a provider usage limit runs again after the reset. The evidence must belong to
 that turn: the relay's `last_error_code: schedule_capacity`, or a reset the quota hook recorded
-on the run (`quota_recovery.reset_at`) that was still ahead when the wake was accepted. The run
+on the run (`quota_recovery.reset_at`) that was still ahead when the wake was accepted. The relay
+reports `schedule_capacity` and a retry time only from the engine's typed error events (Codex
+`turn.failed`/`error`, Claude a result with `is_error`, Grok and Kimi `error`), never from text the
+model or a command printed. The run
 waits in `capacity_wait` until the latest of its backoff, the relay's `retry_not_before` and
 that reset, passes the quota gate, and then gets a fresh delivery of the same run: a new
 message and conversation, with the run's `message_id` moved to it; the failed delivery stays
@@ -5555,8 +5558,9 @@ procedure for interrupted ambiguous work. Repeating acceptance cannot make it re
    message linked by `redrive_of_message_id`, can repeat effects, and does not
    repair or complete the old row. Read back the returned message; an uncertain
    response is not permission to redrive again. Schedules use their own recovery
-   policy. Fresh-start approval is only for confirmed `native_transcript_missing`,
-   not this interruption case. Resource-claim resolution is separate and does
+   policy. Fresh-start approval is only for confirmed `native_transcript_missing`
+   (the relay searched the engine's session store before the launch and the
+   transcript was not there), not this interruption case. Resource-claim resolution is separate and does
    not settle the bus request.
 
 The separate cancellation path can preserve a late result from the exact
