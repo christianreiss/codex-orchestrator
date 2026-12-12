@@ -8,6 +8,7 @@ export const TERMINAL_REASONS = [
   'refused',
   'session_ended',
   'operator_inactive',
+  'not_delivered',
 ] as const;
 export type TerminalReason = (typeof TERMINAL_REASONS)[number];
 
@@ -28,6 +29,7 @@ export type DeliveryReason =
   | 'attempts_exhausted'
   | 'refused'
   | 'operator_inactive'
+  | 'not_delivered'
   | 'busy'
   | 'receiver_not_ready';
 
@@ -71,6 +73,7 @@ const FAILURE_REASONS: ReadonlySet<string> = new Set<DeliveryReason>([
   'attempts_exhausted',
   'refused',
   'operator_inactive',
+  'not_delivered',
 ]);
 
 function state(row: DeliveryRow, session: DeliverySession): Pick<DeliveryView, 'state' | 'reason' | 'retry_at'> {

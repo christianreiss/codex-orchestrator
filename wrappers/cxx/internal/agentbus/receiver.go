@@ -835,12 +835,11 @@ func (r *autoReceiver) connection(parent context.Context) error {
 				// Portal acceptance prevents automatic replay after submission; completion
 				// remains a separate correlated assistant event from the model.
 				if err := r.portalAccept(ctx, d); err != nil {
-					r.mu.Lock()
-					r.pendingPortal = nil
-					r.mu.Unlock()
+					r.portalUndelivered(ctx, d, err)
 					return err
 				}
 				if err := r.deliver(id, prompt); err != nil {
+					r.portalUndelivered(ctx, d, err)
 					return err
 				}
 			}
@@ -1000,6 +999,27 @@ func (r *autoReceiver) portalAccept(ctx context.Context, d map[string]any) error
 	// Acceptance sets active_turn_id atomically. A second heartbeat must not
 	// strand an accepted instruction before it reaches the native conversation.
 	return nil
+}
+
+// portalUndelivered gives up an instruction the model never received, so the
+// session takes the next message. The server shows an accepted one as not
+// delivered and never repeats it; one whose acceptance it did not see returns
+// to its queue.
+func (r *autoReceiver) portalUndelivered(ctx context.Context, d map[string]any, cause error) {
+	id := stringArg(d, "message_id")
+	r.mu.Lock()
+	r.pendingPortal = nil
+	r.mu.Unlock()
+	if receiptRefused(cause) {
+		return // the claim was already gone
+	}
+	body := map[string]any{"session_id": r.client.id, "lease_owner": stringArg(d, "lease_owner"), "outcome": "undelivered", "error": sanitizedError(cause)}
+	send := func(ctx context.Context) error {
+		return doJSON(ctx, r.client.http, "http://agent-messaging.local", http.MethodPost, "/host/agent-commands/"+id+"/ack", body, nil, nil)
+	}
+	if err := send(ctx); err != nil {
+		repeatReceipt(ctx, id, "undelivered", err, send)
+	}
 }
 
 // Model-authored receipt. Transport acceptance alone never calls this method.

@@ -18,11 +18,17 @@ const trackerSettleFor = 30 * time.Minute
 // background until the server took or refused it: while the session lives, an
 // accepted message without a receipt keeps its address occupied.
 func (t *channelTracker) settleAmbiguous(ctx context.Context, messageID string, pending *channelPending, code string) {
-	err := t.acknowledge(ctx, messageID, pending, "ambiguous", code)
+	send := func(ctx context.Context) error { return t.acknowledge(ctx, messageID, pending, "ambiguous", code) }
+	err := send(ctx)
 	t.drop(messageID, pending)
-	if err == nil {
-		return
+	if err != nil {
+		repeatReceipt(ctx, messageID, code, err, send)
 	}
+}
+
+// repeatReceipt sends a receipt again in the background after its first attempt
+// failed with err. It logs the receipt that finally could not be stored.
+func repeatReceipt(ctx context.Context, messageID, code string, err error, send func(context.Context) error) {
 	report := func(err error) {
 		fmt.Fprintf(os.Stderr, "agent messaging receipt (%s) for message %s was not stored: %s\n", code, messageID, sanitizedError(err))
 	}
@@ -35,7 +41,7 @@ func (t *channelTracker) settleAmbiguous(ctx context.Context, messageID string, 
 		defer cancel()
 		retry := backoff.New(receiptRetryFirst, receiptRetryMax)
 		for waitContext(ctx, retry.Next(retryHint(err))) {
-			if err = t.acknowledge(ctx, messageID, pending, "ambiguous", code); err == nil {
+			if err = send(ctx); err == nil {
 				return
 			}
 			if receiptRefused(err) {
