@@ -351,6 +351,20 @@ it("routes owner changes centrally and conservatively resnapshots unknown domain
 });
 
 
+it("refreshes only the queries that show a changed table", () => {
+  assert.deepEqual(ownerStateInvalidations({ tables: ["connectorRecords"] }), [["connectors"]]);
+  assert.deepEqual(ownerStateInvalidations({ tables: ["providerBankedResets"] }), DEFAULT_INVALIDATIONS["accounts.updated"]);
+  assert.deepEqual(ownerStateInvalidations({ tables: ["agentTransfers"] }), [["transfers"]]);
+  const roots = (table: string) => ownerStateInvalidations({ tables: [table] }).map((key) => key[0]);
+  for (const table of ["agentMessages", "agentPrompts", "agentNativeControls"]) {
+    assert.ok(roots(table).includes("agent-sessions"), table);
+    assert.ok(!roots(table).includes("hosts"), `${table} refreshed the host list`);
+  }
+  assert.ok(roots("agentSessions").includes("hosts"));
+  // A name from Object.prototype is an unknown table, not a mapping.
+  assert.deepEqual(ownerStateInvalidations({ tables: ["constructor"] }), [[]]);
+});
+
 it("keeps ordinary session and host observations scoped to their views", () => {
   for(const table of ["agentSessions","agentBusMessages","hosts","hostDaemons","coordProjectFiles","versions"]){
     const keys=ownerStateInvalidations({tables:[table]});

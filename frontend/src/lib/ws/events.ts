@@ -26,44 +26,158 @@ export function sessionMayHaveChanged(event: WsEvent): boolean {
     || (change.tables.includes("versions") && change.authorization_mode_changed !== false);
 }
 
-/** Unknown owned domains conservatively refresh active snapshots instead of going stale. */
+/**
+ * Every table the owner keeps in memory, and the events whose queries show it.
+ * `api/test/unit/ws/owned-table-invalidation-coverage.test.ts` fails when a table is
+ * missing here or an event has no entry in DEFAULT_INVALIDATIONS.
+ */
+export const OWNED_TABLE_EVENTS: Record<string, readonly string[]> = {
+  // Nothing in the console shows these.
+  controlPlaneOutbox: [],
+  authSeedTokens: [],
+  mcpSessionTokens: [],
+  schemaMigrations: [],
+  adminWebauthnChallenges: [],
+  // Hosts
+  hosts: ["host.updated"],
+  hostAuthDigests: ["host.updated"],
+  hostAuthStates: ["host.updated"],
+  hostUsers: ["host.updated"],
+  engineDestroyHosts: ["host.updated"],
+  installTokens: ["host.created"],
+  hostSpawns: ["host.spawn.state_changed"],
+  insecureAuthRequests: ["host.updated", "settings.changed"],
+  insecureDomainAllows: ["host.updated", "settings.changed"],
+  // Accounts, quota and sign-in
+  authPayloads: ["accounts.updated"],
+  authCanonicalHeads: ["accounts.updated"],
+  providerAccounts: ["accounts.updated"],
+  providerAccountSessions: ["accounts.updated"],
+  providerBankedResets: ["accounts.updated"],
+  quotaEmulationStates: ["accounts.updated"],
+  grokAuthRefreshState: ["accounts.updated"],
+  kimiAuthRefreshState: ["accounts.updated"],
+  chatgptUsageSnapshots: ["accounts.updated"],
+  claudeUsageSnapshots: ["accounts.updated"],
+  grokUsageSnapshots: ["accounts.updated"],
+  kimiUsageSnapshots: ["accounts.updated"],
+  agentQuotaStops: ["quota.stops.changed"],
+  // Console users
+  adminUsers: ["user.updated"],
+  adminSessions: ["user.updated"],
+  adminPasswordResets: ["user.updated"],
+  adminPasskeys: ["user.updated", "passkey.registered"],
+  // Library and settings
+  skills: ["skill.updated"],
+  skillFiles: ["skill.updated"],
+  secrets: ["secret.updated"],
+  claudeArtifacts: ["claude_artifact.updated"],
+  agentsDocuments: ["agents.stored"],
+  agentsDocumentState: ["agents.stored"],
+  agentPolicyProfiles: ["agents.stored"],
+  agentPolicyProfileAssignments: ["agents.stored"],
+  mcpMemories: ["memory.changed"],
+  sharedMemories: ["memory.changed"],
+  clientConfigDocuments: ["settings.changed"],
+  versions: ["settings.changed"],
+  openaiApiKeys: ["apikey.updated"],
+  providerApiKeys: ["provider_key.changed"],
+  wrapperSigningKeys: ["version.wrapper_rollout"],
+  connectorRecords: ["connector.changed"],
+  // Projects
+  coordProjects: ["project.changed"],
+  coordProjectNotes: ["project.changed"],
+  coordProjectTodos: ["project.changed"],
+  coordProjectFiles: ["project.changed"],
+  coordProjectFeedback: ["project.changed"],
+  coordProjectMemories: ["project.changed"],
+  coordProjectChangelog: ["project.changed"],
+  coordProjectBoards: ["project.changed"],
+  coordProjectBoardColumns: ["project.changed"],
+  coordProjectCards: ["project.changed"],
+  coordProjectCardDeps: ["project.changed"],
+  // Sessions. Host presence is connection state without an event of its own, and it changes
+  // when a session starts or ends, so only the session row refreshes hosts.
+  agentSessions: ["agent_portal.sessions.changed"],
+  sessionHousekeepingReservations: ["agent_portal.sessions.changed"],
+  agentRebootHandoffs: ["agent_portal.sessions.changed"],
+  agentNativeControls: ["agent_session.native_stop"],
+  agentPrompts: ["agent_portal.session.force_closed"],
+  agentMessages: ["agent_portal.session.force_closed"],
+  agentChatAttachments: ["agent_chat.attachment.changed", "agent_portal.session.force_closed"],
+  agentChatNotices: ["agent_portal.session.force_closed"],
+  // Daemons
+  hostDaemons: ["host.daemon.changed"],
+  hostDaemonSessions: ["host.daemon.changed"],
+  hostDaemonOperations: ["host.daemon.changed"],
+  hostDaemonPortalBindings: ["host.daemon.changed"],
+  advisorSessions: ["host.daemon.changed"],
+  // Messaging and schedules
+  agentNamePool: ["agent_messaging.queue.changed", "schedules.changed"],
+  agentNameLeases: ["agent_messaging.queue.changed", "schedules.changed"],
+  agentBusAddresses: ["agent_messaging.queue.changed", "schedules.changed"],
+  agentBusGroups: ["agent_messaging.queue.changed", "schedules.changed"],
+  agentBusSubscriptions: ["agent_messaging.queue.changed", "schedules.changed"],
+  agentBusPublications: ["agent_messaging.queue.changed", "schedules.changed"],
+  agentBusConversations: ["agent_messaging.queue.changed", "schedules.changed"],
+  agentBusConferences: ["agent_messaging.queue.changed", "schedules.changed"],
+  agentBusConferenceMembers: ["agent_messaging.queue.changed", "schedules.changed"],
+  agentBusMessages: ["agent_messaging.queue.changed", "schedules.changed"],
+  agentBusRelays: ["agent_messaging.queue.changed", "schedules.changed"],
+  agentTaskResults: ["agent_messaging.queue.changed", "schedules.changed"],
+  agentFreshStartGrants: ["agent_messaging.queue.changed", "schedules.changed"],
+  agentSchedules: ["schedules.changed", "watchdogs.changed"],
+  agentScheduleRuns: ["schedules.changed", "watchdogs.changed"],
+  agentWatchdogs: ["schedules.changed", "watchdogs.changed"],
+  agentWorkStates: ["supervisor.changed"],
+  agentWorkDependencies: ["supervisor.changed"],
+  // Coordination
+  agentScopes: ["agent_coordination.changed", "agent_room_chat.changed"],
+  agentScopeBindings: ["agent_coordination.changed", "agent_room_chat.changed"],
+  agentScopeMembers: ["agent_coordination.changed", "agent_room_chat.changed"],
+  agentScopeEvents: ["agent_coordination.changed", "agent_room_chat.changed"],
+  agentResourceClaims: ["agent_coordination.changed", "agent_room_chat.changed"],
+  agentRoomEvents: ["agent_coordination.changed", "agent_room_chat.changed"],
+  agentRoomReads: ["agent_coordination.changed", "agent_room_chat.changed"],
+  agentRoomOperations: ["agent_coordination.changed", "agent_room_chat.changed"],
+  agentRoomDeliveries: ["agent_coordination.changed", "agent_room_chat.changed"],
+  gitClones: ["git_director.changed"],
+  gitWorktrees: ["git_director.changed"],
+  gitMergeRequests: ["git_director.changed"],
+  agentTransfers: ["transfers.changed"],
+  workflows: ["workflow.run.changed", "workflow.changed"],
+  workflowVersions: ["workflow.run.changed", "workflow.changed"],
+  workflowRuns: ["workflow.run.changed", "workflow.changed"],
+  workflowRunMembers: ["workflow.run.changed", "workflow.changed"],
+  workflowRunInvitations: ["workflow.run.changed", "workflow.changed"],
+  workflowRunTasks: ["workflow.run.changed", "workflow.changed"],
+  workflowTaskAttempts: ["workflow.run.changed", "workflow.changed"],
+  workflowRunEvents: ["workflow.run.changed", "workflow.changed"],
+  workflowRunEvaluations: ["workflow.run.changed", "workflow.changed"],
+  // Companion, Chatty and feedback
+  companionPairings: ["companion.devices.changed"],
+  companionDevices: ["companion.devices.changed"],
+  companionReads: ["companion.devices.changed"],
+  companionFollows: ["companion.devices.changed"],
+  companionDaemonFollows: ["companion.devices.changed"],
+  companionRoomPrefs: ["companion.devices.changed"],
+  companionNotifications: ["companion.devices.changed"],
+  chattySessions: ["chatty.changed"],
+  chattyConversations: ["chatty.changed"],
+  chattyRuns: ["chatty.changed"],
+  chattyActions: ["chatty.changed"],
+  feedbackItems: ["feedback.changed"],
+  feedbackPipeline: ["feedback.changed"],
+};
+
+/** An unknown table refreshes every active query instead of leaving it stale. */
 export function ownerStateInvalidations(payload: unknown): QueryKey[] {
   const tables = (payload as { tables?: unknown } | null)?.tables;
   if (!Array.isArray(tables) || tables.some((name) => typeof name !== "string")) return [[]];
   const keys: QueryKey[] = [];
   for (const name of tables as string[]) {
-    let events: string[];
-    if (name.startsWith("feedback")) events=["feedback.changed"];
-    else if (name.startsWith("companion")) events=["companion.devices.changed"];
-    else if (name.startsWith("chatty")) events=["chatty.changed"];
-    else if (name === "agentWorkStates" || name === "agentWorkDependencies") events=["supervisor.changed"];
-    else if (name === "agentQuotaStops") events=["quota.stops.changed"];
-    else if (name.startsWith("agentSchedule") || name.startsWith("agentWatchdog")) events=["schedules.changed","watchdogs.changed"];
-    else if (name.startsWith("git")) events=["git_director.changed"];
-    else if (name.startsWith("coordProject")) events=["project.changed"];
-    else if (name.startsWith("workflow")) events=["workflow.run.changed","workflow.changed"];
-    else if (name.startsWith("agentPolicy")) events=["agents.stored"];
-    else if (name.startsWith("agentRoom") || name.startsWith("agentScope") || name.startsWith("agentResource")) events=["agent_coordination.changed","agent_room_chat.changed"];
-    else if (name.startsWith("agentBus") || name.startsWith("agentTask") || name.startsWith("agentFreshStart") || name.startsWith("agentName")) events=["agent_messaging.queue.changed","schedules.changed"];
-    else if (name.startsWith("agentSession") || name.startsWith("agentPrompt") || name.startsWith("agentMessage") || name.startsWith("agentNative") || name.startsWith("agentReboot") || name==="sessionHousekeepingReservations") events=["agent_portal.sessions.changed"];
-    else if (name.startsWith("agentChat")) events=["agent_chat.attachment.changed","agent_portal.sessions.changed"];
-    else if (name.startsWith("hostDaemon") || name==="advisorSessions") events=["host.daemon.changed"];
-    else if (name.startsWith("host") || name==="engineDestroyHosts") events=["host.updated"];
-    else if (name.startsWith("auth") || name.startsWith("providerAccount") || (name==="grokAuthRefreshState" || name==="kimiAuthRefreshState") || name==="quotaEmulationStates" || name.endsWith("UsageSnapshots")) events=["accounts.updated"];
-    else if (name.startsWith("skill")) events=["skill.updated"];
-    else if (name==="claudeArtifacts") events=["claude_artifact.updated"];
-    else if (name.startsWith("agentsDocument")) events=["agents.stored"];
-    else if (name==="clientConfigDocuments" || name==="versions") events=["settings.changed"];
-    else if (name==="mcpMemories" || name==="sharedMemories") events=["memory.changed"];
-    else if (name.startsWith("admin")) events=["user.updated"];
-    else if (name.startsWith("insecure")) events=["host.updated","settings.changed"];
-    else if (name==="secrets") events=["secret.updated"];
-    else if (name==="openaiApiKeys") events=["api-key.changed"];
-    else if (name==="providerApiKeys") events=["provider_key.changed"];
-    else if (name.startsWith("wrapper")) events=["version.wrapper_rollout"];
-    else if (["controlPlaneOutbox","installTokens","authSeedTokens","mcpSessionTokens","schemaMigrations","agentTransfers"].includes(name)) events=[];
-    else return [[]];
-    for(const event of events) keys.push(...(DEFAULT_INVALIDATIONS[event] ?? [[]]));
+    if (!Object.hasOwn(OWNED_TABLE_EVENTS, name)) return [[]];
+    for (const event of OWNED_TABLE_EVENTS[name]) keys.push(...(DEFAULT_INVALIDATIONS[event] ?? [[]]));
   }
   return keys;
 }
