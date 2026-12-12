@@ -110,6 +110,38 @@ describe('owned portal: per-message delivery state (S6)', () => {
     ]);
   });
 
+  it('ends an accepted instruction that never reached the model as not delivered and frees the session', async () => {
+    const f = fixture({ receiverAttached: true });
+    await f.send('first');
+    f.aliasBodies();
+    const claimId = randomUUID();
+    const offer = (await f.portal.claim(f.id, token, claimId, 1, f.generation))!;
+    const ack = (outcome: 'accepted' | 'undelivered', leaseOwner = claimId) =>
+      f.portal.ack(f.id, token, { messageId: offer.message_id, leaseOwner, outcome, upstreamId: offer.message_id, error: 'native queue closed' }, 1);
+    await ack('accepted');
+    expect((await f.send('second')).delivery).toMatchObject({ state: 'waiting', reason: 'busy' });
+    await expect(ack('undelivered', randomUUID())).rejects.toMatchObject({ code: 'agent_message_lease_lost' });
+    await ack('undelivered');
+    await ack('undelivered');
+    expect(f.message(offer.message_id)).toMatchObject({ status: 'dead', terminalReason: 'not_delivered', attempts: 1 });
+    expect(deliveryOf(f, offer.message_id)).toMatchObject({ state: 'failed', reason: 'not_delivered' });
+    expect(notices(f)).toEqual([expect.objectContaining({ message_id: offer.message_id, reason: 'not_delivered' })]);
+    // The next instruction goes out; the first is not repeated.
+    f.aliasBodies();
+    expect((await f.claim())?.message_id).not.toBe(offer.message_id);
+  });
+
+  it('returns an offer to the queue when the acceptance never arrived', async () => {
+    const f = fixture({ receiverAttached: true });
+    const sent = await f.send();
+    f.aliasBodies();
+    const claimId = randomUUID();
+    await f.portal.claim(f.id, token, claimId, 1, f.generation);
+    await f.portal.ack(f.id, token, { messageId: String(sent.message_id), leaseOwner: claimId, outcome: 'undelivered' }, 1);
+    expect(f.message(String(sent.message_id))).toMatchObject({ status: 'queued', leaseOwner: null });
+    expect(notices(f)).toEqual([]);
+  });
+
   it('names the claim-time cancel reason in order: operator inactive, attempts, expiry', async () => {
     const f = fixture({ receiverAttached: true });
     const old = new Date(Date.now() - (AGENT_PORTAL_QUEUED_MESSAGE_TTL_SECONDS + 60) * 1000).toISOString();

@@ -24,6 +24,8 @@ export function undeliveredSummary(reason: TerminalReason | null, attempts: numb
       return 'The session ended before this was delivered.';
     case 'operator_inactive':
       return 'Not delivered: the operator session is no longer active.';
+    case 'not_delivered':
+      return 'The instruction could not be handed to the agent. Send it again if it is still needed.';
     default:
       return 'The agent never picked this up. It was not delivered.';
   }
