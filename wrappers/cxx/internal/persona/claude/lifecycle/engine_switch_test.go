@@ -182,3 +182,53 @@ func TestClaudeReenabledEngineRequestsImmediateMaintenance(t *testing.T) {
 		t.Fatalf("re-enabled engine did not refresh its config now: %v", calls)
 	}
 }
+
+// The launch that meets the suspension must remember it: the signed config is
+// renewed later, and the API may be gone by the next launch.
+func TestObservedSuspensionSurvivesNextOfflineLaunchUntilPositiveAnswer(t *testing.T) {
+	var calls []string
+	prev := requestMaintenanceNow
+	requestMaintenanceNow = func(engine, _ string) error { calls = append(calls, engine); return nil }
+	t.Cleanup(func() { requestMaintenanceNow = prev })
+	status, body := http.StatusForbidden, `{"status":"error","message":"Claude is disabled fleet-wide by the administrator","code":"engine_disabled","scope":"fleet","engine":"claude"}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(server.Close)
+	cfg, settings := engineSwitchHost(t, 0, "")
+	cfg.Orchestrator.BaseURL = server.URL
+
+	if exit, err := runClaudeSyncOnly(t, cfg); exit == 0 || err == nil || !strings.Contains(err.Error(), claudeFleetDisabled) {
+		t.Fatalf("refusal = exit %d err %v", exit, err)
+	}
+	if len(cfg.Host.FleetDisabledEngines) != 0 {
+		t.Fatal("an observation must not change the signed policy")
+	}
+	status, body = http.StatusServiceUnavailable, `{"status":"error"}`
+	next := *cfg
+	if exit, err := runClaudeSyncOnly(t, &next); exit == 0 || err == nil || !strings.Contains(err.Error(), claudeFleetDisabled) {
+		t.Fatalf("outage lifted the suspension: exit=%d err=%v", exit, err)
+	}
+	if !managedModelKept(t, settings) {
+		t.Fatal("a suspension stripped managed settings")
+	}
+	offline := orchestrator.AuthDecision{Allowed: true, Status: "offline"}
+	other := next
+	other.Orchestrator.APIKey = "different-host-key"
+	if dec := applyLocalSuspension(&other, offline); !dec.Allowed {
+		t.Fatal("the refusal of one host credential suspended another one")
+	}
+	if err := recordSuspensionObservation(&next, &orchestrator.AuthRetrieveResponse{Status: "valid"}); err != nil {
+		t.Fatal(err)
+	}
+	if dec := applyLocalSuspension(&next, offline); !dec.Allowed {
+		t.Fatalf("a positive answer did not clear the observation: %+v", dec)
+	}
+
+	// A launch that learns about the switch renews the signed config now.
+	if !reconcileEngineDrift(cfg, &orchestrator.AuthRetrieveResponse{Status: orchestrator.AuthStatusSuspended}, slog.New(slog.DiscardHandler)) || len(calls) != 1 {
+		t.Fatalf("suspension did not request maintenance: %v", calls)
+	}
+}

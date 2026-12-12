@@ -422,6 +422,9 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 		// must not turn cached credentials into a way around the switch. It is
 		// applied before recovery so a suspended engine never prompts a login.
 		if !opts.SkipCredentialExchange {
+			if err := recordSuspensionObservation(cfg, authResp); err != nil {
+				return 1, fmt.Errorf("persist fleet suspension observation: %w", err)
+			}
 			dec = applyLocalSuspension(cfg, dec)
 		}
 		if !opts.SkipCredentialExchange && needsInteractiveAuthRecovery(dec, authCandidateErr, localAuthFresh(authPath, cfg.Host.Secure)) {

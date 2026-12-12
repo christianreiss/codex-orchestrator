@@ -1029,7 +1029,8 @@ An engine switched off fleet-wide (Admin → Engines → Engine master switches;
   the config and the `cgx` alias, skips this engine's maintenance tick (no CLI update, no managed
   sync, no peer install) and runs no receiver or relay for it. Local credentials and the installed
   CLI are left alone, so sessions already running run out on their own.
-- With the server unreachable, a locally suspended config refuses with the fleet message. When
+- With the server unreachable, a locally suspended config refuses with the fleet message. A Grok
+  launch always needs a fresh access projection from the server, so it cannot start offline. When
   `/auth` answers 200 again (switched back on), the launch proceeds and requests immediate
   maintenance so the coordinator re-bakes the config instead of waiting for the next maintenance run.
 - `status` / `doctor` report `suspended (fleet)`.

@@ -706,7 +706,11 @@ An engine switched off fleet-wide (Admin → Engines → Engine master switches;
   the config and the `clx` alias, skips this engine's maintenance tick (no CLI update, no managed
   sync, no peer install) and runs no receiver or relay for it. Local credentials and the installed
   CLI are left alone, so sessions already running run out on their own.
-- With the server unreachable, a locally suspended config refuses with the fleet message. When
+- With the server unreachable, a locally suspended config refuses with the fleet message. A launch
+  that the server refused for the suspension also leaves a marker in `~/.clx/state`
+  (`.cxx-suspension-<hash>`, per server and host key) and requests immediate maintenance. Until the
+  server answers positively again, the marker refuses offline launches even if the signed config on
+  disk is older than the suspension. When
   `/auth` answers 200 again (switched back on), the launch proceeds and requests immediate
   maintenance so the coordinator re-bakes the config instead of waiting for the next maintenance run.
 - `status` / `doctor` report `suspended (fleet)`.
