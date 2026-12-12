@@ -52,6 +52,16 @@ export const CODEX_MODELS = [
   // Still absent on 2026-12-04 (0.173.0 account catalog, bundled 0.174.0
   // catalog, public models page).
   { id: 'gpt-6.1-luna', label: 'GPT-6.1 Luna', family: 'luna', tier: 1, status: 'active', efforts: CODEX_NO_ULTRA, defaultEffort: 'medium', liveCatalogRequired: true },
+  // Released 2026-12-11 (https://openai.com/index/introducing-gpt-6-3-astra/);
+  // codex-cli 0.177.3's live account catalog, read 2026-12-12: public/list, no
+  // upgrade block. Default `low`: the bundled 0.177.3 catalog; the account
+  // catalog says `medium` (same split as GPT-6 Astra below, resolved the same way).
+  // Floor 0.177.1 is measured, not copied: the bundled catalog states 0.177.0,
+  // but the provider rejects this model from 0.175.0 and 0.177.0 ("not supported
+  // when using Codex with a ChatGPT account") and answers 0.177.1 and 0.177.3.
+  // The catalog's seventh effort `persistent` (turns of up to 24 hours) is left
+  // out on purpose: it is chosen per session in Codex, not stored fleet-wide.
+  { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', family: 'astra', tier: 5, status: 'active', efforts: CODEX_FULL, defaultEffort: 'low', minCliVersion: '0.177.1' },
   // https://learn.chatgpt.com/docs/models and codex-cli 0.169.0's live account
   // catalog, fetched 2026-11-18T06:34:51Z: public/list, native default low,
   // all six efforts; GPT-6 Astra remains active. Codex 0.166.0 floor: the bundled

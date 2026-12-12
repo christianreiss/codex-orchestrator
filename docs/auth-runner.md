@@ -6,11 +6,12 @@ The runner also pins Claude Code 2.1.337 (npm `latest`, verified on
 2026-12-09) and Grok Build
 1.0.106 (npm `latest` and the `x.ai/cli/stable` pointer, verified on 2026-12-09) and Kimi Code 2.9.1. These image pins do not change host minimum-version policy.
 
-The bundled Codex CLI is pinned to 0.175.0 (verified 2026-12-09; the `codex exec --json` event sequence and shapes were checked unchanged from 0.172.0 against a mock provider at 0.174.0, and the 0.174.0 → 0.175.0 source diff leaves the refresh code and the exec JSONL code alone and changes `codex login` only on the config-server and workload-identity paths, the recorded `--device-auth` prompt is identical apart from the banner version; the runner pins `-c approval_policy="never"`, see the probe step), matching the fleet catalog. Older
+The bundled Codex CLI is pinned to 0.177.3 (verified 2026-12-12. The `codex exec --json` shapes were last replayed against a mock provider at 0.174.0; the 0.175.0 → 0.177.3 source diff adds an optional `phase` to `agent_message`, renames the web search item's `id` to `call_id` and reports spawned subagents as a start/completed pair, none of which the runner reads, and a real `codex exec --json` turn on 0.177.3 ended in the same `agent_message` and `turn.completed` events. The refresh request is unchanged, and the recorded `--device-auth` prompt is identical apart from the banner version; the runner pins `-c approval_policy="never"`, see the probe step), matching the fleet catalog. Older
 0.154.0 runners reject `gpt-6.1-sol` with ChatGPT credentials even while
 `/health` and the gateway's `/v1/models` return success. A runner update requires
 rebuilding and recreating the `auth-runner` service; restarting the API alone
-does not update its CLI. Failed `/exec` calls retain the last 500 characters of
+does not update its CLI. The same applies to `gpt-6.3-astra`, which 0.175.0 and
+0.177.0 cannot serve (2026-12-12). Failed `/exec` calls retain the last 500 characters of
 the native diagnostic so the provider error survives a long CLI banner.
 
 ## HTTP surface (runner container)
@@ -475,7 +476,7 @@ Commands (CLI pins from `runner/Dockerfile`):
   `save_failed` failure (2026-11-29). The
   credential is `.credentials.json`'s `claudeAiOauth`; the email, when
   present, comes from its `tokenAccount.emailAddress`.
-- Codex 0.175.0: `codex login --device-auth -c
+- Codex 0.177.3: `codex login --device-auth -c
   cli_auth_credentials_store="file"`. It prints
   `https://auth.openai.com/codex/device` and a one-time code; stdin is
   closed. The credential is `auth.json` as written; the email comes from

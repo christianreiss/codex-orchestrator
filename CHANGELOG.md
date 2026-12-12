@@ -1,3 +1,13 @@
+# 2026-12-12
+
+- **GPT-6.3 Astra:** OpenAI's new flagship (released 2026-12-11) is available in the admin pickers, gateway model lists, signed launch menus and Tier 5 guidance, with default effort `low` and the six efforts from `low` to `ultra`.
+  - It needs Codex 0.177.1. OpenAI's catalog says 0.177.0, but the provider rejects the model from that version; 0.177.1 and 0.177.3 were tested and work.
+  - Where "latest models only" is on, every Astra selection now runs as GPT-6.3 Astra with its effort unchanged. A host below Codex 0.177.1 then gets no new Codex config until it runs `cdx update`. Where the policy is off, nothing moves; the fleet default stays GPT-6 Astra.
+  - A tier you set for GPT-6 or GPT-6.2 Astra does not carry over to GPT-6.3 Astra; it starts at Tier 5.
+  - The new `persistent` effort (turns of up to 24 hours) is not offered as a stored fleet or host setting. It stays a per-session choice in Codex.
+  - Provider API credit prices GPT-6.3 Astra like GPT-6.2 Astra, as OpenAI does.
+- **The auth runner ships Codex 0.177.3** (was 0.175.0), which the gateways need to serve GPT-6.3 Astra.
+
 # 2026-12-11
 
 - **Accounts can be managed from the Android app (app 1.0.3).** The account sheet can start, change and stop a drain, pause and resume an account, verify it, set its quota reserve and its quota limits (unlimited, 5-hour and weekly warn levels, auto-resume, or the engine defaults). The device's owner needs the `auth.manage` permission; every change is recorded with the owner's e-mail and the device ("… via app device #12"). The new `/companion/v1/accounts/{id}` routes run the same code as the console, so both always behave alike. Rename, remove, sign-in, the pool policy, moving a session and the fleet limit stay in the web console.

@@ -33,6 +33,7 @@ export const CODEX_MODELS: ModelOption[] = [
   { label: "GPT-6.1 Sol", value: "gpt-6.1-sol" },
   { label: "GPT-6.1 Terra", value: "gpt-6.1-terra" },
   { label: "GPT-6.1 Luna (unverified)", value: "gpt-6.1-luna" },
+  { label: "GPT-6.3 Astra", value: "gpt-6.3-astra" },
   { label: "GPT-6.2 Astra", value: "gpt-6.2-astra" },
   { label: "GPT-6 Astra", value: "gpt-6-astra" },
   { label: "GPT-6 Sol", value: "gpt-6-sol" },
@@ -78,6 +79,7 @@ export const MODEL_EFFORTS: Record<ModelEngine, Record<string, string[]>> = {
     "gpt-6.1-sol": ["low","medium","high","xhigh","max","ultra"],
     "gpt-6.1-terra": ["low","medium","high","xhigh","max","ultra"],
     "gpt-6.1-luna": ["low","medium","high","xhigh","max"],
+    "gpt-6.3-astra": ["low","medium","high","xhigh","max","ultra"],
     "gpt-6.2-astra": ["low","medium","high","xhigh","max","ultra"],
     "gpt-6-astra": ["low","medium","high","xhigh","max","ultra"],
     "gpt-6-sol": ["low","medium","high","xhigh","max","ultra"],
@@ -118,6 +120,7 @@ export const MODEL_MIN_CLI_VERSIONS: Record<ModelEngine, Record<string, string>>
   codex: {
     "gpt-6.2-sol": "0.166.0",
     "gpt-6.1-terra": "0.159.0",
+    "gpt-6.3-astra": "0.177.1",
     "gpt-6.2-astra": "0.166.0",
   },
   claude: {

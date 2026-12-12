@@ -48,6 +48,14 @@ language. The vendor is fixed per engine (`ENGINE_VENDOR` in `api/src/services/m
 model and tier come from the session's own launch identity and model. It is guidance, not enforcement,
 and it follows the Model Class Check switch.
 
+## Astra 6.3 addition (2026-12-12)
+
+`gpt-6.3-astra`: unlisted → Tier 5, matching its active Astra family. The
+[provider release](https://openai.com/index/introducing-gpt-6-3-astra/) positions it as
+the flagship at GPT-6.2 Astra's API prices. Placements an operator stored for older
+Astra ids do not carry over: an installation that moved those to another tier places 6.3
+itself under the model tiers setting. All other tiers remain unchanged.
+
 ## Sol 6.2 addition (2026-11-18)
 
 `gpt-6.2-sol`: unlisted → Tier 3, retaining the Sol family's routing class.

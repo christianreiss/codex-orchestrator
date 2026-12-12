@@ -6,6 +6,16 @@ tiers, upgrades or offers a model derives from it. Adding or changing a model is
 an edit to that file plus `npm run models:generate` (from `api/`) and the
 registry snapshot (`npx vitest run test/unit/services/model-registry.test.ts -u`).
 
+## Astra 6.3 (2026-12-12)
+
+`gpt-6.3-astra` ([released 2026-12-11](https://openai.com/index/introducing-gpt-6-3-astra/))
+is active at Tier 5 with default `low` and `low|medium|high|xhigh|max|ultra`. Its
+`minCliVersion: '0.177.1'` is measured: the bundled 0.177.3 catalog says 0.177.0, which the
+provider rejects. A stated `minimal_client_version` is therefore a lower bound; run one
+`codex exec -m <id>` on that exact release before copying it. The native seventh effort
+`persistent` is left out on purpose. See
+[the Codex contract](interface-cdx.md#astra-63-model-support-2026-12-12).
+
 ## GPT-6.2 Sol and Astra client floor (2026-11-29)
 
 `gpt-6.2-sol` and `gpt-6.2-astra` carry `minCliVersion: '0.166.0'` (operator decision, Astra for consistency with Sol; the bundled

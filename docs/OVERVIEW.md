@@ -2,6 +2,11 @@
 
 CXX 0.9.188 adds a Codex installer for pfSense CE 2.9.0 amd64. Its accepted Codex 0.171.0 package set is retained in the Orchestrator bakery. The [platform matrix and lab acceptance](pfsense-codex-pilot.md) cover Linux, macOS, pfSense and TrueNAS CORE. The host installer also has a pilot preflight for TrueNAS SCALE (Linux) that fails early on read-only or noexec install locations and reports TrueNAS CORE as unsupported; see [TrueNAS SCALE](truenas-scale.md).
 
+GPT-6.3 Astra is available in Codex model/effort pickers, signed launch catalogs and
+gateway model lists at Tier 5, default low, for hosts on Codex 0.177.1 or newer. The
+opt-in latest-family policy follows 6.3; the fleet default remains.
+See [the verified model contract](interface-cdx.md#astra-63-model-support-2026-12-12).
+
 GPT-6.2 Sol is available in Codex pickers, gateway model lists and signed launch
 menus at Tier 3, with native default low and all six persistent efforts. The
 opt-in latest-family policy follows Sol 6.2; older Sol models and existing fleet
@@ -9,7 +14,8 @@ defaults remain. See [the verified Sol contract](interface-cdx.md#sol-62-model-s
 
 GPT-6.2 Astra is available in Codex model/effort pickers, signed launch catalogs
 and gateway model lists, with native default low and Tier 5. The opt-in
-latest-family policy follows 6.2; existing defaults and active GPT-6 Astra remain.
+latest-family policy followed 6.2 until GPT-6.3 Astra; existing defaults and active
+GPT-6 Astra remain.
 See [the verified model contract](interface-cdx.md#astra-62-model-support-2026-11-18).
 
 cxx 0.9.180 repairs stale generated PATH launchers during alias reconciliation,

@@ -133,3 +133,25 @@ describe('GPT-6.2 Astra client floor', () => {
     }
   });
 });
+
+// Measured 2026-12-12: the provider rejects GPT-6.3 Astra from Codex 0.175.0 and
+// 0.177.0 (the bundled catalog's stated floor) and answers 0.177.1.
+describe('GPT-6.3 Astra client floor', () => {
+  const astra = 'gpt-6.3-astra';
+
+  it.each([null, '0.175.0', '0.177.0'])('is not offered to a host on %s', version => {
+    expect(modelLaunchCatalog('codex', undefined, version).models.map(entry => entry.model)).not.toContain(astra);
+    expect(() => render({ model: astra }, version)).toThrow(/0\.177\.1.*cdx update/);
+  });
+
+  it('is offered and rendered from 0.177.1 on', () => {
+    expect(modelLaunchCatalog('codex', undefined, '0.177.1').models.map(entry => entry.model)).toContain(astra);
+    expect(render({ model: astra }, '0.177.1').content).toContain(`model = "${astra}"`);
+  });
+
+  it('is the latest-only target of older Astra selections, under the same strict floor', () => {
+    expect(() => render({ model: 'gpt-6.2-astra' }, '0.175.0', null, true)).toThrow(/0\.177\.1/);
+    expect(() => render({ model: 'gpt-6.2-astra' }, '0.177.1', null, true)).not.toThrow();
+    expect(() => render({ model: 'gpt-6.2-astra' }, '0.175.0')).not.toThrow();
+  });
+});

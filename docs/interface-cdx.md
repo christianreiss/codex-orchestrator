@@ -799,6 +799,7 @@ editor overrides win.
 | `gpt-6.1-sol` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | `low` |
 | `gpt-6.1-terra` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | `low` |
 | `gpt-6.1-luna` (unverified, live-catalog gated) | `low`, `medium`, `high`, `xhigh`, `max` | `medium` |
+| `gpt-6.3-astra` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | `low` |
 | `gpt-6.2-astra` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | `low` |
 | `gpt-6-astra` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | `low` |
 | `gpt-6-sol` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | `medium` |
@@ -900,6 +901,33 @@ catalog advertises 872,000 maximum; Codex retains context selection. The public
 API reference and native catalog differ on audio input, so this change makes no
 audio-capability claim. Catalog visibility does not prove every account's
 entitlement or authenticated inference acceptance.
+
+### Astra 6.3 model support (2026-12-12)
+
+OpenAI [released GPT-6.3 Astra](https://openai.com/index/introducing-gpt-6-3-astra/)
+on 2026-12-11. The Codex 0.177.3 live account catalog, read 2026-12-12, reports
+`gpt-6.3-astra` with `visibility=list`, `supported_in_api=true` and no upgrade
+directive. It is an active Tier 5 model in admin pickers, `/v1/models`, signed launch
+catalogs and model-class guidance. Codex owns context selection (272,000 tokens by
+default, 872,000 maximum); the fleet adds no fixed context override.
+
+- **Client floor 0.177.1, measured.** The bundled catalog states
+  `minimal_client_version: "0.177.0"`, but with a ChatGPT account the provider rejected
+  the model from Codex 0.175.0 and 0.177.0 ("not supported when using Codex with a
+  ChatGPT account") and answered 0.177.1 and 0.177.3. The floor works as for
+  [GPT-6.2](#gpt-62-sol-and-astra-client-floor-and-per-host-heal-2026-11-29).
+- **Runner.** The emulated gateway runs the runner's own Codex, so the pin moved to
+  0.177.3 together with this entry.
+- **Default effort `low`.** The bundled 0.177.3 catalog says `low`, the account catalog
+  `medium`; the fleet follows the bundled one, as for GPT-6 Astra.
+- **`persistent` is not a fleet effort.** The native catalog lists a seventh level,
+  `persistent`, for turns of up to 24 hours. It is not accepted as a stored fleet,
+  profile or host effort; users switch it on per session in Codex (`/persistent`
+  where their version has it, or the native effort picker).
+- **Latest-only.** With that policy on, GPT-6 and GPT-6.2 Astra selections resolve to
+  6.3 without rewriting storage, keeping their effort. Delivery to a host below 0.177.1
+  or with an unreported version then fails with update guidance until `cdx update`.
+  With the policy off nothing moves; the fleet default stays GPT-6 Astra at `low`.
 
 ### Astra 6.2 model support (2026-11-18)
 

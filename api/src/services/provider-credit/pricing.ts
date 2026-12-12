@@ -107,6 +107,7 @@ const openai = (input: number, output: number, cached?: number): ModelPrice => (
 const NONE = -1;
 
 const OPENAI: Record<string, ModelPrice> = {
+  'gpt-6.3-astra': openaiLong([8, 40, 0.4, 10, 20], [16, 60, 0.8, 20, 40]),
   'gpt-6.2-astra': openaiLong([8, 40, 0.4, 10, 20], [16, 60, 0.8, 20, 40]),
   'gpt-6.2-sol': openaiLong([2, 10, 0.1, 2.5, 5], [4, 15, 0.2, 5, 10]),
   'gpt-6-astra': openaiLong([10, 50, 1, 12.5, 25], [20, 75, 2, 25, 50]),

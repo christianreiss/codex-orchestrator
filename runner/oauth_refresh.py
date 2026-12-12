@@ -18,7 +18,7 @@ consumed. So this module sends exactly one request, shaped like the pinned CLI's
 own: same endpoint, client id and JSON body, ``maxRedirects: 0``, and for Claude
 the stored scopes (the CLI's own fallback request, which a grant always
 accepts). The constants below were read out of the pinned binaries
-(Claude Code 2.1.337, Codex 0.175.0); re-check them when a pin in the Dockerfile
+(Claude Code 2.1.337, Codex 0.177.3); re-check them when a pin in the Dockerfile
 moves (``test_oauth_refresh.py`` fails until the recorded pins are updated).
 
 Nothing here writes a HOME, logs a token, or echoes a provider body: ``reason``
@@ -37,7 +37,7 @@ from fastapi import HTTPException
 
 #: The CLI versions the request shapes below were taken from.
 CLAUDE_REFRESH_SHAPE_VERSION = "2.1.337"
-CODEX_REFRESH_SHAPE_VERSION = "0.175.0"
+CODEX_REFRESH_SHAPE_VERSION = "0.177.3"
 
 # Claude Code 2.1.337 (re-derived 2026-12-09, unchanged since 2.1.332; only the
 # minified names moved): Sn().TOKEN_URL / Sn().CLIENT_ID, JSON body built by the
@@ -56,11 +56,11 @@ CLAUDE_DEFAULT_SCOPES = (
     "user:plugins",
 )
 
-# Codex 0.175.0 (codex-rs login/src/auth/manager.rs): CLIENT_ID, the token
+# Codex 0.177.3 (codex-rs login/src/auth/manager.rs): CLIENT_ID, the token
 # endpoint, and the refresh request body (REFRESH_TOKEN_URL, CLIENT_ID,
 # RefreshRequest and request_chatgpt_token_refresh are unchanged from 0.172.0
-# through 0.175.0; re-derived 2026-12-09 by diffing manager.rs of rust-v0.174.0
-# and rust-v0.175.0, which only adds the workload-identity account accessor).
+# through 0.177.3; re-derived 2026-12-12 by diffing manager.rs of rust-v0.175.0
+# and rust-v0.177.3, which only changes how a cached login is reloaded).
 CODEX_TOKEN_URL = "https://auth.openai.com/oauth/token"
 CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
 CODEX_REFRESH_SCOPE = "openid profile email"

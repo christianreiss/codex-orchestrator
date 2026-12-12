@@ -46,6 +46,7 @@ describe('config-normalizer constants', () => {
       'gpt-6.1-terra',
       // Accepted for explicit authoring but live-catalog gated (unverified id).
       'gpt-6.1-luna',
+      'gpt-6.3-astra',
       'gpt-6.2-astra',
       'gpt-6-astra',
       'gpt-6-sol',
@@ -67,6 +68,7 @@ describe('config-normalizer constants', () => {
       'gpt-6.1-terra': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
       // Unverified: copies GPT-6 Luna until an account catalog shows it.
       'gpt-6.1-luna': ['low', 'medium', 'high', 'xhigh', 'max'],
+      'gpt-6.3-astra': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
       'gpt-6.2-astra': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
       'gpt-6-astra': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
       'gpt-6-sol': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
@@ -78,6 +80,7 @@ describe('config-normalizer constants', () => {
       'gpt-6.1-sol': 'low',
       'gpt-6.1-terra': 'low',
       'gpt-6.1-luna': 'medium',
+      'gpt-6.3-astra': 'low',
       'gpt-6.2-astra': 'low',
       'gpt-6-astra': 'low',
       'gpt-6-sol': 'medium',

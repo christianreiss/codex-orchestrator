@@ -143,7 +143,7 @@ describe('host fleet model defaults', () => {
       const response = await app.inject({ method: 'POST', url: '/host/model-defaults/codex', headers,
         payload: { model: 'gpt-6-astra', reasoning_effort: 'high' } });
       expect(response.statusCode).toBe(200);
-      expect(response.json()).toMatchObject({ model: 'gpt-6.2-astra', stored_model: 'gpt-6-astra', reasoning_effort: 'high' });
+      expect(response.json()).toMatchObject({ model: 'gpt-6.3-astra', stored_model: 'gpt-6-astra', reasoning_effort: 'high' });
     } finally { await app.close(); }
   });
 });

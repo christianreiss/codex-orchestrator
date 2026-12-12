@@ -21,12 +21,12 @@ RUN apt-get update \
 #
 # The SHA256s are the release assets' published digests. A tag can be moved;
 # a digest cannot, so the download is verified before anything is unpacked.
-ARG CODEX_TAG=rust-v0.175.0
-ARG CODEX_VERSION=0.175.0
+ARG CODEX_TAG=rust-v0.177.3
+ARG CODEX_VERSION=0.177.3
 ARG CODEX_ASSET_AMD64=codex-x86_64-unknown-linux-musl.tar.gz
 ARG CODEX_ASSET_ARM64=codex-aarch64-unknown-linux-musl.tar.gz
-ARG CODEX_SHA256_AMD64=9ed2110b4f0a2792faa7ee5a6bec2c56c14204470affbdef0f03c4c184299c42
-ARG CODEX_SHA256_ARM64=c0a23098ae235cb4336e04fe86a19dc0ffc81bcbcc07f7c1cc5e39dc88e11bad
+ARG CODEX_SHA256_AMD64=bd983f2a0525cef736287e86eccc741b51867252eea891ecc2967ad6c83e191a
+ARG CODEX_SHA256_ARM64=88db59695c8cf9637ae9ac9978e037d969d11c1d862f7e26847af44803746080
 ARG TARGETARCH
 RUN set -euo pipefail; \
     arch="${TARGETARCH:-amd64}"; \

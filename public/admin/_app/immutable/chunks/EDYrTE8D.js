@@ -1,1 +1,0 @@
-import{Hn as e}from"./LVaggNEp.js";var t=`/admin/skill-sources/mattpocock`,n=`https://github.com/mattpocock/skills`,r={get(){return e.get(t)},update(n){return e.post(t,n)},refresh(){return e.post(`${t}/refresh`)}},i={all:[`skills`],source:()=>[`skills`,`source`,`mattpocock`]};export{r as n,i as r,n as t};

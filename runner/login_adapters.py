@@ -267,7 +267,7 @@ class ClaudeAdapter(LoginAdapter):
 class CodexAdapter(LoginAdapter):
     """`codex login --device-auth` with a file credential store.
 
-    0.175.0 (unchanged since 0.172.0) prints a welcome banner, "1. Open this link…" with
+    0.177.3 (unchanged since 0.172.0) prints a welcome banner, "1. Open this link…" with
     https://auth.openai.com/codex/device, then "2. Enter this one-time code
     (expires in 15 minutes)" and the code on the next line, and polls until the
     operator approves. No stdin is read. Failures are one stderr line

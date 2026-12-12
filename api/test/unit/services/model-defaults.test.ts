@@ -152,6 +152,12 @@ describe('ModelDefaultsService', () => {
         live_catalog_required: true,
       },
       {
+        model: 'gpt-6.3-astra',
+        persistent_efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+        default_effort: 'low',
+        min_cli_version: '0.177.1',
+      },
+      {
         model: 'gpt-6.2-astra',
         persistent_efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
         default_effort: 'low',
