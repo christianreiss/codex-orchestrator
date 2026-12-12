@@ -25,6 +25,9 @@ func recordReconnects(t *testing.T, cancel context.CancelFunc, enough func([]tim
 	old := reconnectWait
 	t.Cleanup(func() { reconnectWait = old })
 	reconnectWait = func(ctx context.Context, delay time.Duration) bool {
+		if ctx.Err() != nil {
+			return false // the loop is ending; this is no reconnect
+		}
 		mu.Lock()
 		delays = append(delays, delay)
 		done := enough(delays)

@@ -143,8 +143,7 @@ func (c *daemonConnection) rpc(ctx context.Context, kind string, payload any, ou
 	if err := c.ws.Send(map[string]any{"id": id, "type": kind, "payload": payload}); err != nil {
 		return err
 	}
-	select {
-	case result := <-ch:
+	answer := func(result daemonFrame) error {
 		if result.Error != "" {
 			return &daemonRejection{message: result.Error}
 		}
@@ -152,8 +151,18 @@ func (c *daemonConnection) rpc(ctx context.Context, kind string, payload any, ou
 			return json.Unmarshal(result.Result, out)
 		}
 		return nil
+	}
+	select {
+	case result := <-ch:
+		return answer(result)
 	case <-c.done:
-		return errors.New("daemon connection closed")
+		// An answer that came just before the connection closed still counts.
+		select {
+		case result := <-ch:
+			return answer(result)
+		default:
+			return errors.New("daemon connection closed")
+		}
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-time.After(30 * time.Second):
