@@ -4243,6 +4243,9 @@ move off.
 - Policy passes: every target of a policy or drain move, including drain pull targets and the account a
   returning drain hands its scopes to, is a proven account. A pending `policy`/`drain` request whose target
   lost its proof is retargeted or withdrawn (`readings`).
+  A pass writes only against the binding and pending request it decided on: an `admin`, `host` or `agent`
+  request made meanwhile, also one for the same account, stands and is judged by the next pass. A commit that
+  fails withdraws only the request it was for; when another took its place it answers 409 `account_switch_stale`.
 - Explicit requests (`POST /admin/accounts/scopes/switch`, `POST /auth/sessions/switch-request`, the
   quota-stop resume under `manual`): an unproven target is proven live first, synchronously, within about
   8 s. Not proven: 409 `account_switch_target_unproven` with `proof_gap` and, when a live check ran,

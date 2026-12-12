@@ -104,6 +104,8 @@ interface PolicyScope {
   previous_account_id: number | null;
   switch_modes: SwitchMode[];
   account_switch: Pick<SwitchDirective, 'account_id' | 'reason' | 'requested_at'> | null;
+  /** The row this view was read from: what a policy write must still find. */
+  basis: ScopeBasis;
 }
 
 export interface PoolAccount {
@@ -382,6 +384,19 @@ function agentRowFilter(leases: readonly Lease[], scopeId: string, from: number 
 
 const liveLease = (row: Lease, now: string) => row.ownershipMode === 'connection' || row.expiresAt > now;
 const generationOf = (row: Pick<Lease, 'bindingGeneration'>) => row.bindingGeneration ?? 1;
+
+/** Identifies one switch request: asking again for the same account is another request. */
+const requestKey = (row: Pick<Lease, 'desiredAccountId' | 'desiredReason' | 'desiredAt'>) =>
+  JSON.stringify([row.desiredAccountId ?? null, row.desiredReason ?? null, row.desiredAt ?? null]);
+
+/** The scope state a decision was made on. A write that names it fails (`account_switch_stale`) once any part changed. */
+interface ScopeBasis {
+  accountId: number;
+  generation: number;
+  /** `requestKey` of the pending request (or of none). Absent: whatever is pending may be replaced. */
+  request?: string;
+}
+const basisOf = (row: Lease): ScopeBasis => ({ accountId: row.accountId, generation: generationOf(row), request: requestKey(row) });
 
 /** Bound accounts without a proven target already raised (engine, host, scope, account), with when. */
 const blockedMoves = new Map<string, number>();
@@ -663,7 +678,7 @@ export class AccountSwitchService {
         hostId,
         engine,
         scopeId,
-        { accountId: first.accountId, generation: generationOf(first), desired: first.desiredAccountId },
+        basisOf(first),
         { desiredAccountId: null, desiredReason: null, desiredAt: null },
         this.withdrawal(engine, scopeId, first, 'scope_cannot_switch', 'host', null),
       );
@@ -831,7 +846,7 @@ export class AccountSwitchService {
     hostId: number,
     engine: Engine,
     scopeId: string,
-    expect: { accountId: number; generation: number; desired?: number | null },
+    expect: ScopeBasis,
     changes: Partial<Pick<Lease, 'accountId' | 'bindingGeneration' | 'desiredAccountId' | 'desiredReason' | 'desiredAt' | 'boundAt' | 'boundReason'>>,
     audit: { action: string; details: Record<string, unknown> } | null,
   ): Promise<void> {
@@ -840,7 +855,7 @@ export class AccountSwitchService {
       if (!first) throw new NotFoundError('Account session not found');
       if (first.accountId !== expect.accountId || generationOf(first) !== expect.generation)
         throw new ConflictError('The account binding changed; retry with the current state', 'account_switch_stale');
-      if (expect.desired !== undefined && (first.desiredAccountId ?? null) !== expect.desired)
+      if (expect.request !== undefined && requestKey(first) !== expect.request)
         throw new ConflictError('The pending switch changed', 'account_switch_stale');
     };
     const owner = ownerRuntimeFor(this.db);
@@ -919,7 +934,8 @@ export class AccountSwitchService {
   /**
    * Records a pending switch for a scope. Target `auto` asks the policy (or,
    * failing that, the least-used usable account). Requesting the bound account
-   * clears a pending switch.
+   * clears a pending switch. A policy or drain request never replaces or clears
+   * a request it did not decide on (`basis`); an explicit one replaces any.
    */
   async requestSwitch(input: {
     hostId: number;
@@ -930,12 +946,18 @@ export class AccountSwitchService {
     actor?: string | null;
     /** Why a pending request is being cleared (audit only). */
     withdrawn?: 'requested' | 'readings' | 'expired' | 'target_unavailable' | 'target_unproven' | 'manual';
+    /** The scope as the policy pass read it; derived reasons only. */
+    basis?: ScopeBasis;
   }): Promise<{ bound_account_id: number; binding_generation: number; account_switch: SwitchDirective | null; spends_reserve?: true }> {
     const { hostId, engine, scopeId, reason } = input;
     if (!(await readLiveSwitch(this.db, engine))) throw unsupported();
     const rows = await this.leases({ hostId, engine, scopeId });
     const first = rows[0];
     if (!first) throw new NotFoundError('Account session not found');
+    const explicit = EXPLICIT_REASONS.has(reason);
+    const expect: ScopeBasis = explicit ? { accountId: first.accountId, generation: generationOf(first) } : (input.basis ?? basisOf(first));
+    if (first.accountId !== expect.accountId || generationOf(first) !== expect.generation)
+      throw new ConflictError('The account binding changed; retry with the current state', 'account_switch_stale');
     // A scope with a launch that cannot switch is not asked to; a pending
     // request it already has can still be withdrawn.
     const modes = await this.scopeModes(engine, rows);
@@ -944,7 +966,6 @@ export class AccountSwitchService {
     const pool = await this.pool(engine);
     // Explicit requests (operator, host, agent) may prove an unproven target
     // live, once; policy and drain requests only ever name proven targets.
-    const explicit = EXPLICIT_REASONS.has(reason);
     let target: number | null;
     let liveProven = false;
     if (input.target === 'auto') {
@@ -995,7 +1016,7 @@ export class AccountSwitchService {
           hostId,
           engine,
           scopeId,
-          { accountId: first.accountId, generation },
+          expect,
           { desiredAccountId: null, desiredReason: null, desiredAt: null },
           this.withdrawal(engine, scopeId, first, input.withdrawn ?? 'requested', reason, input.actor ?? null),
         );
@@ -1006,7 +1027,7 @@ export class AccountSwitchService {
       hostId,
       engine,
       scopeId,
-      { accountId: first.accountId, generation },
+      expect,
       { desiredAccountId: target, desiredReason: reason, desiredAt: requestedAt },
       {
         action: 'provider_account.switch_requested',
@@ -1122,7 +1143,8 @@ export class AccountSwitchService {
         hostId,
         engine,
         scopeId,
-        { accountId: session.accountId, generation },
+        // Only the request this commit is for: one made meanwhile stands.
+        basisOf(session),
         { desiredAccountId: null, desiredReason: null, desiredAt: null },
         this.withdrawal(engine, scopeId, session, why, 'host', null, gap),
       );
@@ -1454,7 +1476,7 @@ export class AccountSwitchService {
       const pending = first.desiredAccountId && first.desiredAccountId !== first.accountId
         ? { account_id: first.desiredAccountId, reason: (first.desiredReason as SwitchReason | null) ?? 'admin', requested_at: first.desiredAt ?? null }
         : null;
-      return { ...this.scopeBinding(engine, group, true), account_switch: pending };
+      return { ...this.scopeBinding(engine, group, true), account_switch: pending, basis: basisOf(first) };
     });
   }
 
@@ -1582,7 +1604,7 @@ export class AccountSwitchService {
             : null;
       if (!withdrawn) continue;
       try {
-        await this.requestSwitch({ hostId: scope.host_id, engine, scopeId: scope.scope_id, target: scope.account_id, reason: 'policy', withdrawn });
+        await this.requestSwitch({ hostId: scope.host_id, engine, scopeId: scope.scope_id, target: scope.account_id, reason: 'policy', withdrawn, basis: scope.basis });
         changed = true;
       } catch {
         // A scope that changed meanwhile is looked at again on the next pass.
@@ -1649,13 +1671,13 @@ export class AccountSwitchService {
   }
 
   /** Changes the reason of a pending derived request to the same target, keeping its request time. */
-  private async relabel(engine: Engine, scope: { host_id: number; scope_id: string; account_id: number; binding_generation: number; account_switch: PolicyScope['account_switch'] }, reason: SwitchReason): Promise<void> {
+  private async relabel(engine: Engine, scope: PolicyScope, reason: SwitchReason): Promise<void> {
     const pending = scope.account_switch!;
     await this.updateScope(
       scope.host_id,
       engine,
       scope.scope_id,
-      { accountId: scope.account_id, generation: scope.binding_generation, desired: pending.account_id },
+      scope.basis,
       { desiredReason: reason },
       {
         action: 'provider_account.switch_requested',
@@ -1742,14 +1764,14 @@ export class AccountSwitchService {
         // stale reading right after a switch, or a target whose proof went
         // stale): withdraw it instead of moving.
         try {
-          await this.requestSwitch({ hostId: scope.host_id, engine, scopeId: scope.scope_id, target: scope.account_id, reason: 'policy', withdrawn: 'readings' });
+          await this.requestSwitch({ hostId: scope.host_id, engine, scopeId: scope.scope_id, target: scope.account_id, reason: 'policy', withdrawn: 'readings', basis: scope.basis });
         } catch {
           // Re-evaluated on the next pass.
         }
         continue;
       }
       try {
-        await this.requestSwitch({ hostId: scope.host_id, engine, scopeId: scope.scope_id, target: target.id, reason: move!.reason });
+        await this.requestSwitch({ hostId: scope.host_id, engine, scopeId: scope.scope_id, target: target.id, reason: move!.reason, basis: scope.basis });
         requested += 1;
       } catch {
         // A scope that changed meanwhile is re-evaluated on the next pass.

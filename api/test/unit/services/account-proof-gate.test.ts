@@ -261,6 +261,103 @@ describe('committing a switch', () => {
   });
 });
 
+describe('an operator request made while a policy pass runs', () => {
+  const busyPool = () =>
+    gate({
+      accounts: [{ id: 1, short: 96, weekly: 60 }, { id: 2, short: 5, weekly: 10 }, { id: 3, short: 30, weekly: 40 }],
+      scopes: [{ lease: 'lease-1', scope: 'scope-1', account: 1 }],
+    });
+  const operatorAsks = (f: ReturnType<typeof gate>, target: number) =>
+    new AccountSwitchService(f.db, f.keyring).requestSwitch({ hostId: HOST, engine: 'claude', scopeId: 'scope-1', target, reason: 'admin', actor: 'operator@example.test' });
+  /** Runs `between` once, right before the service's own call of `method`. */
+  const before = (service: AccountSwitchService, method: string, between: () => Promise<unknown>, nth = 1) => {
+    const target = service as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    const original = target[method]!.bind(service);
+    let calls = 0;
+    target[method] = async (...args) => {
+      if (++calls === nth) await between();
+      return original(...args);
+    };
+  };
+
+  it('stands when it lands after the pass read the scope', async () => {
+    const f = busyPool();
+    const pass = new AccountSwitchService(f.db, f.keyring);
+    before(pass, 'requestSwitch', () => operatorAsks(f, 3));
+    expect(await pass.evaluate('claude')).toBe(0);
+    expect(f.lease('lease-1')).toMatchObject({ accountId: 1, desiredAccountId: 3, desiredReason: 'admin' });
+    expect(f.audits('provider_account.switch_requested')).toHaveLength(1);
+  });
+
+  it('stands when it lands while the pass reads the pool for its own request', async () => {
+    const f = busyPool();
+    const pass = new AccountSwitchService(f.db, f.keyring);
+    before(pass, 'pool', () => operatorAsks(f, 3), 2);
+    expect(await pass.evaluate('claude')).toBe(0);
+    expect(f.lease('lease-1')).toMatchObject({ desiredAccountId: 3, desiredReason: 'admin' });
+  });
+
+  it('is not withdrawn with the policy request for the same account it replaced', async () => {
+    const f = busyPool();
+    await new AccountSwitchService(f.db, f.keyring).evaluate('claude');
+    expect(f.lease('lease-1')).toMatchObject({ desiredAccountId: 2, desiredReason: 'policy' });
+    // Nothing asks for the move any more: the next pass withdraws its own request.
+    await mutateOwnerState(f.owner, {
+      kind: 'test.usage.patch',
+      payload: {},
+      prepare: (ctx) => {
+        stageUpdate(ctx, 'claudeUsageSnapshots', 1 as never, { fiveHourUsedPercent: 5, sevenDayUsedPercent: 5 } as never);
+        return null;
+      },
+    });
+    const pass = new AccountSwitchService(f.db, f.keyring);
+    before(pass, 'requestSwitch', () => operatorAsks(f, 2));
+    await pass.evaluate('claude');
+    expect(f.lease('lease-1')).toMatchObject({ desiredAccountId: 2, desiredReason: 'admin' });
+    expect(f.audits('provider_account.switch_withdrawn')).toHaveLength(0);
+  });
+
+  it('keeps its own reason when the pass relabels a pending request for the same account', async () => {
+    const f = busyPool();
+    const pass = new AccountSwitchService(f.db, f.keyring);
+    await pass.evaluate('claude');
+    await startDrain(f.db, {
+      engine: 'claude', accountId: 2, account: (await pass.pool('claude')).find((a) => a.id === 2),
+      policy: await readAccountPolicy(f.db, 'claude'), limitPercent: 95, actor: 'operator@example.test',
+    });
+    before(pass, 'relabel', () => operatorAsks(f, 2));
+    await pass.evaluate('claude');
+    expect(f.lease('lease-1')).toMatchObject({ desiredAccountId: 2, desiredReason: 'admin' });
+  });
+
+  it('is followed by no move back when the switch already happened', async () => {
+    const f = busyPool();
+    const pass = new AccountSwitchService(f.db, f.keyring);
+    before(pass, 'requestSwitch', async () => {
+      await operatorAsks(f, 3);
+      await new AccountSwitchService(f.db, f.keyring).commitSwitch({ hostId: HOST, engine: 'claude', sessionId: 'lease-1', scopeId: 'scope-1', accountId: 3, generation: 1 });
+    });
+    expect(await pass.evaluate('claude')).toBe(0);
+    expect(f.lease('lease-1')).toMatchObject({ accountId: 3, desiredAccountId: null });
+  });
+
+  it('survives the failed commit of the request it replaced', async () => {
+    const f = busyPool();
+    const switches = new AccountSwitchService(f.db, f.keyring);
+    await switches.evaluate('claude');
+    await expect(
+      switches.commitSwitch({
+        hostId: HOST, engine: 'claude', sessionId: 'lease-1', scopeId: 'scope-1', accountId: 2, generation: 1,
+        prepareTarget: async () => {
+          await operatorAsks(f, 3);
+          throw new ApiError('refresh refused', { status: 401, code: 'grok_login_required' });
+        },
+      }),
+    ).rejects.toMatchObject({ status: 409, code: 'account_switch_stale' });
+    expect(f.lease('lease-1')).toMatchObject({ accountId: 1, desiredAccountId: 3, desiredReason: 'admin' });
+  });
+});
+
 describe('launch selection', () => {
   it('prefers a proven account and falls back to the stored verdict, flagged, when none is proven', async () => {
     const f = gate({ accounts: [{ id: 1, short: 5, weekly: 5, checkedAgo: 2 * HOUR }, { id: 2, short: 60, weekly: 60 }] });
