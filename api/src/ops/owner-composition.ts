@@ -1,6 +1,7 @@
 import { startMediaResultWatch } from '../services/agent-chat/media-watch.js';
 import { watchOwnerStateLimits } from '../control-plane/state/limits.js';
 import { withOwnerBackgroundScope } from '../control-plane/state/runtime.js';
+import { startAgedRecordsWorker } from './aged-records-worker.js';
 import { startOwnerWorker } from './owner-worker.js';
 import { expireRebootHandoffs } from '../services/reboot-handoffs.js';
 import { flushGatewayKeyUsage } from '../services/gateway-key-usage.js';
@@ -62,6 +63,7 @@ export async function composeOwnerServices(
     },
     error: (err) => app.log.error({ err }, 'reboot handoff expiry failed'),
   });
+  startAgedRecordsWorker(app, ctx.db);
   await createWrapperSigningKeyService(ctx).allActive();
   const insecure = new InsecureWindowAdminService({ ...ctx, events: makeAdminEventsWriter(ctx.db) });
   const providerUsage = createProviderUsageCommands(ctx.db, ctx.env, ctx.keyring);

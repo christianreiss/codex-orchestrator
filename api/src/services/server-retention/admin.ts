@@ -13,6 +13,7 @@ import { ownerRetention } from './owner.js';
 import { RETENTION_FAMILIES } from './deadlines.js';
 import { coldPreview } from './cold.js';
 import {
+  AGED_RECORD_DAYS,
   INTERNAL_RECEIPT_DAYS,
   RECEIPT_RECORD_DAYS,
   RECEIPT_RESULT_DAYS,
@@ -39,6 +40,8 @@ export function retentionStatus(db: Database) {
       receipt_result_days: RECEIPT_RESULT_DAYS,
       receipt_record_days: RECEIPT_RECORD_DAYS,
       internal_receipt_days: INTERNAL_RECEIPT_DAYS,
+      transfer_days: AGED_RECORD_DAYS,
+      git_days: AGED_RECORD_DAYS,
       docker_max_files: 3,
       docker_file_mb: 10,
       docker_age_limit: false,

@@ -824,10 +824,11 @@ export class GitDirectorService {
    * `sweepPinsLocked` in agent-messaging/conference.ts — a timer nobody can observe is
    * worse than work done by whoever next looks.
    *
-   * Nothing is deleted. An expired registration keeps its row so `git_list` and
-   * the console can still show that somebody WAS here and when they were last
+   * Nothing is deleted here. An expired registration keeps its row so `git_list`
+   * and the console can still show that somebody WAS here and when they were last
    * seen; a registration that silently disappeared would read as an empty clone,
-   * which is a worse lie than a stale one.
+   * which is a worse lie than a stale one. Rows unused for 90 days leave through
+   * `ops/aged-records-worker.ts`.
    */
   async reconcileOwned(): Promise<void> {
     if (!this.snapshot()) return;
@@ -1019,7 +1020,7 @@ export class GitDirectorService {
   }
 
   /**
-   * Archive, never delete. No notice goes out: by construction nobody is
+   * Archive only. No notice goes out: by construction nobody is
    * registered in the clone, so there is no audience; the console and any
    * open listing are invalidated instead.
    */

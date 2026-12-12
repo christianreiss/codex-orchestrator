@@ -2218,6 +2218,7 @@ export const gitMergeRequests = mysqlTable(
     leaseIdx: index('idx_git_merge_requests_lease').on(t.cloneId, t.targetBranch, t.verdict, t.completedAt),
     worktreeIdx: index('idx_git_merge_requests_worktree').on(t.worktreeId, t.requestedAt),
     recentIdx: index('idx_git_merge_requests_recent').on(t.cloneId, t.requestedAt),
+    completedIdx: index('idx_git_merge_requests_completed').on(t.completedAt),
   }),
 );
 
@@ -2268,7 +2269,7 @@ export const agentTransfers = mysqlTable(
     expectedSha256: char('expected_sha256', { length: 64 }),
     /** Relative to DATA_ROOT, e.g. `transfers/ab/ab12…`. */
     storagePath: varchar('storage_path', { length: 512 }).notNull(),
-    /** `uploading` | `live` | `expired` | `deleted`. Rows are never removed; bytes are. */
+    /** `uploading` | `live` | `expired` | `deleted`. The bytes leave first, the row 90 days later. */
     status: varchar('status', { length: 32 }).notNull(),
     sourceHostId: bigint('source_host_id', { mode: 'number', unsigned: true }),
     uploadedBy: varchar('uploaded_by', { length: 255 }),

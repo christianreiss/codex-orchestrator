@@ -1690,14 +1690,16 @@ All four engine config GET/store routes share the revision contract: `revision` 
   registration, no open merge request (lease or wait) and no activity (its `last_seen_at`/`updated_at`, or any
   registration's or request's timestamps) for `GIT_DIRECTOR_CLONE_ARCHIVE_DAYS` (default 14) is **archived** by the
   same read/tick sweep, inside the same serialized owner command (or locked SQL transaction) as the rest of the
-  sweep: `git_clones.archived_at` is set and nothing is deleted. Archived clones are hidden from `git_list` (even
+  sweep: `git_clones.archived_at` is set and nothing is deleted yet. Archived clones are hidden from `git_list` (even
   with `include_idle`), the console listing and the AGENTS.md clone count; `git_list` reports them as
   `archived_omitted` and lists them with `include_archived: true` (entries then carry `archived_at`). The caller's
   own checkout and scope `clone` are always shown. A returning agent needs no extra step: `git_register` for the
   same clone (also when `clone_dir` is omitted, which resolves through the archived mapping) or a `git_join`/heartbeat
   that brings a retired registration back revives the same clone row with its registrations and merge history;
   `git_register` then reports `clone_unarchived: true`. Path exclusion is unchanged: an archived clone by definition
-  holds no live registration. Owner-mode merge grants expire after 15 minutes and
+  holds no live registration. 90 days after their last use a daily worker deletes completed merge requests, then
+  retired registrations (not while their session is open or a merge request names them), then clones without either;
+  a later `git_register` starts a new clone row. Owner-mode merge grants expire after 15 minutes and
   `git_merge_status` never extends them; an expired grant requires a new request.
   An API restart marks connection-owned registrations `uncertain`/`owner_restart`.
   Read/tick reconciliation automatically restores `owner_restart`/`disconnected`
@@ -7198,8 +7200,9 @@ Current runtime state and command/receipt semantics are specified in [control-pl
 
 `GET /admin/server-retention` (`settings.read`) returns effective policy, opaque
 revision, validation limits, bounded run status, deadline obligations and fixed
-receipt (`receipt_result_days`, `receipt_record_days`, `internal_receipt_days`) and
-Docker-log retention facts. Policy writes use
+receipt (`receipt_result_days`, `receipt_record_days`, `internal_receipt_days`), record
+(`transfer_days`, `git_days`) and Docker-log retention facts. Ended transfers and unused
+Git Director records leave after 90 days whether or not `armed` is set. Policy writes use
 `POST /admin/server-retention` (`settings.manage`), with `{policy,expected_revision}`.
 Allowed policy fields are `audit_days` and `quota_days` (integers 1–3650),
 `history_hours` (1–87600), and `armed` (boolean). A stale revision returns 409

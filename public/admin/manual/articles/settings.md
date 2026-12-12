@@ -434,7 +434,8 @@ chosen interval. A completed cleanup means the guarded pass finished.
 External command results expire after 14 days. Their request IDs and checksums
 remain for 180 days to prevent duplicate execution: a repeat in that time returns
 an explicit expired-result error rather than running again. Unreferenced internal receipts
-expire after seven days. Account credentials, auth-generation protection,
+expire after seven days. Ended transfers and unused Git Director records leave 90
+days after their last use, whether or not automatic cleanup is on. Account credentials, auth-generation protection,
 library version limits and host-specific transcript rules are separate.
 
 API/MySQL diagnostic logs rotate at three 10 MB files per container. This is a
