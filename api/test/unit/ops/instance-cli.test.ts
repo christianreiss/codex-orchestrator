@@ -100,6 +100,18 @@ elif 'up' in a:
   return { dir, repo, data, env, log, git, run, calls };
 }
 
+/** A bare repository with the fixture's main, whose `stable` is at `commit`. */
+function publish(f: ReturnType<typeof fixture>, commit: string | null, name = 'remote.git') {
+  const remote = join(f.dir, name);
+  const clone = spawnSync('git', ['clone', '--bare', f.repo, remote], { env: f.env, encoding: 'utf8' });
+  expect(clone.status, clone.stderr).toBe(0);
+  if (commit) {
+    const stable = spawnSync('git', ['-C', remote, 'branch', 'stable', commit], { env: f.env, encoding: 'utf8' });
+    expect(stable.status, stable.stderr).toBe(0);
+  }
+  return remote;
+}
+
 function upstream(f: ReturnType<typeof fixture>, deployExit = 0) {
   // Commit a lightweight deploy fixture. The real helper's contracts are tested
   // separately; this suite checks CLI dispatch and re-exec after Git updates.
@@ -119,15 +131,80 @@ exit ${deployExit}
   f.git('add', 'upstream-marker', 'bin/orchestrator');
   f.git('commit', '-m', 'next');
   const target = f.git('rev-parse', 'HEAD');
-  const remote = join(f.dir, 'remote.git');
-  const clone = spawnSync('git', ['clone', '--bare', f.repo, remote], { env: f.env, encoding: 'utf8' });
-  expect(clone.status, clone.stderr).toBe(0);
+  // main is always one commit further than stable: that commit has no green CI
+  // run, so no update may ever pick it up.
+  f.git('commit', '--allow-empty', '-m', 'not tested yet');
+  const remote = publish(f, target);
   // Only a disposable fixture is reset; never the shared workspace.
   f.git('reset', '--hard', previous);
   return { previous, target, remote, deployLog: join(f.dir, 'deploy.log') };
 }
 
 afterEach(() => { for (const dir of fixtures.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+
+describe('deploy.sh deploys only what stable contains', () => {
+  const ARGS = ['--skip-wrappers', '--no-cleanup', '--no-wait', '--service', 'api', '--skip-git'];
+  function deployable() {
+    const f = fixture();
+    const chown = join(f.dir, 'mock/chown');
+    writeFileSync(chown, '#!/bin/sh\nexit 0\n');
+    chmodSync(chown, 0o755);
+    const tested = f.git('rev-parse', 'HEAD');
+    f.git('commit', '--allow-empty', '-m', 'not tested yet');
+    f.git('remote', 'add', 'github', publish(f, tested));
+    const deploy = (...extra: string[]) => spawnSync('bash', [join(f.repo, 'scripts/deploy.sh'), ...ARGS, ...extra],
+      { cwd: f.dir, env: f.env, encoding: 'utf8', timeout: 15000 });
+    const touched = () => f.calls().some((c) => ['build', 'up', 'run', 'stop'].some((verb) => c.args.includes(verb)));
+    return { f, tested, deploy, touched };
+  }
+
+  it('refuses an untested commit before it changes anything, also with --skip-git', () => {
+    const { f, deploy, touched } = deployable();
+    const env = readFileSync(join(f.repo, '.env'), 'utf8');
+    const r = deploy();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('is not in stable');
+    expect(r.stderr).toContain('--allow-untested-commit');
+    expect(touched()).toBe(false);
+    expect(readFileSync(join(f.repo, '.env'), 'utf8')).toBe(env);
+  });
+
+  it('deploys a commit stable has moved past', () => {
+    const { f, tested, deploy } = deployable();
+    f.git('reset', '--hard', `${tested}`);
+    const github = f.git('remote', 'get-url', 'github');
+    expect(spawnSync('git', ['-C', github, 'branch', '-f', 'stable', 'main'], { env: f.env }).status).toBe(0);
+    const r = deploy();
+    expect(r.status, r.stderr).toBe(0);
+  });
+
+  it('refuses tracked changes on top of a tested commit', () => {
+    const { f, tested, deploy, touched } = deployable();
+    f.git('reset', '--hard', tested);
+    writeFileSync(join(f.repo, 'bin/setup.sh'), '# changed\n');
+    const r = deploy();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('uncommitted changes');
+    expect(touched()).toBe(false);
+  });
+
+  it('refuses when stable cannot be read', () => {
+    const { f, deploy, touched } = deployable();
+    f.git('remote', 'set-url', 'github', join(f.dir, 'missing.git'));
+    const r = deploy();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('could not fetch branch stable');
+    expect(touched()).toBe(false);
+  });
+
+  it('takes the named emergency flag and says what it skipped', () => {
+    const { f, deploy } = deployable();
+    f.git('remote', 'set-url', 'github', join(f.dir, 'missing.git'));
+    const r = deploy('--allow-untested-commit');
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain('WARNING: --allow-untested-commit');
+  });
+});
 
 describe('local instance CLI', () => {
   it('keeps writable fixtures private when their source paths are symlinks', () => {
@@ -275,6 +352,7 @@ describe('local instance CLI', () => {
     expect(start.args).toContain('caddy');
     expect(start.args).toContain('media-worker');
     expect(start.env_file).toBe(join(f.repo, '.env.local'));
+    f.git('remote', 'add', 'github', publish(f, f.git('rev-parse', 'HEAD')));
     // The real deploy helper fails intentionally at this mock's missing active
     // signer, but its Compose configuration must already be identical.
     const deploy = spawnSync('bash', [join(f.repo, 'scripts/deploy.sh'), '--skip-git', '--no-cleanup'],
@@ -297,10 +375,9 @@ describe('local instance CLI', () => {
     f.git('add', 'source-update');
     f.git('commit', '-m', 'source update');
     const target = f.git('rev-parse', 'HEAD');
+    const remote = publish(f, target);
+    f.git('remote', 'add', 'github', remote);
     if (!skipGit) {
-      const remote = join(f.dir, 'source-remote.git');
-      const cloned = spawnSync('git', ['clone', '--bare', f.repo, remote], { env: f.env, encoding: 'utf8' });
-      expect(cloned.status, cloned.stderr).toBe(0);
       // Reset only this disposable fixture to exercise a real fast-forward.
       f.git('reset', '--hard', previous);
       f.git('remote', 'add', 'origin', remote);
@@ -319,7 +396,7 @@ describe('local instance CLI', () => {
     expect(build.build_dirty).toBe('false');
   });
 
-  it('updates from pinned main, re-execs and retries without copying instance data', () => {
+  it('updates to stable and not to main, re-execs and retries without copying instance data', () => {
     const f = fixture();
     const u = upstream(f);
     // The github remote is independent of origin/upstream.
@@ -333,6 +410,38 @@ describe('local instance CLI', () => {
     expect(f.run(['update', '--repo-url', u.remote], { MOCK_DEPLOY_LOG: u.deployLog }).status).toBe(0);
     expect(f.calls().some(call => call.args.some(arg => arg.includes('mysqldump')))).toBe(false);
     expect(existsSync(join(f.data, 'backups'))).toBe(false);
+  });
+
+  it('refuses an update source without a stable branch instead of falling back to main', () => {
+    const f = fixture();
+    const u = upstream(f);
+    f.git('fetch', u.remote, 'main');
+    const remote = join(f.dir, 'main-only.git');
+    expect(spawnSync('git', ['clone', '--bare', '--single-branch', '--branch', 'main', u.remote, remote], { env: f.env }).status).toBe(0);
+    const r = f.run(['update', '--repo-url', remote], { MOCK_DEPLOY_LOG: u.deployLog });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('could not fetch branch stable');
+    expect(f.git('rev-parse', 'HEAD')).toBe(u.previous);
+    expect(existsSync(u.deployLog)).toBe(false);
+  });
+
+  it('says so when the checkout is ahead of stable', () => {
+    const f = fixture();
+    const u = upstream(f);
+    f.git('fetch', u.remote, 'main');
+    f.git('merge', '--ff-only', 'FETCH_HEAD');
+    const r = f.run(['update', '--repo-url', u.remote], { MOCK_DEPLOY_LOG: u.deployLog });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('already ahead of stable');
+    expect(existsSync(u.deployLog)).toBe(false);
+  });
+
+  it('checks the deploy against the repository the update came from', () => {
+    const f = fixture();
+    const u = upstream(f);
+    const r = f.run(['update', '--repo-url', u.remote], { MOCK_DEPLOY_LOG: u.deployLog });
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(u.deployLog, 'utf8')).toContain(`--stable-url ${u.remote}`);
   });
 
   it('keeps the same update lock across a release checkout alias', () => {
@@ -448,6 +557,7 @@ instance_compose up -d --wait --wait-timeout 90
   const target = f.git('rev-parse', 'HEAD');
   const remote = join(f.dir, 'docker-remote.git');
   expect(spawnSync('git', ['clone', '--bare', f.repo, remote], { env: f.env }).status).toBe(0);
+  expect(spawnSync('git', ['-C', remote, 'branch', 'stable', target], { env: f.env }).status).toBe(0);
   f.git('reset', '--hard', previous);
   const env = { ...f.env, PATH: process.env.PATH };
   const composeArgs = ['compose', '-p', project, '--project-directory', f.repo, '-f', join(f.repo, 'docker-compose.yml')];

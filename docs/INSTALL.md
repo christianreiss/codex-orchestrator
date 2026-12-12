@@ -278,7 +278,7 @@ bin/orchestrator start                       # start existing images; await read
 bin/orchestrator stop                        # retain containers, networks and data
 bin/orchestrator status                      # revision, services, health, readiness
 bin/orchestrator status --json               # one JSON object on stdout
-bin/orchestrator update                      # GitHub main, rebuild and restart
+bin/orchestrator update                      # GitHub's stable, rebuild and restart
 bin/orchestrator status --env-file .env.local
 bin/orchestrator start --profile caddy
 ```
@@ -306,12 +306,17 @@ a database; an incomplete installation should resume `setup`.
 
 ### Updating and recovery
 
-`update` fetches `main` from the checkout's `github` remote, falling back to
-`https://github.com/christianreiss/codex-orchestrator.git`. Override the source
-with `update --repo-url URL`; neither `origin` nor upstream configuration is
-changed. It requires a clean `main` branch and refuses local commits absent
+`update` fetches the branch `stable` from the checkout's `github` remote, falling
+back to `https://github.com/christianreiss/codex-orchestrator.git`. CI moves
+`stable` to a commit of `main` once every check has passed for it; `update` never
+follows `main` itself. Override the source with `update --repo-url URL`, which
+needs a `stable` branch too; neither `origin` nor upstream configuration is
+changed. It requires a clean local `main` branch and refuses local commits absent
 from the fetched branch, divergence and untracked files. It never stashes,
 resets or rebases local work.
+
+A fresh clone of `main` can be ahead of `stable`. `update` then says so and
+changes nothing; it works again once `stable` contains that commit.
 
 The command pins the fetched revision, starts MySQL if necessary, fast-forwards
 and re-executes the updated CLI under the same lock. The deploy helper builds
@@ -355,14 +360,21 @@ deploy helper remains available for service-specific or upstream-based delivery:
 scripts/deploy.sh
 ```
 
-It checks the git worktree, fast-forwards from the configured upstream,
-quiesces writers for cutover, builds the compose services, restarts with
+It checks the git worktree, fast-forwards from the configured upstream, checks
+that CI passed for the commit, quiesces writers for cutover, builds the compose services, restarts with
 `--wait` (bounded by the startup budget above) when supported, verifies MySQL,
 `auth-runner` and `/healthz`, scans
 fresh logs for critical failures, and prunes unused Docker build artifacts. Add
 `--caddy` when this checkout owns the bundled Caddy profile, `--service api` for
-an API-only restart, or `--skip-git` only when intentionally deploying a local
-uncommitted tree.
+an API-only restart, or `--skip-git` to deploy the checkout as it is, without a
+pull.
+
+The deploy refuses a commit that GitHub's `stable` does not contain, uncommitted
+changes, and a `stable` it cannot fetch, before it changes anything. `--skip-git`
+does not change that. Wait for CI on `main`, or, in an emergency that cannot wait,
+pass `--allow-untested-commit`. `--stable-url URL` reads `stable` from another
+repository, for an installation that follows its own fork. A new wrapper version
+is started once on this machine (`cxx --version`) before it is published.
 
 It creates no database dump, storage archive, credential copy or rollback image
 tag. Backups belong to the host backup system and git is the rollback: deploy an
@@ -484,8 +496,7 @@ running old and new anchors side by side until every client has the new one.
 
 - `scripts/deploy.sh` creates no backups and no rollback image tags. It
   quiesces writers and keeps only private recovery metadata, deleted after a
-  verified deploy (see `docs/owner-cutover.md`). This differs from
-  `bin/orchestrator update`, whose rollback bundle is described above.
+  verified deploy (see `docs/owner-cutover.md`).
 - For external backups, retain the matching database, `.env` (including the
   encryption key every secretbox column depends on), and `${DATA_ROOT}/store`,
   which holds wrapper artifacts and live file-transfer payloads. A database

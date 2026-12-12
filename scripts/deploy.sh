@@ -8,6 +8,10 @@ INSTANCE_ROOT="$repo_root"
 source "$repo_root/bin/lib/instance-compose.sh"
 source "$repo_root/bin/lib/owner-cutover.sh"
 source "$repo_root/bin/lib/advisor-deploy.sh"
+# shellcheck source=bin/lib/stable.sh
+source "$repo_root/bin/lib/stable.sh"
+# shellcheck source=bin/lib/wrapper-check.sh
+source "$repo_root/bin/lib/wrapper-check.sh"
 declare -a INSTANCE_PROFILES=()
 instance_env_path
 
@@ -17,6 +21,8 @@ pull_rebase=0
 skip_git=0
 no_wait=0
 skip_wrappers=0
+allow_untested_commit=0
+stable_url=""
 wrappers_published=0
 staged_wrapper_dir=""
 staged_wrapper_root=""
@@ -40,7 +46,16 @@ Options:
   --service NAME       Deploy only the named compose service. Repeatable.
   --no-wait            Do not pass docker compose up --wait.
   --skip-wrappers      Do not build/publish the cxx wrapper matrix.
+  --stable-url URL     Read the branch stable from URL instead of GitHub.
+  --allow-untested-commit
+                       Emergency only: deploy although CI has not passed.
   -h, --help           Show this help.
+
+Tested commits only:
+  CI on GitHub moves the branch stable to a commit once every check passed. The
+  deploy fetches it and refuses a commit it does not contain, uncommitted
+  changes, and a stable it cannot read. --skip-git does not change that.
+  --allow-untested-commit does, for an emergency that cannot wait for CI.
 
 Wrappers:
   When the api is deployed, the cxx wrapper matrix is built in the
@@ -104,6 +119,14 @@ while [[ $# -gt 0 ]]; do
     --skip-wrappers)
       skip_wrappers=1
       ;;
+    --allow-untested-commit)
+      allow_untested_commit=1
+      ;;
+    --stable-url)
+      [[ $# -ge 2 && -n "$2" ]] || fail "--stable-url requires a value"
+      stable_url="$2"
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -161,6 +184,25 @@ if [[ "${skip_git}" -eq 0 ]]; then
 else
   log "skipping git checks"
 fi
+
+# Runs after the pull and before anything is written, and also for --skip-git:
+# bin/orchestrator update passes that flag.
+require_tested_commit() {
+  local head stable
+  if [[ "${allow_untested_commit}" -eq 1 ]]; then
+    log "WARNING: --allow-untested-commit: deploying without checking that CI passed"
+    return 0
+  fi
+  head="$(git rev-parse HEAD 2>/dev/null)" || fail "not a git checkout, so CI cannot vouch for it; --allow-untested-commit overrides this"
+  git diff --quiet --ignore-submodules HEAD -- \
+    || fail "the worktree has uncommitted changes, which CI never saw; --allow-untested-commit overrides this"
+  stable="$(stable_fetch "$(stable_source "${stable_url}")")" \
+    || fail "could not fetch branch stable to check ${head}; --allow-untested-commit overrides this"
+  git merge-base --is-ancestor "${head}" "${stable}" \
+    || fail "${head} is not in stable (${stable}): CI has not passed for it. Wait for the run on GitHub main; --allow-untested-commit overrides this in an emergency"
+  log "CI passed for ${head} (contained in stable)"
+}
+require_tested_commit
 
 # The auth-login sidecar (console sign-in) and the API authenticate with this.
 # Installs older than the sidecar have no value, so generate one into the env
@@ -373,6 +415,9 @@ publish_wrappers() {
     grep -aFq "${key_b64}" "${stage}/out/cxx/${plat}/v${version}/cxx" \
       || fail "staged ${plat} binary does not embed the active signing key; refusing to publish"
   done
+
+  wrapper_native_check "${stage}/out" "${version}" \
+    || fail "the new cxx ${version} does not start on this machine; nothing was published and the running API was not stopped"
 
   staged_wrapper_root="$root"
   log "verifying cxx ${version} and served rollback history before API quiescence"
