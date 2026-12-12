@@ -61,7 +61,6 @@ function keyRow(overrides: Row): Row {
     name: 'seeded',
     keyPrefix: 'sk-xxx-000000000...',
     keyHash: sha256Hex(`seed-${String(overrides.id)}`),
-    keyEnc: null,
     adminUserId: null,
     isActive: 1,
     useCount: 0,
@@ -144,8 +143,10 @@ describe.each(SURFACES)('/admin/$surface/keys', ({ surface, engine, prefix }) =>
       updated_at: expect.any(String),
     });
     const stored = db.tables.get(openaiApiKeys)!.find((row) => row.id === record.id)!;
-    expect(stored).toMatchObject({ engine, keyHash: sha256Hex(key), keyEnc: expect.any(String) });
-    expect(stored.keyEnc).not.toContain(key);
+    expect(stored).toMatchObject({ engine, keyHash: sha256Hex(key) });
+    // Nothing the key could be read back from is stored.
+    expect(Object.keys(stored).filter((column) => /enc/i.test(column) && column !== 'backendEngine')).toEqual([]);
+    expect(JSON.stringify(stored)).not.toContain(key);
 
     expect((await app.inject(base)).json().data).toEqual([record]);
 

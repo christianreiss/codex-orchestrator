@@ -22,7 +22,7 @@ async function buildApp() {
 describe('Grok engine administration', () => {
   it('issues only Grok keys and exposes their safe metadata as the established array contract', async () => {
     const { app, db } = await buildApp();
-    db.tables.set(openaiApiKeys, [{ id: 99, engine: 'codex', keyEnc: 'other-secret', keyHash: 'other-hash', isActive: 1 }]);
+    db.tables.set(openaiApiKeys, [{ id: 99, engine: 'codex', keyHash: 'other-hash', isActive: 1 }]);
     const created = await app.inject({ method: 'POST', url: '/admin/grok/keys', payload: { name: 'Grok integration' } });
     expect(created.statusCode).toBe(200);
     const { key, record } = created.json();
@@ -30,7 +30,7 @@ describe('Grok engine administration', () => {
     expect(record).toMatchObject({ name: 'Grok integration', engine: 'grok', is_active: true });
     const listed = (await app.inject({ method: 'GET', url: '/admin/grok/keys' })).json().data;
     expect(listed).toEqual([expect.objectContaining({ id: record.id, engine: 'grok' })]);
-    expect(JSON.stringify(listed)).not.toMatch(/keyEnc|keyHash|other-secret/);
+    expect(JSON.stringify(listed)).not.toMatch(/keyHash|other-hash/);
     expect(JSON.stringify(listed)).not.toContain(key);
     expect((await app.inject({ method: 'POST', url: `/admin/grok/keys/${record.id}/toggle`, payload: { active: false } })).statusCode).toBe(200);
     expect((await app.inject({ method: 'GET', url: '/admin/grok/keys' })).json().data[0].is_active).toBe(false);

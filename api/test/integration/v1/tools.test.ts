@@ -35,7 +35,7 @@ async function harness(answers: string[], engine: Engine = 'claude') {
   const adapter = new RunnerOpenAiAdapter({ engine, execUrl: 'http://runner/exec', sharedSecret: 's', timeoutSeconds: 60, authSnapshot: async () => ({ tokens: {} }) });
   const app = Fastify({ logger: false });
   const keyRecord = {
-    id: 1, name: 'tools', keyPrefix: KEY.slice(0, 16), keyHash: sha256(KEY), keyEnc: null, adminUserId: null,
+    id: 1, name: 'tools', keyPrefix: KEY.slice(0, 16), keyHash: sha256(KEY), adminUserId: null,
     isActive: 1, useCount: 0, lastUsedAt: null, expiresAt: null, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
     engine: 'codex', backendEngine: null, source: null, fallback: null, providerKeyId: null,
   } as OpenaiApiKey;

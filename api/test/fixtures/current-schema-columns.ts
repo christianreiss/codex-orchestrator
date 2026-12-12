@@ -316,5 +316,10 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   )
     throw new Error('Migration 0184 agent role drop inventory changed; cannot project the bootstrap schema');
   for (const table of droppedRoles) tables.delete(table);
+  // Migration 0185 drops the encrypted gateway key copy.
+  const keyCopy = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0185_drop_gateway_key_copy.sql'), 'utf8');
+  if (!/'ALTER TABLE openai_api_keys DROP COLUMN key_enc'/.test(keyCopy))
+    throw new Error('Migration 0185 gateway key copy inventory changed; cannot project the bootstrap schema');
+  tables.get('openai_api_keys')!.delete('key_enc');
   return tables;
 }

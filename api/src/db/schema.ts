@@ -1516,7 +1516,6 @@ export const openaiApiKeys = mysqlTable(
     name: varchar('name', { length: 255 }).notNull(),
     keyPrefix: varchar('key_prefix', { length: 20 }).notNull(),
     keyHash: char('key_hash', { length: 64 }).notNull(),
-    keyEnc: longtext('key_enc'),
     adminUserId: bigint('admin_user_id', { mode: 'number', unsigned: true }),
     isActive: tinyint('is_active').notNull().default(1),
     useCount: bigint('use_count', { mode: 'number', unsigned: true }).notNull().default(0),

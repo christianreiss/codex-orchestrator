@@ -8,7 +8,6 @@ import { and, desc, eq, gt, isNull, or } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { openaiApiKeys, type OpenaiApiKey } from '../db/schema.js';
 import { Keyring } from '../security/keyring.js';
-import { encrypt as encryptSecret } from '../security/secret-box.js';
 import { sha256 } from '../security/hash.js';
 import { nowIso } from '../util/timestamp.js';
 import { ENGINE_CODEX, type Engine } from '../util/engine.js';
@@ -52,7 +51,7 @@ export interface UpdateKeyChanges {
   providerKeyId?: number | null;
 }
 
-type KeyRecord = Omit<OpenaiApiKey, 'keyHash' | 'keyEnc'>;
+type KeyRecord = Omit<OpenaiApiKey, 'keyHash'>;
 
 export interface UpdatedKey {
   record: OpenaiApiKey;
@@ -90,7 +89,7 @@ export class OpenAiKeyService {
 
   /**
    * Issue a fresh API key. The raw value is returned exactly once; only its
-   * sha256 hash and an `sbox:v1` envelope copy are stored.
+   * sha256 hash is stored.
    */
   async issue(input: CreateKeyInput): Promise<IssuedKey> {
     const name = input.name.trim();
@@ -102,14 +101,13 @@ export class OpenAiKeyService {
     const raw = randomBytes(32).toString('hex');
     const key = `${input.prefix ?? ({ codex: OPENAI_KEY_PREFIX, claude: 'sk-ant-', grok: 'sk-cgx-', kimi: 'sk-ckx-' } satisfies Record<Engine, string>)[engine]}${raw}`;
     const keyHash = sha256(key);
-    const keyEnc = encryptSecret(key, this.deps.keyring);
     const prefix = `${key.slice(0, 16)}...`;
     const now = nowIso();
 
     const owner=ownerRuntimeFor(this.deps.db);
     if(owner){
       return await mutateOwnerState(owner,{kind:'gateway.key.issue',payload:{name,engine,backendEngine:input.backendEngine??null,source:input.source??null,fallback:input.fallback??null,providerKeyId:input.providerKeyId??null,keyHash,expiresAt:input.expiresAt??null},prepare(ctx){
-        let record:OpenaiApiKey;const row={name,keyPrefix:prefix,keyHash,keyEnc,adminUserId:input.adminUserId??null,isActive:1,useCount:0,lastUsedAt:null,expiresAt:input.expiresAt??null,engine,backendEngine:input.backendEngine??null,source:input.source??null,fallback:input.fallback??null,providerKeyId:input.providerKeyId??null,createdAt:now,updatedAt:now};
+        let record:OpenaiApiKey;const row={name,keyPrefix:prefix,keyHash,adminUserId:input.adminUserId??null,isActive:1,useCount:0,lastUsedAt:null,expiresAt:input.expiresAt??null,engine,backendEngine:input.backendEngine??null,source:input.source??null,fallback:input.fallback??null,providerKeyId:input.providerKeyId??null,createdAt:now,updatedAt:now};
         ctx.write(async tx=>{const [inserted]=await tx.insert(openaiApiKeys).values(row);record={...row,id:Number(inserted.insertId)};ctx.draft.upsert('openaiApiKeys',record);});adminAudit(ctx,'gateway.key.issued',()=>({key_id:record.id,name,engine}));return ()=>({key,record});
       }}) as unknown as IssuedKey;
     }
@@ -117,7 +115,6 @@ export class OpenAiKeyService {
       name,
       keyPrefix: prefix,
       keyHash,
-      keyEnc,
       adminUserId: input.adminUserId ?? null,
       isActive: 1,
       useCount: 0,
@@ -154,7 +151,7 @@ export class OpenAiKeyService {
   }
 
   async findById(id: number): Promise<OpenaiApiKey | undefined> {
-    const owner=ownerRuntimeFor(this.deps.db);if(owner){owner.assertOwner();const row=owner.state.snapshot().table('openaiApiKeys').get(id),usage=pendingGatewayKeyUse(owner,id);return row?{...row,keyEnc:null,useCount:row.useCount+(usage?.count??0),lastUsedAt:usage?.at??row.lastUsedAt}:undefined;}
+    const owner=ownerRuntimeFor(this.deps.db);if(owner){owner.assertOwner();const row=owner.state.snapshot().table('openaiApiKeys').get(id),usage=pendingGatewayKeyUse(owner,id);return row?{...row,useCount:row.useCount+(usage?.count??0),lastUsedAt:usage?.at??row.lastUsedAt}:undefined;}
     const rows = await this.deps.db
       .select()
       .from(openaiApiKeys)
@@ -176,7 +173,7 @@ export class OpenAiKeyService {
     const owner=ownerRuntimeFor(this.deps.db);if(owner){owner.assertOwner();const row=owner.state.snapshot().table('openaiApiKeys').by('keyHash',hash).find(row=>row.engine===engine);
       if(!row||row.isActive!==1||row.expiresAt&&Date.parse(row.expiresAt)<=Date.now())return null;
       setOwnerRequestPrincipal({principal:`gateway-key:${row.id}`,revalidate(snapshot){const key=snapshot.table('openaiApiKeys').get(row.id);if(!key||key.keyHash!==hash||key.engine!==engine||key.backendEngine!==row.backendEngine||(key.source??null)!==(row.source??null)||(key.fallback??null)!==(row.fallback??null)||(key.providerKeyId??null)!==(row.providerKeyId??null)||key.isActive!==1||key.expiresAt&&Date.parse(key.expiresAt)<=Date.now())throw new UnauthorizedError('Gateway key authority changed');}});
-      return {...row,keyEnc:null};
+      return row;
     }
     const now = nowIso();
     const rows = await this.deps.db
@@ -220,8 +217,8 @@ export class OpenAiKeyService {
     }
   }
 
-  /** Engine-scoped listing for the admin UI (no encrypted blobs). */
-  async listByEngine(engine: Engine): Promise<Array<Omit<OpenaiApiKey, 'keyHash' | 'keyEnc'>>> {
+  /** Engine-scoped listing for the admin UI (no hashes). */
+  async listByEngine(engine: Engine): Promise<Array<Omit<OpenaiApiKey, 'keyHash'>>> {
     const owner=ownerRuntimeFor(this.deps.db);if(owner){owner.assertOwner();return [...owner.state.snapshot().table('openaiApiKeys').by('engine',engine)].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(({keyHash:_,...row})=>{const usage=pendingGatewayKeyUse(owner,row.id);return {...row,useCount:row.useCount+(usage?.count??0),lastUsedAt:usage?.at??row.lastUsedAt};});}
     const rows = await this.deps.db
       .select({
@@ -259,7 +256,7 @@ export class OpenAiKeyService {
     engine: Engine = ENGINE_CODEX,
   ): Promise<OpenaiApiKey | null> {
     const owner=ownerRuntimeFor(this.deps.db);
-    if(owner)return await mutateOwnerState(owner,{kind:'gateway.key.active',payload:{id,active,engine},prepare(ctx){const row=ctx.snapshot.table('openaiApiKeys').get(id);if(!row||row.engine!==engine)return null;const next=stageUpdate(ctx,'openaiApiKeys',id,{isActive:active?1:0,updatedAt:nowIso()});adminAudit(ctx,'gateway.key.active',{key_id:id,active,engine});return {...next,keyEnc:null};}}) as unknown as OpenaiApiKey|null;
+    if(owner)return await mutateOwnerState(owner,{kind:'gateway.key.active',payload:{id,active,engine},prepare(ctx){const row=ctx.snapshot.table('openaiApiKeys').get(id);if(!row||row.engine!==engine)return null;const next=stageUpdate(ctx,'openaiApiKeys',id,{isActive:active?1:0,updatedAt:nowIso()});adminAudit(ctx,'gateway.key.active',{key_id:id,active,engine});return next;}}) as unknown as OpenaiApiKey|null;
     const existing = await this.findByIdAndEngine(id, engine);
     if (!existing) return null;
     await this.deps.db
@@ -281,10 +278,10 @@ export class OpenAiKeyService {
     if(owner)return await mutateOwnerState(owner,{kind:'gateway.key.update',payload:{id,engine,changes:Object.fromEntries(Object.entries(changes).filter(([,value])=>value!==undefined))},prepare(ctx){
       const row=ctx.snapshot.table('openaiApiKeys').get(id);if(!row||row.engine!==engine)return null;
       const {next,diff}=planUpdate(row,changes);
-      if(Object.keys(diff).length===0)return {record:{...row,keyEnc:null},changes:diff};
+      if(Object.keys(diff).length===0)return {record:row,changes:diff};
       const saved=stageUpdate(ctx,'openaiApiKeys',id,{...next,updatedAt:nowIso()});
       adminAudit(ctx,'gateway.key.updated',{key_id:id,engine,changes:diff});
-      return {record:{...saved,keyEnc:null},changes:diff};
+      return {record:saved,changes:diff};
     }}) as unknown as UpdatedKey|null;
     const existing = await this.findByIdAndEngine(id, engine);
     if (!existing) return null;
