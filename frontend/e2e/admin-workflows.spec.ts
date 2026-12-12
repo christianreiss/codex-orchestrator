@@ -2,7 +2,7 @@ import { ownerStream } from "./owner-stream";
 import { reportText } from "../src/lib/components/workflows/report-text";
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { installFixtures } from "./admin-fixtures";
+import { installFixtures, serializeAttributesRaw } from "./admin-fixtures";
 import { definition, document, run, RUN_ID, WORKFLOW_ID, ROOM_ID, AGENT_ID, workflowFixture } from "./workflow-fixtures";
 
 async function fixtures(page: Page) {
@@ -100,7 +100,8 @@ test("final report exposes applied version and sanitizes untrusted Markdown and 
   await page.goto(`/admin/workflows/runs/${RUN_ID}`);await expect(page.getByRole("heading",{name:"Workflow improved",exact:true})).toBeVisible();await expect(page.getByRole("link",{name:"Published version 2"})).toBeVisible();await page.getByText("Workflow changes",{exact:true}).click();await expect(page.getByRole("region",{name:"Changes to tasks"})).toContainText("Compare hashes");await expect(page.locator("h1")).toHaveCount(1);expect(await page.evaluate(()=>Object.hasOwn(window,"workflowXss"))).toBe(false);expect(await page.locator('a[href^="javascript:"]').count()).toBe(0);await expect(page.getByRole("link",{name:"Read group history"})).toBeVisible();expect(state.errors).toEqual([]);
 });
 
-test("report headings are lowered without touching attribute values",async({page})=>{
+for(const raw of [false,true])test(`report headings are lowered without touching attribute values${raw?" in an older browser":""}`,async({page})=>{
+  if(raw)await serializeAttributesRaw(page);
   const {report,state}=await fixtures(page);report.summary='# Title\n\n<h1>Raw title</h1>\n\n<p title="<h1 data-probe=1 x=>">hover</p>';
   await page.goto(`/admin/workflows/runs/${RUN_ID}`);
   await expect(page.getByText("hover",{exact:true})).toHaveAttribute("title","<h1 data-probe=1 x=>");

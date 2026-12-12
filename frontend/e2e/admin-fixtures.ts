@@ -1001,3 +1001,13 @@ export async function pick(page: import("@playwright/test").Page, trigger: impor
   await trigger.click();
   await page.getByRole("option", typeof name === "string" ? { name, exact: true } : { name }).click();
 }
+
+/** Older browsers write `<` and `>` raw into serialized attribute values; make this one do it too. */
+export async function serializeAttributesRaw(page: Page) {
+  await page.addInitScript(() => {
+    const native = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML')!;
+    Object.defineProperty(Element.prototype, 'innerHTML', { ...native, get() {
+      return (native.get!.call(this) as string).replace(/="[^"]*"/g, (value) => value.replaceAll('&lt;', '<').replaceAll('&gt;', '>'));
+    } });
+  });
+}
