@@ -22,12 +22,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	cryptorand "crypto/rand"
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"math/rand"
 	"net/http"
@@ -381,20 +378,12 @@ type profRig struct {
 	t       *testing.T
 	root    string
 	runtime string
+	socket  string
 	binary  string
 	api     *profAPI
 	srv     *httptest.Server
 	env     []string
 	cfgPath string
-}
-
-func profBuild(t *testing.T, src, out, key string) {
-	t.Helper()
-	build := exec.Command("go", "build", "-o", out, "-ldflags", "-X github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing.buildPublicKeyB64="+key, "./cmd/cxx")
-	build.Dir = src
-	if raw, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build %s: %v\n%s", src, err, raw)
-	}
 }
 
 func envInt(name string, def int) int {
@@ -408,19 +397,18 @@ func newProfRig(t *testing.T, comm bool, adjust ...func(*config.Config)) *profRi
 	t.Helper()
 	root := t.TempDir()
 	runtime := testhome.SocketDir(t)
-	// socketPath derives the owner socket from the process environment; keep that
-	// pointing at this rig for the test and restore it afterwards, so a later call
-	// cannot recreate the directory after cleanup.
-	t.Setenv("XDG_RUNTIME_DIR", runtime)
-	pub, priv, _ := ed25519.GenerateKey(cryptorand.Reader)
-	der, _ := x509.MarshalPKIXPublicKey(pub)
-	key := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
-	src := os.Getenv("CXX_STARTUP_PROFILE_SRC")
-	if src == "" {
-		src = "../.."
+	var binary string
+	var priv ed25519.PrivateKey
+	if src := os.Getenv("CXX_STARTUP_PROFILE_SRC"); src != "" {
+		var ldflags string
+		ldflags, _, priv = fixtureKey()
+		binary = filepath.Join(root, "cxx")
+		if err := buildFixture(src, binary, ldflags); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		binary, _, priv = fixtureBinary(t, root)
 	}
-	binary := filepath.Join(root, "cxx")
-	profBuild(t, src, binary, key)
 	api := &profAPI{start: time.Now(), latency: time.Duration(envInt("CXX_STARTUP_PROFILE_LATENCY_MS", 0)) * time.Millisecond, root: root, priv: priv, comm: comm}
 	// CXX_STARTUP_PROFILE_LATENCY_MAP="/sync/bootstrap=5500,/auth=1500": per-route server time in ms.
 	for _, pair := range strings.Split(os.Getenv("CXX_STARTUP_PROFILE_LATENCY_MAP"), ",") {
@@ -465,7 +453,9 @@ func newProfRig(t *testing.T, comm bool, adjust ...func(*config.Config)) *profRi
 	fake := filepath.Join(root, "fake-claude")
 	_ = os.WriteFile(fake, []byte("#!/bin/sh\ndate +%s%N > \""+filepath.Join(root, "native-start.ts")+"\"\nexit 0\n"), 0o755)
 	env := append(communicatorEnvironment(os.Environ()), "HOME="+root, "XDG_RUNTIME_DIR="+runtime, "CLX_CONFIG_PATH="+path, "CLX_CLAUDE_BIN="+fake, "CLAUDE_ALLOW_FQDN_MISMATCH=1", "PATH=/usr/bin:/bin")
-	rig := &profRig{t: t, root: root, runtime: runtime, binary: binary, api: api, srv: srv, env: env, cfgPath: path}
+	// Resolved once: resolving again after cleanup would recreate the directory.
+	socket := fixtureSocket(t, runtime, srv.URL)
+	rig := &profRig{t: t, root: root, runtime: runtime, socket: socket, binary: binary, api: api, srv: srv, env: env, cfgPath: path}
 	// The owner outlives the launches by design (idle exit is five minutes). Stop
 	// this rig's own owner and its workers before the temp HOME is removed, or a
 	// late worker write races the cleanup.
@@ -517,11 +507,7 @@ type profWorker struct {
 }
 
 func (p *profRig) ownerPID() int {
-	socket, err := socketPath(p.srv.URL)
-	if err != nil {
-		return 0
-	}
-	res, err := unixClient(socket, 500*time.Millisecond).Get("http://communicator.local/_comm/status")
+	res, err := unixClient(p.socket, 500*time.Millisecond).Get("http://communicator.local/_comm/status")
 	if err != nil {
 		return 0
 	}
@@ -677,17 +663,13 @@ func ms(d time.Duration) float64 { return float64(d) / float64(time.Millisecond)
 // sessions sharing one HOME (biest: 24 leases over a handful of scopes).
 func (p *profRig) standingLeases(n int) func() {
 	p.t.Helper()
-	socket, err := socketPath(p.srv.URL)
-	if err != nil {
-		p.t.Fatal(err)
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	var bodies []interface{ Close() error }
 	for i := 0; i < n; i++ {
 		job := syncJob{Engine: "claude", Config: p.cfgPath, Env: map[string]string{"HOME": p.root}, Owner: true, Auth: true, SessionID: fmt.Sprintf("standing-%d", i), AuthPath: filepath.Join(p.root, ".claude", ".credentials.json")}
 		raw, _ := json.Marshal([]syncJob{job})
 		req, _ := http.NewRequestWithContext(ctx, "POST", "http://communicator.local/_comm/lease", bytes.NewReader(raw))
-		res, err := unixClient(socket, 0).Do(req)
+		res, err := unixClient(p.socket, 0).Do(req)
 		if err != nil || res.StatusCode != 200 {
 			p.t.Fatalf("standing lease %d: %v", i, err)
 		}
@@ -795,6 +777,7 @@ func (p *profRig) frames(path string) int {
 // exchange: once the launch's bootstrap has read server state, the queued
 // scheduler pass must not repeat it in front of the launch's remaining calls.
 func TestFreshScopeLaunchSharesOneContentExchange(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds a signed real binary")
 	}
@@ -821,6 +804,7 @@ func TestFreshScopeLaunchSharesOneContentExchange(t *testing.T) {
 // Skipping the redundant pass must not hide a real change: an invalidation that
 // arrives after a launch's bootstrap still produces a fresh content exchange.
 func TestInvalidationAfterLaunchStillRefreshesContent(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds a signed real binary")
 	}
@@ -846,6 +830,7 @@ func TestInvalidationAfterLaunchStillRefreshesContent(t *testing.T) {
 // A reconnect is not a first connection: events may have been missed while the
 // control connection was down, so the content must be read again.
 func TestReconnectAfterLaunchStillRefreshesContent(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds a signed real binary")
 	}
@@ -872,6 +857,7 @@ func TestReconnectAfterLaunchStillRefreshesContent(t *testing.T) {
 // is newer than the state that bootstrap is reading, so the scheduler's pass for
 // the scope must still run after it.
 func TestPushDuringColdBootstrapStillRefreshesContent(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds a signed real binary")
 	}
@@ -906,6 +892,7 @@ func TestPushDuringColdBootstrapStillRefreshesContent(t *testing.T) {
 // bootstrap is auth-only (include_content:false) and no content worker runs in
 // front of it. A fresh owner still performs the full first exchange.
 func TestPrimedOwnerLaunchSkipsContentExchange(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds a signed real binary")
 	}
@@ -937,6 +924,7 @@ func TestPrimedOwnerLaunchSkipsContentExchange(t *testing.T) {
 // with a live lease, so after a reconnect (an API deploy) with no session
 // attached, the next launch must perform the full exchange again.
 func TestPrimedScopeYieldsToExplicitSyncAndReconnect(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds a signed real binary")
 	}

@@ -39,10 +39,10 @@ export class Keyring {
         const t = pair.trim();
         if (!t) continue;
         const colon = t.indexOf(':');
-        if (colon === -1) throw new SecretBoxError('bad_key', `Bad key entry (missing kid): ${t}`);
+        if (colon === -1) throw new SecretBoxError('bad_key', `Key list entry ${entries.size + 1} has no 'kid:' prefix`);
         const kid = t.slice(0, colon).trim();
         const b64 = t.slice(colon + 1).trim();
-        if (!kid || !b64) throw new SecretBoxError('bad_key', `Bad key entry: ${t}`);
+        if (!kid || !b64) throw new SecretBoxError('bad_key', `Key list entry ${entries.size + 1} is missing its kid or its key`);
         const key = decodeKey(b64, kid);
         entries.set(kid, { kid, key });
       }
@@ -71,6 +71,11 @@ export class Keyring {
       activeKid = entries.keys().next().value!;
     }
     return new Keyring(entries, activeKid);
+  }
+
+  /** Exactly one key: what an installation runs on after a rotation. */
+  static single(b64: string, kid = 'legacy'): Keyring {
+    return new Keyring(new Map([[kid, { kid, key: decodeKey(b64, kid) }]]), kid);
   }
 
   active(): KeyEntry {

@@ -88,12 +88,12 @@ test("groups expose opt-in audiences and individual follows on desktop and mobil
   await page.getByLabel("Find subscriptions").fill("grok"); await expect(directory).not.toContainText("claude-review");
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations.filter((violation) => ["serious", "critical"].includes(violation.impact ?? ""))).toEqual([]);
-  await page.screenshot({ path: "/tmp/agent-messaging-groups-desktop.png", fullPage: true });
+  await page.screenshot({ path: test.info().outputPath("agent-messaging-groups-desktop.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole("button", { name: "Security 1 subscriber", exact: false }).click();
   await expect(page).toHaveURL(/group=security/); await expect(members).toContainText("grok-review");
-  await page.screenshot({ path: "/tmp/agent-messaging-groups-mobile.png", fullPage: true });
+  await page.screenshot({ path: test.info().outputPath("agent-messaging-groups-mobile.png"), fullPage: true });
   expect(state.errors).toEqual([]);
 });
 
@@ -255,7 +255,7 @@ test("watchdog operator controls protect all four engines and show authoritative
   }
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
-  await page.screenshot({path:"/tmp/watchdog-admin-mobile.png",fullPage:true});expect(state.errors).toEqual([]);
+  await page.screenshot({path:test.info().outputPath("watchdog-admin-mobile.png"),fullPage:true});expect(state.errors).toEqual([]);
 });
 
 test("watchdog read capability exposes status without recovery controls",async({page})=>{
@@ -310,7 +310,7 @@ test("conversations and the delivery log show decoded messages as a chat without
   await expect(page.getByRole("button", { name: "Reveal content" })).toHaveCount(0);
   const axe = await new AxeBuilder({ page }).include("[role=dialog]").analyze();
   expect(axe.violations.filter((violation) => ["serious", "critical"].includes(violation.impact ?? ""))).toEqual([]);
-  await page.screenshot({ path: "/tmp/agents/5208f2e1-285a-49c8-96dc-f64186f831a7/messaging-sidebar.png" });
+  await page.screenshot({ path: test.info().outputPath("messaging-sidebar.png") });
 
   await page.getByRole("button", { name: "Open delivery log" }).click();
   const log = page.getByRole("list", { name: "Delivery log messages" });
@@ -319,7 +319,7 @@ test("conversations and the delivery log show decoded messages as a chat without
   await expect(log).toContainText("receiver_gone");
   await expect(log.getByRole("button", { name: "Redrive" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Reveal content" })).toHaveCount(0);
-  await page.screenshot({ path: "/tmp/agents/5208f2e1-285a-49c8-96dc-f64186f831a7/messaging-delivery-log.png", fullPage: true });
+  await page.screenshot({ path: test.info().outputPath("messaging-delivery-log.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(state.calls.some((call) => call.includes("/reveal"))).toBe(false);

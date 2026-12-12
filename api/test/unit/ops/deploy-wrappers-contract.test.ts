@@ -1,6 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 
 /**
  * scripts/deploy.sh publishes the cxx wrapper matrix so a VERSION bump reaches
@@ -68,5 +70,49 @@ describe('deploy.sh wrapper publishing contract', () => {
 
   it('fails the deploy when the api did not project the new version', () => {
     expect(deploy).toContain('api did not project cxx ${wrapper_version}');
+  });
+});
+
+describe('the freshly built wrapper has to start here before it is published', () => {
+  const stages: string[] = [];
+  afterEach(() => { for (const dir of stages.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+
+  const platform = `${process.platform}-${process.arch === 'x64' ? 'amd64' : process.arch}`;
+  /** Runs the real check against a stage holding one fake binary. */
+  function check(script: string, { plat = platform, mode = 0o755 } = {}) {
+    const stage = mkdtempSync(join(tmpdir(), 'wrapper-check-'));
+    stages.push(stage);
+    const dir = join(stage, 'cxx', plat, 'v0.9.24');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'cxx'), `#!/bin/sh\n${script}\n`);
+    chmodSync(join(dir, 'cxx'), mode);
+    return spawnSync('bash', ['-euc', 'source "$1"; wrapper_native_check "$2" 0.9.24', '_',
+      resolve(root, 'bin/lib/wrapper-check.sh'), stage], { encoding: 'utf8' });
+  }
+
+  it('accepts the exact version', () => {
+    const r = check('echo "cxx 0.9.24 (commit abc1234, built now, linux/amd64)"; echo "signing pubkey: embedded"');
+    expect(r.status, r.stderr).toBe(0);
+  });
+
+  it.each([
+    ['another version with the same prefix', 'echo "cxx 0.9.245 (commit abc1234, built now, linux/amd64)"'],
+    ['a crash', 'echo "cxx 0.9.24 (commit abc1234)"; exit 2'],
+    ['no output', ':'],
+  ])('refuses %s', (_name, script) => {
+    expect(check(script).status).not.toBe(0);
+  });
+
+  it('refuses a binary that cannot be executed and a matrix without this platform', () => {
+    expect(check('echo "cxx 0.9.24 (commit abc1234)"', { mode: 0o644 }).status).not.toBe(0);
+    const other = check('echo "cxx 0.9.24 (commit abc1234)"', { plat: 'plan9-mips' });
+    expect(other.status).not.toBe(0);
+    expect(other.stderr).toContain(`no ${platform} build`);
+  });
+
+  it('runs before the release is prepared or published', () => {
+    const at = indexOf('wrapper_native_check "${stage}/out" "${version}"');
+    expect(at).toBeGreaterThan(indexOf('make release VERSION='));
+    expect(at).toBeLessThan(indexOf('wrappers/scripts/publish-release.py'));
   });
 });

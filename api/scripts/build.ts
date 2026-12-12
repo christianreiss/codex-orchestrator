@@ -105,9 +105,15 @@ await esbuild.build({
   outfile: resolve(dist, 'rotate-signing-key.js'),
 });
 
+await esbuild.build({
+  ...sharedBuildOptions,
+  entryPoints: [resolve(root, 'src/ops/rotate-encryption-key.ts')],
+  outfile: resolve(dist, 'rotate-encryption-key.js'),
+});
+
 // TypeScript checks source semantics; verify the emitted modules with the same
 // Node runtime that will start them. Async import cycles can expose bundler bugs.
-for (const file of ['server.js', 'chatgpt-usage-worker.js', 'migrate.js', 'setup-signing-key.js', 'rotate-signing-key.js']) {
+for (const file of ['server.js', 'chatgpt-usage-worker.js', 'migrate.js', 'setup-signing-key.js', 'rotate-signing-key.js', 'rotate-encryption-key.js']) {
   execFileSync(process.execPath, ['--check', resolve(dist, file)], { stdio: 'inherit' });
 }
 

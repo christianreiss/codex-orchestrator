@@ -145,7 +145,7 @@ test("a late preview never authorizes permissions the user removed", async ({
     page.getByRole("button", { name: "Authorize connection" }),
   ).toBeDisabled();
   await page.screenshot({
-    path: "/tmp/connectors-consent.png",
+    path: test.info().outputPath("connectors-consent.png"),
     fullPage: true,
   });
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, chmodSync, statSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../../..');
 
@@ -15,6 +15,11 @@ const REPO_ROOT = resolve(import.meta.dirname, '../../../..');
  * and `FROM node:22-alpine` meant "whatever that tag pointed at this morning".
  */
 const DOCKERFILES = ['Dockerfile', 'api/Dockerfile', 'runner/Dockerfile'] as const;
+/** Every service image: a Dockerfile in the root or in a top-level directory. */
+const IMAGE_DOCKERFILES = ['.', ...readdirSync(REPO_ROOT)]
+  .map((directory) => join(directory, 'Dockerfile'))
+  .filter((rel) => existsSync(resolve(REPO_ROOT, rel)))
+  .sort();
 const NODE_DOCKERFILES = ['Dockerfile', 'api/Dockerfile'] as const;
 
 describe('runtime artifacts from restricted checkouts', () => {
@@ -77,7 +82,12 @@ function fromImages(text: string): string[] {
 }
 
 describe('every image is built from a pinned base', () => {
-  it.each(DOCKERFILES)('%s pins each FROM by digest', (rel) => {
+  it('finds the service images', () => {
+    expect(IMAGE_DOCKERFILES).toEqual(expect.arrayContaining([...DOCKERFILES]));
+    expect(IMAGE_DOCKERFILES.length).toBeGreaterThan(DOCKERFILES.length);
+  });
+
+  it.each(IMAGE_DOCKERFILES)('%s pins each FROM by digest', (rel) => {
     const images = fromImages(read(rel));
     expect(images.length).toBeGreaterThan(0);
     const unpinned = images.filter((image) => !image.includes('@sha256:') && !isStageName(image));
@@ -132,8 +142,65 @@ describe('node images install deterministically', () => {
   });
 });
 
+describe('the console is built inside the image', () => {
+  const runtime = (): string[] => {
+    const lines = instructions(read('Dockerfile'));
+    return lines.slice(lines.findLastIndex((line) => /^FROM /.test(line)));
+  };
+  const stage = (name: string): string[] => {
+    const lines = instructions(read('Dockerfile'));
+    const start = lines.findIndex((line) => new RegExp(`^FROM .* AS ${name}$`).test(line));
+    expect(start, `no ${name} stage`).toBeGreaterThan(-1);
+    const end = lines.findIndex((line, index) => index > start && /^FROM /.test(line));
+    return lines.slice(start, end === -1 ? undefined : end);
+  };
+  /** What copy-build.mjs leaves alone; everything else in public/admin is generated. */
+  const preserved = (): string[] => {
+    const list = /const PRESERVED = new Set\(\[([^\]]*)\]\)/.exec(read('frontend/scripts/copy-build.mjs'))?.[1];
+    return [...(list ?? '').matchAll(/"([^"]+)"/g)].map((match) => match[1]!).sort();
+  };
+
+  it('serves the output of the frontend stage next to the tracked files', () => {
+    expect(stage('frontend-build').some((line) => /^RUN npm run build\b/.test(line))).toBe(true);
+    expect(runtime()).toContain('COPY --from=frontend-build --chown=root:root /app/public/admin /app/public/admin');
+    expect(runtime()).toContain('COPY --chown=root:root public /app/public');
+  });
+
+  it('builds the console and typechecks the api one after the other', () => {
+    // Together they need about 4 GB of memory, which small hosts do not have.
+    const build = stage('build');
+    const wait = build.findIndex((line) => line.startsWith('COPY --from=frontend-build '));
+    expect(wait).toBeGreaterThan(-1);
+    expect(wait).toBeLessThan(build.findIndex((line) => /npm run typecheck/.test(line)));
+  });
+
+  it('keeps the manual out of the frontend stage', () => {
+    expect(stage('frontend-build').filter((line) => /^COPY .*public/.test(line))).toEqual([]);
+  });
+
+  it.each(['.gitignore', '.dockerignore'])('%s ignores everything but the preserved files', (rel) => {
+    const rules = read(rel).split(/\r?\n/).map((line) => line.trim().replace(/^(!?)\//, '$1').replace(/\/$/, ''));
+    expect(preserved().length).toBeGreaterThan(0);
+    expect(rules).toContain('public/admin/*');
+    expect(rules.filter((line) => line.startsWith('!public/')).sort())
+      .toEqual(preserved().map((name) => `!public/admin/${name}`));
+  });
+});
+
+describe('a rebuild reuses the expensive layers', () => {
+  it.each(NODE_DOCKERFILES)('%s declares the commit after every install and typecheck', (rel) => {
+    // A build argument invalidates each RUN below it, and the commit is new on every deploy.
+    const lines = instructions(read(rel));
+    const build = lines.slice(lines.findIndex((line) => / AS build$/.test(line)));
+    const declared = build.findIndex((line) => line.startsWith('ARG ORCHESTRATOR_BUILD_COMMIT'));
+    expect(declared).toBeGreaterThan(build.findIndex((line) => /npm ci/.test(line)));
+    expect(declared).toBeGreaterThan(build.findIndex((line) => /npm run typecheck/.test(line)));
+    expect(build.findIndex((line) => line.startsWith('COPY docs '))).toBeGreaterThan(build.findIndex((line) => /npm run typecheck/.test(line)));
+  });
+});
+
 describe('images drop root', () => {
-  it.each(DOCKERFILES)('%s ends as an unprivileged numeric user', (rel) => {
+  it.each(IMAGE_DOCKERFILES)('%s ends as an unprivileged user', (rel) => {
     const users = instructions(read(rel))
       .filter((line) => /^USER\s+/.test(line))
       .map((line) => line.replace(/^USER\s+/, '').trim());
@@ -182,10 +249,13 @@ describe('the base-image pins have a maintained update path', () => {
     expect(existsSync(resolve(REPO_ROOT, script))).toBe(true);
   });
 
-  it('names every Dockerfile it is responsible for', () => {
+  it.each(IMAGE_DOCKERFILES)('repins every base image argument of %s', (rel) => {
     const text = read(script);
-    for (const rel of DOCKERFILES) {
-      expect(text, `${script} does not update ${rel}`).toContain(rel);
+    const pins = Object.entries(buildArgs(read(rel))).filter(([, value]) => value?.includes('@sha256:'));
+    expect(pins.length, `${rel} declares no pinned base image argument`).toBeGreaterThan(0);
+    for (const [name, value] of pins) {
+      const image = value!.split('@')[0]!;
+      expect(text, `${script} does not update ${name} in ${rel}`).toContain(`repin_image ${rel} ${name} "${image}" `);
     }
   });
 });

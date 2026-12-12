@@ -4,7 +4,7 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/mysql2';
 import mysql from 'mysql2/promise';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { clientConfigDocuments, hosts, type Host } from '../../../src/db/schema.js';
+import { clientConfigDocuments, hosts } from '../../../src/db/schema.js';
 import * as schema from '../../../src/db/schema.js';
 import { ClientConfigService } from '../../../src/services/client-config.js';
 import { ModelDefaultsService } from '../../../src/services/model-defaults.js';

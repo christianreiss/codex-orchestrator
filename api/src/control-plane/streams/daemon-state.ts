@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
 import { hostDaemons } from '../../db/schema.js';
 import type { RouteContext } from '../../routes/index.js';
 import type { OwnerRuntime, OwnerMutationContext } from '../state/runtime.js';

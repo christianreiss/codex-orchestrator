@@ -113,6 +113,7 @@ func TestRebootTmuxHelper(t *testing.T) {
 		return
 	}
 	dir := os.Getenv("CXX_TEST_REBOOT_DIR")
+	rebootObserveEvery = 100 * time.Millisecond
 	rebootContinuationCall = func(_ context.Context, _, operation string, body any, out any) error {
 		switch operation {
 		case "observe":

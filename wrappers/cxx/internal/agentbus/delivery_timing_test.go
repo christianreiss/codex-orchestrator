@@ -437,7 +437,7 @@ func TestBusyReceiverClaimsOnlyImmediateAndPreservesWork(t *testing.T) {
 	defer cancel()
 	tracker := newChannelTracker(client)
 	work := tracker.track(ctx, "work", "original-work-claim", map[string]any{"kind": "request"})
-	r := &autoReceiver{client: client, tracker: tracker, immediateBudgetInitialized: true}
+	r := &autoReceiver{client: client, tracker: tracker, immediateBudgetInitialized: true, pace: receiverPace{poll: 50 * time.Millisecond}}
 	tracker.receiver = r
 	done := make(chan error, 1)
 	go func() { done <- r.connection(ctx) }()
@@ -451,7 +451,7 @@ func TestBusyReceiverClaimsOnlyImmediateAndPreservesWork(t *testing.T) {
 	if err := tracker.completePending(ctx, "immediate", tracker.get("immediate")); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(1100 * time.Millisecond)
+	time.Sleep(10 * r.pace.poll)
 	cancel()
 	<-done
 	if steers.Load() != 1 || claims.Load() != 1 {

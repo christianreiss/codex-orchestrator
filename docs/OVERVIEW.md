@@ -669,7 +669,7 @@ visible with a choice to load the latest values or discard the draft.
   - `sync-status.schema.json`
   - `sync-bootstrap.schema.json`
 - CI validates contract coverage by replaying the recorded fixtures under `api/test/contract/fixtures/` (one per schema above) through the host-api app on the in-memory db-fake (`api/test/contract/contract.test.ts`) and through the integration suites under `api/test/integration/`. The host-facing ones (`api/test/integration/host-api/`) run on the same fake, so a plain `npm test` covers them without a database.
-- API coverage is enforced by the complete serialized MySQL-backed suite (`npm run test:coverage` after test database setup and migrations), with the same coverage thresholds. The fast database-free job still runs `npm test`; it intentionally skips durable-storage tests. Admin browser tests build and serve the production SPA in their own preview process, so cold development-server compilation and another checkout's server cannot affect the result.
+- API coverage is enforced by the complete MySQL-backed suite (`npm run test:coverage`); every test worker creates its own database. The fast database-free job still runs `npm test`; it intentionally skips durable-storage tests. Admin browser tests build and serve the production SPA in their own preview process, so cold development-server compilation and another checkout's server cannot affect the result.
 
 ## Why teams use it
 
@@ -1095,7 +1095,7 @@ status stays available. See [installation](INSTALL.md#instance-management).
 
 ## Operations
 
-- `scripts/deploy.sh` captures API build provenance after its Git update, so `ORCHESTRATOR_BUILD_COMMIT` identifies the sources actually built. `--skip-git` captures the current checkout instead.
+- `scripts/deploy.sh` captures API build provenance after its Git update, so `ORCHESTRATOR_BUILD_COMMIT` identifies the sources actually built. `--skip-git` captures the current checkout instead. Before it writes anything the script fetches GitHub's branch `stable` and refuses a commit CI has not passed (`--allow-untested-commit` overrides this in an emergency).
 - Detached deployment records preserve `source_before_pull` across systemd startup and read `source_after_deploy` when the worker finishes. `commit` is null until successful completion, then identifies the final checkout HEAD; served image/artifact verification remains separate. A failed deployment keeps `commit` null even if the source advanced. A successful deploy exit with unreadable final provenance records `status: "unknown"` and a nonzero supervisor exit, retaining the deploy's own `exit_code`.
 - The API build (`cd api && npm run build`) parses `package.json` and `package-lock.json` before writing artifacts. Malformed JSON aborts with the manifest path and no manifest contents; fix the named file and rerun the build. Existing artifacts are preserved on this failure.
 - Logs are stored in MySQL (`logs` table). For a quick peek in a default Docker setup you can run:  

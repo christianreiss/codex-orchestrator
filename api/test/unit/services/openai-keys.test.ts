@@ -40,8 +40,6 @@ beforeAll(async () => {
 function makeFakeDb() {
   const rows: Array<Record<string, unknown>> = [];
   let nextId = 1;
-
-  type Op = 'select' | 'insert' | 'update' | 'delete';
   type Filter = (row: Record<string, unknown>) => boolean;
 
   const db = {

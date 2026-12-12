@@ -4,6 +4,7 @@
     "src/server.ts",
     "src/ops/{retention-maintenance,rotate-signing-key,setup-signing-key}.ts",
     "test/**/*.test.ts",
+    "test/setup/create-database.ts",
     "scripts/boot-listen.ts",
     "scripts/smoke.ts",
     "scripts/check-*-mcp.ts",

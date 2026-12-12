@@ -30,7 +30,8 @@ describe('clientGone', () => {
   /** Samples the signal across a handler that outlives the request body. */
   const serve = async (): Promise<{ url: string; samples: () => boolean[] }> => {
     const collected: boolean[] = [];
-    app = Fastify();
+    // fetch keeps its connection open; without this, close() waits for it.
+    app = Fastify({ forceCloseConnections: true });
     app.post('/poll', async (req, reply) => {
       for (let i = 0; i < 12; i++) {
         collected.push(clientGone(reply));

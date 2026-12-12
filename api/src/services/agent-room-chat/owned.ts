@@ -1,7 +1,7 @@
 import { wsPublisher } from '../../ws/publisher.js';
 import { receiverState } from '../agent-receiver-state.js';
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import * as schema from '../../db/schema.js';
 import type { AgentSession } from '../../db/schema.js';
 import type { Json } from '../../control-plane/commands.js';

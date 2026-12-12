@@ -44,3 +44,10 @@ __pycache__/
 
 # Local slop review hook artifacts.
 /.slop/
+
+# The admin console is built by the Dockerfile, or locally by `npm run build` in
+# frontend/. Only the files copy-build.mjs preserves are tracked.
+/public/admin/*
+!/public/admin/manual/
+!/public/admin/error.css
+!/public/admin/error-logo.svg

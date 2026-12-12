@@ -68,6 +68,7 @@ func profCacheReply(api *profAPI, raw []byte) (int, []byte) {
 }
 
 func TestValidatedCacheRealNativeLaunchAndOfflineRefusal(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds a signed real binary")
 	}
@@ -78,11 +79,7 @@ func TestValidatedCacheRealNativeLaunchAndOfflineRefusal(t *testing.T) {
 			t.Fatalf("%s: exit=%d native=%v\n%s", label, out.ExitCode, out.NativeAt, out.Stdout)
 		}
 	}
-	socket, err := socketPath(rig.srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := unixClient(socket, time.Second).Get("http://communicator.local/_comm/status")
+	res, err := unixClient(rig.socket, time.Second).Get("http://communicator.local/_comm/status")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { fixture, installFixtures } from "./admin-fixtures";
+import { settled } from "./settled";
 
 for (const width of [320, 1440]) {
   test(`chat file pickers have visible focus and touch targets at ${width}px`, async ({ browser, baseURL }) => {
@@ -19,6 +20,7 @@ for (const width of [320, 1440]) {
     for (const name of ["Attach files", "Photo"]) {
       const input = page.getByLabel(name, { exact: true });
       await picker.click();
+      await settled(page.locator("[data-popover-content]"));
       await page.getByRole("button", { name: "Record audio" }).focus();
       const label = input.locator("..");
       await expect(input).toBeEnabled();

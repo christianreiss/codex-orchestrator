@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { mkdir } from 'node:fs/promises';
 import { installFixtures } from './admin-fixtures';
 const engines = ['codex', 'claude', 'grok', 'kimi'] as const;
 for (const width of [320, 390, 768, 1440, 1920]) for (const dark of [false, true]) {
@@ -30,8 +29,7 @@ for (const width of [320, 390, 768, 1440, 1920]) for (const dark of [false, true
     expect(writes).toEqual([{ enabled: true }]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect((await new AxeBuilder({ page }).include('#rtk').analyze()).violations).toEqual([]);
-    await mkdir('/tmp/rtk-review', { recursive: true });
-    await page.screenshot({ fullPage: true, path: `/tmp/rtk-review/settings-${width}-${dark ? 'dark' : 'light'}.png` });
+    await page.screenshot({ fullPage: true, path: test.info().outputPath(`settings-${width}-${dark ? 'dark' : 'light'}.png`) });
   });
 }
 for (const dark of [false, true]) test(`RTK host inheritance, unavailable status and keyboard ${dark}`, async ({ page }) => {
@@ -66,8 +64,7 @@ for (const dark of [false, true]) test(`RTK host inheritance, unavailable status
   expect(writes).toEqual([{enabled:false},{enabled:null}]);
   expect((await new AxeBuilder({page}).include('#host-rtk').analyze()).violations).toEqual([]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await mkdir('/tmp/rtk-review',{recursive:true});
-  await page.screenshot({fullPage:true,path:`/tmp/rtk-review/host-${dark?'dark':'light'}.png`});
+  await page.screenshot({fullPage:true,path:test.info().outputPath(`host-${dark?'dark':'light'}.png`)});
 });
 test('RTK failed save retains requested change and reconciles before retry', async ({page}) => {
   const policies=Object.fromEntries(engines.map(engine=>[engine,{enabled:false,fleet:false,override:null,source:'fleet',policy_revision:null}]));

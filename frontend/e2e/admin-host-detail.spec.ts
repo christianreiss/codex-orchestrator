@@ -73,7 +73,7 @@ test('page order: problems first, then engines and access, Advanced collapsed, D
   await expect(page.getByRole('heading', { name: 'workstation.example.test', level: 1 })).toBeVisible();
   await expect(page.getByRole('tab')).toHaveCount(0);
   // Command output filtering is a collapsed one-line block, not a heading, until opened.
-  expect((await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()).slice(0, 6)).toEqual(['Needs attention', 'Engines', 'Access', 'Agent instructions', 'Delete host']);
+  expect((await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()).slice(0, 6)).toEqual(['Needs attention', 'Engines', 'Access', 'Agent instructions', 'Secret scope', 'Delete host']);
   await expect(advanced(page)).not.toHaveAttribute('open', '');
   await expect(page.getByRole('heading', { name: 'Remote sessions', exact: true })).toBeHidden();
   // Grok is switched off fleet-wide in the fixture: that is information with a link to Engines, not a failure.
@@ -195,13 +195,13 @@ test('an idle connected host view makes no periodic HTTP reads for ten minutes',
 });
 
 
-test('Terra host override explains its minimum and disables incompatible installed versions', async ({ page }) => {
+test('Codex host override names the models its installed version cannot run, with their minimum', async ({ page }) => {
   const { host } = await fixture(page);
   host.client_version = '0.158.9';
   await page.goto('/admin/hosts/1');
   await openAdvanced(page);
   const codex = page.getByRole('region', { name: 'Codex engine overrides' });
-  await expect(codex.getByText(/Terra requires Codex CLI 0.159.0/)).toBeVisible();
+  await expect(codex.getByText('Needs a newer Codex CLI than this host reports: GPT-6.2 Sol (0.166.0), GPT-6.1 Terra (0.159.0), GPT-6.3 Astra (0.177.1), GPT-6.2 Astra (0.166.0).')).toBeVisible();
   await codex.getByRole('button', { name: 'Edit', exact: true }).nth(1).click();
   await page.getByRole('button', { name: 'Model', exact: true }).click();
   await expect(page.getByRole('option', { name: 'GPT-6.1 Terra', exact: true })).toHaveAttribute('aria-disabled', 'true');
@@ -210,8 +210,51 @@ test('Terra host override explains its minimum and disables incompatible install
   host.client_version = '0.159.0';
   await page.reload();
   await openAdvanced(page);
-  await expect(codex.getByText(/Terra requires Codex CLI/)).toHaveCount(0);
+  // Between two floors: Terra runs, the models with a higher minimum stay named and disabled.
+  const note = codex.getByText(/^Needs a newer Codex CLI/);
+  await expect(note).toContainText('GPT-6.2 Sol (0.166.0), GPT-6.3 Astra (0.177.1), GPT-6.2 Astra (0.166.0).');
+  await expect(note).not.toContainText('Terra');
   await codex.getByRole('button', { name: 'Edit', exact: true }).nth(1).click();
   await page.getByRole('button', { name: 'Model', exact: true }).click();
   await expect(page.getByRole('option', { name: 'GPT-6.1 Terra', exact: true })).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByRole('option', { name: 'GPT-6.3 Astra', exact: true })).toHaveAttribute('aria-disabled', 'true');
+  host.client_version = '0.177.1';
+  await page.reload();
+  await openAdvanced(page);
+  await expect(codex.getByRole('button', { name: 'Edit', exact: true }).first()).toBeVisible();
+  await expect(note).toHaveCount(0);
+});
+
+test('a model list longer than a short window scrolls inside it', async ({ page }) => {
+  await fixture(page);
+  await page.setViewportSize({ width: 1280, height: 320 });
+  await page.goto('/admin/hosts/1');
+  await openAdvanced(page);
+  const claude = page.getByRole('region', { name: 'Claude engine overrides' });
+  await claude.getByRole('button', { name: 'Edit', exact: true }).nth(1).click();
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  const list = page.getByRole('listbox');
+  await expect.poll(() => list.evaluate(el => { const box = el.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; })).toBe(true);
+  await page.getByRole('option', { name: 'Haiku 4.5', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Model', exact: true })).toContainText('Haiku 4.5');
+});
+
+test('Claude host override names the blocked models too, and a latest-only policy drops the replaced ones', async ({ page }) => {
+  const { host } = await fixture(page);
+  host.claude_client_version = '2.1.290';
+  await page.route('**/admin/model-defaults/claude', route => route.request().headers().accept?.includes('application/json')
+    ? route.fulfill({ json: { status: 'ok', data: { model: 'claude-opus-5-5', catalog: [
+      { model: 'claude-fable-5-2', min_cli_version: '2.1.321' }, { model: 'claude-opus-5-5', min_cli_version: '2.1.280' }, { model: 'claude-haiku-5-5', min_cli_version: '2.1.293' },
+    ] } } }) : route.fallback());
+  let replacements: Record<string, string> = {};
+  await page.route('**/admin/model-policy/claude', route => route.request().headers().accept?.includes('application/json')
+    ? route.fulfill({ json: { status: 'ok', data: { engine: 'claude', latest_only: true, latest_models: ['claude-opus-5-5', 'claude-haiku-5-5'], replacements } } }) : route.fallback());
+  await page.goto('/admin/hosts/1');
+  await openAdvanced(page);
+  const claude = page.getByRole('region', { name: 'Claude engine overrides' });
+  await expect(claude.getByText('Needs a newer Claude Code than this host reports: Fable 5.2 (2.1.321), Haiku 5.5 (2.1.293).')).toBeVisible();
+  replacements = { 'claude-fable-5-2': 'claude-opus-5-5' };
+  await page.reload();
+  await openAdvanced(page);
+  await expect(claude.getByText('Needs a newer Claude Code than this host reports: Haiku 5.5 (2.1.293).')).toBeVisible();
 });

@@ -1,38 +1,16 @@
 name: runner
 
+# Called by ci.yml, which decides from .github/ci-paths.json whether to run it.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'runner/**'
-      - 'advisor/**'
-      # The runner suite is not confined to runner/: both doc-surface tests
-      # open docs/auth-runner.md and assert it names exactly the routes the
-      # router registers. Without this, a commit editing only that document
-      # runs no runner job and the drift those tests exist to catch ships.
-      # `runner/test_ci_workflow_paths.py` holds both filters below against
-      # the paths the tests actually read.
-      - 'docs/auth-runner.md'
-      - '.github/workflows/runner.yml'
-  pull_request:
-    paths:
-      - 'runner/**'
-      - 'advisor/**'
-      # Same paths as `push`; GitHub Actions has no YAML anchors, so the list
-      # is spelled twice and the test above requires both copies to carry it.
-      - 'docs/auth-runner.md'
-      - '.github/workflows/runner.yml'
+  workflow_call:
 
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  ci:
+  runner:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: runner
@@ -52,3 +30,17 @@ jobs:
       # passes clean today.
       - run: ruff check .
       - run: pytest
+        if: ${{ !cancelled() }}
+
+  # Standard library only, so the system Python is enough.
+  helpers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: media worker job events
+        working-directory: media-worker
+        run: python3 -m unittest test_job_events
+      - name: quiet-check SQL sampling
+        if: ${{ !cancelled() }}
+        run: python3 scripts/test-quiet-check.py

@@ -19,7 +19,7 @@ import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
 const config = readDbConfig();
 // No connection is opened without the explicit TEST_USE_DB opt-in. This suite
-// requires the disposable schema prepared by test:db:setup, never production.
+// requires the worker's disposable schema, never production.
 describe.skipIf(!config)('Chatty administration owner on real MySQL', () => {
   it(
     'commits confirmed domain changes with admin receipts, rejects stale/revoked approvals, and rolls back a failed receipt',

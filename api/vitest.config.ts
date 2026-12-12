@@ -39,6 +39,9 @@ export default defineConfig({
       // the documented default of 24; dedicated validation tests cover it.
       TOKEN_MIN_LENGTH: '8',
     },
+    // With TEST_USE_DB=1 every worker gets a database of its own.
+    globalSetup: ['test/setup/database-run.ts'],
+    setupFiles: ['test/setup/offline.ts', 'test/setup/worker-database.ts'],
     include: ['test/**/*.test.ts'],
     exclude: ['node_modules', 'dist'],
     coverage: {
@@ -49,10 +52,10 @@ export default defineConfig({
       // CI enforces these floors with test:coverage, including the real-MySQL
       // suites. The fast database-free tier intentionally skips that behavior.
       thresholds: {
-        branches: 73,
-        functions: 74,
-        lines: 65,
-        statements: 65,
+        branches: 76,
+        functions: 82,
+        lines: 85,
+        statements: 82,
       },
     },
     pool: 'forks',

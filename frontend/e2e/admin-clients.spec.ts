@@ -129,7 +129,7 @@ test("client directory exposes both engines, searchable work, and accessible ava
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations.filter((v) => ["serious", "critical"].includes(v.impact ?? ""))).toEqual([]);
-  await page.screenshot({ path: "/tmp/active-clients-desktop.png", fullPage: true });
+  await page.screenshot({ path: test.info().outputPath("active-clients-desktop.png"), fullPage: true });
 });
 
 test("Current sorts live agents into Working and Ready; offline and ended ones wait in Recent", async ({ page }) => {
@@ -165,14 +165,14 @@ test("Current sorts live agents into Working and Ready; offline and ended ones w
   await expect(page.locator('#client-ended-notice')).toHaveCount(0);
   await expect(page.getByRole("list", { name: /^Needs you/ })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: "/tmp/active-clients-compact-mobile.png", fullPage: true });
+  await page.screenshot({ path: test.info().outputPath("active-clients-compact-mobile.png"), fullPage: true });
   await page.getByRole("group", { name: "Show conversations" }).getByRole("button", { name: "Recent", exact: true }).click();
   const recent = page.getByRole("list", { name: /^Recent \d+$/ });
   await expect(recent.locator("#client-offline")).toContainText("Offline");
   await expect(recent.locator("#client-ended-notice")).toContainText("Ended");
   await expect(page.locator(`#client-${CODEX}`)).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.screenshot({ path: "/tmp/active-clients-compact-desktop.png", fullPage: true });
+  await page.screenshot({ path: test.info().outputPath("active-clients-compact-desktop.png"), fullPage: true });
 });
 
 test("failed refresh retains clients and drafts, says how old the data is, and still lets you send", async ({ page }) => {
@@ -236,7 +236,7 @@ test("mobile client details and return navigation remain reachable without overf
   const composerBox = await page.getByLabel("Message this agent").boundingBox();
   expect(composerBox!.y + composerBox!.height).toBeLessThan(780);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: "/tmp/active-clients-mobile.png", fullPage: true });
+  await page.screenshot({ path: test.info().outputPath("active-clients-mobile.png"), fullPage: true });
   await page.getByRole("button", { name: "Back to conversations", exact: true }).click();
   await expect(page.locator(`#client-${CLAUDE}`)).toBeFocused();
 });
@@ -345,7 +345,7 @@ for (const engine of ["codex", "claude"] as const) {
     await expect(banner).toBeVisible();
     await expect(banner).toContainText("Local acknowledgment needed");
     await page.getByLabel("Message this agent").fill("Keep my unrelated draft");
-    await page.locator("#client-detail").screenshot({ path: `/tmp/needs-you-active-${engine === "codex" ? "desktop" : "mobile"}.png` });
+    await page.locator("#client-detail").screenshot({ path: test.info().outputPath(`needs-you-active-${engine === "codex" ? "desktop" : "mobile"}.png`) });
     const resolution = { cursor: 3, session_id: target.id, type: "attention_resolved", source: "engine", payload: { summary: "Acknowledged locally" }, created_at: new Date().toISOString() };
     state.events.push(resolution);
     const before = state.calls.filter((call) => call === "GET /admin/agent-sessions").length;
@@ -368,7 +368,7 @@ for (const engine of ["codex", "claude"] as const) {
     await stream(page, "agent", JSON.stringify(resolution));
     await expect(banner).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Session timeline" })).not.toContainText(/Needed you|Attention resolved/);
-    await page.locator("#client-detail").screenshot({ path: `/tmp/needs-you-resolved-${engine === "codex" ? "desktop" : "mobile"}.png` });
+    await page.locator("#client-detail").screenshot({ path: test.info().outputPath(`needs-you-resolved-${engine === "codex" ? "desktop" : "mobile"}.png`) });
   });
 }
 
@@ -457,7 +457,7 @@ for (const width of [1440, 390]) {
     }
     await expect(page.locator(`#client-${CLAUDE} [data-agent-state="working"]`)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.screenshot({ path: `/tmp/active-clients-cards-${width}.png`, fullPage: true });
+    await page.screenshot({ path: test.info().outputPath(`active-clients-cards-${width}.png`), fullPage: true });
     await page.getByLabel("Find a conversation").fill("Vivienne Verified codex");
     await expect(page.locator(`#client-${CODEX}`)).toBeVisible();
     await expect(page.locator(`#client-${CLAUDE}`)).toHaveCount(0);
@@ -607,7 +607,7 @@ test("native activity changes labels without changing receiver send permission",
   // An expired working observation is no longer current: the reachable agent lists as Ready (liveness.ts activityCurrent).
   await expect(page.locator(`#client-${CODEX} [data-agent-state="ready"]`)).toBeVisible();
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
-  await page.screenshot({path: "/tmp/cxx-native-activity-web.png", fullPage: true});
+  await page.screenshot({path: test.info().outputPath("cxx-native-activity-web.png"), fullPage: true});
 });
 
 test("direct chat shares readable messages, quotes, continuous reading and explicit Send", async ({ page }, info) => {

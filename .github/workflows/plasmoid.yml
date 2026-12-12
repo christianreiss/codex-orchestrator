@@ -1,0 +1,29 @@
+name: plasmoid
+
+# Called by ci.yml, which decides from .github/ci-paths.json whether to run it.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: install D-Bus, PyGObject and the Qt 6 QML test runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            python3-gi dbus-daemon qt6-declarative-dev-tools qml6-module-qttest \
+            qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtqml-workerscript
+      # PyGObject belongs to the system Python.
+      - name: credential helper
+        run: /usr/bin/python3 plasmoid/test/credential_store.py
+      - name: room history
+        if: ${{ !cancelled() }}
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: /usr/lib/qt6/bin/qmltestrunner -input plasmoid/test/tst_RoomHistory.qml

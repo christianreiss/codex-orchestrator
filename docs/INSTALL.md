@@ -24,7 +24,8 @@ wrapper exposed through the `cdx` / `clx` / `cgx` aliases.
   checks these before proceeding; Python validates rollback configuration.
 - A host Go toolchain and `make` are optional: wrapper compilation uses a
   container when they are absent.
-- Internet egress at build time. The auth-runner image pulls the Codex CLI from
+- Internet egress at build time. The API image installs the API and admin console
+  dependencies from npm. The auth-runner image pulls the Codex CLI from
   GitHub releases, Node from nodejs.org, and `@anthropic-ai/claude-code` plus
   the official `@xai-official/grok-linux-{x64,arm64}` Grok package from npm. An
   air-gapped install needs a mirror for all of them.
@@ -94,9 +95,10 @@ means rolling every deployed host in the same window. See
 
 **Picking up changed code**: image building lives in `datatier`, not `apptier`.
 `--only apptier` restarts the API against the image it already has, so after
-editing the API or rebuilding the admin SPA (`cd frontend && npm run build`) run
-`--only datatier` first — otherwise the container keeps serving the previous
-build and the change appears not to have worked.
+editing the API or the admin console run `--only datatier` first. Otherwise the
+container keeps serving the previous build and the change appears not to have
+worked. The image builds the console from `frontend/` itself; a local
+`npm run build` there does not reach it.
 
 ### Non-interactive and scripted installs
 
@@ -143,6 +145,9 @@ API as unreachable rather than failing inside it.
   a throwaway VM; use a dedicated path for anything real.
 - First build pulls `mysql:8.4`, `node:22-alpine`, `python:3.12-slim` and
   `caddy:2`. Expect a few minutes.
+- Building the API image typechecks the API and builds the admin console, one
+  after the other, and needs about 3 GB of free memory. Later builds reuse the
+  layers whose sources did not change.
 - Existing secrets are preserved. Mismatched keys, mixed wrapper versions,
   incomplete matrices and multiple active database signers all fail closed rather
   than being rotated or overwritten.
@@ -161,7 +166,8 @@ Prefer `bin/install.sh` to generate `.env`. If you edit manually instead:
    - `AUTH_ENCRYPTION_KEY` — 32 raw bytes, base64. **Required**; the API refuses
      to boot without it (or its preferred spelling `ENCRYPTION_ACTIVE_KEY`).
      Keyring mode for rotation is `ENCRYPTION_KEYS` + `ENCRYPTION_ACTIVE_KID`
-     (legacy `AUTH_ENCRYPTION_KEYS` + `AUTH_ENCRYPTION_ACTIVE_KID`).
+     (legacy `AUTH_ENCRYPTION_KEYS` + `AUTH_ENCRYPTION_ACTIVE_KID`). To replace
+     the key, see "Changing the encryption key" in `docs/SECURITY.md`.
    - `INSTALLATION_ID` — UUID. Written by the installer.
    - `DATA_ROOT` for the bind-mount root. Compose mounts `${DATA_ROOT}/store`
      into the API container as `/app/storage` and sets the container's own
@@ -277,7 +283,7 @@ bin/orchestrator start                       # start existing images; await read
 bin/orchestrator stop                        # retain containers, networks and data
 bin/orchestrator status                      # revision, services, health, readiness
 bin/orchestrator status --json               # one JSON object on stdout
-bin/orchestrator update                      # GitHub main, rebuild and restart
+bin/orchestrator update                      # GitHub's stable, rebuild and restart
 bin/orchestrator status --env-file .env.local
 bin/orchestrator start --profile caddy
 ```
@@ -305,12 +311,17 @@ a database; an incomplete installation should resume `setup`.
 
 ### Updating and recovery
 
-`update` fetches `main` from the checkout's `github` remote, falling back to
-`https://github.com/christianreiss/codex-orchestrator.git`. Override the source
-with `update --repo-url URL`; neither `origin` nor upstream configuration is
-changed. It requires a clean `main` branch and refuses local commits absent
+`update` fetches the branch `stable` from the checkout's `github` remote, falling
+back to `https://github.com/christianreiss/codex-orchestrator.git`. CI moves
+`stable` to a commit of `main` once every check has passed for it; `update` never
+follows `main` itself. Override the source with `update --repo-url URL`, which
+needs a `stable` branch too; neither `origin` nor upstream configuration is
+changed. It requires a clean local `main` branch and refuses local commits absent
 from the fetched branch, divergence and untracked files. It never stashes,
 resets or rebases local work.
+
+A fresh clone of `main` can be ahead of `stable`. `update` then says so and
+changes nothing; it works again once `stable` contains that commit.
 
 The command pins the fetched revision, starts MySQL if necessary, fast-forwards
 and re-executes the updated CLI under the same lock. The deploy helper builds
@@ -354,14 +365,21 @@ deploy helper remains available for service-specific or upstream-based delivery:
 scripts/deploy.sh
 ```
 
-It checks the git worktree, fast-forwards from the configured upstream,
-quiesces writers for cutover, builds the compose services, restarts with
+It checks the git worktree, fast-forwards from the configured upstream, checks
+that CI passed for the commit, quiesces writers for cutover, builds the compose services, restarts with
 `--wait` (bounded by the startup budget above) when supported, verifies MySQL,
 `auth-runner` and `/healthz`, scans
 fresh logs for critical failures, and prunes unused Docker build artifacts. Add
 `--caddy` when this checkout owns the bundled Caddy profile, `--service api` for
-an API-only restart, or `--skip-git` only when intentionally deploying a local
-uncommitted tree.
+an API-only restart, or `--skip-git` to deploy the checkout as it is, without a
+pull.
+
+The deploy refuses a commit that GitHub's `stable` does not contain, uncommitted
+changes, and a `stable` it cannot fetch, before it changes anything. `--skip-git`
+does not change that. Wait for CI on `main`, or, in an emergency that cannot wait,
+pass `--allow-untested-commit`. `--stable-url URL` reads `stable` from another
+repository, for an installation that follows its own fork. A new wrapper version
+is started once on this machine (`cxx --version`) before it is published.
 
 It creates no database dump, storage archive, credential copy or rollback image
 tag. Backups belong to the host backup system and git is the rollback: deploy an
@@ -483,8 +501,7 @@ running old and new anchors side by side until every client has the new one.
 
 - `scripts/deploy.sh` creates no backups and no rollback image tags. It
   quiesces writers and keeps only private recovery metadata, deleted after a
-  verified deploy (see `docs/owner-cutover.md`). This differs from
-  `bin/orchestrator update`, whose rollback bundle is described above.
+  verified deploy (see `docs/owner-cutover.md`).
 - For external backups, retain the matching database, `.env` (including the
   encryption key every secretbox column depends on), and `${DATA_ROOT}/store`,
   which holds wrapper artifacts and live file-transfer payloads. A database

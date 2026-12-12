@@ -74,7 +74,7 @@ Do not paste claim tokens, credentials or customer data into prompts or notes.
 ## 5. Integrate (parent, as agents report)
 
 - Merge each finished agent branch into the integration branch with `git merge --no-ff` (keeps commit SHAs so `fix_ref` stays valid). Resolve conflicts here, not in the agents' branches.
-- Do not trust "tests pass" from a report alone. Once everything is merged run, from the integration worktree: `cd api && npx tsc --noEmit && npx vitest run test/unit`, the relevant integration tests if MySQL is available, and `cd wrappers/cxx && go build ./... && go vet ./... && go test ./...`.
+- Do not trust "tests pass" from a report alone. Once everything is merged run, from the integration worktree: `scripts/gate.sh`, `cd api && npx tsc --noEmit && npx vitest run test/unit`, the relevant integration tests if MySQL is available, and `cd wrappers/cxx && go build ./... && go vet ./... && go test ./...`.
 - Failures: diff the failing list against a clean worktree of the base commit. Only failures the sweep caused block the merge; list the pre-existing ones explicitly in the report.
 - One `CHANGELOG.md` edit by the parent under today's `# YYYY-MM-DD` header, built from the agents' proposed lines. Bump `VERSION` in `wrappers/Makefile` if any production Go code changed, and sync `docs/interface-*.md`, dashboard copy and wrapper docs.
 - Review the combined diff once (`git diff base...HEAD --stat`, then the risky parts) for accidental drive-by changes and for items that touched the same lines.
@@ -82,7 +82,7 @@ Do not paste claim tokens, credentials or customer data into prompts or notes.
 ## 6. Land, push and deploy
 
 1. `git fetch --prune`. Merge into the target branch only while the original checkout is on it with a clean index and worktree and under a Git Director lease. Otherwise fast-forward the remote target from the integration branch and leave the peer's local branch alone. If the target advanced, merge it into the integration branch and recheck first. Verify with `git merge-base --is-ancestor`.
-2. Push always (`origin` unless named; a remote called `github` is never implicit; both remotes if the repo's CI contract says so).
+2. Push the same commit to `main` on `origin` and on `github`. Never use GitHub's merge button: it creates a commit `origin` does not have. CI runs on GitHub `main`; wait until its `all-green` passes and `stable` contains the commit, because the deploy refuses anything else.
 3. Deploy always, from a clean tree, never from a dirty peer checkout. Production is `root@docker01.uggs.io` (`/var/docker_data/codex-auth.uggs.io/app`): `git pull --ff-only`, `scripts/deploy.sh --no-backup` as root. If wrapper Go code changed, use `scripts/deploy.sh --no-backup` so the cxx matrix is built and published; a path that skips wrapper publishing would ship API-only. Never create backups, database dumps, storage archives, credential/config copies or rollback image tags: Bareos backs up the host and git is the rollback. Verify: container healthy, migrations applied, `healthz` 200, served artifact matches the commit. Say what you deployed, where, and which commit to redeploy to roll back.
 4. Tell the peer you coordinated with, once the deploy is finished and the remote has moved.
 

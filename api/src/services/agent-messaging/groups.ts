@@ -21,7 +21,6 @@ import {
   agentSessions,
   type AgentBusAddress,
   type AgentSession,
-  type Host,
 } from '../../db/schema.js';
 import {
   ApiError,
@@ -43,7 +42,7 @@ import {
   normalizeUuid,
 } from './normalize.js';
 import type { AgentMessagingDb } from './types.js';
-import { resolveWorkflowRunGroup, rejectManagedWorkflowGroupMutation, ownedWorkflowRunGroup } from '../workflow-run-group.js';
+import { resolveWorkflowRunGroup, ownedWorkflowRunGroup } from '../workflow-run-group.js';
 import { queuePolicy, deliveryTimingReceipt, receivesImmediately } from './smart-queue.js';
 import { newQueuedMessage } from './views.js';
 

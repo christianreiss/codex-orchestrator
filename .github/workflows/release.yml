@@ -1,0 +1,38 @@
+name: release
+
+# A release is a source tag with notes and no files: every installation builds
+# its own wrapper binaries with its own signing key. Push the tag v<VERSION>
+# on a commit that `stable` already contains.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: the tag names this VERSION and CI passed for it
+        run: |
+          version="$(sed -n 's/^VERSION ?= //p' wrappers/Makefile)"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "tag $GITHUB_REF_NAME does not match VERSION $version in wrappers/Makefile" >&2; exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/stable; then
+            echo "this commit is not in stable yet; re-run this job once CI on main has passed" >&2; exit 1
+          fi
+      - name: publish the notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous="$(git describe --tags --abbrev=0 --match 'v*' HEAD^)"
+          python3 scripts/release-notes.py "$previous" "$GITHUB_REF_NAME" >"$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"

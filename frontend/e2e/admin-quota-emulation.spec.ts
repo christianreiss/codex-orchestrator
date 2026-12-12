@@ -107,9 +107,16 @@ test('Accounts and Overview identify emulated readings, including stale usage ab
   for (const engine of ['codex', 'claude', 'grok', 'kimi']) {
   a.engine = engine;
   await page.goto('/admin/accounts');
-  await expect(page.getByText('Emulated 8h', { exact: true })).toBeVisible();
-  await expect(page.getByText('109%', { exact: true })).toBeVisible();
-  await expect(page.getByText('Emulated quota stale — work allowed', { exact: true })).toBeVisible();
+  // The 5-hour column names the emulated window beside its reset.
+  const cell = page.getByTestId('usage-cell').first();
+  await expect(cell).toContainText(/Emulated 8h · resets in /);
+  await expect(cell.getByText('109%', { exact: true })).toBeVisible();
+  // Stale but not blocking: said in the cell's tooltip and in the account's details.
+  await cell.getByRole('button', { name: /^5-hour \(Emulated 8h\) usage of Local budget account: 109%/ }).focus();
+  await expect(page.getByRole('tooltip')).toContainText('Emulated quota stale: work allowed.');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Details for Local budget account' }).click();
+  await expect(page.getByTestId('account-detail')).toContainText('Emulated quota stale: work allowed.');
   // Overview names the emulated window on the engine's bar; its stale status is told on Accounts.
   await page.goto('/admin/dashboard');
   await expect(page.locator(`tr[data-engine="${engine}"]`).getByTestId('engine-short')).toContainText('Emulated 8-hour');

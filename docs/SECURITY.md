@@ -75,6 +75,26 @@ We acknowledge within 3 business days and share an assessment/fix ETA shortly af
 - Full auth/API tokens are not intentionally logged in normal flows, but install/seed log entries include a short redacted token prefix (first 8 chars + ellipsis).
 - Admin endpoints can return the verified canonical auth body when explicitly requested; avoid enabling this unless necessary and ensure transport security.
 
+## Changing the encryption key
+
+`rotate-encryption-key.js` ships in the API image and moves an installation to one new key. It finds every encrypted value in the live schema, re-encrypts it, recomputes the credential fingerprints that depend on the key, reads everything back with the new key alone and commits once. Any failure leaves the database completely on the old key. Afterwards the old key opens nothing.
+
+```bash
+umask 077
+openssl rand -base64 32 > /root/new-encryption-key
+docker compose stop api
+docker compose run --rm -T --no-deps api node rotate-encryption-key.js check  < /root/new-encryption-key
+docker compose run --rm -T --no-deps api node rotate-encryption-key.js rotate < /root/new-encryption-key
+# put the new value into AUTH_ENCRYPTION_KEY in .env, remove any ENCRYPTION_KEYS list, then:
+docker compose up -d --wait api
+rm /root/new-encryption-key
+```
+
+- `check` performs the same work and rolls it back. Both commands refuse to run while an API owns the database.
+- A value the current key cannot read stops the rotation and is named by table and column. `--allow-unreadable` leaves such values as they are.
+- Keep the new key file until the API is healthy: between the commit and the `.env` change it is the only copy.
+- Database backups made before the change still need the old key.
+
 ## Backup & Recovery
 
 - Back up the MySQL database **and** `.env` (contains `AUTH_ENCRYPTION_KEY` or `AUTH_ENCRYPTION_KEYS`). Without key material, encrypted auth payloads, API keys, Agent Messaging bodies/errors, and other secretbox data cannot be decrypted. The host backup system (Bareos on production) must cover both; `scripts/deploy.sh` creates no dumps of its own.

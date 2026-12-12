@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1.7
-# Node 22 image that builds the API and serves it together with the static
-# admin console under public/.
+# Node 22 image that builds the API and the admin console and serves both from
+# one process. The console is built here and nowhere committed; public/admin in
+# git holds only the manual and the error-page assets.
 #
 # Base images are pinned by multi-arch *index* digest, never by a floating tag:
 # a tag is a moving target and two builds of the same commit must produce the
@@ -10,9 +11,19 @@
 # forgets to drop root.
 ARG NODE_IMAGE=node:22-alpine@sha256:c610fcdfb1d5b4740dd70c284ed3cb16bb857e0f7166196e36a5501df7a3aa32
 
+# The admin console. `npm run build` writes to ../public/admin, which holds only
+# its output here: the manual is copied in the runtime stage, so editing an
+# article does not rebuild the console.
+FROM ${NODE_IMAGE} AS frontend-build
+WORKDIR /app/frontend
+# .npmrc carries legacy-peer-deps; without it npm ci rejects the lockfile.
+COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
+RUN npm ci --no-audit --no-fund
+COPY docs/contracts/agent-states.json /app/docs/contracts/agent-states.json
+COPY frontend ./
+RUN npm run build && touch /console-built
+
 FROM ${NODE_IMAGE} AS build
-ARG ORCHESTRATOR_BUILD_COMMIT
-ARG ORCHESTRATOR_BUILD_DIRTY=true
 WORKDIR /app/api
 # Toolchain for any dependency without a prebuilt binding. It stays in this
 # stage; the runtime image never gets a compiler.
@@ -24,12 +35,23 @@ RUN apk add --no-cache python3 make g++ libc6-compat
 COPY api/package.json api/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY api ./
+# Makes the typecheck wait for the console build. Side by side they need about
+# 4 GB of memory, one after the other under 3 GB. The file is always empty, so a
+# console change does not invalidate the typecheck.
+COPY --from=frontend-build /console-built /console-built
+RUN npm run typecheck
+# Everything below feeds the Chatty knowledge bundle, so a documentation change
+# reruns the bundling but neither the install nor the typecheck.
 COPY docs /app/docs
 COPY public/admin/manual /app/public/admin/manual
 COPY README.md /app/README.md
 COPY wrappers/README.md /app/wrappers/README.md
 COPY runner/README.md /app/runner/README.md
-RUN npm run typecheck && ORCHESTRATOR_BUILD_COMMIT="$ORCHESTRATOR_BUILD_COMMIT" ORCHESTRATOR_BUILD_DIRTY="$ORCHESTRATOR_BUILD_DIRTY" npm run build
+# Declared last: a build argument invalidates every RUN that follows it, and the
+# commit is different on each deploy.
+ARG ORCHESTRATOR_BUILD_COMMIT
+ARG ORCHESTRATOR_BUILD_DIRTY=true
+RUN ORCHESTRATOR_BUILD_COMMIT="$ORCHESTRATOR_BUILD_COMMIT" ORCHESTRATOR_BUILD_DIRTY="$ORCHESTRATOR_BUILD_DIRTY" npm run build
 
 # The build emits dist/package.json and dist/package-lock.json holding the exact
 # closure of the specifiers esbuild left external. Installing from that pair is
@@ -52,6 +74,8 @@ WORKDIR /app/api/dist
 # its own code, and the compose service mounts the filesystem read-only anyway.
 COPY --from=build --chown=root:root /app/api/dist ./
 COPY --from=prod-deps --chown=root:root /app/node_modules ./node_modules
+COPY --from=frontend-build --chown=root:root /app/public/admin /app/public/admin
+# Manual and error-page assets; .dockerignore keeps a local console build out.
 COPY --chown=root:root public /app/public
 # Restricted checkout umasks must not hide immutable runtime artifacts.
 # Preserve ownership and write protection; grant only read/traverse access.

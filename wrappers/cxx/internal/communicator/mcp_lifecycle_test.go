@@ -4,11 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/ed25519"
-	cryptorand "crypto/rand"
-	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
@@ -52,18 +48,7 @@ func newMCPFixture(t *testing.T) *mcpFixture {
 	root := t.TempDir()
 	// Short 0700 runtime root: a long t.TempDir path can exceed sun_path.
 	runtimeRoot := testhome.SocketDir(t)
-	pub, priv, err := ed25519.GenerateKey(cryptorand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	der, _ := x509.MarshalPKIXPublicKey(pub)
-	key := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
-	binary := filepath.Join(root, "cxx")
-	build := exec.Command("go", "build", "-o", binary, "-ldflags", "-X github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing.buildPublicKeyB64="+key, "./cmd/cxx")
-	build.Dir = "../.."
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build: %v %s", err, out)
-	}
+	binary, _, priv := fixtureBinary(t, root)
 	f := &mcpFixture{t: t, binary: binary, release: make(chan struct{})}
 	var releaseOnce sync.Once
 	f.unblock = func() { releaseOnce.Do(func() { close(f.release) }) }
@@ -114,10 +99,7 @@ func newMCPFixture(t *testing.T) *mcpFixture {
 		name := map[string]string{"codex": "CDX_CONFIG_PATH", "claude": "CLX_CONFIG_PATH", "grok": "CGX_CONFIG_PATH", "kimi": "CKX_CONFIG_PATH"}[engine]
 		f.env = append(f.env, name+"="+path)
 	}
-	t.Setenv("XDG_RUNTIME_DIR", runtimeRoot)
-	if f.socket, err = socketPath(upstream.URL); err != nil {
-		t.Fatal(err)
-	}
+	f.socket = fixtureSocket(t, runtimeRoot, upstream.URL)
 	t.Cleanup(func() {
 		if pid, ok := f.status()["pid"].(float64); ok {
 			if p, err := os.FindProcess(int(pid)); err == nil {
@@ -219,7 +201,7 @@ type mcpChild struct {
 	cmd   *exec.Cmd
 	in    io.WriteCloser
 	lines chan string
-	done  chan error
+	done  chan struct{} // closed once the process is reaped
 }
 
 func (f *mcpFixture) start(engine string) *mcpChild {
@@ -234,7 +216,7 @@ func (f *mcpFixture) start(engine string) *mcpChild {
 	if err := cmd.Start(); err != nil {
 		f.t.Fatal(err)
 	}
-	c := &mcpChild{cmd: cmd, in: in, lines: make(chan string, 64), done: make(chan error, 1)}
+	c := &mcpChild{cmd: cmd, in: in, lines: make(chan string, 64), done: make(chan struct{})}
 	go func() {
 		reader := bufio.NewReader(out)
 		for {
@@ -244,7 +226,8 @@ func (f *mcpFixture) start(engine string) *mcpChild {
 			}
 			if err != nil {
 				close(c.lines)
-				c.done <- cmd.Wait()
+				cmd.Wait()
+				close(c.done)
 				return
 			}
 		}
@@ -282,6 +265,7 @@ func TestMCPFixtureIgnoresInheritedNativeBroker(t *testing.T) {
 }
 
 func TestMCPAdapterPreservesLargeNumericReplyIDs(t *testing.T) {
+	t.Parallel()
 	f := newMCPFixture(t)
 	ids := []string{"9007199254740993", "9223372036854775807"}
 	for _, engine := range []string{"codex", "claude", "grok", "kimi"} {
@@ -348,6 +332,7 @@ func (f *mcpFixture) waitSessions(want float64, within time.Duration) (float64, 
 // SIGTERM must end an adapter whose native client still holds stdin open, and
 // release its owner lease, for every engine.
 func TestMCPAdapterSIGTERMWithHeldStdin(t *testing.T) {
+	t.Parallel()
 	f := newMCPFixture(t)
 	for _, engine := range []string{"codex", "claude", "grok", "kimi"} {
 		t.Run(engine, func(t *testing.T) {
@@ -382,6 +367,7 @@ func TestMCPAdapterSIGTERMWithHeldStdin(t *testing.T) {
 // SIGTERM during an in-flight request must still report that request's
 // outcome as unknown before exiting; a bare os.Exit would drop it.
 func TestMCPAdapterSIGTERMReportsInflightOutcome(t *testing.T) {
+	t.Parallel()
 	f := newMCPFixture(t)
 	for _, engine := range []string{"codex", "claude", "grok", "kimi"} {
 		t.Run(engine, func(t *testing.T) {
@@ -416,6 +402,7 @@ func TestMCPAdapterSIGTERMReportsInflightOutcome(t *testing.T) {
 // The API advertises protocol 2025-03-26 and dispatches JSON-RPC arrays, so
 // the stdio adapter must forward batches and return the array reply.
 func TestMCPAdapterBatchParity(t *testing.T) {
+	t.Parallel()
 	f := newMCPFixture(t)
 	decode := func(t *testing.T, line string) []map[string]any {
 		var replies []map[string]any
@@ -498,6 +485,7 @@ func TestMCPAdapterBatchParity(t *testing.T) {
 // JSON-RPC 2.0 answers unparsable input with -32700 and id null. The adapter
 // used to exit instead, abandoning replies still in flight.
 func TestMCPAdapterParseErrorKeepsSession(t *testing.T) {
+	t.Parallel()
 	f := newMCPFixture(t)
 	c := f.start("claude")
 	c.send(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
@@ -529,6 +517,7 @@ func TestMCPAdapterParseErrorKeepsSession(t *testing.T) {
 
 // Like the API dispatcher, a null id is a notification and gets no reply.
 func TestMCPAdapterNullIDIsNotification(t *testing.T) {
+	t.Parallel()
 	f := newMCPFixture(t)
 	c := f.start("codex")
 	c.send(`{"jsonrpc":"2.0","id":null,"method":"notifications/initialized"}`)
@@ -543,6 +532,7 @@ func TestMCPAdapterNullIDIsNotification(t *testing.T) {
 // id null Invalid Request. A reply lost for one member becomes that member's
 // unknown outcome while the others keep their results, and nothing is resent.
 func TestMCPAdapterMixedBatch(t *testing.T) {
+	t.Parallel()
 	f := newMCPFixture(t)
 	c := f.start("grok")
 	c.send(`[{"jsonrpc":"2.0","id":1,"method":"tools/list"},5,{"jsonrpc":"2.0","method":"notifications/initialized"},{"jsonrpc":"2.0","id":"x","method":"ping"}]`)
@@ -596,6 +586,7 @@ func TestMCPAdapterMixedBatch(t *testing.T) {
 // even when nothing in the line carries an id; only valid notifications are
 // silent. The adapter must pass those answers through, never synthesize any.
 func TestMCPAdapterInvalidWithoutIDParity(t *testing.T) {
+	t.Parallel()
 	f := newMCPFixture(t)
 	c := f.start("claude")
 	invalid := func(t *testing.T, line string, count int) {
@@ -649,8 +640,10 @@ func TestMCPAdapterInvalidWithoutIDParity(t *testing.T) {
 // after SIGTERM: blocked reply writes cannot hold shutdown forever, including
 // after the client has already closed stdin.
 func TestMCPAdapterSIGTERMWithStalledStdout(t *testing.T) {
+	t.Parallel()
 	for _, closeStdin := range []bool{false, true} {
 		t.Run(fmt.Sprintf("stdin closed=%v", closeStdin), func(t *testing.T) {
+			t.Parallel()
 			f := newMCPFixture(t)
 			cmd := exec.Command(f.binary, "communicator", "mcp", "codex")
 			cmd.Env = f.env
@@ -695,6 +688,7 @@ func TestMCPAdapterSIGTERMWithStalledStdout(t *testing.T) {
 // Replies are relayed byte-exact: an id beyond float64 precision must reach
 // stdout unchanged, single and batched, as sameMCPID already compares it.
 func TestMCPAdapterPreservesLargeIDsOnTheWire(t *testing.T) {
+	t.Parallel()
 	f := newMCPFixture(t)
 	c := f.start("claude")
 	const id = "9007199254740993"
@@ -712,6 +706,7 @@ func TestMCPAdapterPreservesLargeIDsOnTheWire(t *testing.T) {
 }
 
 func TestMCPAdapterRejectsMalformedErrorWithoutReplay(t *testing.T) {
+	t.Parallel()
 	f := newMCPFixture(t)
 	for _, engine := range []string{"codex", "claude", "grok", "kimi"} {
 		c := f.start(engine)
@@ -730,6 +725,7 @@ func TestMCPAdapterRejectsMalformedErrorWithoutReplay(t *testing.T) {
 }
 
 func TestMCPAdapterHintsRetryForKnownReadsOnGatewayFailure(t *testing.T) {
+	t.Parallel()
 	f := newMCPFixture(t)
 	c := f.start("codex")
 	read := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"skill_list"}}`

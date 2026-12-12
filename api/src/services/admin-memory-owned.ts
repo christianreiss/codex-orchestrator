@@ -16,11 +16,9 @@ import {
 import { stageUpdate, stageDelete } from '../control-plane/state/rows.js';
 import { stageProjectEvent } from '../control-plane/state/projects.js';
 import { adminAudit } from '../control-plane/state/admin.js';
-import type { Json } from '../control-plane/commands.js';
 import { ConflictError, NotFoundError, ValidationError } from '../http/errors.js';
 import { nowIso } from '../util/timestamp.js';
 import { isEngine } from '../util/engine.js';
-import { AdminMemoryCatalog } from './admin-memory-catalog.js';
 import { SharedMemoriesService, MAX_CONTENT_CHARS } from './shared-memories.js';
 import {
   assertEtag,

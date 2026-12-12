@@ -6,7 +6,7 @@ import { acquireStorageOwnership } from '../../src/control-plane/storage-owner.j
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { drizzle } from 'drizzle-orm/mysql2';
 import type { RowDataPacket } from 'mysql2/promise';
-import { getTestDb } from '../helpers/test-db.js';
+import { getTestDb, testDatabaseName } from '../helpers/test-db.js';
 import { testKeyring } from '../helpers/test-keyring.js';
 import { runMigrations } from '../../src/db/migrator.js';
 import * as schema from '../../src/db/schema.js';
@@ -18,7 +18,7 @@ import { mutateOwnerState, type OwnerRuntime } from '../../src/control-plane/sta
 import { DeadlineQueue } from '../../src/control-plane/deadlines.js';
 import { hydrateOwnerState } from '../../src/control-plane/state/hydrate.js';
 
-const testOwnerDatabase = 'owner_refactor_test';
+const testOwnerDatabase = testDatabaseName();
 const handle = await getTestDb();
 describe.skipIf(!handle)('owner persistence against real MySQL', () => {
   beforeAll(async () => {

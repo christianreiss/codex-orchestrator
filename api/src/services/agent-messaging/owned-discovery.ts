@@ -6,7 +6,6 @@ import {
   ownedAddress,
   ownedBridge,
   ownedEngineState,
-  ownedMessagingHost,
 } from '../../control-plane/state/messaging.js';
 import { ownedAddressPresence } from '../../control-plane/state/presence-notices.js';
 import { ownedReceiverView } from '../../control-plane/streams/receiver.js';

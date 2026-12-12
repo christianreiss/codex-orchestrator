@@ -1,7 +1,6 @@
 import {
   ownerRuntimeFor,
   mutateOwnerState,
-  type OwnerMutationContext,
 } from '../control-plane/state/runtime.js';
 import type { StateRow } from '../control-plane/state/catalog.js';
 import type { OwnerStateSnapshot } from '../control-plane/state/store.js';

@@ -1,12 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as s from '../../../src/db/schema.js';
 import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
 import { AgentReceiverService } from '../../../src/services/agent-receiver.js';
 import {
   retireRoutineNotice,
-  retireRoutineNotices,
 } from '../../../src/services/agent-messaging/routine-notices.js';
 import { encrypt } from '../../../src/security/secret-box.js';
 import { getTestDb } from '../../helpers/test-db.js';
@@ -265,8 +264,7 @@ describe.skipIf(!handle)(
             ...(variant === 'unknown-original' ? { contentEnc: 'unreadable' } : {}),
           })
           .where(eq(s.agentBusMessages.id, child.id));
-        const r = await row(root.id),
-          c = await row(child.id);
+        const r = await row(root.id);
         await bus.coordinationTransaction(p.id, p.token, async (tx) =>
           expect(await retireRoutineNotice(tx, r, keyring, now)).toBe(variant === 'pure'),
         );

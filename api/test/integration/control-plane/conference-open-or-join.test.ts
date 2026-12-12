@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { eq, inArray, or } from 'drizzle-orm';
-import { getTestDb } from '../../helpers/test-db.js';
+import { getTestDb, testDatabaseName } from '../../helpers/test-db.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import * as schema from '../../../src/db/schema.js';
 import type { Env } from '../../../src/env.js';
@@ -34,7 +34,7 @@ describe.skipIf(!handle)('conference open-or-join on the owner runtime', () => {
       suffix = randomUUID().slice(0, 8),
       now = new Date().toISOString();
     const env = { AGENT_PORTAL_BRIDGE_TTL_SECONDS: 3600 } as Env;
-    const owner = new ControlPlaneOwnership(handle!.pool, 'owner_conference_rdv_test'),
+    const owner = new ControlPlaneOwnership(handle!.pool, testDatabaseName()),
       deadlines = new DeadlineQueue((error) => {
         throw error;
       });

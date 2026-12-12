@@ -11,7 +11,6 @@ import {
   agentRebootHandoffs,
   agentBusConversations,
   agentSessions,
-  agentBusAddresses,
   agentBusMessages,
   agentMessages,
   agentSchedules,

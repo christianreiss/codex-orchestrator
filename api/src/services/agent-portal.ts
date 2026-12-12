@@ -2528,27 +2528,6 @@ function hostAuthFingerprint(host: Pick<Host, 'apiKey' | 'apiKeyHash'>): string 
   return sha256(host.apiKeyHash || host.apiKey);
 }
 
-function isDuplicateKeyError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const candidate = error as { code?: unknown; errno?: unknown };
-  return candidate.code === 'ER_DUP_ENTRY' || candidate.errno === 1062;
-}
-
-function extractInsertId(result: unknown): number {
-  if (Array.isArray(result)) {
-    for (const entry of result) {
-      const id = extractInsertId(entry);
-      if (id) return id;
-    }
-    return 0;
-  }
-  if (result && typeof result === 'object' && 'insertId' in result) {
-    const value = Number((result as { insertId?: unknown }).insertId ?? 0);
-    return Number.isFinite(value) ? value : 0;
-  }
-  return 0;
-}
-
 export function messageView(row: typeof agentMessages.$inferSelect): Record<string, unknown> {
   return {
     message_id: row.messageId,

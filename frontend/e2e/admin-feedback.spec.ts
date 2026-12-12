@@ -94,7 +94,7 @@ test('activation, triage, evidence, verified fix and separate deployment', async
   await page.getByRole('button', { name: 'Save update', exact: true }).click();
   await expect(page.getByText('Deployment: deployed · release:v1', { exact: true })).toBeVisible();
   expect(writes.find((w) => w.body.status === 'resolved')?.body).toMatchObject({ resolution: 'Corrected manifest parser', fix_ref: 'commit:abc123', verification: 'Regression test and builds passed' });
-  await page.screenshot({ path: '/tmp/cxx-feedback-desktop.png', animations: 'disabled', fullPage: true });
+  await page.screenshot({ path: test.info().outputPath('cxx-feedback-desktop.png'), animations: 'disabled', fullPage: true });
 });
 
 test('User feedback settings require explicit engine/model and persist automatic-publication opt-in without returning the token', async ({ page }) => {
@@ -136,7 +136,7 @@ test('User settings reflow at 320px and expose accessible controls in both theme
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     const accessibility = await new AxeBuilder({ page }).include('main').analyze();
     expect(accessibility.violations).toEqual([]);
-    await page.screenshot({ path: `/tmp/cxx-feedback-user-${theme}-320.png`, fullPage: true });
+    await page.screenshot({ path: test.info().outputPath(`cxx-feedback-user-${theme}-320.png`), fullPage: true });
   }
 });
 
@@ -175,7 +175,7 @@ test('mobile read-only details and retained disabled history', async ({ page }) 
   await expect(page.getByRole('heading', { name: 'Original report', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save update', exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.screenshot({ path: '/tmp/cxx-feedback-mobile.png', animations: 'disabled', fullPage: true });
+  await page.screenshot({ path: test.info().outputPath('cxx-feedback-mobile.png'), animations: 'disabled', fullPage: true });
 });
 
 test('administrator can release an active claim with a reason', async ({ page }) => {

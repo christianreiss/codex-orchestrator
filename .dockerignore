@@ -2,13 +2,14 @@
 vendor
 .env
 .env.*
-!.env.example
+**/.env
+**/.env.*
+!**/.env.example
 
-# The build stage installs its own dependencies and copies them in from `deps`
-# (Dockerfile:14). Letting the context's copy through means the very next
-# `COPY api ./api` overwrites that tree with whatever the host happens to have —
-# a different platform's native builds, or, in a git worktree, a symlink that
-# BuildKit refuses to write over a directory at all.
+# The build stages install their own dependencies. Letting the context's copy
+# through means the next `COPY api ./` overwrites that tree with whatever the
+# host happens to have — a different platform's native builds, or, in a git
+# worktree, a symlink that BuildKit refuses to write over a directory at all.
 **/node_modules
 
 # Regenerated inside the image; shipping the host's copy only invalidates cache.
@@ -24,5 +25,35 @@ backups
 frontend/test-results
 frontend/playwright-report
 
-# `public/` is deliberately NOT excluded: `public/admin` is the committed,
-# prebuilt admin SPA and the image serves it straight from there.
+# Not needed by the browser build, and edited often.
+frontend/e2e
+frontend/scripts/readme-shots
+
+# The image needs the Markdown guides, the skills README and the contracts.
+docs/reports
+docs/img
+docs/prompts
+docs/examples
+
+# The image builds the console itself. Only the files copy-build.mjs preserves
+# come from the checkout; a local console build must not leak into the image.
+public/admin/*
+!public/admin/manual
+!public/admin/error.css
+!public/admin/error-logo.svg
+
+# Parts of the repository no image built from this context uses.
+advisor
+improver
+media-worker
+mobile
+plasmoid
+slop-worker
+storage
+store
+website
+wrappers/bin
+wrappers/cxx
+.claude
+.playwright-mcp
+.slop

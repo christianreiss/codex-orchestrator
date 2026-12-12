@@ -55,7 +55,7 @@ const boardPrincipals = new WeakMap<OwnerMutationContext,NativePrincipal>();
  * needs no history table of its own.
  */
 import { randomUUID, createHash } from 'node:crypto';
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import {
   agentBusAddresses,

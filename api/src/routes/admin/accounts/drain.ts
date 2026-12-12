@@ -1,15 +1,14 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
 import type { RouteContext } from '../../index.js';
 import type { Database } from '../../../db/client.js';
-import { NotFoundError, ValidationError } from '../../../http/errors.js';
+import { ValidationError } from '../../../http/errors.js';
 import { AccountSwitchService, poolPosition, type PoolPosition } from '../../../services/account-switch.js';
 import { effectiveReserve, reserveSuspended } from '../../../services/account-drain/store.js';
 import { accountCeiling, policyCeiling, readAccountPolicy, type AccountPolicy } from '../../../services/account-policy.js';
-import { drainHandover, drainMaxTarget, drainViews, readStoredDrains, startAccountDrain, stopDrain, type DrainAccount, type DrainView } from '../../../services/account-drain.js';
+import { drainHandover, drainMaxTarget, drainViews, readStoredDrains, type DrainAccount, type DrainView } from '../../../services/account-drain.js';
 import { ProviderAccountsService } from '../../../services/provider-accounts.js';
 import { SettingsService } from '../../../services/settings.js';
-import { ENGINES, isEngine, type Engine } from '../../../util/engine.js';
+import { ENGINES, type Engine } from '../../../util/engine.js';
 
 import { accountIdOf as idOf, drainStartSchema, startDrain, stopAccountDrain } from '../../../services/account-actions.js';
 

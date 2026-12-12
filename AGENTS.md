@@ -88,12 +88,14 @@ Conversely, some features are **Claude-only** (`clx`) because Codex has no on-di
 - Re-read a target file immediately before editing when concurrent work is possible.
 - Stage only task-owned paths. Use `git add -A` or `git add .` only after a full-tree audit when the user explicitly requests committing everything.
 - Commits are allowed without asking (operator decision 2026-12-03): commit verified, task-owned changes and merge them back to the target branch under the Git Director contract. An explicit restriction in the request (for example "no commits") still wins.
-- Push only when explicitly requested. Use `origin` unless the user names another remote; a remote named `github` is never implicit.
+- Push only when explicitly requested. Use `origin` unless the user names another remote; a remote named `github` is never implicit. One exception: an instruction to deploy covers pushing the same `main` commit to `github`, because CI runs there and the deploy accepts only commits that passed.
+- Before a push to `main` run `scripts/gate.sh`: the fast checks CI runs, for the changed trees only (`--all` for every suite). `git config core.hooksPath .githooks` makes Git run it on every push to `main`. A red check is fixed, not pushed, whoever caused it.
 - Never create or switch Git branches unless explicitly instructed; the Git Director's task branch and linked worktree for an occupied checkout are the standing exception.
 
 ### Delivery & Runtime Safety
 
 - **NO BACKUPS, NO ROLLBACK IMAGES.** Bareos backs up this system and git is the rollback: to undo a release, deploy an earlier commit. Never create backups, database dumps, storage archives, credential/config copies or rollback image tags (`docker tag … rollback…`), and never keep old images around "just in case". Deploy with `scripts/deploy.sh`; it creates none of these (`--no-backup` is a harmless no-op, `--backup` was removed).
+- CI runs on GitHub (`.github/workflows/ci.yml`). `all-green` is the one result. When it passes on `main`, CI fast-forwards the branch `stable`; `bin/orchestrator update` follows `stable`, and `scripts/deploy.sh` refuses a commit `stable` does not contain. `--allow-untested-commit` overrides that for an emergency only; name it in the report. A suite that reads a new path outside its own tree needs that path in `.github/ci-paths.json`.
 - Deploy, publish, restart production services, and run production migrations only when the user’s request explicitly includes that side effect.
 - Update `CHANGELOG.md` (newest date first, grouped under `# YYYY-MM-DD` headers with items listed below each date) for any behavior visible to humans.
 - For an explicitly requested rollout that changes Docker services or baked wrapper binaries, rebuild + restart the stack.
@@ -175,15 +177,15 @@ Conversely, some features are **Claude-only** (`clx`) because Codex has no on-di
 - Respect existing patterns; route registration lives in `api/src/routes/index.ts`, while business logic should stay in `api/src/services/`.
 - Keep `api/src/db/schema.ts` and Drizzle migrations aligned whenever adding columns/tables.
 - Document API/request/CLI changes in `docs/OVERVIEW.md` plus relevant `docs/interface-*.md` files, and add/update tests in `api/test/` or `wrappers/cxx/`.
-- For wrapper changes, edit `wrappers/cxx/`, run `go build ./...` + `go vet ./...`, and bump `VERSION` in `wrappers/Makefile`; `scripts/deploy.sh` builds, verifies and publishes any unserved `VERSION` and recreates the api (no separate release step).
+- For wrapper changes, edit `wrappers/cxx/`, run `go build ./...` + `go vet ./...`, and bump `VERSION` in `wrappers/Makefile`; `scripts/deploy.sh` builds, verifies and publishes any unserved `VERSION` and recreates the api (no separate release step). It starts the new binary once before publishing. GitHub releases are source-only: push the tag `v<VERSION>` on a commit in `stable`.
 - Behavioral changes that affect hosts/operators require matching dashboard updates and a `CHANGELOG.md` entry.
 
 ## Admin WebUI
 
 - **Before designing, changing or reviewing any browser UI**, read [`DESIGN.md`](DESIGN.md), the binding design standard for all web surfaces, including authentication, setup, agent chat, help and failure states. Reuse its shared components and tokens, verify the affected rule IDs, and document exceptions in its exception register. Keep its surface inventory current.
 - Source: `frontend/` (Svelte 5 + SvelteKit + Tailwind CSS + shadcn-svelte / bits-ui + @lucide/svelte + svelte-sonner + @tanstack/svelte-query + mode-watcher). Built with Vite to a static SPA.
-- Build output: `public/admin/` (committed). The API serves `index.html` verbatim from `STATIC_ROOT` for any unknown `/admin/*` route — no server-side injection; the SPA hydrates its session state from `GET /admin/auth/status`. `public/admin/manual/` ships article content consumed by the in-app help system.
-- Develop with `cd frontend && npm install && npm run dev`; produce the deploy artifacts with `npm run build` (output is copied into `public/admin/` by `scripts/copy-build.mjs`). `npm run check` runs `svelte-check`.
+- Build output: `public/admin/`, not committed. The root `Dockerfile` builds the console in its `frontend-build` stage; git tracks only what `copy-build.mjs` preserves (`manual/`, `error.css`, `error-logo.svg`), and `.gitignore` and `.dockerignore` list the same three. The API serves `index.html` verbatim from `STATIC_ROOT` for any unknown `/admin/*` route — no server-side injection; the SPA hydrates its session state from `GET /admin/auth/status`. `public/admin/manual/` ships article content consumed by the in-app help system.
+- Develop with `cd frontend && npm install && npm run dev`. `npm run build` is needed only to serve the console from an API running outside Docker (`scripts/copy-build.mjs` copies the output into the ignored part of `public/admin/`); never commit it, and deploys do not read it. `npm run check` runs `svelte-check`.
 - Routing uses `paths.base = '/admin'`. Routes live under `frontend/src/routes/`; `frontend/src/lib/nav.ts` owns canonical navigation and `frontend/src/lib/legacy-admin-routes.ts` owns retired URL mappings. See `DESIGN.md` for the complete browser-surface inventory.
 - `setup` is the first-run wizard and renders outside `AppShell` (it is in the layout's `STANDALONE` list). Its steps live in `frontend/src/lib/components/setup/`; `SeedAuthPanel.svelte` is shared with the hosts-page seed dialog and Accounts management and is the product's only upload UI for subscription/host auth — do not fork a second copy. (Provider API keys for a gateway API's provider answer are entered on the Provider keys tab of API keys, which is not an auth upload.)
 - Server state: `@tanstack/svelte-query` everywhere. WebSocket events invalidate query keys via `frontend/src/lib/ws/events.ts` — feature additions append to `DEFAULT_INVALIDATIONS`, views never wire their own listeners.

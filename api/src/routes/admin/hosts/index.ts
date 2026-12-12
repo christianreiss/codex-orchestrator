@@ -31,7 +31,7 @@ import { hostEnginesList } from '../../../services/host-engine-policy.js';
 import { summarizeHostAgentsExtra } from '../../../services/host-agents-extra.js';
 import { parseSecretScope } from '../../../services/secret-scope.js';
 import type { Host } from '../../../db/schema.js';
-import { ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI, isEngine, type Engine } from '../../../util/engine.js';
+import { ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI, type Engine } from '../../../util/engine.js';
 
 // ────────────────────────────────────────────────────────────────────────────
 // Zod schemas

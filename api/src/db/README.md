@@ -62,8 +62,8 @@ which is why the next property matters.
    has no `IF NOT EXISTS` for (index, constraint, column). 0002, 0003, and 0006
    show the pattern. `test/integration/db-migrations/migrator.test.ts` enforces
    this by re-applying every shipped file against an already-migrated schema
-   (`npm run test:db`, which runs the real-DB suites serially — they share one
-   database and this one applies DDL to all of it).
+   (`npm run test:db`; every test worker has a database of its own, so this DDL
+   does not reach the other suites).
 3. Update `schema.ts` in the same commit.
 4. `DELIMITER` works (0005 needs it for a stored procedure). It is handled by the
    splitter in `migration-sql.ts` and never sent to the server.
@@ -145,22 +145,17 @@ installation, establish the previously applied versions and use the documented
 migration/adoption command. `--baseline` and `--init-schema` are mutually
 exclusive.
 
-The same artifact and the same statement splitting provision the DB-backed suites
-— `test/fixtures/apply-schema-baseline.ts` calls `loadBaseline()` rather than
-resolving its own path, so the two can never read different files:
+The DB-backed suites are provisioned the same way: each test worker creates its
+own database through `runMigrations` with `initSchema`
+(`test/setup/create-database.ts`), so every run exercises the path a fresh
+install takes.
 
 ```sh
 cd api
-# Export DB_* for a disposable MySQL database. If TEST_DATABASE_URL is set,
-# point it at that same database. The migration CLI reads DB_*.
-npm run test:db:setup
-npm run migrate         # then evolve it like any other database
+# Export DB_* (or TEST_DATABASE_URL) for a disposable MySQL server. DB_DATABASE
+# only supplies the name prefix; the account must be able to create databases.
 npm run test:db
 ```
-
-`.github/workflows/api.yml` runs exactly that sequence in its `db` job against a
-`services: mysql` container — so the baseline-then-migrate path a fresh install
-depends on is exercised on every CI run, not only on install day.
 
 Run these destructive suites only against a disposable MySQL instance. The
 server-owner composition fixture resolves both `TEST_DATABASE_URL` and `DB_*`

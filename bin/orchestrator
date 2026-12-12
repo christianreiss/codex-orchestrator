@@ -4,6 +4,8 @@ set -euo pipefail
 INSTANCE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=bin/lib/instance-compose.sh
 source "$INSTANCE_ROOT/bin/lib/instance-compose.sh"
+# shellcheck source=bin/lib/stable.sh
+source "$INSTANCE_ROOT/bin/lib/stable.sh"
 declare -a INSTANCE_PROFILES=()
 instance_env_path
 
@@ -16,7 +18,7 @@ Manage this local Docker Compose instance from any directory.
   start                      Start configured services and verify readiness.
   stop                       Stop all services, preserving containers and data.
   status [--json]             Read-only service, health and readiness report.
-  update [--repo-url URL]     Fetch GitHub main, rebuild and restart.
+  update [--repo-url URL]     Fetch GitHub's stable, rebuild and restart.
 
 Options for start/stop/status/update:
   --profile NAME             Enable an additional Compose profile (repeatable).
@@ -25,8 +27,9 @@ Options for start/stop/status/update:
 
 ENV_FILE also selects an env file (default: .env). Setup accepts the installer's
 flags unchanged. COMPOSE_PROFILES records enabled profiles; an existing Caddy
-container is also detected. Update requires a clean main checkout and accepts
-only fast-forwards. It starts stopped instances. Exit codes: 0 success/ready, 1 failure/not ready, 2 usage.
+container is also detected. The branch stable holds the commits that passed CI.
+Update requires a clean main checkout and accepts only fast-forwards. It starts
+stopped instances. Exit codes: 0 success/ready, 1 failure/not ready, 2 usage.
 EOF
 }
 
@@ -68,7 +71,7 @@ lock_instance() {
 
 cmd_update() {
   require_cmd git
-  local source fetch_ref
+  local source
   if [[ "${ORCHESTRATOR_UPDATE_PHASE:-}" == deploy ]]; then
     PREVIOUS_REV="$ORCHESTRATOR_PREVIOUS_REV"
     TARGET_REV="$ORCHESTRATOR_TARGET_REV"
@@ -78,6 +81,7 @@ cmd_update() {
     local -a deploy_args=(--skip-git --no-cleanup)
     local profile
     for profile in "${INSTANCE_PROFILES[@]}"; do deploy_args+=(--profile "$profile"); done
+    [[ -z "$REPO_URL" ]] || deploy_args+=(--stable-url "$REPO_URL")
     ENV_FILE="$ENV_PATH" bash "$INSTANCE_ROOT/scripts/deploy.sh" "${deploy_args[@]}"
     STAGE=readiness
     cmd_status
@@ -89,20 +93,15 @@ cmd_update() {
   PREVIOUS_REV="$(git -C "$INSTANCE_ROOT" rev-parse HEAD)"
   [[ -z "$(git -C "$INSTANCE_ROOT" status --porcelain --untracked-files=all)" ]] ||
     fail "checkout has local changes or untracked files; update will not overwrite them"
-  source="$REPO_URL"
-  if [[ -z "$source" ]]; then
-    source="$(git -C "$INSTANCE_ROOT" remote get-url github 2>/dev/null || printf '%s' https://github.com/christianreiss/codex-orchestrator.git)"
-  fi
+  source="$(stable_source "$REPO_URL")"
   STAGE=fetch
-  log "Fetching main from the update repository"
-  # FETCH_HEAD is shared with other Git users. Read a command-private ref so
-  # an unrelated fetch cannot change the revision this update will deploy.
-  fetch_ref="refs/orchestrator/update-$$"
-  git -C "$INSTANCE_ROOT" fetch --no-tags -- "$source" "refs/heads/main:$fetch_ref"
-  TARGET_REV="$(git -C "$INSTANCE_ROOT" rev-parse "$fetch_ref")"
-  git -C "$INSTANCE_ROOT" update-ref -d "$fetch_ref"
+  log "Fetching stable from the update repository"
+  TARGET_REV="$(stable_fetch "$source")" || fail "could not fetch branch stable from the update repository"
+  if [[ "$PREVIOUS_REV" != "$TARGET_REV" ]] && git -C "$INSTANCE_ROOT" merge-base --is-ancestor "$TARGET_REV" "$PREVIOUS_REV"; then
+    fail "this checkout is already ahead of stable ($TARGET_REV); nothing to update until stable contains $PREVIOUS_REV"
+  fi
   git -C "$INSTANCE_ROOT" merge-base --is-ancestor "$PREVIOUS_REV" "$TARGET_REV" ||
-    fail "local main is ahead of or diverges from GitHub main; fast-forward refused"
+    fail "this checkout diverges from stable; fast-forward refused"
   log "Update: $PREVIOUS_REV -> $TARGET_REV"
   [[ -f "$INSTANCE_ROOT/bin/orchestrator" ]] || fail "instance CLI missing from checkout"
   git -C "$INSTANCE_ROOT" cat-file -e "$TARGET_REV:bin/orchestrator" ||
@@ -122,6 +121,7 @@ cmd_update() {
   local -a continuation=(update --env-file "$ENV_PATH")
   local profile
   for profile in "${INSTANCE_PROFILES[@]}"; do continuation+=(--profile "$profile"); done
+  [[ -z "$REPO_URL" ]] || continuation+=(--repo-url "$REPO_URL")
   exec bash "$INSTANCE_ROOT/bin/orchestrator" "${continuation[@]}"
 }
 

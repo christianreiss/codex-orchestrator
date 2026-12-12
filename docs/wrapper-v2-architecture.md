@@ -240,7 +240,8 @@ PEM encrypted, proves signing/read-back, and deletes plaintext. Later releases
 are published by `scripts/deploy.sh`: bump `VERSION` in `wrappers/Makefile` and
 deploy. It builds in the toolchain container with the database's single active
 public key as `PUBLIC_KEY_FILE`, refuses to publish unless every staged binary
-carries that injected key, publishes with `publish-release.py`, and recreates
+carries that injected key and the build for this machine starts and reports
+`VERSION`, publishes with `publish-release.py`, and recreates
 the api so `versions` picks up the new target. The lower-level `make release` /
 `make publish-release` targets remain available for explicit operator releases
 and recovery.
@@ -473,9 +474,7 @@ receipt is a local optimization inside the trusted deployment boundary, not an
 authenticity proof for downloaded data. Standalone publication needs no receipt.
 Phase/platform timings and hashed/reused counts are printed to the deploy log.
 
-Build into a staging directory outside the served `bin/cxx` root; a tag's CI
-archive is a single-version release fragment, not a replacement store. After
-extracting it to a stage root, publish with
+Build into a staging directory outside the served `bin/cxx` root, then publish with
 `(cd wrappers && make publish-release OUTROOT=/path/to/stage PUBLISH_ROOT=/path/to/served/wrapper/v2/bin)`.
 The target validates the complete incoming matrix and all existing rollback
 payloads before its first release mutation, publishes immutable version
@@ -675,7 +674,7 @@ persona lifecycle knows which half it was compiled against.
 whole binary on each wrapper update. Linking the SDK unconditionally cost
 **+7.2 MB (+79%)** on `linux/amd64`, already under `-trimpath -ldflags "-s -w"`,
 for a feature that is off by default — so the tag is what keeps that off the
-fleet. `make cxx`, `make release`, and the `build` and `release` jobs in
+fleet. `make cxx`, `make release`, and the `release-build` job in
 `.github/workflows/wrappers.yml` all build **untagged**, deliberately. Do not add
 the tag to any of them.
 
@@ -709,8 +708,8 @@ That is expected: build tags prune what is compiled, not what is required.
 
 `make test` and CI's untagged `go vet` do not compile `tracing_otel.go` at all,
 so the tracing egress guard and the span-hygiene tests would go unexercised.
-`make test-traced` (`go vet -tags cxx_otel` + `go test -tags cxx_otel`) runs
-them, and the `test` job in CI invokes it as a separate step.
+`make test-traced` (`go vet -tags cxx_otel` everywhere, `go test -tags cxx_otel` for the packages that link tracing) runs
+them, and CI invokes it in a job of its own.
 
 #### Why the variables are `CXX_`-prefixed
 

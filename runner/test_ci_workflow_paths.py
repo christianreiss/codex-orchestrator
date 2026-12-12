@@ -1,30 +1,28 @@
-"""`.github/workflows/runner.yml` has to fire on everything this suite reads.
+"""`.github/ci-paths.json` has to list everything this suite reads.
 
-The workflow used to trigger on `runner/**` and itself, but the suite reaches
-outside that tree: `test_docs_surface.py` and `test_app.py` both open
-`../docs/auth-runner.md` and assert it names exactly the routes the router
-registers. A commit editing only that document therefore ran no runner job at
-all, so the very drift those two liveness tests exist to catch shipped green.
+CI runs a suite only when a path it depends on changed, and that file holds the
+paths. The runner suite reaches outside `runner/`: `test_docs_surface.py` and
+`test_app.py` both open `../docs/auth-runner.md` and assert it names exactly the
+routes the router registers. A path missing from the map means the very drift
+those two liveness tests exist to catch ships green.
 
-So the filters are held against the suite itself: every path a `test_*.py`
-module spells that resolves outside `runner/` has to be matched by an entry in
-both the `push` and the `pull_request` list. The scan is deliberately literal —
-a path written in code counts — because an extra entry costs one cheap CI job
-and a missing one costs the guarantee the test was written for.
+So the map is held against the suite itself: every path a `test_*.py` module
+spells that resolves outside `runner/` has to be covered by a `runner` entry.
+The scan is deliberately literal - a path written in code counts - because an
+extra entry costs one cheap CI job and a missing one costs the guarantee the
+test was written for.
 """
 
 import ast
 import glob
+import json
 import os
 import re
 import unittest
 
 RUNNER_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(RUNNER_DIR)
-WORKFLOW_PATH = os.path.join(RUNNER_DIR, "..", ".github", "workflows", "runner.yml")
-WORKFLOW = ".github/workflows/runner.yml"
-
-EVENTS = ("push", "pull_request")
+PATHS_FILE = os.path.join(REPO_ROOT, ".github", "ci-paths.json")
 
 # A string literal that spells a path on its own: `../docs/auth-runner.md`, or
 # a runner-relative `docs/auth-runner.md`. A bare filename is not one —
@@ -115,104 +113,37 @@ def _references():
     return found
 
 
-def _workflow_triggers():
-    """The `paths:` list of each `on:` trigger in the workflow.
-
-    The runner image carries no YAML parser — requirements.txt is FastAPI and
-    pytest — so the block is read directly. That is enough for this file: one
-    `on:` mapping, whose events each hold a flat list of quoted scalars.
-    """
-    with open(WORKFLOW_PATH, encoding="utf-8") as fh:
-        lines = fh.read().splitlines()
-
-    triggers = {}
-    in_on = False
-    event = None
-    in_paths = False
-    for line in lines:
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        indent = len(line) - len(line.lstrip())
-
-        if in_paths:
-            if indent >= 6 and stripped.startswith("- "):
-                triggers[event].append(stripped[2:].strip().strip("'\""))
-                continue
-            in_paths = False
-
-        if indent == 0:
-            in_on = stripped == "on:"
-            event = None
-        elif in_on and indent == 2 and stripped.endswith(":"):
-            event = stripped[:-1]
-            triggers.setdefault(event, [])
-        elif event is not None and indent == 4 and stripped == "paths:":
-            in_paths = True
-
-    return triggers
-
-
-def _matches(pattern, path):
-    """GitHub's path-filter globbing: `*` stays in one segment, `**` crosses."""
-    regex = ""
-    index = 0
-    while index < len(pattern):
-        char = pattern[index]
-        if char == "*":
-            if pattern[index + 1 : index + 2] == "*":
-                regex += ".*"
-                index += 2
-                continue
-            regex += "[^/]*"
-        elif char == "?":
-            regex += "[^/]"
-        else:
-            regex += re.escape(char)
-        index += 1
-    return re.fullmatch(regex, path) is not None
+def _covered(entries, path):
+    """An entry ending in `/` covers a directory, anything else one exact file."""
+    return any(
+        f"{path}/".startswith(entry) if entry.endswith("/") else entry == path
+        for entry in entries
+    )
 
 
 REFERENCES = _references()
-TRIGGERS = _workflow_triggers()
+with open(PATHS_FILE, encoding="utf-8") as _fh:
+    ENTRIES = json.load(_fh)["runner"]
 
 
-class RunnerWorkflowPathTriggersTest(unittest.TestCase):
-    def test_reads_both_trigger_filters(self):
-        # A parse that quietly found nothing would pass everything below.
-        for event in EVENTS:
-            with self.subTest(event=event):
-                self.assertIn(event, TRIGGERS)
-                self.assertIn("runner/**", TRIGGERS[event])
-                self.assertIn(WORKFLOW, TRIGGERS[event])
-                # `_matches` reads every entry as an include, so a negation
-                # would be honoured backwards.
-                self.assertEqual(
-                    [], [entry for entry in TRIGGERS[event] if entry.startswith("!")]
-                )
-
-        self.assertTrue(_matches("runner/**", "runner/app.py"))
-        self.assertFalse(_matches("runner/**", "docs/auth-runner.md"))
-        self.assertTrue(_matches("docs/auth-runner.md", "docs/auth-runner.md"))
-        self.assertFalse(_matches("docs/*.md", "docs/nested/auth-runner.md"))
+class RunnerCiPathsTest(unittest.TestCase):
+    def test_matches_directories_and_exact_files(self):
+        self.assertTrue(_covered(ENTRIES, "runner/app.py"))
+        self.assertTrue(_covered(["docs/"], "docs"))
+        self.assertFalse(_covered(["docs/"], "docs-old/a.md"))
+        self.assertFalse(_covered(["docs/a.md"], "docs/a.mdx"))
 
     def test_finds_the_paths_the_suite_is_known_to_read(self):
-        # Likewise: a scan that matched nothing, or one that stopped seeing the
+        # A scan that matched nothing, or one that stopped seeing the
         # `os.path.join(RUNNER_DIR, "..", ...)` spelling, has nothing to guard.
-        referenced = {path for path, _ in REFERENCES}
+        self.assertIn("docs/auth-runner.md", {path for path, _ in REFERENCES})
 
-        self.assertIn("docs/auth-runner.md", referenced)
-        self.assertIn(WORKFLOW, referenced)
-
-    def test_triggers_on_every_path_the_suite_reads(self):
+    def test_covers_every_path_the_suite_reads(self):
         uncovered = sorted(
             {
-                f"{where} — {path} is not matched by the {event} paths of {WORKFLOW}"
+                f"{where}: {path} is missing from the runner entries"
                 for path, where in REFERENCES
-                for event in EVENTS
-                if not any(
-                    _matches(entry, path) for entry in TRIGGERS.get(event, [])
-                )
+                if not _covered(ENTRIES, path)
             }
         )
 

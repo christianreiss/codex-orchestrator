@@ -1,0 +1,27 @@
+{
+  "api": [
+    ".dockerignore", ".env.example", ".gitattributes", "AGENTS.md", "CHANGELOG.md", "DESIGN.md", "Dockerfile", "README.md", "docker-compose.yml",
+    ".github/", "advisor/", "api/", "bin/", "caddy/", "docs/", "frontend/", "media-worker/", "public/", "runner/", "scripts/", "slop-worker/", "storage/", "wrappers/"
+  ],
+  "frontend": [
+    "api/", "docs/contracts/", "frontend/", "public/admin/", "scripts/slop-grep.sh"
+  ],
+  "wrappers": [
+    "wrappers/"
+  ],
+  "images": [
+    ".dockerignore", "Dockerfile", "README.md", "advisor/", "api/", "docs/", "frontend/", "media-worker/", "public/", "runner/", "scripts/smoke-image.sh", "slop-worker/", "wrappers/README.md"
+  ],
+  "runner": [
+    "advisor/", "docs/auth-runner.md", "media-worker/", "runner/", "scripts/quiet-check.py", "scripts/test-quiet-check.py"
+  ],
+  "plasmoid": [
+    "plasmoid/"
+  ],
+  "android": [
+    "mobile/android/"
+  ],
+  "website": [
+    "frontend/.npmrc", "frontend/package-lock.json", "frontend/package.json", "scripts/test-website-language.mjs", "website/"
+  ]
+}

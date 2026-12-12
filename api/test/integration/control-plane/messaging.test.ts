@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { eq, inArray, or } from 'drizzle-orm';
-import { getTestDb } from '../../helpers/test-db.js';
+import { getTestDb, testDatabaseName } from '../../helpers/test-db.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { installSqlBudget } from '../../helpers/sql-budget.js';
 import * as schema from '../../../src/db/schema.js';
@@ -38,7 +38,7 @@ describe.skipIf(!handle)('owned messaging lifecycle on MySQL', () => {
       suffix = randomUUID().slice(0, 8),
       now = new Date().toISOString();
     const env = { AGENT_PORTAL_BRIDGE_TTL_SECONDS: 3600 } as Env;
-    const owner = new ControlPlaneOwnership(handle!.pool, 'owner_refactor_test'),
+    const owner = new ControlPlaneOwnership(handle!.pool, testDatabaseName()),
       deadlines = new DeadlineQueue((error) => {
         throw error;
       });

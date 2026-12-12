@@ -982,7 +982,7 @@ export class OwnedPortal {
           updatedAt: now,
         };
         ctx.write(async (tx) => {
-          const { id: unused, ...values } = row;
+          const { id: _id, ...values } = row;
           const [result] = await tx.insert(agentMessages).values(values);
           row.id = Number(result.insertId);
           recordMessagingRowChange(ctx.draft, 'agentMessages', null, row);

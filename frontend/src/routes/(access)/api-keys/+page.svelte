@@ -18,6 +18,7 @@
   import RoutingPanel from "$lib/components/api-keys/RoutingPanel.svelte";
   import ProviderKeysPanel from "$lib/components/provider-keys/ProviderKeysPanel.svelte";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
+  import { scrollToAnchor } from "$lib/utils/anchor";
   import {
     API_KEYS_TAB_LABEL,
     LEGACY_PROVIDER_TAB,
@@ -74,9 +75,7 @@
     if (!id) return;
     await tick();
     // A lazily mounted tab renders its rows after the first paint and pushes the target down.
-    for (const delay of [0, 250, 700]) {
-      setTimeout(() => requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: "start" })), delay);
-    }
+    scrollToAnchor(id);
   }
 
   // A client-side navigation (a link to another tab's section) changes the hash without `hashchange`.

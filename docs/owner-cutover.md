@@ -76,8 +76,8 @@ containers. A normal install imports the signing key before starting the API.
 ## Acceptance evidence
 
 Canonical API checks are Node 22 typecheck, lint, `npm test`, and build. The
-separate database gate initializes a disposable MySQL baseline, applies all
-migrations and runs `npm run test:coverage`. Use the actual CI system dependencies
+separate database gate runs `npm run test:coverage` against a disposable MySQL
+server; every test worker creates and migrates its own database. Use the actual CI system dependencies
 (Python, process utilities, Git, curl), rather than treating missing executable
 failures as application regressions.
 

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Run scripts/gate.sh before a push to main. Other branches and tags pass: the
+# CI run of the pull request judges them. Enable once per clone:
+#   git config core.hooksPath .githooks
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+head="$(git rev-parse HEAD)"
+
+while read -r _ local_sha remote_ref remote_sha; do
+  [[ "$remote_ref" == refs/heads/main && ! "$local_sha" =~ ^0+$ ]] || continue
+  if [[ "$local_sha" != "$head" ]]; then
+    echo "[pre-push] the gate checks the files on disk, but ${local_sha} is not checked out here; push from a checkout of it" >&2
+    exit 1
+  fi
+  # What the remote lacks. An unknown commit there means everything.
+  if git cat-file -e "${remote_sha}^{commit}" 2>/dev/null; then
+    "$root/scripts/gate.sh" "$remote_sha" </dev/null
+  else
+    "$root/scripts/gate.sh" --all </dev/null
+  fi
+done

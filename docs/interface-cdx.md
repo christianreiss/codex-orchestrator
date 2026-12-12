@@ -451,8 +451,8 @@ session delivery lock fails immediately and preserves the pending notice.
 ## Build + Publish
 - `cdx` is the Codex persona of the static `cxx` Go binary built from `wrappers/cxx/cmd/cxx`; the installed `cdx` path is a relative `cdx -> cxx` symlink. During legacy self-update migration, a `cdx-<major>.<minor>.<patch>` filename selects the same persona.
 - Build locally with `cd wrappers && make cxx`; `cd wrappers && make release` only stages the complete cross-platform matrix under `wrappers/bin/release`.
-- Publish that staged matrix explicitly with `cd wrappers && make publish-release`; set `OUTROOT` for an extracted CI release fragment and `PUBLISH_ROOT` for a non-default served store. Publication validates the complete incoming matrix before its first served payload write.
-- CI workflow `.github/workflows/wrappers.yml` runs `go vet` + `make test` + the cross-compile matrix on every push.
+- Publish that staged matrix explicitly with `cd wrappers && make publish-release`; set `OUTROOT` for another stage root and `PUBLISH_ROOT` for a non-default served store. Publication validates the complete incoming matrix before its first served payload write.
+- CI (`.github/workflows/wrappers.yml`, called by `ci.yml`) runs format, vet, staticcheck, the race-enabled suite and the cross-compile matrix as separate jobs. It publishes no binaries: every installation builds its own with its own signing key.
 - New publication writes only `storage/wrapper/v2/bin/cxx/<os>-<arch>/v<version>/cxx`. On compatible old per-engine URLs, exact historical split bytes win when present; otherwise the URL may stream the matching published `cxx` bytes for pre-migration clients.
 
 ## Distribution surfaces

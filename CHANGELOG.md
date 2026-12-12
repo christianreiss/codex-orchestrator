@@ -1,5 +1,26 @@
 # 2026-12-12
 
+- **Updates follow tested commits only.** `bin/orchestrator update` now follows the branch `stable` instead of `main`. CI moves `stable` to a commit once every check has passed. If an update stops because CI has not passed yet, run it again later.
+  - `scripts/deploy.sh` refuses a commit that is not in `stable`, and uncommitted changes. `--allow-untested-commit` overrides this in an emergency.
+  - A new cxx build has to start and report its version before a deploy publishes it.
+  - GitHub releases contain source only. Every installation already builds its own wrapper binaries.
+- **The admin console is built inside the Docker image** and no longer committed. Building the API image needs about 3 GB of free memory, as before.
+- **Rebuilds are faster.** Dependencies and the typecheck stay cached when only the commit or the documentation changed.
+- The media, design and advisor worker images are pinned by digest.
+- **Host page:** the upgrade hint names the models this host's CLI cannot run and the version each one needs. It used to name GPT-6.1 Terra even where Terra worked.
+- **Menus, popovers and selects** stay inside a short window and scroll.
+- **Linked sections** no longer pull the page back once you scroll, click or press a key.
+- **Topology:** group clouds stay clear of other labels at every zoom.
+- **The wrapper builds with Go 1.26.12 and updated network and tracing libraries (cxx 0.9.246).** The previous versions had published vulnerabilities in code the wrapper uses.
+- API dependencies are updated, including the WebSocket library. The production packages have no known vulnerability left.
+- **For contributors:**
+  - `scripts/gate.sh` runs the fast checks locally. `git config core.hooksPath .githooks` runs it before every push to `main`.
+  - CI runs from one workflow with the single result `all-green`. It also builds every service image and starts the API image.
+  - Database tests run in parallel, with one database per worker, and no longer contact vendor servers.
+  - `make fmt`, `make fmt-check` and `make lint` in `wrappers/` use the pinned Go version.
+  - A check on the source replaces the word-matching engine parity script. Prettier is removed from the API.
+- **The encryption key can be replaced.** `node rotate-encryption-key.js` in the API image re-encrypts everything the installation stores under one new key, in one transaction, and checks the result before it commits. The old key opens nothing afterwards. Steps: `docs/SECURITY.md` → *Changing the encryption key*.
+- A malformed encryption key list no longer repeats the entry in the startup error.
 - **GPT-6.3 Astra:** OpenAI's new flagship (released 2026-12-11) is available in the admin pickers, gateway model lists, signed launch menus and Tier 5 guidance, with default effort `low` and the six efforts from `low` to `ultra`.
   - It needs Codex 0.177.1. OpenAI's catalog says 0.177.0, but the provider rejects the model from that version; 0.177.1 and 0.177.3 were tested and work.
   - Where "latest models only" is on, every Astra selection now runs as GPT-6.3 Astra with its effort unchanged. A host below Codex 0.177.1 then gets no new Codex config until it runs `cdx update`. Where the policy is off, nothing moves; the fleet default stays GPT-6 Astra.

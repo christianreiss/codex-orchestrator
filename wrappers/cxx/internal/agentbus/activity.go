@@ -107,7 +107,7 @@ func (r *autoReceiver) observeActivity(ctx context.Context, engine, nativeID, ge
 	var sent time.Time
 	var proofEpoch, notifiedApproval string
 	var proofBaseline uint64
-	ticker := time.NewTicker(2 * time.Second)
+	ticker := time.NewTicker(paceOr(r.pace.activity, 2*time.Second))
 	defer ticker.Stop()
 	for ctx.Err() == nil {
 		source := map[string]string{"codex": "codex-thread", "grok": "grok-session", "claude": "claude-hooks", "kimi": "kimi-hooks"}[engine]

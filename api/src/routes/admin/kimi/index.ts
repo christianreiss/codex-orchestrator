@@ -13,7 +13,6 @@ import {
   type KimiModel,
 } from '../../../services/kimi-models.js';
 import { normalizeBool } from '../../../services/config-normalizer.js';
-import { logs } from '../../../db/schema.js';
 import { nowIso } from '../../../util/timestamp.js';
 
 export async function registerAdminKimiRoutes(app: FastifyInstance, ctx: RouteContext): Promise<void> {

@@ -484,7 +484,7 @@ func TestReceiverDeliversNextMessageAfterTurnEndRelease(t *testing.T) {
 	defer server.Close()
 	c := &sessionClient{id: "session", http: &http.Client{Transport: rewriteTransport{server: server}}}
 	tracker := newChannelTracker(c)
-	r := &autoReceiver{client: c, tracker: tracker}
+	r := &autoReceiver{client: c, tracker: tracker, pace: receiverPace{poll: 50 * time.Millisecond}}
 	tracker.receiver = r
 	r.output = &mcpWriter{w: receiverHealthWriter{r: r, deliveries: &delivered}}
 	done := make(chan error, 1)
@@ -499,7 +499,7 @@ func TestReceiverDeliversNextMessageAfterTurnEndRelease(t *testing.T) {
 		}
 	}
 	waitFor("first delivery", func() bool { return delivered.Load() == 1 })
-	time.Sleep(2500 * time.Millisecond)
+	time.Sleep(10 * r.pace.poll)
 	if claims.Load() != 1 {
 		t.Fatalf("receiver claimed past a held delivery (claims %d)", claims.Load())
 	}

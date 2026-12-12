@@ -75,6 +75,23 @@ type autoReceiver struct {
 	// connection goroutine touches them.
 	turnBusyAt    time.Time
 	turnIdleSince time.Time
+	pace          receiverPace
+}
+
+// receiverPace holds the receiver's waits so tests can shorten them. A zero
+// field means the default.
+type receiverPace struct {
+	heartbeat time.Duration // between liveness proofs, 15 s
+	poll      time.Duration // between claims without a state stream, 1 s
+	activity  time.Duration // between native activity readings, 2 s
+	reconnect time.Duration // before a lost connection is retried, 5 s
+}
+
+func paceOr(d, fallback time.Duration) time.Duration {
+	if d > 0 {
+		return d
+	}
+	return fallback
 }
 
 // A native delivery transport proves identity and admission without granting
@@ -363,7 +380,7 @@ func (r *autoReceiver) run(ctx context.Context, stderr io.Writer) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(5 * time.Second):
+		case <-time.After(paceOr(r.pace.reconnect, 5*time.Second)):
 		}
 	}
 }
@@ -577,11 +594,12 @@ func (r *autoReceiver) connection(parent context.Context) error {
 	}
 	var stateRevision, lastGate string
 	stateClaims := 0
+	heartbeatEvery := paceOr(r.pace.heartbeat, 15*time.Second)
 	lastBeat := time.Time{}
 	lastStateClaim := time.Now()
 	nextSource := 0
 	for ctx.Err() == nil {
-		if time.Since(lastBeat) >= 15*time.Second {
+		if time.Since(lastBeat) >= heartbeatEvery {
 			if r.queue != nil {
 				current, err := r.queue.identity()
 				if err != nil {
@@ -828,12 +846,12 @@ func (r *autoReceiver) connection(parent context.Context) error {
 				}
 			}
 		}
-		delay := time.Second
+		delay := paceOr(r.pace.poll, time.Second)
 		if state != nil && (!busy || immediateOnly) && len(claimSources) > 0 {
 			if stateClaims > 0 {
 				continue
 			}
-			delay = 15*time.Second - time.Since(lastBeat)
+			delay = heartbeatEvery - time.Since(lastBeat)
 			if delay < 0 {
 				delay = 0
 			}
