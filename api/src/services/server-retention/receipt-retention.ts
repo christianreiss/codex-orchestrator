@@ -1,11 +1,12 @@
 import { sql, type SQL } from 'drizzle-orm';
 import type { PersistenceTransaction } from '../../control-plane/persistence.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
-import { INTERNAL_RECEIPT_DAYS, RECEIPT_RESULT_DAYS } from './policy.js';
+import { INTERNAL_RECEIPT_DAYS, RECEIPT_RECORD_DAYS, RECEIPT_RESULT_DAYS } from './policy.js';
 import { RETENTION_BATCH_SIZE, RETENTION_BATCH_YIELD_MS } from './guards.js';
 import type { RetentionClockSnapshot } from './deadlines.js';
 
-type Class = 'internal' | 'external';
+/** `settled` is an external receipt whose result expired: its ID and checksum leave last. */
+type Class = 'internal' | 'external' | 'settled';
 interface Key {
   at: string;
   class: string;
@@ -19,9 +20,12 @@ interface Page {
   parked: Set<string>;
 }
 const fresh = (): Page => ({ keys: [], readAt: 0, parked: new Set<string>() });
-const classes = ['external', 'internal'] as const;
-const days = (kind: Class) => (kind === 'internal' ? INTERNAL_RECEIPT_DAYS : RECEIPT_RESULT_DAYS) * 86400000;
+const classes = ['external', 'internal', 'settled'] as const;
+const DAYS = { internal: INTERNAL_RECEIPT_DAYS, external: RECEIPT_RESULT_DAYS, settled: RECEIPT_RECORD_DAYS };
+const days = (kind: Class) => DAYS[kind] * 86400000;
 const INTERNAL_SWEEP_INTERVAL_MS = 30_000;
+/** Records of settled receipts leave in hourly groups, not one transaction per record. */
+const SETTLED_SWEEP_INTERVAL_MS = 3_600_000;
 export function selectableTimestamp(at: string): number {
   const ms = Date.parse(at);
   if (!Number.isFinite(ms)) return NaN;
@@ -34,7 +38,7 @@ const min = (a: number | null, b: number) => (a === null ? b : Math.min(a, b));
 const category = (kind: Class) =>
   kind === 'internal'
     ? sql`replay_class='internal'`
-    : sql`result_state='available' AND replay_class<>'internal'`;
+    : sql`result_state=${kind === 'external' ? 'available' : 'expired'} AND replay_class<>'internal'`;
 function after(key: Key) {
   // Expanded lexicographic range so MySQL can start an index seek past equal timestamps.
   return sql`AND (created_at>${key.at} OR (created_at=${key.at} AND
@@ -71,7 +75,7 @@ function blockingKey(pins: Set<string>, key: Key) {
 
 /** Only the last confirmed transaction advances these bounded epoch-local pages. */
 export class ReceiptRetention {
-  private pages: Record<Class, Page> = { internal: fresh(), external: fresh() };
+  private pages: Record<Class, Page> = { internal: fresh(), external: fresh(), settled: fresh() };
   private generation = 0;
   // A forced cutoff stays valid while later pages are fetched.
   private internalCutoff: number | null = null;
@@ -121,7 +125,7 @@ export class ReceiptRetention {
   reset() {
     this.internalCutoff = null;
     this.yieldToInternal = false;
-    this.pages = { internal: fresh(), external: fresh() };
+    this.pages = { internal: fresh(), external: fresh(), settled: fresh() };
     this.generation++;
   }
 
@@ -135,10 +139,10 @@ export class ReceiptRetention {
       ? internalNotBefore : null;
     // External results go first. If they took most of a full batch, give a
     // competing internal backlog up to half of the next one.
-    const order: readonly Class[] = this.yieldToInternal ? ['internal', 'external'] : classes;
+    const order: readonly Class[] = this.yieldToInternal ? ['internal', 'external', 'settled'] : classes;
     let changed = 0, externalChanged = 0;
     for (const kind of order) {
-      if (kind === 'internal' && resumeInternalAt !== null) continue;
+      if (kind !== 'external' && resumeInternalAt !== null) continue;
       const page = pages[kind];
       if (!page.keys.length && page.readAt !== null && page.readAt <= now) {
         const index = kind === 'internal' ? 'command_receipts_class_age' : 'command_receipts_state_age';
@@ -180,12 +184,18 @@ export class ReceiptRetention {
       );
       const where: SQL = sql`WHERE (${match}) AND (${category(kind)}) AND created_at<=${cutoff}`;
       const [result] = await tx.execute(
-        kind === 'internal'
-          ? sql`DELETE FROM control_plane_command_receipts ${where}`
-          : sql`UPDATE control_plane_command_receipts SET result_state='expired', result_enc=NULL ${where}`,
+        kind === 'external'
+          ? sql`UPDATE control_plane_command_receipts SET result_state='expired', result_enc=NULL ${where}`
+          : sql`DELETE FROM control_plane_command_receipts ${where}`,
       );
       const affected = Number((result as unknown as { affectedRows: number }).affectedRows);
-      if (kind === 'external') externalChanged = affected;
+      if (kind === 'external') {
+        externalChanged = affected;
+        // These rows are settled now. One older than the settled cursor needs a new page.
+        const first = candidates[0]!.at, settled = pages.settled;
+        if (settled.after && first <= settled.after.at) pages.settled = fresh();
+        else settled.readAt = min(settled.readAt, Date.parse(first) + days('settled'));
+      }
       changed += affected;
     }
     let next: number | null = null, externalDeadline: number | null = null, firstInternalDue: number | null = null;
@@ -196,14 +206,14 @@ export class ReceiptRetention {
       for (const key of page.keys) {
         const due = selectableTimestamp(key.at) + days(kind);
         if (due <= (kind === 'internal' ? internalCutoff : now)) {
-          if (kind === 'internal' && resumeInternalAt !== null) dueAt = min(dueAt, resumeInternalAt);
+          if (kind !== 'external' && resumeInternalAt !== null) dueAt = min(dueAt, resumeInternalAt);
           else past = true;
         } else if (kind === 'internal') {
           firstInternalDue = min(firstInternalDue, Date.parse(key.at) + days('internal'));
           dueAt = min(dueAt, Math.ceil(due / INTERNAL_SWEEP_INTERVAL_MS) * INTERNAL_SWEEP_INTERVAL_MS);
-        } else dueAt = min(dueAt, due);
+        } else dueAt = min(dueAt, kind === 'settled' ? Math.ceil(due / SETTLED_SWEEP_INTERVAL_MS) * SETTLED_SWEEP_INTERVAL_MS : due);
       }
-      if (kind === 'internal' && resumeInternalAt !== null && dueAt !== null) dueAt = Math.max(dueAt, resumeInternalAt);
+      if (kind !== 'external' && resumeInternalAt !== null && dueAt !== null) dueAt = Math.max(dueAt, resumeInternalAt);
       if (dueAt !== null) next = min(next, dueAt);
       if (kind === 'external') externalDeadline = dueAt;
     }

@@ -421,7 +421,9 @@ cxx performs deletion locally during idle maintenance, including associated sess
 **Settings → Data retention → Server history** controls database history separately
 from local engine transcripts. Defaults are 14 audit days, 24 hours of inactive
 communication history and seven days of optional quota history. Current quota
-readings and necessary calculation baselines remain protected.
+readings and necessary calculation baselines remain protected. New installations
+start with automatic cleanup on. An installation that never turned it on keeps all
+audit, quota and command history until you activate it here.
 
 Save changes before previewing. The preview distinguishes eligible and retained
 records; retained includes younger data and protected work. Deletion rechecks the
@@ -429,10 +431,11 @@ current state in bounded batches. Active native sessions, paused wakes, pending
 work, claims and unresolved outcomes stay protected even when older than the
 chosen interval. A completed cleanup means the guarded pass finished.
 
-External command results expire after 14 days, but compact request IDs and
-checksums remain to prevent duplicate execution. Old repeats return an explicit
-expired-result error rather than running again. Unreferenced internal receipts
-expire after seven days. Account credentials, auth-generation protection,
+External command results expire after 14 days. Their request IDs and checksums
+remain for 180 days to prevent duplicate execution: a repeat in that time returns
+an explicit expired-result error rather than running again. Unreferenced internal receipts
+expire after seven days. Ended transfers and unused Git Director records leave 90
+days after their last use, whether or not automatic cleanup is on. Account credentials, auth-generation protection,
 library version limits and host-specific transcript rules are separate.
 
 API/MySQL diagnostic logs rotate at three 10 MB files per container. This is a

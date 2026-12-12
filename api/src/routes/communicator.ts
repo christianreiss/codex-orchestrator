@@ -92,6 +92,9 @@ export function legacyBinaryRedirect(frame: { method?: unknown; path?: unknown }
   return `../../../../download/${m[1]}/${m[2]}/v${m[3]}/${m[4]}`;
 }
 
+// Frame parsers on this connection drop fields they do not know and validate the
+// rest. One connection carries a whole host, so a wrapper that is newer than the
+// server must never lose it over an additional field.
 const requestSchema = z
   .object({
     id: z.guid(),
@@ -102,8 +105,7 @@ const requestSchema = z
     path: z.string().max(8192).refine(communicatorPathAllowed),
     headers: z.record(z.string(), z.string().max(16384)).default({}),
     body: z.string().max(900_000).default(''),
-  })
-  .strict();
+  });
 // Base64 of a body above this size would exceed the wrapper's 16 MiB frame cap.
 // That request gets a small correlated failure and the socket stays up.
 const MAX_RESPONSE_BYTES = 11 * 1024 * 1024;
@@ -467,7 +469,6 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
                 // this server cannot read is "unstated", never a refused handshake.
                 api_version: z.unknown().optional(),
               })
-              .strict()
               .parse(parsed);
             if (greeting || greeted) throw new Error('Duplicate communicator handshake');
             greeting = true;
@@ -572,7 +573,6 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
                 state_liveness: z.literal('communicator').optional(),
                 api_version: z.unknown().optional(),
               })
-              .strict()
               .parse(parsed);
             communicatorRegistry.setCapabilities(connectionID, {
               terminate: caps.terminate,
@@ -624,15 +624,12 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
                         writes: count,
                         requests: count,
                         legacy_clients: count,
-                      })
-                      .strict(),
+                      }),
                   })
-                  .strict()
                   .nullable(),
               })
-              .strict()
               .safeParse(parsed);
-            // Diagnostics grant nothing. Unknown versions/fields and wrong
+            // Diagnostics grant nothing. Unknown versions, wrong values and wrong
             // identities must not drop request relay or remote control. The
             // existing heartbeat rechecks host authorization every 15 seconds.
             if (!result.success) return;
@@ -656,7 +653,6 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
                 reason: z.string().max(64).optional(),
                 instance_id: z.string().max(64).optional(),
               })
-              .strict()
               .parse(parsed);
             communicatorRegistry.acknowledgeTerminate(connectionID, ack.request_id, {
               accepted: ack.accepted,
@@ -702,10 +698,7 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
                         scope: z.string().max(100),
                         running: z.boolean(),
                         content_error: z.string().max(128),
-                        // cxx 0.9.81 owners report whether a scope holds current content
-                        // (warm-cache launches). Unknown here, it failed the strict parse and
-                        // closed every such owner after its first heartbeat; it redialled ~17 s
-                        // later, so connections and tombstones piled up.
+                        // Whether the scope holds current content (warm-cache launches).
                         primed: z.boolean().optional(),
                         auth: z
                           .object({
@@ -721,19 +714,14 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
                             error: z.string().max(160).optional(),
                             host_secure: z.boolean().optional(),
                             fatal: z.boolean().optional(),
-                            // cxx 0.9.208 counts pushed account_switch frames per scope. Unknown
-                            // here, every heartbeat after the first switch request failed the
-                            // strict parse and closed the owner with 1008 about every 15 s.
+                            // Pushed account_switch frames per scope (cxx 0.9.208).
                             switch_signal: z.number().int().nonnegative().optional(),
-                          })
-                          .strict(),
-                      })
-                      .strict(),
+                          }),
+                      }),
                   )
                   .max(1000)
                   .optional(),
               })
-              .strict()
               .parse(parsed);
             await checkAuthorization();
             const view = connections.get(connectionID)!;

@@ -596,7 +596,8 @@ The host installer recognises TrueNAS SCALE / Community Edition and, because `/u
 ## Retention maintenance without an additional backup
 
 Deploy the API with `scripts/deploy.sh --service api --skip-wrappers --no-backup`.
-Keep the newly deployed, receipt-compatible image pinned before arming cleanup.
+A new installation starts with automatic cleanup on: 14 days of audit history and
+seven days of quota history. An existing installation keeps its setting.
 Use Settings → Data retention to preview and start a guarded history cleanup;
 local engine transcripts and host overrides are separate policies.
 For initial operator maintenance, the offline command

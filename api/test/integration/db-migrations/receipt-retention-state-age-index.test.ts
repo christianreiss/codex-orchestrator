@@ -43,7 +43,7 @@ describe.skipIf(!handle)('receipt retention state/age index migration', () => {
       const tx = { async execute(statement: SQL) {
         const query = dialect.sqlToQuery(statement);
         if (!indexed) query.sql = query.sql.replace(/ FORCE INDEX \(`[^`]+`\)/g, '');
-        if (query.sql.includes("replay_class<>'internal'") && query.sql.includes('<=?')) past = query;
+        if (query.sql.includes("result_state='available'") && query.sql.includes('<=?')) past = query;
         return connection.query(query.sql, query.params);
       } } as unknown as PersistenceTransaction;
       const policy = { ...DEFAULT_SERVER_RETENTION, armed: true };

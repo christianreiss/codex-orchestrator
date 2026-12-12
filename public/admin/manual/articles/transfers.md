@@ -36,7 +36,7 @@ The **Held files** table (`GET /admin/transfers`, `transfers.read`, at most 200 
 
 - **Download** (`GET /admin/transfers/{id}/content`) streams the file with its original name. It needs `transfers.download` — owner and admin only — and is enabled only while the row is `live`. The fetch is written to the audit trail as an admin download and bumps the row's download count; it deliberately publishes no WebSocket event, because an operator reading a file changes nothing the console is showing.
 - **Copy id** puts the transfer id on the clipboard so you can hand it to an agent.
-- **Delete** (`DELETE /admin/transfers/{id}`, `transfers.manage`) retires a live file after a confirmation. The bytes are unlinked immediately; the row and its full event trail are kept.
+- **Delete** (`DELETE /admin/transfers/{id}`, `transfers.manage`) retires a live file after a confirmation. The bytes are unlinked immediately; the row and its full event trail stay for 90 days.
 
 Clicking a row opens the **audit sheet** (`GET /admin/transfers/{id}/events`): id, uploaded-by and uploaded-from, SHA-256, the requested TTL (and whether it was clamped), the description, and the ordered event trail — `uploaded`, `appended`, `sealed`, `downloaded`, `deleted`, `expired` — each attributed to an agent, an admin, or the sweeper.
 
@@ -44,7 +44,7 @@ Clicking a row opens the **audit sheet** (`GET /admin/transfers/{id}/events`): i
 
 ## Lifecycle
 
-A transfer is `uploading` while a chunked put is open, `live` once sealed, and then `expired` (swept past its deadline) or `deleted` (retired early by an agent or an operator). Only `uploading` and `live` rows count against the quota and the `live_count` held in the pool. Bytes live under `<DATA_ROOT>/transfers/<first two characters of the id>/<id>`.
+A transfer is `uploading` while a chunked put is open, `live` once sealed, and then `expired` (swept past its deadline) or `deleted` (retired early by an agent or an operator). 90 days after its file is gone, an expired or deleted transfer leaves the table together with its event trail. Only `uploading` and `live` rows count against the quota and the `live_count` held in the pool. Bytes live under `<DATA_ROOT>/transfers/<first two characters of the id>/<id>`.
 
 The sweeper (`api/src/ops/agent-transfers-worker.ts`) is deadline-driven (it expires each transfer at its deadline) and reclaims orphaned files on disk that are older than one hour once at owner startup. The service additionally sweeps on every read — list, info, get, download, and put — so a file that expired between ticks is gone by the time anyone looks. During a sweep the bytes are unlinked **before** the row's status changes: a crash in between leaves a `live` row with missing bytes, which is a harmless retry, rather than an `expired` row silently guarding an undeleted file.
 

@@ -55,15 +55,26 @@ default. New and changed rows are projected first, including credential-proof
 invalidation, then measured in serialized UTF-8 bytes. Immutable unchanged rows
 reuse their measured size; validation reads cached table counts and sizes.
 Derived messaging aggregate rows count toward the total and byte budgets.
-Embedded metadata and private current-content bytes contribute to that budget. Boot additionally bounds the temporary
-rows read to build derived indexes, so boot admission can be stricter than a
-running store's row count. These are metadata limits, not an exact process-RSS cap.
+Embedded metadata and private current-content bytes contribute to that budget.
+These are metadata limits, not an exact process-RSS cap.
+
+Boot builds the same snapshot and measures it with the same function, so a restart
+never refuses a state the running server accepted. Rows read only to derive indexes
+do not count. A state over a limit loads; only one beyond twice a limit, which no
+running server accepts, refuses readiness and names the table.
 
 Oversized prepared state is refused before COMMIT, including when generated IDs
 finalize the draft after SQL writes; the transaction rolls back and publication
 remains unchanged. The store never evicts uncertain work or leases to make room.
-Removal or smaller replacement metadata restores capacity through an ordinary
-command. Raising a configured limit requires a deliberate capacity decision.
+A change is refused only when it raises a measure that is over its limit, so removals
+and replacements of equal or smaller size always pass. The refusal is HTTP 507
+`owner_state_limit` with `measure`, `table`, `used` and `limit`, and its message says
+what to delete. Raising a configured limit requires a deliberate capacity decision.
+
+From 70 % of any limit the server logs a warning, once per further 10 %, and
+`GET /admin/setup/status` reports it in `warnings` and in the non-critical check
+`capacity`. Both name the table, or the largest tables for the two totals, and the
+remedy. Boot logs the loaded row and byte counts.
 
 ## Connections and deadlines
 

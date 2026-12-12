@@ -2,7 +2,7 @@ import { ownerStream } from "./owner-stream";
 import { reportText } from "../src/lib/components/workflows/report-text";
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { installFixtures } from "./admin-fixtures";
+import { installFixtures, serializeAttributesRaw } from "./admin-fixtures";
 import { definition, document, run, RUN_ID, WORKFLOW_ID, ROOM_ID, AGENT_ID, workflowFixture } from "./workflow-fixtures";
 
 async function fixtures(page: Page) {
@@ -98,6 +98,15 @@ test("live report shows results before evidence and keeps evaluation distinct fr
 test("final report exposes applied version and sanitizes untrusted Markdown and links",async({page})=>{
   const {report,state}=await fixtures(page);report.status="completed";report.completed_at=report.finished_at;report.evaluation={version:2,status:"final",applied_version:2,draft:{decision:"revise",reason:"Clarified verification.",findings:[{text:"Hash instructions were unclear"}],lessons:["Record digests before handoff."]}};report.summary='# Done\n\n<script>window.workflowXss=1</script><img src=x onerror="window.workflowXss=1">[Unsafe](javascript:alert(1))';report.results={safe:"https://example.test/proof",unsafe:"javascript:alert(1)"};
   await page.goto(`/admin/workflows/runs/${RUN_ID}`);await expect(page.getByRole("heading",{name:"Workflow improved",exact:true})).toBeVisible();await expect(page.getByRole("link",{name:"Published version 2"})).toBeVisible();await page.getByText("Workflow changes",{exact:true}).click();await expect(page.getByRole("region",{name:"Changes to tasks"})).toContainText("Compare hashes");await expect(page.locator("h1")).toHaveCount(1);expect(await page.evaluate(()=>Object.hasOwn(window,"workflowXss"))).toBe(false);expect(await page.locator('a[href^="javascript:"]').count()).toBe(0);await expect(page.getByRole("link",{name:"Read group history"})).toBeVisible();expect(state.errors).toEqual([]);
+});
+
+for(const raw of [false,true])test(`report headings are lowered without touching attribute values${raw?" in an older browser":""}`,async({page})=>{
+  if(raw)await serializeAttributesRaw(page);
+  const {report,state}=await fixtures(page);report.summary='# Title\n\n<h1>Raw title</h1>\n\n<p title="<h1 data-probe=1 x=>">hover</p>';
+  await page.goto(`/admin/workflows/runs/${RUN_ID}`);
+  await expect(page.getByText("hover",{exact:true})).toHaveAttribute("title","<h1 data-probe=1 x=>");
+  await expect(page.getByRole("heading",{level:3,name:"Raw title",exact:true})).toBeVisible();
+  await expect(page.locator("[data-probe]")).toHaveCount(0);await expect(page.locator("h1")).toHaveCount(1);expect(state.errors).toEqual([]);
 });
 
 for(const width of [320,390,768,1440,1920])for(const theme of ["light","dark"] as const)test(`report reflows ${theme} ${width} with accessible status and focus`,async({page},info)=>{

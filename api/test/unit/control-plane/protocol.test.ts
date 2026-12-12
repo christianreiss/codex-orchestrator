@@ -81,6 +81,20 @@ function fixture() {
   };
 }
 describe('communicator authoritative state subscriptions', () => {
+  it('ignores unknown fields on frames, scope and auth, and still checks known ones', async () => {
+    const f = fixture();
+    const frame = {
+      type: 'state_open',
+      protocol: 1,
+      stream_id: randomUUID(),
+      scope: { topic: 'session', session_id: randomUUID(), future: 1 },
+      auth: { bridge_token: 'private', future: 1 },
+      future: 1,
+    };
+    await f.streams.receive(frame);
+    expect(f.frames.at(-1)).toMatchObject({ type: 'state_snapshot' });
+    await expect(f.streams.receive({ ...frame, stream_id: 'no-uuid' })).rejects.toThrow();
+  });
   it.each([true, false])('negotiates authority renewal and preserves business changes, opted in %s', async (refresh) => {
     vi.useFakeTimers();
     const f = fixture();

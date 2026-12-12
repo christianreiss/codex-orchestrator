@@ -25,6 +25,8 @@ import { parseEnginesInput } from './host-management.js';
 import { createSetupWizardService, type SetupWizardState } from './setup-wizard.js';
 import { ENGINE_CODEX, ENGINE_LABELS, type Engine } from '../util/engine.js';
 import { ALL_ENGINES_ENABLED, readFleetEngineState } from './engine-switch.js';
+import { ownerStateWarnings, type OwnerStateWarning } from '../control-plane/state/limits.js';
+import { serverRetentionPolicy } from './server-retention/policy.js';
 import { ownerRuntimeFor, type OwnerRuntime } from '../control-plane/state/runtime.js';
 import { createRunnerValidationService, enabledProviderAccountIds, resolvePooledCanonicalPayload } from './runner-validation.js';
 
@@ -165,6 +167,8 @@ export class SetupStatusService {
     if (publicBaseUrl && requestOrigin && normalizeOrigin(requestOrigin) !== normalizeOrigin(publicBaseUrl)) {
       warnings.push(`Browser origin ${normalizeOrigin(requestOrigin)} differs from PUBLIC_BASE_URL ${normalizeOrigin(publicBaseUrl)}.`);
     }
+    const capacity = owner ? ownerStateWarnings(owner.state.snapshot(), owner.state.limits) : [];
+    warnings.push(...capacity.map((warning) => `Record limit ${warning.text}`));
     if (!ownerCreated) warnings.push('The first-owner claim is open. Do not expose this installation publicly until an owner is created.');
 
     const nextActions = [
@@ -185,13 +189,20 @@ export class SetupStatusService {
       },
       { id: 'first_host', complete: hostRows.length > 0, label: 'Register the first host', href: '/admin/hosts?dialog=new-host' },
       { id: 'first_sync', complete: syncedHosts > 0, label: 'Confirm the first successful host sync', href: '/admin/hosts' },
+      // On from the start on new installations; an upgraded one decides for itself.
+      ...(owner ? [{
+        id: 'server_cleanup',
+        complete: serverRetentionPolicy(owner.state.snapshot()).armed,
+        label: 'Turn on automatic cleanup of audit, quota and command history',
+        href: '/admin/settings?group=retention',
+      }] : []),
     ];
 
     return {
       critical_complete: criticalComplete,
       owner_created: ownerCreated,
       setup_complete: criticalComplete && ownerCreated,
-      checks,
+      checks: owner ? [...checks, capacityCheck(owner, capacity)] : checks,
       configured_engines: configuredEngines,
       default_engines: defaultEngines,
       canonical_auth: { codex: codexAuth, claude: claudeAuth, grok: grokAuth, kimi: kimiAuth },
@@ -328,6 +339,16 @@ export class SetupStatusService {
     const row = await resolvePooledCanonicalPayload(validation, engine, await enabledProviderAccountIds(this.db, engine));
     return row?.engine === engine && row.verificationState === 'verified';
   }
+}
+
+/** Never critical: a full store still serves reads, updates and deletions. */
+function capacityCheck(owner: OwnerRuntime, warnings: OwnerStateWarning[]): SetupCheck {
+  const { rows, metadataBytes } = owner.state.snapshot().metadataUsage, limits = owner.state.limits;
+  return {
+    id: 'capacity', label: 'Record limits', ok: warnings.length === 0, critical: false,
+    detail: warnings[0]?.text ??
+      `${Math.round((rows * 100) / limits.totalRows)} % of rows and ${Math.round((metadataBytes * 100) / limits.metadataBytes)} % of memory for records used`,
+  };
 }
 
 function wrapperFailure(detail: string): SetupCheck {

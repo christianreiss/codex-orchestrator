@@ -19,17 +19,9 @@ import {
   type StateSeed,
   type Row,
 } from './catalog.js';
+import { assertOwnerStateLimits, DEFAULT_OWNER_STATE_LIMITS, type OwnerStateLimits } from './limits.js';
 
-export interface OwnerStateLimits {
-  readonly rowsPerTable: number;
-  readonly totalRows: number;
-  readonly metadataBytes: number;
-}
-export const DEFAULT_OWNER_STATE_LIMITS: OwnerStateLimits = Object.freeze({
-  rowsPerTable: 100_000,
-  totalRows: 500_000,
-  metadataBytes: 256 * 1024 * 1024,
-});
+export { DEFAULT_OWNER_STATE_LIMITS, type OwnerStateLimits };
 export interface StateMetadataUsage {
   readonly rows: number;
   readonly metadataBytes: number;
@@ -548,6 +540,15 @@ export class OwnerStateSnapshot {
     observeRowRead(name, PRIMARY_KEY, encoded);
     return this.#contents.get(coreContentKey(name, encoded, field));
   }
+  /** Measured size of each table with its bodies. Walks every body: for reports, not per commit. */
+  bytesByTable(): Array<readonly [OwnedTableName, number]> {
+    const bytes = new Map(OWNED_TABLE_NAMES.map((name) => [name, this.table(name).metadataBytes]));
+    for (const [key, body] of this.#contents) {
+      const name = (JSON.parse(key) as [OwnedTableName])[0];
+      bytes.set(name, (bytes.get(name) ?? 0) + Buffer.byteLength(key) + (body === null ? 0 : Buffer.byteLength(body)));
+    }
+    return [...bytes];
+  }
   /** Copy-on-write input for composed owner commands; never a wire field. */
   copyContents(): Map<string, string | null> {
     return new Map(this.#contents);
@@ -841,17 +842,8 @@ export class OwnerStateStore {
     this.limits = Object.freeze({ ...DEFAULT_OWNER_STATE_LIMITS, ...overrides });
     for (const [name, value] of Object.entries(this.limits))
       if (!Number.isSafeInteger(value) || value < 1) throw new Error(`Invalid owner state limit ${name}`);
-    this.#checkLimits(initial);
+    assertOwnerStateLimits(initial, this.limits);
     this.#current = initial;
-  }
-  #checkLimits(snapshot: OwnerStateSnapshot): void {
-    for (const name of OWNED_TABLE_NAMES)
-      if (snapshot.metadataUsage.tables[name] > this.limits.rowsPerTable)
-        throw new Error(`Owner state exceeds row limit for ${name}`);
-    if (snapshot.metadataUsage.rows > this.limits.totalRows)
-      throw new Error('Owner state exceeds total row limit');
-    if (snapshot.metadataUsage.metadataBytes > this.limits.metadataBytes)
-      throw new Error('Owner state exceeds metadata byte limit');
   }
   snapshot(): OwnerStateSnapshot {
     return this.#current;
@@ -879,7 +871,7 @@ export class OwnerStateStore {
       throw new Error('Owner state publication revision conflict');
     const candidate = preparedSnapshots.get(prepared);
     if (candidate?.base !== this.#current) throw new Error('Owner state publication conflict');
-    this.#checkLimits(candidate.snapshot);
+    assertOwnerStateLimits(candidate.snapshot, this.limits, this.#current);
   }
   publish(prepared: PreparedOwnerState, persistence: 'volatile' | 'durable' = 'durable'): void {
     this.validate(prepared);

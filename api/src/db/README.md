@@ -194,6 +194,11 @@ output only after generation succeeds. `schema-baseline-drift` and
 `migration-schema-drift` check the schema pairing; test candidate SQL against an
 empty disposable MySQL before shipping it.
 
+`test/integration/db-migrations/schema-parity.test.ts` builds the database from the
+baseline plus every migration and compares tables, column types, nullability and
+indexes with `schema.ts` in both directions. An index declared only in the mirror
+fails there. Its exception list names each deliberate difference with a reason.
+
 The mirror includes some foreign keys; others and FULLTEXT indexes still come
 from migrations, including the 0003 and 0006 backstops. Baseline regeneration is
 not a migration and does not rename constraints on an existing deployment.

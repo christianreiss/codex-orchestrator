@@ -36,7 +36,7 @@ Two actions in a row's detail panel need `git_director.manage`:
 - **Release registration** (`POST /admin/git-director/worktrees/{id}/release`) withdraws every live merge request the worktree holds (`verdict: 'withdrawn'`), marks it released, and frees any branch lease it held immediately instead of waiting out the TTL. Use it when an agent stopped without calling `git_release`.
 - **Force allow** / **Deny** (`POST /admin/git-director/requests/{id}/decide` with `{ verdict: 'allow' | 'deny', reason? }`) overrides a pending verdict. The decision is recorded as made by an operator; an allow hands out a normal lease, and the reason — or the default *"Forced allow by an operator from the console."* — is what the waiting agent reads on its next status poll.
 
-The **History** view shows **Reclaimed** registrations (rows that expired or whose agent is known to have ended — nothing is deleted, so a stale row stays visible with `expired` or `abandoned`) and recent verdicts.
+The **History** view shows **Reclaimed** registrations (rows that expired or whose agent is known to have ended — a stale row stays visible with `expired` or `abandoned`) and recent verdicts. Merge requests, registrations and clones leave 90 days after their last use; active or uncertain registrations and open requests always stay.
 
 ## How arbitration works
 

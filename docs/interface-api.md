@@ -1213,7 +1213,7 @@ Host resource sync (`/skills`, `/sync/bootstrap`) and cron routes resolve the sa
 - `GET /versions` — version snapshot (no auth; `503 api_disabled` while the `api_disabled` flag is set). Optional query `engine` or `X-Engine` selects Codex, Claude, Grok, or Kimi (Codex by default); invalid or conflicting hints return `422`. The envelope `data` is the selected engine's `VersionSnapshot` of `api/src/services/version-snapshot.ts`, as codified in `versions.schema.json`. Keys: `client_version`, `client_version_override`, `client_version_enforce_exact`, `client_version_fetched_at`, `wrapper_version`, `wrapper_sha256`, `wrapper_url`, `runner_state`, `api_disabled`, `auto_update_enabled`, `cdx_silent`, `clx_silent`, `cgx_silent`, `agent_messaging_enabled`, `fleet_disabled_engines`, `installation_id`, `engine`, `api_version`, `min_api`. `api_version` and `min_api` are integers: the communicator API level this server speaks and its effective minimum (see [Communicator API level](#communicator-api-level)); older clients ignore them. `fleet_disabled_engines` lists the engines switched off fleet-wide (see [Engine master switches](#engine-master-switches)). Claude client targets never inherit legacy unsuffixed Codex version rows; absent Claude policy yields `client_version:null` until a Claude target is configured. Wrapper metadata comes from the v2 `BinaryRegistry` (canonical platform `linux-amd64` under `storage/wrapper/v2/bin/cxx/linux-amd64/v<version>/cxx`); clients cannot publish. The fleet target has an internal minimum floor of `0.125.0`; `client_version_enforce_exact=true` means an admin pinned an above-floor version that wrappers should match exactly, while `false` means the target is floor-only and wrappers must not downgrade to meet it. `auto_update_enabled` is the fleet default on this public endpoint (on while unset); host-authenticated auth, sync, and cron responses apply the host override (`null` inherits, `0` disables, `1` enables). It controls background binary updates for all four engines; cxx 0.8.2 launches never install inline. `client_version_fetched_at` is when the upstream release metadata behind an aliased (`latest`/`auto`) target was last fetched, or `null` when the target is an explicit pin that never consults that cache; the cache has a one-hour TTL and, when an upstream fetch fails, the expired value keeps being served rather than breaking updates — so an old `client_version_fetched_at` is the signal that the fleet is being handed a stale target. The response is the usual `{status:"ok", data:{...}}` envelope.
 - `GET /healthz` — unauthenticated liveness probe: `{ok:true, ts}`.
 - `GET /readyz` — unauthenticated derived readiness probe; returns 503 until migrations, runner, encrypted signer, complete version-specific wrapper matrix (five platforms from CXX 0.9.188), and Public Base URL checks pass. `/healthz` remains liveness-only.
-- `GET /admin/setup/status` — public only before the first admin exists, then session-gated; returns secret-free readiness (the `database` check is a live `SELECT 1`; when it fails every other database read is skipped and reported instead of 500ing), `configured_engines`, `default_engines` (the wizard's engine answer when non-empty, else `configured_engines`; drives the `auth_<engine>` next actions), verified canonical-auth presence (`canonical_auth.<engine>`: the engine's pool, i.e. a verified accountless head or a verified payload on any enabled provider account — the same view as `GET /admin/runner`), host/sync counts, warnings, and next actions (`auth_<engine>`…, `fleet_defaults` — complete once a Codex `client_config_documents` row exists, links `/admin/setup?step=defaults` — then `first_host`, `first_sync`).
+- `GET /admin/setup/status` — public only before the first admin exists, then session-gated; returns secret-free readiness (the `database` check is a live `SELECT 1`; when it fails every other database read is skipped and reported instead of 500ing), `configured_engines`, `default_engines` (the wizard's engine answer when non-empty, else `configured_engines`; drives the `auth_<engine>` next actions), verified canonical-auth presence (`canonical_auth.<engine>`: the engine's pool, i.e. a verified accountless head or a verified payload on any enabled provider account — the same view as `GET /admin/runner`), host/sync counts, warnings (one per record limit that is at least 70 % used, naming the table and what to delete; also the non-critical check `capacity`, which never affects `setup_complete` or `/readyz`), and next actions (`auth_<engine>`…, `fleet_defaults` — complete once a Codex `client_config_documents` row exists, links `/admin/setup?step=defaults` — then `first_host`, `first_sync`, and `server_cleanup` — complete while automatic server cleanup is on, links `/admin/settings?group=retention`).
 - `POST /admin/setup/owner` — serialized one-time empty-install claim; creates a fixed active owner and returns an authenticated session cookie. Later claims return `409 first_owner_claimed`.
 - `GET /admin/setup/wizard` — first-run wizard progress (`completed_at`, `dismissed_at`, `last_step`, `engines`); same visibility rule as `/admin/setup/status`, and mirrored there as `wizard`.
 - `POST /admin/setup/wizard` — merge-update of that blob (`last_step?`, `engines?`, `completed?`, `dismissed?`). Stored in the `versions` K/V table without publishing `settings.changed`, because step position is not a setting anything should react to. Separate from `setup_complete`, which covers only infrastructure and the owner claim and therefore goes true at step two of nine.
@@ -1693,14 +1693,16 @@ All four engine config GET/store routes share the revision contract: `revision` 
   registration, no open merge request (lease or wait) and no activity (its `last_seen_at`/`updated_at`, or any
   registration's or request's timestamps) for `GIT_DIRECTOR_CLONE_ARCHIVE_DAYS` (default 14) is **archived** by the
   same read/tick sweep, inside the same serialized owner command (or locked SQL transaction) as the rest of the
-  sweep: `git_clones.archived_at` is set and nothing is deleted. Archived clones are hidden from `git_list` (even
+  sweep: `git_clones.archived_at` is set and nothing is deleted yet. Archived clones are hidden from `git_list` (even
   with `include_idle`), the console listing and the AGENTS.md clone count; `git_list` reports them as
   `archived_omitted` and lists them with `include_archived: true` (entries then carry `archived_at`). The caller's
   own checkout and scope `clone` are always shown. A returning agent needs no extra step: `git_register` for the
   same clone (also when `clone_dir` is omitted, which resolves through the archived mapping) or a `git_join`/heartbeat
   that brings a retired registration back revives the same clone row with its registrations and merge history;
   `git_register` then reports `clone_unarchived: true`. Path exclusion is unchanged: an archived clone by definition
-  holds no live registration. Owner-mode merge grants expire after 15 minutes and
+  holds no live registration. 90 days after their last use a daily worker deletes completed merge requests, then
+  retired registrations (not while their session is open or a merge request names them), then clones without either;
+  a later `git_register` starts a new clone row. Owner-mode merge grants expire after 15 minutes and
   `git_merge_status` never extends them; an expired grant requires a new request.
   An API restart marks connection-owned registrations `uncertain`/`owner_restart`.
   Read/tick reconciliation automatically restores `owner_restart`/`disconnected`
@@ -6695,12 +6697,12 @@ The server adds `received_at`, `age_s`, and `stale` (older than 45 seconds).
 These are self-reported diagnostics, never admission or process-exit evidence.
 
 The server advertises `resident_runtime` in `ready.control`; a signed-runtime
-owner sends a strict `resident_status` frame with those report fields only after
+owner sends a `resident_status` frame with those report fields only after
 negotiated `owner_identity` capabilities. Counters are integers from 0 to
 1,000,000, sequences are positive safe integers, and executable hashes are
-64 lowercase hexadecimal characters. Invalid/unknown diagnostic fields and
-missing/mismatched process identity are ignored without publishing or closing
-the shared control connection. Diagnostics add no separate authorization read:
+64 lowercase hexadecimal characters. Unknown fields are dropped. A report with an
+invalid value or a missing/mismatched process identity is ignored without
+publishing or closing the shared control connection. Diagnostics add no separate authorization read:
 existing heartbeats recheck host authorization every 15 seconds and close a
 revoked connection with 1008. Late/duplicate sequences leave the newest report untouched. Every report
 belongs to one connection and one instance; disconnect or identity change
@@ -7221,12 +7223,15 @@ Current runtime state and command/receipt semantics are specified in [control-pl
 
 `GET /admin/server-retention` (`settings.read`) returns effective policy, opaque
 revision, validation limits, bounded run status, deadline obligations and fixed
-receipt/Docker-log retention facts. Policy writes use
+receipt (`receipt_result_days`, `receipt_record_days`, `internal_receipt_days`), record
+(`transfer_days`, `git_days`) and Docker-log retention facts. Ended transfers and unused
+Git Director records leave after 90 days whether or not `armed` is set. Policy writes use
 `POST /admin/server-retention` (`settings.manage`), with `{policy,expected_revision}`.
 Allowed policy fields are `audit_days` and `quota_days` (integers 1–3650),
 `history_hours` (1–87600), and `armed` (boolean). A stale revision returns 409
-`retention_policy_changed`. The migration leaves additional cold cleanup unarmed;
-existing lifecycle cleanup continues. The first exclusive bootstrap preserves
+`retention_policy_changed`. A new installation starts with `armed: true`; an existing
+one without a stored policy starts with `armed: false` until an operator turns it on.
+Lifecycle cleanup runs either way. The first exclusive bootstrap preserves
 an existing portal retention environment value when seeding a missing policy.
 
 `POST /admin/server-retention/preview` (`settings.read`) reads a consistent cold
@@ -7259,7 +7264,9 @@ no longer every other conversation of those addresses.
 External/legacy command results become compact fences after 14 days unless an
 open effect/work binding needs them. A repeated matching command returns
 `410 command_result_expired`; it is never prepared or executed again. A different
-payload conflicts with 409, and current authorization is checked first. Explicit
+payload conflicts with 409, and current authorization is checked first. 180 days
+after the command the fence is deleted too, in hourly groups and under the same
+guards; a repeat after that counts as a new command. Explicit
 internal IDs become eligible for deletion after seven days once unreferenced.
 After the first indexed wake, the automatic worker collects internal deletions at
 30-second UTC boundaries. External and legacy results keep their own deadlines.

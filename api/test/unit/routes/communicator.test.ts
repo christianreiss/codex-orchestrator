@@ -868,7 +868,7 @@ describe('negotiated resident owner reports', () => {
     again.close();
   });
 
-  it.each(['no_identity', 'wrong_owner', 'unknown_field', 'bad_count', 'bad_hash', 'future_protocol', 'future_mode', 'future_workload'])(
+  it.each(['no_identity', 'wrong_owner', 'bad_count', 'bad_hash', 'future_protocol', 'future_mode'])(
     'ignores %s while preserving capabilities, heartbeat, request relay and targeted control', async (fault) => {
       await setup();
       const before = new Set(communicatorRegistry.snapshot().map(c => c.view.id));
@@ -882,12 +882,10 @@ describe('negotiated resident owner reports', () => {
       }
       const report: Record<string, unknown> = ownerReport(owner);
       if (fault === 'wrong_owner') report.owner_instance_id = randomUUID();
-      if (fault === 'unknown_field') report.account_token = 'must-not-be-accepted';
       if (fault === 'bad_count') report.local_requests = -1;
       if (fault === 'bad_hash') report.binary_sha256 = 'arbitrary';
       if (fault === 'future_protocol') report.runtime_protocol = 2;
       if (fault === 'future_mode') report.mode = 'future';
-      if (fault === 'future_workload') report.execution = { ...ownerReport(owner).execution, workload: { ...ownerReport(owner).execution.workload, extra_counter: 1 } };
       let closed = false;
       ws.on('close', () => { closed = true; });
       const next = () => new Promise<Record<string, unknown>>((resolve) => ws.once('message', (data: unknown) => resolve(JSON.parse(String(data)))));
@@ -958,6 +956,43 @@ describe('negotiated resident owner reports', () => {
     expect(await response).toEqual({ type: 'heartbeat', api_version: 1, min_api: 1 });
     expect(closed).toBe(false);
     ws.close();
+  });
+
+  it('keeps a newer owner connected that sends unknown fields at every level of every frame', async () => {
+    await setup();
+    const ws = await openTcpSocket();
+    let closed = false;
+    ws.on('close', () => { closed = true; });
+    const next = () => new Promise<Record<string, unknown>>((done) => ws.once('message', (data: unknown) => done(JSON.parse(String(data)))));
+    let reply = next();
+    ws.send(JSON.stringify({ type: 'hello', protocol: 1, username: 'newer', version: '9.9.9', future: { a: 1 } }));
+    expect(await reply).toMatchObject({ type: 'ready' });
+    const owner = randomUUID();
+    ws.send(JSON.stringify({ type: 'capabilities', terminate: true, pid: 1234, started_at: '2026-12-12T00:00:00Z', instance_id: owner, runtime_id: 'r', future: true }));
+    ws.send(JSON.stringify({ type: 'terminate_ack', request_id: randomUUID(), accepted: false, future: 1 }));
+    const resident = ownerReport(owner);
+    ws.send(JSON.stringify({ ...resident, future: 1, execution: { ...resident.execution, future: 1, workload: { ...resident.execution.workload, future: 1 } } }));
+    const scope = 'c'.repeat(64);
+    const auth = { type: 'auth_state', scope, engine: 'codex', state: 'checked', native_adoption: 'unknown', future: 'x' };
+    const heartbeat = { type: 'heartbeat', sessions: 1, synced_at: null, future: [1], sync_scopes: [{ scope, running: false, content_error: '', auth, future: {} }] };
+    reply = next();
+    ws.send(JSON.stringify(heartbeat));
+    expect(await reply).toMatchObject({ type: 'heartbeat' });
+    reply = next();
+    ws.send(JSON.stringify({ id: randomUUID(), type: 'request', method: 'POST', path: '/host/echo', headers: {}, body: '', future: 1 }));
+    expect(await reply).toMatchObject({ status: 200 });
+    const view = [...connections.values()].find((c) => c.username === 'newer');
+    expect(view?.sync_scopes).toHaveLength(1);
+    // Dropped, not stored: console readers never see a field the server does not know.
+    expect(JSON.stringify(view)).not.toContain('future');
+    const reported = communicatorRegistry.snapshot().find((c) => c.capabilities.instance_id === owner)?.resident;
+    expect(reported?.owner_instance_id).toBe(owner);
+    expect(JSON.stringify(reported)).not.toContain('future');
+    expect(closed).toBe(false);
+    // Known fields keep their checks.
+    const gone = new Promise<number>((done) => ws.once('close', done));
+    ws.send(JSON.stringify({ ...heartbeat, sync_scopes: [{ ...heartbeat.sync_scopes[0], auth: { ...auth, engine: 'other' } }] }));
+    expect(await gone).toBe(1008);
   });
 
   it('uses the existing heartbeat authorization after diagnostic reports', async () => {

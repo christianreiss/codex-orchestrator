@@ -2,7 +2,8 @@ import { invalidatePaceHistory } from '../quota-pace/history-cache.js';
 import { ReceiptRetention } from './receipt-retention.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import { eq } from 'drizzle-orm';
-import { versions } from '../../db/schema.js';
+import { visibleHost } from '../internal-hosts.js';
+import { adminUsers, hosts, versions } from '../../db/schema.js';
 import {
   DEFAULT_SERVER_RETENTION,
   parseServerRetention,
@@ -40,6 +41,17 @@ export function noteExternalReceipt(index: RetentionDeadlineIndex, at: string, s
   const pages = receiptPages.get(index);
   if (pages) index.stage('receipts', pages.append(at));
 }
+/** Nobody has used this installation yet: no operator account and no host but the server's own. */
+async function freshInstallation(tx: PersistenceTransaction): Promise<boolean> {
+  const [user] = await tx.select({ id: adminUsers.id }).from(adminUsers).limit(1);
+  if (user) return false;
+  const [host] = await tx.select({ id: hosts.id }).from(hosts).where(visibleHost).limit(1);
+  return !host;
+}
+/**
+ * The first boot stores the policy. A new installation starts with automatic cleanup on; an
+ * existing one without a policy starts with it off, because an upgrade must not start deleting.
+ */
 export async function hydrateRetentionIndex(
   tx: PersistenceTransaction,
   env: Env,
@@ -48,7 +60,7 @@ export async function hydrateRetentionIndex(
   const [stored] = await tx.select().from(versions).where(eq(versions.name, RETENTION_POLICY_KEY));
   const policy = stored
     ? parseServerRetention(stored.version)
-    : { ...DEFAULT_SERVER_RETENTION, history_hours: env.AGENT_PORTAL_RETENTION_HOURS };
+    : { ...DEFAULT_SERVER_RETENTION, history_hours: env.AGENT_PORTAL_RETENTION_HOURS, armed: await freshInstallation(tx) };
   if (!stored)
     await tx
       .insert(versions)

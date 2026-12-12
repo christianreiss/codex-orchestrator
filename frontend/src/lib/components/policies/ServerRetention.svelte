@@ -9,7 +9,7 @@
   import * as Dialog from "$lib/components/ui/dialog";
   type Policy = { audit_days: number; history_hours: number; quota_days: number; armed: boolean };
   type Run = { id?: string; status?: string; started_at?: string; completed_at?: string; counts?: Record<string, number>; families?: Record<string, { at: string; changed: number }> };
-  type Status = { policy: Policy; revision: string; observed_at: string; run: Run | null; limits: Record<string, [number, number]>; fixed: { receipt_result_days: number; internal_receipt_days: number; docker_max_files: number; docker_file_mb: number; docker_age_limit: boolean }; obligations: { family: string; due: boolean; due_at: string | null }[] };
+  type Status = { policy: Policy; revision: string; observed_at: string; run: Run | null; limits: Record<string, [number, number]>; fixed: { receipt_result_days: number; receipt_record_days: number; internal_receipt_days: number; transfer_days: number; git_days: number; docker_max_files: number; docker_file_mb: number; docker_age_limit: boolean }; obligations: { family: string; due: boolean; due_at: string | null }[] };
   type Preview = { revision: string; observed_at: string; families: Record<string, { eligible: number; retained: number }>; history: { sessions: number; messages: number; note: string } };
   const qc = useQueryClient(), key = ["settings", "server-retention"];
   const query = createQuery<Status>({ queryKey: key, queryFn: () => api.get<Status>("/admin/server-retention") });
@@ -76,7 +76,8 @@
       </div>
     </form>
     <div class="space-y-2 border-y py-3 text-body-sm">
-      <p>Command results: {$query.data.fixed.receipt_result_days} days. Minimal external request IDs and checksums remain to prevent duplicate execution. Unreferenced internal receipts: {$query.data.fixed.internal_receipt_days} days.</p>
+      <p>Command results: {$query.data.fixed.receipt_result_days} days. Their request IDs and checksums: {$query.data.fixed.receipt_record_days} days, to prevent duplicate execution. Unreferenced internal receipts: {$query.data.fixed.internal_receipt_days} days.</p>
+      <p>Always deleted after their last use: ended transfers {$query.data.fixed.transfer_days} days, unused Git worktrees, clones and merge requests {$query.data.fixed.git_days} days.</p>
       <p>API and MySQL diagnostic logs: up to {$query.data.fixed.docker_max_files} × {$query.data.fixed.docker_file_mb} MB per container. Rotation limits size; it does not guarantee deletion after a number of days.</p>
       <p class="text-muted-foreground">Local transcripts, host overrides, library versions and account credentials use their separate existing rules.</p>
     </div>

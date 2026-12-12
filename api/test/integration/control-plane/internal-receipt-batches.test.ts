@@ -338,3 +338,62 @@ it.skipIf(!config).each(['field', 'saturated', 'adjacent deadlines', 'early exte
     }
   }, 30_000,
 );
+
+it.skipIf(!config)('deletes the record of an expired external receipt after 180 days unless open work needs it', async () => {
+  const pool = mysql.createPool({ ...config!, connectionLimit: 4 });
+  const db = drizzle(pool, { schema, mode: 'default' });
+  const env = { ...loadTestEnv(), DB_DATABASE: String(config!.database) }, keyring = testKeyring();
+  const base = Date.UTC(2001, 0, 1), day = 86_400_000, principal = 'receipt-records:' + randomUUID(), effectId = randomUUID();
+  const settings = [RETENTION_POLICY_KEY, RETENTION_RUN_KEY];
+  const previous = await db.select().from(schema.versions).where(inArray(schema.versions.name, settings));
+  const receipts = schema.controlPlaneCommandReceipts;
+  const receipt = (ageDays: number, resultState: string, offset = 0) => ({
+    principal, requestId: randomUUID(), kind: 'fixture.receipt', replayClass: 'external', ownerEpoch: randomUUID(),
+    sequence: 0n, requestDigest: 'a'.repeat(64), resultState, resultEnc: resultState === 'available' ? encrypt('42', keyring) : null,
+    createdAt: new Date(base - ageDays * day + offset).toISOString(),
+  });
+  const old = Array.from({ length: 150 }, (_, i) => receipt(181, 'expired', i));
+  const held = receipt(181, 'expired', 5), unread = receipt(200, 'available');
+  const soon = receipt(180, 'expired', 60_000), young = receipt(179, 'expired');
+  const left = async () => (await db.select({ id: receipts.requestId, state: receipts.resultState }).from(receipts).where(eq(receipts.principal, principal)));
+  let plane: Awaited<ReturnType<typeof createOwnedControlPlane>> | undefined;
+  try {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(base);
+    await db.delete(schema.versions).where(inArray(schema.versions.name, settings));
+    await db.insert(schema.versions).values({ name: RETENTION_POLICY_KEY,
+      version: JSON.stringify({ ...DEFAULT_SERVER_RETENTION, armed: true }), updatedAt: new Date().toISOString() });
+    await db.insert(receipts).values([...old, held, unread, soon, young]);
+    await db.insert(schema.controlPlaneOutbox).values({ id: effectId, principal, requestId: held.requestId, kind: 'fixture', target: 'fixture',
+      status: 'pending', attempts: 0, availableAt: new Date(base + 400 * day).toISOString(), createdAt: new Date().toISOString(), payloadEnc: encrypt('{}', keyring) });
+    plane = await createOwnedControlPlane({ pool, handle: db, env, keyring, error(err) { throw err; } });
+    const index = plane.retention, runtime = plane.runtime;
+    const due = () => index.obligations().find(item => item.key === 'history:receipts')!.dueAt;
+    const drain = async () => {
+      const sizes: number[] = [];
+      for (let i = 0; i < 10 && due() <= Date.now() + 1_000; i++) {
+        vi.setSystemTime(Math.max(Date.now(), due()));
+        sizes.push(await runOwnerHistoryRetention(db, runtime, 'receipts', env, 'worker'));
+      }
+      return sizes;
+    };
+    const sizes = await drain();
+    // One result expires first and its record leaves in the same pass, never more than 100 rows at once.
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(100);
+    expect(sizes.reduce((a, b) => a + b, 0)).toBe(152);
+    expect((await left()).map(row => row.id).sort()).toEqual([held, soon, young].map(row => row.requestId).sort());
+    // The next record waits for its own age, in an hourly group.
+    expect(due()).toBe(base + 3_600_000);
+    vi.setSystemTime(due());
+    expect(await runOwnerHistoryRetention(db, runtime, 'receipts', env, 'worker')).toBe(1);
+    expect((await left()).map(row => row.id).sort()).toEqual([held, young].map(row => row.requestId).sort());
+  } finally {
+    vi.useRealTimers();
+    await plane?.close();
+    await db.delete(schema.controlPlaneOutbox).where(eq(schema.controlPlaneOutbox.id, effectId));
+    await db.delete(receipts).where(eq(receipts.principal, principal));
+    await db.delete(schema.versions).where(inArray(schema.versions.name, settings));
+    if (previous.length) await db.insert(schema.versions).values(previous);
+    await pool.end();
+  }
+}, 30_000);

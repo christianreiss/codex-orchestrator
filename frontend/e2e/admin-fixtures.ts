@@ -241,7 +241,7 @@ export function fixture(pathname: string): Record<string, unknown> {
     case "/admin/server-retention": return {
       policy:{audit_days:14,history_hours:24,quota_days:7,armed:true}, revision:"retention-fixture-v1", observed_at:"2026-10-24T20:00:00Z",run:null,obligations:[],
       limits:{audit_days:[1,3650],history_hours:[1,87600],quota_days:[1,3650]},
-      fixed:{receipt_result_days:14,internal_receipt_days:7,docker_max_files:3,docker_file_mb:10,docker_age_limit:false},
+      fixed:{receipt_result_days:14,receipt_record_days:180,internal_receipt_days:7,transfer_days:90,git_days:90,docker_max_files:3,docker_file_mb:10,docker_age_limit:false},
     };
     case "/admin/api/state": return { disabled: false };
     case "/admin/claude/settings": return { default_model: "claude-sonnet-5", max_tokens: 8192 };
@@ -1000,4 +1000,14 @@ export function paceExample(kind: "room" | "on_course" | "hot" | "unknown", chan
 export async function pick(page: import("@playwright/test").Page, trigger: import("@playwright/test").Locator, name: string | RegExp) {
   await trigger.click();
   await page.getByRole("option", typeof name === "string" ? { name, exact: true } : { name }).click();
+}
+
+/** Older browsers write `<` and `>` raw into serialized attribute values; make this one do it too. */
+export async function serializeAttributesRaw(page: Page) {
+  await page.addInitScript(() => {
+    const native = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML')!;
+    Object.defineProperty(Element.prototype, 'innerHTML', { ...native, get() {
+      return (native.get!.call(this) as string).replace(/="[^"]*"/g, (value) => value.replaceAll('&lt;', '<').replaceAll('&gt;', '>'));
+    } });
+  });
 }

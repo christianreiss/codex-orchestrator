@@ -356,7 +356,7 @@ describe('quiet owner runtime', () => {
       JSON.stringify(second, (_, value) => (typeof value === 'bigint' ? value.toString() : value)),
     ).not.toContain('second-and-longer');
     expect(
-      () => new OwnerStateStore(second, { metadataBytes: second.metadataUsage.metadataBytes - 1 }),
+      () => new OwnerStateStore(second, { metadataBytes: Math.floor(second.metadataUsage.metadataBytes / 2) - 1 }),
     ).toThrow();
     draft.remove('skills', 1);
     expect(draft.view().content('skills', 1, 'manifest')).toBeUndefined();

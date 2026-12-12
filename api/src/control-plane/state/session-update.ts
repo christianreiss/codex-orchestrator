@@ -83,9 +83,10 @@ function inspect(
  * Facts the launch registered about its own process. A later receiver or
  * `cxx agent listen` bind describes a receive plane, not the process, and must
  * not drop them: losing `suspend_recovery_version` turned a 24-hour sleep grace
- * into the 15-minute bridge TTL and ended living sessions as abandoned.
+ * into the 15-minute bridge TTL and ended living sessions as abandoned. Without
+ * `supervisor_protocol_version` a session is no longer supervised.
  */
-const LAUNCH_CAPABILITY_KEYS = ['supervisor_model', 'suspend_recovery_version', 'launch_identity_version'] as const;
+const LAUNCH_CAPABILITY_KEYS = ['supervisor_model', 'supervisor_protocol_version', 'suspend_recovery_version', 'launch_identity_version'] as const;
 export function launchCapabilities(current: unknown): Record<string, unknown> {
   const caps = (current && typeof current === 'object' ? current : {}) as Record<string, unknown>;
   return Object.fromEntries(LAUNCH_CAPABILITY_KEYS.flatMap((key) => (caps[key] != null ? [[key, caps[key]]] : [])));
