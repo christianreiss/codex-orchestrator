@@ -20,7 +20,7 @@ import { poolPosition } from './account-switch.js';
 import { quotaAttemptGate, quotaRecoveryAllowed, quotaResumeGate, quotaSnapshot, type QuotaRecovery } from './quota-observation.js';
 import { readQuotaExhaustion, type QuotaExhaustion } from './quota-exhaustion.js';
 import type { QuotaPolicy } from './quota-policy.js';
-import { SettingsService } from './settings.js';
+import { readQuotaLimits } from './quota-limits.js';
 import { accountProof, proofInput } from './account-proof.js';
 import { ownedRefreshState } from '../control-plane/streams/provider-leases.js';
 import { AUTH_SWITCH_WINDOW } from './watchdog-lifecycle.js';
@@ -82,7 +82,7 @@ export async function poolQuotaState(db: PersistenceTransaction, engine: Engine,
     : await db.select().from(providerAccounts).where(eq(providerAccounts.engine, engine));
   const policy = await readAccountPolicy(db, engine);
   const drains = await readStoredDrains(db, engine);
-  const limit = Math.max(50, Math.min(100, await new SettingsService(db).getInt('quota_limit_percent', 95)));
+  const limit = (await readQuotaLimits(db)).limitPercent;
   const ceiling = policyCeiling(policy, limit);
   const accounts: PoolQuotaAccount[] = [];
   for (const row of [...rows].sort((a, b) => a.id - b.id)) {

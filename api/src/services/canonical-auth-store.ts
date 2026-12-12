@@ -60,6 +60,7 @@ import {
   refreshCredentialExpired,
 } from './auth-generation.js';
 import { retentionDeadline } from './auth-generation-retention.js';
+import { highestGeneration, lineageRows, matchingCredentials } from './credential-history.js';
 import { assertFleetEngineEnabledForAdmin } from './engine-switch.js';
 
 const MIN_REFRESH_EPOCH_MS = Date.UTC(2000, 0, 1);
@@ -357,8 +358,7 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
       throw new ValidationError('payload contains no inspectable engine credential', { param: 'auth' });
     }
     const candidateFingerprints = pairFingerprints(candidateIdentity, keyring);
-    const allHistory = canonicalState(db)?.table('authPayloads').all().filter(row=>row.engine===engine) ?? await db.select().from(authPayloads).where(eq(authPayloads.engine, engine));
-    const history = allHistory.filter((row) =>
+    const sameCredential = (await matchingCredentials(db, engine, { pair: [...candidateFingerprints.values()] })).filter((row) =>
       accountId === undefined ? !row.accountId : row.accountId === accountId);
     const currentIdentityMatches = currentRow
       ? fingerprintMatches(
@@ -366,18 +366,13 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
           candidateFingerprints.get(currentRow.fingerprintKid ?? ''),
         )
       : false;
-    const historicalIdentityMatch = history.find(
+    const historicalIdentityMatch = sameCredential.find(
       (row) =>
         row.id !== currentRow?.id &&
         row.verificationState === 'verified' &&
         fingerprintMatches(row.pairFingerprint, candidateFingerprints.get(row.fingerprintKid ?? '')),
     );
-    const newestUnresolvedQuarantine = history
-      .filter(
-        (row) =>
-          row.verificationState !== 'verified' &&
-          (currentRow === null || (row.generation ?? 0) > (currentRow.generation ?? 0)),
-      )
+    const newestUnresolvedQuarantine = (await lineageRows(db, engine, accountId, { state: 'verified', not: true, above: currentRow === null ? null : (currentRow.generation ?? 0) }))
       .sort((a, b) => (b.generation ?? 0) - (a.generation ?? 0))[0];
     const quarantinedIdentityMatch =
       newestUnresolvedQuarantine?.verificationState === 'pending' &&
@@ -715,9 +710,8 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
       throw new ValidationError('canonical payload contains no inspectable credential', { param: 'auth' });
     }
     const finalMetadata = credentialMetadata(finalIdentity, keyring.active());
-    const maxKnownGeneration = allHistory.reduce((max, row) => Math.max(max, row.generation ?? 0), 0);
     const parentRow = latestRow ?? currentRow;
-    let nextGeneration = Math.max(parentRow?.generation ?? 0, maxKnownGeneration) + 1;
+    let nextGeneration = (await highestGeneration(db, engine, parentRow?.generation ?? 0)) + 1;
     const promotesCanonical = verificationState === 'verified';
     let payloadId = 0;
     await canonicalTransaction(db, 'auth.canonical.write', async (tx) => {
@@ -725,7 +719,7 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
       if(canonicalContext()){
         const head=(await readHeads(tx,engine,accountId))[0];
         if((head?.payloadId??null)!==(parentRow?.id??null))throw new ConflictError('Canonical changed during verification','canonical_generation_conflict');
-        nextGeneration=Math.max(parentRow?.generation??0,...canonicalState(db)!.table('authPayloads').all().filter(row=>row.engine===engine).map(row=>row.generation??0))+1;
+        nextGeneration=(await highestGeneration(db,engine,parentRow?.generation??0))+1;
       }
       payloadId = await insertCanonicalPayload(tx, {
         lastRefresh: finalLastRefresh,
@@ -1483,8 +1477,7 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
       await lockAccount(tx, ENGINE_GROK, base.accountId!);
       const heads = await readHeads(tx, ENGINE_GROK, base.accountId!);
       if (heads[0]?.payloadId !== base.id || heads[0]?.generation !== base.generation) throw new ConflictError('Grok generation changed during refresh', 'grok_generation_conflict');
-      const history = canonicalState(db)?.table('authPayloads').all().filter(row=>row.accountId===base.accountId) ?? await tx.select().from(authPayloads).where(eq(authPayloads.accountId, base.accountId!));
-      const generation = Math.max(base.generation ?? 0, ...history.map(row => row.generation ?? 0)) + 1;
+      const generation = (await highestGeneration(tx, ENGINE_GROK, base.generation ?? 0, base.accountId!)) + 1;
       payloadId = await insertCanonicalPayload(tx, { accountId: base.accountId, engine: ENGINE_GROK, lastRefresh: String(canonical.last_refresh), sha256: runnerValidation.calculateDigest(encoded), body: encrypt(encoded, keyring), sourceHostId: null, createdAt: now, generation, parentPayloadId: base.id, sourceKind: 'grok_refresh', verificationState: 'pending', ...credentialMetadata(identity, keyring.active()) }, keyring);
       await persistLegacyEntries(tx, payloadId, entries, canonical, ENGINE_GROK, now);
       await persistAuditLog(tx, { action: 'grok.auth.refresh.candidate', engine: ENGINE_GROK, details: JSON.stringify({ account_id: base.accountId, payload_id: payloadId, base_generation: base.generation, generation }), createdAt: now });
@@ -1509,8 +1502,7 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
       await lockAccount(tx, ENGINE_KIMI, base.accountId!);
       const heads = await readHeads(tx, ENGINE_KIMI, base.accountId!);
       if (heads[0]?.payloadId !== base.id || heads[0]?.generation !== base.generation) throw new ConflictError('Kimi generation changed during refresh', 'kimi_generation_conflict');
-      const history = canonicalState(db)?.table('authPayloads').all().filter(row=>row.accountId===base.accountId) ?? await tx.select().from(authPayloads).where(eq(authPayloads.accountId, base.accountId!));
-      const generation = Math.max(base.generation ?? 0, ...history.map(row => row.generation ?? 0)) + 1;
+      const generation = (await highestGeneration(tx, ENGINE_KIMI, base.generation ?? 0, base.accountId!)) + 1;
       payloadId = await insertCanonicalPayload(tx, { accountId: base.accountId, engine: ENGINE_KIMI, lastRefresh: String(canonical.last_refresh), sha256: runnerValidation.calculateDigest(encoded), body: encrypt(encoded, keyring), sourceHostId: null, createdAt: now, generation, parentPayloadId: base.id, sourceKind: 'kimi_refresh', verificationState: 'pending', ...credentialMetadata(identity, keyring.active()) }, keyring);
       await persistLegacyEntries(tx, payloadId, entries, canonical, ENGINE_KIMI, now);
       await persistAuditLog(tx, { action: 'kimi.auth.refresh.candidate', engine: ENGINE_KIMI, details: JSON.stringify({ account_id: base.accountId, payload_id: payloadId, base_generation: base.generation, generation }), createdAt: now });

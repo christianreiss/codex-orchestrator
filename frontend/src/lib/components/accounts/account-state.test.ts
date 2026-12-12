@@ -388,7 +388,11 @@ describe("account drains and usage-limit refusals", () => {
 
   it("names why an account cannot be drained", () => {
     assert.equal(drainUnavailable(account({ id: 1, drain_max_percent: 95 })), null);
-    assert.match(drainUnavailable(account({ id: 1, engine: "grok", drain_max_percent: null })) ?? "", /not available/);
+    const grok = (period: "weekly" | "monthly" | null, max: number | null) => account({ id: 1, engine: "grok", drain_max_percent: max,
+      usage: { supported: true, fetched_at: null, stale: false, current_window: { used_percent: 40, period, starts_at: null, resets_at: null, shared: null } } as never });
+    assert.equal(drainUnavailable(grok("weekly", 95)), null);
+    assert.match(drainUnavailable(grok("monthly", null)) ?? "", /a monthly one/);
+    assert.match(drainUnavailable(grok(null, null)) ?? "", /none is known/);
     assert.match(drainUnavailable(account({ id: 1, state: "paused", drain_max_percent: 95 })) ?? "", /enabled, verified/);
     assert.match(drainUnavailable(account({ id: 1 })) ?? "", /does not offer/);
   });

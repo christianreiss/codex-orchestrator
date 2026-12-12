@@ -26,6 +26,7 @@ import { nowIso } from '../util/timestamp.js';
 import type { Engine } from '../util/engine.js';
 import { selectGrokCredential } from './grok-auth.js';
 import { credentialMetadata, inspectCredential } from './auth-generation.js';
+import { credentialBodies, matchingCredentials } from './credential-history.js';
 import { HOST_LOGIN_REJECTION_REASON, hostLoginRejectionHost, isHostLoginRejection } from './host-login-rejection.js';
 import { loginHealth } from './account-login-health.js';
 import { accountScore, quotaWindowScore, reservePercentOf } from './account-selection.js';
@@ -279,10 +280,17 @@ export class ProviderAccountsService {
         }
       }
     }
-    const metadataRows=owner?.state.snapshot().table('authPayloads').by('engine',engine);
-    // Credential material is cold, read only for this explicit credential mutation.
-    const bodies=owner ? await this.db.select({id:authPayloads.id,body:authPayloads.body}).from(authPayloads).where(eq(authPayloads.engine,engine)) : null;
-    const history=metadataRows ? metadataRows.map(row=>({...row,body:bodies?.find(b=>b.id===row.id)?.body??null})) : await this.db.select().from(authPayloads).where(eq(authPayloads.engine,engine));
+    // The account heads and the rows that hold this very credential, never the whole ledger.
+    const metadata = this.keyring.all().map((k) => credentialMetadata(identity, k));
+    const headIds = accounts.flatMap((a) => a.payloadId ?? []);
+    const related = await matchingCredentials(this.db, engine, {
+      ids: headIds,
+      access: metadata.map((m) => m.accessFingerprint),
+      refresh: metadata.flatMap((m) => m.refreshFingerprint ?? []),
+      unfingerprinted: true,
+    });
+    const bodies = await credentialBodies(this.db, related.filter((row) => headIds.includes(row.id) || !row.fingerprintKid).map((row) => row.id));
+    const history = related.map((row) => ({ ...row, body: bodies.get(row.id) ?? null }));
     const resolvedHeads = new Map<number, string | null>();
     const headIdentity = (a: Account): string | null => {
       const head = history.find((r) => r.id === a.payloadId);
@@ -348,7 +356,6 @@ export class ProviderAccountsService {
       });
       if (seats.length === 1 && !accounts.some((a) => accountIdentity(a) === identityKey)) resolvedHeads.set(seats[0]!.id, identityKey);
     }
-    const metadata = this.keyring.all().map((k) => credentialMetadata(identity, k));
     const matches = history.filter((r) => {
       if (
         metadata.some(

@@ -1,5 +1,5 @@
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { authCanonicalHeads, authPayloads, providerAccounts } from '../db/schema.js';
 import type { Database } from '../db/client.js';
 import { sha256 } from '../security/hash.js';
@@ -11,6 +11,7 @@ import type { Engine } from '../util/engine.js';
 import { ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI, isEngine } from '../util/engine.js';
 import { GROK_AUTH_TARGET, normalizeGrokAuth, projectGrokAuth } from './grok-auth.js';
 import { KIMI_AUTH_TARGET, normalizeKimiAuth, projectKimiAuth } from './kimi-auth.js';
+import { credentialBodies, lineageRows, type CredentialRow } from './credential-history.js';
 import { resolveProviderAccount } from './provider-account-reference.js';
 import {
   fingerprintMatches,
@@ -107,6 +108,14 @@ export interface RunnerValidationDeps {
 export function createRunnerValidationService(deps: RunnerValidationDeps): RunnerValidationService {
   const { db } = deps;
   const tokenMinLength = resolveTokenMinLength(deps.tokenMinLength);
+  /** The first row whose body is intact; bodies are read one at a time. */
+  async function firstValid(rows: readonly CredentialRow[]): Promise<CanonicalPayloadRow | null> {
+    for (const row of rows) {
+      const full = toCanonicalPayloadRow({ ...row, body: (await credentialBodies(db, [row.id])).get(row.id) ?? null });
+      if (service.validateCanonicalPayload(full) !== null) return full;
+    }
+    return null;
+  }
   const service: RunnerValidationService = {
     async resolveCanonicalPayload(engine, accountId) {
       const owner = ownerRuntimeFor(db);
@@ -174,48 +183,19 @@ export function createRunnerValidationService(deps: RunnerValidationDeps): Runne
       // parsed instant instead. Before explicit heads were introduced, only a
       // verified row was distributable; pending/failed history is quarantine,
       // not an implicit canonical head.
-      const rows = await db
-        .select()
-        .from(authPayloads)
-        .where(
-          and(
-            eq(authPayloads.engine, engine),
-            accountId === undefined ? isNull(authPayloads.accountId) : eq(authPayloads.accountId, accountId),
-          ),
-        );
-      const ordered = rows.map(toCanonicalPayloadRow).sort(compareCanonicalRowsNewestFirst);
-      return (
-        ordered.find(
-          (row) => row.verificationState === 'verified' && service.validateCanonicalPayload(row) !== null,
-        ) ?? null
-      );
+      return firstValid((await lineageRows(db, engine, accountId, { state: 'verified' })).sort(compareCanonicalRowsNewestFirst));
     },
 
     async resolvePendingQuarantine(engine, accountId) {
       const current = await service.resolveCanonicalPayload(engine, accountId);
       const currentGeneration = current?.generation ?? 0;
-      const rows = await db
-        .select()
-        .from(authPayloads)
-        .where(
-          and(
-            eq(authPayloads.engine, engine),
-            accountId === undefined ? isNull(authPayloads.accountId) : eq(authPayloads.accountId, accountId),
-          ),
-        );
-      const newestQuarantine = rows
-        .map(toCanonicalPayloadRow)
-        .filter(
-          (row) =>
-            row.verificationState !== 'verified' &&
-            (current === null || (row.generation ?? 0) > currentGeneration) &&
-            service.validateCanonicalPayload(row) !== null,
-        )
-        .sort((a, b) => {
+      const newest = await firstValid(
+        (await lineageRows(db, engine, accountId, { state: 'verified', not: true, above: current === null ? null : currentGeneration })).sort((a, b) => {
           const generationOrder = (b.generation ?? 0) - (a.generation ?? 0);
           return generationOrder !== 0 ? generationOrder : compareCanonicalRowsNewestFirst(a, b);
-        });
-      return newestQuarantine[0]?.verificationState === 'pending' ? newestQuarantine[0] : null;
+        }),
+      );
+      return newest?.verificationState === 'pending' ? newest : null;
     },
 
     validateCanonicalPayload(row, nowMs = Date.now()) {
@@ -648,7 +628,7 @@ export async function resolvePooledCanonicalPayload(
   return pooled[0] ?? head;
 }
 
-export function compareCanonicalRowsNewestFirst(a: CanonicalPayloadRow, b: CanonicalPayloadRow): number {
+export function compareCanonicalRowsNewestFirst(a: Pick<CanonicalPayloadRow, 'id' | 'lastRefresh'>, b: Pick<CanonicalPayloadRow, 'id' | 'lastRefresh'>): number {
   const aNanos = parseRfc3339Nanos(a.lastRefresh);
   const bNanos = parseRfc3339Nanos(b.lastRefresh);
   if (aNanos !== null && bNanos !== null && aNanos !== bNanos) return aNanos < bNanos ? 1 : -1;

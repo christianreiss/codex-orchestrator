@@ -181,7 +181,7 @@ translates them (EN and DE). The list is read-only; the detail sheet can act on 
   - **Drain… / Change drain…** (`POST …/drain {target_percent, overdrive}`): a slider from `drain_min_percent`
     to `drain_max_percent`; an Overdrive switch only when `drain_overdrive_max_percent` is set, which raises
     the maximum. The dialog says it ends another account's drain on the same engine. Hidden when
-    `drain_max_percent` is null (Grok). **Stop drain** (`DELETE …/drain`) asks first.
+    `drain_max_percent` is null (Grok without a weekly billing period). **Stop drain** (`DELETE …/drain`) asks first.
   - **Pause…** (`PATCH … {state:"paused"}`) asks first and names the running sessions and hosts that move;
     **Resume** (`{state:"enabled"}`) does not ask.
   - **Verify** (`POST …/verify`, up to 25 s; the call waits 45 s) shows a spinner on the button and the result

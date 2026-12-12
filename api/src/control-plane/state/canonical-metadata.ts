@@ -49,7 +49,7 @@ export function currentCanonicalMetadata(snapshot: OwnerStateSnapshot, engine: E
           row.canonicalBodyProof &&
           (parseRfc3339Millis(row.lastRefresh) ?? Infinity) <= now + 300000,
       )
-      .toSorted((a, b) => compareCanonicalRowsNewestFirst({ ...a, body: null }, { ...b, body: null }))[0] ??
+      .toSorted((a, b) => compareCanonicalRowsNewestFirst(a, b))[0] ??
     null
   );
 }

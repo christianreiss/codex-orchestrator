@@ -51,6 +51,7 @@ import { wsPublisher } from '../../ws/publisher.js';
 import { ClientVersionsService } from '../../services/client-versions.js';
 import { createHostAuthService } from '../../services/host-auth.js';
 import { createInsecureWindowService } from '../../services/insecure-window.js';
+import { accountQuotaLimit, readQuotaLimits } from '../../services/quota-limits.js';
 import { SettingsService } from '../../services/settings.js';
 import {
   applyHostVersionPolicy,
@@ -2179,7 +2180,7 @@ export async function readQuotaControls(
   // of the week partition would stop the drain on its first day.
   const drained = engine === 'codex' && accountId !== undefined && (await drainActive(ctx.db, accountId));
   const snapshot = engine && accountId ? await quotaSnapshot(ctx.db, accountId, engine) : null;
-  const limit = Math.max(50, Math.min(100, await settings.getInt('quota_limit_percent', 95)));
+  const limits = await readQuotaLimits(ctx.db);
   // Per account: the account's quota reserve lowers the limit its launch runs
   // under (never below 50, the floor both wrapper personas clamp to), so a
   // wrapper that gates (Codex) stops before the operator's share. The
@@ -2188,8 +2189,8 @@ export async function readQuotaControls(
   return {
     quota_unlimited: unlimited,
     quota_snapshot: snapshot,
-    quota_hard_fail: vip || unlimited ? false : await settings.getFlag('quota_hard_fail', true),
-    quota_limit_percent: reserve ? Math.max(50, limit - reserve) : limit,
+    quota_hard_fail: vip || unlimited ? false : limits.hardFail,
+    quota_limit_percent: accountQuotaLimit(limits.limitPercent, reserve),
     quota_week_partition: drained ? 0 : rawPartition === '5' ? 5 : rawPartition === '7' ? 7 : 0,
   };
 }

@@ -4,6 +4,7 @@ import { ConflictError, NotFoundError } from '../../http/errors.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { stageDelete } from '../../control-plane/state/rows.js';
 import { adminAudit } from '../../control-plane/state/admin.js';
+import { readQuotaLimits } from '../quota-limits.js';
 import { SettingsService } from '../settings.js';
 import { ProviderAccountsService } from '../provider-accounts.js';
 import { reservePercentOf } from '../account-selection.js';
@@ -42,11 +43,11 @@ async function rawSnapshot(c: ToolContext, keys: string[]) {
 }
 async function mode(c: ToolContext) {
   const service = settings(c);
-  const limit = await service.getInt('quota_limit_percent', 95);
+  const limits = await readQuotaLimits(c.db);
   const partition = await service.getString('quota_week_partition', 'off');
   return {
-    hard_fail: await service.getFlag('quota_hard_fail', true),
-    limit_percent: Math.max(50, Math.min(100, limit)),
+    hard_fail: limits.hardFail,
+    limit_percent: limits.limitPercent,
     week_partition: partition && ['off', '5', '7'].includes(partition) ? partition : 'off',
     advice: await readQuotaAdvice(service),
   };

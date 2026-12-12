@@ -182,13 +182,15 @@ digests and license are recorded in `api/test/fixtures/kimi-native-2.6/`.
   (`ckx login` / seed script), then uploads `credentials/kimi-code.json` plus
   `device_id`. The seeding home is deleted afterwards so exactly one refresher
   (the server) holds the refresh token.
-- Refresh (server only, `kimi-auth-owner`): `POST {oauth_host}/api/oauth/token`,
+- Refresh (server only, `kimi-auth-owner.ts` on the state machine shared with Grok, `refresh-owner.ts`): `POST {oauth_host}/api/oauth/token`,
   form `client_id=17e5f671-d194-4dfb-9706-5516cb48c098&grant_type=refresh_token&refresh_token=…`,
   headers `X-Msh-Platform: kimi_code_cli`, `X-Msh-Version`, `X-Msh-Device-Id: <device_id>`,
   `X-Msh-Device-Name`, `X-Msh-Device-Model`, `X-Msh-Os-Version`. The response
   rotates the refresh token (a response without `refresh_token` is an error).
   The owner refreshes when fewer than `max(300 s, expires_in/2)` remain, fenced
-  by `kimi_auth_refresh_state` exactly like Grok.
+  by `kimi_auth_refresh_state` exactly like Grok, including the renewal from a
+  staged replacement whose access ran out while the runner was away. Replaced logins are deleted
+  after 7 days.
 - Host projection (served by `/auth` retrieve and the communicator) drops the
   refresh token and pins expiry to zero:
   `{"access_token":"…","refresh_token":"","expires_at":0,"expires_in":0,"scope":"kimi-code","token_type":"Bearer"}`
@@ -1113,7 +1115,7 @@ Revoked business membership (open). 2.9.0 maps a refresh answer carrying
 `REASON_BUSINESS_MEMBER_REMOVED` or `REASON_BUSINESS_MEMBER_DISABLED`
 (`packages/oauth/src/business-membership.ts`) to "log in again"; it already
 treated every 401/403 refresh failure as unauthorized in 2.8.1. The server
-refresher (`kimi-auth-owner.ts`) maps only `error = invalid_grant |
+refresher (`refresh-owner.ts`) maps only `error = invalid_grant |
 invalid_client` to `login_required`; any other refused refresh becomes
 `uncertain` (`provider_outcome_unknown`). Client source shows which positions
 the CLI tolerates, not what the provider sends, and no revoked-member refresh

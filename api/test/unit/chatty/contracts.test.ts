@@ -7,7 +7,7 @@ import {
 } from '../../../src/services/chatty/contracts.js';
 import { administrationTools, checkSnapshot } from '../../../src/services/chatty/tools.js';
 import { roleHasCapability } from '../../../src/security/capabilities.js';
-import { quotaExhausted } from '../../../src/services/chatty/inference.js';
+import { quotaExhausted } from '../../../src/services/server-account-lease.js';
 
 describe('Chatty contracts', () => {
   it('has a strict closed model output protocol', () => {

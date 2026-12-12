@@ -304,11 +304,11 @@ export async function startAccountDrain(
 ): Promise<{ drain: StoredDrain; superseded: StoredDrain[] }> {
   const { engine, account } = input;
   const now = input.now ?? Date.now();
-  // Grok usage is display-only in owner selection: there is no score to steer by.
-  // Codex and Kimi drains move running sessions only while the engine's live switching is on.
-  if (engine === 'grok') throw new ConflictError('Account drains are not available for Grok', 'account_drain_unsupported_engine');
   if (!account || account.state !== 'enabled' || !account.verified || account.unlimited)
     throw new ConflictError('Only an enabled, verified account with a usage limit can be drained', 'account_drain_unavailable');
+  // A monthly or untyped Grok period scores the account but has no weekly target (`grokPoolWindow`).
+  if (engine === 'grok' && account.weekly_used_percent === null && account.score !== null)
+    throw new ConflictError('A drain needs a weekly limit; this Grok account has another billing period', 'account_drain_unsupported_period');
   const existing = await readStoredDrain(db, input.accountId);
   const editing = existing?.state === 'active';
   const overdrive = input.overdrive ?? (editing && existing.overdrive === true);

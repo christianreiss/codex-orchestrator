@@ -74,10 +74,13 @@ The retrieve response includes `versions`, `canonical_digest`, `canonical_last_r
    `updated`, `valid`, or `outdated`, carrying the authoritative payload,
    digest, generation, and candidate classification.
 
-Superseded generations are replay evidence for 180 days. The daily retention
-worker deletes only rows whose supersession deadline passed and which are not
-an engine head; current canonical credentials do not expire merely because of
-their age.
+Superseded Codex and Claude generations are replay evidence for 180 days. Grok
+and Kimi logins are renewed by the server many times a day, so a replaced one
+goes after 7 days, once its access has expired. The retention worker deletes at
+most 500 rows per step and never an engine or account head, a renewal that
+still waits for its check, or a login that a refresh in flight names; current
+canonical credentials do not expire merely because of their age. The uploaded
+logins of a removed account stay, so that account cannot come back by sync.
 
 ## Authentication in host-auth.ts
 

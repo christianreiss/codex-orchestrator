@@ -995,8 +995,11 @@ The active control-plane owner derives connection topology, room activity and sh
   keeps encrypted payloads plus keyed credential fingerprints and native
   freshness metadata, while `auth_canonical_heads` points at the current Codex
   and Claude generations. Exact historical credential replays are refused.
-  Superseded generations are retained for 180 days and then pruned daily;
-  current canonical rows are exempt regardless of age. `host_auth_states`
+  Superseded Codex and Claude generations are kept for 180 days, replaced Grok
+  and Kimi logins, which the server renews itself, for 7 days. They are then
+  deleted in steps of at most 500 rows. Current heads, a renewal waiting for its
+  check, what a refresh in flight names and every login whose access is still
+  valid stay regardless of age. `host_auth_states`
   tracks what each host last saw and `host_auth_digests` caches three recent
   digests per host and engine.
 - Hosts are pruned by the periodic retention worker (300 seconds by default), registration and admin host listing: inactivity beyond `inactivity_window_days` (default 30, maximum 60; `0` disables only this criterion), unprovisioned records with no activity for 30 minutes, or expired temporary hosts. Authenticated contacts renew a still-valid temporary host for two hours; expired credentials cannot revive it. Any engine's provisioning metadata or auth usage counts, including pooled-account hosts. Locked rechecks preserve concurrent valid contacts. Cleanup revokes installers and removes digests/state/users, emits `host.pruned`, and preserves canonical provider accounts.

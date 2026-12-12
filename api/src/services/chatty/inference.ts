@@ -10,7 +10,7 @@ import { createRunnerValidationService } from '../runner-validation.js';
 import { createRunnerClient } from '../runner-client.js';
 import { createGrokAuthOwner } from '../grok-auth-owner.js';
 import { createKimiAuthOwner } from '../kimi-auth-owner.js';
-import { SettingsService } from '../settings.js';
+import { readQuotaLimits } from '../quota-limits.js';
 import {
   CHATTY_PROTOCOL,
   modelResponseSchema,
@@ -18,7 +18,7 @@ import {
   type ChattySettings,
 } from './contracts.js';
 import type { Engine } from '../../util/engine.js';
-import { accessExpired, acquireServerAccount, quotaExhausted, type ServerAccountLease } from '../server-account-lease.js';
+import { accessExpired, accountOverHardLimit, acquireServerAccount, type ServerAccountLease } from '../server-account-lease.js';
 
 export interface EngineAvailability {
   engine: Engine;
@@ -79,9 +79,7 @@ export class ChattyInference {
       /* status carries the cause without leaking transport details */
     }
     const accounts = new ProviderAccountsService(this.ctx.db, this.ctx.keyring);
-    const policy = new SettingsService(this.ctx.db);
-    const hardFail = await policy.getFlag('quota_hard_fail', false);
-    const threshold = await policy.getInt('quota_limit_percent', 100);
+    const limits = await readQuotaLimits(this.ctx.db);
     const eligible = new Set<Engine>();
     const authenticated = new Set<Engine>();
     const expired = new Set<Engine>();
@@ -99,9 +97,7 @@ export class ChattyInference {
         if (accessExpired(auth, a.engine as Engine)) { expired.add(a.engine as Engine); continue; }
       }
       authenticated.add(a.engine as Engine);
-      const usage = await accounts.usage(a.id, a.engine as Engine);
-      const over = quotaExhausted(usage, threshold);
-      if (!hardFail || !over) eligible.add(a.engine as Engine);
+      if (!(await accountOverHardLimit(this.ctx.db, accounts, a.engine as Engine, a.id, limits))) eligible.add(a.engine as Engine);
     }
     return Promise.all(
       settings.engine_order.map(async (engine) => {
@@ -235,4 +231,3 @@ export class ChattyInference {
   }
 }
 
-export { quotaExhausted };

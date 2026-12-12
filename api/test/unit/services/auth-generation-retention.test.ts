@@ -53,13 +53,13 @@ function createPruneRecorder(heads: Row[], candidates: Row[]): PruneRecorder {
   const stub = {
     select: () => ({
       from: (table: unknown) => {
-        const rows = table === authCanonicalHeads ? heads : candidates;
-        const builder = Promise.resolve(rows) as Promise<Row[]> & {
-          where: (where: SQL) => Promise<Row[]>;
-        };
+        const rows = table === authCanonicalHeads ? heads : table === authPayloads ? candidates : [];
+        const builder = Promise.resolve(rows) as Promise<Row[]> & { where: (where: SQL) => unknown };
+        // The first bound value is the page cursor (`id > ?`).
         builder.where = (where: SQL) => {
           recorder.candidateWhere = dialect.sqlToQuery(where);
-          return Promise.resolve(candidates);
+          const after = recorder.candidateWhere.params[0] as number;
+          return { orderBy: () => ({ limit: (count: number) => Promise.resolve(candidates.filter((row) => (row.id as number) > after).slice(0, count)) }) };
         };
         return builder;
       },
@@ -102,7 +102,7 @@ const LONG_AGO = '2026-01-01T00:00:00.000Z';
 
 /** A superseded row whose purge deadline is well behind `NOW`. */
 function candidate(id: number): Row {
-  return { id, engine: 'codex', supersededAt: LONG_AGO, purgeAfter: LONG_AGO };
+  return { id, accountId: null, engine: 'codex', generation: id, sourceKind: 'host', createdAt: LONG_AGO, accessExpiresAt: null, supersededAt: LONG_AGO, purgeAfter: LONG_AGO };
 }
 
 describe('auth generation retention', () => {
@@ -127,7 +127,8 @@ describe('pruneSupersededAuth', () => {
     expect(recorder.candidateWhere?.sql).toContain('purge_after');
     expect(recorder.candidateWhere?.sql).toContain('superseded_at');
     expect(recorder.candidateWhere?.sql).toContain('<');
-    expect(recorder.candidateWhere?.params).toEqual([NOW, NOW]);
+    // Cursor, the stored deadline, then the 7 days of the server-renewed engines.
+    expect(recorder.candidateWhere?.params).toEqual([0, NOW, NOW, 'grok', 'kimi', '2026-07-22T00:00:00.000Z']);
   });
 
   it('never deletes a payload referenced by a canonical head', async () => {

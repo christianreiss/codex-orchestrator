@@ -129,7 +129,7 @@ The Codex on/off switch is under **Engine master switches** above. `POST /admin/
 | Field | Type | Description |
 |---|---|---|
 | `week_partition` | string: `'off'` \| `'5'` \| `'7'` | Rolling window length (off, 5-day, or 7-day). |
-| `hard_fail` | boolean | Whether exceeding the quota hard-blocks the host. |
+| `hard_fail` | boolean (default true) | Whether reaching the limit blocks new work. Off: hosts only warn and server-side runs go on. Server-side runs (gateways, Chatty, AI assist, judges) follow the same two values as hosts. |
 | `limit_percent` | integer 50–100 (default 95) | Percentage of the quota ceiling that triggers enforcement. |
 
 ### Claude

@@ -18,7 +18,7 @@ import { ENGINE_DISABLED_FLAGS } from '../engine-switch.js';
 import { isTruthyFlagValue } from '../settings.js';
 import { policyCeiling, readAccountPolicy } from '../account-policy.js';
 import { ProviderAccountsService } from '../provider-accounts.js';
-import { SettingsService } from '../settings.js';
+import { readQuotaLimits } from '../quota-limits.js';
 import { paceHistory } from './history-cache.js';
 import { CHART_SPAN_MS, buildPaceChart } from './chart.js';
 import { paceBankedAdvice } from '../banked-resets/pace.js';
@@ -204,16 +204,11 @@ export function paceEngines(snapshot: OwnerStateSnapshot): Engine[] {
   );
 }
 
-/** The fleet quota limit (`/admin/quota-mode`), clamped like the auth routes. */
-async function limitPercent(db: Database): Promise<number> {
-  return Math.max(50, Math.min(100, await new SettingsService(db).getInt('quota_limit_percent', 95)));
-}
-
 export async function collectPaceInput(db: Database, keyring: Keyring, engine: Engine, now: number): Promise<PaceInput> {
-  const [listed, policy, limit] = await Promise.all([
+  const [listed, policy, { limitPercent: limit }] = await Promise.all([
     new ProviderAccountsService(db, keyring).list(engine, { includeLoginEmail: false }),
     readAccountPolicy(db, engine),
-    limitPercent(db),
+    readQuotaLimits(db),
   ]);
   // Seven days of change points for the chart; the 24 h rate reads its own
   // lookback out of them (the row in force at its start is among them).
