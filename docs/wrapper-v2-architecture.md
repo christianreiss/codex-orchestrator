@@ -708,7 +708,7 @@ That is expected: build tags prune what is compiled, not what is required.
 
 `make test` and CI's untagged `go vet` do not compile `tracing_otel.go` at all,
 so the tracing egress guard and the span-hygiene tests would go unexercised.
-`make test-traced` (`go vet -tags cxx_otel` + `go test -tags cxx_otel`) runs
+`make test-traced` (`go vet -tags cxx_otel` everywhere, `go test -tags cxx_otel` for the packages that link tracing) runs
 them, and CI invokes it in a job of its own.
 
 #### Why the variables are `CXX_`-prefixed

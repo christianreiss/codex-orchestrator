@@ -11,6 +11,7 @@
 - **Menus, popovers and selects** stay inside a short window and scroll.
 - **Linked sections** no longer pull the page back once you scroll, click or press a key.
 - **Topology:** group clouds stay clear of other labels at every zoom.
+- **The wrapper builds with Go 1.26.12 and updated network and tracing libraries (cxx 0.9.246).** The previous versions had published vulnerabilities in code the wrapper uses.
 - API dependencies are updated, including the WebSocket library. The production packages have no known vulnerability left.
 - **For contributors:**
   - `scripts/gate.sh` runs the fast checks locally. `git config core.hooksPath .githooks` runs it before every push to `main`.
