@@ -99,6 +99,7 @@ func TestUninstallKeepsOwnershipRecordsAfterFailedCleanup(t *testing.T) {
 	state := filepath.Join(home, ".clx", "state", "managed-mcp.json")
 	write(t, state, `{"version":1,"names":["clx"]}`)
 	write(t, filepath.Join(home, ".clx", "config", "settings.json"), "{}")
+	write(t, filepath.Join(home, ".clx", "state", "claude-bin"), "/deleted/claude")
 	write(t, filepath.Join(home, ".claude.json"), "{not json")
 	var out bytes.Buffer
 	if err := removeLocalState(home, &out, &out); err == nil || !strings.Contains(out.String(), ".claude.json") {
@@ -107,7 +108,9 @@ func TestUninstallKeepsOwnershipRecordsAfterFailedCleanup(t *testing.T) {
 	if !strings.Contains(read(t, state), "clx") {
 		t.Fatal("the ownership record is gone")
 	}
-	if _, err := os.Stat(filepath.Join(home, ".clx", "config")); !os.IsNotExist(err) {
-		t.Fatalf("~/.clx/config survived: %v", err)
+	for _, name := range []string{"config", "state/claude-bin"} {
+		if _, err := os.Stat(filepath.Join(home, ".clx", name)); !os.IsNotExist(err) {
+			t.Fatalf("~/.clx/%s survived: %v", name, err)
+		}
 	}
 }

@@ -257,8 +257,9 @@ func removeLocalState(home string, stdout, stderr io.Writer) error {
 	}
 	if contentErr != nil {
 		// The records in ~/.clx/state name what is still ours. A later install
-		// needs them to finish the cleanup.
-		trees = trees[1:]
+		// needs them to finish the cleanup. claude-bin points into the engine
+		// store deleted here.
+		trees = append(trees[1:], filepath.Join(home, ".clx", "state", "claude-bin"))
 		entries, _ := os.ReadDir(filepath.Join(home, ".clx"))
 		for _, entry := range entries {
 			if entry.Name() != "state" {
