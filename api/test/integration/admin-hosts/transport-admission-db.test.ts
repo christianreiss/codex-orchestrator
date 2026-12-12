@@ -27,7 +27,8 @@ describe.skipIf(!handle)('fresh combined transport admission on MySQL', () => {
       method: 'POST',
       query: {},
       clientIp: '192.0.2.11',
-    }) as FastifyRequest;
+      log: { warn: () => undefined },
+    }) as unknown as FastifyRequest;
   async function flag(name: string, value: string) {
     await handle!.db
       .insert(versions)

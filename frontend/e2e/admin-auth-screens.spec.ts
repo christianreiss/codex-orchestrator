@@ -2,13 +2,13 @@ import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
 /** The signed-out screens share one frame: login, password reset, CLI approval, setup. */
-async function signedOut(page: Page) {
+async function signedOut(page: Page, methods = ["password"]) {
   await page.route("**/admin/**", async (route) => {
     if (!route.request().headers().accept?.includes("application/json")) return route.continue();
     const path = new URL(route.request().url()).pathname;
     let data: unknown = {};
     if (path === "/admin/auth/status") data = { authenticated: false, enforced: true, user: null, roles: [], capabilities: [] };
-    else if (path === "/admin/auth/login/method") data = { methods: ["password"] };
+    else if (path === "/admin/auth/login/method") data = { methods };
     else if (path === "/admin/ws/info") data = { enabled: false };
     await route.fulfill({ json: { status: "ok", data } });
   });
@@ -41,6 +41,34 @@ test("sign-in walks username, then password, with the reset path one click away"
   await expect(page.getByRole("button", { name: "Send reset link" })).toBeVisible();
   await page.getByRole("button", { name: "Back to sign in" }).click();
   await expect(page.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
+});
+
+test("a username leads to the passkey step, with the password one click away", async ({ page }) => {
+  await signedOut(page, ["passkey", "password"]);
+  await page.goto("/admin/login");
+  await page.getByLabel("Username").fill("operator");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("button", { name: "Authenticate with passkey" })).toBeVisible();
+  await expectNoSeriousAxeFindings(page);
+  await page.getByRole("button", { name: "Use your password instead" }).click();
+  await expect(page.getByLabel("Password")).toBeFocused();
+  await expect(page.getByRole("button", { name: "Use a passkey instead" })).toBeVisible();
+});
+
+test("a refused address reads how long to wait", async ({ page }) => {
+  await signedOut(page);
+  const message = "Too many attempts from your address. Try again in 12 minutes.";
+  await page.route("**/admin/auth/login", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 429, json: { status: "error", code: "too_many_attempts", message } })
+      : route.fallback(),
+  );
+  await page.goto("/admin/login");
+  await page.getByLabel("Username").fill("operator");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByLabel("Password").fill("wrong-password");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByText(message)).toBeVisible();
 });
 
 test("password reset uses the authentication frame at phone width", async ({ page }) => {

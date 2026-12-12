@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import { hosts as hostsTable, type Host } from '../../db/schema.js';
 import type { RouteContext } from '../index.js';
 import { ApiError, ValidationError } from '../../http/errors.js';
+import { publicBaseUrl } from '../../http/proxy-trust.js';
 import { nowIso } from '../../util/timestamp.js';
 import { ENGINE_CODEX, ENGINE_HOST_FIELDS } from '../../util/engine.js';
 import { resolveRequestEngine } from '../../util/engine-resolution.js';
@@ -155,7 +156,7 @@ export async function registerHostRoutes(app: FastifyInstance, ctx: RouteContext
     // on a host whose cron has been dead for weeks.
     const probe = body.probe === true;
     const requestedPlatform = resolveWrapperPlatform(req.headers);
-    const baseUrl = resolvePublicBaseUrl(req, ctx.env.PUBLIC_BASE_URL);
+    const baseUrl = publicBaseUrl(req, ctx.env.PUBLIC_BASE_URL);
     const fleetSnapshot = await versions.summary(engine);
     // Staged rollout: a host not yet admitted keeps its current cxx target.
     // The signed config's wrapper block applies the same gate (wrapper-config.ts).
@@ -331,20 +332,6 @@ function assertCodexLaneRequest(req: FastifyRequest, host: Host, fleet: FleetEng
     throw new ValidationError('Quota lanes are supported only for engine "codex"', { param: 'engine' });
   }
   assertHostEngineEnabled(host, engine, fleet);
-}
-
-function headerString(value: string | string[] | undefined): string | undefined {
-  if (typeof value === 'string') return value;
-  if (Array.isArray(value) && value.length > 0) return value[0];
-  return undefined;
-}
-
-function resolvePublicBaseUrl(req: FastifyRequest, envBase: string | undefined): string {
-  if (envBase) return envBase.replace(/\/+$/, '');
-  const proto = headerString(req.headers['x-forwarded-proto']) ?? req.protocol ?? 'http';
-  const host =
-    headerString(req.headers['x-forwarded-host']) ?? headerString(req.headers.host) ?? 'localhost';
-  return `${proto}://${host}`;
 }
 
 function normalizeLane(value: unknown): 'normal' | null {

@@ -13,6 +13,7 @@ Constants declared in `api/src/services/admin-auth.ts`; `VALID_ACCESS_LEVELS` is
 
 - `ROLE_OWNER = 'owner'` — holds every capability. The first-run claim at `/admin/setup/owner` always creates one of these.
 - `ROLE_ADMIN = 'admin'` — also holds every capability. Owner and admin differ only in the ownership invariants enforced by `AdminUserService.guardLastAdmin` (`api/src/services/admin-users.ts`): the last active owner-like account cannot be demoted, deactivated, or deleted. Those are properties of the *target* row, so no capability of the caller can express them.
+- Only an `owner` account's room messages carry `author_role: "owner"`, which agents treat as the fleet owner's instruction. An installation needs an owner for that. An update makes the only active admin the owner when there is none (migration 0193). With several admins nothing changes and the People page asks for a choice: edit the person and set the role to Owner. Any admin can do this.
 - `ROLE_FLEET = 'fleet_operator'` — runs the fleet: hosts, insecure windows, global settings, canonical credentials, Git Director arbitration, and the file-transfer pool. Holds no account management and no reveal of any kind.
 - `ROLE_TRUSTED = 'trusted_user'` — the reads plus `hosts.activate_insecure` and `workflows.run`. Fleet operators also hold workflow execution controls; template management remains with owner/admin.
 - `ROLE_VIEWER = 'viewer'` and the legacy `ROLE_USER = 'user'` — read-only.
@@ -66,6 +67,7 @@ The roster lives on the **People** page (admin users; `/people`, in Access & Set
 
 The page provides:
 
+- A notice while no active account is the owner.
 - A debounced search box matching name, username, email, and role.
 - A sortable table (Person, Role, Status, Last login; Person ascending by default). Sorting by role uses the API's own privilege order — `owner`, `admin`, `viewer`, `fleet_operator`, `trusted_user`, `user` (`USER_ROLES` in `frontend/src/lib/api/types.ts`) — with unknown values last.
 - **Add person** — opens `UserFormDialog` in create mode.

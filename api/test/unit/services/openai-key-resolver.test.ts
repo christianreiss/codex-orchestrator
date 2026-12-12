@@ -33,7 +33,6 @@ function makeRecord(overrides: Partial<OpenaiApiKey> = {}): OpenaiApiKey {
     name: 'test key',
     keyPrefix: 'sk-cdx-0123456...',
     keyHash: 'a'.repeat(64),
-    keyEnc: null,
     adminUserId: null,
     isActive: 1,
     useCount: 0,

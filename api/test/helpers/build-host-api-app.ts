@@ -49,6 +49,7 @@ export async function buildHostApiTestApp(opts: HostApiTestAppOptions): Promise<
     const rows = await opts.db.select().from(hosts).where(eq(hosts.apiKeyHash, hash)).limit(1);
     return rows[0] ?? null;
   });
+  app.decorate('admitHost', async (_req: FastifyRequest, host: Host) => host);
   app.decorate('requireHost', async function (req: FastifyRequest) {
     const host = await app.resolveHostFromKey(req);
     if (!host) throw new Error('host not resolved');

@@ -1,7 +1,7 @@
 ---
 title: Passkeys and passwords
 section: Admin access and identity
-verified: 2026-10-17
+verified: 2026-12-12
 sources: api/src/services/admin-passkey.ts, api/src/services/admin-auth.ts, api/src/services/admin-password.ts, api/src/services/mailer.ts, api/src/routes/admin/auth/index.ts, api/src/db/schema.ts, api/src/security/password.ts, frontend/src/routes/account/+page.svelte, frontend/src/lib/components/account/PasswordForm.svelte, frontend/src/lib/components/account/PasskeyList.svelte, frontend/src/lib/constants/password.ts, frontend/src/lib/components/users/userSchema.ts
 ---
 
@@ -32,12 +32,12 @@ The relying-party metadata comes from `ADMIN_WEBAUTHN_RP_ID`, `ADMIN_WEBAUTHN_OR
 
 ## Logging in with a passkey
 
-1. User types their username; the login form calls `POST /admin/auth/login/method` which returns `"passkey"` when `AdminAuthService.resolveLoginMethod` finds a registered credential.
+1. User types their username; the login form calls `POST /admin/auth/login/method` which lists `"passkey"` once any user has one. The answer is the same for every name; a user without a passkey chooses **Use your password instead**.
 2. The client calls `POST /admin/auth/passkey/login/options`; `beginAuthentication` returns a `PublicKeyCredentialRequestOptions` and stores a challenge.
 3. Browser produces an assertion; client POSTs it to `POST /admin/auth/passkey/login`.
 4. `completeAuthentication` verifies the assertion (signature, challenge, counter), then delegates to `AdminAuthService.createSession` which sets the session cookie.
 
-If the user has *any* registered passkey, password login is refused with HTTP 403 (`passkey_required`). If they have none, password login is allowed.
+If the user has *any* registered passkey, the correct password is refused with HTTP 403 (`passkey_required`). If they have none, password login is allowed.
 
 ## Managing passkeys
 
@@ -77,7 +77,7 @@ Submit calls `POST /admin/auth/password/change` with body `{ current_password, n
 
 ### Resetting a password by email
 
-Under the form, **Lost access? Reset by email** opens a *Send password reset?* confirmation dialog with a **Send reset email** button; on confirm the page calls `POST /admin/auth/password/request` using the current signed-in username automatically — no email input is shown. The endpoint's schema accepts either `{ username }` or `{ email }` as identifier, but `AdminPasswordService.requestReset` only ever looks the user up by username internally — passing `email` never resolves a real account (it falls through to the equivalent-cost "unknown user" path) unless it happens to also be that user's username. The shipped UI is unaffected since it always sends `{ username }`.
+Under the form, **Lost access? Reset by email** opens a *Send password reset?* confirmation dialog with a **Send reset email** button; on confirm the page calls `POST /admin/auth/password/request` using the current signed-in username automatically — no email input is shown. The endpoint accepts `{ username }` or `{ email }`.
 
 Delivering the email needs `SMTP_HOST` set (`api/src/services/mailer.ts`); the other `SMTP_*` vars are optional with fallbacks. Without `SMTP_HOST`, no email goes out, but a 1-hour reset token is still created in `admin_password_resets` and the endpoint always reports success.
 

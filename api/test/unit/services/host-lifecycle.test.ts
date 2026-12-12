@@ -4,6 +4,7 @@ import { hosts, hostAuthStates, hostAuthDigests, hostUsers, installTokens, authP
 import { pruneHosts, recordHostContact } from '../../../src/services/host-lifecycle.js';
 import { makeAuthHostPlugin } from '../../../src/http/plugins/auth-host.js';
 import { createDbFake } from '../../helpers/db-fake.js';
+import { loadTestEnv } from '../../helpers/test-keyring.js';
 import { hashApiKey } from '../../../src/util/api-key-helpers.js';
 import type { SettingsService } from '../../../src/services/settings.js';
 const now = new Date('2026-10-11T16:00:00Z');
@@ -88,8 +89,8 @@ describe('host lifecycle', () => {
     expect(await pruneHosts(db as never, { getInt: async () => 30 } as unknown as SettingsService, now)).toBe(1);
   });
   it('rejects expired credentials immediately while leaving cleanup to the retention sweep', async () => {
-    const db = setup([row({ createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), apiCalls: 1, apiKeyHash: hashApiKey('good'), expiresAt: new Date(Date.now()+60_000).toISOString() }), row({ id: 2, apiKeyHash: hashApiKey('expired'), expiresAt: '2020-01-01T00:00:00Z' }), row({ id: 3 })]);
-    const app = Fastify(); await app.register(makeAuthHostPlugin(db as any));
+    const db = setup([row({ secure: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), apiCalls: 1, apiKeyHash: hashApiKey('good'), expiresAt: new Date(Date.now()+60_000).toISOString() }), row({ id: 2, apiKeyHash: hashApiKey('expired'), expiresAt: '2020-01-01T00:00:00Z' }), row({ id: 3 })]);
+    const app = Fastify(); await app.register(makeAuthHostPlugin(db as any, loadTestEnv()));
     app.get('/probe', { preHandler: app.requireHost }, async () => ({ ok: true }));
     try {
       const response = await app.inject({ url: '/probe', headers: { 'x-api-key': 'good' } });

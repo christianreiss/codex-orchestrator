@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RouteContext } from '../../index.js';
 import { ok } from '../../../http/reply.js';
+import { publicBaseUrl } from '../../../http/proxy-trust.js';
 import { createAdminAuthService } from '../../../services/admin-auth.js';
 import { createAdminEventsService } from '../../../services/admin-events.js';
 import { createAdminUsersService } from '../../../services/admin-users.js';
@@ -28,7 +29,7 @@ export async function registerAdminSetupRoutes(app: FastifyInstance, ctx: RouteC
   };
 
   app.get('/admin/setup/status', { preHandler: [requireAdminAfterSetup] }, async (req: FastifyRequest) => {
-    const status = await setup.status(requestOrigin(req));
+    const status = await setup.status(publicBaseUrl(req, undefined));
     return ok(status);
   });
 
@@ -79,10 +80,4 @@ export async function registerAdminSetupRoutes(app: FastifyInstance, ctx: RouteC
     const body = wizardSchema.parse(req.body ?? {});
     return ok(await wizard.update(body));
   });
-}
-
-function requestOrigin(req: FastifyRequest): string {
-  const forwardedProto = typeof req.headers['x-forwarded-proto'] === 'string' ? req.headers['x-forwarded-proto'] : null;
-  const forwardedHost = typeof req.headers['x-forwarded-host'] === 'string' ? req.headers['x-forwarded-host'] : null;
-  return `${forwardedProto ?? req.protocol}://${forwardedHost ?? req.headers.host ?? 'localhost'}`;
 }

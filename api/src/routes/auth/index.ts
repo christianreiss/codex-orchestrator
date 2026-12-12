@@ -39,6 +39,7 @@ import {
 } from '../../db/schema.js';
 import type { RouteContext } from '../index.js';
 import { ApiError, ValidationError, ServiceUnavailableError } from '../../http/errors.js';
+import { publicBaseUrl } from '../../http/proxy-trust.js';
 import { compareRfc3339, nowIso, parseRfc3339Millis } from '../../util/timestamp.js';
 import { isEngine, type Engine, ENGINES, ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI } from '../../util/engine.js';
 import { createGrokAuthOwner } from '../../services/grok-auth-owner.js';
@@ -154,7 +155,7 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
   const binaries = createWrapperBinRegistry({ binRoot });
   const requestVersions = (req: FastifyRequest, host: Host, reuse = false): RequestVersionProjector => {
     const platform = resolveWrapperPlatform(req.headers);
-    const publicBaseUrl = resolvePublicBaseUrl(req, ctx.env.PUBLIC_BASE_URL);
+    const baseUrl = publicBaseUrl(req, ctx.env.PUBLIC_BASE_URL);
     const summaries = new Map<Engine, Promise<VersionSnapshot>>();
     const projections = new Map<Engine, Promise<VersionSnapshot>>();
     const invalidate = () => {
@@ -183,7 +184,7 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
               snapshot: await summary(engine),
               engine,
               platform,
-              publicBaseUrl,
+              publicBaseUrl: baseUrl,
               binaries,
             }),
             host,
@@ -1981,19 +1982,6 @@ async function handleStore(
 // ───────────────────────────────────────────────────────────────────────────
 // Helpers
 // ───────────────────────────────────────────────────────────────────────────
-
-function resolvePublicBaseUrl(req: FastifyRequest, envBase: string | undefined): string {
-  if (envBase) return envBase.replace(/\/+$/, '');
-  const proto = headerString(req.headers['x-forwarded-proto']) ?? req.protocol ?? 'http';
-  const host = headerString(req.headers['x-forwarded-host']) ?? headerString(req.headers.host) ?? 'localhost';
-  return `${proto}://${host}`;
-}
-
-function headerString(value: string | string[] | undefined): string | undefined {
-  if (typeof value === 'string') return value;
-  if (Array.isArray(value) && value.length > 0) return value[0];
-  return undefined;
-}
 
 function readPayload(body: unknown): Record<string, unknown> {
   if (body && typeof body === 'object' && !Array.isArray(body)) return body as Record<string, unknown>;

@@ -42,7 +42,6 @@ async function buildHarness(opts: HarnessOverrides = {}): Promise<{
     name: 'test',
     keyPrefix: validKey.slice(0, 16) + '...',
     keyHash,
-    keyEnc: null,
     adminUserId: null,
     isActive: 1,
     useCount: 0,

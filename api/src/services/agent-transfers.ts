@@ -58,7 +58,7 @@ import {
   type AgentTransfer,
   type Host,
 } from '../db/schema.js';
-import { ConflictError, NotFoundError, ValidationError } from '../http/errors.js';
+import { ConflictError, NotFoundError, ServiceUnavailableError, ValidationError } from '../http/errors.js';
 import { isoOffsetSeconds, nowIso } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 import type { SettingsService } from './settings.js';
@@ -328,8 +328,9 @@ function formatBytes(n: number): string {
 function rethrowStorageError(error: unknown, dataRoot: string): never {
   const code = (error as { code?: string } | null)?.code;
   if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') {
-    throw new Error(
+    throw new ServiceUnavailableError(
       `The transfer store at ${join(dataRoot, STORAGE_DIR)} is not writable by the API. An operator fixes it once, on the host, with: mkdir -p <DATA_ROOT>/transfers && chown 10001:10001 <DATA_ROOT>/transfers && chmod 700 <DATA_ROOT>/transfers`,
+      'transfer_store_unwritable',
     );
   }
   throw error;

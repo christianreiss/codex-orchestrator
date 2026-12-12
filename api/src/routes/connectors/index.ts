@@ -37,7 +37,7 @@ export async function registerConnectorRoutes(app: FastifyInstance, ctx: RouteCo
   };
   const limits = new Map<string, { start: number; count: number }>();
   const rate = (req: FastifyRequest, max = 60) => {
-    const key = `${req.ip}:${req.routeOptions.url}`;
+    const key = `${req.clientIp}:${req.routeOptions.url}`;
     const now = Date.now();
     let entry = limits.get(key);
     if (!entry || now - entry.start > 60000) {

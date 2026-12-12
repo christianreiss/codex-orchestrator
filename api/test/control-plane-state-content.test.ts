@@ -1,5 +1,6 @@
 import { AgentRoomChat } from '../src/services/agent-room-chat/index.js';
 import { projectRoomEventDeletion } from '../src/control-plane/state/room-heads.js';
+import { ownerPresence } from '../src/control-plane/presence.js';
 import { mutateOwnerState } from '../src/control-plane/state/runtime.js';
 import { AgentMessagingGroups } from '../src/services/agent-messaging/groups.js';
 import { ownedAddress, ownedBridge, requireOwnedMessaging } from '../src/control-plane/state/messaging.js';
@@ -262,6 +263,18 @@ describe('owner canonical content metadata', () => {
     expect(fromAgent).not.toHaveProperty('author_role');
     const roles = new Map((await service.read(agent, { room_id: roomId })).events.map((e) => [e.id, e.author_role]));
     expect([roles.get(fromOwner.id), roles.get(fromAdmin.id), roles.get(fromAgent.id)]).toEqual(['owner', undefined, undefined]);
+    // The delivery to an asked member names the owner, and only the owner.
+    const notices: string[] = [];
+    Object.assign(bus, { coordinationNoticeOwned: (_ctx: unknown, _target: unknown, content: string) => { notices.push(content); return undefined; } });
+    await mutateOwnerState(h.owner, { kind: 'room.test-receiver', payload: {}, prepare: (ctx) => {
+      const session = ctx.draft.table('agentSessions').get(h.sessionId)!;
+      ctx.draft.upsert('agentSessions', { ...session, adapterCapabilities: { shared_room_chat_version: 1 } });
+      return null;
+    } });
+    ownerPresence(h.owner).hasSession = () => true;
+    for (const adminId of [41, 42])
+      await service.send({ adminId, name: 'Same Name' }, { room_id: roomId, client_request_id: randomUUID(), content: 'Answer please', recipients: [address] });
+    expect(notices.map((notice) => notice.includes('The author is the fleet owner.'))).toEqual([true, false]);
   });
 
   it('keeps room reactions and pins cold, logs their changes and returns them on operator reads', async () => {

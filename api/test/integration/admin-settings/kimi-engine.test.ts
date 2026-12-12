@@ -29,7 +29,7 @@ describe('Kimi engine administration', () => {
   it('issues only Kimi keys and exposes their safe metadata as the established array contract', async () => {
     const { app, db } = await buildApp();
     db.tables.set(openaiApiKeys, [
-      { id: 99, engine: 'codex', keyEnc: 'other-secret', keyHash: 'other-hash', isActive: 1 },
+      { id: 99, engine: 'codex', keyHash: 'other-hash', isActive: 1 },
     ]);
     const created = await app.inject({
       method: 'POST',
@@ -42,7 +42,7 @@ describe('Kimi engine administration', () => {
     expect(record).toMatchObject({ name: 'Kimi integration', engine: 'kimi', is_active: true });
     const listed = (await app.inject({ method: 'GET', url: '/admin/kimi/keys' })).json().data;
     expect(listed).toEqual([expect.objectContaining({ id: record.id, engine: 'kimi' })]);
-    expect(JSON.stringify(listed)).not.toMatch(/keyEnc|keyHash|other-secret/);
+    expect(JSON.stringify(listed)).not.toMatch(/keyHash|other-hash/);
     expect(JSON.stringify(listed)).not.toContain(key);
     expect(
       (

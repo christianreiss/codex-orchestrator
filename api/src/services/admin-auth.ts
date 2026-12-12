@@ -24,7 +24,7 @@ import {
 import type { Env } from '../env.js';
 import { ForbiddenError, UnauthorizedError } from '../http/errors.js';
 import { randomHex, sha256 } from '../security/hash.js';
-import { verify as verifyPassword } from '../security/password.js';
+import { nobodyHash, verify as verifyPassword } from '../security/password.js';
 import { isoOffsetSeconds, nowIso } from '../util/timestamp.js';
 
 /**
@@ -251,17 +251,18 @@ export class AdminAuthService {
     if (!password || password.trim() === '') {
       throw new UnauthorizedError('Invalid credentials', 'invalid_credentials');
     }
-    const user = await this.findUserByUsername(username);
-    if (!user || user.active !== 1) {
+    // A name without an active account costs the same check and gets the same
+    // answer as a wrong password. That the account wants a passkey is said
+    // only to someone who knows its password.
+    const nobody = await nobodyHash();
+    const found = await this.findUserByUsername(username);
+    const user = found?.active === 1 ? found : null;
+    const verifyResult = await verifyPassword(user?.passwordHash ?? nobody, password);
+    if (!user || !verifyResult.ok) {
       throw new UnauthorizedError('Invalid credentials', 'invalid_credentials');
     }
     if (await this.hasPasskey(user.id)) {
       throw new ForbiddenError('Passkey login required for this user', 'passkey_required');
-    }
-
-    const verifyResult = await verifyPassword(user.passwordHash, password);
-    if (!verifyResult.ok) {
-      throw new UnauthorizedError('Invalid credentials', 'invalid_credentials');
     }
 
     let updatedHash = user.passwordHash;
@@ -288,21 +289,9 @@ export class AdminAuthService {
     return this.createSession({ ...user, passwordHash: updatedHash }, ip, userAgent, 'admin.auth.login');
   }
 
-  async resolveLoginMethod(username: string): Promise<'password' | 'passkey'> {
-    const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      const user = owner.state
-        .snapshot()
-        .table('adminUsers')
-        .by('username', username.trim().toLowerCase())[0];
-      return user && owner.state.snapshot().table('adminPasskeys').by('userId', user.id).length
-        ? 'passkey'
-        : 'password';
-    }
-    const user = await this.findUserByUsername(username);
-    if (!user) return 'password';
-    return (await this.hasPasskey(user.id)) ? 'passkey' : 'password';
+  /** The ways this console offers to sign in: the same answer for every name. */
+  async loginMethods(): Promise<Array<'password' | 'passkey'>> {
+    return (await this.anyPasskeyRegistered()) ? ['passkey', 'password'] : ['password'];
   }
 
   async createSession(

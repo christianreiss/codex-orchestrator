@@ -18,7 +18,6 @@ async function buildApp(): Promise<{ app: FastifyInstance; key: string }> {
     name: 'models-test',
     keyPrefix: key.slice(0, 16) + '...',
     keyHash: sha256(key),
-    keyEnc: null,
     adminUserId: null,
     isActive: 1,
     useCount: 0,

@@ -564,7 +564,6 @@ it.each([false, true])(
       f.app.post('/rpc', { preHandler: f.app.requireAdmin }, async (req, reply) => {
         const result = await server.handlePayload(req.body, {
           host: {} as Host,
-          clientIp: null,
           serverVersion: 'test',
         });
         reply.envelopeRaw = true;

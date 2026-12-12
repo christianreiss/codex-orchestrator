@@ -168,6 +168,7 @@ describe('migrations against the test baseline', () => {
       'hosts.config_baked_at',
       'ip_rate_limits',
       'mcp_access_logs_retired',
+      'openai_api_keys.key_enc',
       'openai_api_keys.rate_limit_rpm',
       'provider_billing_orgs',
       'secrets.engine',

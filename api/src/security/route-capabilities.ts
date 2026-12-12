@@ -99,7 +99,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   // one is its own rate-limited, audited flow inside the handler.
   'GET /admin/auth/status': open('login screen probe: reports whether setup is complete'),
   'POST /admin/auth/login': open('password login'),
-  'POST /admin/auth/login/method': open('asks which login methods a username offers'),
+  'POST /admin/auth/login/method': open('asks which ways to sign in the console offers'),
   'POST /admin/auth/passkey/login': open('passkey assertion'),
   'POST /admin/auth/passkey/login/options': open('passkey assertion challenge'),
   'POST /admin/auth/password/request': open('password reset request (emails a token)'),

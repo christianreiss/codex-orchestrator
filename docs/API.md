@@ -376,7 +376,7 @@ The paired user's role gates each route by capability; where a line names capabi
 Default spec section: [Admin (admin session cookie)](interface-api.md#admin-admin-session-cookie); lines with another section link it.
 
 - `GET /admin/auth/status` — public: login-screen probe: session and setup state
-- `POST /admin/auth/login/method` — public: ask which login methods a username offers
+- `POST /admin/auth/login/method` — public: which ways to sign in the console offers
 - `POST /admin/auth/login` — public: password login
 - `POST /admin/auth/logout` — admin session, `account.self_manage`: clears session
 - `POST /admin/auth/passkey/login/options` — public: passkey assertion challenge for a username

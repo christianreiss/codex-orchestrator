@@ -1,17 +1,18 @@
 import { bindOwnerHostPrincipal, ownerRuntimeFor, resolveOwnerHost, requestHost } from '../control-plane/state/admission.js';
-import { mutateOwnerState } from '../control-plane/state/runtime.js';
+import { mutateOwnerState, withOwnerBackgroundScope } from '../control-plane/state/runtime.js';
 import { readTransportAdmission } from './host-auth-admission.js';
 import { wsPublisher } from '../ws/publisher.js';
 import type { FastifyRequest } from 'fastify';
-import { eq } from 'drizzle-orm';
+import { and, eq, gt } from 'drizzle-orm';
 import net from 'node:net';
 import ipaddr from 'ipaddr.js';
-import { hosts as hostsTable, type Host } from '../db/schema.js';
+import { hosts as hostsTable, mcpSessionTokens, type Host } from '../db/schema.js';
 import type { Database } from '../db/client.js';
-import { ForbiddenError, UnauthorizedError } from '../http/errors.js';
+import { ApiError, ForbiddenError, LockedError, UnauthorizedError } from '../http/errors.js';
 import { extractApiKey, hashApiKey } from '../util/api-key-helpers.js';
 import { nowIso } from '../util/timestamp.js';
-import { insecureWindowActive, type InsecureWindowService } from './insecure-window.js';
+import { createInsecureWindowService, insecureWindowActive, type InsecureWindowService } from './insecure-window.js';
+import { appendAuditLog } from './audit-log.js';
 import { SettingsService } from './settings.js';
 import { assertReverseDnsMatch } from './reverse-dns.js';
 import type { Env } from '../env.js';
@@ -30,6 +31,17 @@ export interface HostAuthService {
    * missing, invalid, or disabled host.
    */
   authenticate(req: FastifyRequest, options?: { checkApiDisabled: true }): Promise<Host>;
+  /**
+   * The decision of `authenticate` for a host another check has already
+   * identified, by its key or by an MCP session token: expiry, IP binding and
+   * reverse DNS, and for an insecure host its access window. Throws the
+   * refusal. `/mcp` and `app.requireHost` use it through `app.admitHost`.
+   *
+   * It records an address only for a host that has none. A roaming host is
+   * admitted from a new address without moving the stored one: `/auth` does
+   * that, and every move closes the host's other communicator connections.
+   */
+  admit(req: FastifyRequest, host: Host): Promise<Host>;
   /**
    * Remove inactive, expired temporary and abandoned unprovisioned hosts.
    * A zero inactivity_window_days disables only the inactivity criterion.
@@ -51,8 +63,29 @@ interface ParsedBypassCidr {
 export function createHostAuthService(deps: HostAuthDeps): HostAuthService {
   const settings = deps.settings ?? new SettingsService(deps.db);
   const bypassCidrs = parseBypassCidrs(deps.env.AUTH_RUNNER_BYPASS_SUBNETS);
+  const confirmedNames = new Map<string, number>();
+  const insecure = deps.insecure ?? createInsecureWindowService(deps);
 
   return {
+    async admit(req, host) {
+      assertHostNotExpired(host);
+      const ip = req.clientIp || null;
+      try {
+        const decision = decideIpBinding(host, ip, Boolean(deps.env.AUTH_RUNNER_IP_BYPASS), bypassCidrs);
+        if (decision.kind === 'refuse') throw ipMismatch(decision.family, decision.ip);
+        // A session token carries no key to prove the binding with (its host
+        // has an empty one); the host's next /auth call records the address.
+        if (decision.kind === 'bind' && !host.ip4 && !host.ip6 && host.apiKey)
+          host = await bindIp(deps.db, host, decision.ip, decision.family);
+        await enforceReverseDns(host, ip, settings, undefined, confirmedNames);
+        if (host.secure !== 1) host = await admitInsecure(deps.db, insecure, host, ip);
+        return host;
+      } catch (err) {
+        if (err instanceof ApiError) reportRefusal(deps.db, req, host, ip, err);
+        throw err;
+      }
+    },
+
     async authenticate(req, options) {
       const key = extractApiKey(req.headers as Record<string, string | string[] | undefined>);
       const ip = req.clientIp || null;
@@ -97,11 +130,11 @@ export function createHostAuthService(deps: HostAuthDeps): HostAuthService {
       if (!force) {
         try {
           host = await enforceIpBinding(deps, host, ip, bypassCidrs);
+          await enforceReverseDns(host, ip, settings, reverseDnsDefault);
         } catch (err) {
-          if (err instanceof UnauthorizedError && err.code === 'ip_mismatch') logIpMismatch(req, host, ip);
+          if (err instanceof UnauthorizedError) reportRefusal(deps.db, req, host, ip, err);
           throw err;
         }
-        await enforceReverseDns(host, ip, settings, reverseDnsDefault);
       } else {
         logForceDeleteIpMismatch(req, host, ip);
       }
@@ -192,16 +225,39 @@ function logForceDeleteIpMismatch(req: FastifyRequest, host: Host, ip: string | 
   wsPublisher.publish('host.force_delete_ip_mismatch', { id: host.id, fqdn: host.fqdn, ip });
 }
 
+/** One audit entry per host and cause in this time; the log keeps every refusal. */
+const REFUSAL_AUDIT_EVERY_MS = 15 * 60_000;
+const auditedRefusals = new WeakMap<Database, Map<string, number>>();
+
 /**
  * The refusal names the host, the address the server saw and the bound
- * addresses in the server log only, so an operator can tell a moved host or a
- * floating cluster address from a leaked key without capturing traffic.
+ * addresses in the server log, so an operator can tell a moved host or a
+ * floating cluster address from a leaked key without capturing traffic. The
+ * console's Logs page gets the same cause, without one entry per retry.
  */
-function logIpMismatch(req: FastifyRequest, host: Host, ip: string | null): void {
+function reportRefusal(db: Database, req: FastifyRequest, host: Host, ip: string | null, err: ApiError): void {
+  const route = req.routeOptions?.url ?? null;
   req.log.warn(
-    { hostId: host.id, fqdn: host.fqdn, ip, boundIp4: host.ip4 ?? null, boundIp6: host.ip6 ?? null },
-    'host request refused: source address does not match the bound IP',
+    { hostId: host.id, fqdn: host.fqdn, ip, boundIp4: host.ip4 ?? null, boundIp6: host.ip6 ?? null, code: err.code, route },
+    err.code === 'ip_mismatch'
+      ? 'host request refused: source address does not match the bound IP'
+      : `host request refused: ${err.message}`,
   );
+  let audited = auditedRefusals.get(db);
+  if (!audited) auditedRefusals.set(db, (audited = new Map()));
+  const key = `${host.id}:${err.code}`;
+  const now = Date.now();
+  if (now - (audited.get(key) ?? -Infinity) < REFUSAL_AUDIT_EVERY_MS) return;
+  audited.set(key, now);
+  const details = JSON.stringify({ fqdn: host.fqdn, code: err.code, ip, route });
+  // The refused request has no authority of its own, and its answer does not
+  // wait for, or depend on, the entry.
+  void withOwnerBackgroundScope(() =>
+    appendAuditLog(db, { hostId: host.id, action: 'host.access_refused', details, createdAt: nowIso() }),
+  ).catch((error: unknown) => {
+    audited.delete(key);
+    req.log.warn({ err: error, hostId: host.id }, 'could not record a refused host request');
+  });
 }
 
 /**
@@ -240,17 +296,54 @@ async function bindIp(db: Database, host: Host, ip: string, family: 'ipv4' | 'ip
     : { ...host, ip6: ip, updatedAt: patch.updatedAt };
 }
 
+/**
+ * An insecure host is admitted while its window is open (its own, a domain
+ * allow or the fleet window), or while it holds an unexpired MCP session
+ * token. The token is the authority a launch hands to its session for up to
+ * eight hours, longer than the window; without it `cxx secret exec` and
+ * `cxx project file`, which present the host key, would stop in the middle of
+ * a running session. Nothing here extends an open window or asks an operator
+ * for approval: no caller of these routes waits for an answer.
+ */
+async function admitInsecure(db: Database, insecure: InsecureWindowService, host: Host, ip: string | null): Promise<Host> {
+  if (insecureWindowActive(host) || (await hasMcpSession(db, host.id))) return host;
+  try {
+    return await insecure.enforce(host, 'mcp', ip, { unattended: true });
+  } catch (err) {
+    if (err instanceof LockedError)
+      throw new LockedError(
+        "Insecure host access window is closed; open it on the host's page in the console or start a new session",
+        'insecure_window_closed',
+      );
+    throw err;
+  }
+}
+
+async function hasMcpSession(db: Database, hostId: number): Promise<boolean> {
+  const owner = ownerRuntimeFor(db);
+  if (owner)
+    return owner.state.snapshot().table('mcpSessionTokens').by('hostId', hostId)
+      .some((row) => Date.parse(row.expiresAt) > Date.now());
+  const rows = await db.select({ id: mcpSessionTokens.id }).from(mcpSessionTokens)
+    .where(and(eq(mcpSessionTokens.hostId, hostId), gt(mcpSessionTokens.expiresAt, nowIso()))).limit(1);
+  return rows.length > 0;
+}
+
 function canRebindInsecureHost(host: Host): boolean {
   // IP authentication may use an existing grant, never create an approval or
   // slide a window. The authenticated route applies its own command policy.
   return host.secure !== 1 && insecureWindowActive(host);
 }
 
+/** How long `admit` reuses a confirmed name, so a run of MCP calls is one lookup. */
+const REVERSE_DNS_FRESH_MS = 60_000;
+
 async function enforceReverseDns(
   host: Host,
   ip: string | null,
   settings: SettingsService,
   snapshotDefault?: boolean,
+  confirmedNames?: Map<string, number>,
 ): Promise<void> {
   if (!ip) return;
   const mode = host.reverseDnsMode;
@@ -259,11 +352,17 @@ async function enforceReverseDns(
   const required = mode === 1 || (mode === null && (snapshotDefault ?? await settings.getFlag('reverse_dns_enabled', false)));
   if (!required) return;
   if (host.secure !== 1 && insecureWindowActive(host)) return;
+  const now = Date.now();
+  const name = `${host.fqdn} ${ip}`;
+  if ((confirmedNames?.get(name) ?? 0) > now) return;
   try {
     await assertReverseDnsMatch(host.fqdn, ip);
   } catch {
     throw new UnauthorizedError('Reverse DNS check failed', 'reverse_dns_failed');
   }
+  if (!confirmedNames) return;
+  for (const [key, until] of confirmedNames) if (until <= now) confirmedNames.delete(key);
+  confirmedNames.set(name, now + REVERSE_DNS_FRESH_MS);
 }
 
 function ipFamily(ip: string): 'ipv4' | 'ipv6' | null {

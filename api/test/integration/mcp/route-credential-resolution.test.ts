@@ -11,6 +11,7 @@ import type { Host } from '../../../src/db/schema.js';
 // Persistence is covered by host-lifecycle tests; this suite uses a stub DB.
 vi.mock('../../../src/services/host-lifecycle.js', () => ({
   recordHostContact: async (_db: unknown, host: Host) => host,
+  assertHostNotExpired: () => {},
 }));
 
 /**
@@ -83,6 +84,9 @@ async function buildHarness(opts: HarnessOpts = {}): Promise<Harness> {
     if (!key) return null;
     return opts.hostFromKey ?? makeHost(`${key}.example`);
   });
+
+  // The host decision itself is covered by host-admission.test.ts.
+  app.decorate('admitHost', async (_req: FastifyRequest, host: Host) => host);
 
   const ctx: RouteContext = {
     // Both DB-backed paths (session verify, access logging) are stubbed out.

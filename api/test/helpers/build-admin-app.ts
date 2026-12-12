@@ -14,6 +14,7 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import { envelopePlugin } from '../../src/http/plugins/envelope.js';
+import { makeClientIpPlugin } from '../../src/http/plugins/client-ip.js';
 import { requestIdPlugin } from '../../src/http/plugins/request-id.js';
 import { ForbiddenError, UnauthorizedError } from '../../src/http/errors.js';
 import type { AdminContext } from '../../src/http/plugins/auth-admin.js';
@@ -50,6 +51,7 @@ export interface AdminStore {
     payload: unknown;
     createdAt: string;
   }>;
+  logs: Array<{ id: number; hostId: number | null; action: string; details: string | null; createdAt: string }>;
   nextId: number;
 }
 
@@ -61,6 +63,7 @@ function emptyStore(): AdminStore {
     passkeys: [],
     challenges: [],
     events: [],
+    logs: [],
     nextId: 1,
   };
 }
@@ -179,6 +182,7 @@ const TABLE_BY_NAME: Record<string, keyof AdminStore> = {
   admin_passkeys: 'passkeys',
   admin_webauthn_challenges: 'challenges',
   admin_events: 'events',
+  logs: 'logs',
 };
 
 function resolveTable(raw: unknown): keyof AdminStore | null {
@@ -251,6 +255,7 @@ const COLUMN_MAP: Record<keyof AdminStore, Record<string, string>> = {
     payload: 'payload',
     created_at: 'createdAt',
   },
+  logs: { id: 'id', host_id: 'hostId', action: 'action', details: 'details', created_at: 'createdAt' },
   nextId: {},
 };
 
@@ -604,6 +609,7 @@ export async function buildAdminTestApp(envPatch: Partial<Env> = {}): Promise<Ad
   const app = Fastify({ logger: false });
   await app.register(cookie);
   await app.register(requestIdPlugin);
+  await app.register(makeClientIpPlugin(env));
   await app.register(envelopePlugin);
 
   const cookieName = env.ADMIN_SESSION_COOKIE;

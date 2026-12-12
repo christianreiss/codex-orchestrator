@@ -2,8 +2,12 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RouteContext } from '../../index.js';
 import { ok } from '../../../http/reply.js';
-import { NotFoundError, UnauthorizedError, ValidationError } from '../../../http/errors.js';
+import { ApiError, NotFoundError, UnauthorizedError, ValidationError } from '../../../http/errors.js';
+import { withOwnerBackgroundScope } from '../../../control-plane/state/runtime.js';
 import { createAdminAuthService } from '../../../services/admin-auth.js';
+import { AdminAuthThrottle, type Refusal } from '../../../services/admin-auth-throttle.js';
+import { appendAuditLog } from '../../../services/audit-log.js';
+import { nowIso } from '../../../util/timestamp.js';
 import { createAdminEventsService } from '../../../services/admin-events.js';
 import { createAdminPasskeyService } from '../../../services/admin-passkey.js';
 import { createAdminPasswordService } from '../../../services/admin-password.js';
@@ -30,11 +34,46 @@ export async function registerAdminAuthRoutes(
   const mailer = createMailer(env, app.log);
   const passwords = createAdminPasswordService(db, env, auth, events, mailer);
 
-  const clientIp = (req: FastifyRequest): string | null =>
-    (req as FastifyRequest & { clientIp?: string }).clientIp ?? req.ip ?? null;
+  const clientIp = (req: FastifyRequest): string | null => req.clientIp || null;
   const userAgent = (req: FastifyRequest): string | null => {
     const h = req.headers['user-agent'];
     return typeof h === 'string' && h.length > 0 ? h : null;
+  };
+
+  const throttle = new AdminAuthThrottle();
+  /** Logs a failed attempt. The answer neither waits for nor depends on it. */
+  const reportFailure = (req: FastifyRequest, username: string | null, error: ApiError): void => {
+    const ip = clientIp(req);
+    const route = req.routeOptions.url ?? null;
+    req.log.warn({ ip, route, code: error.code, cause: error.cause }, 'admin sign-in attempt failed');
+    void withOwnerBackgroundScope(async () => {
+      // A name that is no account may be a password typed into the wrong field.
+      const known = username ? await auth.findUserByUsername(username).catch(() => null) : null;
+      const details = { username: known?.username ?? null, known_user: username ? known !== null : null, code: error.code, ip, route };
+      await appendAuditLog(db, { hostId: null, action: 'admin.login_failed', details: JSON.stringify(details), createdAt: nowIso() });
+    }).catch((err: unknown) => req.log.error({ err }, 'failed admin sign-in could not be written to the audit log'));
+  };
+  const refuse = (req: FastifyRequest, username: string | null, refusal: Refusal): never => {
+    if (refusal.first) reportFailure(req, username, refusal.error);
+    throw refusal.error;
+  };
+  /** Pre-authentication routes: caps the requests of one address. */
+  const limitRequests = async (req: FastifyRequest): Promise<void> => {
+    const refusal = throttle.request(clientIp(req));
+    if (refusal) refuse(req, null, refusal);
+  };
+  /** Runs one attempt to prove an identity: limited, and logged when it fails. */
+  const attempt = async <T>(req: FastifyRequest, username: string | null, run: () => Promise<T>): Promise<T> => {
+    const refusal = throttle.attempt(clientIp(req), username);
+    if (refusal) refuse(req, username, refusal);
+    try {
+      const result = await run();
+      throttle.succeeded(clientIp(req), username);
+      return result;
+    } catch (error) {
+      if (error instanceof ApiError && error.status < 500 && error.status !== 422) reportFailure(req, username, error);
+      throw error;
+    }
   };
 
   // -----------------------------------------------------------------------
@@ -85,9 +124,11 @@ export async function registerAdminAuthRoutes(
     username: z.string(),
     password: z.string(),
   });
-  app.post('/admin/auth/login', async (req: FastifyRequest, reply: FastifyReply) => {
+  app.post('/admin/auth/login', { onRequest: limitRequests }, async (req: FastifyRequest, reply: FastifyReply) => {
     const body = loginSchema.parse((req.body ?? {}) as Record<string, unknown>);
-    const result = await auth.login(body.username, body.password, clientIp(req), userAgent(req));
+    const result = await attempt(req, body.username, () =>
+      auth.login(body.username, body.password, clientIp(req), userAgent(req)),
+    );
     auth.applySessionCookie(reply, result.token, result.expires_at);
     return ok({ user: result.user, expires_at: result.expires_at });
   });
@@ -95,9 +136,9 @@ export async function registerAdminAuthRoutes(
   // -----------------------------------------------------------------------
   // POST /admin/auth/login/method
   // -----------------------------------------------------------------------
-  app.post('/admin/auth/login/method', async (req: FastifyRequest) => {
-    const body = z.object({ username: z.string() }).parse((req.body ?? {}) as Record<string, unknown>);
-    return ok({ method: await auth.resolveLoginMethod(body.username) });
+  app.post('/admin/auth/login/method', { onRequest: limitRequests }, async (req: FastifyRequest) => {
+    z.object({ username: z.string() }).parse((req.body ?? {}) as Record<string, unknown>);
+    return ok({ methods: await auth.loginMethods() });
   });
 
   // -----------------------------------------------------------------------
@@ -144,7 +185,7 @@ export async function registerAdminAuthRoutes(
   // -----------------------------------------------------------------------
   // POST /admin/auth/password/request
   // -----------------------------------------------------------------------
-  app.post('/admin/auth/password/request', async (req: FastifyRequest) => {
+  app.post('/admin/auth/password/request', { onRequest: limitRequests }, async (req: FastifyRequest) => {
     const body = z.object({ username: z.string().optional(), email: z.string().optional() }).parse(
       (req.body ?? {}) as Record<string, unknown>,
     );
@@ -152,8 +193,11 @@ export async function registerAdminAuthRoutes(
     if (!identifier) {
       throw new ValidationError('Username or email is required', { param: 'username' });
     }
-    const result = await passwords.requestReset(identifier);
-    return ok({ delivered: result.delivered });
+    // Not awaited: the time an existing account takes would give it away.
+    void withOwnerBackgroundScope(() => passwords.requestReset(identifier)).catch((err: unknown) =>
+      req.log.error({ err }, 'password reset request failed'),
+    );
+    return ok({ delivered: true });
   });
 
   // -----------------------------------------------------------------------
@@ -164,16 +208,16 @@ export async function registerAdminAuthRoutes(
     new_password: z.string(),
     confirm_password: z.string(),
   });
-  app.post('/admin/auth/password/reset', async (req: FastifyRequest) => {
+  app.post('/admin/auth/password/reset', { onRequest: limitRequests }, async (req: FastifyRequest) => {
     const body = passwordResetSchema.parse((req.body ?? {}) as Record<string, unknown>);
-    const user = await passwords.applyReset(body.token, body.new_password, body.confirm_password);
+    const user = await attempt(req, null, () => passwords.applyReset(body.token, body.new_password, body.confirm_password));
     return ok({ user });
   });
 
   // -----------------------------------------------------------------------
   // POST /admin/auth/passkey/login/options
   // -----------------------------------------------------------------------
-  app.post('/admin/auth/passkey/login/options', async (req: FastifyRequest) => {
+  app.post('/admin/auth/passkey/login/options', { onRequest: limitRequests }, async (req: FastifyRequest) => {
     const body = z.object({ username: z.string().optional() }).parse((req.body ?? {}) as Record<string, unknown>);
     const options = await passkeys.beginAuthentication(body.username ?? '', req);
     return ok(options);
@@ -182,13 +226,15 @@ export async function registerAdminAuthRoutes(
   // -----------------------------------------------------------------------
   // POST /admin/auth/passkey/login
   // -----------------------------------------------------------------------
-  app.post('/admin/auth/passkey/login', async (req: FastifyRequest, reply: FastifyReply) => {
+  app.post('/admin/auth/passkey/login', { onRequest: limitRequests }, async (req: FastifyRequest, reply: FastifyReply) => {
     const body = normalizePasskeyAuthenticationBody(req.body);
-    const user = await passkeys.completeAuthentication(
-      body as Parameters<typeof passkeys.completeAuthentication>[0],
-      req,
-    );
-    const session = await auth.createSession(user, clientIp(req), userAgent(req), 'admin.auth.passkey.login');
+    const session = await attempt(req, null, async () => {
+      const user = await passkeys.completeAuthentication(
+        body as Parameters<typeof passkeys.completeAuthentication>[0],
+        req,
+      );
+      return auth.createSession(user, clientIp(req), userAgent(req), 'admin.auth.passkey.login');
+    });
     auth.applySessionCookie(reply, session.token, session.expires_at);
     return ok({ user: session.user, expires_at: session.expires_at });
   });

@@ -6,6 +6,7 @@ import { isEngine, parseEngine, ENGINE_COMMANDS, type Engine } from '../../util/
 import { resolveWrapperPlatform } from '../../util/wrapper-platform.js';
 import { hostWithCallerWrapper } from '../../services/host-wrapper-capabilities.js';
 import { ServiceUnavailableError, NotFoundError, ValidationError } from '../../http/errors.js';
+import { publicBaseUrl } from '../../http/proxy-trust.js';
 import {
   createWrapperBinRegistry,
   BinaryNotFoundError,
@@ -106,15 +107,6 @@ export async function registerWrapperV2Routes(
     );
   }
 
-  function resolvePublicBaseUrl(req: FastifyRequest): string {
-    if (opts.publicBaseUrl) return opts.publicBaseUrl;
-    if (ctx.env.PUBLIC_BASE_URL) return ctx.env.PUBLIC_BASE_URL;
-    const proto = headerString(req.headers['x-forwarded-proto']) ?? req.protocol ?? 'http';
-    const host =
-      headerString(req.headers['x-forwarded-host']) ?? headerString(req.headers.host) ?? 'localhost';
-    return `${proto}://${host}`;
-  }
-
   function engineFromQuery(req: FastifyRequest): Engine {
     const q = (req.query ?? {}) as { engine?: string };
     return parseEngine(q.engine, 'codex');
@@ -144,7 +136,7 @@ export async function registerWrapperV2Routes(
         assertHostEngineAssigned(host, engine);
         span.setAttribute('wrapper.host_id', host.id);
         span.setAttribute('wrapper.engine', engine);
-        const baseUrl = resolvePublicBaseUrl(req);
+        const baseUrl = publicBaseUrl(req, opts.publicBaseUrl || ctx.env.PUBLIC_BASE_URL);
         const query = req.query as { sig?: string; kid?: string; fingerprint?: string };
         const sigOnly = isTruthyFlag(query.sig);
         const selector = readSignatureSelector(query);
@@ -330,11 +322,6 @@ export async function registerWrapperV2Routes(
     reply.header('cache-control', 'public, max-age=86400, immutable');
     return opened.stream;
   }
-}
-
-function headerString(value: string | string[] | undefined): string | undefined {
-  if (Array.isArray(value)) return value[0];
-  return value;
 }
 
 /** Which active signing key a `?sig=1` request asked for, if it asked at all. */

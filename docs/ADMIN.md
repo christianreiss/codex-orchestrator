@@ -567,7 +567,7 @@ Admin routes:
 - Insecure host registration opens an initial window:
   - Initial open window defaults to `30` minutes.
   - Stored sliding window defaults to `10` minutes unless `duration_minutes` is provided.
-- Insecure window refresh is applied on non-store checks (`/auth` retrieve path, `/mcp`, `/host/lane`), not on plain `/auth` store.
+- Insecure window refresh is applied on non-store checks (`/auth` retrieve path, `/host/lane`), not on plain `/auth` store and not on `/mcp`.
 - Insecure approval queue is not gated on websocket presence; there is no such heartbeat window. The `insecure_approval_enabled` flag is a settings toggle reported by `GET /admin/overview`, and `GET /admin/insecure-approvals/pending` lists the queue to any admin regardless of it.
 - The dashboard now rehydrates the insecure approval queue from `GET /admin/insecure-approvals/pending` on load and websocket reconnect, so pending requests still show up even if the original live event was missed.
 - A live `insecure.requested` event rings a short synthesized beep in the console when a genuinely new insecure approval request arrives (there is no `auth.insecure.pending` event type). Browser autoplay/user-gesture policy still applies, so the sound is best-effort rather than guaranteed on a never-interacted tab.
@@ -582,7 +582,7 @@ Admin routes:
 - Memory Atlas delete is a hard, permanent delete in every scope. There is no
   trash, restore, revision-body diff, or rollback action; the confirmation
   dialog is the final safety boundary.
-- No in-process request-rate limiter is installed. Authentication and authorization failures are returned directly without a frequency bucket.
+- Admin sign-in is limited per address and account ([Security](SECURITY.md)); other routes are not metered.
 
 ### Native engine configuration
 

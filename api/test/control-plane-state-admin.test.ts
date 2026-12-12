@@ -22,6 +22,7 @@ import type { Database } from '../src/db/client.js';
 import type { Env } from '../src/env.js';
 import { AdminAuthService } from '../src/services/admin-auth.js';
 import { AdminUsersService } from '../src/services/admin-users.js';
+import { AdminPasskeyService } from '../src/services/admin-passkey.js';
 import { AdminPasswordService } from '../src/services/admin-password.js';
 import type { AdminEventsService } from '../src/services/admin-events.js';
 import type { Mailer } from '../src/services/mailer.js';
@@ -235,6 +236,27 @@ describe('owner admin lifecycle', () => {
     expect(effect?.status).toBe('pending');
     expect(effect).not.toHaveProperty('payloadEnc');
     expect(h.select).not.toHaveBeenCalled();
+  });
+
+  it('keeps at most three open reset links per user, also for parallel requests', async () => {
+    const h = harness({ adminUsers: [user(1)] });
+    await Promise.all(Array.from({ length: 6 }, () => h.passwords.requestReset('owner1')));
+    expect(h.runtime.state.snapshot().table('adminPasswordResets').size).toBe(3);
+    expect(h.effects).toHaveLength(3);
+  });
+
+  it('gives an unknown name passkey options and a challenge nobody can answer', async () => {
+    const h = harness({
+      adminUsers: [user(1), user(2)],
+      adminPasskeys: [{ id: 1, userId: 1, credentialId: 'USCDv4btSHSqCk6MySxr7g', credentialIdHash: 'key', transports: 'internal' }],
+    });
+    const passkeys = new AdminPasskeyService(h.db, env, h.events);
+    for (const name of ['owner2', 'nobody']) {
+      const options = (await passkeys.beginAuthentication(name)) as { allowCredentials: Array<{ id: string }> };
+      expect(options.allowCredentials[0]!.id).toMatch(/^[A-Za-z0-9_-]{22}$/);
+      expect(options.allowCredentials[0]!.id).not.toBe('USCDv4btSHSqCk6MySxr7g');
+    }
+    expect(h.runtime.state.snapshot().table('adminWebauthnChallenges').all().map((row) => row.userId)).toEqual([null, null]);
   });
 
   it('consumes a reset once, revokes sessions/passkeys, and keeps verifier cold', async () => {

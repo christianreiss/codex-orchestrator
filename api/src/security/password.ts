@@ -1,5 +1,6 @@
 import * as argon2 from '@node-rs/argon2';
 import bcrypt from 'bcryptjs';
+import { randomHex } from './hash.js';
 import { check as phpassCheck } from './phpass.js';
 
 /**
@@ -29,6 +30,12 @@ const ARGON2_OPTS: argon2.Options = {
 
 export async function hash(password: string): Promise<string> {
   return argon2.hash(password, ARGON2_OPTS);
+}
+
+let nobody: Promise<string> | undefined;
+/** The hash of a password nobody knows, checked when there is no account to check. */
+export function nobodyHash(): Promise<string> {
+  return (nobody ??= hash(randomHex(32)));
 }
 
 export async function verify(stored: string, candidate: string): Promise<VerifyResult> {

@@ -198,7 +198,7 @@ const stubSkills = {
 } as unknown as HostSkillsService;
 
 const host: Host = { id: 1, fqdn: 'h.example' } as unknown as Host;
-const ctx: DispatchContext = { host, clientIp: '127.0.0.1', serverVersion: 'test' };
+const ctx: DispatchContext = { host, serverVersion: 'test' };
 
 describe('McpResourcesService project:// scheme', () => {
   it('templates list includes project file template', () => {

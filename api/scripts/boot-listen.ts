@@ -23,6 +23,7 @@ import { Keyring } from '../src/security/keyring.js';
 import { envelopePlugin } from '../src/http/plugins/envelope.js';
 import { requestIdPlugin } from '../src/http/plugins/request-id.js';
 import { makeClientIpPlugin } from '../src/http/plugins/client-ip.js';
+import { trustProxyOption } from '../src/http/proxy-trust.js';
 import { makeAuthHostPlugin } from '../src/http/plugins/auth-host.js';
 import { makeAuthAdminPlugin } from '../src/http/plugins/auth-admin.js';
 import { corsPlugin } from '../src/http/plugins/cors.js';
@@ -49,7 +50,7 @@ const db = makeStubDb();
 
 const app = Fastify({
   logger: false,
-  trustProxy: env.TRUST_X_FORWARDED,
+  trustProxy: trustProxyOption(env),
   disableRequestLogging: true,
   bodyLimit: 32 * 1024 * 1024,
   ignoreTrailingSlash: true,
@@ -65,7 +66,7 @@ await app.register(corsPlugin);
 await app.register(multipart, { limits: { fileSize: 16 * 1024 * 1024 } });
 await app.register(requestIdPlugin);
 await app.register(makeClientIpPlugin(env));
-await app.register(makeAuthHostPlugin(db));
+await app.register(makeAuthHostPlugin(db, env));
 await app.register(makeAuthAdminPlugin(db, env));
 await app.register(envelopePlugin);
 await registerAllRoutes(app, { db, env, keyring });
