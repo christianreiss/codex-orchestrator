@@ -5,13 +5,14 @@ import (
 	"testing"
 )
 
-// An uninstall works on the home directory. No test may reach the real one.
+// An uninstall works on the home directory and the host's managed Claude
+// settings. No test may reach the real ones.
 func TestMain(m *testing.M) {
 	home, err := os.MkdirTemp("", "uninstall-home-")
 	if err != nil {
 		panic(err)
 	}
-	for _, name := range []string{"HOME", "XDG_RUNTIME_DIR"} {
+	for _, name := range []string{"HOME", "XDG_RUNTIME_DIR", "CLX_CHANNEL_POLICY_DIR"} {
 		if err := os.Setenv(name, home); err != nil {
 			panic(err)
 		}

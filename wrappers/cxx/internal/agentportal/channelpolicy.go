@@ -74,7 +74,8 @@ func orgPolicyDecides(dir string) bool {
 	return enabled || allowed
 }
 
-func channelPolicyPath() string {
+// ChannelPolicyPath is the drop-in this wrapper installs for every user of the host.
+func ChannelPolicyPath() string {
 	return filepath.Join(managedSettingsDir(), "managed-settings.d", channelPolicyFile)
 }
 
@@ -83,7 +84,7 @@ func channelPolicyPath() string {
 // file belongs to the wrapper alone; the next clx launch of another user on
 // the host writes it again.
 func RemoveChannelPolicy() error {
-	target := channelPolicyPath()
+	target := ChannelPolicyPath()
 	err := os.Remove(target)
 	if err == nil || errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -106,7 +107,7 @@ func ensureChannelPolicy() bool {
 	if orgPolicyDecides(dir) {
 		return false
 	}
-	target := channelPolicyPath()
+	target := ChannelPolicyPath()
 	want := channelPolicyBody()
 	if current, err := os.ReadFile(target); err == nil && bytes.Equal(bytes.TrimSpace(current), bytes.TrimSpace(want)) {
 		return true

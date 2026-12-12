@@ -29,8 +29,10 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"time"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/ui"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
@@ -278,7 +280,29 @@ func removeLocalState(home string, stdout, stderr io.Writer) error {
 		ui.Say(stderr, "clx", ui.ToneFail, "uninstall", err.Error())
 		cleanupErr = errors.Join(cleanupErr, err)
 	}
+	removeChannelPolicy(stdout, stderr)
 	return cleanupErr
+}
+
+// removeChannelPolicy takes away the drop-in that approves the fleet channel.
+// It lies outside the home directory and may need root, so a failure is named
+// with the command that finishes the job and never fails the uninstall. All
+// users of the host share the file; the next clx launch of another one writes
+// it again.
+func removeChannelPolicy(stdout, stderr io.Writer) {
+	path := agentportal.ChannelPolicyPath()
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	if err := agentportal.RemoveChannelPolicy(); err != nil {
+		command := `sudo rm -f -- "` + path + `"`
+		if runtime.GOOS == "windows" {
+			command = `del "` + path + `" (as administrator)`
+		}
+		ui.Say(stderr, "clx", ui.ToneWarn, ui.TopicUninstall, err.Error()+"; remove it with: "+command)
+		return
+	}
+	ui.Say(stdout, "clx", ui.ToneOK, ui.TopicUninstall, "removed "+path)
 }
 
 // removeKeychainLogin deletes Claude Code's macOS Keychain credential items

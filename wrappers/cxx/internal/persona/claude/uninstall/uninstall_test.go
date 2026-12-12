@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/orchestrator"
 )
 
@@ -119,6 +120,47 @@ func TestRemoveLocalStateRestoresSessionsSetAside(t *testing.T) {
 	if raw, err := os.ReadFile(filepath.Join(root, "projects", "p", id+".jsonl")); err != nil || string(raw) != "transcript" {
 		t.Fatalf("session lost: %q %v", raw, err)
 	}
+}
+
+func TestRemoveLocalStateRemovesChannelPolicy(t *testing.T) {
+	setup := func(t *testing.T) (home, policy string) {
+		home = t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("CLX_CHANNEL_POLICY_DIR", t.TempDir())
+		t.Setenv("PATH", t.TempDir()) // no sudo
+		policy = agentportal.ChannelPolicyPath()
+		if err := os.MkdirAll(filepath.Dir(policy), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return home, policy
+	}
+	t.Run("removed", func(t *testing.T) {
+		home, policy := setup(t)
+		if err := os.WriteFile(policy, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var stdout bytes.Buffer
+		if err := removeLocalState(home, &stdout, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(policy); !errors.Is(err, os.ErrNotExist) || !strings.Contains(stdout.String(), policy) {
+			t.Fatalf("policy left or not named: %v %q", err, stdout.String())
+		}
+	})
+	t.Run("a failure names file and command and does not stop the uninstall", func(t *testing.T) {
+		home, policy := setup(t)
+		// A nonempty directory in its place cannot be removed, also not by root.
+		if err := os.MkdirAll(filepath.Join(policy, "x"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		var stderr bytes.Buffer
+		if err := removeLocalState(home, io.Discard, &stderr); err != nil {
+			t.Fatalf("uninstall failed over the policy file: %v", err)
+		}
+		if !strings.Contains(stderr.String(), policy) || !strings.Contains(stderr.String(), "rm -f") {
+			t.Fatalf("no way out named: %q", stderr.String())
+		}
+	})
 }
 
 func newTestClient(t *testing.T, handler http.HandlerFunc) (*orchestrator.Client, *httptest.Server) {

@@ -23,7 +23,7 @@ func TestRemoveChannelPolicyTakesOnlyTheWrappersDropIn(t *testing.T) {
 	if err := RemoveChannelPolicy(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(channelPolicyPath()); !os.IsNotExist(err) {
+	if _, err := os.Stat(ChannelPolicyPath()); !os.IsNotExist(err) {
 		t.Fatalf("drop-in still there: %v", err)
 	}
 	if _, err := os.Stat(other); err != nil {
@@ -41,12 +41,12 @@ func TestRemoveChannelPolicyNamesTheFileItCouldNotRemove(t *testing.T) {
 	if !ensureChannelPolicy() {
 		t.Fatal("drop-in not installed")
 	}
-	drop := filepath.Dir(channelPolicyPath())
+	drop := filepath.Dir(ChannelPolicyPath())
 	if err := os.Chmod(drop, 0o500); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(drop, 0o700) })
-	if err := RemoveChannelPolicy(); err == nil || !strings.Contains(err.Error(), channelPolicyPath()) {
+	if err := RemoveChannelPolicy(); err == nil || !strings.Contains(err.Error(), ChannelPolicyPath()) {
 		t.Fatalf("err = %v", err)
 	}
 }

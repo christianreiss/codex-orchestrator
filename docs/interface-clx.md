@@ -2351,7 +2351,10 @@ leaves alone — the wrapper falls back to
 `--dangerously-load-development-channels plugin:cxx-receiver@inline` and the
 confirmation returns, rather than registering a channel the gate would silently
 skip. The wrapper still does not answer the confirmation. Set `CLX_CHANNEL_POLICY_DIR`
-to point the drop-in somewhere else.
+to point the drop-in somewhere else. `clx --uninstall` removes the drop-in, with
+non-interactive `sudo` where needed; if it cannot, it names the file and the command
+that removes it and goes on. All users of the host share the file: the next clx launch
+of another user writes it again.
 
 Because the server is plugin-provided, its tools are named
 `mcp__plugin_cxx-receiver_cxx-agent__<tool>`; the managed permission allowlist uses
