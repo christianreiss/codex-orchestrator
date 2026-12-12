@@ -220,3 +220,22 @@ func TestRuntimeSweepIsNotAutomaticInTests(t *testing.T) {
 		t.Fatal("a go test binary would sweep the real runtime root")
 	}
 }
+
+// The short root under /tmp belongs to deep scopes. The scope that filled it
+// may never come back, so every other process of the user clears it as well.
+func TestSocketPathSweepsTheShortRootOfOtherScopes(t *testing.T) {
+	short, session := sweepRoot(t), sweepRoot(t)
+	oldShort, oldAutomatic := shortRuntimeRoot, runtimeSweepAutomatic
+	t.Cleanup(func() { shortRuntimeRoot, runtimeSweepAutomatic = oldShort, oldAutomatic })
+	shortRuntimeRoot = func() string { return short }
+	runtimeSweepAutomatic = func() bool { return true }
+	abandoned := commDir(t, short, 1, 2*time.Hour, "sync-a.lock")
+	young := commDir(t, short, 2, time.Minute, "sync-a.lock")
+	t.Setenv("XDG_RUNTIME_DIR", session)
+	if _, err := socketPath("https://example.test"); err != nil {
+		t.Fatal(err)
+	}
+	if exists(abandoned) || !exists(young) {
+		t.Fatalf("abandoned kept = %v, young kept = %v", exists(abandoned), exists(young))
+	}
+}

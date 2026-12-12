@@ -633,7 +633,8 @@ those locks while it renames the directory to `.cxx-comm-reap-*` and then delete
 the next user re-creates the directory. A lock acquisition that opened a file the sweep
 then unlinked notices that the path names a different file and opens it again, so two
 holders never split one lock (feedback 3e2df8d1: 558 abandoned directories, about 70 a
-day). Go test binaries never sweep automatically.
+day). Every process also sweeps the short root `/tmp/cxx-<uid>`, which deep scopes
+use. Go test binaries never sweep automatically.
 Each process holds a local streaming lease; a surviving client restarts a crashed
 owner. The last lease starts a five-minute idle period, after which the owner
 closes its socket and exits (the next managed call starts a new one). Status checks do not

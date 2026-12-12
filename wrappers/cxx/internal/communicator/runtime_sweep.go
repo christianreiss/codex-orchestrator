@@ -33,10 +33,7 @@ const (
 
 // runtimeSweepAutomatic keeps go test binaries from sweeping the real
 // per-user runtime root; the sweep's own tests call it on private roots.
-var runtimeSweepAutomatic = func() bool {
-	exe, err := os.Executable()
-	return err == nil && !strings.HasSuffix(exe, ".test")
-}
+var runtimeSweepAutomatic = func() bool { return !testBinary() }
 
 // maybeSweepRuntimeRoot is called on every socket resolution; between passes
 // it costs one lstat.
