@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/enginedestroy"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/fleetconfig"
@@ -33,6 +34,7 @@ func defaultDestroyOptions(ctx context.Context, executable string) (enginedestro
 		RemoveShim: func(engine string) error {
 			return nativeentry.Remove(nativeentry.Options{Home: home, Engines: []string{engine}})
 		},
+		RemoveClaudeChannelPolicy: agentportal.RemoveChannelPolicy,
 	}, nil
 }
 

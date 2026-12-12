@@ -287,6 +287,7 @@
     <string name="quotas_error_drain_unsupported_engine">This engine cannot be drained.</string>
     <string name="quotas_error_drain_unavailable">This account cannot be drained right now: it is paused, signed out or being removed.</string>
     <string name="quotas_error_drain_reserve">The reserve of this account is in the way. Lower the reserve, then try again.</string>
+    <string name="quotas_error_drain_unsupported_period">This account has no weekly limit, and only a weekly limit can be drained.</string>
     <string name="quotas_error_drain_no_reading">There is no usage reading for this account yet, so a drain cannot start. Wait for a reading or verify the account.</string>
     <string name="quotas_error_drain_at_target">The account is already at or past that target.</string>
     <string name="quotas_error_drain_target_unproven">The server cannot confirm that this account can reach that target. Pick a lower one.</string>

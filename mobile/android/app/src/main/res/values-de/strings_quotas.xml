@@ -278,6 +278,7 @@
     <string name="quotas_error_drain_unsupported_engine">Diese Engine lässt sich nicht aufbrauchen.</string>
     <string name="quotas_error_drain_unavailable">Dieses Konto lässt sich gerade nicht aufbrauchen: Es ist pausiert, abgemeldet oder wird entfernt.</string>
     <string name="quotas_error_drain_reserve">Die Reserve dieses Kontos steht im Weg. Senk die Reserve und versuch es noch einmal.</string>
+    <string name="quotas_error_drain_unsupported_period">Dieses Konto hat kein Wochenlimit, und nur ein Wochenlimit lässt sich aufbrauchen.</string>
     <string name="quotas_error_drain_no_reading">Für dieses Konto gibt es noch keinen Nutzungswert, deshalb lässt sich das Aufbrauchen nicht starten. Warte auf einen Wert oder prüf das Konto.</string>
     <string name="quotas_error_drain_at_target">Das Konto liegt schon auf oder über diesem Ziel.</string>
     <string name="quotas_error_drain_target_unproven">Der Server kann nicht bestätigen, dass dieses Konto das Ziel erreicht. Wähl ein niedrigeres.</string>

@@ -36,6 +36,7 @@ func testOpts(home string, calls *[]string) Options {
 			*calls = append(*calls, "keychain:claude")
 			return nil
 		},
+		RemoveClaudeChannelPolicy: func() error { *calls = append(*calls, "policy:claude"); return nil },
 	}
 }
 
@@ -109,7 +110,7 @@ func TestDestroyClaudeKeepsUserMCPServers(t *testing.T) {
 	if exists(filepath.Join(home, ".claude")) || exists(filepath.Join(home, ".clx")) || exists(filepath.Join(home, ".cxx", "claude-keychain")) {
 		t.Error("claude homes survived")
 	}
-	if got := strings.Join(calls, ","); got != "shim:claude,alias:claude,keychain:claude,npm:@anthropic-ai/claude-code" {
+	if got := strings.Join(calls, ","); got != "shim:claude,alias:claude,keychain:claude,policy:claude,npm:@anthropic-ai/claude-code" {
 		t.Errorf("calls = %s", got)
 	}
 }
@@ -121,8 +122,9 @@ func TestDestroyClaudeReportsKeychainResidue(t *testing.T) {
 	opts.RemoveClaudeKeychain = func(context.Context) error {
 		return errors.New(`"Claude Code-credentials": security exit 36`)
 	}
+	opts.RemoveClaudeChannelPolicy = func() error { return errors.New("sudo: a password is required") }
 	res, err := Run(context.Background(), "claude", opts)
-	if err != nil || res.Complete() || !strings.Contains(strings.Join(res.Residue, "\n"), "macOS keychain") {
+	if residue := strings.Join(res.Residue, "\n"); err != nil || !strings.Contains(residue, "macOS keychain") || !strings.Contains(residue, "Claude channel policy") {
 		t.Fatalf("err=%v residue=%v", err, res.Residue)
 	}
 	for _, engine := range []string{"codex", "grok", "kimi"} {
@@ -130,8 +132,8 @@ func TestDestroyClaudeReportsKeychainResidue(t *testing.T) {
 		if _, err := Run(context.Background(), engine, testOpts(t.TempDir(), &calls)); err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(strings.Join(calls, ","), "keychain") {
-			t.Fatalf("%s destroy touched the Claude keychain: %v", engine, calls)
+		if strings.Contains(strings.Join(calls, ","), ":claude") {
+			t.Fatalf("%s destroy touched Claude's own items: %v", engine, calls)
 		}
 	}
 }

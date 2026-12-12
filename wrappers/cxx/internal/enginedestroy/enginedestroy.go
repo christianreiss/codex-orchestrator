@@ -48,6 +48,9 @@ type Options struct {
 	// RemoveClaudeKeychain deletes Claude Code's macOS Keychain credential
 	// items (a no-op off darwin). Nil uses claudekeychain.RemoveCredentialItems.
 	RemoveClaudeKeychain func(ctx context.Context) error
+	// RemoveClaudeChannelPolicy deletes the managed-settings drop-in that
+	// approves the fleet channel. It lies outside Home. May be nil.
+	RemoveClaudeChannelPolicy func() error
 }
 
 // Result lists what was removed and what could not be.
@@ -203,6 +206,11 @@ func (r *run) destroy(ctx context.Context, engine string) {
 		r.tree(claudekeychain.Dir(home))
 		if err := r.opt.RemoveClaudeKeychain(ctx); err != nil {
 			r.residue("macOS keychain", err)
+		}
+		if r.opt.RemoveClaudeChannelPolicy != nil {
+			if err := r.opt.RemoveClaudeChannelPolicy(); err != nil {
+				r.residue("Claude channel policy", err)
+			}
 		}
 		r.npm(ctx, "@anthropic-ai/claude-code")
 	case config.EngineCodex:

@@ -114,7 +114,7 @@ class QuotaTextTest {
 
     private companion object {
         val DRAIN_CODES = listOf(
-            "account_drain_unsupported_engine", "account_drain_unavailable", "account_drain_reserve", "account_drain_no_reading",
+            "account_drain_unsupported_engine", "account_drain_unavailable", "account_drain_reserve", "account_drain_unsupported_period", "account_drain_no_reading",
             "account_drain_at_target", "account_drain_target_unproven", "account_drain_exists", "account_drain_changed",
         )
     }

@@ -3,7 +3,8 @@ import { CommandExecutor } from '../../../src/control-plane/commands.js';
 import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
 import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
 import { OwnerStateSnapshot, OwnerStateStore, type PreparedOwnerState } from '../../../src/control-plane/state/store.js';
-import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
+import { bindOwnerRuntime, mutateOwnerState, withOwnerBackgroundScope, withOwnerRequestScope, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
+import { stageUpdate } from '../../../src/control-plane/state/rows.js';
 import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
 import * as schema from '../../../src/db/schema.js';
 import type { Database } from '../../../src/db/client.js';
@@ -94,7 +95,7 @@ function ownerHarness() {
   });
   const runtime: OwnerRuntime = { state, deadlines, assertOwner() {}, execute: (command) => executor.execute(command) };
   bindOwnerRuntime(db, runtime);
-  return { db, fake, state };
+  return { db, fake, state, runtime };
 }
 
 describe('MCP session tokens across a host key rotation', () => {
@@ -114,6 +115,24 @@ describe('MCP session tokens across a host key rotation', () => {
     // A token minted after the rotation is valid again.
     const fresh = await sessions.issue(7);
     expect((await sessions.verify(fresh.token))?.id).toBe(7);
+  });
+
+  it.each([
+    ['survives a moved access window', { insecureEnabledUntil: new Date('2099-01-01T00:00:00Z') }, true],
+    ['ends with a changed address binding', { ip4: '192.0.2.7' }, false],
+  ])('a call in progress %s', async (_name, change, survives) => {
+    const { db, runtime } = ownerHarness();
+    const sessions = new McpSessionService(db);
+    const { token } = await sessions.issue(7);
+    const call = withOwnerRequestScope(async () => {
+      expect((await sessions.verify(token))?.id).toBe(7);
+      await withOwnerBackgroundScope(() => mutateOwnerState(runtime, {
+        kind: 'fixture.host', payload: {}, prepare(ctx) { stageUpdate(ctx, 'hosts', 7, change); return null; },
+      }));
+      return mutateOwnerState(runtime, { kind: 'fixture.tool', payload: {}, prepare: () => 'done' });
+    });
+    if (survives) await expect(call).resolves.toBe('done');
+    else await expect(call).rejects.toThrow('MCP authority changed');
   });
 
   it('legacy SQL mode: rotation deletes the host MCP session tokens in the rotation transaction', async () => {

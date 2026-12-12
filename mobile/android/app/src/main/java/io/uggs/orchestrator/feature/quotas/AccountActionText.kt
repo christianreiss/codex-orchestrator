@@ -13,6 +13,7 @@ private val DRAIN_ERRORS = mapOf(
     "account_drain_unsupported_engine" to R.string.quotas_error_drain_unsupported_engine,
     "account_drain_unavailable" to R.string.quotas_error_drain_unavailable,
     "account_drain_reserve" to R.string.quotas_error_drain_reserve,
+    "account_drain_unsupported_period" to R.string.quotas_error_drain_unsupported_period,
     "account_drain_no_reading" to R.string.quotas_error_drain_no_reading,
     "account_drain_at_target" to R.string.quotas_error_drain_at_target,
     "account_drain_target_unproven" to R.string.quotas_error_drain_target_unproven,

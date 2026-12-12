@@ -67,7 +67,8 @@ export class McpSessionService {
       owner.assertOwner();const snapshot=owner.state.snapshot(),row=snapshot.table('mcpSessionTokens').by('token',hash)[0];
       if(!row||!Number.isFinite(Date.parse(row.expiresAt))||Date.parse(row.expiresAt)<=Date.now())return null;
       const host=snapshot.hosts.get(row.hostId);if(!host)return null;
-      const policy=(h:typeof host)=>JSON.stringify([h.authFingerprint,h.status,h.secure,h.ip4,h.ip6,h.allowRoamingIps,h.reverseDnsMode,h.insecureEnabledUntil,h.insecureGraceUntil]);
+      // Not the access window: a live token is admitted without it, and it moves with every launch.
+      const policy=(h:typeof host)=>JSON.stringify([h.authFingerprint,h.status,h.secure,h.ip4,h.ip6,h.allowRoamingIps,h.reverseDnsMode]);
       const proof=policy(host);
       setOwnerRequestPrincipal({principal:`host:${host.id}`,revalidate(state){const current=state.table('mcpSessionTokens').get(row.id),currentHost=state.hosts.get(host.id);if(!current||current.token!==hash||Date.parse(current.expiresAt)<=Date.now()||!currentHost||policy(currentHost)!==proof||currentHost.status!=='active'||currentHost.expiresAt&&Date.parse(currentHost.expiresAt)<=Date.now())throw new UnauthorizedError('MCP authority changed');}});
       return requestHost(host,'');
