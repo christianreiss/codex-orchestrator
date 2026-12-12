@@ -10,7 +10,7 @@
 # python3 is not optional: `wrappers/Makefile` shells out to
 # `scripts/merge-manifest.py` and `scripts/publish-release.py`, which own the
 # manifest merge and the immutable-version publish rules.
-FROM golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0
+FROM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff
 
 # `make` is not in the golang image. Everything else the Makefile touches
 # (sha256sum, base64, wc, sed, awk) is coreutils, already present.
