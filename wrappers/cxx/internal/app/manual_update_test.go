@@ -2,12 +2,6 @@ package app_test
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
-	"crypto/x509"
-	"encoding/base64"
-	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +14,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/configtest"
 )
 
 func TestDirectUpdateReportsTargetSource(t *testing.T) {
@@ -29,16 +24,8 @@ func TestDirectUpdateReportsTargetSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	der, err := x509.MarshalPKIXPublicKey(pub)
-	if err != nil {
-		t.Fatal(err)
-	}
-	key := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
-	build := exec.Command("go", "build", "-o", filepath.Join(root, "cxx"), "-ldflags", "-X main.Version="+version+" -X github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing.buildPublicKeyB64="+key, "./cmd/cxx")
+	key := configtest.NewKey(t)
+	build := exec.Command("go", "build", "-o", filepath.Join(root, "cxx"), "-ldflags", "-X main.Version="+version+" "+key.LinkerFlag(t), "./cmd/cxx")
 	build.Dir = "../.."
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v: %s", err, out)
@@ -51,49 +38,34 @@ func TestDirectUpdateReportsTargetSource(t *testing.T) {
 			usesAuthTarget := engine == "codex" || engine == "claude"
 			checks := []string{"denied"}
 			if usesAuthTarget {
-				checks = append(checks, "missing target", "confirmed")
+				// Only a freshly fetched signed configuration confirms the target.
+				checks = append(checks, "no configuration", "confirmed")
 			}
 			for _, check := range checks {
 				t.Run(check, func(t *testing.T) {
 					live := check == "confirmed"
 					home := t.TempDir()
 					var lookups atomic.Int32
+					var cfg config.Config
 					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						if live && r.URL.Path == "/wrapper/v2/config" {
+							key.Serve(t, w, cfg)
+							return
+						}
 						if (usesAuthTarget && r.URL.Path == "/auth") || (!usesAuthTarget && r.URL.Path == "/cron/check") {
-							if lookups.Add(1) == 1 {
-								switch check {
-								case "confirmed":
-									fmt.Fprintf(w, `{"status":"valid","versions":{"auto_update_enabled":true,"wrapper_version":"%s","wrapper_url":"http://%s/wrapper","wrapper_sha256":"%s"}}`, version, r.Host, strings.Repeat("0", 64))
-									return
-								case "missing target":
-									fmt.Fprint(w, `{"status":"valid","versions":{}}`)
-									return
-								}
+							if lookups.Add(1) == 1 && check != "denied" {
+								fmt.Fprint(w, `{"status":"valid","versions":{}}`)
+								return
 							}
 						}
 						w.WriteHeader(http.StatusForbidden)
 						fmt.Fprint(w, `{"status":"error","code":"ip_mismatch","message":"fixture IP mismatch"}`)
 					}))
 					defer server.Close()
-					cfg := config.Config{
-						SchemaVersion: 1,
-						Engine:        engine,
-						IssuedAt:      "2026-01-01T00:00:00Z",
-						Orchestrator:  config.Orchestrator{BaseURL: server.URL, APIKey: "fixture-key", InstallationID: "fixture"},
-						Host:          config.Host{ID: 1, FQDN: hostname, Secure: true, EnginesList: []string{engine}},
-						Wrapper:       config.Wrapper{Version: version, BinaryURL: server.URL + "/wrapper", BinarySHA256: strings.Repeat("0", 64)},
-					}
-					raw, err := json.Marshal(cfg)
-					if err != nil {
-						t.Fatal(err)
-					}
+					cfg = configtest.Config(engine, server.URL)
+					cfg.Host.FQDN, cfg.Wrapper.Version = hostname, version
 					cfgPath := filepath.Join(home, alias+".json")
-					if err = os.WriteFile(cfgPath, raw, 0600); err != nil {
-						t.Fatal(err)
-					}
-					if err = os.WriteFile(cfgPath+".sig", ed25519.Sign(priv, raw), 0600); err != nil {
-						t.Fatal(err)
-					}
+					key.Write(t, cfgPath, cfg)
 					ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 					defer cancel()
 					cmd := exec.CommandContext(ctx, filepath.Join(root, alias), "--update")

@@ -348,6 +348,39 @@ TTL away from expiring, so the normal `wrapper.binary_url` auto-update has ~30
 days of margin to carry the fleet onto a binary that can self-heal. Hosts that
 are offline for longer than that window are the ones to re-seed by hand.
 
+## Updating cxx on a host
+
+Every route that replaces `cxx` (`cxx update`, `cdx|clx|cgx|ckx update`, cron,
+the startup update and the communicator) ends in `internal/selfupdate` and
+`internal/update.Install`:
+
+1. The server's answer (`/cron/check`) is only an offer. It is accepted when the
+   host's signed config names the same version and SHA-256 and the version is
+   newer than the running one. If the config on disk is older than the offer, it
+   is fetched again once; its signature is checked with the built-in key. An
+   expired but correctly signed config may start that fetch.
+2. Version, digest and download address come from the signed config. The address
+   in the offer is not used. `cdx update` and `clx update` read the release
+   directly from the signed config.
+3. The downloaded binary runs `self-check --json` on the host before the swap. It
+   loads the host's signed configs with its own key and reports its version. It
+   uses no network, writes nothing and starts no service. Every config that works
+   with the installed binary must work with the new one, and the version must be
+   the signed one. An expired config counts as working.
+4. Only then is the binary swapped atomically. If a step fails, the installed
+   binary stays. The command or the cron log names the reason, `cxx communicator
+   status` shows `self_check_failed` or `unsigned_target`, and a cron tick goes on
+   with reports and content sync. No previous binary is kept.
+
+`cxx self-check` can be run by hand. Exit code 0 means that every installed
+config can be used; a host without configs passes with an empty list. The deploy
+runs the same command on the new build before it publishes it.
+
+Releases before this check only compared the digest from the offer and ran
+`--version`. The step from such a release to the first one with `self-check` is
+made by the old code. `TestInstalledReleaseUpdatesToThisBuild` runs an older
+release against the current tree to show that this step works.
+
 ## Signing-key rotation
 
 **What multi-sign does and does not buy.** A `cxx` binary verifies with the ONE
@@ -396,9 +429,11 @@ The mechanics:
 one served `signature`, exactly one population can verify at any instant: while
 the old key is primary, only binaries embedding the old key verify; the moment it
 is retired, only binaries embedding the new key do. There is no overlap window,
-and a host that self-updates onto a new-key binary early fails at startup, since
-its on-disk `.sig` came from the old key and a bad signature is a hard failure
-with no recovery path (only expiry has one — see above). So steps 3 and 4 below
+and a host does not update itself across the change: the new-key binary cannot
+verify the `.sig` on disk, its `self-check` fails and the old binary stays. After
+the old key is retired that binary cannot verify new configs either. Such a host
+keeps its last config until it is reinstalled. (Releases without `self-check`
+install the new-key binary and then fail at startup.) So steps 3 and 4 below
 are **coupled**: they are one maintenance window, not two independently safe
 steps. Making them separable requires the client to fetch the signature matching
 the key it embeds — which `signatures` / `?sig=1&kid=` now makes possible and

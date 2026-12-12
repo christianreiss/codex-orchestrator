@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	coreupdate "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/update"
 )
 
 func TestEnsureCronPathPrependsLocalBin(t *testing.T) {
@@ -23,23 +24,6 @@ func TestEnsureCronPathPrependsLocalBin(t *testing.T) {
 	want := []string{"/usr/local/sbin", "/usr/local/bin", "/usr/bin", "/bin"}
 	if strings.Join(got, ":") != strings.Join(want, ":") {
 		t.Fatalf("PATH = %q, want %q", strings.Join(got, ":"), strings.Join(want, ":"))
-	}
-}
-
-func TestResolveURL(t *testing.T) {
-	cases := []struct {
-		base, in, want string
-	}{
-		{"https://orc.example", "https://other/x", "https://other/x"},
-		{"https://orc.example", "/wrapper/v2/download", "https://orc.example/wrapper/v2/download"},
-		{"https://orc.example/", "/wrapper/v2/download", "https://orc.example/wrapper/v2/download"},
-		{"https://orc.example", "wrapper/v2/download", "https://orc.example/wrapper/v2/download"},
-	}
-	for _, tc := range cases {
-		got := resolveURL(tc.base, tc.in)
-		if got != tc.want {
-			t.Errorf("resolveURL(%q,%q)=%q want %q", tc.base, tc.in, got, tc.want)
-		}
 	}
 }
 
@@ -525,5 +509,39 @@ func TestEnsureEngineCurrentNoUpdate(t *testing.T) {
 	res, err := EnsureEngineCurrent(context.Background(), minimalCfg(t, server.URL), nil)
 	if err != nil || res.CodexAction != "no_update" || res.Reported {
 		t.Fatalf("EnsureEngineCurrent no_update: result=%+v err=%v", res, err)
+	}
+}
+
+// The server's answer alone never installs a release. A refused offer keeps the
+// installed version, which still maintains the host.
+func TestTickRefusesUnsignedWrapperOffer(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CDX_CODEX_BIN", "/does/not/exist")
+	t.Setenv("PATH", "")
+	t.Setenv("CODEX_WRAPPER_RESTARTED", "")
+	oldVersion := WrapperVersion
+	WrapperVersion = "0.9.900"
+	t.Cleanup(func() { WrapperVersion = oldVersion })
+	previous := syncManagedContent
+	synced := 0
+	syncManagedContent = func(context.Context, *config.Config, bool) error { synced++; return nil }
+	t.Cleanup(func() { syncManagedContent = previous })
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/cron/check", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"action": "no_update", "wrapper": map[string]any{
+			"action": "update", "target_version": "0.9.901", "sha256": strings.Repeat("b", 64), "url": "http://" + r.Host + "/offered"}})
+	})
+	mux.HandleFunc("/offered", func(http.ResponseWriter, *http.Request) { t.Error("unsigned release was downloaded") })
+	mux.HandleFunc("/cron/report", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"recorded":true}`)) })
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	res, err := TickWithOptions(context.Background(), minimalCfg(t, srv.URL), false)
+	if !errors.As(err, new(*coreupdate.RefusedError)) {
+		t.Fatalf("refusal not reported: %v", err)
+	}
+	if res.WrapperAction != "refused" || !res.Reported || synced != 1 {
+		t.Fatalf("host maintenance stopped: %+v synced=%d", res, synced)
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/fleetconfig"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/layout"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/selfupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 	coreupdate "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/update"
 )
@@ -30,7 +31,9 @@ func init() {
 
 // updateTarget is an update the server offers AND the signed config names.
 type updateTarget struct {
-	Version, SHA256, URL string
+	Version, SHA256 string
+	// signed is the verified configuration that names the release.
+	signed *config.Config
 }
 
 // commUpdater is the communicator's push-triggered updater. A trigger only
@@ -54,7 +57,7 @@ type commUpdater struct {
 	load     func(path string) (*config.Config, error)
 	fetch    func(ctx context.Context, seed *config.Config) (*config.Config, error)
 	check    func(ctx context.Context, cfg *config.Config) (*orchestrator.CronCheckResponse, error)
-	prefetch func(ctx context.Context, cfg *config.Config, t updateTarget) error
+	prefetch func(ctx context.Context, signed *config.Config) error
 	agents   func() int
 	target   func() (string, error)
 	writable func(path string) bool
@@ -90,7 +93,7 @@ func newCommUpdater(env communicator.UpdaterEnv) *commUpdater {
 			if err != nil {
 				return nil, err
 			}
-			return fetched.Config, nil
+			return fetched.Config.WithSourcePath(seed.SourcePath()), nil
 		},
 		check: func(ctx context.Context, cfg *config.Config) (*orchestrator.CronCheckResponse, error) {
 			client, err := updateClient(cfg)
@@ -99,8 +102,8 @@ func newCommUpdater(env communicator.UpdaterEnv) *commUpdater {
 			}
 			return client.CronCheck(ctx, orchestrator.CronCheckRequest{Engine: cfg.Engine, WrapperVersion: env.Version(), Probe: true})
 		},
-		prefetch: func(ctx context.Context, cfg *config.Config, t updateTarget) error {
-			_, err := coreupdate.Prefetch(ctx, cfg, t.URL, t.SHA256, t.Version)
+		prefetch: func(ctx context.Context, signed *config.Config) error {
+			_, err := coreupdate.Prefetch(ctx, signed)
 			return err
 		},
 		agents:   func() int { return env.Busy() + len(agentquiet.Busy()) },
@@ -160,38 +163,27 @@ func (u *commUpdater) detect(ctx context.Context) (*updateTarget, string) {
 	if w == nil || w.Action != "update" {
 		return nil, ""
 	}
-	cmp, err := coreupdate.CompareVersions(w.TargetVersion, u.running)
-	if err != nil {
-		return nil, "invalid_target"
-	}
-	if cmp <= 0 {
-		if cmp < 0 {
-			return nil, "downgrade_refused"
-		}
-		return nil, ""
-	}
 	// The signed configuration is the integrity anchor: the offered version and
 	// digest must be exactly what it names.
-	signed, err := coreupdate.CompareVersions(cfg.Wrapper.Version, w.TargetVersion)
-	if err != nil || signed != 0 || !strings.EqualFold(strings.TrimSpace(cfg.Wrapper.BinarySHA256), strings.TrimSpace(w.SHA256)) {
+	switch selfupdate.Judge(cfg, selfupdate.Offer{Version: w.TargetVersion, SHA256: w.SHA256}, u.running) {
+	case selfupdate.Invalid:
+		return nil, "invalid_target"
+	case selfupdate.Older:
+		return nil, "downgrade_refused"
+	case selfupdate.Current:
+		return nil, ""
+	case selfupdate.Unsigned:
 		return nil, "unsigned_target"
 	}
-	url := w.URL
-	if url == "" {
-		url = cfg.Wrapper.BinaryURL
-	}
-	return &updateTarget{Version: w.TargetVersion, SHA256: strings.ToLower(strings.TrimSpace(w.SHA256)), URL: url}, ""
+	return &updateTarget{Version: w.TargetVersion, SHA256: strings.ToLower(strings.TrimSpace(w.SHA256)), signed: cfg}, ""
 }
 
-// prefetchConfig is the signed config the artifact download authenticates
-// with; an expired but verified one still serves.
-func (u *commUpdater) prefetchConfig() *config.Config {
-	cfg, err := u.load(u.env.ConfigPath())
-	var expired *config.ExpiredError
-	if errors.As(err, &expired) {
-		return expired.Config
+// prefetchReason separates a release this host refuses from a failed download.
+func prefetchReason(err error) string {
+	if errors.As(err, new(*coreupdate.RefusedError)) {
+		return "self_check_failed"
 	}
-	return cfg
+	return "prefetch_failed"
 }
 
 func (u *commUpdater) run(ctx context.Context) {
@@ -234,11 +226,9 @@ func (u *commUpdater) run(ctx context.Context) {
 				}
 				continue
 			}
-			if cfg := u.prefetchConfig(); cfg == nil {
-				u.report("failed", target, 0, "config_unavailable")
-				continue
-			} else if err := u.prefetch(ctx, cfg, *target); err != nil {
-				u.report("failed", target, 0, "prefetch_failed")
+			if err := u.prefetch(ctx, target.signed); err != nil {
+				u.logf("cxx %s could not be staged: %v", target.Version, err)
+				u.report("failed", target, 0, prefetchReason(err))
 				continue
 			}
 			pending = target

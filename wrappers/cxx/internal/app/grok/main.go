@@ -49,6 +49,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/quotaadvice"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/rtk"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/schedulewatch"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/selfupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 	shareduninstall "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/uninstall"
@@ -1290,7 +1291,7 @@ func status(ctx context.Context, cfg *config.Config, client *orchestrator.Client
 // maintenance is the cron tick (force=false) and `cgx update` (force=true):
 // wrapper self-update, native CLI convergence, shell alias, observed-version
 // report and content sync. A failed sync does not suppress the version report.
-func maintenance(ctx context.Context, cfg *config.Config, client *orchestrator.Client, force bool, stdout, stderr io.Writer, concurrent ...bool) error {
+func maintenance(ctx context.Context, cfg *config.Config, client *orchestrator.Client, force bool, stdout, stderr io.Writer, concurrent ...bool) (retErr error) {
 	_ = native.Prune() // Keep the just-published previous prefix until the next tick.
 	path, _ := native.FindCLI()
 	before := ""
@@ -1315,11 +1316,14 @@ func maintenance(ctx context.Context, cfg *config.Config, client *orchestrator.C
 		}
 		if semverVersion.MatchString(Version) && !codex.SemverGT(check.Wrapper.TargetVersion, Version) {
 			warn(client, "skipping wrapper downgrade to "+check.Wrapper.TargetVersion+" from "+Version, nil)
+		} else if installed, err := selfupdate.Install(ctx, cfg, selfupdate.Offer{Version: check.Wrapper.TargetVersion, SHA256: check.Wrapper.SHA256}, Version, client.Logger); !force && errors.As(err, new(*coreupdate.RefusedError)) {
+			// The installed version keeps maintaining the host. The refusal
+			// still fails the tick, so it stays visible.
+			warn(client, "wrapper update refused", err)
+			defer func() { retErr = errors.Join(err, retErr) }()
+		} else if err != nil {
+			return err
 		} else {
-			installed, err := coreupdate.Install(ctx, cfg, check.Wrapper.URL, check.Wrapper.SHA256, check.Wrapper.TargetVersion, client.Logger)
-			if err != nil {
-				return err
-			}
 			// Re-run the same command on the new binary so it also converges the
 			// native CLI; the marker stops a server that keeps offering a binary
 			// which does not report the offered version.

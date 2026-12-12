@@ -18,6 +18,7 @@ import (
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	coreupdate "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/update"
 )
 
 func TestTickPreservesUnsentInsecureCredentialsWhenAuthUploadFails(t *testing.T) {
@@ -90,13 +91,6 @@ func TestEnsureCronPathPrependsLocalBin(t *testing.T) {
 	want := []string{"/usr/local/sbin", "/usr/local/bin", "/usr/bin", "/bin"}
 	if strings.Join(got, ":") != strings.Join(want, ":") {
 		t.Fatalf("PATH = %q, want %q", strings.Join(got, ":"), strings.Join(want, ":"))
-	}
-}
-
-func TestResolveURL(t *testing.T) {
-	got := resolveURL("https://orc/", "/wrapper/v2/download")
-	if got != "https://orc/wrapper/v2/download" {
-		t.Errorf("got %s", got)
 	}
 }
 
@@ -596,5 +590,39 @@ func TestTickAndEngineCheckSkipPlatformsWithoutAClaudeBuild(t *testing.T) {
 	res, err = EnsureEngineCurrent(context.Background(), minimalCfg(server.URL), nil)
 	if err != nil || res.CodexAction != "skipped_external" {
 		t.Fatalf("engine check result=%+v err=%v", res, err)
+	}
+}
+
+// The server's answer alone never installs a release. A refused offer keeps the
+// installed version, which still maintains the host.
+func TestTickRefusesUnsignedWrapperOffer(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLX_CLAUDE_BIN", "/does/not/exist")
+	t.Setenv("PATH", "")
+	t.Setenv("CLAUDE_WRAPPER_RESTARTED", "")
+	oldVersion := WrapperVersion
+	WrapperVersion = "0.9.900"
+	t.Cleanup(func() { WrapperVersion = oldVersion })
+	previous := syncManagedContent
+	synced := 0
+	syncManagedContent = func(context.Context, *config.Config, bool) error { synced++; return nil }
+	t.Cleanup(func() { syncManagedContent = previous })
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/cron/check", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"action": "no_update", "wrapper": map[string]any{
+			"action": "update", "target_version": "0.9.901", "sha256": strings.Repeat("b", 64), "url": "http://" + r.Host + "/offered"}})
+	})
+	mux.HandleFunc("/offered", func(http.ResponseWriter, *http.Request) { t.Error("unsigned release was downloaded") })
+	mux.HandleFunc("/cron/report", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"recorded":true}`)) })
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	res, err := TickWithOptions(context.Background(), minimalCfg(srv.URL), false)
+	if !errors.As(err, new(*coreupdate.RefusedError)) {
+		t.Fatalf("refusal not reported: %v", err)
+	}
+	if res.WrapperAction != "refused" || !res.Reported || synced != 1 {
+		t.Fatalf("host maintenance stopped: %+v synced=%d", res, synced)
 	}
 }

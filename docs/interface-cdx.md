@@ -2490,8 +2490,10 @@ user session data.
 Equal wrapper versions mean up to date: no artifact download, replacement or
 restart. New wrapper releases are SHA256-verified and atomically installed,
 then the new binary continues the engine phases without repeating the wrapper
-receipt. The downloaded artifact is staged and run for its `--version`
-sanity check beside the install target, else in the private `~/.cxx/staging`,
+receipt. Only the release named by the signed configuration is installed, and only
+after it passed its `self-check` on this host (see
+[Updating cxx on a host](wrapper-v2-architecture.md#updating-cxx-on-a-host)).
+The downloaded artifact is staged and checked beside the install target, else in the private `~/.cxx/staging`,
 and only last in the system temp directory (`TMPDIR`); a candidate
 the kernel refuses to execute (a `noexec` mount) is retried in the next
 location before the update fails. Downgrades and unverifiable wrapper versions are refused.

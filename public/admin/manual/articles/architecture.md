@@ -49,7 +49,7 @@ Verification no longer happens on the request/boot path. `runner-client.ts` is t
 2. Hits `/sync/bootstrap` to refresh auth, AGENTS/CLAUDE.md and config (best-effort, never blocks).
 3. Execs the upstream `codex` / `claude` / `grok` CLI with the prepared env.
 
-The binary self-updates if `wrapper.auto_update` is true in its config: when `POST /cron/check` offers a newer release, the maintenance tick downloads the named binary, verifies its hash, and atomically replaces it.
+The binary self-updates if `wrapper.auto_update` is true in its config: when `POST /cron/check` offers a newer release, the maintenance tick compares it with the signed config. It downloads the release only when version and hash match, lets the new binary check itself against the signed configs of the host (`cxx self-check`), and then replaces the old one. If a check fails, the installed version stays and the cron log names the reason.
 
 ## Admin websocket
 

@@ -404,7 +404,10 @@ The frame is only a trigger. The owner's updater takes the target from
 policy. It accepts the target only if the freshly fetched signed config names
 the same version and SHA-256, and it refuses downgrades.
 
-1. It prefetches the verified artifact into `~/.cxx/staging/` (0700) right away.
+1. It prefetches the verified artifact into `~/.cxx/staging/` (0700) right away
+   and runs its [self-check](wrapper-v2-architecture.md#updating-cxx-on-a-host).
+   A release that cannot serve this host is reported as `failed` with reason
+   `self_check_failed`; the installed one stays.
 2. It waits until **no agent is running** for the OS user. Every managed
    native launch (local, remote-daemon or legacy) holds its engine's shared
    housekeeping lock for the native child's whole life; the owner's finite

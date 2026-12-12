@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,6 +23,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/maintenance"
 	claudeorchestrator "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/orchestrator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/selfupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/update"
 )
@@ -159,24 +159,13 @@ func repair(ctx context.Context, seed *config.Config, running string, stderr io.
 		return "", "", fleetconfig.PersistTo(probeCtx, seed.SourcePath(), fetched)
 	}
 
-	base, err := url.Parse(cfg.Orchestrator.BaseURL)
-	if err != nil {
-		return "", "", err
-	}
-	// The signed URL identifies the artifact. There is no need to trust a URL
-	// from the unsigned probe response.
-	location, err := url.Parse(cfg.Wrapper.BinaryURL)
-	if err != nil {
-		return "", "", err
-	}
 	if err := fleetconfig.PersistTo(probeCtx, seed.SourcePath(), fetched); err != nil {
 		return "", "", err
 	}
 	installCtx, stop := context.WithTimeout(ctx, installTimeout)
 	defer stop()
 	fmt.Fprintf(stderr, "Updating cxx from %s to %s before startup…\n", running, target.TargetVersion)
-	exe, err := update.Install(installCtx, cfg, base.ResolveReference(location).String(), cfg.Wrapper.BinarySHA256,
-		target.TargetVersion, slog.New(slog.DiscardHandler))
+	exe, err := update.Install(installCtx, cfg.WithSourcePath(seed.SourcePath()), slog.New(slog.DiscardHandler))
 	return exe, target.TargetVersion, err
 }
 
@@ -206,20 +195,13 @@ func verifyTarget(cfg *config.Config, check *orchestrator.CronCheckResponse, run
 	if w.Action != "update" {
 		return nil, errors.New("unexpected wrapper action in update probe")
 	}
-	cmp, err := update.CompareVersions(w.TargetVersion, running)
-	if err != nil {
-		return nil, err
-	}
-	if cmp <= 0 {
+	switch selfupdate.Judge(cfg, selfupdate.Offer{Version: w.TargetVersion, SHA256: w.SHA256}, running) {
+	case selfupdate.Accepted:
+		return w, nil
+	case selfupdate.Current, selfupdate.Older:
 		return nil, nil
 	}
-	signed, err := update.CompareVersions(cfg.Wrapper.Version, w.TargetVersion)
-	if err != nil || signed != 0 || strings.TrimSpace(w.SHA256) == "" ||
-		!strings.EqualFold(strings.TrimSpace(cfg.Wrapper.BinarySHA256), strings.TrimSpace(w.SHA256)) ||
-		strings.TrimSpace(cfg.Wrapper.BinaryURL) == "" {
-		return nil, errors.New("offered wrapper release does not match the signed configuration")
-	}
-	return w, nil
+	return nil, errors.New("offered wrapper release does not match the signed configuration")
 }
 
 func launchArgv(installed, engine string, original []string) []string {

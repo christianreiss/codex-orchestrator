@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 )
 
 func TestUpdateStageDirsPreferInstallDirAndKeepTempLast(t *testing.T) {
@@ -66,17 +68,17 @@ func TestVerifyStagedExecutableFallsBackFromNoexecDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	var tried []string
-	restore := runVersionCheck
-	runVersionCheck = func(_ context.Context, p string) error {
+	restore := checkCandidate
+	checkCandidate = func(_ context.Context, p string, _ *config.Config) error {
 		tried = append(tried, p)
 		if strings.HasPrefix(p, noexec+string(os.PathSeparator)) {
-			return fmt.Errorf("new cxx failed --version sanity check: %w", &fs.PathError{Op: "fork/exec", Path: p, Err: syscall.EACCES})
+			return fmt.Errorf("self-check did not finish: %w", &fs.PathError{Op: "fork/exec", Path: p, Err: syscall.EACCES})
 		}
 		return nil
 	}
-	t.Cleanup(func() { runVersionCheck = restore })
+	t.Cleanup(func() { checkCandidate = restore })
 
-	got, cleanup, err := verifyStagedExecutable(context.Background(), path, []stageDir{{path: execOK}})
+	got, cleanup, err := verifyStagedExecutable(context.Background(), path, []stageDir{{path: execOK}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,28 +104,16 @@ func TestVerifyStagedExecutableDoesNotMaskRealFailures(t *testing.T) {
 	if err := os.WriteFile(path, []byte("bad"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	restore := runVersionCheck
+	restore := checkCandidate
 	calls := 0
-	runVersionCheck = func(context.Context, string) error {
+	checkCandidate = func(context.Context, string, *config.Config) error {
 		calls++
-		return errors.New("new cxx failed --version sanity check: exit status 2")
+		return errors.New("self-check did not finish: exit status 2")
 	}
-	t.Cleanup(func() { runVersionCheck = restore })
-	_, cleanup, err := verifyStagedExecutable(context.Background(), path, []stageDir{{path: t.TempDir()}})
+	t.Cleanup(func() { checkCandidate = restore })
+	_, cleanup, err := verifyStagedExecutable(context.Background(), path, []stageDir{{path: t.TempDir()}}, nil)
 	defer cleanup()
 	if err == nil || calls != 1 {
 		t.Fatalf("err = %v, calls = %d; a broken binary must fail without fallback", err, calls)
-	}
-}
-
-func TestVerifyExecutableRunsRealBinary(t *testing.T) {
-	path := filepath.Join(t.TempDir(), ".cxx-wrapper-1.new")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\necho cxx 0.0.0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	got, cleanup, err := verifyStagedExecutable(context.Background(), path, nil)
-	defer cleanup()
-	if err != nil || got != path {
-		t.Fatalf("got %s, %v", got, err)
 	}
 }
