@@ -42,10 +42,11 @@ func TestNativeBusyReadsBSDPSOutput(t *testing.T) {
 		t.Fatalf("own native claude: busy=%t err=%v", busy, err)
 	}
 	for name, out := range map[string]string{
-		"other user":  fmt.Sprintf("%d 4242 /usr/local/bin/claude\n", other),
-		"self":        fmt.Sprintf("%d %d /usr/local/bin/claude\n", uid, self),
-		"no command":  fmt.Sprintf("%d 4242\n", uid),
-		"other tools": fmt.Sprintf("%d 4242 /usr/local/bin/codex exec\n", uid),
+		"other user":    fmt.Sprintf("%d 4242 /usr/local/bin/claude\n", other),
+		"self":          fmt.Sprintf("%d %d /usr/local/bin/claude\n", uid, self),
+		"no command":    fmt.Sprintf("%d 4242\n", uid),
+		"version query": fmt.Sprintf("%d 4242 /usr/local/bin/claude --version\n", uid),
+		"other tools":   fmt.Sprintf("%d 4242 /usr/local/bin/codex exec\n", uid),
 	} {
 		forcePS(t, out)
 		if busy, err := nativeBusy("claude"); err != nil || busy {
