@@ -21,7 +21,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.reload();
     await expect(toggle).toBeChecked();
     expect(await page.locator('main').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(2);
-    await page.locator('#subagent-model-selection').screenshot({ path: `/tmp/cxx-subagent-${colorScheme}.png` });
+    await page.locator('#subagent-model-selection').screenshot({ path: test.info().outputPath(`cxx-subagent-${colorScheme}.png`) });
     await context.close();
   });
 }

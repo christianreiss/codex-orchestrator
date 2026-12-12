@@ -42,12 +42,12 @@ test('create, inspect, pause, edit and delete an explicit persistent interval',a
  await expect(page.getByRole('cell',{name:/^Continue review/})).toBeVisible();
  expect(calls[0].body).toMatchObject({kind:'interval',interval_minutes:5,persistent:true,progress_timeout_seconds:120,max_recovery_attempts:3,timezone:'Europe/Berlin',target});
  await expect(page.getByRole('dialog')).not.toBeVisible();
- await page.screenshot({path:'/tmp/wake-cron-desktop-list.png',animations:'disabled'});
+ await page.screenshot({path:test.info().outputPath('wake-cron-desktop-list.png'),animations:'disabled'});
  await page.getByRole('button',{name:'Actions for Continue review'}).click();
  await page.getByRole('menuitem',{name:'View',exact:true}).click();
  await expect(page.getByText('capacity_wait · task: unknown · 1 recoveries')).toBeVisible();
  await expect.poll(async()=>Math.round((await page.getByRole('dialog').boundingBox())?.width ?? 0)).toBe(576);
- await page.screenshot({path:'/tmp/wake-cron-desktop-panel.png',animations:'disabled'});
+ await page.screenshot({path:test.info().outputPath('wake-cron-desktop-panel.png'),animations:'disabled'});
  await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Actions for Continue review'}).click();
  await page.getByRole('menuitem',{name:'Pause',exact:true}).click();
@@ -100,7 +100,7 @@ test('name search, keyboard selection, mobile panel and failed save retain input
  await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible();
  await expect(panel).toBeVisible();
  await expect(page.getByLabel('Name',{exact:true})).toHaveValue('Mobile review');
- await page.screenshot({path:'/tmp/wake-cron-mobile.png'});
+ await page.screenshot({path:test.info().outputPath('wake-cron-mobile.png')});
  page.once('dialog', prompt => prompt.dismiss());
  await page.keyboard.press('Escape');
  await expect(page.getByLabel('Name',{exact:true})).toHaveValue('Mobile review');

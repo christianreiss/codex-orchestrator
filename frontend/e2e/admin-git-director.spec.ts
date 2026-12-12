@@ -30,7 +30,7 @@ test('Merge requests first, linked views, search, details and operator decisions
  await expect(page).toHaveURL(/view=settings/);
  await expect(page.getByLabel('Message length')).toBeVisible();
  await expect(page.getByText('Improve settings',{exact:true})).not.toBeVisible();
- await page.screenshot({path:'/tmp/git-director-settings-desktop.png',animations:'disabled'});
+ await page.screenshot({path:test.info().outputPath('git-director-settings-desktop.png'),animations:'disabled'});
  await page.getByRole('button',{name:'Worktrees',exact:true}).click();
  await expect(page).toHaveURL(/view=worktrees/);
  const search=page.getByLabel('Search repository, host, user, task or branch…');
@@ -78,7 +78,7 @@ test('mobile views, read-only details, fallback view and empty states',async({pa
  await page.getByRole('button',{name:'Settings',exact:true}).click();
  await expect(page.getByLabel('Message length')).toBeDisabled();
  await page.getByRole('button',{name:'Merge requests',exact:true}).click();
- await page.screenshot({path:'/tmp/git-director-settings-mobile.png',animations:'disabled'});
+ await page.screenshot({path:test.info().outputPath('git-director-settings-mobile.png'),animations:'disabled'});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
  await page.getByRole('button',{name:'Worktrees',exact:true}).click();
  await page.getByRole('button',{name:/Beate · codex/}).click();

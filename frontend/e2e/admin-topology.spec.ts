@@ -146,7 +146,7 @@ test("communicator colors distinguish fresh owner modes without replacing health
   await expect(second).toHaveAttribute("data-communicator-mode", "spawned");
   expect(await first.locator('circle[r="24"]').getAttribute("fill")).not.toBe(await second.locator('circle[r="24"]').getAttribute("fill"));
   expect(await first.locator('circle[r="24"]').getAttribute("stroke")).toBe(await second.locator('circle[r="24"]').getAttribute("stroke"));
-  await page.screenshot({ path: "/tmp/topology-communicator-colors.png", animations: "disabled", fullPage: true });
+  await page.screenshot({ path: test.info().outputPath("topology-communicator-colors.png"), animations: "disabled", fullPage: true });
   await first.locator(".hit").click();
   await expect(page.getByRole("complementary", { name: "Selection details" }).getByText("Persistent", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "List", exact: true }).click();
@@ -352,7 +352,7 @@ test("filters, collapses and persists preferences without inventing runtime mode
   await expect(page.locator('[data-node]')).toHaveCount(5);
   await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Exit fullscreen' })).toBeVisible();
-  await page.screenshot({ path: '/tmp/alicia-topology.png' });
+  await page.screenshot({ path: test.info().outputPath('alicia-topology.png') });
 });
 
 test("native stop keeps its target and waits for an exit receipt", async ({ page }) => {
@@ -424,7 +424,7 @@ test("embedded chat preserves drafts and spawn preselects the communicator host"
   await expect(chat.locator('[data-daemon-status="queued"]')).toBeVisible();
   expect((await new AxeBuilder({ page }).include('aside[aria-label="Topology conversation"]').analyze()).violations.filter(v => ['serious', 'critical'].includes(v.impact ?? ''))).toEqual([]);
   await expect(page.locator('[data-node]')).toHaveCount(5);
-  await page.screenshot({ path: '/tmp/alicia-topology-spawn.png' });
+  await page.screenshot({ path: test.info().outputPath('alicia-topology-spawn.png') });
 });
 
 test("mobile inspector stays within the viewport and closes without losing the graph", async ({ page }) => {
@@ -437,7 +437,7 @@ test("mobile inspector stays within the viewport and closes without losing the g
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(390);
   expect(box!.y + box!.height).toBeLessThanOrEqual(845);
-  await page.screenshot({ path: '/tmp/alicia-topology-mobile.png' });
+  await page.screenshot({ path: test.info().outputPath('alicia-topology-mobile.png') });
   await page.getByRole('button', { name: 'Close inspector' }).click();
   await expect(inspector).toBeHidden();
   await expect(page.locator('[data-node]')).toHaveCount(5);
@@ -481,7 +481,7 @@ test('groups agents by project and directory and posts an operator message to th
   await expect(page.locator('[data-scope]')).toHaveCount(1);
   await expect(page.locator('[data-node]')).toHaveCount(5);
   await page.getByRole('button', { name: 'Close', exact: true }).click();
-  await page.screenshot({ path: '/tmp/sofia-agent-clouds.png' });
+  await page.screenshot({ path: test.info().outputPath('sofia-agent-clouds.png') });
 });
 
 test('host group chats reach the full host room independently of filters and clouds', async ({ page }) => {
@@ -525,7 +525,7 @@ test('host group chats reach the full host room independently of filters and clo
   await chat.getByRole('button', { name: 'Send as operator' }).click();
   await expect(chat.getByText('Please coordinate this host.', { exact: true })).toBeVisible();
   expect(messages).toHaveLength(1);
-  await page.screenshot({ path: '/tmp/cxx-host-chat-1440.png', fullPage: true });
+  await page.screenshot({ path: test.info().outputPath('cxx-host-chat-1440.png'), fullPage: true });
   await chat.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByLabel('Group clouds').selectOption('project');
   await expect(page.locator('path[data-scope]')).toHaveCount(0);
@@ -536,7 +536,7 @@ test('host group chats reach the full host room independently of filters and clo
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
   const accessibility = await new AxeBuilder({ page }).include('main').analyze();
   expect(accessibility.violations).toEqual([]);
-  await page.screenshot({ path: '/tmp/cxx-host-chat-390.png', fullPage: true });
+  await page.screenshot({ path: test.info().outputPath('cxx-host-chat-390.png'), fullPage: true });
   rooms[0].title = 'web01.with-an-extraordinarily-long-name.office.example';
   await page.setViewportSize({ width: 320, height: 844 });
   await page.reload();
@@ -594,7 +594,7 @@ test('clouds omit singletons and avoid unrelated rendered nodes and labels acros
       await checkClearance();
       expect(await labelWidth()).toBeCloseTo(measured, 1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
-      if (width === 1440 || width === 390) await page.screenshot({ path: `/tmp/topology-clouds-${theme}-${width}.png`, fullPage: true });
+      if (width === 1440 || width === 390) await page.screenshot({ path: test.info().outputPath(`topology-clouds-${theme}-${width}.png`), fullPage: true });
     }
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -602,7 +602,7 @@ test('clouds omit singletons and avoid unrelated rendered nodes and labels acros
     await page.getByRole('button', { name: direction, exact: true }).click();
     await checkClearance();
   }
-  await page.locator('svg[aria-label="Connection topology: server, communicators and agents"]').screenshot({ path: '/tmp/topology-cloud-contour-detail.png' });
+  await page.locator('svg[aria-label="Connection topology: server, communicators and agents"]').screenshot({ path: test.info().outputPath('topology-cloud-contour-detail.png') });
   await page.locator(`[data-node="${A1}"]`).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('complementary', { name: 'Selection details' })).toContainText('Raffaela');
@@ -648,5 +648,5 @@ test('preserves the complete graph with a saved project preference and no scope 
   await expect(page.getByText(/Unassigned/)).toHaveCount(0);
   await expect(page.getByText('Scope coordination is disabled.')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Zoom in' })).toBeVisible();
-  await page.screenshot({ path: '/tmp/sofia-restored-agent-graph.png' });
+  await page.screenshot({ path: test.info().outputPath('sofia-restored-agent-graph.png') });
 });
