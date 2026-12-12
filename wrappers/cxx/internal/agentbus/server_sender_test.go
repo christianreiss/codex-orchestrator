@@ -28,6 +28,7 @@ func TestDeliveriesNameTheServerOrAPeerAsTheirSender(t *testing.T) {
 		"server id, other engine":              {"message", room, map[string]any{"id": serverSenderID, "engine": "codex"}, false},
 		"server engine, other id":              {"message", room, map[string]any{"id": peer["id"], "engine": "server"}, false},
 		"no sender":                            {"message", room, nil, false},
+		"workflow question":                    {"message", "WORKFLOW-QUESTION/1 run_id=w room_id=r event_id=e sender=agent:33333333-3333-4333-8333-333333333333\nAn active workflow participant requests one answer.", server, true},
 	} {
 		for _, work := range []string{"", "request"} {
 			delivery := map[string]any{"message_id": "m", "kind": test.kind, "content": test.content, "sender": test.sender}
@@ -45,6 +46,15 @@ func TestDeliveriesNameTheServerOrAPeerAsTheirSender(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// The server also passes on what agents wrote, so its own introduction keeps
+// every limit of the peer one.
+func TestServerIntroductionKeepsThePeerLimits(t *testing.T) {
+	_, limits, _ := strings.Cut(authenticatedPeerGuidance, "agent. ")
+	if limits == "" || !strings.Contains(serverDeliveryGuidance, limits) {
+		t.Fatalf("missing %q in %q", limits, serverDeliveryGuidance)
 	}
 }
 
