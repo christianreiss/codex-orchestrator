@@ -394,6 +394,44 @@ test('Change backend: an API moves between default, engines and provider keys; o
   await expect(help).not.toContainText(/never fall back|tiers do not apply/i);
 });
 
+test('a menu longer than a short window scrolls inside it, so its last choice stays reachable', async ({ page }) => {
+  const { writes } = await fixture(page, { sources: { openai: 'upstream' }, usable: { openai: 10 } });
+  const keys = Array.from({ length: 10 }, (_, index) => ({ ...PROVIDER_KEYS_FIXTURE.keys[0], id: index + 1, sort_order: index, label: `Key ${index + 1}` }));
+  await page.route('**/admin/provider-keys', route => route.request().headers().accept?.includes('application/json')
+    ? route.fulfill({ json: { ...PROVIDER_KEYS_FIXTURE, keys } }) : route.fallback());
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await page.goto('/admin/api-keys?tab=routing');
+  await backendMenu(page, '/v1').click();
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitemradio')).toHaveCount(18);
+  const inWindow = () => menu.evaluate(el => { const box = el.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; });
+  await expect.poll(inWindow).toBe(true);
+  // With the keyboard and with a pointer.
+  await page.keyboard.press('End');
+  const last = menu.getByRole('menuitemradio', { name: 'Use the subscription', exact: true });
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Home');
+  await expect(last).not.toBeInViewport();
+  await menu.hover();
+  await page.mouse.wheel(0, 2000);
+  await expect(last).toBeInViewport({ ratio: 1 });
+  expect(await inWindow()).toBe(true);
+  await last.click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0]).toEqual({ path: '/admin/api/surfaces/openai/source', body: { source: 'upstream', fallback: 'emulated', provider_key_id: null } });
+});
+
+test('a popover taller than a short window scrolls inside it', async ({ page }) => {
+  await fixture(page);
+  await page.setViewportSize({ width: 1280, height: 260 });
+  await page.goto('/admin/api-keys');
+  await page.getByRole('button', { name: 'API endpoints', exact: true }).click();
+  const popover = page.locator('[data-popover-content]');
+  await expect(popover).toBeVisible();
+  await expect.poll(() => popover.evaluate(el => { const box = el.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight && el.scrollHeight > el.clientHeight; })).toBe(true);
+});
+
 test('Change backend: no usable key blocks a provider answer and a server refusal stays in the dialog', async ({ page }) => {
   const { writes } = await fixture(page, { sources: { grok: 'upstream' }, usable: { openai: 1 }, sourceError: { status: 409, code: 'provider_key_missing', message: 'No usable provider key' } });
   await page.goto('/admin/api-keys?tab=routing#exposed-apis');
@@ -466,7 +504,8 @@ test('Change backend: a gateway key switches at once, keeps its fallback and ask
 test('Routing reflows at 320 px with the Answered by column reachable', async ({ page }) => {
   await fixture(page, { sources: { anthropic: 'upstream', grok: 'upstream' }, fallbacks: { grok: 'emulated' }, usable: { anthropic: 1 } });
   await page.setViewportSize({ width: 320, height: 800 });
-  await page.goto('/admin/api-keys?tab=routing#exposed-apis');
+  // Without the hash: a linked section is scrolled to again while the page settles, against this test's own scrolling.
+  await page.goto('/admin/api-keys?tab=routing');
   const select = backendMenu(page, '/grok/v1');
   await select.scrollIntoViewIfNeeded();
   await expect(select).toBeInViewport();

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { installFixtures } from "./admin-fixtures";
+import { settled } from "./settled";
 
 // The card menu is the board's non-drag path (ACC-1): moving, editing, force
 // releasing and archiving a card must work from it with pointer and keyboard.
@@ -72,6 +73,7 @@ test("card actions menu works from the keyboard on a held card", async ({ page }
   // Reopen and choose Edit with the arrow keys: focus starts on the first
   // target, the next item is Edit, and Enter opens the card editor.
   await page.keyboard.press("Enter");
+  await settled(menu);
   await expect(page.getByRole("menuitem", { name: "Backlog", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("menuitem", { name: "Edit", exact: true })).toBeFocused();

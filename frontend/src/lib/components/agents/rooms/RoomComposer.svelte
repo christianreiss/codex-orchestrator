@@ -134,7 +134,7 @@
                     : "Everyone"}
               </button>{/snippet}
           </Popover.Trigger>
-          <Popover.Content align="start" class="max-h-80 w-72 overflow-y-auto">
+          <Popover.Content align="start" class="max-h-[min(20rem,var(--bits-popover-content-available-height))]">
             <fieldset disabled={busy || !!draft.pending} class="space-y-2 text-body-sm">
               <legend class="mb-2 font-medium">Who should answer?</legend>
               <label class="flex min-h-9 items-center gap-2 pointer-coarse:min-h-11"

@@ -521,8 +521,9 @@
   .node { cursor: pointer; outline: none; transition: opacity 0.6s ease; } /* slop-ok: the :focus-visible halo rule below shows focus */
   .node:focus-visible .halo, .node--selected .halo { opacity: 1 !important; }
   .halo { transition: opacity 0.15s ease; }
+  /* geometricPrecision: the same label width at every zoom, so the clouds measured around the labels stay clear of them. */
   /* Labels inherit the app font (Tailwind's font-sans on <html>) and stay at the 12 px caption floor (DESIGN.md VIS-2). */
-  .node-label { font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1; fill: hsl(var(--foreground)); paint-order: stroke; stroke: hsl(var(--card)); stroke-width: 3.5px; stroke-linejoin: round; pointer-events: none; }
+  .node-label { font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1; fill: hsl(var(--foreground)); text-rendering: geometricPrecision; paint-order: stroke; stroke: hsl(var(--card)); stroke-width: 3.5px; stroke-linejoin: round; pointer-events: none; }
   .node-label--strong { font-weight: 650; }
   .node-label--muted { font-weight: 500; fill: hsl(var(--muted-foreground)); }
   .count { font-family: inherit; font-size: 12px; font-weight: 700; line-height: 1; fill: hsl(var(--primary-foreground)); pointer-events: none; }

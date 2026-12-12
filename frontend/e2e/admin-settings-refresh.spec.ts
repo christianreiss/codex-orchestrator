@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { ownerStream } from './owner-stream';
+import { installFixtures } from './admin-fixtures';
 
 // The fleet pushes `settings.changed` often. A refresh of data that is already shown must not lock
 // switches or flash status text, or the page flickers with every event.
@@ -39,4 +40,31 @@ test('background refreshes never lock controls or flash status text', async ({ p
     // Only the initial reading may appear: no switch ever disabled, no refresh text.
     expect(log.map(([, sig]) => sig), `${group}: ${JSON.stringify(log)}`).toEqual(['0|false']);
   }
+});
+
+// A linked section is scrolled to again while the page settles. A reader who already moves on wins.
+for (const reads of [false, true]) test(`a linked section is ${reads ? 'left alone once the reader scrolls' : 'kept in view while the page settles'}`, async ({ page }) => {
+  await installFixtures(page);
+  await page.addInitScript(reads => {
+    const w = window as any, original = Element.prototype.scrollIntoView;
+    w.__anchored = 0;
+    Element.prototype.scrollIntoView = function (options) {
+      original.call(this, options);
+      if (this.id !== 'codex-native-settings' || w.__anchored++ || !reads) return;
+      const main = document.getElementById('main-content')!;
+      main.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -20_000 }));
+      main.scrollTop = 0;
+    };
+  }, reads);
+  await page.goto('/admin/engines?engine=codex');
+  await expect(page.locator('#codex-native-settings')).toBeAttached();
+  await page.evaluate(() => { location.hash = 'codex-native-settings'; });
+  const anchored = () => page.evaluate(() => (window as any).__anchored);
+  await expect.poll(anchored).toBeGreaterThanOrEqual(reads ? 1 : 3);
+  if (reads) {
+    await page.waitForTimeout(1000);
+    expect(await anchored()).toBe(1);
+  }
+  const top = await page.locator('#main-content').evaluate(el => el.scrollTop);
+  if (reads) expect(top).toBe(0); else expect(top).toBeGreaterThan(0);
 });

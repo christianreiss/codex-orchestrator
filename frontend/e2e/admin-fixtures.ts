@@ -650,6 +650,19 @@ export function fixture(pathname: string): Record<string, unknown> {
           },
         ],
       };
+    case "/admin/project-changelog/state":
+      return { enabled: true };
+    case "/admin/project-changelog":
+    case "/admin/projects/fleet-console/changelog":
+      return {
+        project: pathname === "/admin/project-changelog" ? null : "fleet-console",
+        entries: [
+          { id: 2, project: "fleet-console", card_id: "card-1", kind: "decision", title: "Runner images come from one pinned base, so a rebuild in a year still gives the same result",
+            body: "## Why\n\nTwo images drifted apart.\n\n- one base\n- one digest", tags: ["runner", "supply-chain"], author_host_id: 1, created_at: "2026-08-27T08:00:00Z", updated_at: "2026-08-27T09:00:00Z" },
+          { id: 1, project: "fleet-console", card_id: null, kind: "fix", title: "Board drag keeps its order", body: "The server order wins.", tags: [], author_host_id: null, created_at: "2026-08-26T08:00:00Z", updated_at: "2026-08-26T08:00:00Z" },
+        ],
+        next_before_id: null,
+      };
     case "/admin/projects/fleet-console/changes":
       return {
         project: "fleet-console",

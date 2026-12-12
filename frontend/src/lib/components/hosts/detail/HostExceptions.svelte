@@ -12,6 +12,9 @@
     hostEngines,
   } from "$lib/api/hosts";
   import { modelDefaultsQuery } from "$lib/api/settings";
+  import { modelPolicyQuery } from "$lib/api/model-policy";
+  import { filterModelOptions } from "$lib/components/ui/model-select/policy";
+  import { blockedModelsNote, withCliFloor } from "$lib/utils/cli-version";
   import { CLAUDE_MODEL_OPTIONS, CODEX_MODELS, DEFAULT_MODELS, GROK_MODEL_OPTIONS, KIMI_MODEL_OPTIONS, MODEL_EFFORTS, MODEL_MIN_CLI_VERSIONS, REASONING_EFFORT_OPTIONS } from "$lib/constants/models";
   import type { HostDetailResponse } from "$lib/api/types";
   import EnginePanel from "../EnginePanel.svelte";
@@ -50,32 +53,18 @@
       ?? MODEL_EFFORTS.kimi[kimiModel] ?? ["low", "high", "max"])
       .map((value) => ({ value, label: REASONING_EFFORT_OPTIONS.find((option) => option.value === value)?.label ?? value })),
   );
-  const codexModels = $derived(CODEX_MODELS.map(option => {
-    const minimum = $codexDefaults.data?.catalog?.find(entry => entry.model === option.value)?.min_cli_version
-      ?? MODEL_MIN_CLI_VERSIONS.codex[option.value];
-    const observed = host.client_version?.match(/\b(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?/);
-    const required = minimum?.split(".").map(Number);
-    const supported = !minimum || Boolean(observed && required && (
-      Number(observed[1]) > required[0] || Number(observed[1]) === required[0] && (
-      Number(observed[2]) > required[1] || Number(observed[2]) === required[1] && (
-      Number(observed[3]) > required[2] || Number(observed[3]) === required[2] && !observed[4]))));
-    return { ...option, disabled: !supported };
-  }));
-  const codexUpgradeNeeded = $derived(codexModels.some(option => option.disabled));
+  const codexModels = $derived(withCliFloor(CODEX_MODELS, host.client_version, (model) =>
+    $codexDefaults.data?.catalog?.find((entry) => entry.model === model)?.min_cli_version ?? MODEL_MIN_CLI_VERSIONS.codex[model]));
   // Claude's documented per-model floors arrive in the catalog; the observed
   // version is the host's reported Claude CLI, never Codex's or a desired pin.
   const claudeDefaults = modelDefaultsQuery("claude");
-  const claudeModels = $derived(CLAUDE_MODEL_OPTIONS.map(option => {
-    const minimum = $claudeDefaults.data?.catalog?.find(entry => entry.model === option.value)?.min_cli_version;
-    const observed = host.claude_client_version?.match(/\b(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?/);
-    const required = minimum?.split(".").map(Number);
-    const supported = !minimum || Boolean(observed && required && (
-      Number(observed[1]) > required[0] || Number(observed[1]) === required[0] && (
-      Number(observed[2]) > required[1] || Number(observed[2]) === required[1] && (
-      Number(observed[3]) > required[2] || Number(observed[3]) === required[2] && !observed[4]))));
-    return { ...option, disabled: !supported };
-  }));
-  const claudeUpgradeNeeded = $derived(claudeModels.some(option => option.disabled));
+  const claudeModels = $derived(withCliFloor(CLAUDE_MODEL_OPTIONS, host.claude_client_version, (model) =>
+    $claudeDefaults.data?.catalog?.find((entry) => entry.model === model)?.min_cli_version));
+  // Only models the picker offers: a "latest only" policy hides the replaced ones.
+  const codexPolicy = modelPolicyQuery("codex");
+  const claudePolicy = modelPolicyQuery("claude");
+  const codexBlocked = $derived(blockedModelsNote(filterModelOptions(codexModels, $codexPolicy.data), "Codex CLI"));
+  const claudeBlocked = $derived(blockedModelsNote(filterModelOptions(claudeModels, $claudePolicy.data), "Claude Code"));
   let agentsOpen = $state(false);
 
   const model = (engine: "codex" | "claude" | "grok" | "kimi") => (value: string | null) => runQuiet($modelOverride.mutateAsync({ id, engine, model: value }));
@@ -90,8 +79,8 @@
       <EnginePanel engine="codex" digest={digest(host.canonical_digest)}>
         <OverridePopover label="Version" override={host.client_version_override} inheritedValue={host.client_version} inheritedLabel="detected" placeholder={overview?.versions.client_version ?? "0.30.0"} pending={$codexVersion.isPending} onSave={(v) => runQuiet($codexVersion.mutateAsync({ id, version: v }))} />
         <OverridePopover label="Model" override={host.model_override} options={codexModels} pending={$modelOverride.isPending} onSave={model("codex")} />
-        {#if codexUpgradeNeeded}
-          <p class="text-body-sm text-muted-foreground">GPT-6.1 Terra requires Codex CLI 0.159.0 or newer. Run cdx update on this host, or cron run to report an installed version.</p>
+        {#if codexBlocked}
+          <p class="text-body-sm text-muted-foreground">{codexBlocked} Run cdx update on this host, or cron run to report an installed version.</p>
         {/if}
         <OverridePopover label="Reasoning effort" override={host.reasoning_effort_override} options={REASONING_EFFORT_OPTIONS} pending={$modelOverride.isPending} onSave={effort("codex")} />
       </EnginePanel>
@@ -100,8 +89,8 @@
       <EnginePanel engine="claude" digest={digest(host.claude_canonical_digest)}>
         <OverridePopover label="Version" override={host.claude_client_version_override} inheritedValue={host.claude_client_version} inheritedLabel="detected" placeholder={overview?.versions.claude_version ?? "1.0.0"} pending={$claudeVersion.isPending} onSave={(v) => runQuiet($claudeVersion.mutateAsync({ id, version: v }))} />
         <OverridePopover label="Model" override={host.claude_model_override} options={claudeModels} pending={$modelOverride.isPending} onSave={model("claude")} />
-        {#if claudeUpgradeNeeded}
-          <p class="text-body-sm text-muted-foreground">Some Claude models need a newer Claude Code than this host reports. Run clx update on this host, or cron run to report an installed version.</p>
+        {#if claudeBlocked}
+          <p class="text-body-sm text-muted-foreground">{claudeBlocked} Run clx update on this host, or cron run to report an installed version.</p>
         {/if}
       </EnginePanel>
     {/if}
