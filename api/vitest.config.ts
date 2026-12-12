@@ -52,10 +52,10 @@ export default defineConfig({
       // CI enforces these floors with test:coverage, including the real-MySQL
       // suites. The fast database-free tier intentionally skips that behavior.
       thresholds: {
-        branches: 73,
-        functions: 74,
-        lines: 65,
-        statements: 65,
+        branches: 76,
+        functions: 82,
+        lines: 85,
+        statements: 82,
       },
     },
     pool: 'forks',

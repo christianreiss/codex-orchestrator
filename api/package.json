@@ -14,7 +14,7 @@
     "migrate": "tsx src/db/migrate-cli.ts",
     "migrate:check": "tsx src/db/migrate-cli.ts --check",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 142",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:contract": "vitest run test/contract",
