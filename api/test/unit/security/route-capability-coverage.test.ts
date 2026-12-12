@@ -51,7 +51,7 @@ afterEach(async () => {
 });
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-/** The committed admin bundle, so the static mount registers its wildcard. */
+/** The served admin directory, so the static mount registers its wildcard. */
 const STATIC_ROOT = resolve(HERE, '../../../../public/admin');
 
 /**
@@ -142,11 +142,12 @@ describe('route capability coverage', () => {
   });
 
   it('carries no inventory entry for a route that is no longer registered', async () => {
-    // Booted *with* the committed bundle, so the static mount registers its
-    // wildcard for real. Hard-coding that one key instead would mean the
-    // inventory keeps a dead entry, and this test keeps passing, the day the
-    // mount's pattern changes.
-    expect(existsSync(STATIC_ROOT), `no admin bundle at ${STATIC_ROOT}`).toBe(true);
+    // Booted *with* the admin directory, so the static mount registers its
+    // wildcard for real; the tracked manual is enough, no console build is
+    // needed. Hard-coding that one key instead would mean the inventory keeps a
+    // dead entry, and this test keeps passing, the day the mount's pattern
+    // changes.
+    expect(existsSync(STATIC_ROOT), `no admin directory at ${STATIC_ROOT}`).toBe(true);
     const routes = await registeredRoutes(STATIC_ROOT);
     const live = new Set(routes.map((route) => routeKey(route.method, route.url)));
     expect(live, 'the static mount did not register its wildcard').toContain('GET /admin/*');

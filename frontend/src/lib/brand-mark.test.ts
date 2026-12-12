@@ -8,7 +8,6 @@ const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const FRONTEND = resolve(ROOT, "frontend");
 const COMPONENT = resolve(FRONTEND, "src/lib/components/brand/BrandMark.svelte");
 const FAVICON = resolve(FRONTEND, "static/favicon.svg");
-const PUBLIC_FAVICON = resolve(ROOT, "public/admin/favicon.svg");
 const ERROR_LOGO = resolve(ROOT, "public/admin/error-logo.svg");
 
 const SURFACES = [
@@ -90,9 +89,7 @@ describe("Switchyard brand mark", () => {
     assert.deepEqual(circleGeometry(errorLogo), circleGeometry(component));
   });
 
-  it("commits the exact favicon that the static build publishes", () => {
-    const favicon = readFileSync(FAVICON, "utf8");
-    assert.equal(readFileSync(PUBLIC_FAVICON, "utf8"), favicon);
-    assert.equal(readFileSync(ERROR_LOGO, "utf8"), favicon);
+  it("keeps the error-page logo identical to the favicon the build publishes", () => {
+    assert.equal(readFileSync(ERROR_LOGO, "utf8"), readFileSync(FAVICON, "utf8"));
   });
 });
