@@ -421,7 +421,9 @@ cxx performs deletion locally during idle maintenance, including associated sess
 **Settings → Data retention → Server history** controls database history separately
 from local engine transcripts. Defaults are 14 audit days, 24 hours of inactive
 communication history and seven days of optional quota history. Current quota
-readings and necessary calculation baselines remain protected.
+readings and necessary calculation baselines remain protected. New installations
+start with automatic cleanup on. An installation that never turned it on keeps all
+audit, quota and command history until you activate it here.
 
 Save changes before previewing. The preview distinguishes eligible and retained
 records; retained includes younger data and protected work. Deletion rechecks the

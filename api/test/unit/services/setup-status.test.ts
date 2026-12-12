@@ -11,6 +11,7 @@ import type { Database } from '../../../src/db/client.js';
 import type { Env } from '../../../src/env.js';
 import type { Keyring } from '../../../src/security/keyring.js';
 import { SetupStatusService } from '../../../src/services/setup-status.js';
+import { DEFAULT_SERVER_RETENTION, RETENTION_POLICY_KEY } from '../../../src/services/server-retention/policy.js';
 import { SETUP_WIZARD_STATE_KEY } from '../../../src/services/setup-wizard.js';
 import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
 import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
@@ -204,5 +205,13 @@ describe('SetupStatusService', () => {
     expect(status.checks.at(-1)).toMatchObject({ id: 'capacity', ok: false, critical: false, detail: expect.stringContaining('8 of 10 rows in versions') });
     expect(status.warnings).toContainEqual(expect.stringMatching(/^Record limit 80 % used/));
     expect((await service(db).readiness()).checks.map((check) => check.id)).not.toContain('capacity');
+  });
+  it.each([true, false])('keeps the cleanup action open while automatic cleanup is off (armed: %s)', async (armed) => {
+    const db = createDbFake(new Map());
+    const policy = { name: RETENTION_POLICY_KEY, version: JSON.stringify({ ...DEFAULT_SERVER_RETENTION, armed }), updatedAt: '2026-12-12T00:00:00Z' };
+    const store = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, { versions: [policy] }));
+    bindOwnerRuntime(db as unknown as Database, { state: store, assertOwner() {} } as unknown as OwnerRuntime);
+    const status = await service(db).status();
+    expect(status.next_actions.find((action) => action.id === 'server_cleanup')).toMatchObject({ complete: armed, href: '/admin/settings?group=retention' });
   });
 });

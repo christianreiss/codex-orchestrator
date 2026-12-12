@@ -26,6 +26,7 @@ import { createSetupWizardService, type SetupWizardState } from './setup-wizard.
 import { ENGINE_CODEX, ENGINE_LABELS, type Engine } from '../util/engine.js';
 import { ALL_ENGINES_ENABLED, readFleetEngineState } from './engine-switch.js';
 import { ownerStateWarnings, type OwnerStateWarning } from '../control-plane/state/limits.js';
+import { serverRetentionPolicy } from './server-retention/policy.js';
 import { ownerRuntimeFor, type OwnerRuntime } from '../control-plane/state/runtime.js';
 import { createRunnerValidationService, enabledProviderAccountIds, resolvePooledCanonicalPayload } from './runner-validation.js';
 
@@ -188,6 +189,13 @@ export class SetupStatusService {
       },
       { id: 'first_host', complete: hostRows.length > 0, label: 'Register the first host', href: '/admin/hosts?dialog=new-host' },
       { id: 'first_sync', complete: syncedHosts > 0, label: 'Confirm the first successful host sync', href: '/admin/hosts' },
+      // On from the start on new installations; an upgraded one decides for itself.
+      ...(owner ? [{
+        id: 'server_cleanup',
+        complete: serverRetentionPolicy(owner.state.snapshot()).armed,
+        label: 'Turn on automatic cleanup of audit, quota and command history',
+        href: '/admin/settings?group=retention',
+      }] : []),
     ];
 
     return {

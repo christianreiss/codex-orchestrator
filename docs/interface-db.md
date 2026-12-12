@@ -561,7 +561,10 @@ are hydrated once and updated transactionally, including history retention.
 
 `server_retention_policy_v1` in versions stores validated `audit_days` (14),
 `history_hours` (seeded from the existing portal environment, normally 24),
-`quota_days` (7), and `armed` (false until compatible code is deployed).
+`quota_days` (7), and `armed` (automatic cleanup of audit, quota and receipt history). The first boot
+stores the row: `armed` is true on a new installation (no admin user and no host
+besides the server's own) and false on an existing one, so an upgrade never starts
+deleting. While it is off, setup status keeps the next action `server_cleanup` open.
 `server_retention_run_v1` retains one run/status record, not a growing run history.
 The deadline index is refreshed on policy changes; no background polling discovers
 old rows. Audit/admin-event deletion preserves engine actors and the admin-event

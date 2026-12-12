@@ -37,7 +37,7 @@ function* uses(usage: StateMetadataUsage, limits: OwnerStateLimits): Generator<O
 }
 
 const PROJECT_ADVICE = 'Delete project files, changelog entries or whole projects that are no longer needed.';
-const HISTORY_ADVICE = 'Turn on automatic cleanup or shorten its history period under Policies, Server retention.';
+const HISTORY_ADVICE = 'Shorten the inactive history period under Settings, Data retention.';
 const AGED_ADVICE = 'Entries leave 90 days after their last use.';
 /** What an operator can do about a table, by the start of its name. */
 const ADVICE: ReadonlyArray<readonly [prefix: string, advice: string]> = [
