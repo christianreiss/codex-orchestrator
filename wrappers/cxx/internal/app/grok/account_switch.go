@@ -1,6 +1,22 @@
 package grok
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
+)
+
+// authStatusObserver applies what the communicator reports during a session.
+func authStatusObserver(pool *accountpool.Context, fatal func()) func(communicator.AuthStatus) {
+	var signal accountpool.SwitchSignal
+	return func(status communicator.AuthStatus) {
+		if status.Fatal {
+			fatal()
+		}
+		signal.Observe(pool, status.SwitchSignal)
+	}
+}
 
 // authWatch is the launch's auth readiness (communicator WatchAuth, or the
 // direct readiness loop) as something a live account switch can stop and

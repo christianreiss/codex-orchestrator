@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
@@ -240,6 +241,17 @@ func (c *Context) Poke() {
 	c.mu.Lock()
 	c.pokeLocked()
 	c.mu.Unlock()
+}
+
+// SwitchSignal follows the count of pushed account_switch frames in a launch's
+// auth status. A new count asks for a heartbeat now, so the directive is fetched
+// without waiting for the next regular one.
+type SwitchSignal struct{ last atomic.Int64 }
+
+func (s *SwitchSignal) Observe(pool *Context, count int64) {
+	if s.last.Swap(count) != count {
+		pool.Poke()
+	}
 }
 
 // OnAdopt registers the callback run after a sibling's switch was adopted.

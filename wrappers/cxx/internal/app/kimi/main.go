@@ -19,7 +19,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -945,7 +944,7 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 	// The readiness loop and the communicator auth watch pin the account they
 	// started with; an account switch pauses them across the commit and
 	// starts them again on the new binding (syncWatch).
-	var switchSignal atomic.Int64
+	var switchSignal accountpool.SwitchSignal
 	watch := &syncWatch{start: func() func() {
 		if communicator.SyncManaged(client.BaseURL) {
 			account, session := pool.Binding()
@@ -958,9 +957,7 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 					stopSession(errKimiAuthEnded)
 				}
 				// A pushed account_switch frame: heartbeat now for the directive.
-				if previous := switchSignal.Swap(status.SwitchSignal); previous != status.SwitchSignal {
-					pool.Poke()
-				}
+				switchSignal.Observe(pool, status.SwitchSignal)
 			}, func(c context.Context) func() {
 				refreshCtx, cancel := context.WithCancel(c)
 				done := make(chan struct{})

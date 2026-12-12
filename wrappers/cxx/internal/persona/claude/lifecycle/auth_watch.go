@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/orchestrator"
 )
@@ -62,16 +63,13 @@ func startMidSessionAuthUpload(
 	if communicator.SyncManaged(client.BaseURL) {
 		path, _ := claude.AuthPath()
 		account, sessionID := client.Pool.Binding()
-		var switchSignal int64
+		var switchSignal accountpool.SwitchSignal
 		stop, err := communicator.WatchAuth(ctx, client.BaseURL, "claude", path, account, sessionID, "", func(status communicator.AuthStatus) {
 			if status.HostSecure != nil && session != nil {
 				_ = session.SetPurgeOnLastExitContext(ctx, !*status.HostSecure)
 			}
 			// A pushed account_switch frame: heartbeat now for the directive.
-			if status.SwitchSignal != switchSignal {
-				switchSignal = status.SwitchSignal
-				client.Pool.Poke()
-			}
+			switchSignal.Observe(client.Pool, status.SwitchSignal)
 		}, func(c context.Context) func() { return startMidSessionAuthUpload(c, client, logger, before, session) })
 		if err == nil {
 			return stop

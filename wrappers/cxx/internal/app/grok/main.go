@@ -998,6 +998,13 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 			}
 		}
 	}
+	observeStatus := authStatusObserver(pool, func() {
+		select {
+		case authFailure <- errGrokAuthEnded:
+		default:
+		}
+		stopSession(errGrokAuthEnded)
+	})
 	watch.start = func() func() {
 		watchCtx, cancelWatch := context.WithCancel(sessionCtx)
 		watchDone := make(chan struct{})
@@ -1006,15 +1013,7 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 			if communicator.SyncManaged(client.BaseURL) {
 				// Bound to the current binding: a live switch restarts it.
 				account, session := pool.Binding()
-				stopWatch, err := communicator.WatchAuth(communicator.WithSyncConfig(watchCtx, cfg), client.BaseURL, "grok", "", account, session, rt.Socket, func(status communicator.AuthStatus) {
-					if status.Fatal {
-						select {
-						case authFailure <- errGrokAuthEnded:
-						default:
-						}
-						stopSession(errGrokAuthEnded)
-					}
-				}, func(c context.Context) func() {
+				stopWatch, err := communicator.WatchAuth(communicator.WithSyncConfig(watchCtx, cfg), client.BaseURL, "grok", "", account, session, rt.Socket, observeStatus, func(c context.Context) func() {
 					refreshCtx, cancel := context.WithCancel(c)
 					done := make(chan struct{})
 					go func() { defer close(done); runReadiness(refreshCtx) }()

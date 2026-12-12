@@ -1411,7 +1411,8 @@ inspection still works. Unverified or missing server credentials, changed or
 absent account binding, missing local credentials and logout intent remain fenced
 with diagnostics. Adoption performs no cross-account switch or implicit logout recovery; a
 live Claude account switch is a separate, server-requested flow (`account_switch` frame, see
-`docs/interface-clx.md` → Multiple provider accounts).
+`docs/interface-clx.md` → Multiple provider accounts). On all four engines the pushed frame makes
+a running session fetch the switch directive at once instead of with its next regular heartbeat.
 Grok rejects this command explicitly: subscription credentials are server-owned.
 
 Malformed pending markers, including valid JSON without a lower-case SHA256
