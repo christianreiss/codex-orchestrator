@@ -153,6 +153,7 @@ beforeEach(() => {
   portal.sessions = [session(S1), session(S2), session(S3)];
 });
 afterEach(async () => {
+  vi.useRealTimers();
   await Promise.all(apps.map((app) => app.close()));
   apps = [];
   communicatorRegistry.reset();
@@ -316,14 +317,18 @@ describe('owner control negotiation and POST /admin/communicators/:id/terminate'
 
   it('says "unacknowledged" when the owner never answers, and leaves the connection alone', async () => {
     const app = await build('owner', true);
-    const { ws, id } = await owner(app, 'silent');
-    const res = await post(app, id, { client_message_id: randomUUID() });
+    const { ws, id, frames } = await owner(app, 'silent');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const pending = post(app, id, { client_message_id: randomUUID() }).then((response) => response);
+    while (!frames.some((frame) => frame.type === 'terminate')) await new Promise((resolve) => setImmediate(resolve));
+    await vi.advanceTimersByTimeAsync(5_000);
+    const res = await pending;
     expect(res.statusCode).toBe(200);
     expect((res.json().data ?? res.json())).toMatchObject({ outcome: 'unacknowledged', acknowledged: false, connection_closed: false });
     expect(communicatorRegistry.has(id)).toBe(true);
     expect(communicatorRegistry.get(id)!.closing).toBe(false);
     ws.close();
-  }, 15_000);
+  });
 
   it('reports a refusal', async () => {
     const app = await build('owner', true);
