@@ -301,10 +301,8 @@ Response (failure):
 ```
 
 Behavior details:
-- API-key payloads POST to `${ANTHROPIC_API_BASE}/v1/messages` (default
-  `https://api.anthropic.com/v1/messages`) with `model:
-  "claude-haiku-4-5-20251001"`, `max_tokens: 16`, and a one-line "Reply Banana"
-  probe prompt.
+- API-key payloads are checked by listing `${ANTHROPIC_API_BASE}/v1/models?limit=1`:
+  no model name to keep current, no tokens spent. A model list answers `ok`.
 - Claude Code OAuth payloads create a temp `$HOME` under `RUNNER_HOME_PARENT`,
   project the canonical envelope onto the native `claudeAiOauth`-only
   `~/.claude/.credentials.json` shape, clear `ANTHROPIC_API_KEY`, and run
@@ -316,7 +314,7 @@ Behavior details:
   definitive credential rejection. If Claude clears the temporary native file
   while returning that error, the API routes the host into canonical repair or
   interactive login instead of treating the empty file as an unsafe rotation.
-- `status` is `ok` only when the API/CLI response contains `banana`
+- For the CLI, `status` is `ok` only when its response contains `banana`
   (case-insensitive), or when the CLI exits non-zero with a subscription usage
   limit ("You've hit your weekly limit · resets …", "usage limit
   reached|<epoch>"): the provider checks the limit only after authenticating

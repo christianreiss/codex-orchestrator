@@ -655,21 +655,18 @@ class RunnerAppTest(unittest.TestCase):
             self.assertEqual("unchanged", result["auth_readback"])
             self.assertNotIn("updated_auth", result)
 
-    def test_claude_api_probe_uses_active_inexpensive_model(self):
+    def test_claude_api_probe_names_no_model_and_spends_no_tokens(self):
         payload = runner_app.VerifyRequest(
             auth_json={"api_key": "sk-ant-api03-test-key"}, timeout_seconds=2,
         )
-        response = runner_app.httpx.Response(200, json={
-            "content": [{"type": "text", "text": "Banana"}],
-        })
-        with patch.object(runner_app.httpx, "post", return_value=response) as post, \
-             patch.object(runner_app, "_claude_version", return_value="2.1.296"):
-            result = runner_app._run_claude_probe(payload)
-        self.assertEqual("ok", result["status"])
-        self.assertTrue(result["definitive"])
-        self.assertEqual("claude-haiku-4-5-20251001", post.call_args.kwargs["json"]["model"])
-        self.assertEqual(16, post.call_args.kwargs["json"]["max_tokens"])
-        self.assertNotIn("thinking", post.call_args.kwargs["json"])
+        for body, status in (({"data": [], "has_more": False}, "ok"), ({"page": "proxy login"}, "fail")):
+            with self.subTest(body=body), \
+                    patch.object(runner_app.httpx, "get", return_value=runner_app.httpx.Response(200, json=body)) as get, \
+                    patch.object(runner_app, "_claude_version", return_value="2.1.296"):
+                result = runner_app._run_claude_probe(payload)
+            self.assertEqual((status, status == "ok"), (result["status"], result["definitive"]))
+            self.assertTrue(get.call_args.args[0].endswith("/v1/models"))
+            self.assertNotIn("claude-", str(get.call_args))
 
     def test_claude_probe_treats_rate_limit_as_valid_auth(self):
         class Payload:
@@ -683,20 +680,20 @@ class RunnerAppTest(unittest.TestCase):
             def json(self):
                 return {"error": {"type": "rate_limit_error", "message": "Error"}}
 
-        original_post = runner_app.httpx.post
+        original_get = runner_app.httpx.get
         original_version = runner_app._claude_version
         captured = {}
 
-        def fake_post(url, headers, json, timeout):
+        def fake_get(url, params, headers, timeout):
             captured["headers"] = headers
             return Response()
 
-        runner_app.httpx.post = fake_post
+        runner_app.httpx.get = fake_get
         runner_app._claude_version = lambda: "1.0.0"
         try:
             result = runner_app._run_claude_probe(Payload())
         finally:
-            runner_app.httpx.post = original_post
+            runner_app.httpx.get = original_get
             runner_app._claude_version = original_version
 
         self.assertEqual("ok", result["status"])
@@ -719,7 +716,7 @@ class RunnerAppTest(unittest.TestCase):
             def json(self):
                 return {"error": {"type": self.error_type, "message": "Error"}}
 
-        original_post = runner_app.httpx.post
+        original_get = runner_app.httpx.get
         original_version = runner_app._claude_version
         runner_app._claude_version = lambda: "1.0.0"
         try:
@@ -731,7 +728,7 @@ class RunnerAppTest(unittest.TestCase):
                 (400, "invalid_request_error", False),
             ):
                 with self.subTest(status_code=status_code, error_type=error_type):
-                    runner_app.httpx.post = (
+                    runner_app.httpx.get = (
                         lambda *args, _status=status_code, _type=error_type, **kwargs:
                         Response(_status, _type)
                     )
@@ -739,7 +736,7 @@ class RunnerAppTest(unittest.TestCase):
                     self.assertEqual("fail", result["status"])
                     self.assertEqual(expected, result["definitive"])
         finally:
-            runner_app.httpx.post = original_post
+            runner_app.httpx.get = original_get
             runner_app._claude_version = original_version
 
     def test_claude_oauth_probe_uses_native_cli(self):
@@ -1483,7 +1480,7 @@ class RunnerResponseContractTest(unittest.TestCase):
         self._original_secret = runner_app.RUNNER_SHARED_SECRET
         self._original_run = runner_app.subprocess.run
         self._original_prompt_process = runner_app.run_prompt_process
-        self._original_post = runner_app.httpx.post
+        self._original_get = runner_app.httpx.get
         self._original_engine_exec = runner_app._run_engine_exec
         runner_app.RUNNER_SHARED_SECRET = "runner-secret"
 
@@ -1491,7 +1488,7 @@ class RunnerResponseContractTest(unittest.TestCase):
         runner_app.RUNNER_SHARED_SECRET = self._original_secret
         runner_app.subprocess.run = self._original_run
         runner_app.run_prompt_process = self._original_prompt_process
-        runner_app.httpx.post = self._original_post
+        runner_app.httpx.get = self._original_get
         runner_app._run_engine_exec = self._original_engine_exec
 
     def stub_subprocess(self, on_exec):
@@ -1510,12 +1507,12 @@ class RunnerResponseContractTest(unittest.TestCase):
     def stub_anthropic(self, outcome):
         """Answer the Anthropic HTTP probe with `outcome`, or raise it."""
 
-        def fake_post(url, headers, json, timeout):
+        def fake_get(url, params, headers, timeout):
             if isinstance(outcome, Exception):
                 raise outcome
             return outcome
 
-        runner_app.httpx.post = fake_post
+        runner_app.httpx.get = fake_get
 
     def stub_engine_exec(self, returncode, stdout):
         """Answer the drafting exec with `stdout`; the version probe stays stubbed."""

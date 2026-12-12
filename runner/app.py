@@ -601,29 +601,19 @@ def _run_claude_probe(payload) -> dict:
     version = _claude_version()
     start = time.perf_counter()
     try:
-        resp = httpx.post(
-            f"{ANTHROPIC_API_BASE}/v1/messages",
-            headers={
-                **_anthropic_auth_headers(token),
-                "anthropic-version": "2023-06-01",
-                "content-type": "application/json",
-            },
-            json={
-                "model": "claude-haiku-4-5-20251001",
-                "max_tokens": 16,
-                "messages": [{"role": "user", "content": "Reply Banana if this works."}],
-            },
+        # The model list needs a valid key and no model name: naming one would
+        # fail every key on the day that model retires.
+        resp = httpx.get(
+            f"{ANTHROPIC_API_BASE}/v1/models",
+            params={"limit": 1},
+            headers={**_anthropic_auth_headers(token), "anthropic-version": "2023-06-01"},
             timeout=timeout,
         )
         latency_ms = int((time.perf_counter() - start) * 1000)
 
         if resp.status_code == 200:
             body = resp.json()
-            text = ""
-            for block in body.get("content", []):
-                if block.get("type") == "text":
-                    text += block.get("text", "")
-            ok = "banana" in text.lower()
+            ok = isinstance(body, dict) and isinstance(body.get("data"), list)
             result = {
                 "status": "ok" if ok else "fail",
                 "latency_ms": latency_ms,
@@ -633,10 +623,9 @@ def _run_claude_probe(payload) -> dict:
                 "claude_version": version,
             }
             if not ok:
-                result["reason"] = f"unexpected response: {text[:200]}"
+                result["reason"] = f"unexpected response: {resp.text[:200]}"
             return result
 
-        latency_ms = int((time.perf_counter() - start) * 1000)
         error_text = resp.text[:400]
         error_type = ""
         try:
@@ -658,8 +647,7 @@ def _run_claude_probe(payload) -> dict:
                 "reason": "Anthropic accepted the credential but returned rate_limit_error",
                 "claude_version": version,
             }
-        # A permission error can be model/account policy (the probe model may
-        # be unavailable) rather than bad credentials. Only Anthropic's
+        # A permission error can be account policy rather than bad credentials. Only Anthropic's
         # authentication_error/401 is safe to turn into a fleet-wide auth
         # failure.
         auth_rejected = resp.status_code == 401 or (

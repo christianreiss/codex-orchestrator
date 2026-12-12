@@ -28,7 +28,7 @@ new route has to be documented here before it can ship.
 - `POST /verify` validates Codex credentials. Body: `auth_json` (required object) and `timeout_seconds` (optional float).
 - `POST /verify-kimi` validates canonical Kimi subscription credentials with access-only `GET {base_url}/usages`, without redirects or OAuth refresh; the access-only projection includes the canonical numeric expiry for the runner lifetime check. The refresh grant stays on the API. This route returns `kimi_version` and `auth_readback: "unchanged"`. Never returns `updated_auth`.
 - `POST /verify-grok` validates modern Grok subscription OIDC through the fixed read-only user metadata endpoint, without native execution or OAuth refresh. Same request body as `/verify`; returns `grok_version` and allowlisted provider metadata. Legacy web-login and metered API-key auth are rejected.
-- `POST /verify-claude` validates Claude credentials. Same body as `/verify`. Native Claude Code OAuth/account-login payloads use the Claude CLI; genuine Anthropic API keys use the Messages API.
+- `POST /verify-claude` validates Claude credentials. Same body as `/verify`. Native Claude Code OAuth/account-login payloads use the Claude CLI; genuine Anthropic API keys are checked by listing the models (`/v1/models`), which needs no model name and spends no tokens.
 - `POST /refresh-claude` and `POST /refresh-codex` spend a Claude or Codex refresh token exactly once, through the provider token endpoint the pinned CLI uses, and return the rotated payload as `updated_auth` with `outcome` (`refreshed` | `invalid_grant` | `rotated_elsewhere` | `unavailable`) and `consumed` (`true` | `false` | `null`). Body: `auth_json` (required object, refresh token included) and `timeout_seconds` (optional float, default 15). Only the API's fenced refresh-spend service (`api/src/services/account-refresh-spend.ts`) calls them; see `runner/README.md` and docs/interface-api.md → Account switch safety.
 - `POST /skills/generate` generates a structured skill draft. Body: `auth_json` (required object), `prompt` (required string), optional `slug_hint`, optional `engine`, and optional `timeout_seconds`.
 - `POST /skills/assist` revises a structured skill draft from a conversation. Body: `auth_json` (required object), `messages` (required array), `skill` (required object), optional `mode`, optional `slug_locked`, optional `engine`, and optional `timeout_seconds`.
@@ -189,9 +189,10 @@ after a detached Claude daemon outlives its spawning wrapper. Other hosts run no
 worker (cxx 0.9.82, [host runtime policy](host-runtime-policy.md)); such a
 change is uploaded at the next wrapper run. It submits changes through
 the normal guarded `clx auth-upload` path; no runner receives the refresh token.
-Genuine API keys use a
-direct Anthropic request; only HTTP 401/`authentication_error` is a definitive
-failure, while permission/model/server failures are not.
+Genuine API keys are checked by listing `/v1/models`: a valid key always may list
+models, and no model name has to stay current. Only HTTP
+401/`authentication_error` is a definitive failure, while permission and server
+failures are not; `429 rate_limit_error` proves the key (`auth_limited`).
 Claude credential selection is `claudeAiOauth.accessToken`, top-level API-key
 aliases, nested `tokens` API-key aliases, then the derived `auths` entry.
 `sk-ant-oat...` outside a non-empty native OAuth object is rejected.
@@ -376,7 +377,7 @@ instead.
 - `CODEX_SYNC_BASE_URL` (runner container): used by runner probe process; fallback in runner code is `http://api`.
 - `RUNNER_HOME_PARENT` (runner container): parent directory for isolated temp homes used by runner Codex calls. The bundled image sets this to `/dev/shm`.
 - `RUNNER_CODEX_PROBE_MODEL` (runner container): model passed as `--model` to the Codex "Reply Banana" probe. Code default: `gpt-6-astra`; a value that is blank after trimming drops the flag and lets the CLI pick.
-- `ANTHROPIC_API_BASE` (runner container): base URL the direct API-key half of `POST /verify-claude` posts to. Code default: `https://api.anthropic.com`, with trailing slashes stripped.
+- `ANTHROPIC_API_BASE` (runner container): base URL of the API-key half of `POST /verify-claude`. Code default: `https://api.anthropic.com`, with trailing slashes stripped.
 - `RUNNER_SHARED_SECRET` (runner container): validates incoming `X-Runner-Auth` for every POST — `/verify`, `/verify-claude`, `/refresh-claude`, `/refresh-codex`, `/skills/generate`, `/skills/assist`, `/projects/assist`, and `/exec`.
 - `RUNNER_DEBUG_DUMP_AUTH` + `RUNNER_ALLOW_SECRET_DUMP` (runner container): both must be `1` to allow `/tmp/last-auth.json` writes; still disabled when `APP_ENV=production`.
 
