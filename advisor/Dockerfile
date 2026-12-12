@@ -1,7 +1,9 @@
 # Fleet Advisor: the stack's server-owned host whose only job is `cxx daemon run`.
 # python3 runs the bootstrap; git and curl serve the advisor's own tooling.
 # Advisor sessions are ordinary daemon sessions; see docs/interface-api.md#fleet-advisor.
-FROM debian:bookworm-slim
+# Pinned by multi-arch index digest; refreshed by scripts/update-base-images.sh.
+ARG DEBIAN_IMAGE=debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+FROM ${DEBIAN_IMAGE}
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git python3 python3-pil tini procps \

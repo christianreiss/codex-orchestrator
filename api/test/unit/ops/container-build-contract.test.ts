@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, chmodSync, statSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../../..');
 
@@ -15,6 +15,11 @@ const REPO_ROOT = resolve(import.meta.dirname, '../../../..');
  * and `FROM node:22-alpine` meant "whatever that tag pointed at this morning".
  */
 const DOCKERFILES = ['Dockerfile', 'api/Dockerfile', 'runner/Dockerfile'] as const;
+/** Every service image: a Dockerfile in the root or in a top-level directory. */
+const IMAGE_DOCKERFILES = ['.', ...readdirSync(REPO_ROOT)]
+  .map((directory) => join(directory, 'Dockerfile'))
+  .filter((rel) => existsSync(resolve(REPO_ROOT, rel)))
+  .sort();
 const NODE_DOCKERFILES = ['Dockerfile', 'api/Dockerfile'] as const;
 
 describe('runtime artifacts from restricted checkouts', () => {
@@ -77,7 +82,12 @@ function fromImages(text: string): string[] {
 }
 
 describe('every image is built from a pinned base', () => {
-  it.each(DOCKERFILES)('%s pins each FROM by digest', (rel) => {
+  it('finds the service images', () => {
+    expect(IMAGE_DOCKERFILES).toEqual(expect.arrayContaining([...DOCKERFILES]));
+    expect(IMAGE_DOCKERFILES.length).toBeGreaterThan(DOCKERFILES.length);
+  });
+
+  it.each(IMAGE_DOCKERFILES)('%s pins each FROM by digest', (rel) => {
     const images = fromImages(read(rel));
     expect(images.length).toBeGreaterThan(0);
     const unpinned = images.filter((image) => !image.includes('@sha256:') && !isStageName(image));
@@ -133,7 +143,7 @@ describe('node images install deterministically', () => {
 });
 
 describe('images drop root', () => {
-  it.each(DOCKERFILES)('%s ends as an unprivileged numeric user', (rel) => {
+  it.each(IMAGE_DOCKERFILES)('%s ends as an unprivileged user', (rel) => {
     const users = instructions(read(rel))
       .filter((line) => /^USER\s+/.test(line))
       .map((line) => line.replace(/^USER\s+/, '').trim());
@@ -182,10 +192,13 @@ describe('the base-image pins have a maintained update path', () => {
     expect(existsSync(resolve(REPO_ROOT, script))).toBe(true);
   });
 
-  it('names every Dockerfile it is responsible for', () => {
+  it.each(IMAGE_DOCKERFILES)('repins every base image argument of %s', (rel) => {
     const text = read(script);
-    for (const rel of DOCKERFILES) {
-      expect(text, `${script} does not update ${rel}`).toContain(rel);
+    const pins = Object.entries(buildArgs(read(rel))).filter(([, value]) => value?.includes('@sha256:'));
+    expect(pins.length, `${rel} declares no pinned base image argument`).toBeGreaterThan(0);
+    for (const [name, value] of pins) {
+      const image = value!.split('@')[0]!;
+      expect(text, `${script} does not update ${name} in ${rel}`).toContain(`repin_image ${rel} ${name} "${image}" `);
     }
   });
 });

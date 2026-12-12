@@ -1,4 +1,6 @@
-FROM node:22-bookworm-slim AS build
+# Pinned by multi-arch index digest; refreshed by scripts/update-base-images.sh.
+ARG NODE_IMAGE=node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
+FROM ${NODE_IMAGE} AS build
 WORKDIR /opt/slop
 # Pinned slop-detector source (see vendor/VENDOR.md); only scan/report/rubric run here.
 COPY vendor/slop-detector/package.json vendor/slop-detector/package-lock.json vendor/slop-detector/tsconfig.json ./
@@ -7,7 +9,7 @@ RUN npm ci --no-audit --no-fund
 COPY vendor/slop-detector/src ./src
 RUN npx tsc && npm prune --omit=dev
 
-FROM node:22-bookworm-slim
+FROM ${NODE_IMAGE}
 WORKDIR /opt/slop
 COPY --from=build /opt/slop/node_modules ./node_modules
 COPY --from=build /opt/slop/dist ./dist

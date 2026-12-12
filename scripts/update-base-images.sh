@@ -10,6 +10,8 @@
 #   api/Dockerfile      — node base image digest
 #   runner/Dockerfile   — python base image digest, Codex asset SHA256s,
 #                         Node tarball SHA256s
+#   media-worker/Dockerfile, slop-worker/Dockerfile, advisor/Dockerfile
+#                       — base image digest
 #
 # Requires: skopeo (or docker/podman with `manifest inspect`), curl, jq.
 set -euo pipefail
@@ -28,6 +30,9 @@ cd "$ROOT"
 
 NODE_IMAGE_REF="docker.io/library/node:22-alpine"
 PYTHON_IMAGE_REF="docker.io/library/python:3.12-slim"
+MEDIA_PYTHON_IMAGE_REF="docker.io/library/python:3.12-slim-bookworm"
+SLOP_NODE_IMAGE_REF="docker.io/library/node:22-bookworm-slim"
+ADVISOR_DEBIAN_IMAGE_REF="docker.io/library/debian:bookworm-slim"
 
 need() {
   command -v "$1" >/dev/null 2>&1 || { echo "missing required tool: $1" >&2; exit 1; }
@@ -76,6 +81,14 @@ echo "python base image:"
 PYTHON_DIGEST="$(index_digest "$PYTHON_IMAGE_REF")"
 repin_image runner/Dockerfile PYTHON_IMAGE "python:3.12-slim" "$PYTHON_DIGEST"
 
+echo "worker base images:"
+MEDIA_PYTHON_DIGEST="$(index_digest "$MEDIA_PYTHON_IMAGE_REF")"
+repin_image media-worker/Dockerfile PYTHON_IMAGE "python:3.12-slim-bookworm" "$MEDIA_PYTHON_DIGEST"
+SLOP_NODE_DIGEST="$(index_digest "$SLOP_NODE_IMAGE_REF")"
+repin_image slop-worker/Dockerfile NODE_IMAGE "node:22-bookworm-slim" "$SLOP_NODE_DIGEST"
+ADVISOR_DEBIAN_DIGEST="$(index_digest "$ADVISOR_DEBIAN_IMAGE_REF")"
+repin_image advisor/Dockerfile DEBIAN_IMAGE "debian:bookworm-slim" "$ADVISOR_DEBIAN_DIGEST"
+
 echo "runner Node tarballs:"
 NODE_VERSION="$(arg_value runner/Dockerfile NODE_VERSION)"
 SHASUMS="$(curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt")"
@@ -99,4 +112,4 @@ for pair in "AMD64:CODEX_ASSET_AMD64" "ARM64:CODEX_ASSET_ARM64"; do
 done
 
 echo
-echo "Done. Review 'git diff' and rebuild both images before committing."
+echo "Done. Review 'git diff' and rebuild the changed images before committing."
