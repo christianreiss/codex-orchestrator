@@ -20,11 +20,6 @@ __pycache__/
 # wrappers/ resolves HERE instead — never commit those binaries.
 /store/
 
-# Forge: local continuous-improvement tooling. Operates ON this repo but is not
-# part of the product that ships to the fleet — tool, runtime state, knowledge
-# and run transcripts all stay out of git.
-/improver/
-
 /.playwright-mcp/
 
 # Local test caches, reports, and one-off development builds.
