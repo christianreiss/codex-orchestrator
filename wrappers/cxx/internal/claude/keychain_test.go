@@ -150,8 +150,8 @@ func TestInsecurePurgeRemovesKeychainLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := session.CloseAndPurgeIfLast(); err == nil || !strings.Contains(err.Error(), "security exit 36") {
-		t.Fatalf("keychain residue not reported: %v", err)
+	if _, err := session.CloseAndPurgeIfLast(); err == nil || !strings.Contains(err.Error(), "security exit 36") || *calls != 1 {
+		t.Fatalf("keychain residue not reported: err=%v keychain removals=%d", err, *calls)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".claude", ".credentials.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("credential file survived: %v", err)

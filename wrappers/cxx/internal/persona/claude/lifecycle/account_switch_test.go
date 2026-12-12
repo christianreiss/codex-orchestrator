@@ -48,7 +48,6 @@ type switchRecorder struct {
 	// flag is the scope's repair flag.
 	flag       bool
 	writeSeq   []string // "ok", "cas", "busy"
-	matchAfter int
 	doneReason string
 }
 

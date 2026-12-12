@@ -206,14 +206,9 @@ func claudeBinaryName(goos string) string {
 	return "claude"
 }
 
-// extractClaudeBinary writes only package/claude; every other entry is ignored,
-// so the archive can never place a file outside dest.
-func extractClaudeBinary(tarball, dest string) error {
-	return extractClaudeBinaryFor(runtime.GOOS, tarball, dest)
-}
-
-// extractClaudeBinaryFor accepts package/claude, or package/claude.exe on
-// Windows only.
+// extractClaudeBinaryFor writes only package/claude (package/claude.exe on
+// Windows); every other entry is ignored, so the archive can never place a file
+// outside dest.
 func extractClaudeBinaryFor(goos, tarball, dest string) error {
 	member := "package/" + claudeBinaryName(goos)
 	f, err := os.Open(tarball)
