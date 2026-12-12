@@ -66,12 +66,9 @@ export interface PasskeyOwner {
   name: string;
 }
 
+/** A Fastify request: `host` and `protocol` already follow the proxy rule. */
 export interface WebAuthnRequestContext {
-  headers?: {
-    host?: string | string[];
-    'x-forwarded-host'?: string | string[];
-    'x-forwarded-proto'?: string | string[];
-  };
+  host?: string;
   protocol?: string;
 }
 
@@ -507,29 +504,19 @@ export class AdminPasskeyService {
   }
 
   private requestHost(req?: WebAuthnRequestContext): string | null {
-    const forwarded = this.env.TRUST_X_FORWARDED ? this.headerOne(req?.headers?.['x-forwarded-host']) : null;
-    const candidate = forwarded ?? this.headerOne(req?.headers?.host);
-    if (!candidate) return null;
-    const first = candidate.split(',')[0]?.trim();
-    if (!first) return null;
+    const host = req?.host?.trim();
+    if (!host) return null;
     try {
-      const parsed = new URL(`http://${first}`);
+      const parsed = new URL(`http://${host}`);
       return parsed.hostname || null;
     } catch {
-      return first.split(':')[0]?.trim() || null;
+      return host.split(':')[0]?.trim() || null;
     }
   }
 
   private requestProtocol(req: WebAuthnRequestContext | undefined, host: string): 'http' | 'https' {
-    const forwarded = this.env.TRUST_X_FORWARDED ? this.headerOne(req?.headers?.['x-forwarded-proto']) : null;
-    const candidate = (forwarded ?? req?.protocol ?? '').split(',')[0]?.trim().toLowerCase();
-    if (candidate === 'https' || candidate === 'http') return candidate;
+    if (req?.protocol === 'https' || req?.protocol === 'http') return req.protocol;
     return host === 'localhost' || host === '127.0.0.1' || host === '::1' ? 'http' : 'https';
-  }
-
-  private headerOne(value: string | string[] | undefined): string | null {
-    if (Array.isArray(value)) return value[0] ?? null;
-    return typeof value === 'string' && value.trim() !== '' ? value : null;
   }
 
   private async findById(id: number): Promise<AdminPasskey | null> {

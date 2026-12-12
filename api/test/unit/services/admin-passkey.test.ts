@@ -49,34 +49,9 @@ describe('AdminPasskeyService env accessors', () => {
     expect(svc.origin()).toBe('https://admin.example.test');
   });
 
-  it('derives rpId / origin from trusted forwarded request headers', () => {
-    const svc = makeService({
-      TRUST_X_FORWARDED: true as Env['TRUST_X_FORWARDED'],
-    });
-    const req = {
-      headers: {
-        host: 'internal:8080',
-        'x-forwarded-host': 'codex-auth.uggs.io',
-        'x-forwarded-proto': 'https',
-      },
-      protocol: 'http',
-    };
-    expect(svc.rpId(req)).toBe('codex-auth.uggs.io');
-    expect(svc.origin(req)).toBe('https://codex-auth.uggs.io');
-  });
-
-  it('falls back to the direct request host when forwarded headers are not trusted', () => {
-    const svc = makeService({
-      TRUST_X_FORWARDED: false as Env['TRUST_X_FORWARDED'],
-    });
-    const req = {
-      headers: {
-        host: 'local.example.test:8080',
-        'x-forwarded-host': 'codex-auth.uggs.io',
-        'x-forwarded-proto': 'https',
-      },
-      protocol: 'http',
-    };
+  it('derives rpId / origin from the request when nothing is configured', () => {
+    const svc = makeService({});
+    const req = { host: 'local.example.test:8080', protocol: 'http' };
     expect(svc.rpId(req)).toBe('local.example.test');
     expect(svc.origin(req)).toBe('http://local.example.test');
   });
@@ -108,17 +83,17 @@ it('keeps the parent RP ID and accepts only the configured connector subdomain o
     PUBLIC_BASE_URL: 'https://fleet.example',
     CONNECTOR_PUBLIC_BASE_URL: 'https://connectors.fleet.example',
   });
-  expect(svc.rpId({ headers: { host: 'connectors.fleet.example' } })).toBe('fleet.example');
-  expect(svc.origin({ headers: { host: 'connectors.fleet.example' } })).toBe(
+  expect(svc.rpId({ host: 'connectors.fleet.example' })).toBe('fleet.example');
+  expect(svc.origin({ host: 'connectors.fleet.example' })).toBe(
     'https://connectors.fleet.example',
   );
-  expect(svc.origin({ headers: { host: 'evil.example' } })).toBe('https://fleet.example');
-  expect(svc.origin({ headers: { host: 'other.fleet.example' } })).toBe('https://fleet.example');
+  expect(svc.origin({ host: 'evil.example' })).toBe('https://fleet.example');
+  expect(svc.origin({ host: 'other.fleet.example' })).toBe('https://fleet.example');
   expect(
     makeService({
       PUBLIC_BASE_URL: 'https://fleet.example',
       CONNECTOR_PUBLIC_BASE_URL: 'https://unrelated.example',
-    }).origin({ headers: { host: 'unrelated.example' } }),
+    }).origin({ host: 'unrelated.example' }),
   ).toBe('https://fleet.example');
 });
 
@@ -128,5 +103,5 @@ it('preserves an explicit WebAuthn origin override over connector alias detectio
     CONNECTOR_PUBLIC_BASE_URL: 'https://connectors.fleet.example',
     ADMIN_WEBAUTHN_ORIGIN: 'https://secure.fleet.example',
   });
-  expect(svc.origin({ headers: { host: 'connectors.fleet.example' } })).toBe('https://secure.fleet.example');
+  expect(svc.origin({ host: 'connectors.fleet.example' })).toBe('https://secure.fleet.example');
 });

@@ -4,6 +4,7 @@ import multipart from '@fastify/multipart';
 import { envelopePlugin } from '../../src/http/plugins/envelope.js';
 import { requestIdPlugin } from '../../src/http/plugins/request-id.js';
 import { makeClientIpPlugin } from '../../src/http/plugins/client-ip.js';
+import { trustProxyOption } from '../../src/http/proxy-trust.js';
 import { makeAuthHostPlugin } from '../../src/http/plugins/auth-host.js';
 import { makeAuthAdminPlugin } from '../../src/http/plugins/auth-admin.js';
 import { makeCapabilitiesPlugin } from '../../src/http/plugins/capabilities.js';
@@ -72,7 +73,7 @@ export async function buildAppWithDb(
 
   const app = Fastify({
     logger: false,
-    trustProxy: env.TRUST_X_FORWARDED,
+    trustProxy: trustProxyOption(env),
     logController: new LogController({ disableRequestLogging: true }),
     bodyLimit: 32 * 1024 * 1024,
     routerOptions: { ignoreTrailingSlash: true, caseSensitive: true },

@@ -30,8 +30,7 @@ export async function registerAdminAuthRoutes(
   const mailer = createMailer(env, app.log);
   const passwords = createAdminPasswordService(db, env, auth, events, mailer);
 
-  const clientIp = (req: FastifyRequest): string | null =>
-    (req as FastifyRequest & { clientIp?: string }).clientIp ?? req.ip ?? null;
+  const clientIp = (req: FastifyRequest): string | null => req.clientIp || null;
   const userAgent = (req: FastifyRequest): string | null => {
     const h = req.headers['user-agent'];
     return typeof h === 'string' && h.length > 0 ? h : null;

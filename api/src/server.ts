@@ -40,6 +40,7 @@ import { MattPocockSkillsService } from './services/mattpocock-skills.js';
 import { envelopePlugin } from './http/plugins/envelope.js';
 import { generateRequestId, requestIdPlugin } from './http/plugins/request-id.js';
 import { makeClientIpPlugin } from './http/plugins/client-ip.js';
+import { trustProxyOption } from './http/proxy-trust.js';
 import { makeAuthHostPlugin } from './http/plugins/auth-host.js';
 import { makeAuthAdminPlugin } from './http/plugins/auth-admin.js';
 import { makeCapabilitiesPlugin } from './http/plugins/capabilities.js';
@@ -118,7 +119,7 @@ export async function buildServer() {
   }).catch(async error => { await pool.end(); await shutdownTracing(); await storageOwner.close(); throw error; });
   const app: FastifyInstance = Fastify({
     logger: loggerOptions(env),
-    trustProxy: env.TRUST_X_FORWARDED,
+    trustProxy: trustProxyOption(env),
     logController: new LogController({ disableRequestLogging: true }),
     bodyLimit: 32 * 1024 * 1024,
     routerOptions: { ignoreTrailingSlash: true, caseSensitive: true },
