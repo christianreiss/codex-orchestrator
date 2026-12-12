@@ -25,6 +25,7 @@ const PARTIAL: Readonly<Record<string, { engines: readonly Engine[]; why: string
   'api/src/services/native-config-support.ts#NATIVE_CONFIG_MIN_VERSIONS': { engines: ['codex', 'claude'], why: 'Grok and Kimi derive the minimum from the fields in use' },
   'api/src/services/provider-accounts.ts#LOOKUP_ENGINES': { engines: ['claude', 'kimi'], why: 'credentials of the others name their owner' },
   'api/src/services/auth-retention-rule.ts#RENEWED_LOGIN_ENGINES': { engines: ['grok', 'kimi'], why: 'the server renews only these logins, so only their history grows by itself' },
+  'api/src/services/refresh-owner.ts#RefreshEngine': { engines: ['grok', 'kimi'], why: 'the server refreshes only these logins' },
   'api/src/services/provider-accounts.ts#list': { engines: ['grok', 'kimi'], why: 'only these logins have a server-side refresh state' },
   'api/src/services/provider-login.ts#LOGIN_ENGINES': { engines: ['codex', 'claude'], why: 'console sign-in is not available for Grok and Kimi yet' },
   'api/src/services/rescue-identity.ts#rescueAccess': { engines: ['codex', 'claude'], why: 'rescue sessions run on these two engines' },
