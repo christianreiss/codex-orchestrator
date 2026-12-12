@@ -831,6 +831,7 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 		return err == nil, err
 	})
 	if err != nil {
+		agentportal.RecordAccountRefusal(err)
 		return 1, err
 	}
 	defer release()

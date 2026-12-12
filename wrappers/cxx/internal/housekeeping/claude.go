@@ -1,0 +1,500 @@
+package housekeeping
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/sessionguard"
+	"github.com/google/uuid"
+)
+
+// Claude housekeeping works beside running sessions:
+//
+//  1. Pick idle, unprotected sessions that no running process has open.
+//  2. Set them aside: move them into .cxx-housekeeping/quarantine.
+//  3. Wait, then look again. A session that was opened, changed or newly
+//     protected meanwhile moves back, byte for byte.
+//  4. Delete the rest and its index entries.
+//
+// A crash in step 2 or 3 is undone by the next run, a crash in step 4 is
+// finished by it. Nothing here fences a launch, neither locally nor on the
+// server: a session can only gain a fleet binding from a process that has it
+// open or an address that already protects it, and step 3 asks for both again.
+
+const (
+	claudeSettle   = 20 * time.Second
+	claudeIdentify = 15 * time.Second
+)
+
+type asideFile struct {
+	Path     string    `json:"path"` // relative to the native home
+	Size     int64     `json:"size"`
+	Modified time.Time `json:"modified"`
+}
+type asideSession struct {
+	ID      string      `json:"id"`
+	Project string      `json:"project"`
+	Bytes   int64       `json:"bytes"`
+	Files   []asideFile `json:"files"`
+}
+type aside struct {
+	Version  int            `json:"version"`
+	Token    string         `json:"token"`
+	Deleting bool           `json:"deleting"`
+	Sessions []asideSession `json:"sessions"`
+}
+
+func asidePath(root string) string { return filepath.Join(root, ".cxx-housekeeping", "aside.json") }
+
+func readAside(root string) (*aside, error) {
+	raw, err := os.ReadFile(asidePath(root))
+	if err != nil {
+		return nil, err
+	}
+	var a aside
+	if err = json.Unmarshal(raw, &a); err != nil {
+		return nil, err
+	}
+	if a.Version != 1 || !uuidRE.MatchString(a.Token) {
+		return nil, errors.New("invalid Claude housekeeping record")
+	}
+	for _, s := range a.Sessions {
+		if !uuidRE.MatchString(s.ID) || s.Project == "" || s.Project == "." || s.Project == ".." || strings.ContainsRune(s.Project, filepath.Separator) {
+			return nil, errors.New("invalid Claude housekeeping record")
+		}
+	}
+	return &a, nil
+}
+
+func (a *aside) quarantine(root string) string {
+	return filepath.Join(root, ".cxx-housekeeping", "quarantine", a.Token)
+}
+
+// parts are the transcript and the folder with subagents and tool results.
+func (s asideSession) parts() []string {
+	base := filepath.Join("projects", s.Project, s.ID)
+	return []string{base + ".jsonl", base}
+}
+
+func runClaude(ctx context.Context, o Options, r Result) (Result, error) {
+	if o.Settle == 0 {
+		o.Settle = claudeSettle
+	}
+	if o.Identify == 0 {
+		o.Identify = claudeIdentify
+	}
+	if _, err := os.Lstat(asidePath(o.Root)); err == nil {
+		r.Outcome = "recovery_required"
+		if o.DryRun {
+			r.Reason = "run housekeeping without --dry-run to finish an interrupted run"
+			return r, nil
+		}
+		if err = recoverAside(ctx, o.Root, &r); err != nil {
+			return r, err
+		}
+		r.Outcome = "recovered"
+		return r, nil
+	} else if !os.IsNotExist(err) {
+		return r, err
+	}
+	if o.Automatic && o.Now.Sub(lastRun(o.Root)) < 24*time.Hour {
+		r.Outcome = "not_due"
+		return r, nil
+	}
+	p, err := o.Server.Inspect(ctx)
+	if err != nil {
+		r.Outcome, r.Reason = "skipped", "protection_unavailable"
+		return r, err
+	}
+	r.Policy = p.Policy
+	if err = p.Policy.validate(); err != nil {
+		return r, err
+	}
+	if err = preflightIndexes(o.Root, o.Engine); err != nil {
+		r.Outcome, r.Reason = "skipped", "unsupported_native_index"
+		return r, err
+	}
+	sessions, err := scanBesideSessions(o.Root)
+	if err != nil {
+		return r, err
+	}
+	if o.DryRun {
+		o.Identify = 0
+	}
+	live, err := o.identifiedLive(ctx)
+	if err != nil {
+		return r, err
+	}
+	if sessions, err = protectClaude(o.Root, sessions, p.IDs, live); err != nil {
+		return r, err
+	}
+	chosen, total, n := selectSessions(sessions, p.Policy, o.Now)
+	r.BytesBefore, r.BytesAfter, r.Protected, r.Candidates = total, total, n, len(chosen)
+	r.Held = holds(sessions, chosen, p.Policy, o.Now)
+	for _, s := range chosen {
+		r.IDs = append(r.IDs, s.ID)
+		r.CandidateBytes += s.Bytes
+	}
+	if o.DryRun {
+		r.Outcome = "dry_run"
+		if len(live.unknown) > 0 {
+			r.Reason = "native_session_unidentified; deletion deferred"
+			r.Detail = strings.Join(live.unknown, ", ")
+		}
+		return r, nil
+	}
+	if !p.Policy.Enabled {
+		r.Outcome = "disabled"
+		return r, nil
+	}
+	if len(chosen) > 0 {
+		if len(live.unknown) > 0 {
+			return unidentified(r, live), nil
+		}
+		a := &aside{Version: 1, Token: uuid.NewString()}
+		for _, s := range chosen {
+			a.Sessions = append(a.Sessions, newAsideSession(o.Root, s))
+		}
+		if err = writeJSON(asidePath(o.Root), a); err != nil {
+			return r, err
+		}
+		keep, err := a.settle(ctx, o, p.Policy, &r)
+		if err != nil || r.Outcome == "skipped" {
+			return r, errors.Join(err, a.undo(o.Root))
+		}
+		// Move back what must stay while the record still says "undo", so a
+		// crash in between restores rather than deletes.
+		var gone []asideSession
+		for _, s := range a.Sessions {
+			if !keep[s.ID] {
+				gone = append(gone, s)
+				continue
+			}
+			if err = a.restore(o.Root, s); err != nil {
+				return r, err
+			}
+		}
+		a.Sessions, a.Deleting = gone, true
+		if err = writeJSON(asidePath(o.Root), a); err != nil {
+			return r, err
+		}
+		if err = a.finish(ctx, o.Root, &r); err != nil {
+			return r, err
+		}
+		r.BytesAfter = total - r.FreedBytes
+	}
+	return complete(ctx, o, r)
+}
+
+func unidentified(r Result, live liveSessions) Result {
+	r.Outcome, r.Reason = "skipped", "native_session_unidentified"
+	r.Detail = strings.Join(live.unknown, ", ")
+	return r
+}
+
+// scanBesideSessions repeats a scan that lost a race against a running session
+// replacing or removing one of its files.
+func scanBesideSessions(root string) (sessions []session, err error) {
+	for range 3 {
+		if sessions, err = scan(root, "claude"); !errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+	}
+	return sessions, err
+}
+
+func protectClaude(root string, sessions []session, remote []string, live liveSessions) ([]session, error) {
+	sessions, err := protect(root, sessions, remote)
+	if err != nil {
+		return nil, err
+	}
+	jobs, err := claudeJobs(root)
+	if err != nil {
+		return nil, err
+	}
+	for i := range sessions {
+		id := strings.ToLower(sessions[i].ID)
+		switch {
+		case live.ids[id]:
+			sessions[i].Protected, sessions[i].Reason = true, "open_in_running_process"
+		case jobs[id] && !sessions[i].Protected:
+			sessions[i].Protected, sessions[i].Reason = true, "background_job"
+		}
+	}
+	return sessions, nil
+}
+
+func newAsideSession(root string, s session) asideSession {
+	// scan puts the transcript first: projects/<project>/<id>.jsonl.
+	a := asideSession{ID: s.ID, Project: filepath.Base(filepath.Dir(s.Files[0].Path)), Bytes: s.Bytes}
+	for _, f := range s.Files {
+		rel, _ := filepath.Rel(root, f.Path)
+		a.Files = append(a.Files, asideFile{Path: rel, Size: f.Size, Modified: f.Modified})
+	}
+	return a
+}
+
+// settle moves the sessions away, waits and returns those that must move back.
+// On an error, or when the run has to be skipped, all of them must.
+func (a *aside) settle(ctx context.Context, o Options, policy Policy, r *Result) (map[string]bool, error) {
+	if err := a.move(o.Root); err != nil {
+		return nil, err
+	}
+	if o.setAside != nil {
+		o.setAside()
+	}
+	if err := pause(ctx, o.Settle); err != nil {
+		return nil, err
+	}
+	p, err := o.Server.Inspect(ctx)
+	if err != nil {
+		r.Outcome, r.Reason = "skipped", "protection_unavailable"
+		return nil, err
+	}
+	p.Policy.Source = policy.Source
+	if p.Policy != policy {
+		r.Outcome, r.Reason = "skipped", "policy_changed"
+		return nil, nil
+	}
+	live, err := o.identifiedLive(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(live.unknown) > 0 {
+		*r = unidentified(*r, live)
+		return nil, nil
+	}
+	moved := make([]session, len(a.Sessions))
+	for i, s := range a.Sessions {
+		moved[i] = session{ID: s.ID}
+	}
+	if moved, err = protectClaude(o.Root, moved, p.IDs, live); err != nil {
+		return nil, err
+	}
+	keep := map[string]bool{}
+	for i, s := range a.Sessions {
+		same, err := a.unchanged(o.Root, s)
+		if err != nil {
+			return nil, err
+		}
+		keep[s.ID] = moved[i].Protected || !same
+	}
+	return keep, nil
+}
+
+func (a *aside) move(root string) error {
+	for _, s := range a.Sessions {
+		for _, part := range s.parts() {
+			from, to := filepath.Join(root, part), filepath.Join(a.quarantine(root), part)
+			if _, err := os.Lstat(from); os.IsNotExist(err) {
+				continue
+			}
+			if err := safePath(root, from); err != nil {
+				return err
+			}
+			if err := ensureRealDir(root, filepath.Dir(to)); err != nil {
+				return err
+			}
+			if err := os.Rename(from, to); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// unchanged reports whether a session set aside is exactly the one selected
+// and nothing has been written in its old place.
+func (a *aside) unchanged(root string, s asideSession) (bool, error) {
+	want := map[string]asideFile{}
+	for _, f := range s.Files {
+		want[f.Path] = f
+	}
+	same := true
+	for _, part := range s.parts() {
+		if _, err := os.Lstat(filepath.Join(root, part)); err == nil {
+			return false, nil
+		} else if !os.IsNotExist(err) {
+			return false, err
+		}
+		err := filepath.WalkDir(filepath.Join(a.quarantine(root), part), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			st, err := d.Info()
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(a.quarantine(root), path)
+			if err != nil {
+				return err
+			}
+			f, ok := want[rel]
+			same = same && ok && st.Mode().IsRegular() && st.Size() == f.Size && st.ModTime().Equal(f.Modified)
+			delete(want, rel)
+			return nil
+		})
+		if err != nil && !os.IsNotExist(err) {
+			return false, err
+		}
+	}
+	return same && len(want) == 0, nil
+}
+
+// undo moves every session back and forgets the run.
+func (a *aside) undo(root string) error {
+	for _, s := range a.Sessions {
+		if err := a.restore(root, s); err != nil {
+			return err
+		}
+	}
+	return os.Remove(asidePath(root))
+}
+
+// restore moves one session back. It never replaces a file: where a process
+// wrote a new one meanwhile, the original stays in quarantine and a receipt
+// names it.
+func (a *aside) restore(root string, s asideSession) error {
+	quarantine := a.quarantine(root)
+	var retained []string
+	for _, part := range s.parts() {
+		top := filepath.Join(quarantine, part)
+		if _, err := os.Lstat(top); os.IsNotExist(err) {
+			continue
+		}
+		if err := safePath(root, top); err != nil {
+			return err
+		}
+		var dirs []string
+		err := filepath.WalkDir(top, func(from string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(quarantine, from)
+			if err != nil {
+				return err
+			}
+			to := filepath.Join(root, rel)
+			if d.IsDir() {
+				dirs = append(dirs, from)
+				return ensureRealDir(root, to)
+			}
+			if err = ensureRealDir(root, filepath.Dir(to)); err != nil {
+				return err
+			}
+			moved, err := moveNoReplace(from, to)
+			if err == nil && !moved {
+				retained = append(retained, from)
+			}
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		for i := len(dirs) - 1; i >= 0; i-- {
+			_ = os.Remove(dirs[i]) // only empty ones go
+		}
+		removeEmptyParents(root, filepath.Dir(top))
+	}
+	if len(retained) == 0 {
+		return nil
+	}
+	receipts := filepath.Join(root, ".cxx-housekeeping", "recovered")
+	if err := ensureRealDir(root, receipts); err != nil {
+		return err
+	}
+	return writeJSON(filepath.Join(receipts, a.Token+"-"+s.ID+".json"), map[string]any{"token": a.Token, "retained_copies": retained})
+}
+
+// moveNoReplace moves a file unless another one took its place. A hard link is
+// the atomic way; a file system without links gets a checked rename.
+func moveNoReplace(from, to string) (bool, error) {
+	if err := os.Link(from, to); err != nil {
+		existing, statErr := os.Lstat(to)
+		if os.IsNotExist(statErr) {
+			return true, os.Rename(from, to)
+		}
+		if statErr != nil {
+			return false, statErr
+		}
+		original, statErr := os.Lstat(from)
+		if statErr != nil {
+			return false, statErr
+		}
+		if !os.SameFile(existing, original) {
+			return false, nil
+		}
+	}
+	return true, os.Remove(from)
+}
+
+// finish deletes the sessions that stayed aside. Repeating it is harmless.
+func (a *aside) finish(ctx context.Context, root string, r *Result) error {
+	ids := map[string]bool{}
+	for _, s := range a.Sessions {
+		ids[s.ID] = true
+		for _, part := range s.parts() {
+			top := filepath.Join(a.quarantine(root), part)
+			if _, err := os.Lstat(top); os.IsNotExist(err) {
+				continue
+			}
+			if err := safePath(root, top); err != nil {
+				return err
+			}
+			if err := os.RemoveAll(top); err != nil {
+				return err
+			}
+			removeEmptyParents(root, filepath.Dir(top))
+		}
+		r.Deleted++
+		r.FreedBytes += s.Bytes
+	}
+	if len(ids) > 0 {
+		if err := cleanClaudeIndexes(ctx, root, ids); err != nil {
+			return err
+		}
+	}
+	return os.Remove(asidePath(root))
+}
+
+func recoverAside(ctx context.Context, root string, r *Result) error {
+	a, err := readAside(root)
+	if err != nil {
+		return err
+	}
+	if a.Deleting {
+		return a.finish(ctx, root, r)
+	}
+	return a.undo(root)
+}
+
+// RestoreAside ends an interrupted Claude run without the server: sessions
+// still set aside move back. It is for callers after which no housekeeping
+// run follows (uninstall, housekeeping switched off).
+func RestoreAside(ctx context.Context, root string) error {
+	if _, err := os.Lstat(asidePath(root)); os.IsNotExist(err) {
+		return nil
+	}
+	lock, err := sessionguard.LaunchAt(root)
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
+	pins, err := ipc.TryAcquireExclusivePath(filepath.Join(root, ".cxx-housekeeping", "pins.lock"))
+	if err != nil {
+		return err
+	}
+	defer pins.Release()
+	err = recoverAside(ctx, root, &Result{})
+	if os.IsNotExist(err) {
+		return nil // another run ended it first
+	}
+	return err
+}

@@ -191,3 +191,83 @@ func TestCodexMemoriesV2UnknownLayoutSkips(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 }
+
+// A database cxx does not know blocks the cleanup only while it may hold
+// session data.
+func TestUnknownDatabaseWithoutSessionsDoesNotBlock(t *testing.T) {
+	for name, tc := range map[string]struct {
+		file, ddl string
+		blocks    bool
+	}{
+		"plain settings":         {"window-state.sqlite", `CREATE TABLE settings(key TEXT,value TEXT);INSERT INTO settings VALUES('a','` + idKeep + `')`, false},
+		"empty":                  {"cache_1.sqlite", `CREATE TABLE t(a);DROP TABLE t`, false},
+		"session id in a value":  {"window-state.sqlite", `CREATE TABLE settings(key TEXT,value TEXT);INSERT INTO settings VALUES('a','{"open":["` + strings.ToUpper(idOld) + `"]}')`, true},
+		"session id in a blob":   {"cache_1.sqlite", `CREATE TABLE t(a BLOB);INSERT INTO t VALUES(CAST('x` + idOld + `' AS BLOB))`, true},
+		"column for sessions":    {"cache_1.sqlite", `CREATE TABLE t(thread_id TEXT)`, true},
+		"table for sessions":     {"cache_1.sqlite", `CREATE TABLE rollouts(id TEXT)`, true},
+		"new version of a known": {"state_6.sqlite", `CREATE TABLE t(a TEXT)`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			old := fileAt(t, root, "sessions/x/rollout-date-"+idOld+".jsonl", 40)
+			createDB(t, filepath.Join(root, tc.file), tc.ddl)
+			before, _ := os.ReadFile(filepath.Join(root, tc.file))
+			r, err := Run(context.Background(), opts(root, "codex", testServer()))
+			if err != nil || (r.Reason == "unsupported_native_database") != tc.blocks || (r.Deleted == 1) == tc.blocks {
+				t.Fatalf("%+v %v", r, err)
+			}
+			exists(t, old, tc.blocks)
+			if after, _ := os.ReadFile(filepath.Join(root, tc.file)); string(after) != string(before) {
+				t.Fatal("an unknown database was written to")
+			}
+		})
+	}
+}
+
+// The desktop app's store names pinned threads and queued follow-ups.
+func TestCodexDesktopStateProtectsItsThreads(t *testing.T) {
+	root := t.TempDir()
+	old := fileAt(t, root, "sessions/x/rollout-date-"+idOld+".jsonl", 40)
+	pinned := fileAt(t, root, "sessions/x/rollout-date-"+idKeep+".jsonl", 40)
+	queued := fileAt(t, root, "sessions/x/rollout-date-"+idChild+".jsonl", 40)
+	path := filepath.Join(root, ".codex-global-state.sqlite")
+	createDB(t, path, `CREATE TABLE settings(scope TEXT NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(scope,key)) WITHOUT ROWID;
+		INSERT INTO settings VALUES('global','pinned-thread-ids','["`+idKeep+`"]'),('global','queued-follow-ups','{"`+idChild+`":[{}]}'),('global','electron-thread-read-state-v1','{"`+idOld+`":1}')`)
+	before, _ := os.ReadFile(path)
+	r, err := Run(context.Background(), opts(root, "codex", testServer()))
+	if err != nil || r.Deleted != 1 || r.Protected != 2 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	exists(t, old, false)
+	exists(t, pinned, true)
+	exists(t, queued, true)
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Fatal("the desktop app's store was written to")
+	}
+}
+
+func TestCodexTurnMetadataGoesWithItsSession(t *testing.T) {
+	root := t.TempDir()
+	_ = fileAt(t, root, "sessions/x/rollout-date-"+idOld+".jsonl", 40)
+	_ = fileAt(t, root, "sessions/x/rollout-date-"+idKeep+".jsonl", 1)
+	path := filepath.Join(root, "turn_metadata_1.sqlite")
+	createDB(t, path, `CREATE TABLE turns(id INTEGER PRIMARY KEY,rollout TEXT NOT NULL,turn_id TEXT NOT NULL,position INTEGER NOT NULL);
+		CREATE TABLE facts(turn INTEGER NOT NULL REFERENCES turns(id) ON DELETE CASCADE,ordinal INTEGER NOT NULL);
+		INSERT INTO turns VALUES(1,'`+idOld+`','a',0),(2,'`+idKeep+`','b',0);INSERT INTO facts VALUES(1,0),(2,0)`)
+	r, err := Run(context.Background(), opts(root, "codex", testServer()))
+	if err != nil || r.Deleted != 1 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	db, err := openDB(path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var turns, facts, kept int
+	_ = db.QueryRow(`SELECT count(*) FROM turns`).Scan(&turns)
+	_ = db.QueryRow(`SELECT count(*) FROM facts`).Scan(&facts)
+	_ = db.QueryRow(`SELECT count(*) FROM turns WHERE rollout='` + idKeep + `'`).Scan(&kept)
+	if turns != 1 || facts != 1 || kept != 1 {
+		t.Fatal(turns, facts, kept)
+	}
+}

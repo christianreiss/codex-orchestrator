@@ -1,6 +1,7 @@
 package housekeeping
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -8,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/posix"
 )
@@ -32,10 +34,22 @@ func nativeBusy(engine string) (bool, error) {
 		}
 		return psNativeBusy(engine, raw, os.Getuid(), os.Getpid())
 	}
+	procs, err := nativeProcesses(engine)
+	return len(procs) > 0, err
+}
+
+type nativeProcess struct {
+	pid  int
+	argv []string
+}
+
+// nativeProcesses lists this user's native processes of engine from /proc.
+func nativeProcesses(engine string) ([]nativeProcess, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
-		return false, err
+		return nil, err
 	}
+	var found []nativeProcess
 	for _, e := range entries {
 		pid, err := strconv.Atoi(e.Name())
 		if err != nil || pid == os.Getpid() {
@@ -47,27 +61,28 @@ func nativeBusy(engine string) (bool, error) {
 			continue
 		}
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		info, ok := st.Sys().(*posix.Stat_t)
 		if !ok {
-			return false, fmt.Errorf("cannot determine native process owner")
+			return nil, fmt.Errorf("cannot determine native process owner")
 		}
 		if info.Uid != uint32(os.Getuid()) {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(p, "cmdline"))
-		if os.IsNotExist(err) {
+		if os.IsNotExist(err) || errors.Is(err, syscall.ESRCH) {
 			continue
 		}
 		if err != nil {
-			return false, err
+			return nil, err
 		}
-		if nativeArgv(engine, strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00")) {
-			return true, nil
+		argv := strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00")
+		if nativeArgv(engine, argv) {
+			found = append(found, nativeProcess{pid: pid, argv: argv})
 		}
 	}
-	return false, nil
+	return found, nil
 }
 
 // psNativeBusy reads psArgs output. A line that does not start with a numeric

@@ -23,9 +23,11 @@ type fakeServer struct {
 	reserveErr, releaseErr          error
 	reservations, releases, reports int
 	onReserve                       func()
+	inspectErr                      error
+	reported                        []Result
 }
 
-func (f *fakeServer) Inspect(context.Context) (Protection, error) { return f.p, nil }
+func (f *fakeServer) Inspect(context.Context) (Protection, error) { return f.p, f.inspectErr }
 func (f *fakeServer) Reserve(context.Context, string) (Protection, error) {
 	f.reservations++
 	if f.onReserve != nil {
@@ -34,7 +36,11 @@ func (f *fakeServer) Reserve(context.Context, string) (Protection, error) {
 	return f.p, f.reserveErr
 }
 func (f *fakeServer) Release(context.Context, string) error { f.releases++; return f.releaseErr }
-func (f *fakeServer) Report(context.Context, Result) error  { f.reports++; return nil }
+func (f *fakeServer) Report(_ context.Context, r Result) error {
+	f.reports++
+	f.reported = append(f.reported, r)
+	return nil
+}
 func testServer() *fakeServer {
 	return &fakeServer{p: Protection{Policy: Policy{Enabled: true, RetentionDays: 30, MaxBytes: 5 << 30, MinAgeDays: 7}}}
 }
@@ -55,7 +61,7 @@ func fileAt(t *testing.T, root, path string, age int) string {
 }
 func idle(string) (bool, error) { return false, nil }
 func opts(root, engine string, server *fakeServer) Options {
-	return Options{Root: root, Engine: engine, Server: server, Busy: idle}
+	return Options{Root: root, Engine: engine, Server: server, Busy: idle, Settle: time.Nanosecond, Identify: time.Nanosecond}
 }
 func exists(t *testing.T, p string, want bool) {
 	t.Helper()
@@ -409,4 +415,77 @@ func TestChangedSelectionAbortsBeforeFirstRename(t *testing.T) {
 	}
 	exists(t, old, true)
 	exists(t, path, false)
+}
+
+func TestCompressedCodexTranscripts(t *testing.T) {
+	setup := func(t *testing.T) (root, old, pinned, young string) {
+		root = t.TempDir()
+		old = fileAt(t, root, "sessions/2026/01/01/rollout-date-"+idOld+".jsonl.zst", 40)
+		pinned = fileAt(t, root, "archived_sessions/rollout-date-"+idKeep+".jsonl.zst", 40)
+		young = fileAt(t, root, "sessions/2026/01/02/rollout-date-"+idChild+".jsonl.zst", 1)
+		db := filepath.Join(root, "state_5.sqlite")
+		createDB(t, db, "CREATE TABLE threads(id TEXT PRIMARY KEY,rollout_path TEXT,updated_at INTEGER,is_pinned INTEGER)")
+		handle, err := openTestDB(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer handle.Close()
+		for _, row := range []struct {
+			id  string
+			age int
+			pin int
+		}{{idOld, 40, 0}, {idKeep, 40, 1}, {idChild, 1, 0}} {
+			// Codex keeps the uncompressed name in its database.
+			if _, err := handle.Exec("INSERT INTO threads VALUES(?,?,?,?)", row.id, "rollout-date-"+row.id+".jsonl", time.Now().AddDate(0, 0, -row.age).Unix(), row.pin); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return root, old, pinned, young
+	}
+	t.Run("dated, counted and removed like plain ones", func(t *testing.T) {
+		root, old, pinned, young := setup(t)
+		var want int64
+		for _, path := range []string{old, pinned, young} {
+			st, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want += st.Size()
+		}
+		o := opts(root, "codex", testServer())
+		o.DryRun = true
+		r, err := Run(context.Background(), o)
+		if err != nil || r.Candidates != 1 || r.BytesBefore != want || r.Protected != 1 {
+			t.Fatalf("dry run %+v %v, want %d bytes", r, err, want)
+		}
+		o.DryRun = false
+		if r, err = Run(context.Background(), o); err != nil || r.Deleted != 1 {
+			t.Fatalf("run %+v %v", r, err)
+		}
+		exists(t, old, false)
+		exists(t, pinned, true)
+		exists(t, young, true)
+	})
+	t.Run("both files of an interrupted compression are one session", func(t *testing.T) {
+		root, old, _, _ := setup(t)
+		plain := fileAt(t, root, "sessions/2026/01/01/rollout-date-"+idOld+".jsonl", 40)
+		snapshot := fileAt(t, root, "shell_snapshots/"+idOld+".sh", 40)
+		r, err := Run(context.Background(), opts(root, "codex", testServer()))
+		if err != nil || r.Deleted != 1 {
+			t.Fatalf("run %+v %v", r, err)
+		}
+		for _, path := range []string{old, plain, snapshot} {
+			exists(t, path, false)
+		}
+	})
+	t.Run("a young second file keeps the session", func(t *testing.T) {
+		root, old, _, _ := setup(t)
+		plain := fileAt(t, root, "sessions/2026/01/01/rollout-date-"+idOld+".jsonl", 1)
+		r, err := Run(context.Background(), opts(root, "codex", testServer()))
+		if err != nil || r.Deleted != 0 {
+			t.Fatalf("run %+v %v", r, err)
+		}
+		exists(t, old, true)
+		exists(t, plain, true)
+	})
 }
