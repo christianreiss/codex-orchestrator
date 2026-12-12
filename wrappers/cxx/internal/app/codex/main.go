@@ -45,6 +45,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/update"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/poolview"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/quotaadvice"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/selfupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/sessionguard"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 )
@@ -741,27 +742,29 @@ func runMode(args []string, stdout, stderr io.Writer, native bool, choices ...*q
 			fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "cdx", "wrapper", Version, err))
 			return 1
 		}
-		artifact, err := resolveWrapperUpdateArtifact(ctx, cfg, Version)
+		target, err := resolveWrapperTarget(ctx, cfg)
 		if err != nil {
 			fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "cdx", "wrapper", Version, err))
 			return 1
 		}
-		if cmp, _ := compareSemver(artifact.Version, Version); cmp == 0 {
-			if artifact.liveTarget {
+		cfg = target.signed
+		offer := selfupdate.Offer{Version: cfg.Wrapper.Version, SHA256: cfg.Wrapper.BinarySHA256}
+		if selfupdate.Judge(cfg, offer, Version) == selfupdate.Current {
+			if target.live {
 				ui.Say(stderr, "cdx", ui.ToneOK, "wrapper", Version+" up to date")
 			} else {
 				ui.Say(stderr, "cdx", ui.ToneWarn, "wrapper", Version+" installed (signed configuration, live target unconfirmed)")
 			}
 			return cmdSync(ctx, cfg, f, logger, stderr)
 		}
-		fmt.Fprintln(stderr, ui.UpdateProgress(errCaps, "cdx", "wrapper", Version, artifact.Version))
-		exe, err := update.SelfUpdateFrom(ctx, cfg, artifact.URL, artifact.SHA256, artifact.Version, logger)
+		fmt.Fprintln(stderr, ui.UpdateProgress(errCaps, "cdx", "wrapper", Version, offer.Version))
+		exe, err := selfupdate.Install(ctx, cfg, offer, Version, logger)
 		if err != nil {
-			fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "cdx", "wrapper", artifact.Version, err))
+			fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "cdx", "wrapper", offer.Version, err))
 			return 1
 		}
 		if err := protectUpdateAuth(ctx, cfg, logger); err != nil {
-			fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "cdx", "wrapper", artifact.Version, err))
+			fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "cdx", "wrapper", offer.Version, err))
 			ui.Say(stderr, "cdx", ui.ToneWarn, "update", "the new wrapper is installed; credentials retained, run `cdx sync` after connectivity recovers")
 			return 1
 		}
@@ -771,9 +774,9 @@ func runMode(args []string, stdout, stderr io.Writer, native bool, choices ...*q
 		// is written by the new code rather than the one being replaced.
 		// syscall.Exec never returns on success, so announce the restart first.
 		outCaps := commandCaps(ui.DetectCapsFor(stdout, theme), f.minimal)
-		fmt.Fprintln(stdout, ui.UpdateComplete(outCaps, "cdx", "wrapper", artifact.Version, true))
+		fmt.Fprintln(stdout, ui.UpdateComplete(outCaps, "cdx", "wrapper", offer.Version, true))
 		if err := update.ReExecAfterUpdateAs(exe, postUpdateSyncEngine(), postUpdateSyncArgv(f)); err != nil {
-			fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "cdx", "wrapper", artifact.Version, err))
+			fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "cdx", "wrapper", offer.Version, err))
 			ui.Say(stderr, "cdx", ui.ToneWarn, "update", "the new wrapper is installed but managed content was not synced; run `cdx sync`")
 			return 1
 		}
@@ -1157,17 +1160,19 @@ func boundedPlain(value string, width int) string {
 	return ui.TruncateText(ui.PlainInline(value), width, ui.Caps{Dumb: true})
 }
 
-type wrapperUpdateArtifact struct {
-	liveTarget bool
-	Version    string
-	URL        string
-	SHA256     string
+// wrapperTarget is the signed configuration that names the cxx release to
+// install. live means the server confirmed it just now.
+type wrapperTarget struct {
+	live   bool
+	signed *config.Config
 }
 
-func resolveWrapperUpdateArtifact(ctx context.Context, cfg *config.Config, current string) (wrapperUpdateArtifact, error) {
+func resolveWrapperTarget(ctx context.Context, cfg *config.Config) (wrapperTarget, error) {
 	if cfg == nil {
-		return wrapperUpdateArtifact{}, fmt.Errorf("wrapper config unavailable")
+		return wrapperTarget{}, fmt.Errorf("wrapper config unavailable")
 	}
+	target := wrapperTarget{signed: cfg}
+	denied := ""
 	client, err := orchestrator.New(orchestrator.Options{
 		BaseURL:       cfg.Orchestrator.BaseURL,
 		APIKey:        cfg.Orchestrator.APIKey,
@@ -1177,91 +1182,24 @@ func resolveWrapperUpdateArtifact(ctx context.Context, cfg *config.Config, curre
 	if err == nil {
 		if resp, rerr := client.AuthRetrieve(ctx, ""); rerr == nil && resp != nil {
 			if err := updateCommandAuthSessionSecurity(resp); err != nil {
-				return wrapperUpdateArtifact{}, fmt.Errorf("update auth session security state: %w", err)
-			}
-			if artifact, ok := artifactFromVersionSummary(resp.Versions); ok {
-				return validateWrapperUpdateArtifact(artifact, current)
+				return target, fmt.Errorf("update auth session security state: %w", err)
 			}
 			switch strings.ToLower(strings.TrimSpace(resp.Status)) {
 			case "insecure":
-				return wrapperUpdateArtifact{}, fmt.Errorf("insecure host approval pending; open the host window first")
+				denied = "insecure host approval pending; open the host window first"
 			case "insecure-denied":
-				return wrapperUpdateArtifact{}, fmt.Errorf("insecure host approval denied")
+				denied = "insecure host approval denied"
 			}
 		}
 	}
-	return validateWrapperUpdateArtifact(wrapperUpdateArtifact{
-		Version: cfg.Wrapper.Version,
-		URL:     cfg.Wrapper.BinaryURL,
-		SHA256:  cfg.Wrapper.BinarySHA256,
-	}, current)
-}
-
-func artifactFromVersionSummary(v *orchestrator.VersionSummary) (wrapperUpdateArtifact, bool) {
-	if v == nil || !v.AutoUpdateEnabled || v.WrapperVersion == nil || v.WrapperURL == nil || v.WrapperSHA256 == nil {
-		return wrapperUpdateArtifact{}, false
+	// Without a fresh answer the configuration on disk still names a release
+	// the host may trust.
+	if fresh, err := selfupdate.Refresh(ctx, cfg); err == nil {
+		target.signed, target.live = fresh, true
+	} else if denied != "" {
+		return target, errors.New(denied)
 	}
-	artifact := wrapperUpdateArtifact{
-		liveTarget: true,
-		Version:    strings.TrimSpace(*v.WrapperVersion),
-		URL:        strings.TrimSpace(*v.WrapperURL),
-		SHA256:     strings.TrimSpace(*v.WrapperSHA256),
-	}
-	if artifact.Version == "" || artifact.URL == "" || artifact.SHA256 == "" {
-		return wrapperUpdateArtifact{}, false
-	}
-	return artifact, true
-}
-
-func validateWrapperUpdateArtifact(artifact wrapperUpdateArtifact, current string) (wrapperUpdateArtifact, error) {
-	if artifact.Version == "" || artifact.URL == "" || artifact.SHA256 == "" {
-		return wrapperUpdateArtifact{}, fmt.Errorf("wrapper update metadata incomplete")
-	}
-	cmp, ok := compareSemver(artifact.Version, current)
-	if !ok {
-		return wrapperUpdateArtifact{}, fmt.Errorf("refusing wrapper update: cannot verify %s is not a downgrade from %s", artifact.Version, current)
-	}
-	if cmp < 0 {
-		return wrapperUpdateArtifact{}, fmt.Errorf("refusing to downgrade wrapper from %s to %s", current, artifact.Version)
-	}
-	return artifact, nil
-}
-
-func compareSemver(a, b string) (int, bool) {
-	av, okA := parseSemverTriple(a)
-	bv, okB := parseSemverTriple(b)
-	if !okA || !okB {
-		return 0, false
-	}
-	for i := 0; i < 3; i++ {
-		if av[i] < bv[i] {
-			return -1, true
-		}
-		if av[i] > bv[i] {
-			return 1, true
-		}
-	}
-	return 0, true
-}
-
-func parseSemverTriple(v string) ([3]int, bool) {
-	var out [3]int
-	base := strings.TrimPrefix(strings.TrimSpace(v), "v")
-	if idx := strings.IndexAny(base, "+-"); idx >= 0 {
-		base = base[:idx]
-	}
-	parts := strings.Split(base, ".")
-	if len(parts) != 3 {
-		return out, false
-	}
-	for i, part := range parts {
-		n, err := strconv.Atoi(part)
-		if err != nil || n < 0 {
-			return out, false
-		}
-		out[i] = n
-	}
-	return out, true
+	return target, nil
 }
 
 // parseFlags pulls flags + positional args out of argv, honouring "--" as

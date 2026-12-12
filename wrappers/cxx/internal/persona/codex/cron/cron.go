@@ -19,6 +19,8 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/lifecycle"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/update"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/selfupdate"
+	coreupdate "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/update"
 )
 
 // syncManagedContent converges fleet-managed AGENTS.md, config.toml and the
@@ -51,7 +53,7 @@ var WrapperVersion = "dev"
 // WrapperAction/CodexAction == "no_update" and no error.
 type Result struct {
 	WrapperVersion string // version before the tick
-	WrapperAction  string // "no_update" | "updated" | "disable"
+	WrapperAction  string // "no_update" | "updated" | "refused" | "disable"
 	WrapperTarget  string // target version if updated
 	CodexVersion   string // version after the tick (post-update)
 	CodexBefore    string // version before the tick
@@ -69,10 +71,10 @@ type Result struct {
 // first failure; persistent failure returns an error so callers can exit
 // non-zero. Presentation state (minimal) is carried through unattended
 // self/peer updates and stays portable even after a re-exec.
-func TickWithOptions(ctx context.Context, cfg *config.Config, minimal bool) (Result, error) {
+func TickWithOptions(ctx context.Context, cfg *config.Config, minimal bool) (res Result, err error) {
 	logger := slog.Default()
 	ensureCronPath()
-	res := Result{
+	res = Result{
 		WrapperVersion: WrapperVersion,
 		WrapperAction:  "no_update",
 		CodexAction:    "no_update",
@@ -137,15 +139,19 @@ func TickWithOptions(ctx context.Context, cfg *config.Config, minimal bool) (Res
 		}
 		if !codex.SemverGT(check.Wrapper.TargetVersion, WrapperVersion) {
 			logger.Warn("cron: skipping wrapper downgrade", "current", WrapperVersion, "target", check.Wrapper.TargetVersion)
+		} else if pendingErr := protectPendingMaintenanceAuth(ctx, client, logger); pendingErr != nil {
+			return res, pendingErr
+		} else if exe, updateErr := selfupdate.Install(ctx, cfg, selfupdate.Offer{Version: check.Wrapper.TargetVersion, SHA256: check.Wrapper.SHA256}, WrapperVersion, logger); errors.As(updateErr, new(*coreupdate.RefusedError)) {
+			// The installed version keeps maintaining the host. The refusal
+			// still fails the tick, so it stays visible.
+			logger.Warn("cron: wrapper update refused", "err", updateErr)
+			res.WrapperAction = "refused"
+			defer func() {
+				err = errors.Join(fmt.Errorf("cron: wrapper self-update: %w", updateErr), err)
+			}()
+		} else if updateErr != nil {
+			return res, fmt.Errorf("cron: wrapper self-update: %w", updateErr)
 		} else {
-			if err := protectPendingMaintenanceAuth(ctx, client, logger); err != nil {
-				return res, err
-			}
-			downloadURL := resolveURL(cfg.Orchestrator.BaseURL, check.Wrapper.URL)
-			exe, err := update.SelfUpdateFrom(ctx, cfg, downloadURL, check.Wrapper.SHA256, check.Wrapper.TargetVersion, logger)
-			if err != nil {
-				return res, fmt.Errorf("cron: wrapper self-update: %w", err)
-			}
 			if err := protectPendingMaintenanceAuth(ctx, client, logger); err != nil {
 				return res, err
 			}
@@ -383,17 +389,4 @@ func ensureCronPath() {
 		return
 	}
 	_ = os.Setenv("PATH", strings.Join(append(add, current), ":"))
-}
-
-// resolveURL returns abs when it already has a scheme; otherwise it prefixes
-// abs with the configured orchestrator base URL.
-func resolveURL(base, abs string) string {
-	if strings.HasPrefix(abs, "http://") || strings.HasPrefix(abs, "https://") {
-		return abs
-	}
-	base = strings.TrimRight(base, "/")
-	if !strings.HasPrefix(abs, "/") {
-		abs = "/" + abs
-	}
-	return base + abs
 }

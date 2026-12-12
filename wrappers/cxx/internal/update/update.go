@@ -21,7 +21,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -38,11 +37,35 @@ const (
 	maxBinarySize   = 500 * 1024 * 1024
 )
 
-func Install(ctx context.Context, cfg *config.Config, binaryURL, expectedSHA, targetVersion string, logger *slog.Logger) (result string, retErr error) {
+// signedTarget is the release cfg names. Version, digest and address come from
+// the signed configuration only, never from an unsigned answer of the server.
+func signedTarget(cfg *config.Config) (binaryURL, expectedSHA, version string, err error) {
 	if cfg == nil {
-		return "", errors.New("nil wrapper config")
+		return "", "", "", errors.New("nil wrapper config")
 	}
-	if err := validateExpectedSHA(expectedSHA); err != nil {
+	if !cfg.Signed() {
+		return "", "", "", errors.New("a cxx release can only be installed from a verified signed configuration")
+	}
+	base, err := url.Parse(cfg.Orchestrator.BaseURL)
+	if err != nil {
+		return "", "", "", err
+	}
+	location, err := url.Parse(cfg.Wrapper.BinaryURL)
+	if err != nil {
+		return "", "", "", err
+	}
+	if err := validateExpectedSHA(cfg.Wrapper.BinarySHA256); err != nil {
+		return "", "", "", err
+	}
+	return base.ResolveReference(location).String(), cfg.Wrapper.BinarySHA256, cfg.Wrapper.Version, nil
+}
+
+// Install replaces this binary with the release the signed cfg names. Every
+// update path ends here. Callers decide whether the release is wanted; see
+// package selfupdate.
+func Install(ctx context.Context, cfg *config.Config, logger *slog.Logger) (result string, retErr error) {
+	binaryURL, expectedSHA, targetVersion, err := signedTarget(cfg)
+	if err != nil {
 		return "", err
 	}
 	exe, err := os.Executable()
@@ -67,7 +90,12 @@ func Install(ctx context.Context, cfg *config.Config, binaryURL, expectedSHA, ta
 	// The communicator updater prefetches the verified artifact while agents
 	// run; applying it later is then a local swap.
 	if staged, err := StagedPath(expectedSHA); err == nil && VerifyChecksum(staged, expectedSHA) == nil {
-		if err := verifyExecutable(ctx, staged); err == nil {
+		err := checkCandidate(ctx, staged, cfg)
+		if err != nil && !errors.Is(err, fs.ErrPermission) {
+			return "", err
+		}
+		// A noexec staging directory falls back to a download elsewhere.
+		if err == nil {
 			if err := layout.WithTargetLock(ctx, dest, func() error {
 				if VerifyChecksum(dest, expectedSHA) == nil {
 					return nil
@@ -134,7 +162,7 @@ func Install(ctx context.Context, cfg *config.Config, binaryURL, expectedSHA, ta
 	if err := VerifyChecksum(tmpPath, expectedSHA); err != nil {
 		return "", err
 	}
-	checkedPath, cleanup, err := verifyStagedExecutable(downloadCtx, tmpPath, stageDirs[stageIndex+1:])
+	checkedPath, cleanup, err := verifyStagedExecutable(downloadCtx, tmpPath, stageDirs[stageIndex+1:], cfg)
 	defer cleanup()
 	if err != nil {
 		return "", err
@@ -166,12 +194,13 @@ func StagedPath(expectedSHA string) (string, error) {
 	return filepath.Join(home, ".cxx", "staging", "cxx-"+strings.ToLower(strings.TrimSpace(expectedSHA))), nil
 }
 
-// Prefetch downloads and verifies an artifact into its staged path without
+// Prefetch downloads and verifies the release cfg names into its staged path without
 // installing it. An already staged, verified copy is reused. Older staged
 // artifacts are removed once a new one is in place.
-func Prefetch(ctx context.Context, cfg *config.Config, binaryURL, expectedSHA, targetVersion string) (result string, retErr error) {
-	if cfg == nil {
-		return "", errors.New("nil wrapper config")
+func Prefetch(ctx context.Context, cfg *config.Config) (result string, retErr error) {
+	binaryURL, expectedSHA, targetVersion, err := signedTarget(cfg)
+	if err != nil {
+		return "", err
 	}
 	dest, err := StagedPath(expectedSHA)
 	if err != nil {
@@ -250,7 +279,7 @@ func Prefetch(ctx context.Context, cfg *config.Config, binaryURL, expectedSHA, t
 	if err := VerifyChecksum(tmpPath, expectedSHA); err != nil {
 		return "", err
 	}
-	if err := verifyExecutable(downloadCtx, tmpPath); err != nil {
+	if err := checkCandidate(downloadCtx, tmpPath, cfg); err != nil {
 		return "", err
 	}
 	if err := os.Rename(tmpPath, dest); err != nil {
@@ -313,15 +342,6 @@ func validateExpectedSHA(expected string) error {
 	return nil
 }
 
-func InstallVerifiedBinary(source, dest string) error {
-	ctx, release, err := installspace.Lock(context.Background())
-	if err != nil {
-		return err
-	}
-	defer release()
-	return installVerifiedBinary(ctx, source, dest)
-}
-
 func installVerifiedBinary(ctx context.Context, source, dest string) error {
 	info, err := os.Stat(source)
 	if err != nil {
@@ -337,7 +357,7 @@ func installVerifiedBinary(ctx context.Context, source, dest string) error {
 }
 
 // updateStageDirs lists where a downloaded candidate is written and executed
-// for its --version check, in order of preference: beside the install target
+// for its self-check, in order of preference: beside the install target
 // (same filesystem, and it already holds an executable cxx), then the private
 // per-user staging directory, and only last the system temporary directory,
 // which hardened hosts mount noexec.
@@ -400,11 +420,11 @@ func ensureStageDir(dir stageDir) error {
 	return os.MkdirAll(dir.path, 0o700)
 }
 
-// verifyStagedExecutable runs the --version sanity check on path. When the
+// verifyStagedExecutable runs the self-check on path. When the
 // kernel refuses to execute it (a noexec mount), the verified bytes are copied
 // to the next candidate directory and checked there. It returns the path that
 // passed and a cleanup for any extra copy it made.
-func verifyStagedExecutable(ctx context.Context, path string, fallbacks []stageDir) (string, func(), error) {
+func verifyStagedExecutable(ctx context.Context, path string, fallbacks []stageDir, cfg *config.Config) (string, func(), error) {
 	var copies []string
 	cleanup := func() {
 		for _, p := range copies {
@@ -412,7 +432,7 @@ func verifyStagedExecutable(ctx context.Context, path string, fallbacks []stageD
 		}
 	}
 	var stagingErrors error
-	err := verifyExecutable(ctx, path)
+	err := checkCandidate(ctx, path, cfg)
 	for err != nil && errors.Is(err, fs.ErrPermission) && len(fallbacks) > 0 {
 		dir := fallbacks[0]
 		fallbacks = fallbacks[1:]
@@ -423,7 +443,7 @@ func verifyStagedExecutable(ctx context.Context, path string, fallbacks []stageD
 		}
 		copies = append(copies, next)
 		path = next
-		err = verifyExecutable(ctx, path)
+		err = checkCandidate(ctx, path, cfg)
 	}
 	if err != nil {
 		if stagingErrors != nil {
@@ -467,20 +487,6 @@ func copyToStageDir(ctx context.Context, source string, dir stageDir) (string, e
 		return "", err
 	}
 	return name, nil
-}
-
-func verifyExecutable(ctx context.Context, path string) error {
-	return runVersionCheck(ctx, path)
-}
-
-var runVersionCheck = func(ctx context.Context, path string) error {
-	checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(checkCtx, path, "--version").CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("new cxx failed --version sanity check: %w: %s", err, strings.TrimSpace(string(out)))
-	}
-	return nil
 }
 
 // HTTPClient returns the wrapper's common orchestrator client, including the

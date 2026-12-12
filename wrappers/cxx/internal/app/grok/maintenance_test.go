@@ -18,11 +18,15 @@ import (
 	"testing"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/configtest"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	orchestrator "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 )
 
 func TestMaintenanceOfferedWrapperUpdateUsesConfiguredLogger(t *testing.T) {
+	oldVersion := Version
+	Version = "0.9.12"
+	t.Cleanup(func() { Version = oldVersion })
 	t.Setenv("HOME", t.TempDir())
 	cli := filepath.Join(t.TempDir(), "grok")
 	if err := os.WriteFile(cli, []byte("#!/bin/sh\nprintf 'grok 1.0.46\\n'\n"), 0o700); err != nil {
@@ -64,8 +68,10 @@ func TestMaintenanceOfferedWrapperUpdateUsesConfiguredLogger(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	cfg := &config.Config{Engine: config.EngineGrok}
-	cfg.Orchestrator.BaseURL, cfg.Orchestrator.APIKey = server.URL, "fixture-host-key"
+	signed := configtest.Config(config.EngineGrok, server.URL)
+	signed.Orchestrator.APIKey = "fixture-host-key"
+	signed.Wrapper = config.Wrapper{Version: "0.9.13", BinaryURL: "/offered-cxx", BinarySHA256: strings.Repeat("a", 64)}
+	cfg := configtest.NewKey(t).Signed(t, signed)
 	client := &orchestrator.Client{BaseURL: server.URL, APIKey: cfg.Orchestrator.APIKey, HTTP: server.Client(), Logger: logger}
 	err := maintenance(context.Background(), cfg, client, true, io.Discard, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "download binary: HTTP 503") {

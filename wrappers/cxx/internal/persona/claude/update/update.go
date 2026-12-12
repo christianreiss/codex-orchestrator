@@ -1,16 +1,12 @@
 package update
 
 import (
-	"context"
 	"errors"
-	"log/slog"
 	"os"
 	"strconv"
 	"syscall"
 
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/layout"
-	coreupdate "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/update"
 )
 
 func ReExecAfterUpdate(exe string, argv []string) error {
@@ -40,14 +36,6 @@ func setEnvKV(env []string, key, val string) []string {
 		}
 	}
 	return append(env, prefix+val)
-}
-
-func SelfUpdateFrom(ctx context.Context, cfg *config.Config, binaryURL, binarySHA256, targetVersion string, logger *slog.Logger) (string, error) {
-	return coreupdate.Install(ctx, cfg, binaryURL, binarySHA256, targetVersion, logger)
-}
-
-func installVerifiedBinary(source, dest string) error {
-	return coreupdate.InstallVerifiedBinary(source, dest)
 }
 
 var SnapshottedArgv []string

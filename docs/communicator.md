@@ -404,7 +404,10 @@ The frame is only a trigger. The owner's updater takes the target from
 policy. It accepts the target only if the freshly fetched signed config names
 the same version and SHA-256, and it refuses downgrades.
 
-1. It prefetches the verified artifact into `~/.cxx/staging/` (0700) right away.
+1. It prefetches the verified artifact into `~/.cxx/staging/` (0700) right away
+   and runs its [self-check](wrapper-v2-architecture.md#updating-cxx-on-a-host).
+   A release that cannot serve this host is reported as `failed` with reason
+   `self_check_failed`; the installed one stays.
 2. It waits until **no agent is running** for the OS user. Every managed
    native launch (local, remote-daemon or legacy) holds its engine's shared
    housekeeping lock for the native child's whole life; the owner's finite
@@ -1408,7 +1411,8 @@ inspection still works. Unverified or missing server credentials, changed or
 absent account binding, missing local credentials and logout intent remain fenced
 with diagnostics. Adoption performs no cross-account switch or implicit logout recovery; a
 live Claude account switch is a separate, server-requested flow (`account_switch` frame, see
-`docs/interface-clx.md` → Multiple provider accounts).
+`docs/interface-clx.md` → Multiple provider accounts). On all four engines the pushed frame makes
+a running session fetch the switch directive at once instead of with its next regular heartbeat.
 Grok rejects this command explicitly: subscription credentials are server-owned.
 
 Malformed pending markers, including valid JSON without a lower-case SHA256

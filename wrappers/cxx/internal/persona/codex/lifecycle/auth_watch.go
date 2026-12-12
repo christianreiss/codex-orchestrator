@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/authnotice"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
@@ -54,9 +55,7 @@ func startMidSessionAuthUpload(
 	if communicator.SyncManaged(client.BaseURL) {
 
 		account, sessionID := client.Pool.Binding()
-		stop, err := communicator.WatchAuth(ctx, client.BaseURL, "codex", authPath, account, sessionID, "", func(status communicator.AuthStatus) {
-			_ = codex.UpdateActiveAuthSessionSecurityContext(ctx, status.HostStatus, status.HostSecure)
-		}, func(c context.Context) func() {
+		stop, err := communicator.WatchAuth(ctx, client.BaseURL, "codex", authPath, account, sessionID, "", authStatusObserver(ctx, client.Pool), func(c context.Context) func() {
 			return startMidSessionAuthUpload(c, client, logger, authPath, beforeHash, beforeRefresh)
 		})
 		if err == nil {
@@ -95,6 +94,15 @@ func startMidSessionAuthUpload(
 			cancel()
 			wg.Wait()
 		})
+	}
+}
+
+// authStatusObserver applies what the communicator reports during a session.
+func authStatusObserver(ctx context.Context, pool *accountpool.Context) func(communicator.AuthStatus) {
+	var signal accountpool.SwitchSignal
+	return func(status communicator.AuthStatus) {
+		_ = codex.UpdateActiveAuthSessionSecurityContext(ctx, status.HostStatus, status.HostSecure)
+		signal.Observe(pool, status.SwitchSignal)
 	}
 }
 

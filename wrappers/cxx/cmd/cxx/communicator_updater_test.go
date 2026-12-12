@@ -76,7 +76,7 @@ func fixtureUpdater(env *fakeUpdaterEnv, signedVersion, signedSHA string, offer 
 		check: func(context.Context, *config.Config) (*orchestrator.CronCheckResponse, error) {
 			return &orchestrator.CronCheckResponse{Action: "update", Wrapper: offer}, nil
 		},
-		prefetch: func(context.Context, *config.Config, updateTarget) error { return nil },
+		prefetch: func(context.Context, *config.Config) error { return nil },
 		agents:   func() int { return 0 },
 		target:   func() (string, error) { return "/home/u/.local/bin/cxx", nil },
 		writable: func(string) bool { return true },

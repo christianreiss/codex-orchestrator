@@ -32,6 +32,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/managedfile"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/memoryrouting"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeargs"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/observability/tracing"
@@ -1180,7 +1181,10 @@ func bootstrapWithProgress(
 				agentsSync.Err = err
 			} else {
 				agentsSync.Updated = true
+				agentsSync.Err = managedfile.Record(agentsRecordPath(filepath.Dir(agentsFile)), managedfile.Digest(resp.Agents))
 			}
+		} else if agentsSync.Err == nil && resp.UnchangedAgents != "" {
+			agentsSync.Err = managedfile.Record(agentsRecordPath(filepath.Dir(agentsFile)), resp.UnchangedAgents)
 		}
 		configSync.Checked = true
 		configSync.Err = configPathErr

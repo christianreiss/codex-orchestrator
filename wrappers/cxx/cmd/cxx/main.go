@@ -37,6 +37,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/grok"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/kimi"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/quotaadvice"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/selfcheck"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 )
 
@@ -72,6 +73,13 @@ func run(invokedAs string, args []string, stdout, stderr io.Writer) (code int) {
 	// communicator startup or native-entry reconciliation. All engines share it.
 	if len(args) > 0 && args[0] == "workload" {
 		return workload.Command(args[1:], os.Stdin, stdout, stderr)
+	}
+	// A candidate binary runs this from a staging name before it is installed.
+	// It must not start services or change anything.
+	if len(args) > 0 && args[0] == selfcheck.Command {
+		if persona := personaForProgramName(invokedAs); persona == "common" || persona == "" {
+			return selfcheck.RunCommand(args[1:], Version, stdout, stderr)
+		}
 	}
 	if len(args) > 0 && args[0] == kimi.PrivateReaperCommand {
 		return kimi.RunPrivateReaper(args[1:])
@@ -446,6 +454,7 @@ func printSelectorHelp(w io.Writer) {
 	fmt.Fprintln(w, "  cxx native-entry status|install|remove")
 	fmt.Fprintln(w, "  cxx update [--minimal]")
 	fmt.Fprintln(w, "  cxx doctor [--fix] [--minimal]  (local wrapper PATH check and repair)")
+	fmt.Fprintln(w, "  cxx self-check [--json]  (this binary's version and the signed configurations it can use)")
 	fmt.Fprintln(w, "  cxx sync")
 	fmt.Fprintln(w, "  cxx project file put SLUG FILE [--stored-name NAME] [--engine ENGINE] [--json]")
 	fmt.Fprintln(w, "  cxx project file get SLUG STORED_NAME --output FILE [--overwrite] [--engine ENGINE] [--json]")

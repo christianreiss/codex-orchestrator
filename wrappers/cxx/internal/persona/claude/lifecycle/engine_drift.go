@@ -39,6 +39,9 @@ func engineDriftReason(cfg *config.Config, auth *orchestrator.AuthRetrieveRespon
 	if cfg.EngineSuspended(config.EngineClaude) && serverAnsweredForEngine(auth) {
 		return "fleet engine switch turned back on"
 	}
+	if auth.Status == orchestrator.AuthStatusSuspended && !cfg.EngineSuspended(config.EngineClaude) {
+		return "fleet engine switch turned off"
+	}
 	// A host-scope refusal carries no host block, so the engine-set check
 	// below cannot see that this engine left the host. Without this the
 	// retirement (config, persona links, the new engine's link) waited for
@@ -80,12 +83,13 @@ func serverAnsweredForEngine(auth *orchestrator.AuthRetrieveResponse) bool {
 // positive server answer leaves the decision alone — reconcileEngineDrift then
 // refreshes the stale signed config — and every refusal already refuses.
 func applyLocalSuspension(cfg *config.Config, dec orchestrator.AuthDecision) orchestrator.AuthDecision {
-	if !cfg.EngineSuspended(config.EngineClaude) {
-		return dec
-	}
 	switch strings.ToLower(strings.TrimSpace(dec.Status)) {
 	case "offline", "error", "":
 	default:
+		return dec
+	}
+	observed, err := observedSuspension(cfg)
+	if !cfg.EngineSuspended(config.EngineClaude) && !observed && err == nil {
 		return dec
 	}
 	dec.Allowed = false
@@ -93,5 +97,8 @@ func applyLocalSuspension(cfg *config.Config, dec orchestrator.AuthDecision) orc
 	dec.NeedsApprovalPoll = false
 	dec.Status = orchestrator.AuthStatusSuspended
 	dec.Reason = config.FleetDisabledMessage(config.EngineClaude)
+	if err != nil {
+		dec.Reason = "Cannot read fleet suspension observation: " + err.Error()
+	}
 	return dec
 }

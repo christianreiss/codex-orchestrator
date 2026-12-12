@@ -61,7 +61,10 @@ type BundleResponse struct {
 	Reasons       []string              `json:"reasons,omitempty"`
 	Auth          *AuthRetrieveResponse `json:"auth,omitempty"`
 	Agents        json.RawMessage       `json:"agents,omitempty"`
-	Config        json.RawMessage       `json:"config,omitempty"`
+	// UnchangedAgents is the digest of the served instructions when the host
+	// already has them and Agents is empty.
+	UnchangedAgents string          `json:"-"`
+	Config          json.RawMessage `json:"config,omitempty"`
 	// ConfigProfiles is the `profiles` list of the config block (Codex profile
 	// sidecar files), read by unwrapResources before Config is flattened to its
 	// body. Nil means the server sent none.
@@ -146,6 +149,13 @@ func decodeBundleResponse(raw json.RawMessage) (*BundleResponse, error) {
 }
 
 func (r *BundleResponse) unwrapResources() error {
+	var document struct {
+		Status string `json:"status"`
+		SHA256 string `json:"sha256"`
+	}
+	if json.Unmarshal(r.Agents, &document) == nil && document.Status == "unchanged" {
+		r.UnchangedAgents = document.SHA256
+	}
 	var err error
 	r.Agents, err = resourceContent(r.Agents)
 	if err != nil {

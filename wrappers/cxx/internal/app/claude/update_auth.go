@@ -10,6 +10,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/ui"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/update"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/selfupdate"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/lifecycle"
@@ -60,13 +61,15 @@ func cmdWrapperUpdate(ctx context.Context, cfg *config.Config, f flags, logger *
 		fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "clx", "wrapper", Version, err))
 		return 1
 	}
-	artifact, err := resolveWrapperUpdateArtifact(ctx, cfg, Version, nil)
+	target, err := resolveWrapperTarget(ctx, cfg, nil)
 	if err != nil {
 		fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "clx", "wrapper", Version, err))
 		return 1
 	}
-	if cmp, _ := compareSemver(artifact.Version, Version); cmp == 0 {
-		if artifact.liveTarget {
+	cfg = target.signed
+	offer := selfupdate.Offer{Version: cfg.Wrapper.Version, SHA256: cfg.Wrapper.BinarySHA256}
+	if selfupdate.Judge(cfg, offer, Version) == selfupdate.Current {
+		if target.live {
 			ui.Say(stderr, "clx", ui.ToneOK, "wrapper", Version+" up to date")
 		} else {
 			ui.Say(stderr, "clx", ui.ToneWarn, "wrapper", Version+" installed (signed configuration, live target unconfirmed)")
@@ -77,20 +80,20 @@ func cmdWrapperUpdate(ctx context.Context, cfg *config.Config, f flags, logger *
 		}
 		return cmdSync(ctx, cfg, f, logger, stderr)
 	}
-	fmt.Fprintln(stderr, ui.UpdateProgress(errCaps, "clx", "wrapper", Version, artifact.Version))
-	exe, err := update.SelfUpdateFrom(ctx, cfg, artifact.URL, artifact.SHA256, artifact.Version, logger)
+	fmt.Fprintln(stderr, ui.UpdateProgress(errCaps, "clx", "wrapper", Version, offer.Version))
+	exe, err := selfupdate.Install(ctx, cfg, offer, Version, logger)
 	if err != nil {
-		fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "clx", "wrapper", artifact.Version, err))
+		fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "clx", "wrapper", offer.Version, err))
 		return 1
 	}
 	if err := protectUpdateAuth(ctx, cfg, logger); err != nil {
-		fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "clx", "wrapper", artifact.Version, err))
+		fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "clx", "wrapper", offer.Version, err))
 		ui.Say(stderr, "clx", ui.ToneWarn, "update", "new wrapper installed; restart deferred until pending credentials can be synchronized")
 		return 1
 	}
 	secure := cfg.Host.Secure
-	if artifact.HostSecure != nil {
-		secure = *artifact.HostSecure
+	if target.hostSecure != nil {
+		secure = *target.hostSecure
 	}
 	if err := commandSession.SetPurgeOnLastExit(!secure); err != nil {
 		ui.Say(stderr, "clx", ui.ToneFail, "update", "persist restart auth cleanup: "+fmt.Sprint(err))
@@ -102,7 +105,7 @@ func cmdWrapperUpdate(ctx context.Context, cfg *config.Config, f flags, logger *
 	// content is written by the new code rather than the one being replaced.
 	// syscall.Exec never returns on success, so announce the restart first.
 	outCaps := commandCaps(ui.DetectCapsFor(stdout, theme), f.minimal)
-	fmt.Fprintln(stdout, ui.UpdateComplete(outCaps, "clx", "wrapper", artifact.Version, true))
+	fmt.Fprintln(stdout, ui.UpdateComplete(outCaps, "clx", "wrapper", offer.Version, true))
 	// Settle this successful maintenance lease before syscall.Exec;
 	// failure paths above close without purging pending native credentials.
 	if err := commandSession.FinalizeForReexec(); err != nil {
@@ -110,7 +113,7 @@ func cmdWrapperUpdate(ctx context.Context, cfg *config.Config, f flags, logger *
 		return 1
 	}
 	if err := update.ReExecAfterUpdateAs(exe, postUpdateSyncEngine(), postUpdateSyncArgv(f)); err != nil {
-		fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "clx", "wrapper", artifact.Version, err))
+		fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "clx", "wrapper", offer.Version, err))
 		ui.Say(stderr, "clx", ui.ToneWarn, "update", "the new wrapper is installed but managed content was not synced; run `clx sync`")
 		return 1
 	}

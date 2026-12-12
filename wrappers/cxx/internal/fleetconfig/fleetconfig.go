@@ -127,20 +127,14 @@ func fetchWithKey(ctx context.Context, seed *config.Config, engine string, pubke
 		return nil, fmt.Errorf("%s config bundle incomplete", engine)
 	}
 	payload := append([]byte(nil), envelope.Payload...)
-	if err := config.VerifyDetached(payload, []byte(envelope.Signature.Value), pubkey); err != nil {
-		return nil, fmt.Errorf("%s config signature invalid: %w", engine, err)
-	}
-	var cfg config.Config
-	if err := json.Unmarshal(payload, &cfg); err != nil {
-		return nil, fmt.Errorf("decode signed %s config: %w", engine, err)
-	}
-	if err := cfg.ValidateForEngine(engine); err != nil {
-		return nil, fmt.Errorf("validate signed %s config: %w", engine, err)
+	cfg, err := config.ParseSigned(payload, []byte(envelope.Signature.Value), pubkey, engine)
+	if err != nil {
+		return nil, fmt.Errorf("%s %w", engine, err)
 	}
 	if cfg.Host.ID != seed.Host.ID || cfg.Host.FQDN != seed.Host.FQDN {
 		return nil, fmt.Errorf("signed %s config belongs to a different host", engine)
 	}
-	return &Fetched{Config: &cfg, Payload: payload, Signature: envelope.Signature.Value}, nil
+	return &Fetched{Config: cfg, Payload: payload, Signature: envelope.Signature.Value}, nil
 }
 
 // LoadOrRecover loads engine's signed config from path and self-heals the one

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/configtest"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/installspace"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 	"net/http"
@@ -33,7 +34,7 @@ func TestInstallVerifiedBinaryIsConcurrentSafe(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			errs <- InstallVerifiedBinary(source, dest)
+			errs <- installVerifiedBinary(context.Background(), source, dest)
 		}()
 	}
 	wg.Wait()
@@ -116,10 +117,10 @@ func TestPrefetchSpaceFailureNeverWritesBody(t *testing.T) {
 		_, _ = w.Write([]byte("new"))
 	}))
 	defer srv.Close()
-	cfg := &config.Config{}
-	ctx := installspace.WithProbe(context.Background(), func(string) (installspace.Capacity, error) { return installspace.Capacity{}, nil })
 	hash := strings.Repeat("a", 64)
-	if _, err := Prefetch(ctx, cfg, srv.URL, hash, "1.0.0"); !installspace.IsCapacity(err) {
+	cfg := configtest.NewKey(t).Signed(t, configtest.Config(config.EngineCodex, srv.URL))
+	ctx := installspace.WithProbe(context.Background(), func(string) (installspace.Capacity, error) { return installspace.Capacity{}, nil })
+	if _, err := Prefetch(ctx, cfg); !installspace.IsCapacity(err) {
 		t.Fatalf("capacity gate: %v", err)
 	}
 	// Only response headers may have been fetched; nothing is staged or published.
@@ -158,7 +159,7 @@ func TestNoexecFallbackPreservesCapacityFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := installspace.WithProbe(context.Background(), func(string) (installspace.Capacity, error) { return installspace.Capacity{}, nil })
-	_, cleanup, err := verifyStagedExecutable(ctx, source, []stageDir{{path: t.TempDir()}})
+	_, cleanup, err := verifyStagedExecutable(ctx, source, []stageDir{{path: t.TempDir()}}, &config.Config{})
 	cleanup()
 	if !installspace.IsCapacity(err) {
 		t.Fatalf("noexec hid the fallback capacity failure: %v", err)

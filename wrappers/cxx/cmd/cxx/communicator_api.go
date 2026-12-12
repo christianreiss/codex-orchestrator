@@ -147,12 +147,10 @@ func (u *commUpdater) enforceMinimum(ctx context.Context) bool {
 		}
 		return backoff(nil, reason)
 	}
-	if cfg := u.prefetchConfig(); cfg == nil {
-		u.report("failed", target, 0, "config_unavailable")
-		return backoff(target, "config_unavailable")
-	} else if err := u.prefetch(ctx, cfg, *target); err != nil {
-		u.report("failed", target, 0, "prefetch_failed")
-		return backoff(target, "prefetch_failed")
+	if err := u.prefetch(ctx, target.signed); err != nil {
+		u.logf("cxx %s could not be staged: %v", target.Version, err)
+		u.report("failed", target, 0, prefetchReason(err))
+		return backoff(target, prefetchReason(err))
 	}
 	exe, err := u.target()
 	if err != nil {

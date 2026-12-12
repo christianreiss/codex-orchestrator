@@ -283,7 +283,7 @@ credential values.
 | `accounts [list\|add\|use]` | Grok account pool (2026-11-28): `list [--json]`, `add` (isolated device login enrolled with `enroll: true`), `use <id\|auto>` (every running interactive launch switches live when the operator turned live switching on, see [Several Grok subscriptions](#several-grok-subscriptions-and-live-switching-2026-11-28); otherwise the next launch). See [Account pool commands](interface-cdx.md#account-pool-commands-cdx-cgx-ckx-2026-11-28). |
 | `update` / `--update` / `-U` | Wrapper self-update (downgrade- and loop-guarded), then the server's target Grok CLI, shell alias, observed-version report and content sync. The CLI is reinstalled only when its version differs from the target. |
 | `cron [install\|remove\|run]` / `--cron …` | Manage or run the host-wide `cxx cron` schedule. The coordinator's per-engine Grok tick runs the same maintenance as `update` without forcing a CLI reinstall, reports versions even when content sync fails, and prints one `cron: …` result line. |
-| `uninstall` / `--uninstall` | Refuse a multi-user host without root or passwordless sudo; best-effort server delete; then remove fleet skills, owned config keys, the managed `AGENTS.md` (only if unchanged), pending login, signed config and the private Grok installs. An already absent private install counts as removed. An active private executable, held installer lock, redirected store path or filesystem error is reported. Shared cxx aliases and cron are removed only on a confirmed server result. Native history and unwrapped credentials stay. |
+| `uninstall` / `--uninstall` | Refuse a multi-user host without root or passwordless sudo; best-effort server delete; then remove fleet skills, owned config keys, the managed `AGENTS.md` (only if unchanged), the memory reminder, pending login, signed config and the private Grok installs. An already absent private install counts as removed. An active private executable, held installer lock, redirected store path or filesystem error is reported. Shared cxx aliases and cron are removed only on a confirmed server result. Native history and unwrapped credentials stay; see [What stays](USAGE.md#uninstall--decommission-a-host) of the user's settings. |
 | `auth-upload-auto` | Accepted no-op for shared callers: managed Grok runtimes hold no canonical refresh token to upload. |
 | `auth-reconcile` | Refused before configuration or network work: Grok credentials are server-owned; explicit local recovery is supported only by Codex and Claude. |
 | `help` / `--wrapper-help` | Wrapper help. Native help (`cgx --help`, `cgx help`, `cgx mcp --help`) goes straight to the native CLI without a lease or sync. |
@@ -1029,7 +1029,8 @@ An engine switched off fleet-wide (Admin → Engines → Engine master switches;
   the config and the `cgx` alias, skips this engine's maintenance tick (no CLI update, no managed
   sync, no peer install) and runs no receiver or relay for it. Local credentials and the installed
   CLI are left alone, so sessions already running run out on their own.
-- With the server unreachable, a locally suspended config refuses with the fleet message. When
+- With the server unreachable, a locally suspended config refuses with the fleet message. A Grok
+  launch always needs a fresh access projection from the server, so it cannot start offline. When
   `/auth` answers 200 again (switched back on), the launch proceeds and requests immediate
   maintenance so the coordinator re-bakes the config instead of waiting for the next maintenance run.
 - `status` / `doctor` report `suspended (fleet)`.

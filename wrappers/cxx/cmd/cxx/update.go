@@ -9,7 +9,6 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/libcselect"
 	"io"
 	"log/slog"
-	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -32,6 +31,7 @@ import (
 	codexlifecycle "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/lifecycle"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 	personaUpdate "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/update"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/selfupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 	ui "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 	coreupdate "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/update"
@@ -407,18 +407,7 @@ func defaultHostUpdateDeps() hostUpdateDeps {
 			}
 		},
 		installWrapper: func(ctx context.Context, cfg *config.Config, artifact *orchestrator.CronWrapperBlock) (string, error) {
-			base, err := url.Parse(cfg.Orchestrator.BaseURL)
-			if err != nil {
-				return "", err
-			}
-			location, err := url.Parse(artifact.URL)
-			if err != nil {
-				return "", err
-			}
-			if artifact.URL == "" || artifact.SHA256 == "" {
-				return "", errors.New("wrapper metadata incomplete")
-			}
-			return coreupdate.Install(ctx, cfg, base.ResolveReference(location).String(), artifact.SHA256, artifact.TargetVersion, logger)
+			return selfupdate.Install(ctx, cfg, selfupdate.Offer{Version: artifact.TargetVersion, SHA256: artifact.SHA256}, Version, logger)
 		},
 		reexec: func(exe, target string, args []string) error {
 			if os.Getenv(updateHandoffEnv) != "" {

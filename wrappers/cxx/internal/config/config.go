@@ -62,7 +62,14 @@ type Config struct {
 	// long-running wrapper capabilities re-check the same signed policy file
 	// after an administrator changes fleet state.
 	sourcePath string
+
+	// signed records that the document's detached signature was verified here.
+	signed bool
 }
+
+// Signed reports whether c came from bytes whose signature this binary
+// verified. Only such a config may name a wrapper release to install.
+func (c *Config) Signed() bool { return c != nil && c.signed }
 
 // SourcePath returns the signed config file used to load c. The value is
 // process-local metadata and is never marshalled into the host config.
@@ -71,6 +78,13 @@ func (c *Config) SourcePath() string {
 		return ""
 	}
 	return c.sourcePath
+}
+
+// WithSourcePath returns a copy of c that is stored at path.
+func (c *Config) WithSourcePath(path string) *Config {
+	stored := *c
+	stored.sourcePath = path
+	return &stored
 }
 
 type Orchestrator struct {

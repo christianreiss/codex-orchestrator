@@ -35,6 +35,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/maintenance"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/managedfile"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/memoryrouting"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/observability/tracing"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/orchestrator"
@@ -422,6 +423,9 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 		// must not turn cached credentials into a way around the switch. It is
 		// applied before recovery so a suspended engine never prompts a login.
 		if !opts.SkipCredentialExchange {
+			if err := recordSuspensionObservation(cfg, authResp); err != nil {
+				return 1, fmt.Errorf("persist fleet suspension observation: %w", err)
+			}
 			dec = applyLocalSuspension(cfg, dec)
 		}
 		if !opts.SkipCredentialExchange && needsInteractiveAuthRecovery(dec, authCandidateErr, localAuthFresh(authPath, cfg.Host.Secure)) {
@@ -1289,7 +1293,10 @@ func bootstrapWithProgress(
 				agentsSync.Err = err
 			} else {
 				agentsSync.Updated = true
+				agentsSync.Err = managedfile.Record(agentsRecordPath(), managedfile.Digest(resp.Agents))
 			}
+		} else if resp.UnchangedAgents != "" {
+			agentsSync.Err = managedfile.Record(agentsRecordPath(), resp.UnchangedAgents)
 		}
 		configSync.Checked = true
 		// Settings: prefer the deep-merge partial (preserves user-owned keys);

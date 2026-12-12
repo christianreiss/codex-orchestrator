@@ -83,15 +83,18 @@ type ClaudeSettings struct {
 // BundleResponse matches the envelope returned by /sync/bootstrap. Auth block,
 // when present, is the same shape as a standalone /auth retrieve.
 type BundleResponse struct {
-	MemoryRouting   *memoryrouting.Bundle `json:"memory_routing,omitempty"`
-	Status          string                `json:"status"`
-	Reasons         []string              `json:"reasons,omitempty"`
-	Auth            *AuthRetrieveResponse `json:"auth,omitempty"`
-	Agents          json.RawMessage       `json:"agents,omitempty"`
-	Config          json.RawMessage       `json:"config,omitempty"`
-	Host            *HostInfo             `json:"host,omitempty"`
-	ClaudeArtifacts *ClaudeArtifacts      `json:"claude_artifacts,omitempty"`
-	ClaudeSettings  *ClaudeSettings       `json:"claude_settings,omitempty"`
+	MemoryRouting *memoryrouting.Bundle `json:"memory_routing,omitempty"`
+	Status        string                `json:"status"`
+	Reasons       []string              `json:"reasons,omitempty"`
+	Auth          *AuthRetrieveResponse `json:"auth,omitempty"`
+	Agents        json.RawMessage       `json:"agents,omitempty"`
+	// UnchangedAgents is the digest of the served instructions when the host
+	// already has them and Agents is empty.
+	UnchangedAgents string           `json:"-"`
+	Config          json.RawMessage  `json:"config,omitempty"`
+	Host            *HostInfo        `json:"host,omitempty"`
+	ClaudeArtifacts *ClaudeArtifacts `json:"claude_artifacts,omitempty"`
+	ClaudeSettings  *ClaudeSettings  `json:"claude_settings,omitempty"`
 	// ClaudeSkills is the COMPLETE live set of fleet skills rendered as Claude
 	// Code SKILL.md files for on-disk install at ~/.claude/skills/<slug>/SKILL.md
 	// (Claude Code can't read skills over MCP). Content omitted on sha match.
@@ -165,6 +168,13 @@ func decodeBundleResponse(raw json.RawMessage) (*BundleResponse, error) {
 }
 
 func (r *BundleResponse) unwrapResources() error {
+	var document struct {
+		Status string `json:"status"`
+		SHA256 string `json:"sha256"`
+	}
+	if json.Unmarshal(r.Agents, &document) == nil && document.Status == "unchanged" {
+		r.UnchangedAgents = document.SHA256
+	}
 	var err error
 	r.Agents, err = resourceContent(r.Agents)
 	if err != nil {

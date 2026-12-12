@@ -41,7 +41,7 @@ func newAPIFixture(t *testing.T, c int, levels communicator.APILevels, offer *or
 		f.detects++
 		return check(ctx, cfg)
 	}
-	u.prefetch = func(context.Context, *config.Config, updateTarget) error { f.fetched++; return nil }
+	u.prefetch = func(context.Context, *config.Config) error { f.fetched++; return nil }
 	f.u = u
 	return f
 }

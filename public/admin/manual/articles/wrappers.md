@@ -542,7 +542,8 @@ daemons. The worker is installed for Claude even when agent messaging is
 disabled, and headless cron re-asserts it before engine maintenance.
 
 Uninstall is engine-scoped at the API boundary. Each persona always cleans its
-own credentials and managed state, then trusts shared-artifact cleanup only to
+own credentials and everything the fleet wrote, keeps the user's own settings
+and MCP servers, then trusts shared-artifact cleanup only to
 an authoritative delete response: with another engine remaining it removes
 only the selected alias and retains `cxx` plus the host-wide cron; with no
 engine remaining it removes both aliases, `cxx`, and cron. Network failure,

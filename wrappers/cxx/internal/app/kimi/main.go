@@ -19,7 +19,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -40,6 +39,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/layout"
 	hostmaintenance "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/maintenance"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/managedfile"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/memoryrouting"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/modelpolicy"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeargs"
@@ -49,6 +49,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/quotaadvice"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/rtk"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/schedulewatch"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/selfupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 	shareduninstall "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/uninstall"
@@ -944,7 +945,7 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 	// The readiness loop and the communicator auth watch pin the account they
 	// started with; an account switch pauses them across the commit and
 	// starts them again on the new binding (syncWatch).
-	var switchSignal atomic.Int64
+	var switchSignal accountpool.SwitchSignal
 	watch := &syncWatch{start: func() func() {
 		if communicator.SyncManaged(client.BaseURL) {
 			account, session := pool.Binding()
@@ -957,9 +958,7 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 					stopSession(errKimiAuthEnded)
 				}
 				// A pushed account_switch frame: heartbeat now for the directive.
-				if previous := switchSignal.Swap(status.SwitchSignal); previous != status.SwitchSignal {
-					pool.Poke()
-				}
+				switchSignal.Observe(pool, status.SwitchSignal)
 			}, func(c context.Context) func() {
 				refreshCtx, cancel := context.WithCancel(c)
 				done := make(chan struct{})
@@ -1172,7 +1171,7 @@ func status(ctx context.Context, cfg *config.Config, client *orchestrator.Client
 // maintenance is the cron tick (force=false) and `ckx update` (force=true):
 // wrapper self-update, native CLI convergence, shell alias, observed-version
 // report and content sync. A failed sync does not suppress the version report.
-func maintenance(ctx context.Context, cfg *config.Config, client *orchestrator.Client, force bool, stdout, stderr io.Writer, concurrent ...bool) error {
+func maintenance(ctx context.Context, cfg *config.Config, client *orchestrator.Client, force bool, stdout, stderr io.Writer, concurrent ...bool) (retErr error) {
 	_ = native.Prune() // Keep the just-published previous prefix until the next tick.
 	path, _ := native.FindCLI()
 	before := ""
@@ -1197,11 +1196,14 @@ func maintenance(ctx context.Context, cfg *config.Config, client *orchestrator.C
 		}
 		if semverVersion.MatchString(Version) && !codex.SemverGT(check.Wrapper.TargetVersion, Version) {
 			warn(client, "skipping wrapper downgrade to "+check.Wrapper.TargetVersion+" from "+Version, nil)
+		} else if installed, err := selfupdate.Install(ctx, cfg, selfupdate.Offer{Version: check.Wrapper.TargetVersion, SHA256: check.Wrapper.SHA256}, Version, client.Logger); !force && errors.As(err, new(*coreupdate.RefusedError)) {
+			// The installed version keeps maintaining the host. The refusal
+			// still fails the tick, so it stays visible.
+			warn(client, "wrapper update refused", err)
+			defer func() { retErr = errors.Join(err, retErr) }()
+		} else if err != nil {
+			return err
 		} else {
-			installed, err := coreupdate.Install(ctx, cfg, check.Wrapper.URL, check.Wrapper.SHA256, check.Wrapper.TargetVersion, client.Logger)
-			if err != nil {
-				return err
-			}
 			// Re-run the same command on the new binary so it also converges the
 			// native CLI; the marker stops a server that keeps offering a binary
 			// which does not report the offered version.
@@ -1374,25 +1376,18 @@ func uninstall(ctx context.Context, cfg *config.Config, client *orchestrator.Cli
 	}
 	step("removed abandoned private runtimes", native.SweepPrivateDirectories())
 	step("removed pending login", clearPendingLogin())
-	if store, err := native.Skills(); err != nil {
-		step("removed fleet skills", err)
-	} else {
-		step("removed fleet skills", store.Strip())
+	records := []string{"kimi-bin"}
+	contentErr := errors.Join(stripManagedContent(home), managedfile.RemoveIfEmpty(filepath.Join(home, "config.toml")), managedfile.RemoveSidecars(home))
+	step("removed fleet skills, instructions, settings and memory reminder", contentErr)
+	if contentErr == nil {
+		// Otherwise a later install needs the record to finish the cleanup.
+		records = append(records, "managed-keys.json")
 	}
-	step("removed managed config keys", native.SyncConfig(home, nil, []string{}))
 	state, err := native.StateDir()
 	if err != nil {
 		return errors.Join(errs, err)
 	}
-	if digest, err := os.ReadFile(filepath.Join(state, "managed-agents.sha256")); err == nil {
-		if body, err := os.ReadFile(filepath.Join(home, "AGENTS.md")); err == nil {
-			sum := sha256.Sum256(body)
-			if strings.TrimSpace(string(digest)) == hex.EncodeToString(sum[:]) {
-				step("removed managed AGENTS.md", os.Remove(filepath.Join(home, "AGENTS.md")))
-			}
-		}
-	}
-	for _, name := range []string{"kimi-bin", "managed-keys.json", "managed-agents.sha256"} {
+	for _, name := range records {
 		if err := os.Remove(filepath.Join(state, name)); err != nil && !os.IsNotExist(err) {
 			errs = errors.Join(errs, err)
 		}
