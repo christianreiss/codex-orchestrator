@@ -142,6 +142,18 @@ describe('node images install deterministically', () => {
   });
 });
 
+describe('a rebuild reuses the expensive layers', () => {
+  it.each(NODE_DOCKERFILES)('%s declares the commit after every install and typecheck', (rel) => {
+    // A build argument invalidates each RUN below it, and the commit is new on every deploy.
+    const lines = instructions(read(rel));
+    const build = lines.slice(lines.findIndex((line) => / AS build$/.test(line)));
+    const declared = build.findIndex((line) => line.startsWith('ARG ORCHESTRATOR_BUILD_COMMIT'));
+    expect(declared).toBeGreaterThan(build.findIndex((line) => /npm ci/.test(line)));
+    expect(declared).toBeGreaterThan(build.findIndex((line) => /npm run typecheck/.test(line)));
+    expect(build.findIndex((line) => line.startsWith('COPY docs '))).toBeGreaterThan(build.findIndex((line) => /npm run typecheck/.test(line)));
+  });
+});
+
 describe('images drop root', () => {
   it.each(IMAGE_DOCKERFILES)('%s ends as an unprivileged user', (rel) => {
     const users = instructions(read(rel))

@@ -11,8 +11,6 @@
 ARG NODE_IMAGE=node:22-alpine@sha256:c610fcdfb1d5b4740dd70c284ed3cb16bb857e0f7166196e36a5501df7a3aa32
 
 FROM ${NODE_IMAGE} AS build
-ARG ORCHESTRATOR_BUILD_COMMIT
-ARG ORCHESTRATOR_BUILD_DIRTY=true
 WORKDIR /app/api
 # Toolchain for any dependency without a prebuilt binding. It stays in this
 # stage; the runtime image never gets a compiler.
@@ -24,12 +22,19 @@ RUN apk add --no-cache python3 make g++ libc6-compat
 COPY api/package.json api/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY api ./
+RUN npm run typecheck
+# Everything below feeds the Chatty knowledge bundle, so a documentation change
+# reruns the bundling but neither the install nor the typecheck.
 COPY docs /app/docs
 COPY public/admin/manual /app/public/admin/manual
 COPY README.md /app/README.md
 COPY wrappers/README.md /app/wrappers/README.md
 COPY runner/README.md /app/runner/README.md
-RUN npm run typecheck && ORCHESTRATOR_BUILD_COMMIT="$ORCHESTRATOR_BUILD_COMMIT" ORCHESTRATOR_BUILD_DIRTY="$ORCHESTRATOR_BUILD_DIRTY" npm run build
+# Declared last: a build argument invalidates every RUN that follows it, and the
+# commit is different on each deploy.
+ARG ORCHESTRATOR_BUILD_COMMIT
+ARG ORCHESTRATOR_BUILD_DIRTY=true
+RUN ORCHESTRATOR_BUILD_COMMIT="$ORCHESTRATOR_BUILD_COMMIT" ORCHESTRATOR_BUILD_DIRTY="$ORCHESTRATOR_BUILD_DIRTY" npm run build
 
 # The build emits dist/package.json and dist/package-lock.json holding the exact
 # closure of the specifiers esbuild left external. Installing from that pair is
