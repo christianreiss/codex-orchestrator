@@ -100,6 +100,9 @@ func nativeCommand(engine, cmd string) bool {
 	// ps lacks argv boundaries. Preserve a native executable path containing
 	// spaces when possible; otherwise conservatively inspect its words.
 	f := strings.Fields(cmd)
+	if len(f) == 2 && versionProbe(f[1:]) {
+		return false
+	}
 	for n := 1; n <= len(f); n++ {
 		if nativeExecutable(engine, strings.Join(f[:n], " ")) {
 			return true
@@ -114,12 +117,19 @@ func nativeExecutable(engine, path string) bool {
 		engine == "claude" && (strings.Contains(path, "/claude-code/") || strings.Contains(path, "/engines/claude/"))
 }
 
+// versionProbe reports a bare version query. The wrappers run one for the boot
+// card right after a launch requested background maintenance; it prints and
+// exits without opening a session, so it must not defer housekeeping.
+func versionProbe(args []string) bool {
+	return len(args) == 1 && (args[0] == "--version" || args[0] == "-V" || args[0] == "-v")
+}
+
 func nativeArgv(engine string, argv []string) bool {
 	if len(argv) == 0 || argv[0] == "" {
 		return false
 	}
 	if nativeExecutable(engine, argv[0]) {
-		return true
+		return !versionProbe(argv[1:])
 	}
 	bin := filepath.Base(argv[0])
 	if bin == "env" {
@@ -136,13 +146,13 @@ func nativeArgv(engine string, argv []string) bool {
 		}
 	}
 	if bin == "sh" || bin == "bash" || bin == "dash" || bin == "zsh" || bin == "node" || strings.HasPrefix(bin, "node-") {
-		for _, arg := range argv[1:] {
+		for i, arg := range argv[1:] {
 			// -c/-e code and ordinary prompt arguments are not script paths.
 			if arg == "-c" || arg == "-e" || arg == "--eval" || arg == "-p" || arg == "--print" {
 				return false
 			}
 			if !strings.HasPrefix(arg, "-") {
-				return nativeExecutable(engine, arg)
+				return nativeExecutable(engine, arg) && !versionProbe(argv[i+2:])
 			}
 		}
 	}
