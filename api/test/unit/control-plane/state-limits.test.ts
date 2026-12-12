@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, it, expect, vi } from 'vitest';
 import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
+import { ownerStateWarnings, watchOwnerStateLimits } from '../../../src/control-plane/state/limits.js';
 import type { StateRow } from '../../../src/control-plane/state/catalog.js';
 const epoch = randomUUID(),
   initial = { epoch, sequence: 0n };
@@ -91,9 +92,54 @@ describe('runtime owner metadata limits', () => {
     expect(large.metadataUsage.metadataBytes - small.metadataUsage.metadataBytes).toBe(99_999);
     expect(large.table('authPayloads').get(1)).not.toHaveProperty('body');
   });
-  it('validates initial state and limit values', () => {
+  it('loads a state over a limit, then accepts everything that does not grow it', () => {
     const snapshot = new OwnerStateSnapshot(initial, { versions: [setting('a'), setting('b')] });
-    expect(() => new OwnerStateStore(snapshot, { rowsPerTable: 1 })).toThrow('row limit');
+    const store = new OwnerStateStore(snapshot, { rowsPerTable: 1 });
+    const replace = store.begin();
+    replace.remove('versions', 'b');
+    replace.upsert('versions', setting('c'));
+    store.publish(replace.seal(next(store)));
+    const grow = store.begin();
+    grow.upsert('versions', setting('d'));
+    expect(() => store.validate(grow.seal(next(store)))).toThrow(
+      expect.objectContaining({ status: 507, code: 'owner_state_limit', message: expect.stringContaining('3 of 1 rows in versions') }),
+    );
+    const bytes = new OwnerStateStore(snapshot, { metadataBytes: snapshot.metadataUsage.metadataBytes - 1 });
+    const shrink = bytes.begin();
+    shrink.remove('versions', 'a');
+    bytes.publish(shrink.seal(next(bytes)));
+  });
+  it('refuses only an initial state far beyond a limit, and invalid limits', () => {
+    const snapshot = new OwnerStateSnapshot(initial, { versions: [setting('a'), setting('b'), setting('c')] });
+    expect(() => new OwnerStateStore(snapshot, { rowsPerTable: 1 })).toThrow('row limit for versions');
     expect(() => new OwnerStateStore(snapshot, { totalRows: 0 })).toThrow('Invalid owner state limit');
+  });
+  it('warns from 70 % and names the table and the remedy', () => {
+    const rows = (n: number) => Array.from({ length: n }, (_, id) => ({ id, projectId: 1, content: 'x'.repeat(1000) }) as unknown as StateRow<'coordProjectFiles'>);
+    const at = (n: number) => new OwnerStateSnapshot(initial, { coordProjectFiles: rows(n), versions: [setting('a')] });
+    const limits = { rowsPerTable: 10, totalRows: 1000, metadataBytes: 1_000_000 };
+    expect(ownerStateWarnings(at(6), limits)).toEqual([]);
+    expect(ownerStateWarnings(at(7), limits)).toEqual([
+      { id: 'coordProjectFiles', percent: 70, text: expect.stringMatching(/^70 % used: 7 of 10 rows in coord_project_files\. Delete project files/) },
+    ]);
+    // The byte limit is one number for all tables, so the text names the largest ones, bodies included.
+    expect(ownerStateWarnings(at(7), { ...limits, rowsPerTable: 1000, metadataBytes: 9000 })).toEqual([
+      expect.objectContaining({ id: 'bytes', text: expect.stringMatching(/mostly coord_project_files \([\d,]+ bytes\), .*Delete project files/) }),
+    ]);
+  });
+  it('logs a limit once per further 10 % and again after it was relieved', () => {
+    const store = new OwnerStateStore(new OwnerStateSnapshot(initial, { versions: Array.from({ length: 6 }, (_, i) => setting(`s${i}`)) }), { rowsPerTable: 10 });
+    const seen: number[] = [];
+    const stop = watchOwnerStateLimits(store, ({ id, percent }) => { if (id === 'versions') seen.push(percent); });
+    const to = (count: number) => {
+      const draft = store.begin();
+      for (const row of store.snapshot().settings.all()) draft.remove('versions', row.name);
+      for (let i = 0; i < count; i++) draft.upsert('versions', setting(`s${i}`, String(store.revision().sequence)));
+      store.publish(draft.seal(next(store)));
+    };
+    for (const count of [7, 7, 8, 7, 8, 5, 7]) to(count);
+    stop();
+    to(9);
+    expect(seen).toEqual([70, 80, 70]);
   });
 });

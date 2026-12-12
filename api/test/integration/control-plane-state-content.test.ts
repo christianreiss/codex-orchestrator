@@ -198,4 +198,23 @@ describe.skipIf(!handle)('owner content atomicity against real MySQL', () => {
           .where(inArray(schema.controlPlaneCommandReceipts.requestId, receipts));
     }
   }, 60000);
+  it('restarts with exactly the bytes the running server accepted, whatever the content escapes to', async () => {
+    const now = new Date().toISOString(), slug = 'limit-' + randomUUID();
+    const [project] = await handle!.db.insert(schema.coordProjects).values({ slug, aboutJson: {}, rosterMarkdown: '', latestEventSeq: 0, createdAt: now, updatedAt: now }).$returningId();
+    const owner = new ControlPlaneOwnership(handle!.pool, testDatabaseName());
+    try {
+      await handle!.db.insert(schema.coordProjectFiles).values({ projectId: project!.id, storedName: 'escaped.json',
+        content: '"\\\n'.repeat(20_000), contentSha256: '0'.repeat(64), createdAt: now, updatedAt: now });
+      await owner.acquire();
+      const hydrate = (metadataBytes?: number) => owner.hydrate((connection, epoch) =>
+        hydrateOwnerState(drizzle(connection, { schema, mode: 'default' }), { epoch, sequence: 0n }, metadataBytes ? { metadataBytes } : {}));
+      const running = (await hydrate()).store.snapshot().metadataUsage;
+      const restarted = await hydrate(running.metadataBytes);
+      expect(restarted.stats.metadataBytes).toBe(running.metadataBytes);
+    } finally {
+      await owner.close();
+      await handle!.db.delete(schema.coordProjectFiles).where(eq(schema.coordProjectFiles.projectId, project!.id));
+      await handle!.db.delete(schema.coordProjects).where(eq(schema.coordProjects.id, project!.id));
+    }
+  });
 });

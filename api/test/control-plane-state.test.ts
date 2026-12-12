@@ -172,6 +172,7 @@ describe('authoritative owner state', () => {
     const { store, stats } = await hydrateOwnerState(mock.db, initial, { totalRows: 1 });
     const hydrationCalls = mock.select.mock.calls.length;
     expect(hydrationCalls).toBeGreaterThanOrEqual(OWNED_TABLE_NAMES.length);
+    expect(stats).toBe(store.snapshot().metadataUsage);
     expect(stats.rows).toBe(0);
     store.snapshot().settings.get('api_disabled');
     store.snapshot().hosts.by('apiKeyHash', 'absent');
@@ -182,11 +183,9 @@ describe('authoritative owner state', () => {
     oversized.upsert('versions', setting('b', '1'));
     expect(() => store.validate(oversized.seal({ epoch, sequence: 1n }))).toThrow('total row limit');
   });
-  it('refuses readiness rather than truncating durable state over budget', async () => {
-    const mock = hydrationDb([{}, {}]);
-    await expect(hydrateOwnerState(mock.db, initial, { rowsPerTable: 1 })).rejects.toThrow('row limit');
-    expect(mock.limit).toHaveBeenCalledWith(2);
-    await expect(hydrateOwnerState(mock.db, initial, { totalRows: 1 })).rejects.toThrow('total row limit');
-    await expect(hydrateOwnerState(mock.db, initial, { metadataBytes: 1 })).rejects.toThrow('byte limit');
+  it('refuses readiness rather than truncating a table far beyond its limit', async () => {
+    const mock = hydrationDb([{}, {}, {}]);
+    await expect(hydrateOwnerState(mock.db, initial, { rowsPerTable: 1 })).rejects.toThrow('row limit for controlPlaneOutbox: more than 2 rows, limit 1');
+    expect(mock.limit).toHaveBeenCalledWith(3);
   });
 });

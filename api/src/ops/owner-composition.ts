@@ -1,4 +1,5 @@
 import { startMediaResultWatch } from '../services/agent-chat/media-watch.js';
+import { watchOwnerStateLimits } from '../control-plane/state/limits.js';
 import { withOwnerBackgroundScope } from '../control-plane/state/runtime.js';
 import { startOwnerWorker } from './owner-worker.js';
 import { expireRebootHandoffs } from '../services/reboot-handoffs.js';
@@ -39,6 +40,10 @@ export async function composeOwnerServices(
   plane: Awaited<ReturnType<typeof createOwnedControlPlane>>,
 ) {
   const { runtime, presence, legacyDrain } = plane;
+  app.log.info({ rows: plane.hydration.rows, bytes: plane.hydration.metadataBytes, limits: runtime.state.limits }, 'Control plane records loaded into memory');
+  const stopLimits = watchOwnerStateLimits(runtime.state, ({ id, percent, text }) =>
+    app.log.warn({ limit: id, percent }, `Record limit ${text}`));
+  app.addHook('onClose', async () => { stopLimits(); });
   startOwnerWorker(app, ctx.db, {
     name: 'reboot-handoffs',
     tables: ['agentRebootHandoffs'],

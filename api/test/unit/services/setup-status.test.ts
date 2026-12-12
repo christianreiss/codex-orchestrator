@@ -1,5 +1,5 @@
 import { createReadStream, mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import Fastify from 'fastify';
 import { registerHealthRoutes } from '../../../src/routes/health.js';
 import type { RouteContext } from '../../../src/routes/index.js';
@@ -12,6 +12,8 @@ import type { Env } from '../../../src/env.js';
 import type { Keyring } from '../../../src/security/keyring.js';
 import { SetupStatusService } from '../../../src/services/setup-status.js';
 import { SETUP_WIZARD_STATE_KEY } from '../../../src/services/setup-wizard.js';
+import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
+import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
 import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
 import { SUPPORTED_WRAPPER_PLATFORMS } from '../../../src/services/wrapper-bin-registry.js';
 
@@ -192,5 +194,15 @@ describe('SetupStatusService', () => {
     });
     expect(status.checks.find((check) => check.id === 'migrations')).toMatchObject({ ok: false });
     expect(status.owner_created).toBe(false);
+  });
+  it('reports record limits as a non-critical check with the table to clean up', async () => {
+    const db = createDbFake(new Map());
+    const rows = Array.from({ length: 8 }, (_, i) => ({ name: `s${i}`, version: '1', updatedAt: '2026-12-12T00:00:00Z' }));
+    const store = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, { versions: rows }), { rowsPerTable: 10 });
+    bindOwnerRuntime(db as unknown as Database, { state: store, assertOwner() {} } as unknown as OwnerRuntime);
+    const status = await service(db).status();
+    expect(status.checks.at(-1)).toMatchObject({ id: 'capacity', ok: false, critical: false, detail: expect.stringContaining('8 of 10 rows in versions') });
+    expect(status.warnings).toContainEqual(expect.stringMatching(/^Record limit 80 % used/));
+    expect((await service(db).readiness()).checks.map((check) => check.id)).not.toContain('capacity');
   });
 });
