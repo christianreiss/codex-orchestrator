@@ -14,11 +14,12 @@ wrapper_native_check() {
     printf 'no %s-%s build of cxx %s to start on this machine\n' "$os" "$arch" "$version" >&2
     return 1
   fi
-  if ! output="$("$binary" --version 2>&1)"; then
-    printf '%s --version failed: %s\n' "$binary" "$output" >&2
+  # An empty home keeps a cxx installation of this machine out of the result.
+  if ! output="$(env -i HOME="$stage" PATH="$PATH" "$binary" self-check --json 2>&1)"; then
+    printf '%s self-check failed: %s\n' "$binary" "$output" >&2
     return 1
   fi
-  if [[ "$output" != "cxx ${version} (commit "* ]]; then
+  if [[ "$output" != '{"ok":true,"version":"'"${version}"'",'* ]]; then
     printf 'expected cxx %s, but the build reports: %s\n' "$version" "$output" >&2
     return 1
   fi

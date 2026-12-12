@@ -217,6 +217,7 @@ cdx sync
 cxx --version                # wrapper version, commit, and signing-key status
 cxx sync                     # sync every installed engine, nothing launched
 cxx update                   # self-update the wrapper, then re-exec into `cxx sync`
+cxx self-check               # can this binary use the signed configurations of this host?
 cxx cron run --minimal       # run the shared maintenance tick now (bypasses the cooldown)
 cat ~/.cxx/maintenance.json  # last outcome and next eligible time (matches the final `maintenance:` line in ~/.cxx/cron.log)
 

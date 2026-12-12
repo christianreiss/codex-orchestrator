@@ -90,22 +90,27 @@ describe('the freshly built wrapper has to start here before it is published', (
       resolve(root, 'bin/lib/wrapper-check.sh'), stage], { encoding: 'utf8' });
   }
 
-  it('accepts the exact version', () => {
-    const r = check('echo "cxx 0.9.24 (commit abc1234, built now, linux/amd64)"; echo "signing pubkey: embedded"');
+  const report = (version: string, ok = true) =>
+    `echo '{"ok":${ok},"version":"${version}","config_schema":1,"signing_key":${ok},"engines":[]}'`;
+
+  it('accepts the exact version and asks for a self-check in an empty home', () => {
+    const r = check(`[ "$*" = "self-check --json" ] && [ ! -e "$HOME/.config" ] && [ -z "$CDX_CONFIG_PATH" ] || exit 3; ${report('0.9.24')}`);
     expect(r.status, r.stderr).toBe(0);
   });
 
   it.each([
-    ['another version with the same prefix', 'echo "cxx 0.9.245 (commit abc1234, built now, linux/amd64)"'],
-    ['a crash', 'echo "cxx 0.9.24 (commit abc1234)"; exit 2'],
+    ['another version with the same prefix', report('0.9.245')],
+    ['a failed self-check', `${report('0.9.24', false)}; exit 1`],
+    ['a crash', `${report('0.9.24')}; exit 2`],
+    ['a build without self-check', 'echo "cxx 0.9.24 (commit abc1234, built now, linux/amd64)"'],
     ['no output', ':'],
   ])('refuses %s', (_name, script) => {
     expect(check(script).status).not.toBe(0);
   });
 
   it('refuses a binary that cannot be executed and a matrix without this platform', () => {
-    expect(check('echo "cxx 0.9.24 (commit abc1234)"', { mode: 0o644 }).status).not.toBe(0);
-    const other = check('echo "cxx 0.9.24 (commit abc1234)"', { plat: 'plan9-mips' });
+    expect(check(report('0.9.24'), { mode: 0o644 }).status).not.toBe(0);
+    const other = check(report('0.9.24'), { plat: 'plan9-mips' });
     expect(other.status).not.toBe(0);
     expect(other.stderr).toContain(`no ${platform} build`);
   });
