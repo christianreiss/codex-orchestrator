@@ -444,6 +444,26 @@ describe('local instance CLI', () => {
     expect(readFileSync(u.deployLog, 'utf8')).toContain(`--stable-url ${u.remote}`);
   });
 
+  it('stops an update handed over by an older CLI, which still followed main, until CI has passed', () => {
+    const f = fixture();
+    const previous = f.git('rev-parse', 'HEAD');
+    f.git('commit', '--allow-empty', '-m', 'main, not tested yet');
+    const target = f.git('rev-parse', 'HEAD');
+    const remote = publish(f, previous);
+    f.git('remote', 'add', 'github', remote);
+    // The old CLI already moved the checkout to main and runs the new one.
+    const handover = spawnSync('bash', ['-c', 'exec 9>.orchestrator.lock; exec bin/orchestrator update'], {
+      cwd: f.repo, encoding: 'utf8', timeout: 15000, env: { ...f.env, ORCHESTRATOR_UPDATE_PHASE: 'deploy',
+        ORCHESTRATOR_PREVIOUS_REV: previous, ORCHESTRATOR_TARGET_REV: target },
+    });
+    expect(handover.status).toBe(1);
+    expect(handover.stderr).toContain('CI has not passed for it. Wait');
+    expect(f.calls().some((c) => c.args.some((arg) => ['build', 'up', 'stop'].includes(arg)))).toBe(false);
+    expect(spawnSync('git', ['-C', remote, 'branch', '-f', 'stable', 'main'], { env: f.env }).status).toBe(0);
+    // The mock has no signing key, so the deploy stops later, past this check.
+    expect(f.run(['update']).stdout).toContain(`CI passed for ${target}`);
+  });
+
   it('keeps the same update lock across a release checkout alias', () => {
     const f = fixture();
     const u = upstream(f);
