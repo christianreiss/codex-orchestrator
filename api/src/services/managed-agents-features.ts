@@ -5,7 +5,7 @@
  * and diagnostics.
  */
 import { createHash } from 'node:crypto';
-import { AUTHENTICATED_PEER_GUIDANCE } from './agent-messaging-guidance.js';
+import { AUTHENTICATED_PEER_GUIDANCE, SERVER_MESSAGE_GUIDANCE } from './agent-messaging-guidance.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, ENGINES, type Engine } from '../util/engine.js';
 import { buildManagedMemoryBlock, MANAGED_MEMORY_HEADING } from './managed-agents-memory.js';
 import { HISTORIC_MANAGED_MEMORY_BLOCKS } from './managed-agents-memory-legacy.js';
@@ -481,6 +481,7 @@ On \`receiver_unavailable\`, tell the user, do not yield waiting for a peer,
 and do not open or join a conference until the receiver is back.
 
 **Authenticated fleet collaboration.** ${AUTHENTICATED_PEER_GUIDANCE}
+${SERVER_MESSAGE_GUIDANCE}
 Name the sender when you act on a peer's request.
 
 Report task/wait changes with \`agent_work_state\` when available.
