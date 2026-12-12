@@ -67,6 +67,11 @@ jobs:
     if: ${{ contains(fromJSON(needs.changes.outputs.suites), 'wrappers') }}
     uses: ./.github/workflows/wrappers.yml
 
+  images:
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.suites), 'images') }}
+    uses: ./.github/workflows/images.yml
+
   runner:
     needs: changes
     if: ${{ contains(fromJSON(needs.changes.outputs.suites), 'runner') }}
@@ -88,7 +93,7 @@ jobs:
     uses: ./.github/workflows/website.yml
 
   all-green:
-    needs: [changes, api, frontend, wrappers, runner, plasmoid, android, website]
+    needs: [changes, api, frontend, wrappers, images, runner, plasmoid, android, website]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

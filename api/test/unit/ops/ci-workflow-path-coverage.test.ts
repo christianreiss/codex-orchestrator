@@ -243,8 +243,8 @@ print(json.dumps(m.select(sys.argv[2:])))`, resolve(ROOT, 'scripts/changed-suite
 
   it('selects the suites that depend on a changed path', () => {
     expect(select('mobile/android/app/New.kt')).toEqual(['android']);
-    expect(select('docs/auth-runner.md')).toEqual(['api', 'runner']);
-    expect(select('docs/auth-runner.md.orig')).toEqual(['api']);
+    expect(select('docs/auth-runner.md')).toEqual(['api', 'images', 'runner']);
+    expect(select('docs/auth-runner.md.orig')).toEqual(['api', 'images']);
     expect(select('LICENSE')).toEqual([]);
     expect(select('.github/workflows/android.yml')).toEqual(['api', 'android']);
   });

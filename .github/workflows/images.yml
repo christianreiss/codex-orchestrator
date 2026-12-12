@@ -1,0 +1,51 @@
+name: images
+
+# Called by ci.yml, which decides from .github/ci-paths.json whether to run it.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # The admin console is built only in this image, so it has to start and serve
+  # the console, not merely build.
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: codex
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: codex_smoke
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pcodex"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: codex_smoke
+      DB_USERNAME: root
+      DB_PASSWORD: codex
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: docker build --build-arg ORCHESTRATOR_BUILD_COMMIT="$GITHUB_SHA" --build-arg ORCHESTRATOR_BUILD_DIRTY=false -t api:ci .
+      - run: scripts/smoke-image.sh api:ci
+
+  workers:
+    name: ${{ matrix.directory }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: [runner, advisor, media-worker, slop-worker]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: docker build -t ${{ matrix.directory }}:ci ${{ matrix.directory }}

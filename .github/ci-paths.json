@@ -9,6 +9,9 @@
   "wrappers": [
     "wrappers/"
   ],
+  "images": [
+    ".dockerignore", "Dockerfile", "README.md", "advisor/", "api/", "docs/", "frontend/", "media-worker/", "public/", "runner/", "scripts/smoke-image.sh", "slop-worker/", "wrappers/README.md"
+  ],
   "runner": [
     "advisor/", "docs/auth-runner.md", "media-worker/", "runner/", "scripts/quiet-check.py", "scripts/test-quiet-check.py"
   ],
