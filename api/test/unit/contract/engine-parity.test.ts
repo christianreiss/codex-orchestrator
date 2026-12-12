@@ -37,6 +37,12 @@ function sourceFiles(directory: string): string[] {
     .map((name) => `${directory}/${name}`);
 }
 
+/** A file whose text names fewer than two engines needs no parsing. */
+const SPELLINGS = ENGINES.map((engine) =>
+  new RegExp([engine, `ENGINE_${engine.toUpperCase()}`, ...Object.keys(ALIASES).filter((alias) => ALIASES[alias] === engine)].map((word) => `\\b${word}\\b`).join('|')),
+);
+const namesSeveral = (text: string): boolean => SPELLINGS.filter((spelling) => spelling.test(text)).length > 1;
+
 /** Nearest enclosing declaration that has a name of its own. */
 function declarationName(node: ts.Node): string {
   for (let at: ts.Node | undefined = node; at; at = at.parent) {
@@ -94,7 +100,9 @@ describe('engine coverage', () => {
     const undeclared: string[] = [];
     const unused = new Set(Object.keys(PARTIAL));
     for (const path of [...sourceFiles('api/src'), ...sourceFiles('frontend/src')]) {
-      const source = parse(path, readFileSync(resolve(root, path), 'utf8'));
+      const text = readFileSync(resolve(root, path), 'utf8');
+      if (!namesSeveral(text)) continue;
+      const source = parse(path, text);
       for (const { node, engines } of engineCollections(source)) {
         // Console lists of engine names are search keywords, not enumerations.
         if (path.startsWith('frontend/') && !ts.isObjectLiteralExpression(node)) continue;
