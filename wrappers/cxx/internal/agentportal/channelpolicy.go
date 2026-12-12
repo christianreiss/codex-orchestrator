@@ -2,8 +2,10 @@ package agentportal
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,6 +74,29 @@ func orgPolicyDecides(dir string) bool {
 	return enabled || allowed
 }
 
+func channelPolicyPath() string {
+	return filepath.Join(managedSettingsDir(), "managed-settings.d", channelPolicyFile)
+}
+
+// RemoveChannelPolicy deletes the drop-in ensureChannelPolicy installed, with
+// sudo where the process itself may not. It is for an uninstall of clx. The
+// file belongs to the wrapper alone; the next clx launch of another user on
+// the host writes it again.
+func RemoveChannelPolicy() error {
+	target := channelPolicyPath()
+	err := os.Remove(target)
+	if err == nil || errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if errors.Is(err, os.ErrPermission) {
+		err = errors.Join(err, runSudo([]string{"rm", "-f", "--", target}))
+		if _, statErr := os.Lstat(target); errors.Is(statErr, os.ErrNotExist) {
+			return nil
+		}
+	}
+	return fmt.Errorf("remove the Claude channel policy %s: %w", target, err)
+}
+
 // ensureChannelPolicy reports whether this host's Claude managed settings
 // approve the receiver plugin as a channel, installing the drop-in that does so
 // when it is absent and this process (directly or through a non-interactive
@@ -81,7 +106,7 @@ func ensureChannelPolicy() bool {
 	if orgPolicyDecides(dir) {
 		return false
 	}
-	target := filepath.Join(dir, "managed-settings.d", channelPolicyFile)
+	target := channelPolicyPath()
 	want := channelPolicyBody()
 	if current, err := os.ReadFile(target); err == nil && bytes.Equal(bytes.TrimSpace(current), bytes.TrimSpace(want)) {
 		return true
@@ -111,13 +136,6 @@ func writeChannelPolicy(target string, body []byte) error {
 // sudo place it. Non-interactive on purpose: a launch must never stop to ask for
 // a password, and a host without passwordless sudo simply keeps the prompt.
 func writeChannelPolicySudo(target string, body []byte) error {
-	if runtime.GOOS == "windows" {
-		return errors.New("no privileged fallback on windows")
-	}
-	sudo, err := exec.LookPath("sudo")
-	if err != nil {
-		return err
-	}
 	staged, err := os.CreateTemp("", "cxx-channel-policy-*.json")
 	if err != nil {
 		return err
@@ -131,27 +149,27 @@ func writeChannelPolicySudo(target string, body []byte) error {
 		return err
 	}
 	dir := filepath.Dir(target)
-	for _, args := range [][]string{
-		{"-n", "install", "-d", "-m", "0755", dir},
-		{"-n", "install", "-m", "0644", staged.Name(), target},
-	} {
-		cmd := exec.Command(sudo, args...)
-		cmd.Stdin = nil
-		cmd.Stdout = nil
-		cmd.Stderr = nil
-		done := make(chan error, 1)
-		if err := cmd.Start(); err != nil {
+	return runSudo(
+		[]string{"install", "-d", "-m", "0755", dir},
+		[]string{"install", "-m", "0644", staged.Name(), target},
+	)
+}
+
+// runSudo runs the commands in order without ever asking for a password.
+func runSudo(commands ...[]string) error {
+	if runtime.GOOS == "windows" {
+		return errors.New("no privileged fallback on windows")
+	}
+	sudo, err := exec.LookPath("sudo")
+	if err != nil {
+		return err
+	}
+	for _, args := range commands {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := exec.CommandContext(ctx, sudo, append([]string{"-n"}, args...)...).Run()
+		cancel()
+		if err != nil {
 			return err
-		}
-		go func() { done <- cmd.Wait() }()
-		select {
-		case err := <-done:
-			if err != nil {
-				return err
-			}
-		case <-time.After(5 * time.Second):
-			_ = cmd.Process.Kill()
-			return errors.New("sudo timed out")
 		}
 	}
 	return nil

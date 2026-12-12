@@ -2,8 +2,9 @@
 
 Status: recorded 2026-11-26 at `main` 742d209ba (cxx 0.9.211) as research and design; phase 1 (the
 shared foundation, order-of-work steps 1–4) implemented 2026-11-28, see *Implementation state* at the end. Per-engine evidence (source references, upstream citations, lab checks) lives in
-[multi-account-codex.md](multi-account-codex.md), [multi-account-grok.md](multi-account-grok.md) and
-[multi-account-kimi.md](multi-account-kimi.md). Items marked † or [LAB] there are not verified facts.
+`multi-account-codex.md`, [multi-account-grok.md](multi-account-grok.md) and
+`multi-account-kimi.md`. Items marked † or [LAB] there are not verified facts.
+The Codex, Kimi and account drain designs are in the git history only: `git show 5114b2c4f:docs/reports/NAME`.
 
 ## Where each engine stands today
 
@@ -114,7 +115,7 @@ path ships switched off. Claude's behaviour is unchanged.
 - **Drains** (merged from `main` 2026-11-29): drain moves (`reason: "drain"`) are re-derived like policy
   moves and count as not urgent, so a restart-only scope is never moved by a drain; drain `pull` needs the
   engine's live switching (`readLiveSwitch`), and drains latch for every engine before the gate.
-  Design: [account-drain-design.md](account-drain-design.md); pacing: [quota-pace-design.md](quota-pace-design.md).
+  Design: `account-drain-design.md`; pacing: [quota-pace-design.md](quota-pace-design.md).
 - **Commit answers.** `POST /auth/sessions/switch` answers Claude/Codex with the full head and
   Grok/Kimi with the access-only projection from the central owner (`switchCommitShape`); an unknown
   engine is refused before the commit. Proven over MySQL for Grok (`live-switch-gate.test.ts`).

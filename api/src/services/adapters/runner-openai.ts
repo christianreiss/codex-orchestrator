@@ -136,7 +136,7 @@ export interface ResponsesResult {
 }
 
 export interface RunnerTurnOptions {
-  /** A gateway tool protocol turn (`gateway-tools/`): run without the CLI's built-in tools. */
+  /** A gateway tool protocol turn (`gateway-tools/`); the runner only logs it as one. */
   toolTurn?: boolean;
   /** Stop texts of a tool turn (`toolStopTexts`); see `RunnerClaudeAdapter`. */
   stopTexts?: string[];

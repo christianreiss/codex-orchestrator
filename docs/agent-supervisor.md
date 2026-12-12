@@ -120,6 +120,12 @@ host, an exact native transcript and local process ownership. Older wrappers and
 nonpersistent hosts retain handoff monitoring; their processes are not restarted.
 An unknown original model prevents automatic termination/recovery.
 
+`wrappers/cxx/internal/agentportal/capabilities.json` is the one list of protocol
+versions a wrapper advertises. A launch and every later bind (`cxx agent listen`,
+`agent_listen`, the Claude channel) repeat it, because a bind replaces what the server
+stored. `api/test/unit/agent-portal/adapter-capabilities.test.ts` holds the same file
+against every version the server reads.
+
 `adapter_capabilities.supervisor_model` is the launch configuration used for
 recovery, not a live native model observation. Peer projections label it with
 `supervisor_model_scope: "launch_configuration"`, including older wrappers.

@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 import httpx
 from fastapi import HTTPException
 
+import no_tools
 from exec_process import NativeOutputError, run_prompt_process
 
 ISSUER = "https://auth.x.ai"
@@ -153,11 +154,17 @@ def build_command(prompt: str, home: str, model: str | None = None,
     os.chmod(path, 0o600)
     cmd = [CLI_PATH, "--no-leader", "--prompt-file", path, "--output-format", "json",
            "--permission-mode", "plan", "--no-subagents", "--disable-web-search",
-           "--cwd", home]
+           *no_tools.GROK_SWITCHES, "--cwd", home]
     if model:
         cmd.extend(["--model", model])
     if system:
-        cmd.extend(["--system-prompt-override", system])
+        # A file for the same reasons as the prompt: a gateway system prompt
+        # with a tool catalog outgrows one argument (Linux: 128 KiB).
+        path = os.path.join(home, "system-prompt.txt")
+        with open(path, "w", encoding="utf-8") as output:
+            output.write(system)
+        os.chmod(path, 0o600)
+        cmd.extend(["--system-prompt-file", path])
     return cmd
 
 

@@ -1,0 +1,367 @@
+worker codex new
+  args  codex | --skip-boot | run | exec | --json | --skip-git-repo-check | -
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CLAIM_ID=claim
+  env   CXX_AGENT_MESSAGING_CONTINUITY=reset
+  env   CXX_AGENT_MESSAGING_MESSAGE_ID=message
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin <peer prompt + task output>
+daemon peer codex new
+  args  codex | --skip-boot | run | exec | --json | --skip-git-repo-check | -
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CLAIM_ID=claim
+  env   CXX_AGENT_MESSAGING_CONTINUITY=reset
+  env   CXX_AGENT_MESSAGING_MESSAGE_ID=message
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin <peer prompt + task output>
+daemon codex new
+  args  codex | --skip-boot | run | exec | --json | --skip-git-repo-check | -
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CONTINUITY=native
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_DAEMON_CLAIM_ID=claim
+  env   CXX_DAEMON_OPERATION_ID=operation
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin do it\n\nSession title: title
+worker codex resume
+  args  codex | --skip-boot | run | exec | resume | --json | --skip-git-repo-check | 11111111-1111-4111-8111-111111111111 | -
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CLAIM_ID=claim
+  env   CXX_AGENT_MESSAGING_CONTINUITY=native
+  env   CXX_AGENT_MESSAGING_MESSAGE_ID=message
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=11111111-1111-4111-8111-111111111111
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin <peer prompt + task output>
+daemon peer codex resume
+  args  codex | --skip-boot | run | exec | resume | --json | --skip-git-repo-check | 11111111-1111-4111-8111-111111111111 | -
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CLAIM_ID=claim
+  env   CXX_AGENT_MESSAGING_CONTINUITY=native
+  env   CXX_AGENT_MESSAGING_MESSAGE_ID=message
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=11111111-1111-4111-8111-111111111111
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin <peer prompt + task output>
+daemon codex resume
+  args  codex | --skip-boot | run | exec | resume | --json | --skip-git-repo-check | 11111111-1111-4111-8111-111111111111 | -
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CONTINUITY=native
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=11111111-1111-4111-8111-111111111111
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_DAEMON_CLAIM_ID=claim
+  env   CXX_DAEMON_NATIVE_WRITER_ID=11111111-1111-4111-8111-111111111111
+  env   CXX_DAEMON_OPERATION_ID=operation
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin do it\n\nSession title: title
+reboot codex
+  args  codex | --skip-boot | run | exec | resume | --json | --skip-git-repo-check | 11111111-1111-4111-8111-111111111111 | -
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=11111111-1111-4111-8111-111111111111
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  env   CXX_REBOOT_BOOT_ID=boot
+  env   CXX_REBOOT_REQUEST_ID=reboot
+  env   CXX_REBOOT_WRITER_ID=11111111-1111-4111-8111-111111111111
+  stdin Planned host reboot completed. This one-use reboot request reboot is consumed. Do not reboot or rearm again. Call agent_self to refresh your launch identity, then continue the SAME task from this checkpoint. Preserve original work message IDs and report their results explicitly.\n\ncheckpoint\nTransferred original work message IDs: ["message"]\n<reboot output>
+worker claude new
+  args  claude | --skip-boot | run | -p | --output-format | json
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CLAIM_ID=claim
+  env   CXX_AGENT_MESSAGING_CONTINUITY=reset
+  env   CXX_AGENT_MESSAGING_MESSAGE_ID=message
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin <peer prompt + task output>
+daemon peer claude new
+  args  claude | --skip-boot | run | -p | --output-format | json | --model | pinned-model | --permission-mode | plan
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CLAIM_ID=claim
+  env   CXX_AGENT_MESSAGING_CONTINUITY=reset
+  env   CXX_AGENT_MESSAGING_MESSAGE_ID=message
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin <peer prompt + task output>
+daemon claude new
+  args  claude | --skip-boot | run | -p | --output-format | json | --model | pinned-model | --permission-mode | plan
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CONTINUITY=native
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_DAEMON_CLAIM_ID=claim
+  env   CXX_DAEMON_OPERATION_ID=operation
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin do it\n\nSession title: title
+worker claude resume
+  args  claude | --skip-boot | resume | 11111111-1111-4111-8111-111111111111 | -p | --output-format | json
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CLAIM_ID=claim
+  env   CXX_AGENT_MESSAGING_CONTINUITY=native
+  env   CXX_AGENT_MESSAGING_MESSAGE_ID=message
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=11111111-1111-4111-8111-111111111111
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin <peer prompt + task output>
+daemon peer claude resume
+  args  claude | --skip-boot | resume | 11111111-1111-4111-8111-111111111111 | -p | --output-format | json | --model | pinned-model | --permission-mode | plan
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CLAIM_ID=claim
+  env   CXX_AGENT_MESSAGING_CONTINUITY=native
+  env   CXX_AGENT_MESSAGING_MESSAGE_ID=message
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=11111111-1111-4111-8111-111111111111
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin <peer prompt + task output>
+daemon claude resume
+  args  claude | --skip-boot | resume | 11111111-1111-4111-8111-111111111111 | -p | --output-format | json | --model | pinned-model | --permission-mode | plan
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CONTINUITY=native
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=11111111-1111-4111-8111-111111111111
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_DAEMON_CLAIM_ID=claim
+  env   CXX_DAEMON_NATIVE_WRITER_ID=11111111-1111-4111-8111-111111111111
+  env   CXX_DAEMON_OPERATION_ID=operation
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin do it\n\nSession title: title
+reboot claude
+  args  claude | --skip-boot | resume | 11111111-1111-4111-8111-111111111111 | -p | --output-format | json
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=11111111-1111-4111-8111-111111111111
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  env   CXX_REBOOT_BOOT_ID=boot
+  env   CXX_REBOOT_REQUEST_ID=reboot
+  env   CXX_REBOOT_WRITER_ID=11111111-1111-4111-8111-111111111111
+  stdin Planned host reboot completed. This one-use reboot request reboot is consumed. Do not reboot or rearm again. Call agent_self to refresh your launch identity, then continue the SAME task from this checkpoint. Preserve original work message IDs and report their results explicitly.\n\ncheckpoint\nTransferred original work message IDs: ["message"]\n<reboot output>
+worker grok new
+  args  grok | --skip-boot | run | --no-leader | --output-format | json | --prompt-file | <tmp>/cxx-headless-prompt-N.txt
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CLAIM_ID=claim
+  env   CXX_AGENT_MESSAGING_CONTINUITY=reset
+  env   CXX_AGENT_MESSAGING_MESSAGE_ID=message
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin 
+  file  -rw------- <peer prompt + task output>
+daemon peer grok new
+  args  grok | --skip-boot | run | --no-leader | --output-format | json | --model | pinned-model | --permission-mode | plan | --prompt-file | <tmp>/cxx-headless-prompt-N.txt
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CLAIM_ID=claim
+  env   CXX_AGENT_MESSAGING_CONTINUITY=reset
+  env   CXX_AGENT_MESSAGING_MESSAGE_ID=message
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin 
+  file  -rw------- <peer prompt + task output>
+daemon grok new
+  args  grok | --skip-boot | run | --no-leader | --output-format | json | --model | pinned-model | --permission-mode | plan | --prompt-file | <tmp>/cxx-headless-prompt-N.txt
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CONTINUITY=native
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_DAEMON_CLAIM_ID=claim
+  env   CXX_DAEMON_OPERATION_ID=operation
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin 
+  file  -rw------- do it\n\nSession title: title
+worker grok resume
+  args  grok | --skip-boot | run | --no-leader | --output-format | json | --resume | 11111111-1111-4111-8111-111111111111 | --prompt-file | <tmp>/cxx-headless-prompt-N.txt
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CLAIM_ID=claim
+  env   CXX_AGENT_MESSAGING_CONTINUITY=native
+  env   CXX_AGENT_MESSAGING_MESSAGE_ID=message
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=11111111-1111-4111-8111-111111111111
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin 
+  file  -rw------- <peer prompt + task output>
+daemon peer grok resume
+  args  grok | --skip-boot | run | --no-leader | --output-format | json | --model | pinned-model | --resume | 11111111-1111-4111-8111-111111111111 | --permission-mode | plan | --prompt-file | <tmp>/cxx-headless-prompt-N.txt
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CLAIM_ID=claim
+  env   CXX_AGENT_MESSAGING_CONTINUITY=native
+  env   CXX_AGENT_MESSAGING_MESSAGE_ID=message
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=11111111-1111-4111-8111-111111111111
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin 
+  file  -rw------- <peer prompt + task output>
+daemon grok resume
+  args  grok | --skip-boot | run | --no-leader | --output-format | json | --model | pinned-model | --resume | 11111111-1111-4111-8111-111111111111 | --permission-mode | plan | --prompt-file | <tmp>/cxx-headless-prompt-N.txt
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CONTINUITY=native
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=11111111-1111-4111-8111-111111111111
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_DAEMON_CLAIM_ID=claim
+  env   CXX_DAEMON_NATIVE_WRITER_ID=11111111-1111-4111-8111-111111111111
+  env   CXX_DAEMON_OPERATION_ID=operation
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin 
+  file  -rw------- do it\n\nSession title: title
+reboot grok
+  args  grok | --skip-boot | run | --no-leader | --output-format | json | --resume | 11111111-1111-4111-8111-111111111111 | --prompt-file | <tmp>/cxx-headless-prompt-N.txt
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=11111111-1111-4111-8111-111111111111
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  env   CXX_REBOOT_BOOT_ID=boot
+  env   CXX_REBOOT_REQUEST_ID=reboot
+  env   CXX_REBOOT_WRITER_ID=11111111-1111-4111-8111-111111111111
+  stdin 
+  file  -rw------- Planned host reboot completed. This one-use reboot request reboot is consumed. Do not reboot or rearm again. Call agent_self to refresh your launch identity, then continue the SAME task from this checkpoint. Preserve original work message IDs and report their results explicitly.\n\ncheckpoint\nTransferred original work message IDs: ["message"]\n<reboot output>
+worker kimi new
+  args  kimi | --skip-boot | run | --output-format | stream-json | -p | <peer prompt + task output>
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CLAIM_ID=claim
+  env   CXX_AGENT_MESSAGING_CONTINUITY=reset
+  env   CXX_AGENT_MESSAGING_MESSAGE_ID=message
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin 
+daemon peer kimi new
+  args  kimi | --skip-boot | run | --output-format | stream-json | -p | <peer prompt + task output>
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CLAIM_ID=claim
+  env   CXX_AGENT_MESSAGING_CONTINUITY=reset
+  env   CXX_AGENT_MESSAGING_MESSAGE_ID=message
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin 
+daemon kimi new
+  args  kimi | --skip-boot | run | --output-format | stream-json | -p | do it\n\nSession title: title
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CONTINUITY=native
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_DAEMON_CLAIM_ID=claim
+  env   CXX_DAEMON_OPERATION_ID=operation
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin 
+worker kimi resume
+  args  kimi | --skip-boot | run | --output-format | stream-json | -S | session_11111111-1111-4111-8111-111111111111 | -p | <peer prompt + task output>
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CLAIM_ID=claim
+  env   CXX_AGENT_MESSAGING_CONTINUITY=native
+  env   CXX_AGENT_MESSAGING_MESSAGE_ID=message
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=session_11111111-1111-4111-8111-111111111111
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin 
+daemon peer kimi resume
+  args  kimi | --skip-boot | run | --output-format | stream-json | -S | session_11111111-1111-4111-8111-111111111111 | -p | <peer prompt + task output>
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CLAIM_ID=claim
+  env   CXX_AGENT_MESSAGING_CONTINUITY=native
+  env   CXX_AGENT_MESSAGING_MESSAGE_ID=message
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=session_11111111-1111-4111-8111-111111111111
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin 
+daemon kimi resume
+  args  kimi | --skip-boot | run | --output-format | stream-json | -S | session_11111111-1111-4111-8111-111111111111 | -p | do it\n\nSession title: title
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
+  env   CXX_AGENT_MESSAGING_BINDING_GENERATION=3
+  env   CXX_AGENT_MESSAGING_CONTINUITY=native
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=session_11111111-1111-4111-8111-111111111111
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_DAEMON_CLAIM_ID=claim
+  env   CXX_DAEMON_NATIVE_WRITER_ID=session_11111111-1111-4111-8111-111111111111
+  env   CXX_DAEMON_OPERATION_ID=operation
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  stdin 
+reboot kimi
+  args  kimi | --skip-boot | run | --output-format | stream-json | -S | session_11111111-1111-4111-8111-111111111111 | -p | Planned host reboot completed. This one-use reboot request reboot is consumed. Do not reboot or rearm again. Call agent_self to refresh your launch identity, then continue the SAME task from this checkpoint. Preserve original work message IDs and report their results explicitly.\n\ncheckpoint\nTransferred original work message IDs: ["message"]\n<reboot output>
+  cwd   <cwd>
+  group own=true
+  env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=session_11111111-1111-4111-8111-111111111111
+  env   CXX_BACKGROUND_MAINTENANCE=0
+  env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
+  env   CXX_REBOOT_BOOT_ID=boot
+  env   CXX_REBOOT_REQUEST_ID=reboot
+  env   CXX_REBOOT_WRITER_ID=session_11111111-1111-4111-8111-111111111111
+  stdin 

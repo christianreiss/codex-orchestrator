@@ -94,6 +94,7 @@ services:
     restart: unless-stopped
 
   media-worker:
+    logging: *bounded-logging
     build: ./media-worker
     environment:
       DATA_ROOT: /app/storage
@@ -120,6 +121,7 @@ services:
   # `scan`/`report` on run directories the API writes under store/slop/runs.
   # No network and a read-only root: uploaded files are only read, never run.
   slop-worker:
+    logging: *bounded-logging
     build: ./slop-worker
     environment:
       DATA_ROOT: /app/storage
@@ -163,14 +165,41 @@ services:
       - codex_auth
     restart: unless-stopped
 
+  # Runs the pinned vendor CLIs with leased account credentials
+  # (docs/auth-runner.md). Every run gets a private home on the /runs tmpfs and
+  # loses it at the end; of the image itself nothing is writable.
   auth-runner:
+    logging: *bounded-logging
     build:
       context: ./runner
     environment:
-      RUNNER_PORT: 8080
       RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:-}
+      RUNNER_HOME_PARENT: /runs
+      # Not read from RUNNER_CODEX_PROBE_MODEL: older .env files still name a
+      # retired model there, and a check with that one fails every login.
+      RUNNER_CODEX_PROBE_MODEL: ${AUTH_RUNNER_CODEX_PROBE_MODEL:-gpt-6-astra}
+      RUNNER_MAX_IMAGES: ${RUNNER_MAX_IMAGES:-}
+      RUNNER_MAX_IMAGE_BYTES: ${RUNNER_MAX_IMAGE_BYTES:-}
+      RUNNER_MAX_IMAGE_TOTAL_BYTES: ${RUNNER_MAX_IMAGE_TOTAL_BYTES:-}
+      # The engine version probes at boot write their caches here, not into
+      # the read-only root.
+      HOME: /tmp
     networks:
       - codex_auth
+    read_only: true
+    # All runs share /runs: one request may carry 32 MB of images, which Claude
+    # receives base64-encoded.
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /runs:size=1g,mode=0700,uid=65534,gid=65534
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # Each turn is one Node or Rust CLI with up to a few dozen threads.
+    pids_limit: 2048
+    mem_limit: ${AUTH_RUNNER_MEMORY:-8g}
+    # Docker refuses a value above the host's CPU count.
+    cpus: ${AUTH_RUNNER_CPUS:-2}
     healthcheck:
       test:
         [
@@ -193,6 +222,7 @@ services:
   # is an ordinary bridge, because the OAuth exchange needs internet egress.
   # No env_file: .env holds the database root password and the secretbox key.
   auth-login:
+    logging: *bounded-logging
     build:
       context: ./runner
     command: ["login"]
@@ -232,6 +262,7 @@ services:
   # never lists; each advisor is one daemon session. Its credential arrives via
   # the read-only bootstrap mount (see docs/interface-api.md#fleet-advisor).
   advisor:
+    logging: *bounded-logging
     profiles: ["advisor"]
     build:
       context: ./advisor
@@ -253,6 +284,7 @@ services:
     restart: unless-stopped
 
   caddy:
+    logging: *bounded-logging
     profiles: ["caddy"]
     image: caddy:2
     depends_on:

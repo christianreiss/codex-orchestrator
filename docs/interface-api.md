@@ -2354,10 +2354,9 @@ was in Claude's own `<invoke name="…">` format, where nothing separates a batc
 from a chain, so the gateway also sends `end_texts` (the closing `invoke` tags):
 an answer in that format ends right after its first call.
 
-Backend behaviour: on a tool turn the runner starts Claude with `--tools ""`
-(no built-in tools: no shell, file or web access of its own); Codex, Grok and
-Kimi have no switch for that, so there the instruction alone says that only the
-caller's tools exist. Schemas are given to the model, not enforced: a call is
+Backend behaviour: the runner starts every CLI without built-in tools (no
+shell, file or web access of its own; `docs/auth-runner.md` → *Inference only*),
+so only the caller's tools exist. Schemas are given to the model, not enforced: a call is
 checked for a known tool name and an object input, not against the schema
 (the client validates, as it must with the provider's API too). No
 fine-grained tool streaming, no `strict` guarantee, no `pause_turn`. The
@@ -3138,8 +3137,8 @@ uncertain outcome rather than replaying work automatically. Legacy timed accepte
 lease expiry becomes `ambiguous`; connection-owned work retains its claim through
 disconnect/restart until authoritative completion or explicit resolution.
 Relay-held work is the bounded exception, because every relay worker process
-registers with a new instance id and no successor can ever report its
-predecessor's work. Once the exact relay incarnation holding a `leased` or
+registers with a new instance id and a successor never takes over its
+predecessor's running work. Once the exact relay incarnation holding a `leased` or
 `accepted` delivery has been detached for the owner reconnect grace (5 minutes,
 measured from the later of its last attachment and owner start), or its relay
 row/generation/instance no longer matches the lease, owner maintenance settles
@@ -3157,8 +3156,20 @@ session_holder_lost` (`accepted` → `ambiguous`, `leased` → `queued`). A sess
 resumed from the same transcript has its own lease identity and cannot
 acknowledge its predecessor's receipts, so it does not defer settlement; without
 this the stale row kept every later delivery to the address in flight forever.
-A late explicit task result for settled work still records. Planned reboots move
-held work through `reboot_hold`, not this path.
+Planned reboots move held work through `reboot_hold`, not this path.
+
+A relay worker keeps the outcome of a finished run in a private journal until the
+server has it, so a successor process of the same relay may still report it. `/reply`
+and a terminal `/ack` (`completed`, `ambiguous`, `dead`) are accepted from a later
+generation when the relay row and the original `claim_id` match and the message is
+`accepted`, or `ambiguous` with `relay_instance_lost`. The message then ends as if the
+worker had never stopped: the requester gets the one reply in the same conversation,
+correcting the uncertain state. The same claim and body again return the stored
+outcome; a different body is a conflict. Any other uncertain outcome stays as it is
+(`agent_messaging_lease_lost`). If an operator redrove the message meanwhile, the
+answer is `409 agent_message_replaced`: the report is kept under `task_results` of the
+original message and as `agent_message.late_result` in the audit log, does not count as
+its result, and must not be sent again.
 Only an owner/admin may explicitly redrive a `dead` or `ambiguous` message; the
 redrive is a new queued row and conversation sequence linked by
 `redrive_of_message_id`, while the terminal original remains unchanged.
@@ -3284,7 +3295,7 @@ the platform's Unix socket address limit there, it uses a private directory unde
 - `POST /host/agent-sessions/{id}/events` — scoped-bearer idempotent safe event publish. The server forces `source=engine` and accepts only session-named/assistant/progress/waiting/terminal-block/attention/attention-resolved types; answerable waits require a stable prompt UUID. `attention_resolved` accepts only an optional `payload.summary` (trimmed and truncated to at most 1000 UTF-8 bytes; other payload fields are discarded) and withdraws the same session’s prior attention notice without answering a pending prompt or changing relay/session state. Like every safe event, it requires the session’s bridge bearer and a stable `client_event_id`; retry returns the original event cursor and cannot dismiss newer attention.
 - `POST /host/agent-sessions/{id}/finish` — idempotent, atomic completed/failed event + terminal transition + pending-work cancellation; makes the session read-only.
 - `POST /host/agent-sessions/{id}/commands/claim` — strict FIFO long poll with `{wait_seconds?: 0..25, claim_id: UUID}` and a retryable 30-second lease; repeating the same `claim_id` while its lease is live returns the same item without incrementing attempts. Older leases/backoff always block newer work.
-- `POST /host/agent-commands/{messageId}/ack` — explicit acceptance/retry acknowledgement. `cxx portal wait` does not acknowledge: the model issues `portal accept` only after it has received the structured instruction, so an unaccepted lease is redelivered. Accepted state and the visible `message_accepted` event commit in one transaction. Acceptance requires an unexpired owned lease; an accepted receipt replays only for the same `lease_owner`, `accepted` outcome and normalized `upstream_id`. The stored owner remains receipt correlation after `lease_until` is cleared. A superseded claim or changed receipt returns `agent_message_lease_lost`; accepted rows from older releases without a retained owner cannot prove a replay and are rejected rather than restarted.
+- `POST /host/agent-commands/{messageId}/ack` — explicit acceptance/retry acknowledgement. `cxx portal wait` does not acknowledge: the model issues `portal accept` only after it has received the structured instruction, so an unaccepted lease is redelivered. Accepted state and the visible `message_accepted` event commit in one transaction. Acceptance requires an unexpired owned lease; an accepted receipt replays only for the same `lease_owner`, `accepted` outcome and normalized `upstream_id`. The stored owner remains receipt correlation after `lease_until` is cleared. A superseded claim or changed receipt returns `agent_message_lease_lost`; accepted rows from older releases without a retained owner cannot prove a replay and are rejected rather than restarted. `outcome: "undelivered"` is the receiver's report that it could not hand the instruction to the model; it is the only outcome that ends an accepted message (see "Agent snapshot and delivery").
 
 Admin API:
 
@@ -5233,7 +5244,7 @@ Owned control-plane path only; the legacy DB path omits every field below.
 |---|---|---|
 | `canceled`, `terminal_reason = withdrawn` | `withdrawn` | null |
 | `canceled`, `terminal_reason = expired` | `expired` | null |
-| other `canceled`, or `dead` | `failed` | `terminal_reason` (`session_ended`, `attempts_exhausted`, `refused`, `operator_inactive`); a `dead` row without one (before 0166) → `attempts_exhausted`; a `canceled` row without one → null |
+| other `canceled`, or `dead` | `failed` | `terminal_reason` (`session_ended`, `attempts_exhausted`, `refused`, `operator_inactive`, `not_delivered`); a `dead` row without one (before 0166) → `attempts_exhausted`; a `canceled` row without one → null |
 | `replied_at` set | `replied` | null |
 | `processing_at` set | `working` | null |
 | `read_at` set | `read` | null |
@@ -5246,8 +5257,8 @@ Owned control-plane path only; the legacy DB path omits every field below.
 
   A message whose turn ends without a reply keeps the last receipt state (`working` after `message_processing`).
 - Stamps (each once, the first time wins; every stamp also sets `updated_at`): the `message_read` / `message_processing` receipts (still gated on the accepted message whose `upstream_id` is the active turn) set `read_at` / `processing_at`. An `assistant_message` or `waiting_input` sets `replied_at` on the accepted operator message named by `payload.message_id` (what `agent_receiver_reply` sends), otherwise on the accepted message of the active turn. `payload.reply_to` is an event cursor, not a message id, and is not resolved.
-- `terminal_reason`: `withdrawn` (operator cancel route), `expired` (24 h TTL, at claim time or on the next send), at claim time `operator_inactive` (author missing or disabled), then `attempts_exhausted` (12 attempts while queued), then `expired`; ack `outcome:"failed"` → `refused`, ack `retry` past the limit → `attempts_exhausted`; pending messages at session end → `session_ended`. Relay close and switching the portal off still cancel pending messages without a reason (`failed`, reason null).
-- Undelivered notices (`message_canceled`, `server:message-dead:<id>`) carry `reason` and a matching `summary`: "Not delivered within 24 h; it expired.", "Delivery failed after N attempts.", "The agent refused this message.", "The session ended before this was delivered.", "Not delivered: the operator session is no longer active."; without a reason the earlier text stays. The operator cancel event keeps its summary and `canceled_by:"operator"` and adds `reason:"withdrawn"`.
+- `terminal_reason`: `withdrawn` (operator cancel route), `expired` (24 h TTL, at claim time or on the next send), at claim time `operator_inactive` (author missing or disabled), then `attempts_exhausted` (12 attempts while queued), then `expired`; ack `outcome:"failed"` → `refused`, ack `retry` past the limit → `attempts_exhausted`, ack `undelivered` of an accepted message → `not_delivered` (the receiver could not hand it to the model: the active turn and an answered question are released, nothing is repeated, the operator sends it again; on a lease the server never saw accepted the same ack returns the message to the queue); pending messages at session end → `session_ended`. Relay close and switching the portal off still cancel pending messages without a reason (`failed`, reason null).
+- Undelivered notices (`message_canceled`, `server:message-dead:<id>`) carry `reason` and a matching `summary`: "Not delivered within 24 h; it expired.", "Delivery failed after N attempts.", "The agent refused this message.", "The session ended before this was delivered.", "Not delivered: the operator session is no longer active.", "The instruction could not be handed to the agent. Send it again if it is still needed."; without a reason the earlier text stays. The operator cancel event keeps its summary and `canceled_by:"operator"` and adds `reason:"withdrawn"`.
 - Where delivery appears:
   - `GET /companion/v1/agents/{id}/events` (and `GET /admin/agent-sessions/{id}/events`): each `user_message` event payload gains `client_message_id` and `delivery`; the page gains top-level `deliveries: [{message_id, client_message_id, delivery}]`, newest first, at most 50, for the session's operator messages and answers that can still change (queued, leased, or accepted as the active turn) or changed in the last ten minutes. It is also present on a page without new events, so receipts outside the 250-event tail and changes without an event (lease, retry) are visible.
   - `POST /companion/v1/agents/{id}/messages` and `…/prompts/{promptId}/answer` (and the admin console send route) responses gain `delivery`, computed at response time, also on idempotent replays.
@@ -5479,7 +5490,10 @@ run left `failed` or `unknown` ([Standing agents](#standing-agents); feedback d6
 One exception: a persistent wake (no watchdog, schedule enabled) whose accepted turn ended
 `ambiguous` at a provider usage limit runs again after the reset. The evidence must belong to
 that turn: the relay's `last_error_code: schedule_capacity`, or a reset the quota hook recorded
-on the run (`quota_recovery.reset_at`) that was still ahead when the wake was accepted. The run
+on the run (`quota_recovery.reset_at`) that was still ahead when the wake was accepted. The relay
+reports `schedule_capacity` and a retry time only from the engine's typed error events (Codex
+`turn.failed`/`error`, Claude a result with `is_error`, Grok and Kimi `error`), never from text the
+model or a command printed. The run
 waits in `capacity_wait` until the latest of its backoff, the relay's `retry_not_before` and
 that reset, passes the quota gate, and then gets a fresh delivery of the same run: a new
 message and conversation, with the run's `message_id` moved to it; the failed delivery stays
@@ -5510,7 +5524,9 @@ A result-only peer completion also queues one correlated reply containing its su
 This procedure applies to Codex, Claude, Grok and Kimi. It reconciles evidence with the
 requester/operator; it does **not** formally complete the original bus request.
 There is no general agent or admin operation to attach a new late result to an
-interrupted ambiguous execution or restore its acceptance.
+interrupted ambiguous execution or restore its acceptance. The one exception is
+automatic: a restarted relay worker reports the runs its predecessor had finished
+(see `relay_instance_lost`).
 
 `accepted_lease_lost` clears the lease owner while the old claim UUID may remain.
 A receiver's explicit
@@ -5555,8 +5571,9 @@ procedure for interrupted ambiguous work. Repeating acceptance cannot make it re
    message linked by `redrive_of_message_id`, can repeat effects, and does not
    repair or complete the old row. Read back the returned message; an uncertain
    response is not permission to redrive again. Schedules use their own recovery
-   policy. Fresh-start approval is only for confirmed `native_transcript_missing`,
-   not this interruption case. Resource-claim resolution is separate and does
+   policy. Fresh-start approval is only for confirmed `native_transcript_missing`
+   (the relay searched the engine's session store before the launch and the
+   transcript was not there), not this interruption case. Resource-claim resolution is separate and does
    not settle the bus request.
 
 The separate cancellation path can preserve a late result from the exact

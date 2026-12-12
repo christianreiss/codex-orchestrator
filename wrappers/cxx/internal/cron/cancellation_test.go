@@ -40,7 +40,9 @@ func TestCoordinatorSignalCancelsTrailingDaemonReconcile(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCoordinatorSignalFixture$")
-	cmd.Env = append(os.Environ(), "CXX_CRON_SIGNAL_FIXTURE=1", "CXX_CRON_NATIVE_FIXTURE="+path, "CXX_CRON_NATIVE_READY="+ready)
+	cmd.Env = append(os.Environ(), "CXX_CRON_SIGNAL_FIXTURE=1", "CXX_CRON_NATIVE_FIXTURE="+path, "CXX_CRON_NATIVE_READY="+ready,
+		// The fixture ends in os.Exit, which skips the removal of its own t.TempDir.
+		"TMPDIR="+dir)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

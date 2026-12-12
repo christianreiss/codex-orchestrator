@@ -1,13 +1,14 @@
 package agentbus
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/backoff"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/httpguard"
 	"io"
@@ -26,11 +27,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipv4"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeprocess"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 )
 
@@ -86,11 +85,13 @@ type relayClient struct {
 	token                string
 	heartbeatEvery       time.Duration
 	completionRenewEvery time.Duration
+	stderr               io.Writer
 }
 
 type nativeResult struct {
 	Reply             string
 	UpstreamSessionID string
+	Accepted          bool
 	Started           bool
 	MissingTranscript bool
 	Capacity          bool
@@ -141,6 +142,7 @@ func RunWorker(parent context.Context, version string, stdout, stderr io.Writer)
 	instanceID := newUUID()
 	fmt.Fprintln(stdout, "cxx background worker: starting")
 	var stale staleConfigClock
+	retry := backoff.New(relayRetryFirst, relayRetryMax)
 	for ctx.Err() == nil {
 		configs, seed, err := workerLoadConfigs()
 		if err != nil || seed == nil {
@@ -178,11 +180,12 @@ func RunWorker(parent context.Context, version string, stdout, stderr io.Writer)
 				fmt.Fprintln(stderr, "agent messaging relay: this host is not persistent; background worker exits")
 				break
 			}
-			if !waitContext(ctx, retryDelay(err)) {
+			if !reconnectWait(ctx, retry.Next(retryHint(err))) {
 				break
 			}
 			continue
 		}
+		retry.Connected()
 		client.id, client.token = registration.RelayID, registration.RelayToken
 		fmt.Fprintln(stdout, "agent messaging relay: connected")
 		err = client.poll(ctx, configs, stderr)
@@ -199,7 +202,7 @@ func RunWorker(parent context.Context, version string, stdout, stderr io.Writer)
 		if err != nil {
 			fmt.Fprintln(stderr, "agent messaging relay: reconnecting:", sanitizedError(err))
 		}
-		if !waitContext(ctx, reconnectDelay(err)) {
+		if !reconnectWait(ctx, retry.Next(retryHint(err))) {
 			break
 		}
 	}
@@ -299,7 +302,8 @@ func newRelayClient(cfg *config.Config) (*relayClient, error) {
 
 func (c *relayClient) register(ctx context.Context, username, instanceID, version string) (*relayRegistration, error) {
 	var out relayRegistration
-	capabilities := map[string]any{"host_daemon": c.daemon, "execution_contract_version": 2, "watchdog_protocol_version": 1, "supervisor_protocol_version": 1, "headless": true, "codex_exec_resume": true, "claude_print_resume": true, "grok_json_resume": true, "kimi_stream_json_resume": true}
+	capabilities := agentportal.RelayCapabilities()
+	capabilities["host_daemon"] = c.daemon
 	if c.stateProtocol == 1 {
 		capabilities["control_state_protocol"] = 1
 	}
@@ -328,6 +332,10 @@ func (c *relayClient) pollParallel(ctx context.Context, configs map[string]*conf
 	if loops < 1 {
 		loops = 1
 	}
+	c.stderr = stderr
+	replayCtx, stopReplay := context.WithCancel(ctx)
+	replayed := c.replayReceipts(replayCtx)
+	defer func() { stopReplay(); replayed() }()
 	state, stateErr := communicator.DialState(ctx, c.baseURL, communicator.StateScope{Topic: "relay", RelayID: c.id, NativeInstanceID: c.instanceID, BindingGeneration: c.generation}, communicator.StateAuth{RelayToken: c.token})
 	if stateErr == nil {
 		c.connectionOwned.Store(true)
@@ -468,12 +476,12 @@ func (c *relayClient) processDelivery(ctx context.Context, configs map[string]*c
 		defer finish()
 	}
 	if delivery.Kind == "presence_notice" {
-		return c.ack(ctx, delivery, "dead", "presence_notice_live_session_only", nil)
+		return c.settle(ctx, delivery, "dead", "presence_notice_live_session_only", nil)
 	}
 	engine := stringArg(delivery.Target, "engine")
 	cfg := configs[engine]
 	if cfg == nil {
-		return c.ack(ctx, delivery, "retry", "engine_config_unavailable", nil)
+		return c.settle(ctx, delivery, "retry", "engine_config_unavailable", nil)
 	}
 	upstream := stringArg(delivery.Target, "upstream_session_id")
 	if stringArg(delivery.Target, "continuity") != "native" {
@@ -482,7 +490,7 @@ func (c *relayClient) processDelivery(ctx context.Context, configs map[string]*c
 	if stringArg(delivery.Target, "watchdog_id") != "" {
 		deadline, err := time.Parse(time.RFC3339Nano, stringArg(delivery.Target, "watchdog_deadline_at"))
 		if err != nil || !deadline.After(time.Now()) || upstream == "" || upstream != stringArg(delivery.Target, "watchdog_native_session_id") {
-			return c.ack(ctx, delivery, "dead", "watchdog_recovery_unavailable", nil)
+			return c.settle(ctx, delivery, "dead", "watchdog_recovery_unavailable", nil)
 		}
 	}
 	lockKey := upstream
@@ -495,7 +503,7 @@ func (c *relayClient) processDelivery(ctx context.Context, configs map[string]*c
 	}
 	lock, err := ipc.TryAcquireExclusivePath(lockPath)
 	if errors.Is(err, ipc.ErrHeld) {
-		return c.ack(ctx, delivery, "retry", "native_session_busy", nil)
+		return c.settle(ctx, delivery, "retry", "native_session_busy", nil)
 	}
 	if err != nil {
 		return err
@@ -503,43 +511,43 @@ func (c *relayClient) processDelivery(ctx context.Context, configs map[string]*c
 	defer lock.Release()
 
 	if delivery.Kind == "schedule" && (upstream == "" || !boolArg(delivery.Target, "schedule_persistent")) {
-		return c.ack(ctx, delivery, "dead", "schedule_transcript_missing", nil)
+		return c.settle(ctx, delivery, "dead", "schedule_transcript_missing", nil)
 	}
 	if boolArg(delivery.Target, "fresh_start_approved") && delivery.Kind != "schedule" {
 		upstream = ""
 	}
 	if delivery.WorkKind != "" && upstream == "" && !boolArg(delivery.Target, "fresh_start_approved") && delivery.Kind != "schedule" {
-		return c.ack(ctx, delivery, "dead", "native_transcript_missing", nil)
+		return c.settle(ctx, delivery, "dead", "native_transcript_missing", nil)
 	}
 	result := runNativeAdapter(c, ctx, cfg, delivery, upstream, false)
 
 	if result.Err != nil || result.Capacity || result.MissingTranscript || (delivery.WorkKind == "" && strings.TrimSpace(result.Reply) == "") {
-		outcome := "retry"
-		if result.Started {
-			outcome = "ambiguous"
-		}
-		code := "native_start_failed"
-		if result.Started {
-			code = "native_outcome_ambiguous"
-		}
-		if result.MissingTranscript {
+		outcome, code := "retry", "native_start_failed"
+		switch {
+		case result.MissingTranscript && delivery.Kind == "schedule":
+			outcome, code = "dead", "schedule_transcript_missing"
+		case result.MissingTranscript:
 			outcome, code = "dead", "native_transcript_missing"
+		case result.Started && result.Capacity && delivery.Kind == "schedule":
+			outcome, code = "ambiguous", "schedule_capacity"
+		case result.Started:
+			outcome, code = "ambiguous", "native_outcome_ambiguous"
+		case result.Accepted:
+			outcome, code = "dead", "native_start_failed_after_accept"
 		}
-		if delivery.Kind == "schedule" {
-			if result.MissingTranscript {
-				outcome, code = "dead", "schedule_transcript_missing"
-			} else if result.Capacity {
-				code = "schedule_capacity"
-			}
+		err := c.settle(ctx, delivery, outcome, code, &result) // logs its own failure
+		var refused *APIError
+		if outcome == "retry" && errors.As(err, &refused) && refused.Code == "agent_messaging_ack_invalid" {
+			// The server did store an acceptance whose answer was lost.
+			_ = c.settle(ctx, delivery, "dead", "native_start_failed_after_accept", &result)
 		}
-		_ = c.settleAck(ctx, delivery, outcome, code, &result)
 		if result.Err != nil {
 			return result.Err
 		}
 		return errors.New("native agent returned no final response")
 	}
 	if (delivery.Kind == "reply" || delivery.Kind == "publication") && strings.TrimSpace(result.Reply) == noReplyMarker(delivery) {
-		return c.settleAck(ctx, delivery, "completed", "", &result)
+		return c.settle(ctx, delivery, "completed", "", &result)
 	}
 	var report *taskResult
 	if delivery.WorkKind != "" {
@@ -552,292 +560,112 @@ func (c *relayClient) processDelivery(ctx context.Context, configs map[string]*c
 		return c.completeTask(ctx, delivery, report, &result)
 	}
 	reply := truncateUTF8(result.Reply, maxBodyBytes)
-	var replyOut map[string]any
 	replyBody := map[string]any{"claim_id": delivery.ClaimID, "content": reply, "client_message_id": newUUID(), "upstream_session_id": emptyToNil(result.UpstreamSessionID)}
 	if report != nil {
 		replyBody["task_result"] = report
 	}
-	if err := c.storeCompletion(ctx, delivery, "/deliveries/"+url.PathEscape(delivery.MessageID)+"/reply", replyBody, &replyOut); err != nil {
-		_ = c.settleAck(ctx, delivery, "ambiguous", "reply_store_ambiguous", &result)
+	if err := c.report(ctx, delivery, "reply", replyBody); err != nil {
+		if receiptRefused(err) {
+			_ = c.settle(ctx, delivery, "ambiguous", "reply_store_ambiguous", &result)
+		}
 		return err
 	}
-	return c.settleAck(ctx, delivery, "completed", "", &result)
+	// The stored reply has settled the delivery; this only adds the native
+	// session to the address, so it is not worth keeping.
+	ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), terminalAckGrace)
+	defer cancel()
+	return c.ack(ackCtx, delivery, "completed", "", &result)
 }
 
-// terminalAckGrace bounds a terminal ack once the worker is shutting down.
-const terminalAckGrace = 5 * time.Second
+// terminalAckGrace bounds a terminal report once the worker is shutting down.
+var terminalAckGrace = 5 * time.Second
 
-// settleAck sends the terminal ack of a delivery whose native run is over. It
-// outlives the worker's context, the way stop() does: SIGTERM must not leave
-// the message accepted under a vanished relay, where its successor waits out
-// the owner grace on agent_messaging_relay_uncertain (feedback 4ecdca3a).
-func (c *relayClient) settleAck(ctx context.Context, delivery *relayDelivery, outcome, code string, result *nativeResult) error {
-	ackCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	defer cancel()
-	stop := context.AfterFunc(ctx, func() { time.AfterFunc(terminalAckGrace, cancel) })
-	defer stop()
-	return c.ack(ackCtx, delivery, outcome, code, result)
+// settle ends a delivery without an answer. It outlives the worker's context:
+// SIGTERM must not leave the message accepted under a vanished relay, where
+// its successor waits out the owner grace on agent_messaging_relay_uncertain
+// (feedback 4ecdca3a).
+func (c *relayClient) settle(ctx context.Context, delivery *relayDelivery, outcome, code string, result *nativeResult) error {
+	return c.report(ctx, delivery, "ack", ackBody(delivery, outcome, code, result))
 }
 
 func (c *relayClient) runNative(ctx context.Context, cfg *config.Config, delivery *relayDelivery, upstream string, alreadyAccepted bool) nativeResult {
-	result := nativeResult{}
+	result := nativeResult{Accepted: alreadyAccepted}
 	exe, err := os.Executable()
 	if err != nil {
 		result.Err = err
 		return result
 	}
-	engine := stringArg(delivery.Target, "engine")
-	if err := validateHeadlessPermissionMode(engine, stringArg(delivery.Target, "daemon_permission_mode")); err != nil {
-		result.Err = err
-		return result
-	}
-	if engine == config.EngineKimi && upstream != "" {
-		if err := checkKimiTranscript(upstream); err != nil {
-			result.Err = err
-			result.MissingTranscript = errors.Is(err, errNativeTranscriptMissing)
-			return result
-		}
-	}
-	if engine == config.EngineGrok && upstream != "" {
-		if err := checkGrokTranscript(upstream); err != nil {
-			result.Err = err
-			result.MissingTranscript = errors.Is(err, errNativeTranscriptMissing)
-			return result
-		}
-	}
-	args := nativeArgsWithPermissionMode(engine, upstream, stringArg(delivery.Target, "daemon_model"), stringArg(delivery.Target, "daemon_permission_mode"))
 	prompt := peerPrompt(delivery)
 	if delivery.WorkKind != "" {
 		prompt += "\n" + taskOutputInstruction
 	}
-	if engine == config.EngineGrok {
-		file, err := os.CreateTemp("", "cxx-grok-delivery-*.txt")
-		if err != nil {
-			result.Err = err
-			return result
-		}
-		defer os.Remove(file.Name())
-		if err := file.Chmod(0o600); err != nil {
-			file.Close()
-			result.Err = err
-			return result
-		}
-		if _, err := file.WriteString(prompt); err != nil {
-			file.Close()
-			result.Err = err
-			return result
-		}
-		if err := file.Close(); err != nil {
-			result.Err = err
-			return result
-		}
-		args = append(args, "--prompt-file", file.Name())
-	}
-	if engine == config.EngineKimi {
-		if err := checkKimiPrompt(prompt); err != nil {
-			result.Err = err
-			return result
-		}
-		args = append(args, "-p", prompt)
-	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, exe, args...)
-	managed := stringArg(delivery.Target, "daemon_session_id") != ""
-	var supervisor *nativeprocess.Supervisor
-	if managed {
-		cmd = exec.Command(exe, args...)
-		prepareDaemonProcess(cmd)
-	} else {
-		// Allow the inner wrapper's ten-second native shutdown to finish before
-		// forcing this wrapper down. Keep the writer lease until group cleanup.
-		supervisor = nativeprocess.PrepareWithGrace(runCtx, cmd, true, 2*nativeprocess.Grace)
-		defer supervisor.Close()
+	renewed := func() error { return nil }
+	run := headlessRun{
+		Engine: stringArg(delivery.Target, "engine"), Upstream: upstream, Executable: exe,
+		Model: stringArg(delivery.Target, "daemon_model"), PermissionMode: stringArg(delivery.Target, "daemon_permission_mode"),
+		Prompt: prompt, Dir: stringArg(delivery.Target, "cwd"),
+		Env: []string{
+			"CXX_AGENT_MESSAGING_ADDRESS=" + stringArg(delivery.Target, "address"),
+			"CXX_AGENT_MESSAGING_BINDING_GENERATION=" + strconv.Itoa(intArg(delivery.Target, "binding_generation", 0)),
+			"CXX_AGENT_MESSAGING_CONTINUITY=" + map[bool]string{true: "native", false: "reset"}[upstream != ""],
+			"CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=" + upstream,
+			"CXX_AGENT_MESSAGING_MESSAGE_ID=" + delivery.MessageID,
+			"CXX_AGENT_MESSAGING_CLAIM_ID=" + delivery.ClaimID,
+		},
+		BeforeStart: func() error {
+			if !alreadyAccepted {
+				if err := c.ack(ctx, delivery, "accepted", "", nil); err != nil {
+					return fmt.Errorf("accept delivery: %w", err)
+				}
+				result.Accepted = true
+			}
+			renewed = c.renewWhile(runCtx, delivery, cancel)
+			return nil
+		},
 	}
-	cmd.Dir = stringArg(delivery.Target, "cwd")
-	cmd.Stdin = strings.NewReader(prompt)
-	if engine == config.EngineGrok || engine == config.EngineKimi {
-		cmd.Stdin = nil
-	}
-	var output tailBuffer
-	var diagnostic tailBuffer
-	output.limit, diagnostic.limit = workerOutputLimit, 256*1024
-	cmd.Stdout, cmd.Stderr = &output, &diagnostic
-	startupFile, _ := os.CreateTemp("", "cxx-native-startup-*.json")
-	startupPath := ""
-	if startupFile != nil {
-		startupPath = startupFile.Name()
-		defer os.Remove(startupPath)
-		defer startupFile.Close()
-	}
-	cmd.Env = append(os.Environ(),
-		agentportal.StartupFailureEnv+"="+startupPath,
-		"CXX_AGENT_MESSAGING_ADDRESS="+stringArg(delivery.Target, "address"),
-		"CXX_AGENT_MESSAGING_BINDING_GENERATION="+strconv.Itoa(intArg(delivery.Target, "binding_generation", 0)),
-		"CXX_AGENT_MESSAGING_CONTINUITY="+map[bool]string{true: "native", false: "reset"}[upstream != ""],
-		"CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID="+upstream,
-		"CXX_AGENT_MESSAGING_MESSAGE_ID="+delivery.MessageID,
-		"CXX_AGENT_MESSAGING_CLAIM_ID="+delivery.ClaimID,
-		// A headless child must not start host upkeep: it would run inside the
-		// worker's own service, whose reinstall restarts that service and kills
-		// this delivery with it (feedback 4ecdca3a).
-		"CXX_BACKGROUND_MAINTENANCE=0",
-	)
-	if !alreadyAccepted {
-		if err := c.ack(ctx, delivery, "accepted", "", nil); err != nil {
-			result.Err = fmt.Errorf("accept delivery: %w", err)
-			return result
-		}
-	}
-	if err := startNativeCommand(cmd); err != nil {
-		result.Err = err
-		_ = c.settleAck(ctx, delivery, "dead", "native_start_failed_after_accept", nil)
+	native := run.run(runCtx)
+	cancel()
+	result.Started, result.Err = native.Started, native.Err
+	result.MissingTranscript = errors.Is(native.Err, errNativeTranscriptMissing)
+	if err := renewed(); err != nil && native.Started {
+		result.Err = fmt.Errorf("delivery revoked while native agent was running: %w", err)
 		return result
 	}
-	result.Started = true
-	renewErr := make(chan error, 1)
-	done := make(chan struct{})
+	result.Capacity, result.RetryNotBefore = native.Failure.Capacity, native.Failure.RetryNotBefore
+	if native.Err == nil {
+		result.Reply, result.UpstreamSessionID = native.Reply, native.NativeID
+	}
+	return result
+}
+
+// renewWhile renews the claim until ctx ends, and calls revoke when the server
+// refuses. The returned function waits and reports that refusal. A connection
+// that owns its deliveries needs no renewal.
+func (c *relayClient) renewWhile(ctx context.Context, delivery *relayDelivery, revoke func()) func() error {
+	if c.connectionOwned.Load() {
+		return func() error { return nil }
+	}
+	refused := make(chan error, 1)
 	go func() {
-		defer close(done)
-		if c.connectionOwned.Load() {
-			<-runCtx.Done()
-			return
-		}
+		defer close(refused)
 		ticker := time.NewTicker(deliveryRenewEvery)
 		defer ticker.Stop()
 		for {
 			select {
-			case <-runCtx.Done():
+			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if err := c.renew(runCtx, delivery); err != nil {
-					select {
-					case renewErr <- err:
-					default:
-					}
-					cancel()
+				if err := c.renew(ctx, delivery); err != nil && ctx.Err() == nil {
+					refused <- err
+					revoke()
 					return
 				}
 			}
 		}
 	}()
-	var waitErr error
-	if managed {
-		done := make(chan error, 1)
-		go func() { done <- cmd.Wait() }()
-		select {
-		case waitErr = <-done:
-		case <-runCtx.Done():
-			stopDaemonProcess(cmd, done)
-			waitErr = runCtx.Err()
-		}
-	} else {
-		waitErr = cmd.Wait()
-		supervisor.Close()
-	}
-	cancel()
-	<-done
-	select {
-	case err := <-renewErr:
-		result.Err = fmt.Errorf("delivery revoked while native agent was running: %w", err)
-		return result
-	default:
-	}
-	if waitErr != nil {
-		result.RetryNotBefore = scheduleRetryAt(output.String(), time.Now())
-		result.MissingTranscript = isMissingTranscript(output.String() + "\n" + diagnostic.String())
-		text := strings.ToLower(output.String() + "\n" + diagnostic.String())
-		result.Capacity = strings.Contains(text, "at capacity") || strings.Contains(text, "rate_limit") || strings.Contains(text, "usage limit") || strings.Contains(text, "quota limit") || strings.Contains(text, "overloaded")
-		result.Err = fmt.Errorf("native %s exited unsuccessfully", engine)
-		if startupFile != nil {
-			if diagnostic := agentportal.ReadStartupFailure(startupFile); diagnostic != "" {
-				result.Err = fmt.Errorf("native %s exited unsuccessfully: %s", engine, diagnostic)
-			}
-		}
-		return result
-	}
-	text := strings.ToLower(output.String() + "\n" + diagnostic.String())
-	result.Capacity = strings.Contains(text, "at capacity") || strings.Contains(text, "rate_limit") || strings.Contains(text, "usage limit") || strings.Contains(text, "quota limit") || strings.Contains(text, "overloaded")
-	result.RetryNotBefore = scheduleRetryAt(output.String(), time.Now())
-	result.Reply, result.UpstreamSessionID = parseNativeOutput(engine, output.Bytes())
-	if strings.TrimSpace(result.Reply) != "" {
-		result.Capacity = false
-	}
-	return result
-}
-
-func nativeArgs(engine, upstream string, model ...string) []string {
-	// Keep wrapper lifecycle/auth/sync supervision while leaving stdout as the
-	// native machine-readable response. Boot/footer rendering would corrupt the
-	// single JSON document returned by Claude's print mode.
-	args := []string{engine, "--skip-boot", "run"}
-	// A session-pinned model (Fleet Advisor) is passed on every turn, first and
-	// resumed. An explicit flag also wins over the host's model override.
-	pinned := ""
-	if len(model) > 0 {
-		pinned = strings.TrimSpace(model[0])
-	}
-	if engine == config.EngineCodex {
-		if pinned != "" {
-			args = append(args, "--model", pinned)
-		}
-		args = append(args, "exec")
-		if upstream != "" {
-			return append(args, "resume", "--json", "--skip-git-repo-check", upstream, "-")
-		}
-		return append(args, "--json", "--skip-git-repo-check", "-")
-	}
-	if engine == config.EngineKimi {
-		args = append(args, "--output-format", "stream-json")
-		if pinned != "" {
-			args = append(args, "-m", pinned)
-		}
-		if upstream != "" {
-			args = append(args, "-S", upstream)
-		}
-		return args
-	}
-	if engine == config.EngineGrok {
-		args = append(args, "--no-leader", "--output-format", "json")
-		if pinned != "" {
-			args = append(args, "--model", pinned)
-		}
-		if upstream != "" {
-			args = append(args, "--resume", upstream)
-		}
-		return args
-	}
-	if engine != config.EngineClaude {
-		return nil
-	}
-	if upstream != "" {
-		// Use the wrapper's resume subcommand. Passing --resume after `run`
-		// would be consumed as a wrapper-owned flag and turn the preceding `run`
-		// token into native prompt text.
-		args = append(args[:2], "resume", upstream, "-p", "--output-format", "json")
-	} else {
-		args = append(args, "-p", "--output-format", "json")
-	}
-	if pinned != "" {
-		args = append(args, "--model", pinned)
-	}
-	return args
-}
-
-// daemonPermissionModeVersion is the hello capability: this wrapper passes a
-// daemon session's permission mode on every turn (server gates plan on it).
-const daemonPermissionModeVersion = 1
-
-// nativeArgsWithPermissionMode adds a session-pinned native permission mode.
-// Only "plan" emits a flag, for engines whose CLI accepts it per invocation
-// (Claude, Grok); "default" relies on the host's posture-clamped settings, and
-// Codex has no per-invocation plan mode, so it never gets the flag.
-func nativeArgsWithPermissionMode(engine, upstream, model, mode string) []string {
-	args := nativeArgs(engine, upstream, model)
-	if strings.TrimSpace(mode) != "plan" || (engine != config.EngineClaude && engine != config.EngineGrok) {
-		return args
-	}
-	return append(args, "--permission-mode", "plan")
+	return func() error { return <-refused }
 }
 
 func (c *relayClient) relayPost(ctx context.Context, suffix string, body any, out any) error {
@@ -857,7 +685,7 @@ func (c *relayClient) renew(ctx context.Context, delivery *relayDelivery) error 
 	return c.relayPost(ctx, "/deliveries/"+url.PathEscape(delivery.MessageID)+"/renew", map[string]any{"claim_id": delivery.ClaimID}, &out)
 }
 
-func (c *relayClient) ack(ctx context.Context, delivery *relayDelivery, outcome, code string, result *nativeResult) error {
+func ackBody(delivery *relayDelivery, outcome, code string, result *nativeResult) map[string]any {
 	body := map[string]any{"claim_id": delivery.ClaimID, "outcome": outcome}
 	if code != "" {
 		body["error_code"] = code
@@ -868,6 +696,12 @@ func (c *relayClient) ack(ctx context.Context, delivery *relayDelivery, outcome,
 	if result != nil && result.UpstreamSessionID != "" {
 		body["upstream_session_id"] = result.UpstreamSessionID
 	}
+	return body
+}
+
+// ack sends one receipt. Terminal outcomes go through settle.
+func (c *relayClient) ack(ctx context.Context, delivery *relayDelivery, outcome, code string, result *nativeResult) error {
+	body := ackBody(delivery, outcome, code, result)
 	var out map[string]any
 	err := c.relayPost(ctx, "/deliveries/"+url.PathEscape(delivery.MessageID)+"/ack", body, &out)
 	if err != nil && outcome == "accepted" {
@@ -885,20 +719,18 @@ func (c *relayClient) ack(ctx context.Context, delivery *relayDelivery, outcome,
 	return nil
 }
 
-func (c *relayClient) storeCompletion(ctx context.Context, delivery *relayDelivery, suffix string, body any, out any) error {
-	// Native execution has finished, but its result still belongs to this claim.
-	// Keep that lease alive through slow storage and lost-response retries. The
-	// native runner's renewal loop ends when its child exits.
+// keepLease renews the claim while its finished result is being stored; the
+// renewal of the native run ended with its child. A connection that owns its
+// deliveries needs none.
+func (c *relayClient) keepLease(ctx context.Context, delivery *relayDelivery) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
-	every := paceOr(c.completionRenewEvery, deliveryRenewEvery)
 	go func() {
 		defer close(done)
 		if c.connectionOwned.Load() {
-			<-ctx.Done()
 			return
 		}
-		ticker := time.NewTicker(every)
+		ticker := time.NewTicker(paceOr(c.completionRenewEvery, deliveryRenewEvery))
 		defer ticker.Stop()
 		for {
 			select {
@@ -913,34 +745,17 @@ func (c *relayClient) storeCompletion(ctx context.Context, delivery *relayDelive
 			}
 		}
 	}()
-	defer func() { cancel(); <-done }()
-	for {
-		err := c.relayPost(ctx, suffix, body, out)
-		if err == nil {
-			return nil
-		}
-		var apiErr *APIError
-		if errors.As(err, &apiErr) && (apiErr.Status == 400 || apiErr.Status == 401 || apiErr.Status == 403 || apiErr.Status == 404 || apiErr.Status == 409 || apiErr.Status == 422) {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(time.Second):
-		}
-	}
+	return func() { cancel(); <-done }
 }
 
 func (c *relayClient) completeTask(ctx context.Context, delivery *relayDelivery, report *taskResult, result *nativeResult) error {
 	if delivery.WorkKind == "" {
-		return c.ack(ctx, delivery, "completed", "", result)
+		return c.settle(ctx, delivery, "completed", "", result)
 	}
 	if report == nil {
 		report = unknownResult()
 	}
-	body := map[string]any{"claim_id": delivery.ClaimID, "outcome": "completed", "task_result": report, "upstream_session_id": emptyToNil(result.UpstreamSessionID)}
-	var out map[string]any
-	return c.storeCompletion(ctx, delivery, "/deliveries/"+url.PathEscape(delivery.MessageID)+"/ack", body, &out)
+	return c.report(ctx, delivery, "ack", map[string]any{"claim_id": delivery.ClaimID, "outcome": "completed", "task_result": report, "upstream_session_id": emptyToNil(result.UpstreamSessionID)})
 }
 
 func (c *relayClient) stop(ctx context.Context) error {
@@ -977,70 +792,11 @@ func peerPrompt(delivery *relayDelivery) string {
 		}
 		response += "Do not acknowledge an acknowledgement or answer a closing acknowledgement. Continue only for an explicit question, requested work, or a substantive next turn in an active call. If no answer is needed, return exactly " + noReplyMarker(delivery) + " as your final response; the relay completes the delivery without sending another message. Otherwise return a concise final response for the sender; the relay will correlate it automatically."
 	}
-	return forwarded + peerDeliveryGuidance(delivery.Kind) + " " + response + "\n\nDelivery JSON:\n" + string(payload)
+	return forwarded + peerDeliveryGuidance(delivery.Kind, delivery.Sender) + " " + response + "\n\nDelivery JSON:\n" + string(payload)
 }
 
 func noReplyMarker(delivery *relayDelivery) string {
 	return "CXX_AGENT_NO_REPLY:" + delivery.MessageID
-}
-
-func parseNativeOutput(engine string, raw []byte) (reply, sessionID string) {
-	if engine == config.EngineKimi {
-		return parseKimiOutput(raw)
-	}
-	if engine == config.EngineGrok {
-		var result struct {
-			Text       string `json:"text"`
-			SessionID  string `json:"sessionId"`
-			Type       string `json:"type"`
-			StopReason string `json:"stopReason"`
-		}
-		if json.Unmarshal(bytes.TrimSpace(raw), &result) == nil && result.Type != "error" && (result.StopReason == "end_turn" || result.StopReason == "refusal") {
-			return result.Text, result.SessionID
-		}
-		return "", ""
-	}
-	if engine == config.EngineClaude {
-		var result struct {
-			Result    string `json:"result"`
-			SessionID string `json:"session_id"`
-			IsError   bool   `json:"is_error"`
-			Subtype   string `json:"subtype"`
-		}
-		if json.Unmarshal(bytes.TrimSpace(raw), &result) == nil && !result.IsError && (result.Subtype == "" || result.Subtype == "success") {
-			return result.Result, result.SessionID
-		}
-		return "", ""
-	}
-	if engine != config.EngineCodex {
-		return "", ""
-	}
-	failed := false
-	for _, line := range bytes.Split(raw, []byte("\n")) {
-		var event map[string]any
-		if json.Unmarshal(line, &event) != nil {
-			continue
-		}
-		if event["type"] == "thread.started" {
-			sessionID = stringArg(event, "thread_id")
-		}
-		if event["type"] == "turn.failed" {
-			failed = true
-		}
-		item, _ := event["item"].(map[string]any)
-		if event["type"] == "item.completed" && stringArg(item, "type") == "agent_message" {
-			reply = stringArg(item, "text")
-		}
-	}
-	if failed {
-		reply = ""
-	}
-	return reply, sessionID
-}
-
-func isMissingTranscript(text string) bool {
-	lower := strings.ToLower(text)
-	return strings.Contains(lower, "session") && (strings.Contains(lower, "not found") || strings.Contains(lower, "no rollout") || strings.Contains(lower, "does not exist") || strings.Contains(lower, "no conversation found"))
 }
 
 func workerUsername() (string, error) {
@@ -1065,18 +821,11 @@ func truncateUTF8(value string, maxBytes int) string {
 	return string(raw)
 }
 
-// reconnectDelay is how long the relay waits before rebuilding its session
-// after poll() returns. A poll that ended in a shut door or a spent request
-// budget must back off exactly like a failed registration does: the previous
-// flat 2s meant a rate-limited relay re-registered, re-claimed and re-stopped
-// about three times every two seconds, which is what kept the budget spent and
-// stopped it recovering on its own. A clean exit keeps the original 2s.
-func reconnectDelay(err error) time.Duration {
-	if err == nil {
-		return 2 * time.Second
-	}
-	return retryDelay(err)
-}
+// A relay that lost its server registers again somewhere within these windows.
+const (
+	relayRetryFirst = 5 * time.Second
+	relayRetryMax   = time.Minute
+)
 
 // relayNotPersistent reports the server's refusal of a per-user relay on a host
 // without the persistent flag.
@@ -1168,35 +917,35 @@ func relayNotPersistent(err error) bool {
 	return errors.As(err, &apiErr) && apiErr.Code == "agent_messaging_relay_not_persistent"
 }
 
-func retryDelay(err error) time.Duration {
+// retryHint is how long the server asks to stay away: its Retry-After, or half
+// a minute for a refusal that only time or an operator ends. Zero leaves the
+// delay to the caller's own backoff.
+func retryHint(err error) time.Duration {
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) {
-		return 3 * time.Second
+		return 0
 	}
-	// Being rate limited is the one failure a 3-second retry actively makes
-	// worse: every attempt spends more of the budget that is already gone, so
-	// the relay keeps itself locked out. Honour the server's Retry-After when
-	// it sent one, clamped so neither a tiny nor an absurd value gets through.
-	if apiErr.Status == http.StatusTooManyRequests {
-		if hint := apiErr.RetryAfter; hint > 0 {
-			return min(max(hint, 5*time.Second), 5*time.Minute)
-		}
-		return 30 * time.Second
+	// Being rate limited is the one failure a fast retry makes worse: every
+	// attempt spends more of the budget that is already gone. The clamp keeps
+	// a tiny hint from reopening that loop and an absurd one from parking the
+	// relay.
+	if apiErr.RetryAfter > 0 {
+		return min(max(apiErr.RetryAfter, 5*time.Second), 5*time.Minute)
 	}
-	// A shut door, not a transient fault. An insecure host outside its allowed
-	// window is refused for as long as the window stays closed, which is
-	// minutes to hours; retrying every 3 seconds would make every such host
-	// hammer the API and burn its own request-rate budget for nothing.
-	// Uncertain relay ownership also requires reconciliation, not fast retries.
+	// A closed allowed window or the disabled switch lasts minutes to hours,
+	// and uncertain relay ownership needs reconciliation first.
 	switch {
-	case apiErr.Code == "agent_messaging_disabled",
+	case apiErr.Status == http.StatusTooManyRequests,
+		apiErr.Code == "agent_messaging_disabled",
 		apiErr.Code == "agent_messaging_insecure_window_closed",
-		apiErr.Code == "agent_messaging_relay_uncertain",
-		apiErr.Status == http.StatusServiceUnavailable:
+		apiErr.Code == "agent_messaging_relay_uncertain":
 		return 30 * time.Second
 	}
-	return 3 * time.Second
+	return 0
 }
+
+// reconnectWait is the wait of every loop that returns to a lost server.
+var reconnectWait = waitContext
 
 func waitContext(ctx context.Context, duration time.Duration) bool {
 	timer := time.NewTimer(duration)

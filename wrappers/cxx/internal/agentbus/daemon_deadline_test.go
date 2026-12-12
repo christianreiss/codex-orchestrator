@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 )
 
 func TestDaemonDeadlineBoundary(t *testing.T) {
@@ -23,8 +25,20 @@ func TestDaemonDeadlineBoundary(t *testing.T) {
 	}
 }
 
+// enrolledAs makes this machine the given host record.
+func enrolledAs(t *testing.T, host int64) {
+	t.Helper()
+	old := workerLoadConfigs
+	t.Cleanup(func() { workerLoadConfigs = old })
+	seed := &config.Config{Engine: "codex", Host: config.Host{ID: host}}
+	workerLoadConfigs = func() (map[string]*config.Config, *config.Config, error) {
+		return map[string]*config.Config{"codex": seed}, seed, nil
+	}
+}
+
 func TestExpiredIdleDaemonExitsWithoutServer(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	enrolledAs(t, 7)
 	if err := rememberDaemonDeadline(daemonSettings{ExpiresAt: time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano)}); err != nil {
 		t.Fatal(err)
 	}
@@ -40,6 +54,7 @@ func TestExpiredIdleDaemonExitsWithoutServer(t *testing.T) {
 
 func TestDaemonDeadlineSurvivesRestartAndIsNotAReceipt(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	enrolledAs(t, 7)
 	if daemonLocalExpired() {
 		t.Fatal("permanent daemon expired")
 	}
@@ -65,5 +80,22 @@ func TestDaemonDeadlineSurvivesRestartAndIsNotAReceipt(t *testing.T) {
 	}
 	if !daemonLocalExpired() {
 		t.Fatal("corrupt deadline failed open")
+	}
+}
+
+func TestANewHostRecordDoesNotInheritTheOldDeadline(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	enrolledAs(t, 7)
+	if err := rememberDaemonDeadline(daemonSettings{ExpiresAt: time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano)}); err != nil {
+		t.Fatal(err)
+	}
+	enrolledAs(t, 8)
+	if daemonLocalExpired() {
+		t.Fatal("a newly enrolled host is bound by the deadline of its deleted record")
+	}
+	// Without a readable config nobody knows which host this is: stay stopped.
+	workerLoadConfigs = func() (map[string]*config.Config, *config.Config, error) { return nil, nil, os.ErrPermission }
+	if !daemonLocalExpired() {
+		t.Fatal("an expired deadline was ignored on an unidentified host")
 	}
 }

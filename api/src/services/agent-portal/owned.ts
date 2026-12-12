@@ -70,6 +70,7 @@ import { chatMetadataSchema, validAnswer, type ChatMetadata } from '../agent-cha
 import {
   AGENT_EVENT_TYPES,
   AGENT_PORTAL_MAX_DELIVERY_ATTEMPTS,
+  type PortalAckOutcome,
   AGENT_PORTAL_MAX_WAITING_MESSAGES,
   queuedMessageExpired,
   queueFullError,
@@ -1361,7 +1362,7 @@ export class OwnedPortal {
     input: {
       messageId: string;
       leaseOwner: string;
-      outcome: 'accepted' | 'retry' | 'failed';
+      outcome: PortalAckOutcome;
       upstreamId?: string | null;
       error?: string | null;
     },
@@ -1389,6 +1390,23 @@ export class OwnedPortal {
         if (!row || row.sessionId !== id)
           throw new NotFoundError('Message not found', 'agent_message_not_found');
         if (row.leaseOwner !== input.leaseOwner) throw lost();
+        if (row.status === 'accepted' && input.outcome === 'undelivered') {
+          const now = nowIso();
+          const next = stageUpdate(ctx, 'agentMessages', row.id, {
+            status: 'dead',
+            lastError: error ?? 'not delivered',
+            leaseUntil: null,
+            terminalReason: 'not_delivered',
+            updatedAt: now,
+          });
+          if (!session.endedAt && session.activeTurnId === row.upstreamId)
+            stageUpdate(ctx, 'agentSessions', id, { activeTurnId: null, updatedAt: now });
+          releaseAnswer(ctx, row, now);
+          stageUndeliveredNotice(ctx, row, now, this.keyring, 'not_delivered');
+          return json(messageView(next as AgentMessage));
+        }
+        if (row.status === 'dead' && row.terminalReason === 'not_delivered' && input.outcome === 'undelivered')
+          return json(messageView(row as AgentMessage));
         if (row.status === 'accepted') {
           if (input.outcome !== 'accepted' || row.upstreamId !== upstream) throw lost();
           return json(messageView(row as AgentMessage));
@@ -1432,7 +1450,7 @@ export class OwnedPortal {
               ...(upstream ? { activeTurnId: upstream } : {}),
               updatedAt: now,
             });
-        } else if (input.outcome === 'retry' && row.attempts < AGENT_PORTAL_MAX_DELIVERY_ATTEMPTS) {
+        } else if (input.outcome !== 'failed' && row.attempts < AGENT_PORTAL_MAX_DELIVERY_ATTEMPTS) {
           next = stageUpdate(ctx, 'agentMessages', row.id, {
             status: 'queued',
             nextAttemptAt: isoOffsetSeconds(backoffSeconds(row.attempts)),

@@ -11,7 +11,7 @@
 > simulation, and that search is authoritative (pinned in `api/test/unit/services/quota-pace.test.ts`;
 > contract in `docs/interface-api.md` → *Quota pace*). The design shipped in cxx 0.9.219; where
 > this proposal and the code differ, the code is right. Companion design:
-> [account-drain-design.md](account-drain-design.md).
+> `account-drain-design.md` (git history only).
 
 Status: proposal, not approved, not implemented. Written 2026-11-28 from a read of `main` 0b40c83af (source-inspected, nothing run).
 

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/clihelp"
 	"io"
-	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -29,8 +28,40 @@ import (
 var requestRebootAdapter = requestReboot
 var rebootContinuationCall = rebootHostCall
 
+var rebootExecutables = "/usr/local/libexec/cxx-reboot-resume"
+
 func rebootExecutable(id string) string {
-	return filepath.Join("/usr/local/libexec/cxx-reboot-resume", id, "cxx")
+	return filepath.Join(rebootExecutables, id, "cxx")
+}
+
+// dropRebootExecutables removes the frozen binaries of finished jobs. A
+// process the continuation left running keeps its copy until a later job ends.
+// The caller holds the journal lock.
+func dropRebootExecutables(j rebootresume.Journal) error {
+	records, err := j.List()
+	if err != nil {
+		return err
+	}
+	running, _ := filepath.Glob("/proc/[0-9]*/exe")
+	inUse := func(dir string) bool {
+		for _, link := range running {
+			exe, err := os.Readlink(link)
+			if err == nil && strings.HasPrefix(exe, dir+string(filepath.Separator)) && link != fmt.Sprintf("/proc/%d/exe", os.Getpid()) {
+				return true
+			}
+		}
+		return false
+	}
+	var failures []error
+	for _, r := range records {
+		if r.State != "disarmed" && r.State != "finished" && r.State != "failed" {
+			continue
+		}
+		if dir := filepath.Dir(rebootExecutable(r.ID)); !inUse(dir) {
+			failures = append(failures, os.RemoveAll(dir))
+		}
+	}
+	return errors.Join(failures...)
 }
 
 func rebootBootID() (string, error) {
@@ -342,7 +373,7 @@ func rebootInternal(args []string, stdin io.Reader, stdout, stderr io.Writer) (r
 		if err = j.Save(r); err != nil {
 			return err
 		}
-		return j.RemoveCron(r)
+		return errors.Join(j.RemoveCron(r), dropRebootExecutables(j))
 	case "_issue":
 		r, err := j.Read(*id)
 		if err != nil {
@@ -405,7 +436,7 @@ func rebootInternal(args []string, stdin io.Reader, stdout, stderr io.Writer) (r
 				return
 			}
 			defer lease.Release()
-			resultErr = errors.Join(resultErr, j.Save(r))
+			resultErr = errors.Join(resultErr, j.Save(r), dropRebootExecutables(j))
 		}()
 		cmd := exec.Command(r.Executable, "reboot", "_resume")
 		cmd.Dir = r.Cwd
@@ -554,83 +585,53 @@ func runRebootContinuation(r rebootresume.Record, readiness map[string]any, stdo
 		return err
 	}
 	defer lock.Release()
-	if err = checkRebootTranscript(r.Engine, r.NativeID); err != nil {
+	// A one-use continuation is stricter than other resumes: it must find the
+	// exact transcript before it starts anything.
+	if err = checkNativeTranscript(r.Engine, r.NativeID); err != nil {
 		return err
 	}
 	interactive := r.ExecutionMode == "tmux"
-	args := nativeArgs(r.Engine, r.NativeID)
 	prompt := "Planned host reboot completed. This one-use reboot request " + r.ID + " is consumed. Do not reboot or rearm again. Call agent_self to refresh your launch identity, then continue the SAME task from this checkpoint. Preserve original work message IDs and report their results explicitly.\n\n" + r.Continuation
 	ids, _ := json.Marshal(readiness["message_ids"])
 	prompt += "\nTransferred original work message IDs: " + string(ids) + "\n"
-	if interactive {
-		prompt += rebootInteractiveOutputInstruction
-	} else {
-		prompt += rebootOutputInstruction
+	env := []string{"CXX_REBOOT_REQUEST_ID=" + r.ID, "CXX_REBOOT_BOOT_ID=" + r.ResumeBootID, "CXX_REBOOT_WRITER_ID=" + r.NativeID, "CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=" + r.NativeID}
+	var native headlessResult
+	turn := func(ctx context.Context) error {
+		native = headlessRun{
+			Engine: r.Engine, Upstream: r.NativeID, Prompt: prompt + rebootOutputInstruction, Dir: r.Cwd, Executable: r.Executable,
+			Env: env, Stdout: stdout, Stderr: stderr,
+		}.run(ctx)
+		return native.Err
 	}
 	if interactive {
-		args = rebootInteractiveArgs(r.Engine, r.NativeID, prompt)
-	} else if r.Engine == "grok" {
-		f, err := os.CreateTemp("", "cxx-reboot-prompt-*.txt")
-		if err != nil {
-			return err
+		turn = func(ctx context.Context) error {
+			return runRebootTerminal(ctx, r, prompt+rebootInteractiveOutputInstruction, env)
 		}
-		defer os.Remove(f.Name())
-		if _, err = f.WriteString(prompt); err != nil {
-			f.Close()
-			return err
-		}
-		if err = f.Close(); err != nil {
-			return err
-		}
-		args = append(args, "--prompt-file", f.Name())
 	}
-	if !interactive && r.Engine == "kimi" {
-		args = append(args, "-p", prompt)
-	}
-	cmd := exec.Command(r.Executable, args...)
-	cmd.Dir = r.Cwd
-	cmd.Stdin = strings.NewReader(prompt)
-	if r.Engine == "grok" || r.Engine == "kimi" {
-		cmd.Stdin = nil
-	}
-	var output tailBuffer
-	output.limit = workerOutputLimit
-	cmd.Stdout, cmd.Stderr = io.MultiWriter(stdout, &output), stderr
-	prepareDaemonProcess(cmd)
-	if interactive {
-		// Pipes/tee hide the TTY from provider CLIs. tmux pipe-pane owns logging.
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-		attr, err := rebootForegroundAttr(os.Stdin)
-		if err != nil {
-			return err
-		}
-		cmd.SysProcAttr = attr
-	}
-	cmd.Env = append(os.Environ(), "CXX_REBOOT_REQUEST_ID="+r.ID, "CXX_REBOOT_BOOT_ID="+r.ResumeBootID, "CXX_REBOOT_WRITER_ID="+r.NativeID, "CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID="+r.NativeID)
-
-	runErr := cmd.Start()
-	if runErr == nil {
-		done := make(chan error, 1)
-		go func() { done <- cmd.Wait() }()
-		ticker := time.NewTicker(rebootObserveEvery)
-		defer ticker.Stop()
-	waitLoop:
-		for {
-			select {
-			case runErr = <-done:
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	done := make(chan error, 1)
+	go func() { done <- turn(ctx) }()
+	ticker := time.NewTicker(rebootObserveEvery)
+	defer ticker.Stop()
+	var runErr error
+waitLoop:
+	for {
+		select {
+		case runErr = <-done:
+			break waitLoop
+		case <-ticker.C:
+			var state struct {
+				Stop bool `json:"stop_requested"`
+			}
+			checkCtx, checkCancel := context.WithTimeout(context.Background(), 10*time.Second)
+			e := rebootContinuationCall(checkCtx, r.Engine, "observe", map[string]any{"request_id": r.ID}, &state)
+			checkCancel()
+			if e == nil && state.Stop {
+				stop()
+				<-done
+				runErr = errors.New("operator stopped reboot continuation")
 				break waitLoop
-			case <-ticker.C:
-				var state struct {
-					Stop bool `json:"stop_requested"`
-				}
-				checkCtx, checkCancel := context.WithTimeout(context.Background(), 10*time.Second)
-				e := rebootContinuationCall(checkCtx, r.Engine, "observe", map[string]any{"request_id": r.ID}, &state)
-				checkCancel()
-				if e == nil && state.Stop {
-					stopDaemonProcess(cmd, done)
-					runErr = errors.New("operator stopped reboot continuation")
-					break waitLoop
-				}
 			}
 		}
 	}
@@ -638,15 +639,41 @@ func runRebootContinuation(r rebootresume.Record, readiness map[string]any, stdo
 	defer finishCancel()
 	body := map[string]any{"request_id": r.ID, "failed": runErr != nil}
 	if !interactive {
-		reply, nativeID := parseNativeOutput(r.Engine, output.Bytes())
-		_, report := parseTaskOutput(reply)
-		if report != nil && runErr == nil && nativeID == r.NativeID {
+		_, report := parseTaskOutput(native.Reply)
+		if report != nil && runErr == nil && native.NativeID == r.NativeID {
 			body["task_result"] = report
 		}
 	}
 	finished = true
 	finishErr := rebootContinuationCall(finishCtx, r.Engine, "finish", body, nil)
 	return errors.Join(runErr, finishErr)
+}
+
+// runRebootTerminal resumes the session in the tmux pane's own terminal. The
+// operator can answer there, so it is the one resume that is not headless.
+func runRebootTerminal(ctx context.Context, r rebootresume.Record, prompt string, env []string) error {
+	cmd := exec.Command(r.Executable, rebootInteractiveArgs(r.Engine, r.NativeID, prompt)...)
+	cmd.Dir = r.Cwd
+	// Pipes/tee hide the TTY from provider CLIs. tmux pipe-pane owns logging.
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	attr, err := rebootForegroundAttr(os.Stdin)
+	if err != nil {
+		return err
+	}
+	cmd.SysProcAttr = attr
+	cmd.Env = append(os.Environ(), env...)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		stopDaemonProcess(cmd, done)
+		return ctx.Err()
+	}
 }
 
 const rebootInteractiveOutputInstruction = "Call agent_reboot_status and verify the new boot before continuing. For each transferred Peer or Wake task, store its explicit result with agent_task_result or agent_reply using the original message ID. Answer a transferred Portal instruction with agent_receiver_reply and its original message ID. The reboot supervisor does not store these receipts for you. After the checkpoint is handled, remain available for interactive operator input; do not exit this session automatically. A successful reboot alone is not proof that the original task succeeded.\n"
@@ -669,61 +696,6 @@ func rebootHostCall(ctx context.Context, engine, operation string, body any, out
 		return err
 	}
 	return doJSON(ctx, client.http, client.baseURL, http.MethodPost, "/host/reboot-handoffs/"+operation, body, map[string]string{"X-API-Key": client.apiKey}, out)
-}
-
-func checkRebootTranscript(engine, id string) error {
-	if engine == "kimi" {
-		return checkKimiTranscript(id)
-	}
-	root, err := sessionguard.Root(engine)
-	if err != nil {
-		return err
-	}
-	found := false
-	var paths []string
-	switch engine {
-	case "codex":
-		for _, sub := range []string{"sessions", "archived_sessions"} {
-			e := filepath.WalkDir(filepath.Join(root, sub), func(path string, d fs.DirEntry, e error) error {
-				if os.IsNotExist(e) {
-					return nil
-				}
-				if e != nil {
-					return e
-				}
-				if d.Type()&os.ModeSymlink != 0 {
-					return errors.New("symlink in native session tree")
-				}
-				if !d.IsDir() && strings.HasSuffix(d.Name(), "-"+id+".jsonl") {
-					paths = append(paths, path)
-				}
-				return nil
-			})
-			if e != nil {
-				return e
-			}
-		}
-	case "claude":
-		paths, err = filepath.Glob(filepath.Join(root, "projects", "*", id+".jsonl"))
-	case "grok":
-		paths, err = filepath.Glob(filepath.Join(root, "sessions", "*", id, "summary.json"))
-	}
-	if err != nil {
-		return err
-	}
-	for _, p := range paths {
-		s, e := os.Lstat(p)
-		if e != nil {
-			return e
-		}
-		if s.Mode().IsRegular() && s.Size() > 0 {
-			found = true
-		}
-	}
-	if !found {
-		return errors.New("native transcript missing; fresh start and retry are forbidden")
-	}
-	return nil
 }
 
 // Reconstruct accepted work without injecting its original prompt again. The

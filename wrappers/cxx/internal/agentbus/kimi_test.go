@@ -69,7 +69,7 @@ func TestKimiTranscriptAndTitle(t *testing.T) {
 	if err := checkKimiTranscript(testKimiID); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkRebootTranscript("kimi", testKimiID); err != nil {
+	if err := checkNativeTranscript("kimi", testKimiID); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "state.json"), []byte(`{"id":"`+testKimiID+`","title":"Probe title"}`), 0600); err != nil {

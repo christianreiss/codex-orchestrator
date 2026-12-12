@@ -88,20 +88,28 @@ def test_absent_or_incomplete_usage_is_unknown():
     assert parsed["finish_reason"] is None
 
 
-def test_exec_uses_protected_prompt_file_and_system_override():
+def test_exec_uses_protected_files_for_prompt_and_system_and_no_tools():
     seen = {}
+    # Larger than the 128 KiB Linux allows one argument.
+    system = "Only text. " * 20_000
 
     def run(cmd, **kwargs):
         seen.update(cmd=cmd, env=kwargs["env"])
         path = cmd[cmd.index("--prompt-file") + 1]
         assert open(path).read() == "-this is a prompt, not flags"
         assert os.stat(path).st_mode & 0o777 == 0o600
-        assert "--system-prompt-override" in cmd
+        path = cmd[cmd.index("--system-prompt-file") + 1]
+        assert open(path).read() == system
+        assert os.stat(path).st_mode & 0o777 == 0o600
+        assert max(map(len, cmd)) < 4096
+        assert cmd[cmd.index("--tools") + 1] == "todo_write"
+        assert cmd[cmd.index("--disallowed-tools") + 1] == "todo_write,search_tool,use_tool"
+        assert cmd[cmd.index("--deny") + 1] == "*"
         return subprocess.CompletedProcess(cmd, 0, '{"text":"ok","stopReason":"end_turn"}', "")
 
     with patch("app.run_prompt_process", side_effect=run):
         result = app._exec_prompt(app.ExecRequest(auth_json=auth(), engine="grok", model="grok-4.6",
-                                  prompt="-this is a prompt, not flags", system="Only text", timeout_seconds=30))
+                                  prompt="-this is a prompt, not flags", system=system, timeout_seconds=30))
     assert result["status"] == "ok"
     assert result["output"] == "ok"
     assert result["usage_known"] is False

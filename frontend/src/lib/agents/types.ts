@@ -34,7 +34,7 @@ export type DeliveryState =
   | "working" | "replied" | "withdrawn" | "expired" | "failed";
 
 /** S6 `delivery.reason`. */
-export type DeliveryReason = "session_ended" | "attempts_exhausted" | "refused" | "operator_inactive" | "busy" | "receiver_not_ready";
+export type DeliveryReason = "session_ended" | "attempts_exhausted" | "refused" | "operator_inactive" | "not_delivered" | "busy" | "receiver_not_ready";
 
 /** Send errors the enqueue answers with (docs/interface-api.md › agent sessions). */
 export type SendErrorCode = "agent_offline" | "agent_queue_full" | "agent_relay_not_ready" | "agent_session_finished";

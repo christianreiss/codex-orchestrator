@@ -2,7 +2,8 @@
 
 Use [the documentation index](README.md) to find current guides and contracts.
 Reports under `reports/` describe evidence at their recorded revision; they do
-not establish current deployment state. Earlier runs live in git history only.
+not establish current deployment state. Delete a report, its screenshots and its
+one-off scripts once no code or current guide refers to it; git keeps it.
 
 ## Sources and destinations
 

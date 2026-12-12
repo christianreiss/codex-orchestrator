@@ -132,12 +132,13 @@ An explicit `agent_messaging_relay_uncertain` refusal uses the existing
 30-second, cancelable shut-door retry/reconnect delay. It never transfers or
 releases the protected predecessor's accepted work. The refusal is bounded:
 every worker process registers with a new instance id, so a predecessor that
-died uncleanly can never report its held work again. Once that exact relay
+died uncleanly never reports its held work itself. Once that exact relay
 incarnation has been detached for the owner reconnect grace (5 minutes, as for
 resource claims and Git registrations), owner maintenance settles its work
 with `relay_instance_lost` (`accepted` becomes `ambiguous`, never replayed;
 `leased` work, which was never started, is requeued) and the next 30-second
-retry registers. The refusal names `relay_id`, `generation` and
+retry registers. The new worker then sends what the predecessor had finished
+but not delivered, from the journal under `~/.cxx/receipts`. The refusal names `relay_id`, `generation` and
 `settles_after`. Work held by a receiving session (`session:` lease owner)
 settles the same way with `session_holder_lost` once that session ended or was
 detached past the grace (cxx/API 0.9.163).
@@ -635,7 +636,8 @@ those locks while it renames the directory to `.cxx-comm-reap-*` and then delete
 the next user re-creates the directory. A lock acquisition that opened a file the sweep
 then unlinked notices that the path names a different file and opens it again, so two
 holders never split one lock (feedback 3e2df8d1: 558 abandoned directories, about 70 a
-day). Go test binaries never sweep automatically.
+day). Every process also sweeps the short root `/tmp/cxx-<uid>`, which deep scopes
+use. Go test binaries never sweep automatically.
 Each process holds a local streaming lease; a surviving client restarts a crashed
 owner. The last lease starts a five-minute idle period, after which the owner
 closes its socket and exits (the next managed call starts a new one). Status checks do not
@@ -793,7 +795,9 @@ per kind:
 
 When any digest moved, the worker publishes one opaque generation under
 `~/.cache/codex-orchestrator/content-notices/<engine>-<scope>` (the
-`authnotice` mechanism, without content). Claude content passes now also refresh
+`authnotice` mechanism, without content). Host maintenance removes the
+per-session files of either mailbox a week after that session's last notice;
+a notice itself expires after a day. Claude content passes now also refresh
 the `/skills` fingerprint, because MCP-served Skills leave no file behind.
 `~/.claude.json` is not digested: Claude Code rewrites it on its own.
 
@@ -1012,9 +1016,18 @@ handshake`. The host-daemon channel is unaffected in behaviour: its WebSocket cl
 refused upgrade as "bad status" whatever the code, and the daemon retries with backoff either way
 (as it did over direct HTTPS), so there the verdict only reaches diagnostics.
 
-The reconnect delay grows from one to thirty seconds with jitter. A request that finds the
-connection down never sits through that backoff: it asks the connect loop to redial at
-once and waits for that one attempt: at most 10 s for the very first connect of a cold owner
+Every reconnect draws its delay at random from a window that doubles with each failure and
+starts over once a connection has held for 30 seconds (`internal/backoff`). A server that
+stops drops all hosts in the same instant; the draw brings them back spread out. The control
+connection starts with a window of 3 s and grows to 30 s. State streams (2 s to 15 s),
+receivers (5 s to 20 s), relays and the host daemon (5 s to 60 s) have their own windows. A
+`Retry-After` from the server is the earliest moment of the next attempt, at most five
+minutes away.
+
+A request that finds the connection just lost waits for the first redial, at most 3 s away.
+Later it never sits through the backoff: it asks the connect loop to redial at
+once and waits for that one attempt. State streams wait for a redial but never ask for one.
+An attempt may take at most 10 s for the very first connect of a cold owner
 and 3 s for a redial after the connection was lost. Both end inside the 15 s deadline of the
 credential sync worker (a worker killed while its request still waits would never learn that
 nothing was sent) and are shared by all requests during one attempt, so against a hung API

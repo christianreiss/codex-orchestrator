@@ -76,9 +76,7 @@ func TestUnconfirmedAdmissionCannotBeCompletedByListenOrOldTurn(t *testing.T) {
 			if _, err := tracker.releaseSeen(ctx, []string{"held"}); err != nil {
 				t.Fatal(err)
 			}
-			if err := tracker.abandonFailedTurn(ctx, "crash"); err != nil {
-				t.Fatal(err)
-			}
+			tracker.abandonFailedTurn(ctx, "crash")
 			if acks.Load() != 0 || tracker.get("held") != pending {
 				t.Fatal("unexposed admission was inferred read or failed")
 			}

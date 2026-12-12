@@ -286,7 +286,8 @@ func TestProcessesShareConnectionAndRecover(t *testing.T) {
 	activeMu.Lock()
 	active.Close()
 	activeMu.Unlock()
-	deadlineReconnect = time.Now().Add(10 * time.Second)
+	// Every loss within half a minute doubles the window of the redial.
+	deadlineReconnect = time.Now().Add(20 * time.Second)
 	for total.Load() < 3 {
 		if time.Now().After(deadlineReconnect) {
 			t.Fatal("surviving engines did not reconnect after Codex transport disable")
@@ -315,7 +316,7 @@ func TestProcessesShareConnectionAndRecover(t *testing.T) {
 	activeMu.Lock()
 	active.Close()
 	activeMu.Unlock()
-	deadlineReconnect = time.Now().Add(10 * time.Second)
+	deadlineReconnect = time.Now().Add(20 * time.Second)
 	for total.Load() < 4 {
 		if time.Now().After(deadlineReconnect) {
 			t.Fatal("surviving engines did not reconnect after Claude seed removal")

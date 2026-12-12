@@ -90,6 +90,21 @@ func socketLength(root string) int {
 	return len(filepath.Join(root, socketDirPrefix+"0123456789abcdef", "control.sock"))
 }
 
+// shortRuntimeRoot is where a scope too deep for a socket puts its directories.
+// A go test binary uses the one its test home provides and removes
+// (wrappers/scripts/go-test-home.sh); its temporary scopes never come back.
+var shortRuntimeRoot = func() string {
+	if root := os.Getenv("CXX_TEST_SHORT_ROOT"); root != "" && testBinary() && socketLength(root) <= ipc.UnixSocketPathLimit() {
+		return root
+	}
+	return filepath.Join("/tmp", fmt.Sprintf("cxx-%d", os.Getuid()))
+}
+
+func testBinary() bool {
+	exe, err := os.Executable()
+	return err == nil && strings.HasSuffix(exe, ".test")
+}
+
 // socketPath prefers the per-user runtime root. A root so deep that the socket would
 // not bind (a long XDG_RUNTIME_DIR or TMPDIR) falls back to a short private directory
 // under /tmp, keyed by that root as well as by the server so two distinct deep scopes
@@ -102,11 +117,16 @@ func socketPath(base string) (string, error) {
 		// An unsafe or unusable root is a refusal, never a reason to look elsewhere.
 		return "", err
 	}
+	short := shortRuntimeRoot()
 	if socketLength(root) <= ipc.UnixSocketPathLimit() {
 		maybeSweepRuntimeRoot(root)
+		// Only deep scopes use the short root, and those are often gone for good
+		// afterwards (a test run, a harness). Their directories are cleared here.
+		if checkPrivateDir(short, false) == nil {
+			maybeSweepRuntimeRoot(short)
+		}
 		return socketPathIn(root, base, "")
 	}
-	short := filepath.Join("/tmp", fmt.Sprintf("cxx-%d", os.Getuid()))
 	if err := checkPrivateDir(short, true); err != nil {
 		return "", err
 	}

@@ -58,9 +58,8 @@ Keep these aligned with implementation and executable tests.
 ## Assets
 
 - [Product tour](../README.md#the-tour) and [images](img/): console screens and the startup cards for all four engines.
-- [System review](reports/orchestrator-review.md) and [function matrix](reports/orchestrator-functional-matrix.md): implementation decisions, verified paths and open acceptance boundaries for the recorded revision.
 
 Keep current guides at this level, schemas in `contracts/`, and supporting
-artifacts in their dedicated directories. [Acceptance and maintenance reports](reports/)
-record their source revisions, tested paths and remaining gaps. Reviewable Skill
+artifacts in their dedicated directories. [Reports](reports/) stay only while
+code or a current guide refers to them; the others are in the git history. Reviewable Skill
 drafts live in `skills/`. The database supplies published Skill content.

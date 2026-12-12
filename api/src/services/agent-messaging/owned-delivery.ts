@@ -3,7 +3,7 @@ import { ownedConferenceAdmissionOpen } from './conference-protocol.js';
 import { randomUUID } from 'node:crypto';
 import { and, eq, ne } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { agentBusMessages, agentTaskResults } from '../../db/schema.js';
+import { agentBusMessages, agentScheduleRuns, agentTaskResults } from '../../db/schema.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../http/errors.js';
 import type { Keyring } from '../../security/keyring.js';
 import { encrypt } from '../../security/secret-box.js';
@@ -153,6 +153,134 @@ export function assertOwnedDelivery(
   }
 }
 
+/**
+ * A relay row outlives its worker processes; each process is one generation. A
+ * finished run whose outcome was still on its way when the worker stopped is
+ * reported by the next worker from its private journal, under the same claim.
+ * That proves the execution, not a new right to deliver: the message must still
+ * be `accepted`, or `ambiguous` only because that process vanished.
+ */
+const lateReceipt = (message: OwnedMessage, claimId: string, relay: StateRow<'agentBusRelays'>): boolean =>
+  message.claimId === claimId &&
+  !!message.leaseOwner?.startsWith(`relay:${relay.id}:`) &&
+  (message.relayGeneration !== relay.generation || message.ownerInstanceId !== relay.instanceId ||
+    message.lastErrorCode === 'relay_instance_lost');
+
+export type LateReceipt = {
+  message: OwnedMessage;
+  /** The claim belongs to an earlier process of this relay. */
+  late: boolean;
+  /** The operator had the work done again meanwhile; this outcome cannot count. */
+  replaced: boolean;
+};
+export async function adoptLateReceipt(
+  db: Database,
+  ctx: OwnerMutationContext,
+  message: OwnedMessage,
+  claimId: string,
+  relay: StateRow<'agentBusRelays'>,
+  now: string,
+): Promise<LateReceipt> {
+  if (!lateReceipt(message, claimId, relay)) return { message, late: false, replaced: false };
+  const lease = {
+    leaseOwner: `relay:${relay.id}:${relay.generation}`,
+    relayGeneration: relay.generation,
+    ownerInstanceId: relay.instanceId,
+  };
+  // Already stored: the repetition only reads it back.
+  if (message.status === 'completed') return { message: { ...message, ...lease }, late: true, replaced: false };
+  if (
+    !ctx.snapshot.messages.has(message.id) ||
+    !(message.status === 'accepted' ||
+      (message.status === 'ambiguous' && message.lastErrorCode === 'relay_instance_lost'))
+  )
+    return { message, late: false, replaced: false };
+  if (await executionReplaced(db, ctx, message)) return { message, late: true, replaced: true };
+  return {
+    message: stageUpdate(ctx, 'agentBusMessages', message.id, {
+      ...lease,
+      status: 'accepted',
+      ambiguousAt: null,
+      lastErrorCode: null,
+      updatedAt: now,
+    }),
+    late: true,
+    replaced: false,
+  };
+}
+
+async function executionReplaced(
+  db: Database,
+  ctx: OwnerMutationContext,
+  message: OwnedMessage,
+): Promise<boolean> {
+  if (message.kind === 'schedule') {
+    const [run] = await db
+      .select({ id: agentScheduleRuns.id })
+      .from(agentScheduleRuns)
+      .where(eq(agentScheduleRuns.messageId, message.id))
+      .limit(1);
+    return !run;
+  }
+  const [redriven] = await db
+    .select({ id: agentBusMessages.id })
+    .from(agentBusMessages)
+    .where(
+      and(
+        eq(agentBusMessages.conversationId, message.conversationId),
+        eq(agentBusMessages.redriveOfMessageId, message.id),
+      ),
+    )
+    .limit(1);
+  return !!redriven;
+}
+
+/** The run was settled as ambiguous when the worker vanished; its wake did finish. */
+function stageLateScheduleRun(ctx: OwnerMutationContext, message: OwnedMessage, now: string): void {
+  if (message.kind !== 'schedule') return;
+  for (const run of ctx.draft.table('agentScheduleRuns').by('messageId', message.id))
+    if (run.status === 'ambiguous')
+      stageUpdate(ctx, 'agentScheduleRuns', run.id, { status: 'completed', lastError: null, updatedAt: now });
+}
+
+/**
+ * Keep an outcome that no longer counts where the operator and both agents can
+ * read it: the encrypted report joins the original message, whose state stays.
+ */
+export function stageReplacedReceipt(
+  ctx: OwnerMutationContext,
+  message: OwnedMessage,
+  report: TaskResult | null,
+  keyring: Keyring,
+  now: string,
+): void {
+  const target = ctx.snapshot.addresses.get(message.targetAddressId);
+  if (
+    report &&
+    !ctx.draft.table('agentTaskResults').by('messageId', message.id).some((row) => row.claimId === message.claimId)
+  )
+    stageTaskReport(ctx, message, report, keyring, now);
+  ctx.write(async (tx) => {
+    await persistAuditLog(tx, {
+      hostId: target?.hostId ?? null,
+      action: 'agent_message.late_result',
+      engine: target?.engine ?? null,
+      details: JSON.stringify({
+        message_id: message.id,
+        conversation_id: message.conversationId,
+        claim_id: message.claimId,
+        reported_status: report?.status ?? null,
+      }),
+      createdAt: now,
+    });
+  });
+}
+export const replacedReceiptError = () =>
+  new ConflictError(
+    'This work was started again before its first outcome arrived. The late report is kept with the original message and does not count as its result; do not send it again.',
+    'agent_message_replaced',
+  );
+
 export function renewOwnedDelivery(
   runtime: OwnerRuntime,
   messageId: string,
@@ -272,20 +400,30 @@ export function stageOwnedTaskResult(
       message,
       'Task must be accepted before its result is stored',
     );
-  const row = {
-    id: randomUUID(),
-    messageId: message.id,
-    claimId: message.claimId,
-    status: result.status,
-    bodySha256,
-    createdAt: now,
-  };
+  stageTaskReport(ctx, message, result, keyring, now);
+  stageUpdate(ctx, 'agentBusMessages', message.id, { taskResultStatus: result.status });
+  return result;
+}
+function stageTaskReport(
+  ctx: OwnerMutationContext,
+  message: OwnedMessage,
+  report: TaskResult,
+  keyring: Keyring,
+  now: string,
+): void {
+  const body = JSON.stringify(report),
+    row = {
+      id: randomUUID(),
+      messageId: message.id,
+      claimId: message.claimId!,
+      status: report.status,
+      bodySha256: sha256(body),
+      createdAt: now,
+    };
   ctx.draft.upsert('agentTaskResults', row);
   ctx.write(async (tx) => {
     await tx.insert(agentTaskResults).values({ ...row, bodyEnc: encrypt(body, keyring) });
   });
-  stageUpdate(ctx, 'agentBusMessages', message.id, { taskResultStatus: result.status });
-  return result;
 }
 async function stageResultReply(
   db: Database,
@@ -458,6 +596,18 @@ export async function acknowledgeOwnedDelivery(
         if (!TERMINAL_MESSAGE_STATUSES.includes(message.status as (typeof TERMINAL_MESSAGE_STATUSES)[number]))
           throw new Error('Active delivery missing from owned working set');
       }
+      const relay = relayGeneration === null ? undefined : snapshot.table('agentBusRelays').get(leaseOwner.split(':')[1]!);
+      let late = false;
+      if (relay && ['completed', 'ambiguous', 'dead'].includes(input.outcome)) {
+        const now = nowIso(),
+          receipt = await adoptLateReceipt(db, ctx, message, claimId, relay, now);
+        if (receipt.replaced) {
+          if (input.outcome === 'completed')
+            stageReplacedReceipt(ctx, message, message.workKind ? (input.taskResult ?? null) : null, keyring, now);
+          return { replaced: true };
+        }
+        ({ message, late } = receipt);
+      }
       // A relay may still end accepted work as ambiguous or dead after the native
       // child's binding ended: a failed child carries no relay receipt over to
       // the next binding (stagePortalSessionFinish), and without this ACK the
@@ -467,7 +617,7 @@ export async function acknowledgeOwnedDelivery(
         relayGeneration !== null &&
         message.status === 'accepted' &&
         ['ambiguous', 'dead'].includes(input.outcome);
-      assertOwnedDelivery(snapshot, message, claimId, leaseOwner, relayGeneration, terminalAfterMove);
+      assertOwnedDelivery(snapshot, message, claimId, leaseOwner, relayGeneration, late || terminalAfterMove);
       if (message.status === 'reboot_hold') return json({ message: messageMetadata(message) });
       if (input.taskResult && (!message.workKind || input.outcome !== 'completed'))
         throw new ValidationError('Only completed work deliveries accept a task result');
@@ -622,6 +772,7 @@ export async function acknowledgeOwnedDelivery(
       }
       const changed = stageUpdate(ctx, 'agentBusMessages', id, patch);
       if (input.outcome === 'completed') stageDigestPresented(ctx, message, now);
+      if (late && input.outcome === 'completed') stageLateScheduleRun(ctx, message, now);
       // A binding that moved on belongs to a later lifecycle: this report does not set its native session.
       if (
         upstreamSessionId &&
@@ -659,5 +810,6 @@ export async function acknowledgeOwnedDelivery(
     },
   });
   wsPublisher.publish('agent_messaging.message.changed', { message_id: id });
+  if ((result as { replaced?: true }).replaced) throw replacedReceiptError();
   return result as Record<string, unknown>;
 }
