@@ -58,7 +58,7 @@ describe('session housekeeping', () => {
   });
   it('keeps one report per engine and lists hosts without a completed run for a week', async () => {
     const { app, db } = await build();
-    db.tables.set(hosts, [{ id: 32, fqdn: 'biest.example', engines: 'codex,claude' }, { id: 33, fqdn: 'other.example', engines: 'claude' }]);
+    db.tables.set(hosts, [{ id: 32, fqdn: 'one.example', engines: 'codex,claude' }, { id: 33, fqdn: 'two.example', engines: 'claude' }]);
     const database = db as unknown as RouteContext['db'];
     const since = new Date(Date.now() - 8 * 86_400_000).toISOString();
     await storeHousekeepingReport(database, 32, 'codex', { outcome: 'skipped', reason: 'native_process_active', skipped_since: since, detail: 'pid 4 codex', deleted: -1 });
@@ -73,7 +73,7 @@ describe('session housekeeping', () => {
     expect(runs.grok).toBeNull();
 
     const stalled = async () => (await app.inject({ method: 'GET', url: '/admin/session-housekeeping' })).json().stalled;
-    expect(await stalled()).toEqual([{ host_id: 32, fqdn: 'biest.example', engine: 'codex', reason: 'native_process_active', skipped_since: since, observed_at: expect.any(String) }]);
+    expect(await stalled()).toEqual([{ host_id: 32, fqdn: 'one.example', engine: 'codex', reason: 'native_process_active', skipped_since: since, observed_at: expect.any(String) }]);
     await app.inject({ method: 'POST', url: '/admin/hosts/32/session-housekeeping/codex', payload: { ...rule, enabled: false } });
     expect(await stalled()).toEqual([]);
     await app.close();
