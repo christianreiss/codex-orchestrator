@@ -779,9 +779,23 @@ describe('HostAgentsService managed MCP token', () => {
     expect(issuedTokenHashes(db)).toEqual([]);
   });
 
+  it.each([null, new Date(Date.now() - 1000)])('issues no token while the window of an insecure host is closed (%s)', async (until) => {
+    const db = makeDb([[clientConfigDocuments, [codexConfig]]]);
+    const host = makeHost({ secure: 0, insecureEnabledUntil: until });
+    const service = makeService(db);
+
+    const config = await service.retrieveConfig(null, host);
+    expect(String(config['content'])).toContain('gpt-5.6-terra');
+    expect(String(config['content'])).not.toContain('Bearer');
+    const settings = await service.retrieveClaudeSettings(host);
+    expect(JSON.stringify(settings['partial'])).not.toContain('Bearer');
+    expect(JSON.stringify([config, settings])).not.toContain(PLAIN_KEY);
+    expect(issuedTokenHashes(db)).toEqual([]);
+  });
+
   it('issues a session token for an insecure host on both surfaces', async () => {
     const db = makeDb([[clientConfigDocuments, [codexConfig]]]);
-    const host = makeHost({ secure: 0 });
+    const host = makeHost({ secure: 0, insecureEnabledUntil: new Date(Date.now() + 60_000) });
     const service = makeService(db);
 
     const config = await service.retrieveConfig(null, host);

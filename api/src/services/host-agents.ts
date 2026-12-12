@@ -25,6 +25,7 @@ import { ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI, ENGINES, type En
 import { decryptOrNull } from '../security/secret-box.js';
 import type { Keyring } from '../security/keyring.js';
 import { McpSessionService } from './mcp-session.js';
+import { insecureWindowActive } from './insecure-window.js';
 import {
   managedMcpAvailability,
   renderTomlForHost,
@@ -341,9 +342,7 @@ export class HostAgentsService {
     }
     const apiKey = this.resolveApiKey(host);
     const managedMcpToken =
-      settings && this.publicBaseUrl && apiKey && !host.secure
-        ? (await this.mcpSessions.issue(host.id)).token
-        : null;
+      settings && this.publicBaseUrl && apiKey ? await this.insecureMcpToken(host) : null;
     // Provisioning only: the fleet switch decides whether the bus is wired
     // into the rendered config. Insecure hosts are authorized per operation
     // against their allowed window, not by withholding the MCP server.
@@ -384,6 +383,16 @@ export class HostAgentsService {
   }
 
   /**
+   * The short-lived MCP credential of an insecure host. Only while its access
+   * window is open: the nightly content sync passes without one, and a token
+   * from it would open /mcp for hours. The config then has no fleet MCP entry;
+   * a launch opens the window first and gets a complete one.
+   */
+  private async insecureMcpToken(host: Host): Promise<string | null> {
+    return host.secure || !insecureWindowActive(host) ? null : (await this.mcpSessions.issue(host.id)).token;
+  }
+
+  /**
    * Claude settings as a deep-merge PARTIAL: only fleet-managed keys plus the
    * `owned_paths` list the wrapper uses to add/update/remove them without
    * clobbering user-owned keys. The partial is always included (it is small);
@@ -415,7 +424,7 @@ export class HostAgentsService {
     if (!this.publicBaseUrl || !apiKey) {
       return { status: 'missing', owned_paths: [], partial: {} };
     }
-    const managedMcpToken = !host.secure ? (await this.mcpSessions.issue(host.id)).token : null;
+    const managedMcpToken = await this.insecureMcpToken(host);
     // Provisioning only: the fleet switch decides whether the bus is wired
     // into the rendered config. Insecure hosts are authorized per operation
     // against their allowed window, not by withholding the MCP server.
