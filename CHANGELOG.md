@@ -1,5 +1,9 @@
 # 2026-12-12
 
+- **A session cleanup no longer locks out its own launch (cxx 0.9.247).** Every launch starts background maintenance and then asks the engine for its version. The cleanup took that version query for a running session, stopped halfway and left the host locked: each later launch ended with "Session housekeeping is in progress" until `cxx housekeeping run` was run by hand.
+  - Version queries no longer count as a running session.
+  - Once the cleanup only deletes files it has already set aside, it finishes even if a session starts.
+  - The refusal now says what to do. Applies to clx, cdx, cgx and ckx.
 - **Updates follow tested commits only.** `bin/orchestrator update` now follows the branch `stable` instead of `main`. CI moves `stable` to a commit once every check has passed. If an update stops because CI has not passed yet, run it again later.
   - `scripts/deploy.sh` refuses a commit that is not in `stable`, and uncommitted changes. `--allow-untested-commit` overrides this in an emergency.
   - A new cxx build has to start and report its version before a deploy publishes it.

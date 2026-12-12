@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/sessionguard"
@@ -138,6 +139,49 @@ func TestHousekeepingRechecksProcessesAfterReservation(t *testing.T) {
 		})
 	}
 }
+
+// A purge has passed the point of no return: a native process that starts then
+// must not leave the journal and the reservation behind, which refuses every
+// managed launch. Recovering such a journal follows the same rule.
+func TestPurgeFinishesWhileNativeProcessIsActive(t *testing.T) {
+	for _, recovery := range []bool{false, true} {
+		t.Run(map[bool]string{false: "new", true: "recovery"}[recovery], func(t *testing.T) {
+			phase := "moving"
+			if recovery {
+				phase = "purging"
+			}
+			root, path, j := recoveryFixture(t, phase)
+			if recovery {
+				// One file is already deleted, one still waits in quarantine.
+				quarantineFirst(t, j)
+				if err := os.Remove(j.Moves[1].Original); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f := testServer()
+			o := opts(root, "codex", f)
+			o.Busy = func(string) (bool, error) {
+				// Active from the moment the purge phase is on disk.
+				raw, err := os.ReadFile(path)
+				return err == nil && strings.Contains(string(raw), `"phase":"purging"`), nil
+			}
+			r, err := Run(context.Background(), o)
+			if err != nil || r.Outcome != "recovered" || r.Deleted != 2 || f.releases != 1 {
+				t.Fatal(r, err, f.releases)
+			}
+			for _, m := range j.Moves {
+				exists(t, m.Original, false)
+				exists(t, m.Quarantine, false)
+			}
+			exists(t, path, false)
+			guard, err := sessionguard.LaunchAt(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = guard.Release()
+		})
+	}
+}
 func TestIndexingRecoveryNeverRestoresRecreatedTranscript(t *testing.T) {
 	root, path, j := recoveryFixture(t, "indexing")
 	for _, m := range j.Moves {
@@ -164,7 +208,13 @@ func TestNativeArgvRecognizesSpacedPathsAndInterpreters(t *testing.T) {
 		want   bool
 	}{
 		{"codex", []string{"/opt/native clients/codex", "exec"}, true},
-		{"codex", []string{"/bin/sh", "/opt/native clients/codex", "--version"}, true},
+		{"codex", []string{"/bin/sh", "/opt/native clients/codex", "exec"}, true},
+		// The boot card's version query is not a session.
+		{"claude", []string{"/home/u/.cxx/engines/claude/2.1.346/claude", "--version"}, false},
+		{"claude", []string{"node", "/opt/claude-code/cli.js", "--version"}, false},
+		{"codex", []string{"/usr/bin/codex", "-V"}, false},
+		{"claude", []string{"/usr/bin/claude", "-p", "--version"}, true},
+		{"claude", []string{"/usr/bin/claude"}, true},
 		{"grok", []string{"/usr/bin/env", "-u", "TOKEN", "HOME=/tmp/home", "/opt/grok"}, true},
 		{"claude", []string{"node", "/opt/claude-code/cli.js"}, true},
 		{"claude", []string{"node", "/opt/other.js", "prompt /engines/claude/"}, false},
