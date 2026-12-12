@@ -28,8 +28,40 @@ import (
 var requestRebootAdapter = requestReboot
 var rebootContinuationCall = rebootHostCall
 
+var rebootExecutables = "/usr/local/libexec/cxx-reboot-resume"
+
 func rebootExecutable(id string) string {
-	return filepath.Join("/usr/local/libexec/cxx-reboot-resume", id, "cxx")
+	return filepath.Join(rebootExecutables, id, "cxx")
+}
+
+// dropRebootExecutables removes the frozen binaries of finished jobs. A
+// process the continuation left running keeps its copy until a later job ends.
+// The caller holds the journal lock.
+func dropRebootExecutables(j rebootresume.Journal) error {
+	records, err := j.List()
+	if err != nil {
+		return err
+	}
+	running, _ := filepath.Glob("/proc/[0-9]*/exe")
+	inUse := func(dir string) bool {
+		for _, link := range running {
+			exe, err := os.Readlink(link)
+			if err == nil && strings.HasPrefix(exe, dir+string(filepath.Separator)) && link != fmt.Sprintf("/proc/%d/exe", os.Getpid()) {
+				return true
+			}
+		}
+		return false
+	}
+	var failures []error
+	for _, r := range records {
+		if r.State != "disarmed" && r.State != "finished" && r.State != "failed" {
+			continue
+		}
+		if dir := filepath.Dir(rebootExecutable(r.ID)); !inUse(dir) {
+			failures = append(failures, os.RemoveAll(dir))
+		}
+	}
+	return errors.Join(failures...)
 }
 
 func rebootBootID() (string, error) {
@@ -341,7 +373,7 @@ func rebootInternal(args []string, stdin io.Reader, stdout, stderr io.Writer) (r
 		if err = j.Save(r); err != nil {
 			return err
 		}
-		return j.RemoveCron(r)
+		return errors.Join(j.RemoveCron(r), dropRebootExecutables(j))
 	case "_issue":
 		r, err := j.Read(*id)
 		if err != nil {
@@ -404,7 +436,7 @@ func rebootInternal(args []string, stdin io.Reader, stdout, stderr io.Writer) (r
 				return
 			}
 			defer lease.Release()
-			resultErr = errors.Join(resultErr, j.Save(r))
+			resultErr = errors.Join(resultErr, j.Save(r), dropRebootExecutables(j))
 		}()
 		cmd := exec.Command(r.Executable, "reboot", "_resume")
 		cmd.Dir = r.Cwd
