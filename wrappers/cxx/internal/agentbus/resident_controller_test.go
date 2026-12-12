@@ -112,7 +112,7 @@ func TestExpiredResidentExecutionCannotOpenTransportOrLaunch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "deadline.json"), []byte(`"2000-01-01T00:00:00Z"`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "deadline.json"), []byte(`{"host_id":7,"expires_at":"2000-01-01T00:00:00Z"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	c := NewResidentController("test", io.Discard, io.Discard)

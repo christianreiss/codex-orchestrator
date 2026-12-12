@@ -206,11 +206,22 @@ func daemonConfig(ctx context.Context) (map[string]*config.Config, *relayClient,
 	return daemonConfigWithController(ctx, nil)
 }
 
-func daemonConfigWithController(ctx context.Context, controller *ResidentController) (map[string]*config.Config, *relayClient, daemonSettings, error) {
+// loadDaemonConfigs returns the host's signed configs and the one that names the
+// host and its server.
+func loadDaemonConfigs() (map[string]*config.Config, *config.Config, error) {
 	configs, seed, err := workerLoadConfigs()
-	if controller == nil && seed == nil && err == nil && residentConfigurationEnabled() {
-		configs, seed, err = loadResidentConfigs()
+	if seed == nil && err == nil && residentConfigurationEnabled() {
+		return loadResidentConfigs()
 	}
+	return configs, seed, err
+}
+
+func daemonConfigWithController(ctx context.Context, controller *ResidentController) (map[string]*config.Config, *relayClient, daemonSettings, error) {
+	load := loadDaemonConfigs
+	if controller != nil {
+		load = workerLoadConfigs
+	}
+	configs, seed, err := load()
 	if err != nil {
 		return nil, nil, daemonSettings{}, err
 	}
