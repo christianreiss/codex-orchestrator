@@ -5,11 +5,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	cryptorand "crypto/rand"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
@@ -33,19 +30,17 @@ import (
 // These are the real daemon and finite worker binaries, not mocked writers.
 // A fully isolated HOME prevents even a regression from touching operator state.
 func TestDedicatedWorkersConvergeAllEnginesWithoutMaintenance(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds signed real binary")
 	}
 	root := t.TempDir()
 	runtimeRoot := testhome.SocketDir(t)
-	pub, priv, _ := ed25519.GenerateKey(cryptorand.Reader)
-	der, _ := x509.MarshalPKIXPublicKey(pub)
-	key := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+	// The artifact version is part of what this test asserts, so it links its own.
+	ldflags, _, priv := fixtureKey()
 	binary := filepath.Join(root, "cxx")
-	build := exec.Command("go", "build", "-o", binary, "-ldflags", "-X main.Version=0.9.79 -X github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing.buildPublicKeyB64="+key, "./cmd/cxx")
-	build.Dir = "../.."
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build: %v %s", err, out)
+	if err := buildFixture("../..", binary, "-X main.Version=0.9.79 "+ldflags); err != nil {
+		t.Fatal(err)
 	}
 	var requests atomic.Int32
 	var writes sync.Mutex
@@ -159,8 +154,7 @@ func TestDedicatedWorkersConvergeAllEnginesWithoutMaintenance(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = daemon.Process.Kill(); _ = daemon.Wait() }()
-	t.Setenv("XDG_RUNTIME_DIR", runtimeRoot)
-	socket, _ := socketPath(remote.URL)
+	socket := fixtureSocket(t, runtimeRoot, remote.URL)
 	client := unixClient(socket, 10*time.Second)
 	deadline := time.Now().Add(10 * time.Second)
 	for {

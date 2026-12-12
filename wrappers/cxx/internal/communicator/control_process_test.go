@@ -6,11 +6,8 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/ed25519"
-	cryptorand "crypto/rand"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
@@ -48,23 +45,13 @@ func processAlive(pid int) bool {
 // client starts a replacement that describes itself with a different pid. Nothing
 // here signals the clients.
 func TestRemoteTerminateStopsTheRealOwnerAndClientsRestartIt(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds the real multicall binary")
 	}
 	root := t.TempDir()
 	runtimeRoot := testhome.SocketDir(t)
-	pub, priv, err := ed25519.GenerateKey(cryptorand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	der, _ := x509.MarshalPKIXPublicKey(pub)
-	key := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
-	binary := filepath.Join(root, "cxx")
-	build := exec.Command("go", "build", "-o", binary, "-ldflags", "-X github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing.buildPublicKeyB64="+key, "./cmd/cxx")
-	build.Dir = "../.."
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build: %v %s", err, out)
-	}
+	binary, _, priv := fixtureBinary(t, root)
 
 	type owner struct {
 		ws  *websocket.Conn
@@ -138,11 +125,7 @@ func TestRemoteTerminateStopsTheRealOwnerAndClientsRestartIt(t *testing.T) {
 	os.WriteFile(path+".sig", ed25519.Sign(priv, raw), 0600)
 	env = append(env, "CDX_CONFIG_PATH="+path)
 
-	t.Setenv("XDG_RUNTIME_DIR", runtimeRoot)
-	socket, err := socketPath(upstream.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	socket := fixtureSocket(t, runtimeRoot, upstream.URL)
 	status := func() map[string]any {
 		res, err := unixClient(socket, time.Second).Get("http://communicator.local/_comm/status")
 		if err != nil {

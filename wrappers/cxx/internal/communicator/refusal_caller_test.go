@@ -31,6 +31,7 @@ func verdictOf(status int, code string, err error) (int, string) {
 // verdict on the host. Through the owner the same answer must survive, while an
 // outage stays a 5xx the clients retry and bridge with cached auth.
 func TestCallerSeesTheServersHostVerdictThroughTheOwner(t *testing.T) {
+	t.Parallel()
 	const ipMismatch = `{"status":"error","message":"API key not allowed from this IP","code":"ip_mismatch"}`
 	for _, engine := range []string{"codex", "claude"} {
 		for _, entry := range []string{"JSON", "Do"} {
@@ -50,6 +51,7 @@ func TestCallerSeesTheServersHostVerdictThroughTheOwner(t *testing.T) {
 				{"plain outage", 0, "", "", 503, "communicator_unavailable", 3},
 			} {
 				t.Run(engine+"/"+entry+"/"+tc.name, func(t *testing.T) {
+					t.Parallel()
 					base, local := comm.NewRefusedOwner(t, tc.status, tc.code, tc.body)
 					status, code, err := callWithRetries(t, newRetryCaller(t, engine, base), entry, base, "/auth", `{"command":"retrieve"}`)
 					status, code = verdictOf(status, code, err)

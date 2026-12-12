@@ -219,9 +219,11 @@ func TestCallerRetryExplicitIdempotencyKey(t *testing.T) {
 // Positive control: the retry budget really is enabled in both clients and
 // entrypoints. A generic retryable failure must reach the API a second time.
 func TestCallerRetryBudgetIsActive(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []string{"codex", "claude"} {
 		for _, entry := range []string{"JSON", "Do"} {
 			t.Run(engine+"/"+entry, func(t *testing.T) {
+				t.Parallel()
 				var frames atomic.Int32
 				base, attempts, _ := comm.NewCallerRetryOwner(t, func(ws *websocket.Conn, f comm.CallerRetryFrame) {
 					status := 200
