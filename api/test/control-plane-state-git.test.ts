@@ -536,6 +536,33 @@ describe('Git Director feedback sweep (registration state, remotes, nesting, lis
     await expect(status()).rejects.toMatchObject({ code: 'resource_claim_required' });
     await expect(as(h, () => h.git.requestMerge(args, h.host))).rejects.toMatchObject({ code: 'resource_claim_required' });
   });
+  it('re-decides a waiting request only for changes that can affect it', async () => {
+    const h = setup();
+    await claimRepo(h);
+    await as(h, () => h.git.register(base, h.host));
+    const ask = (path: string) => as(h, () => h.git.requestMerge(
+      { worktree_path: '/repo', target_branch: 'main', client_request_id: randomUUID(), changed_paths: [path] }, h.host));
+    const lease = await ask('a.ts'), waiting = await ask('b.ts');
+    expect([lease.verdict, waiting.verdict]).toEqual(['allow', 'wait']);
+    const poll = () => as(h, () => h.git.mergeStatus({ request_id: waiting.request_id }, h.host));
+    const command = vi.spyOn(h.owner, 'execute');
+    await poll();
+    const evaluated = command.mock.calls.length;
+    expect(evaluated).toBeGreaterThan(0);
+    await poll();
+    const claim = (resources: unknown[]) => edit(h, (draft) => draft.upsert('agentResourceClaims', {
+      ...h.state.snapshot().claims.all()[0]!, id: randomUUID(), sessionId: randomUUID(), clientRequestId: randomUUID(), resources } as never));
+    claim([{ kind: 'path', host_id: 1, path: '/elsewhere' }, { kind: 'git', host_id: 1, common_dir: '/repo/.git', branch: 'other' }]);
+    claim([{ kind: 'path', host_id: 2, path: '/repo' }]);
+    expect(await poll()).toMatchObject({ verdict: 'wait' });
+    expect(command).toHaveBeenCalledTimes(evaluated);
+    claim([{ kind: 'path', host_id: 1, path: '/repo/b.ts' }]);
+    await expect(poll()).rejects.toMatchObject({ code: 'resource_claim_conflict' });
+    edit(h, (draft) => { for (const row of h.state.snapshot().claims.all()) if (row.sessionId !== h.sessionId) draft.remove('agentResourceClaims', row.id); });
+    // A finished holder changes the clone's own rows and promotes the waiter.
+    await as(h, () => h.git.release({ request_id: lease.request_id, worktree_path: '/repo', outcome: 'aborted' }, h.host));
+    expect(await poll()).toMatchObject({ verdict: 'allow' });
+  });
   const withWorkspace = (h: ReturnType<typeof setup>) =>
     mutateOwnerState(h.owner, { kind: 'test.workspace', payload: {}, prepare(ctx) {
       ctx.draft.upsert('agentSessions', { ...ctx.snapshot.sessions.get(h.sessionId)!, workspace: {

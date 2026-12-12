@@ -50,6 +50,34 @@ async function claimOwners(tx: AgentMessagingDb, snapshot: OwnerStateSnapshot | 
   return owners;
 }
 
+/** What a merge touches: its target branch and every changed path (none means the whole worktree). */
+function mutationResources(clone: GitClone, worktree: GitWorktree, branch: string, paths: string[]): Resource[] {
+  return [
+    { kind: 'git', host_id: clone.hostId, common_dir: clone.cloneDir, branch },
+    ...(paths.length ? paths : ['.']).map((path) => ({
+      kind: 'path' as const,
+      host_id: clone.hostId,
+      path: posix.resolve(worktree.worktreePath, path),
+    })),
+  ];
+}
+
+const HELD_STATES = ['active', 'uncertain'];
+/** The held claims that overlap a merge; no other claim can change its decision. */
+export function claimsTouchingMerge<T extends { state: string; resources: unknown }>(
+  claims: readonly T[],
+  clone: GitClone,
+  worktree: GitWorktree,
+  branch: string,
+  paths: string[],
+): T[] {
+  const resources = mutationResources(clone, worktree, branch, paths);
+  return claims.filter(
+    (claim) => HELD_STATES.includes(claim.state) &&
+      (claim.resources as Resource[]).some((a) => resources.some((b) => overlaps(a, b))),
+  );
+}
+
 export async function guardGitMutation(
   tx: AgentMessagingDb,
   clone: GitClone,
@@ -61,10 +89,10 @@ export async function guardGitMutation(
   const owner=ownerRuntimeFor(tx),snapshot=owner?(composed??owner.state.snapshot()):undefined;
   owner?.assertOwner();
   const flag=snapshot?snapshot.settings.get('agent_coordination_enabled'):(await tx.select().from(versions).where(eq(versions.name,'agent_coordination_enabled')))[0];
-  const held = snapshot?snapshot.claims.all().filter(row=>['active','uncertain'].includes(row.state)):await tx
+  const held = snapshot?snapshot.claims.all().filter(row=>HELD_STATES.includes(row.state)):await tx
     .select()
     .from(agentResourceClaims)
-    .where(inArray(agentResourceClaims.state, ['active', 'uncertain']));
+    .where(inArray(agentResourceClaims.state, HELD_STATES));
   if (flag?.version !== '1' && held.length === 0 && !worktree.agentSessionId) return;
   const sessions = worktree.agentBusAddressId
     ? snapshot?snapshot.sessions.by('agentBusAddressId',worktree.agentBusAddressId):await tx
@@ -79,23 +107,15 @@ export async function guardGitMutation(
   const remoteBinding = sessions.find((s) => s.id === worktree.agentSessionId && s.hostId !== clone.hostId);
   if (remoteBinding && !session)
     throw new ConflictError('Registered session binding is no longer live; re-register from the current managed launch', 'git_remote_binding_stale');
-  const resources: Resource[] = [
-    { kind: 'git', host_id: clone.hostId, common_dir: clone.cloneDir, branch },
-    ...(paths.length ? paths : ['.']).map((path) => ({
-      kind: 'path' as const,
-      host_id: clone.hostId,
-      path: posix.resolve(worktree.worktreePath, path),
-    })),
-  ];
+  const resources = mutationResources(clone, worktree, branch, paths);
   const liveClaim=(claim: typeof held[number])=>owner&&snapshot?claimContinuouslyHeld(owner,snapshot,claim):Date.parse(claim.expiresAt)>Date.now();
-  const conflicts = held.filter(
+  const conflicts = claimsTouchingMerge(held, clone, worktree, branch, paths).filter(
     (c) =>
-      (!session ||
-        c.sessionId !== session.id ||
-        c.generation !== session.bindingGeneration ||
-        c.state === 'uncertain' ||
-        !liveClaim(c)) &&
-      (c.resources as Resource[]).some((a) => resources.some((b) => overlaps(a, b))),
+      !session ||
+      c.sessionId !== session.id ||
+      c.generation !== session.bindingGeneration ||
+      c.state === 'uncertain' ||
+      !liveClaim(c),
   );
   // Without a live protocol-1 session the guard cannot attribute any claim, so
   // the requester's own live claims count against it. Still block (an unbound

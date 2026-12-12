@@ -23,7 +23,7 @@ import type { ManagedHost as Host } from '../control-plane/state/host-registrati
 import { remoteGitOwner, remoteAddress, type GitProvenance } from './git-director/remote.js';
 import { GitDirectorNotifications, type DirectorEvent } from './git-director/notifications.js';
 import { readWorkspace } from './agent-messaging/workspace.js';
-import { lockClaimGate, guardGitMutation } from './agent-coordination/git-guard.js';
+import { claimsTouchingMerge, lockClaimGate, guardGitMutation } from './agent-coordination/git-guard.js';
 /**
  * Git Director: a registry of who is working in which clone, plus an advisory
  * arbiter over merges into shared branches.
@@ -608,7 +608,8 @@ type GitTableName=keyof typeof ownedGitTables;
 type GitRow<K extends GitTableName>=(typeof ownedGitTables)[K]['$inferSelect'];
 export class GitDirectorService {
   private readonly now: () => string;
-  private readonly evaluatedWaits = new Map<string,string>();
+  /** What each waiting request was last decided on. Keyed by the immutable row, so an entry goes with its request. */
+  private readonly evaluatedWaits = new WeakMap<GitMergeRequest,string>();
 
   constructor(private readonly deps: GitDirectorServiceDeps) {
     this.now = deps.now ?? nowIso;
@@ -697,7 +698,7 @@ export class GitDirectorService {
         // remains durable and is read explicitly by request ID when requested.
         for (const clone of ctx.draft.table('gitClones').all()) {
           const rows=[...ctx.draft.table('gitMergeRequests').by('cloneId',clone.id)].sort((a,b)=>b.requestedAt.localeCompare(a.requestedAt)||b.id.localeCompare(a.id));
-          for(const row of rows.slice(25))if(row.completedAt){ctx.draft.remove('gitMergeRequests',row.id);this.evaluatedWaits.delete(row.id);}
+          for(const row of rows.slice(25))if(row.completedAt)ctx.draft.remove('gitMergeRequests',row.id);
         }
         return ()=>JSON.parse(JSON.stringify(result??null)) as Json;
       }});
@@ -832,9 +833,12 @@ export class GitDirectorService {
     if (!this.snapshot()) return;
     await this.sweepForRead(this.now());
   }
+  /** Digest of everything a waiting decision depends on: its clone's rows and the claims that overlap the merge. */
   private waitInputs(request: GitMergeRequest): string {
     const snapshot=this.snapshot()!;
-    return JSON.stringify([snapshot.table('gitWorktrees').by('cloneId',request.cloneId),snapshot.table('gitMergeRequests').by('cloneId',request.cloneId),snapshot.table('agentResourceClaims').all()]);
+    const clone=snapshot.table('gitClones').get(request.cloneId),worktree=snapshot.table('gitWorktrees').get(request.worktreeId);
+    const claims=clone&&worktree?claimsTouchingMerge(snapshot.table('agentResourceClaims').all(),clone,worktree,request.targetBranch,storedScope(request.changedPaths,worktree.worktreePath).paths):[];
+    return sha256(JSON.stringify([snapshot.table('gitWorktrees').by('cloneId',request.cloneId),snapshot.table('gitMergeRequests').by('cloneId',request.cloneId),claims]));
   }
   private async sweepForRead(now: string): Promise<void> {
     if (await this.sweepExpired(this.deps.db, now, false)) {
@@ -1935,11 +1939,13 @@ export class GitDirectorService {
       }
       if(request.verdict!=='wait'||request.completedAt)return this.requestWire(request,{renewed:false});
       const inputs=this.waitInputs(request);
-      if(this.evaluatedWaits.get(request.id)===inputs)return this.requestWire(request,{renewed:false});
+      if(this.evaluatedWaits.get(request)===inputs)return this.requestWire(request,{renewed:false});
       const worktree=this.snapshot()!.table('gitWorktrees').get(request.worktreeId);
       if(!worktree||!this.registrationProof(worktree))return this.requestWire(request,{renewed:false});
       const result=await this.decideAndRecord({host,now,worktreePath:worktree.worktreePath,targetBranch:request.targetBranch,clientRequestId:request.clientRequestId,baseSha:request.baseSha,headSha:request.headSha,scope:mergeScope(request,worktree.worktreePath),updateRequestId:request.id});
-      this.evaluatedWaits.set(request.id,this.waitInputs(request));return result;
+      const decided=this.snapshot()!.table('gitMergeRequests').get(request.id);
+      if(decided?.verdict==='wait'&&!decided.completedAt)this.evaluatedWaits.set(decided,this.waitInputs(decided));
+      return result;
     }
 
     const current = await this.transaction(async (tx) => {
