@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import yaml from 'js-yaml';
 
 const sourceRoot = resolve(import.meta.dirname, '../../../..');
 const fixtures: string[] = [];
@@ -46,6 +47,10 @@ elif 'config' in a:
     # The fixture runs without root; its storage belongs to this test process.
     print(json.dumps({'name': 'codex-orchestrator', 'services': {'api': {'user': f'{os.getuid()}:{os.getgid()}', 'volumes': [{'target': '/app/storage',
             'source': os.environ['DATA_ROOT'] + '/store'}]}}}))
+elif a[0] == 'inspect' and os.environ.get('CONTAINER_STATES'):
+    print(json.loads(os.environ['CONTAINER_STATES'])[a[-1]])
+elif 'ps' in a and '-q' in a and os.environ.get('CONTAINER_STATES'):
+    if a[-1] in json.loads(os.environ['CONTAINER_STATES']): print(a[-1])
 elif 'ps' in a and '-q' in a:
     if os.environ.get('EXISTING_API') and 'api' in a: print('previous-api')
     if os.environ.get('EXISTING_CADDY') and a[0]=='compose': print('existing-caddy')
@@ -67,11 +72,14 @@ elif 'exec' in a and 'mysql' in a:
         sys.exit(0)
     if 'information_schema.tables' in a[-1]: print('4096'); sys.exit(0)
     if 'mysqldump' in a[-1]: sys.exit(81)
+elif 'exec' in a and 'node' in a and os.environ.get('REAL_NODE'):
+    os.execvp('node', a[a.index('node'):])
 elif 'exec' in a and 'api' in a:
     if os.environ.get('READY_EXIT'): sys.exit(int(os.environ['READY_EXIT']))
     print(json.dumps({'ok': not bool(os.environ.get('NOT_READY')),
                       'checks': [{'id': 'database', 'ok': not bool(os.environ.get('NOT_READY')), 'critical': True}]}))
 elif 'up' in a:
+    if os.environ.get('UP_FAILS_FOR') in a: sys.exit(1)
     sys.exit(int(os.environ.get('UP_EXIT', '0')))
 `);
   chmodSync(docker, 0o755);
@@ -89,15 +97,15 @@ elif 'up' in a:
   git('init', '-b', 'main');
   git('add', 'bin', 'scripts', 'wrappers', 'docker-compose.yml', '.gitignore');
   git('commit', '-m', 'fixture');
-  function run(args: string[], overrides: NodeJS.ProcessEnv = {}) {
+  function run(args: string[], overrides: NodeJS.ProcessEnv = {}, timeout = 15000) {
     return spawnSync(join(repo, 'bin/orchestrator'), args,
-      { cwd: dir, env: { ...env, ...overrides }, encoding: 'utf8', timeout: 15000 });
+      { cwd: dir, env: { ...env, ...overrides }, encoding: 'utf8', timeout });
   }
   function calls() {
     return existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((s) =>
       JSON.parse(s) as { args: string[]; env_file: string; data_root: string; probe?: string; build_commit?: string; build_dirty?: string }) : [];
   }
-  return { dir, repo, data, env, log, git, run, calls };
+  return { dir, repo, data, env, log, mock, git, run, calls };
 }
 
 /** A bare repository with the fixture's main, whose `stable` is at `commit`. */
@@ -234,6 +242,153 @@ describe('local instance CLI', () => {
     expect(f.run(['unknown']).status).toBe(2);
     expect(f.run(['start', '--json']).status).toBe(2);
     expect(f.run(['update', '--repo-url']).status).toBe(2);
+  });
+
+  const envValue = (f: ReturnType<typeof fixture>, key: string) => spawnSync('bash',
+    ['-c', '. "$1/bin/lib/instance-compose.sh"; ENV_PATH="$1/.env"; instance_env_get "$2"', '-', f.repo, key],
+    { encoding: 'utf8' }).stdout;
+
+  it('starts every service that belongs to no profile', () => {
+    const f = fixture();
+    for (const step of ['datatier', 'apptier']) {
+      const r = f.run(['setup', '--only', step, '--non-interactive', '--no-build']);
+      expect(r.status, r.stderr).toBe(0);
+    }
+    const started = new Set(f.calls().filter(c => c.args.includes('up')).flatMap(c => c.args));
+    const compose = yaml.load(readFileSync(join(sourceRoot, 'docker-compose.yml'), 'utf8')) as
+      { services: Record<string, { profiles?: string[] }> };
+    const expected = Object.keys(compose.services).filter(name => !compose.services[name]!.profiles);
+    expect(expected).toContain('auth-login');
+    expect(expected.filter(name => !started.has(name))).toEqual([]);
+  });
+
+  it('installs from an empty directory to a claimed console, and a second run changes nothing', () => {
+    const f = fixture();
+    rmSync(join(f.repo, '.env'));
+    cpSync(join(sourceRoot, '.env.example'), join(f.repo, '.env.example'));
+    const fake = (name: string, body: string) => {
+      writeFileSync(join(f.mock, name), body);
+      chmodSync(join(f.mock, name), 0o755);
+    };
+    // Root's chown, the Go build and the running API are the only stand-ins.
+    fake('chown', '#!/bin/sh\nexit 0\n');
+    fake('go', '#!/bin/sh\nexit 0\n');
+    fake('make', `#!/usr/bin/env python3
+import os, sys
+v = dict(x.split('=', 1) for x in sys.argv if '=' in x)
+if 'PUBLIC_KEY_FILE' in v:
+    open(v['OUTROOT'] + '/key', 'w').write(open(v['PUBLIC_KEY_FILE']).read())
+else:
+    key = open(v['OUTROOT'] + '/key').read()
+    for p in ['linux-amd64', 'linux-arm64', 'darwin-amd64', 'darwin-arm64', 'freebsd-amd64']:
+        d = f"{v['PUBLISH_ROOT']}/cxx/{p}"; b = f"{d}/v{v['VERSION']}"; os.makedirs(b)
+        open(f'{d}/manifest.json', 'w').write(f'{{"current": "{v["VERSION"]}"}}')
+        open(f'{b}/cxx', 'w').write(key); os.chmod(f'{b}/cxx', 0o755)
+`);
+    mkdirSync(join(f.repo, 'wrappers/scripts'), { recursive: true });
+    writeFileSync(join(f.repo, 'wrappers/scripts/publish-pfsense-ports.py'), '');
+    const owner = join(f.dir, 'owner.json');
+    fake('curl', `#!/usr/bin/env python3
+import os, sys
+url = next(x for x in sys.argv if x.startswith('http')); owner = ${JSON.stringify(owner)}
+if '--data-binary' in sys.argv:
+    open(owner, 'w').write(sys.stdin.read()); print('{}\\n201', end='')
+elif url.endswith('/admin/setup/status'):
+    print('\\n401' if os.path.exists(owner) else '{"owner_created":false}\\n200', end='')
+else: print('{"ok":true,"checks":[]}\\n200', end='')
+`);
+    const password = join(f.dir, 'owner-password');
+    writeFileSync(password, 'correct horse "battery" \\ staple\n');
+    const install = () => f.run(['setup', '--non-interactive', '--url', 'https://console.example.org', '--tls', 'none',
+      '--data-root', f.data, '--admin-name', 'Ada', '--admin-user', 'ada', '--admin-email', 'ada@example.org',
+      '--admin-pass-file', password], { REAL_NODE: '1' }, 60000);
+
+    const first = install();
+    expect(first.status, first.stderr).toBe(0);
+    expect(first.stderr).toContain('READY');
+    expect(JSON.parse(readFileSync(owner, 'utf8'))).toMatchObject({ username: 'ada', password: 'correct horse "battery" \\ staple' });
+    expect(envValue(f, 'PUBLIC_BASE_URL')).toBe('https://console.example.org');
+    expect(envValue(f, 'AUTH_LOGIN_SHARED_SECRET')).toHaveLength(48);
+    expect(existsSync(join(f.data, 'store/wrapper/v2/keys/installation-signing.ed25519'))).toBe(false);
+    // The order the API depends on: schema, then signing key, then the API.
+    const order = f.calls().map(c => c.args.join(' ')).filter(a => / (up|run) (?!--help)/.test(a));
+    const at = (part: string) => order.findIndex(a => a.includes(part));
+    expect(at('mysql auth-runner')).toBeGreaterThan(-1);
+    expect(at('migrate.js --init-schema')).toBeGreaterThan(at('mysql auth-runner'));
+    expect(at('setup-signing-key.js')).toBeGreaterThan(at('migrate.js --init-schema'));
+    expect(at('api media-worker slop-worker')).toBeGreaterThan(at('setup-signing-key.js'));
+    expect(at('auth-login')).toBeGreaterThan(at('api media-worker slop-worker'));
+
+    const env = readFileSync(join(f.repo, '.env'), 'utf8');
+    const second = install();
+    expect(second.status, second.stderr).toBe(0);
+    expect(readFileSync(join(f.repo, '.env'), 'utf8')).toBe(env);
+  }, 130000);
+
+  it('finishes the install when only console sign-in cannot start', () => {
+    const f = fixture();
+    const setup = ['setup', '--only', 'apptier', '--non-interactive'];
+    const r = f.run(setup, { UP_FAILS_FOR: 'auth-login' });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain('docker compose logs auth-login');
+    expect(f.run(setup, { UP_FAILS_FOR: 'media-worker' }).status).not.toBe(0);
+  });
+
+  it('stops the data root step when the container user cannot own its directories', () => {
+    const f = fixture();
+    writeFileSync(join(f.mock, 'chown'), '#!/bin/sh\nexit 1\n');
+    chmodSync(join(f.mock, 'chown'), 0o755);
+    const root = join(f.dir, 'data root');
+    const r = f.run(['setup', '--only', 'dataroot', '--non-interactive', '--data-root', root]);
+    expect(r.status).toBe(1);
+    const quoted = root.replace(' ', '\\ ');
+    expect(r.stderr).toContain(`sudo chown -R 10001:10001 ${['slop', 'transfers', 'agent-chat', 'advisor', '.control-plane-owner.lock']
+      .map(name => `${quoted}/store/${name}`).join(' ')}\n`);
+    expect(envValue(f, 'DATA_ROOT')).toBe(root);
+    expect(existsSync(join(root, 'backups'))).toBe(false);
+
+    // After the printed command, a run without root passes: chown still fails,
+    // but the owner is right.
+    writeFileSync(join(f.mock, 'stat'), '#!/bin/sh\necho 10001:10001\n');
+    chmodSync(join(f.mock, 'stat'), 0o755);
+    const again = f.run(['setup', '--only', 'dataroot', '--non-interactive', '--data-root', root]);
+    expect(again.status, again.stderr).toBe(0);
+  });
+
+  it.each([
+    'plain-Passw0rd', 'back\\slash\\n', 'do$llar${X}', 'sha #rp#', 'dou"ble', "it's", "'leading", 'end\\', ' edge ',
+    'a\\b$c #d "e"',
+  ])('stores the database password %j unchanged', (password) => {
+    const f = fixture();
+    const file = join(f.dir, 'password');
+    writeFileSync(file, `${password}\n`);
+    const r = f.run(['setup', '--only', 'secrets', '--non-interactive', '--db-pass-file', file]);
+    if (password === "'leading") {
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('DB_PASSWORD cannot be stored');
+      expect(r.stderr).not.toContain(password);
+      return;
+    }
+    expect(r.status, r.stderr).toBe(0);
+    expect(envValue(f, 'DB_PASSWORD')).toBe(password);
+    // Compose reads the file too; it needs the literal form for `$` and ` #`.
+    if (/[$#"\s]/.test(password)) {
+      expect(readFileSync(join(f.repo, '.env'), 'utf8')).toContain(`\nDB_PASSWORD='${password}'\n`);
+    }
+  });
+
+  it('lets doctor name a broken container and the published database passwords', () => {
+    const f = fixture();
+    writeFileSync(join(f.repo, 'docker-compose.yml'), '');
+    const states = { mysql: 'running healthy', 'auth-runner': 'running unhealthy', 'media-worker': 'exited' };
+    const r = spawnSync('bash', [join(f.repo, 'bin/install.sh'), 'doctor'], { cwd: f.dir, encoding: 'utf8', timeout: 20000,
+      env: { ...f.env, CONTAINER_STATES: JSON.stringify(states) } });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('container mysql');
+    expect(r.stderr).toContain('container auth-runner is running unhealthy');
+    expect(r.stderr).toContain('container media-worker is exited');
+    expect(r.stderr).toContain('DB_PASSWORD is the published default');
+    expect(r.stderr).not.toContain('fixture-secret');
   });
 
   it('refuses installer wrapper regeneration with an existing API', () => {

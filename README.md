@@ -429,8 +429,8 @@ recovery for a current task. Missing native transcripts block resumption.
 
 ## Get started
 
-From a checkout of this repository, with Docker Compose v2, `curl` and
-`openssl` installed, run:
+From a checkout of this repository, with Docker Compose v2, `curl`, `openssl`,
+`python3`, `flock` and `tar` installed, run:
 
 ```bash
 bin/orchestrator setup

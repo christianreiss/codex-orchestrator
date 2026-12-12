@@ -18,6 +18,12 @@ if not re.fullmatch(r'[0-9]+(?::[0-9]+)?', identity):
 parts = identity.split(':')
 uid, gid = int(parts[0]), int(parts[-1])
 path = os.path.join(sys.argv[1], '.control-plane-owner.lock')
+# Already right: without root, nobody but the API user could open it.
+if os.path.lexists(path):
+    current = os.lstat(path)
+    if (stat.S_ISREG(current.st_mode) and stat.S_IMODE(current.st_mode) == 0o600
+            and (current.st_uid, current.st_gid) == (uid, gid)):
+        sys.exit(0)
 fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
 try:
     current = os.fstat(fd)
