@@ -14,11 +14,12 @@
 import { eq } from 'drizzle-orm';
 import type { PersistenceTransaction } from '../control-plane/persistence.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
+import type { Database } from '../db/client.js';
 import { providerAccounts } from '../db/schema.js';
 import { ApiError } from '../http/errors.js';
 import type { Engine } from '../util/engine.js';
 import { accountCeiling } from './account-policy.js';
-import { reservePercentOf } from './account-selection.js';
+import { readEffectiveReserve } from './account-drain/store.js';
 import { poolQuotaState } from './quota-pool.js';
 
 /** Why new work on an account would spend the operator's reserve. */
@@ -34,13 +35,13 @@ export interface QuotaReserveRefusal {
   available_at: string | null;
 }
 
-/** The account's stored reserve (0 when the account is unknown or the store cannot be read). */
+/** The account's reserve that counts now: 0 while an overdrive drain suspends it, or when the account is unknown or the store cannot be read. */
 export async function readAccountReserve(db: PersistenceTransaction, accountId: number): Promise<number> {
   const owner = ownerRuntimeFor(db);
-  if (owner) return reservePercentOf(owner.state.snapshot().accounts.get(accountId)?.reservePercent);
+  if (owner) return readEffectiveReserve(db as Database, accountId, owner.state.snapshot().accounts.get(accountId)?.reservePercent);
   if (typeof (db as { select?: unknown }).select !== 'function') return 0;
   const [row] = await db.select({ reserve: providerAccounts.reservePercent }).from(providerAccounts).where(eq(providerAccounts.id, accountId));
-  return reservePercentOf(row?.reserve);
+  return readEffectiveReserve(db as Database, accountId, row?.reserve);
 }
 
 /**

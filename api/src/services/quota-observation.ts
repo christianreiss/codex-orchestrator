@@ -5,7 +5,8 @@ import type { Database } from '../db/client.js';
 import { providerAccounts, chatgptUsageSnapshots, claudeUsageSnapshots, grokUsageSnapshots, kimiUsageSnapshots, quotaEmulationStates } from '../db/schema.js';
 import { isEngine, type Engine } from '../util/engine.js';
 import { readQuotaPolicy } from './quota-policy.js';
-import { reservedScore, reservePercentOf } from './account-selection.js';
+import { readEffectiveReserve } from './account-drain/store.js';
+import { reservedScore } from './account-selection.js';
 
 export interface QuotaRecovery {
   account_id: number; window: 'short' | 'long'; native_session_id: string;
@@ -88,7 +89,8 @@ export async function quotaSnapshot(db: Pick<Database, 'select'>, accountId: num
   return { emulation, emulation_status, account_id: account.id, account_label: account.label, account_state: account.state, engine,
     unlimited: policy.effective.unlimited, policy: policy.effective,
     // Quota reserve (0-50): points kept for the operator; the fleet treats the account as that much fuller.
-    reserve_percent: policy.effective.unlimited ? 0 : reservePercentOf(account.reservePercent),
+    // 0 while an overdrive drain suspends it.
+    reserve_percent: policy.effective.unlimited ? 0 : await readEffectiveReserve(db, accountId, account.reservePercent),
     status: policy.effective.unlimited ? 'unlimited' : !windows.length ? 'unavailable' : windows.some(w => w.status === 'stale') ? 'stale' : 'fresh',
     windows, short: windows.find(w => w.kind === 'short') ?? null, long: windows.find(w => w.kind === 'long') ?? null,
     server_time: new Date(now).toISOString(),

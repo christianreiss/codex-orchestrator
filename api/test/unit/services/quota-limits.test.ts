@@ -11,12 +11,12 @@ afterEach(() => {
 });
 
 /** One Claude account at `weekly` percent; `stored` are the `versions` rows of an operator who saved the quota mode. */
-function install(weekly: number, stored: Record<string, string> = {}) {
+function install(weekly: number, stored: Record<string, string> = {}, reservePercent = 0) {
   const now = new Date().toISOString();
   const reset = new Date(Date.now() + 3 * 86_400_000).toISOString();
   const f = supervisorFixture('claude', {
     versions: Object.entries(stored).map(([name, version]) => ({ name, version, updatedAt: now })),
-    providerAccounts: [{ id: 1, engine: 'claude', label: 'one', identityKey: 'identity-1', mergedIntoAccountId: null, state: 'enabled', payloadId: 11, generation: 1, lastSelectedAt: null, createdAt: now, updatedAt: now }],
+    providerAccounts: [{ id: 1, engine: 'claude', label: 'one', identityKey: 'identity-1', mergedIntoAccountId: null, state: 'enabled', payloadId: 11, generation: 1, reservePercent, lastSelectedAt: null, createdAt: now, updatedAt: now }],
     authPayloads: [{ id: 11, accountId: 1, engine: 'claude', verificationState: 'verified', verificationCheckedAt: now, createdAt: now }],
     providerAccountSessions: [],
     claudeUsageSnapshots: [{ id: 1, accountId: 1, hostId: null, source: 'statusline', fiveHourUsedPercent: 10, fiveHourResetsAt: reset, sevenDayUsedPercent: weekly, sevenDayResetsAt: reset, fetchedAt: now, createdAt: now }],
@@ -54,5 +54,20 @@ describe('the same quota limits for hosts and server-side runs', () => {
     const stored = { quota_hard_fail: '1', quota_limit_percent: '90' };
     expect(await install(92, stored).host()).toMatchObject({ quota_hard_fail: true, quota_limit_percent: 90 });
     await expect(install(92, stored).serverRun()).rejects.toMatchObject({ code: 'quota_exhausted' });
+  });
+
+  it('lowers the limit by the reserve, except while an overdrive drain suspends it', async () => {
+    const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+    const drain = (state: string) => ({
+      account_drain_1: JSON.stringify({
+        account_id: 1, engine: 'claude', target_percent: 94, pull: true, started_at: at(-1), started_by: null, changed_at: at(-1),
+        long_resets_at: at(3), until: at(3), state, ended_at: state === 'active' ? null : at(-0.1), ended_reason: state === 'active' ? null : 'stopped', overdrive: true,
+      }),
+    });
+    expect(await install(80, {}, 20).host()).toMatchObject({ quota_limit_percent: 75 });
+    await expect(install(80, {}, 20).serverRun()).rejects.toMatchObject({ code: 'quota_reserve' });
+    expect(await install(80, drain('active'), 20).host()).toMatchObject({ quota_limit_percent: 95, quota_snapshot: { reserve_percent: 0 } });
+    expect(await install(80, drain('active'), 20).serverRun()).toBe(1);
+    expect(await install(80, drain('ended'), 20).host()).toMatchObject({ quota_limit_percent: 75 });
   });
 });

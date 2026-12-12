@@ -168,6 +168,11 @@ export async function readStoredDrain(db: Pick<Database, 'select'>, accountId: n
   return parseDrain(row?.version, accountId);
 }
 
+/** `effectiveReserve` of one account; reads its drain only when a reserve is configured. */
+export async function readEffectiveReserve(db: Pick<Database, 'select'>, accountId: number, configured: unknown): Promise<number> {
+  return reservePercentOf(configured) ? effectiveReserve(configured, await readStoredDrain(db, accountId)) : 0;
+}
+
 /** Whether any drain key is on record: the policy worker's wake condition. */
 export function anyOwnedDrain(settings: { all(): Iterable<{ name: string }> }): boolean {
   for (const row of settings.all()) if (row.name.startsWith(ACCOUNT_DRAIN_PREFIX)) return true;
