@@ -9,6 +9,7 @@
    */
   import { marked } from "marked";
   import DOMPurify from "dompurify";
+  import { demoteHeadings } from "$lib/demote-headings";
   import { assignProvenance, type ProvenanceEntry } from "$lib/authoring/provenance";
 
   type Props = {
@@ -44,8 +45,7 @@
 
   const html = $derived.by(() => {
     const raw = marked.parse(body, { async: false, gfm: true, breaks: false }) as string;
-    const sanitized = DOMPurify.sanitize(raw, { USE_PROFILES: { html: true } });
-    return sanitized.replace(/<h1(\s[^>]*)?>/gi, '<h2 data-source-heading="1"$1>').replace(/<\/h1>/gi, "</h2>");
+    return DOMPurify.sanitize(demoteHeadings(raw, "h2", { "data-source-heading": "1" }), { USE_PROFILES: { html: true } });
   });
 
   let container = $state<HTMLDivElement | null>(null);

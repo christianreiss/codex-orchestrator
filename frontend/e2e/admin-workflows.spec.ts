@@ -100,6 +100,14 @@ test("final report exposes applied version and sanitizes untrusted Markdown and 
   await page.goto(`/admin/workflows/runs/${RUN_ID}`);await expect(page.getByRole("heading",{name:"Workflow improved",exact:true})).toBeVisible();await expect(page.getByRole("link",{name:"Published version 2"})).toBeVisible();await page.getByText("Workflow changes",{exact:true}).click();await expect(page.getByRole("region",{name:"Changes to tasks"})).toContainText("Compare hashes");await expect(page.locator("h1")).toHaveCount(1);expect(await page.evaluate(()=>Object.hasOwn(window,"workflowXss"))).toBe(false);expect(await page.locator('a[href^="javascript:"]').count()).toBe(0);await expect(page.getByRole("link",{name:"Read group history"})).toBeVisible();expect(state.errors).toEqual([]);
 });
 
+test("report headings are lowered without touching attribute values",async({page})=>{
+  const {report,state}=await fixtures(page);report.summary='# Title\n\n<h1>Raw title</h1>\n\n<p title="<h1 data-probe=1 x=>">hover</p>';
+  await page.goto(`/admin/workflows/runs/${RUN_ID}`);
+  await expect(page.getByText("hover",{exact:true})).toHaveAttribute("title","<h1 data-probe=1 x=>");
+  await expect(page.getByRole("heading",{level:3,name:"Raw title",exact:true})).toBeVisible();
+  await expect(page.locator("[data-probe]")).toHaveCount(0);await expect(page.locator("h1")).toHaveCount(1);expect(state.errors).toEqual([]);
+});
+
 for(const width of [320,390,768,1440,1920])for(const theme of ["light","dark"] as const)test(`report reflows ${theme} ${width} with accessible status and focus`,async({page},info)=>{
   await page.setViewportSize({width,height:width===768?1024:900});await page.emulateMedia({colorScheme:theme,reducedMotion:"reduce"});await page.addInitScript(theme=>localStorage.setItem("codex.theme",theme),theme);const {report,state}=await fixtures(page);report.tasks[0].status="uncertain";report.tasks[0].claim={owner_address_id:AGENT_ID,generation:2,lease_until:"2026-01-01T00:00:00Z",recovery:false};report.title+=" — "+"Readable long title ".repeat(6);await page.goto(`/admin/workflows/runs/${RUN_ID}`);await expect(page.getByText("Uncertain attempts require reconciliation",{exact:false})).toBeVisible();expect(await page.locator("main").evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);await page.getByRole("button",{name:"Copy link",exact:true}).focus();await expect(page.getByRole("button",{name:"Copy link",exact:true})).toBeFocused();
   if(width===320||width===1440){await page.screenshot({path:info.outputPath(`report-${theme}-${width}.png`),fullPage:true});const axe=await new AxeBuilder({page}).withTags(["wcag2a","wcag2aa","wcag21a","wcag21aa","wcag22aa"]).analyze();expect(axe.violations.map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)}))).toEqual([]);}expect(state.errors).toEqual([]);
