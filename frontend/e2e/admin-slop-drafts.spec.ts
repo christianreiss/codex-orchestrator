@@ -120,14 +120,14 @@ for (const fails of [false, true]) {
   test(`Chatty preserves text typed during a ${fails ? 'failed' : 'successful'} conversation reset`, async ({ page }) => {
     await installFixtures(page, path => {
       if (path === '/admin/chatty/status') return { visible: true, ready: true, enabled: true, engines: [{ engine: 'codex', ready: true, models: [], reason: null }] };
-      if (path === '/admin/chatty/session') return { generation: 1, selection: { engine: null, model: null }, events: [], active: null, has_older: false };
+      if (path === '/admin/chatty/session') return { generation: 1, selection: { engine: null, model: null }, events: CHATTY_RICH_EVENTS, active: null, has_older: false };
       return undefined;
     });
     await page.route('**/admin/chatty/events', route => route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n\n' }));
     let release!: () => void;
     const response = new Promise<void>(resolve => { release = resolve; });
     let started = false;
-    await page.route('**/admin/chatty/session', async route => {
+    await page.route('**/admin/chatty/conversations/1', async route => {
       if (route.request().method() !== 'DELETE') return route.fallback();
       started = true;
       await response;
@@ -137,12 +137,14 @@ for (const fails of [false, true]) {
     await page.getByRole('button', { name: 'Open Chatty' }).click();
     const input = page.getByRole('textbox', { name: 'Message to Chatty' });
     await input.fill('Text before reset');
-    const reset = page.getByRole('button', { name: 'New conversation', exact: true });
-    await reset.click();
+    // Deleting asks once, then runs; New chat keeps the conversation and is covered in admin-chatty.
+    await page.getByRole('button', { name: 'More Chatty actions' }).click();
+    await page.getByRole('menuitem', { name: 'Delete conversation…', exact: true }).click();
+    await page.getByRole('button', { name: 'Delete conversation', exact: true }).click();
     await expect.poll(() => started).toBe(true);
     await input.fill('New text typed while reset was pending');
     release();
-    await expect(reset).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Send message' })).toBeEnabled();
     await expect(input).toHaveValue('New text typed while reset was pending');
     if (fails) await expect(page.getByText('Reset failed', { exact: true })).toBeVisible();
   });

@@ -205,16 +205,21 @@ test("a login enrolled after load appears without a reload and joins its engine'
   expect(errors).toEqual([]);
 });
 
-test("accounts that need attention are counted, marked on their engine tab and listed first there", async ({ page }) => {
-  const broken = { ...account(9, "codex", "ChatGPT Team", 10), refresh_state: "login_required" };
-  await fixtures(page, true, [broken, account(10, "codex", "ChatGPT Plus", 10)]);
+test("accounts that need attention are counted and marked on their engine tab; the rows go by their next reset", async ({ page }) => {
+  const resetting = (id: number, label: string, days: number) => {
+    const row = account(id, "codex", label, 10);
+    return { ...row, usage: { ...row.usage, weekly_resets_at: new Date(Date.now() + days * 86_400_000).toISOString() } };
+  };
+  const broken = { ...resetting(9, "ChatGPT Team", 2), refresh_state: "login_required" };
+  await fixtures(page, true, [resetting(10, "ChatGPT Plus", 3), broken, resetting(11, "ChatGPT Work", 1)]);
   await page.goto("/admin/accounts");
   const codex = page.getByRole("tab", { name: /^Codex/ });
   await expect(codex).toContainText("1 needs attention");
   await codex.click();
   await expect(rowOf(page, /ChatGPT Plus/)).toBeVisible();
   await expect(rowOf(page, /ChatGPT Team/)).toContainText("Sign-in needed");
-  await expect(page.getByRole("row").nth(1)).toContainText("ChatGPT Team");
+  // Neither the problem nor the name decides the order: the account that resets next comes first.
+  for (const [index, name] of ["ChatGPT Work", "ChatGPT Team", "ChatGPT Plus"].entries()) await expect(page.getByRole("row").nth(index + 1)).toContainText(name);
   await expect(rowOf(page, /ChatGPT Team/).getByRole("button", { name: "Sign in for ChatGPT Team" })).toBeVisible();
   await expect(page.getByTestId("summary-logins")).toContainText("1 needs you");
   await expect(page.getByTestId("summary-logins")).toContainText("ChatGPT Team");

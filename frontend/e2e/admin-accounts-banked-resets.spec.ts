@@ -73,12 +73,14 @@ for (const width of [1280, 320]) {
   test(`banked resets across the pool at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await fixtures(page);
+    // Every time in the fixtures counts from `now`, so the page reads the same clock.
+    await page.clock.setFixedTime(now);
     await page.goto("/admin/accounts?engine=claude");
     // Banked resets live in their own column only; the summary does not repeat them.
     await expect(page.getByTestId("pool-banked")).toHaveCount(0);
     // The Banked column is plain text: an expiry within 30 days as a caption, amber within 10 days; no badge.
     await expect(rowOf(page, "Alpha").getByTestId("account-banked")).toHaveText(/^(Banked:\s*)?1 reset\s*$/);
-    await expect(rowOf(page, "Beta").getByTestId("account-banked")).toContainText("first expires in 1 d 6 h");
+    await expect(rowOf(page, "Beta").getByTestId("account-banked")).toContainText("first expires in 1 day 6 hours");
     await expect(rowOf(page, "Beta").getByTestId("account-banked").locator(".text-warning").first()).toBeVisible();
     await expect(rowOf(page, "Delta").getByTestId("account-banked")).toContainText("Not checked");
     await expect(rowOf(page, "Gamma").getByTestId("account-banked")).toHaveCount(0);
@@ -181,7 +183,7 @@ for (const width of [1280, 320]) {
     await page.getByRole("button", { name: "Details for Delta" }).click();
     await page.getByRole("button", { name: "Details for Epsilon" }).click();
     await expect(page.getByTestId("banked-empty")).toHaveText("None to use");
-    await expect(page.getByTestId("account-early-reset")).toHaveText(/^Weekly\s*88% → 3%, 3 d before schedule\s*Seen\s*(1 h|\d+ min) ago\s*$/);
+    await expect(page.getByTestId("account-early-reset")).toHaveText(/^Weekly\s*88% → 3%, 3 days before schedule\s*Seen\s*(1 h|\d+ min) ago\s*$/);
     if (width === 320) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
       // The table itself fits too: an open detail row is read without scrolling sideways.
