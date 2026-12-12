@@ -110,7 +110,7 @@ func TestReceiverNegotiatesGateWithoutBreakingStrictOlderServers(t *testing.T) {
 			}))
 			defer server.Close()
 			client := &sessionClient{id: "session", http: &http.Client{Transport: rewriteTransport{server}}}
-			r := &autoReceiver{client: client, tracker: newChannelTracker(client)}
+			r := &autoReceiver{client: client, tracker: newChannelTracker(client), pace: receiverPace{heartbeat: 100 * time.Millisecond, poll: 20 * time.Millisecond}}
 			_ = r.connection(ctx)
 			wantRegistrations := map[string]int32{"current": 1, "previous": 2, "legacy": 3}[serverVersion]
 			wantHeartbeats := int32(1)
@@ -389,7 +389,7 @@ func TestReceiverDeliversNextMessageOnceHeldDeliveryIsReleased(t *testing.T) {
 	defer server.Close()
 	c := &sessionClient{id: "session", http: &http.Client{Transport: rewriteTransport{server: server}}}
 	tracker := newChannelTracker(c)
-	r := &autoReceiver{client: c, tracker: tracker}
+	r := &autoReceiver{client: c, tracker: tracker, pace: receiverPace{poll: 50 * time.Millisecond}}
 	tracker.receiver = r
 	r.output = &mcpWriter{w: receiverHealthWriter{r: r, deliveries: &delivered}}
 	done := make(chan error, 1)
@@ -405,7 +405,7 @@ func TestReceiverDeliversNextMessageOnceHeldDeliveryIsReleased(t *testing.T) {
 		}
 	}
 	waitFor("first delivery", func() bool { return delivered.Load() == 1 })
-	time.Sleep(2500 * time.Millisecond)
+	time.Sleep(10 * r.pace.poll)
 	if claims.Load() != 1 || delivered.Load() != 1 {
 		t.Fatalf("receiver claimed past a held delivery (claims %d, delivered %d)", claims.Load(), delivered.Load())
 	}
@@ -632,7 +632,10 @@ func TestReceiverHealthAndReconnectsDoNotDeliverChatProbes(t *testing.T) {
 							generations[generation] = true
 							out["sources"] = []string{"peer", "portal"}
 						case "heartbeat":
-							heartbeats.Add(1)
+							// Kimi has no claim loop to end on: its background work is the heartbeat.
+							if heartbeats.Add(1) == 2 && engine == "kimi" {
+								cancel()
+							}
 						case "claim":
 							if legacyProbe {
 								out["probe"] = map[string]any{"id": "old", "nonce": "old"}
@@ -651,7 +654,10 @@ func TestReceiverHealthAndReconnectsDoNotDeliverChatProbes(t *testing.T) {
 						_ = json.NewEncoder(w).Encode(out)
 					}))
 					c := &sessionClient{id: "session", http: &http.Client{Transport: rewriteTransport{server: server}}}
-					r := &autoReceiver{client: c, tracker: newChannelTracker(c)}
+					r := &autoReceiver{client: c, tracker: newChannelTracker(c), pace: receiverPace{poll: 20 * time.Millisecond}}
+					if engine == "kimi" {
+						r.pace.heartbeat = 20 * time.Millisecond
+					}
 					r.output = &mcpWriter{w: receiverHealthWriter{r: r, deliveries: &nativeDeliveries}}
 					err := r.connection(ctx)
 					cancel()
@@ -662,7 +668,10 @@ func TestReceiverHealthAndReconnectsDoNotDeliverChatProbes(t *testing.T) {
 					if engine != "kimi" && !legacyProbe && claims.Load() != 2 {
 						t.Fatalf("sources not polled: %v", err)
 					}
-					if engine != "kimi" && heartbeats.Load() == 0 {
+					if engine == "kimi" && (claims.Load() != 0 || heartbeats.Load() < 2) {
+						t.Fatalf("kimi background loop: claims=%d heartbeats=%d: %v", claims.Load(), heartbeats.Load(), err)
+					}
+					if heartbeats.Load() == 0 {
 						t.Fatal("no background heartbeat")
 					}
 				}

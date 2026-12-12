@@ -128,7 +128,7 @@ func TestActivityObserverIndependentOfDelivery(t *testing.T) {
 	t.Setenv("CXX_CODEX_SOCKET", nativeSocket)
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
-	receiver := &autoReceiver{client: sessionClientAt(socket, "session", time.Second), pendingPortal: map[string]any{"message_id": "held"}}
+	receiver := &autoReceiver{client: sessionClientAt(socket, "session", time.Second), pendingPortal: map[string]any{"message_id": "held"}, pace: receiverPace{activity: 50 * time.Millisecond}}
 	done := make(chan struct{})
 	go func() { defer close(done); receiver.observeActivity(ctx, "codex", "bound", "generation", 7) }()
 	lastSeq := float64(0)
@@ -200,7 +200,7 @@ func TestClaudeActivityObserverWireMatchesStrictAPISchema(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	receiver := &autoReceiver{client: sessionClientAt(socket, "session", time.Second), generation: generation, deliveryTimingV1: true, approvalAttentionV1: true}
+	receiver := &autoReceiver{client: sessionClientAt(socket, "session", time.Second), generation: generation, deliveryTimingV1: true, approvalAttentionV1: true, pace: receiverPace{activity: 50 * time.Millisecond}}
 	done := make(chan struct{})
 	go func() { defer close(done); receiver.observeActivity(ctx, "claude", "native-claude", generation, 7) }()
 	var captured []json.RawMessage

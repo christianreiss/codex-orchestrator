@@ -533,6 +533,10 @@ func waitRebootReady(ctx context.Context, interval time.Duration, probe func(con
 	}
 }
 
+// rebootObserveEvery is how often a continuation asks whether the operator
+// stopped it. Tests shorten it in the helper process that runs the supervisor.
+var rebootObserveEvery = 15 * time.Second
+
 func runRebootContinuation(r rebootresume.Record, readiness map[string]any, stdout, stderr io.Writer) (resultErr error) {
 	finished := false
 	defer func() {
@@ -608,7 +612,7 @@ func runRebootContinuation(r rebootresume.Record, readiness map[string]any, stdo
 	if runErr == nil {
 		done := make(chan error, 1)
 		go func() { done <- cmd.Wait() }()
-		ticker := time.NewTicker(15 * time.Second)
+		ticker := time.NewTicker(rebootObserveEvery)
 		defer ticker.Stop()
 	waitLoop:
 		for {

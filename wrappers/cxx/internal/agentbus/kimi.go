@@ -316,7 +316,7 @@ func (r *autoReceiver) kimiConnection(parent context.Context) error {
 	if registered.Capabilities.Activity {
 		go r.observeActivity(ctx, "kimi", nativeID, generation, registered.Binding)
 	}
-	ticker := time.NewTicker(15 * time.Second)
+	ticker := time.NewTicker(paceOr(r.pace.heartbeat, 15*time.Second))
 	defer ticker.Stop()
 	for {
 		var changed <-chan struct{}

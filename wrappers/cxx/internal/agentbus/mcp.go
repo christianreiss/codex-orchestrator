@@ -146,6 +146,8 @@ type channelTracker struct {
 	// claiming the delivery was never held (feedback 706ceff7). Bounded.
 	finished      map[string]finishedWork
 	finishedOrder []string
+	// renewEvery overrides deliveryRenewEvery in tests.
+	renewEvery time.Duration
 }
 
 type finishedWork struct {
@@ -305,7 +307,7 @@ func (t *channelTracker) trackDelivery(parent context.Context, messageID, claimI
 		return pending
 	}
 	go func() {
-		ticker := time.NewTicker(deliveryRenewEvery)
+		ticker := time.NewTicker(paceOr(t.renewEvery, deliveryRenewEvery))
 		defer ticker.Stop()
 		for {
 			select {

@@ -117,7 +117,7 @@ func TestClaudeReceiverAutomaticallyRecoversQueuedMessageAcrossOwnerRestart(t *t
 	}))
 	defer api.Close()
 	c := &sessionClient{id: "original-session", socket: socket, http: &http.Client{Transport: rewriteTransport{api}}}
-	r := &autoReceiver{client: c, tracker: newChannelTracker(c)}
+	r := &autoReceiver{client: c, tracker: newChannelTracker(c), pace: receiverPace{reconnect: 100 * time.Millisecond}}
 	r.tracker.receiver = r
 	r.output = &mcpWriter{w: receiverHealthWriter{r: r, deliveries: &delivered}}
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
