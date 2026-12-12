@@ -41,18 +41,25 @@ type Server interface {
 	Report(context.Context, Result) error
 }
 type Result struct {
-	Engine      string   `json:"engine"`
-	Policy      Policy   `json:"policy"`
-	BytesBefore int64    `json:"bytes_before"`
-	BytesAfter  int64    `json:"bytes_after"`
-	FreedBytes  int64    `json:"freed_bytes"`
-	Deleted     int      `json:"deleted"`
-	Protected   int      `json:"protected"`
-	Candidates  int      `json:"candidates"`
-	Outcome     string   `json:"outcome"`
-	Reason      string   `json:"reason,omitempty"`
-	Detail      string   `json:"detail,omitempty"`
-	IDs         []string `json:"candidate_ids,omitempty"`
+	Engine      string `json:"engine"`
+	Policy      Policy `json:"policy"`
+	BytesBefore int64  `json:"bytes_before"`
+	BytesAfter  int64  `json:"bytes_after"`
+	FreedBytes  int64  `json:"freed_bytes"`
+	Deleted     int    `json:"deleted"`
+	Protected   int    `json:"protected"`
+	Candidates  int    `json:"candidates"`
+	// CandidateBytes is what removing the candidates frees.
+	CandidateBytes int64    `json:"candidate_bytes"`
+	Outcome        string   `json:"outcome"`
+	Reason         string   `json:"reason,omitempty"`
+	Detail         string   `json:"detail,omitempty"`
+	IDs            []string `json:"candidate_ids,omitempty"`
+	// Held says why the remaining sessions stay, largest first.
+	Held []Hold `json:"held,omitempty"`
+	// SkippedSince is the last completed run (or the first skip) while runs
+	// keep being skipped; empty after a completed one.
+	SkippedSince string `json:"skipped_since,omitempty"`
 }
 type Options struct {
 	Root, Engine      string
@@ -62,6 +69,15 @@ type Options struct {
 	Busy              func(string) (bool, error)
 	// BusyDetail names the processes behind a busy result (optional).
 	BusyDetail func(string) string
+	// Live names the Claude sessions running processes have open. Claude
+	// housekeeping spares those instead of waiting for an idle engine.
+	Live func(root string) (liveSessions, error)
+	// Settle is how long Claude sessions stay set aside before they are
+	// deleted; Identify is how long to wait for a starting process to say
+	// which session it has open. Zero selects the defaults.
+	Settle, Identify time.Duration
+	// setAside runs once the sessions are moved away (tests only).
+	setAside func()
 }
 
 func (o Options) busyDetail() string {
@@ -144,8 +160,9 @@ func protect(root string, sessions []session, remote []string) ([]session, error
 	if err != nil {
 		return nil, err
 	}
+	bound := map[string]bool{}
 	for _, id := range remote {
-		pins[id] = true
+		bound[id] = true
 	}
 	for _, name := range []string{".codex-global-state.json", ".codex-global-state.json.bak"} {
 		raw, err := os.ReadFile(filepath.Join(root, name))
@@ -170,18 +187,32 @@ func protect(root string, sessions []session, remote []string) ([]session, error
 		}
 	}
 	for i := range sessions {
-		if pins[sessions[i].ID] || pins[sessions[i].Parent] {
+		switch {
+		case pins[sessions[i].ID] || pins[sessions[i].Parent]:
 			sessions[i].Protected = true
-			sessions[i].Reason = "pinned_or_fleet_bound"
+			sessions[i].Reason = "pinned"
+		case bound[sessions[i].ID] || bound[sessions[i].Parent]:
+			sessions[i].Protected = true
+			sessions[i].Reason = "fleet_bound"
 		}
 	}
 	return sessions, nil
 }
-func Run(ctx context.Context, o Options) (r Result, err error) {
-	r.Engine = o.Engine
-	r.Outcome = "failed"
+
+// Run executes one housekeeping pass and keeps track of skipped ones.
+func Run(ctx context.Context, o Options) (Result, error) {
 	if o.Now.IsZero() {
 		o.Now = time.Now()
+	}
+	r, err := run(ctx, o)
+	trackSkips(ctx, o, &r)
+	return r, err
+}
+func run(ctx context.Context, o Options) (r Result, err error) {
+	r.Engine = o.Engine
+	r.Outcome = "failed"
+	if o.Live == nil && o.Busy == nil && processGOOS == "linux" {
+		o.Live = claudeLive
 	}
 	if o.Busy == nil {
 		o.Busy = nativeBusy
@@ -189,13 +220,26 @@ func Run(ctx context.Context, o Options) (r Result, err error) {
 			o.BusyDetail = nativeBusyDetail
 		}
 	}
+	if o.Live == nil {
+		o.Live = o.busyLive // binds o, so only after its Busy is set
+	}
 	if _, e := os.Lstat(o.Root); os.IsNotExist(e) {
 		r.Outcome = "absent"
 		return r, nil
 	}
+	journalPath := filepath.Join(o.Root, ".cxx-housekeeping/journal.json")
+	// Claude sessions are single files without a shared database, so running
+	// processes only protect their own. The shared fence is enough: every
+	// managed launch holds one for its whole life. A journal left by the
+	// exclusive procedure is still finished by it.
+	besideSessions := false
+	if o.Engine == "claude" {
+		_, e := os.Lstat(journalPath)
+		besideSessions = os.IsNotExist(e)
+	}
 	var lock *ipc.Lock
 	var e error
-	if o.DryRun {
+	if o.DryRun || besideSessions {
 		lock, e = ipc.TryAcquireSharedPath(filepath.Join(o.Root, ".cxx-housekeeping.lock"))
 	} else {
 		lock, e = sessionguard.Maintenance(o.Root)
@@ -210,11 +254,21 @@ func Run(ctx context.Context, o Options) (r Result, err error) {
 	if e = ensureRealDir(o.Root, filepath.Join(o.Root, ".cxx-housekeeping")); e != nil {
 		return r, e
 	}
-	pinsLock, e := ipc.TryAcquireExclusivePath(filepath.Join(o.Root, ".cxx-housekeeping/pins.lock"))
+	pinsPath := filepath.Join(o.Root, ".cxx-housekeeping/pins.lock")
+	pinsLock, e := ipc.TryAcquireExclusivePath(pinsPath)
+	if errors.Is(e, ipc.ErrHeld) {
+		r.Outcome = "skipped"
+		r.Reason = "active_launch_or_maintenance"
+		r.Detail = lockHolders(pinsPath)
+		return r, nil
+	}
 	if e != nil {
 		return r, e
 	}
 	defer pinsLock.Release()
+	if besideSessions {
+		return runClaude(ctx, o, r)
+	}
 	if (o.Engine == "grok" || o.Engine == "kimi") && !o.DryRun {
 		lockName := ".cgx-sessions.lock"
 		if o.Engine == "kimi" {
@@ -229,18 +283,12 @@ func Run(ctx context.Context, o Options) (r Result, err error) {
 		}
 		defer nativeLock.Release()
 	}
-	journalPath := filepath.Join(o.Root, ".cxx-housekeeping/journal.json")
 	raw, jerr := os.ReadFile(journalPath)
 	if jerr != nil && !os.IsNotExist(jerr) {
 		return r, jerr
 	}
 	if o.Automatic && os.IsNotExist(jerr) {
-		var state struct {
-			LastRun time.Time `json:"last_run"`
-		}
-		b, _ := os.ReadFile(filepath.Join(o.Root, ".cxx-housekeeping/state.json"))
-		_ = json.Unmarshal(b, &state)
-		if o.Now.Sub(state.LastRun) < 24*time.Hour {
+		if o.Now.Sub(lastRun(o.Root)) < 24*time.Hour {
 			r.Outcome = "not_due"
 			return r, nil
 		}
@@ -263,9 +311,6 @@ func Run(ctx context.Context, o Options) (r Result, err error) {
 		r.Outcome = "skipped"
 		r.Reason = "unsupported_native_database"
 		r.Detail = e.Error()
-		if !o.DryRun {
-			_ = o.Server.Report(ctx, r)
-		}
 		return r, nil
 	}
 	if e != nil {
@@ -339,8 +384,10 @@ func Run(ctx context.Context, o Options) (r Result, err error) {
 	r.BytesAfter = total
 	r.Protected = n
 	r.Candidates = len(chosen)
+	r.Held = holds(sessions, chosen, p.Policy, o.Now)
 	for _, s := range chosen {
 		r.IDs = append(r.IDs, s.IDs...)
+		r.CandidateBytes += s.Bytes
 	}
 	busy, e := o.Busy(o.Engine)
 	if e != nil {
@@ -432,15 +479,27 @@ func Run(ctx context.Context, o Options) (r Result, err error) {
 		r.Deleted = j.Count
 		r.BytesAfter = total - j.Bytes
 	}
+	return complete(ctx, o, r)
+}
+
+// complete records a finished pass locally and centrally.
+func complete(ctx context.Context, o Options, r Result) (Result, error) {
 	r.Outcome = "completed"
-	if r.BytesAfter > p.Policy.MaxBytes {
+	if r.BytesAfter > r.Policy.MaxBytes {
 		r.Reason = "budget exceeded by protected or young sessions"
 	}
-	if e = writeJSON(filepath.Join(o.Root, ".cxx-housekeeping/state.json"), map[string]any{"last_run": o.Now, "result": r}); e != nil {
-		return r, e
+	if err := writeJSON(filepath.Join(o.Root, ".cxx-housekeeping/state.json"), map[string]any{"last_run": o.Now, "result": r}); err != nil {
+		return r, err
 	}
-	err = o.Server.Report(ctx, r)
-	return r, err
+	return r, o.Server.Report(ctx, r)
+}
+func lastRun(root string) time.Time {
+	var state struct {
+		LastRun time.Time `json:"last_run"`
+	}
+	raw, _ := os.ReadFile(filepath.Join(root, ".cxx-housekeeping/state.json"))
+	_ = json.Unmarshal(raw, &state)
+	return state.LastRun
 }
 func completeJournal(ctx context.Context, root, path string, j *journal, dbs []database, server Server, busyChecks ...func(string) (bool, error)) error {
 	checkIdle := func() error {

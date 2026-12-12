@@ -332,6 +332,11 @@ func selectSessions(sessions []session, p Policy, now time.Time) ([]session, int
 
 // Read metadata-sized JSONL records without loading multi-gigabyte history.
 func rewriteJSONL(root, path string, ids map[string]bool, key string) error {
+	return rewriteJSONLChecked(root, path, ids, key, func() error { return nil })
+}
+
+// rewriteJSONLChecked replaces the file only if check, asked last, agrees.
+func rewriteJSONLChecked(root, path string, ids map[string]bool, key string, check func() error) error {
 	if _, err := os.Lstat(path); os.IsNotExist(err) {
 		return nil
 	}
@@ -372,6 +377,9 @@ func rewriteJSONL(root, path string, ids map[string]bool, key string) error {
 		return err
 	}
 	if err = tmp.Close(); err != nil {
+		return err
+	}
+	if err = check(); err != nil {
 		return err
 	}
 	return os.Rename(name, path)

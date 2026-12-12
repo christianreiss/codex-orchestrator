@@ -581,43 +581,7 @@ func cleanJSONIndexes(root, engine string, ids map[string]bool) error {
 			}
 		}
 	case "claude":
-		if err := rewriteJSONL(root, filepath.Join(root, "history.jsonl"), ids, "sessionId"); err != nil {
-			return err
-		}
-		paths, err := filepath.Glob(filepath.Join(root, "projects", "*", "sessions-index.json"))
-		if err != nil {
-			return err
-		}
-		for _, p := range paths {
-			if err = safePath(root, p); err != nil {
-				return err
-			}
-			raw, err := os.ReadFile(p)
-			if err != nil {
-				return err
-			}
-			var v map[string]json.RawMessage
-			if err = json.Unmarshal(raw, &v); err != nil {
-				return err
-			}
-			var entries []map[string]json.RawMessage
-			if err = json.Unmarshal(v["entries"], &entries); err != nil {
-				return err
-			}
-			kept := entries[:0]
-			for _, e := range entries {
-				var id string
-				_ = json.Unmarshal(e["sessionId"], &id)
-				if !ids[id] {
-					kept = append(kept, e)
-				}
-			}
-			v["entries"], _ = json.Marshal(kept)
-			raw, _ = json.Marshal(v)
-			if err = atomicJSONBytes(p, raw); err != nil {
-				return err
-			}
-		}
+		return cleanClaudeIndexes(context.Background(), root, ids)
 	case "grok":
 		paths, _ := filepath.Glob(filepath.Join(root, "sessions", "*", "prompt_history.jsonl"))
 		for _, p := range paths {

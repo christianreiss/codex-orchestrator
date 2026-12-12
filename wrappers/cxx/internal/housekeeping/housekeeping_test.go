@@ -23,9 +23,11 @@ type fakeServer struct {
 	reserveErr, releaseErr          error
 	reservations, releases, reports int
 	onReserve                       func()
+	inspectErr                      error
+	reported                        []Result
 }
 
-func (f *fakeServer) Inspect(context.Context) (Protection, error) { return f.p, nil }
+func (f *fakeServer) Inspect(context.Context) (Protection, error) { return f.p, f.inspectErr }
 func (f *fakeServer) Reserve(context.Context, string) (Protection, error) {
 	f.reservations++
 	if f.onReserve != nil {
@@ -34,7 +36,11 @@ func (f *fakeServer) Reserve(context.Context, string) (Protection, error) {
 	return f.p, f.reserveErr
 }
 func (f *fakeServer) Release(context.Context, string) error { f.releases++; return f.releaseErr }
-func (f *fakeServer) Report(context.Context, Result) error  { f.reports++; return nil }
+func (f *fakeServer) Report(_ context.Context, r Result) error {
+	f.reports++
+	f.reported = append(f.reported, r)
+	return nil
+}
 func testServer() *fakeServer {
 	return &fakeServer{p: Protection{Policy: Policy{Enabled: true, RetentionDays: 30, MaxBytes: 5 << 30, MinAgeDays: 7}}}
 }
@@ -55,7 +61,7 @@ func fileAt(t *testing.T, root, path string, age int) string {
 }
 func idle(string) (bool, error) { return false, nil }
 func opts(root, engine string, server *fakeServer) Options {
-	return Options{Root: root, Engine: engine, Server: server, Busy: idle}
+	return Options{Root: root, Engine: engine, Server: server, Busy: idle, Settle: time.Nanosecond, Identify: time.Nanosecond}
 }
 func exists(t *testing.T, p string, want bool) {
 	t.Helper()

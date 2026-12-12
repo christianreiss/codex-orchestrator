@@ -36,6 +36,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claudekeychain"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/housekeeping"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/managedfile"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/lifecycle"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/orchestrator"
@@ -226,7 +227,8 @@ func Run(ctx context.Context, cfg *config.Config, stdout, stderr io.Writer) erro
 
 func removeLocalState(home string, stdout, stderr io.Writer) error {
 	claudeHome := filepath.Join(home, ".claude")
-	contentErr := errors.Join(lifecycle.RemoveManagedContent(slog.New(slog.DiscardHandler)), managedfile.RemoveSidecars(claudeHome))
+	// No housekeeping run follows: sessions an interrupted one set aside go back.
+	contentErr := errors.Join(housekeeping.RestoreAside(context.Background(), claudeHome), lifecycle.RemoveManagedContent(slog.New(slog.DiscardHandler)), managedfile.RemoveSidecars(claudeHome))
 	if contentErr != nil {
 		ui.Say(stderr, "clx", ui.ToneFail, ui.TopicUninstall, "fleet content was left in "+claudeHome+" or ~/.claude.json: "+contentErr.Error())
 	} else {

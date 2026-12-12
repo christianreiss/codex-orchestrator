@@ -119,8 +119,19 @@ func (s remoteServer) Report(ctx context.Context, r Result) error {
 	return err
 }
 func Automatic(ctx context.Context, cfg *config.Config, w io.Writer) error {
-	if cfg == nil || cfg.SessionHousekeeping == nil || !cfg.SessionHousekeeping.Enabled || cfg.EngineSuspended(cfg.Engine) {
+	if cfg == nil {
 		return nil
+	}
+	if cfg.SessionHousekeeping == nil || !cfg.SessionHousekeeping.Enabled || cfg.EngineSuspended(cfg.Engine) {
+		if cfg.Engine != "claude" {
+			return nil
+		}
+		// No run follows: sessions an interrupted one set aside go back.
+		root, err := sessionguard.Root(cfg.Engine)
+		if err != nil {
+			return err
+		}
+		return RestoreAside(ctx, root)
 	}
 	root, err := sessionguard.Root(cfg.Engine)
 	if err != nil {
@@ -133,22 +144,48 @@ func Automatic(ctx context.Context, cfg *config.Config, w io.Writer) error {
 	return err
 }
 func render(w io.Writer, r Result) {
-	if r.Outcome == "skipped" && r.BytesBefore == 0 {
-		if r.Detail != "" {
-			fmt.Fprintf(w, "housekeeping %s: skipped (%s: %s; inventory deferred)\n", r.Engine, r.Reason, r.Detail)
-			return
+	why := []string{}
+	if r.Reason != "" {
+		why = append(why, r.Reason)
+	}
+	if r.Detail != "" {
+		why = append(why, r.Detail)
+	}
+	note := strings.Join(why, ": ")
+	for _, more := range []string{inventoryNote(r), r.skippedFor(time.Now())} {
+		if more != "" && note != "" {
+			note += "; "
 		}
-		fmt.Fprintf(w, "housekeeping %s: skipped (%s; inventory deferred)\n", r.Engine, r.Reason)
+		note += more
+	}
+	if r.Outcome == "skipped" && r.BytesBefore == 0 {
+		fmt.Fprintf(w, "housekeeping %s: skipped (%s)\n", r.Engine, note)
 		return
 	}
-	fmt.Fprintf(w, "housekeeping %s: %s; %.2f → %.2f GiB, %d candidates, %d protected, %d removed", r.Engine, r.Outcome, float64(r.BytesBefore)/(1<<30), float64(r.BytesAfter)/(1<<30), r.Candidates, r.Protected, r.Deleted)
-	switch {
-	case r.Reason != "" && r.Detail != "":
-		fmt.Fprintf(w, " (%s: %s)", r.Reason, r.Detail)
-	case r.Reason != "":
-		fmt.Fprintf(w, " (%s)", r.Reason)
+	fmt.Fprintf(w, "housekeeping %s: %s; %.2f → %.2f GiB, %d candidates (%.2f GiB), %d protected, %d removed", r.Engine, r.Outcome, float64(r.BytesBefore)/(1<<30), float64(r.BytesAfter)/(1<<30), r.Candidates, float64(r.CandidateBytes)/(1<<30), r.Protected, r.Deleted)
+	if note != "" {
+		fmt.Fprintf(w, " (%s)", note)
 	}
 	fmt.Fprintln(w)
+}
+
+// inventoryNote says what keeps the space when the sessions exceed the budget,
+// and that a skip came before anything was counted.
+func inventoryNote(r Result) string {
+	if r.Outcome == "skipped" && r.BytesBefore == 0 {
+		return "inventory deferred"
+	}
+	if r.BytesAfter <= r.Policy.MaxBytes {
+		return ""
+	}
+	var kept []string
+	for _, h := range r.Held {
+		kept = append(kept, fmt.Sprintf("%s %d/%.2f GiB", h.Reason, h.Sessions, float64(h.Bytes)/(1<<30)))
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	return "kept: " + strings.Join(kept, ", ")
 }
 func Command(args []string, selected string, stdout, stderr io.Writer) int {
 	if clihelp.Requested(args) {
