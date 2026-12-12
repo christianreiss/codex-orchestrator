@@ -85,7 +85,7 @@ async function buildApp(overrides: Partial<ChainShape> = {}, options: { withAdmi
     }
     throw new ApiError('Admin session required', { status: 401, code: 'admin_required', type: 'authentication_error' });
   });
-  app.decorate('resolveAdmin', vi.fn());
+  app.decorate('resolveAdmin', vi.fn(async () => null));
 
   const ctx = {
     db: makeDbStub(overrides) as unknown,
@@ -265,7 +265,7 @@ describe('admin-content routes registration', () => {
     app.decorate('requireAdmin', async (req: import('fastify').FastifyRequest) => {
       req.admin = { user: { id: 1 } as never, session: { id: 1 } as never };
     });
-    app.decorate('resolveAdmin', vi.fn());
+    app.decorate('resolveAdmin', vi.fn(async () => null));
     await registerAdminContentRoutes(app, { db: dbStub as unknown, env: {} as unknown, keyring: {} as unknown } as unknown as RouteContext);
 
     const r = await app.inject({
