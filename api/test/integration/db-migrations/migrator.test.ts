@@ -20,14 +20,11 @@ import { getTestDb } from '../../helpers/test-db.js';
  *
  *   npm run test:db          (TEST_USE_DB=1 + DB_* env)
  *   TEST_USE_DB=1 TEST_DATABASE_URL=mysql://root:pw@127.0.0.1:3306/db \
- *     npx vitest run test/integration --no-file-parallelism
+ *     npx vitest run test/integration
  *
- * `--no-file-parallelism` is not optional: every real-DB suite shares one
- * database, this one applies DDL to all of it, and other suites drop indexes on
- * purpose. Run in parallel they race — a guard here reads "index missing" and the
- * `EXECUTE` a moment later dies with ER_DUP_KEYNAME because another file put it
- * back. Production is protected by the runner's advisory lock; a test issuing raw
- * DDL is not.
+ * This suite applies DDL to its whole database and others drop indexes on
+ * purpose. Only files on the same worker share a database, and they run one
+ * after another (`test/setup/worker-database.ts`).
  *
  * The suite owns the `schema_migrations` table in the target database: it drops
  * and rebuilds the ledger to cover baselining, and leaves it complete and

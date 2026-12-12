@@ -18,7 +18,7 @@ import { getTestDb, type TestDb } from '../../helpers/test-db.js';
  *
  *   npm run test:db
  *   TEST_USE_DB=1 TEST_DATABASE_URL=mysql://root:pw@127.0.0.1:3306/db \
- *     npx vitest run test/integration/admin-memories/db.test.ts --no-file-parallelism
+ *     npx vitest run test/integration/admin-memories/db.test.ts
  *
  * The project/shared migrations are applied here because both are idempotent
  * and this test must also work against a schema initially built by Drizzle.

@@ -11,7 +11,7 @@ import { getTestDb } from '../../helpers/test-db.js';
 const handle = await getTestDb();
 
 // The fake DB cannot prove range locking or transaction visibility. Run these
-// with TEST_USE_DB=1 and --no-file-parallelism against a disposable MySQL DB.
+// with TEST_USE_DB=1 against a disposable MySQL server.
 describe.skipIf(!handle)('atomic configuration revisions against MySQL', () => {
   const ownedIds = new Set<number>();
   const engines = [ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI];

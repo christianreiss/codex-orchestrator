@@ -39,7 +39,9 @@ export default defineConfig({
       // the documented default of 24; dedicated validation tests cover it.
       TOKEN_MIN_LENGTH: '8',
     },
-    setupFiles: ['test/setup/offline.ts'],
+    // With TEST_USE_DB=1 every worker gets a database of its own.
+    globalSetup: ['test/setup/database-run.ts'],
+    setupFiles: ['test/setup/offline.ts', 'test/setup/worker-database.ts'],
     include: ['test/**/*.test.ts'],
     exclude: ['node_modules', 'dist'],
     coverage: {

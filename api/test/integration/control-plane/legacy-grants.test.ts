@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { and, eq, inArray } from 'drizzle-orm';
-import { getTestDb } from '../../helpers/test-db.js';
+import { getTestDb, testDatabaseName } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 import { installSqlBudget } from '../../helpers/sql-budget.js';
 import * as schema from '../../../src/db/schema.js';
@@ -70,13 +70,13 @@ describe.skipIf(!handle)('captured legacy resource grants on real MySQL', () => 
       async function start() {
         if(captureDirectory){
           const db=drizzle(handle!.pool,{schema,mode:'default'});
-          const boot=await createOwnedControlPlane({pool:handle!.pool,handle:db,env:{...loadTestEnv(),DB_DATABASE:'owner_refactor_test',DATA_ROOT:captureDirectory},keyring:testKeyring(),committed:receipt=>{commands.push(receipt.id);},error:error=>{throw error;}});
+          const boot=await createOwnedControlPlane({pool:handle!.pool,handle:db,env:{...loadTestEnv(),DB_DATABASE:testDatabaseName(),DATA_ROOT:captureDirectory},keyring:testKeyring(),committed:receipt=>{commands.push(receipt.id);},error:error=>{throw error;}});
           const service=new AgentCoordination(db,loadTestEnv(),testKeyring(),{} as AgentMessagingService);
           expect(boot.legacyDrain.gitRegistration(worktreeId,ids[0]!,1)).toBe(true);
           return {runtime:boot.runtime,service,presence:boot.presence,registry:boot.legacyDrain,close:boot.close};
         }
 
-        const ownership = new ControlPlaneOwnership(handle!.pool, 'owner_refactor_test');
+        const ownership = new ControlPlaneOwnership(handle!.pool, testDatabaseName());
         const deadlines = new DeadlineQueue((error) => {
           throw error;
         });

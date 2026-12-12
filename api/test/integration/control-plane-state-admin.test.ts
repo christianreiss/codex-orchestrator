@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { eq, inArray } from 'drizzle-orm';
-import { getTestDb } from '../helpers/test-db.js';
+import { getTestDb, testDatabaseName } from '../helpers/test-db.js';
 import { testKeyring } from '../helpers/test-keyring.js';
 import * as schema from '../../src/db/schema.js';
 import { ControlPlaneOwnership } from '../../src/control-plane/owner.js';
@@ -33,7 +33,7 @@ describe.skipIf(!handle)('owner admin lifecycle against real MySQL', () => {
   });
   it('commits identities, sessions, revocations, reset and audit together and rehydrates after restart', async () => {
     const suffix = randomUUID().slice(0, 8);
-    const owner = new ControlPlaneOwnership(handle!.pool, 'owner_refactor_test');
+    const owner = new ControlPlaneOwnership(handle!.pool, testDatabaseName());
     const deadlines = new DeadlineQueue((error) => {
       throw error;
     });
@@ -182,7 +182,7 @@ describe.skipIf(!handle)('owner admin lifecycle against real MySQL', () => {
       ).toBe(sha256(rotatedHost.apiKeyPlain));
       await executor.drain();
       await owner.close();
-      const replacement = new ControlPlaneOwnership(handle!.pool, 'owner_refactor_test');
+      const replacement = new ControlPlaneOwnership(handle!.pool, testDatabaseName());
       try {
         await replacement.acquire();
         const loaded = await replacement.hydrate((connection, epoch) =>

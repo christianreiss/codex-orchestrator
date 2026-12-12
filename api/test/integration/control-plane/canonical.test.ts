@@ -3,7 +3,7 @@ import { afterAll, describe, it, expect } from 'vitest';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { eq, inArray } from 'drizzle-orm';
 import * as schema from '../../../src/db/schema.js';
-import { getTestDb } from '../../helpers/test-db.js';
+import { getTestDb, testDatabaseName } from '../../helpers/test-db.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { runMigrations } from '../../../src/db/migrator.js';
 import { ControlPlaneOwnership } from '../../../src/control-plane/owner.js';
@@ -39,7 +39,7 @@ describe.skipIf(!handle)('owned canonical auth on MySQL', () => {
       .select()
       .from(schema.authCanonicalHeads)
       .where(eq(schema.authCanonicalHeads.engine, 'claude'));
-    const owner = new ControlPlaneOwnership(handle!.pool, 'owner_refactor_test'),
+    const owner = new ControlPlaneOwnership(handle!.pool, testDatabaseName()),
       deadlines = new DeadlineQueue((error) => {
         throw error;
       }),
