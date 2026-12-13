@@ -105,7 +105,10 @@ const CLAUDE_200K = { maxInputTokens: 200_000, maxTokens: 64_000 } as const;
  * Claude: public, non-deprecated models verified 2026-10-28 against the vendor
  * lifecycle table and Claude Code 2.1.312's first-party native catalog;
  * re-verified 2026-11-28 against Claude Code 2.1.332's native catalog (no
- * change besides Opus 4.5, deprecated 2026-11-23 and migrated to Opus 5.5).
+ * change besides Opus 4.5, deprecated 2026-11-23 and migrated to Opus 5.5),
+ * and 2026-12-13 against Claude Code 2.1.346, the model-config page and the
+ * lifecycle table (no change: ids, windows, efforts, defaults and CLI floors
+ * all match; Haiku 4.5 is still active).
  * Restricted-access Mythos models are not general fleet choices.
  *
  * - efforts: persisted native levels (code.claude.com/docs/en/model-config,
