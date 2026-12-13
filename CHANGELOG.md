@@ -1,5 +1,26 @@
 # 2026-12-13
 
+**Later the same day: server and cxx 0.9.255**
+
+- **Engines:**
+  - The runner image runs Claude Code 2.1.346, Grok Build 1.0.112 and Kimi Code 2.10.0. Codex stays at 0.177.3; 0.177.4 changed only its terminal UI. The Claude refresh request was re-checked offline against a local mock and is unchanged.
+  - Codex native settings accept the 0.176 and 0.177 options: eleven feature switches, the chat scroll and vim-normal keymap actions, MCP OAuth storage `disabled` and the OTel `gateway` exporter. Hosts on an older Codex are refused with the minimum version (0.176.0 or 0.177.0).
+  - Claude native settings accept `precomputeCompactionEnabled`, `sandbox.credentials.preset` (2.1.341 and later) and `sandbox.allowNewRepositories` (2.1.346 and later). `customHeadersHelper` is refused with a reason, and four managed-only keys are refused as managed-only instead of unknown.
+  - Grok native settings accept `features.saved_cloud_turns`, `features.collapsed_shortcuts_footer` and `features.cursor_project_policy` (1.0.111 and later). The team-policy keys and `sandbox.profiles` are refused with a reason instead of "unknown setting".
+  - Kimi settings refuse the search keys that 2.10.0 removed; a stored value stays visible but is no longer written. Kimi housekeeping also handles the new session index `database/session-index-v5.sqlite`.
+  - `claude login` and `claude logout` through the fleet run `claude auth login` and `claude auth logout`, because Claude Code 2.1.345 dropped the short commands. A native `claude login` no longer reports an upload that never happened.
+  - A Grok team administrator's refusal of headless or always-approve runs is reported as blocked, not as a rejected login.
+- **Agents and schedules:**
+  - A plain chat message sent while an agent's question is open answers that question. The console quotes the question above the answer, and withdrawing a queued answer reopens the question. The agent still sees it at the end of its current turn.
+  - A quota stop whose resume run ended without a result (ambiguous, expired and similar) returns to open with the reason instead of staying "recovering".
+  - A persistent schedule whose daemon helper was closed (operator stop or idle timeout) blocks that run with `daemon_session_closed` instead of waiting silently and holding every later run.
+  - Resource claim status, release and acquire no longer hang until the tool timeout while the native attachment is down. They answer a typed not-sent error within 20 seconds, and at once with the server's reason when the host is no longer eligible.
+  - `agent_work_state` answers `agent_work_state_native_session_unknown` instead of a server error when the session has no native session id yet. A version conflict names the current version, and the tool explains `version`.
+  - A conversation cancel reason over 255 characters is refused with a named 422 instead of a server error.
+  - `agent_reply` states one rule for answering coordination messages.
+  - Supervisor reminders no longer ask for a result on work that can no longer take one. They point to `agent_send` and stop once the worker has sent the outcome.
+- **Model tiers:** a new model in a Codex or Claude family you have placed takes that family's tier instead of its registry tier. The console shows it as inherited, and you can still place it yourself.
+
 **Later the same day: server and cxx 0.9.254**
 
 - **Retention and housekeeping:**
