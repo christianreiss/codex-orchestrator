@@ -45,8 +45,7 @@ const byKeys = (keys: ApiKeyEngine) => GATEWAY_SURFACES.find((entry) => entry.ke
 export const keySurface = (keys: ApiKeyEngine): ApiSurfaceId => byKeys(keys).surface;
 /** Key namespace of a surface. */
 export const surfaceKeys = (surface: ApiSurfaceId): ApiKeyEngine => bySurface(surface).keys;
-/** Admin prefix of a key namespace (`/admin/claude` for the Anthropic API). */
-export const keyAdminPath = (keys: ApiKeyEngine): string => byKeys(keys).adminPath;
+
 /** Short API name of a key namespace (Anthropic for `claude`). */
 export const keyApiLabel = (keys: ApiKeyEngine): string => byKeys(keys).label;
 /** Short API name of a surface. */

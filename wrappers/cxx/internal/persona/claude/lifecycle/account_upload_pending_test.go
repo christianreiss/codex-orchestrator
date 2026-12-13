@@ -88,7 +88,7 @@ func TestAccountAssignmentKeepsALoginTheServerHasNotStored(t *testing.T) {
 			if !scenario.bare {
 				// The wrapper installed account 1's head; Claude Code then
 				// rotated the pair on its own.
-				if err := claude.WriteAuth(heads[1]); err != nil {
+				if err := seedClaudeAuth(heads[1]); err != nil {
 					t.Fatal(err)
 				}
 			}

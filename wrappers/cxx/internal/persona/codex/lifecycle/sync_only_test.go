@@ -48,7 +48,7 @@ func syncOnlyHost(t *testing.T, versions string) (*config.Config, string) {
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(home, "run"))
 	t.Setenv("CODEX_ALLOW_FQDN_MISMATCH", "1")
 
-	if err := codex.WriteAuth(json.RawMessage(`{"last_refresh":"2099-01-01T00:00:00Z","tokens":{"access_token":"live"}}`)); err != nil {
+	if err := seedCodexAuth(json.RawMessage(`{"last_refresh":"2099-01-01T00:00:00Z","tokens":{"access_token":"live"}}`)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -206,7 +206,7 @@ func contentOnlyHost(t *testing.T, authBlock string) (*config.Config, string, *[
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(home, "run"))
 	t.Setenv("CODEX_ALLOW_FQDN_MISMATCH", "1")
 
-	if err := codex.WriteAuth(json.RawMessage(`{"last_refresh":"2099-01-01T00:00:00Z","tokens":{"access_token":"live"}}`)); err != nil {
+	if err := seedCodexAuth(json.RawMessage(`{"last_refresh":"2099-01-01T00:00:00Z","tokens":{"access_token":"live"}}`)); err != nil {
 		t.Fatal(err)
 	}
 

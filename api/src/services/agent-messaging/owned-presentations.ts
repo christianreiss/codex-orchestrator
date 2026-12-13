@@ -73,6 +73,14 @@ function routineRetirable(snapshot: OwnerStateSnapshot, row: AgentBusMessage, ke
           ),
     );
 }
+/** An unreadable digest is left as it is; it must not stop every later claim of its address. */
+function digestPresentation(body: string): unknown {
+  try {
+    return (JSON.parse(body) as { presentation?: unknown } | null)?.presentation;
+  } catch {
+    return undefined;
+  }
+}
 async function coldMessages(db: Database, ids: readonly string[]): Promise<Map<string, AgentBusMessage>> {
   return ids.length
     ? new Map(
@@ -96,6 +104,7 @@ function cancel(ctx: OwnerMutationContext, row: OwnedMessage, now: string, reaso
   });
 }
 
+const NOTICE_PAGE = 64;
 /** Presentation is a durable transform of queued information, never acceptance. */
 export async function prepareOwnedPresentations(
   db: Database,
@@ -140,12 +149,24 @@ export async function prepareOwnedPresentations(
       : information.length > 1 ||
         information.some((row) => row.eventCount > 1 || Date.parse(row.createdAt) <= Date.now() - 60_000));
   if (!routine && !roots && !batching) return;
-  await mutateOwnerState(runtime, {
+  // One command looks at one page of notices per address. While a page only made
+  // room for more, look again: what is left over would be delivered as it is.
+  while (await preparePresentationPage(db, runtime, keyring, targetIds, options));
+}
+async function preparePresentationPage(
+  db: Database,
+  runtime: OwnerRuntime,
+  keyring: Keyring,
+  targetIds: readonly string[],
+  options: { smart: boolean; peer: boolean; relay: boolean; includeStaleImmediate?: boolean },
+): Promise<boolean> {
+  return (await mutateOwnerState(runtime, {
     kind: 'messaging.prepare_presentations',
     payload: { targetIds: [...targetIds], ...options },
     authorize: requireOwnedMessaging,
     async prepare(ctx) {
       const now = new Date().toISOString();
+      let more = false;
       for (const targetId of targetIds) {
         const target = ctx.draft.table('agentBusAddresses').get(targetId);
         if (!target || (options.relay && target.currentSessionId)) continue;
@@ -173,8 +194,7 @@ export async function prepareOwnedPresentations(
           let fullDisabled = false;
           if (!options.peer && !options.relay && options.smart && root.status === 'queued') {
             const bodies = await coldMessages(db, [root.id]);
-            fullDisabled =
-              JSON.parse(decrypt(bodies.get(root.id)!.contentEnc, keyring)).presentation === 'peer_batch_v1';
+            fullDisabled = digestPresentation(decrypt(bodies.get(root.id)!.contentEnc, keyring)) === 'peer_batch_v1';
           }
           if (
             !options.relay &&
@@ -205,7 +225,7 @@ export async function prepareOwnedPresentations(
               ['presence_notice', 'publication', 'digest'].includes(row.kind),
           )
           .sort((a, b) => a.dispatchOrder - b.dispatchOrder)
-          .slice(0, 64);
+          .slice(0, NOTICE_PAGE);
         const bodies = await coldMessages(
           db,
           noticeRows.map((row) => row.id),
@@ -215,6 +235,7 @@ export async function prepareOwnedPresentations(
           if (!cold) throw new Error('Queued notice body missing');
           if (routineRetirable(ctx.draft.view(), cold, keyring)) {
             cancel(ctx, row, now, 'routine_notice_retired');
+            more ||= noticeRows.length === NOTICE_PAGE;
             continue;
           }
           if (row.kind !== 'digest') continue;
@@ -256,7 +277,7 @@ export async function prepareOwnedPresentations(
           )
             for (const member of [row, ...members]) cancel(ctx, member, now, 'routine_notice_retired');
         }
-        if (options.relay || !options.smart || noticeRows.length === 64) continue;
+        if (options.relay || !options.smart || noticeRows.length === NOTICE_PAGE) continue;
         if (
           ctx.draft
             .table('agentBusMessages')
@@ -421,14 +442,15 @@ export async function prepareOwnedPresentations(
           entries.push(entry);
           selected.push(row);
         }
-        if (!selected.length) continue;
+        // An original too large to carry leaves a full-content batch empty; its reader pages from 0.
+        if (!selected.length && !options.peer) continue;
         const body = JSON.stringify(
           options.peer
             ? {
                 presentation: 'peer_batch_v1',
                 digest_id: id,
                 total: pending.length,
-                next_after: selected.length < pending.length ? selected.at(-1)!.dispatchOrder : null,
+                next_after: selected.length < pending.length ? (selected.at(-1)?.dispatchOrder ?? 0) : null,
                 entries,
               }
             : { digest_id: id, remaining: Math.max(0, pending.length - selected.length), entries },
@@ -477,7 +499,7 @@ export async function prepareOwnedPresentations(
         for (const row of members)
           stageUpdate(ctx, 'agentBusMessages', row.id, { status: 'batched', digestId: id, updatedAt: now });
       }
-      return null;
+      return more;
     },
-  });
+  })) as boolean;
 }

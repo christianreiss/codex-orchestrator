@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import type { ManagedSkillManifest } from './managed-skills.js';
+import { sha256Hex } from '../security/hash.js';
 const slug = 'wake-cron';
 const description =
   'Create, inspect, modify, pause and delete fleet Wake/Cron schedules; enable persistent native-session recovery only when explicitly requested.';
@@ -76,7 +76,7 @@ export function buildManagedWakeCronSkill(updatedAt: string): ManagedSkillManife
     display_name: 'Wake / Cron',
     description,
     manifest,
-    sha256: createHash('sha256').update(manifest).digest('hex'),
+    sha256: sha256Hex(manifest),
     updated_at: updatedAt,
     deleted_at: null,
     engine: null,

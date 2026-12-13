@@ -21,7 +21,7 @@
     type TopologyCommunicator,
     type TopologyDisconnect,
   } from "$lib/api/topology";
-  import { actionReason, ageLabel, COMMUNICATOR_APPEARANCE, communicatorAppearance, communicatorLabel, shortId, type ActionPhase, type GraphItem } from "$lib/topology/model";
+  import { actionReason, ageLabel, communicatorLabel, shortId, type ActionPhase, type GraphItem } from "$lib/topology/model";
   import SupervisorStatus from "./SupervisorStatus.svelte";
   import ConfirmAction from "./ConfirmAction.svelte";
   import type { Presence } from "$lib/portal/types";
@@ -245,8 +245,7 @@
     <section class="space-y-2">
       <h2 class="text-body-sm font-semibold">Legend</h2>
       <ul class="space-y-1 text-caption text-muted-foreground">
-        <li class="flex flex-wrap gap-x-3 gap-y-1">{#each Object.values(COMMUNICATOR_APPEARANCE) as appearance (appearance.kind)}<span><span class="legend-dot" style:border-color={appearance.color} style:background={appearance.fill}></span>{appearance.label}</span>{/each}</li>
-        <li>Communicator fill is its reported owner mode; the ring and link are its health.</li>
+        <li>A communicator's ring and link show its health.</li>
         <li><span class="legend-dot" style="border-color: hsl(var(--success))"></span> Live link · solid, flowing</li>
         <li><span class="legend-dot" style="border-color: hsl(var(--warning)); border-style: dashed"></span> Quiet or stale · dashed amber</li>
         <li><span class="legend-dot" style="border-color: hsl(var(--muted-foreground)); border-style: dotted"></span> Communicator not established · dotted grey</li>
@@ -254,12 +253,10 @@
       </ul>
     </section>
   {:else if communicator}
-    {@const appearance = communicatorAppearance(communicator)}
     <!-- ── a communicator ─────────────────────────────────────────────────── -->
     <section class="space-y-3">
       <header class="flex flex-wrap items-center gap-2">
         <h2 class="text-base font-semibold">{communicatorLabel(communicator)}</h2>
-        <span class="rounded-md border px-2 py-0.5 text-caption font-medium" style:color={appearance.color} style:background={appearance.fill} title={appearance.kind === "unknown" ? "Owner mode is missing or stale" : "Reported owner mode"}>{appearance.label}</span>
         {#if ghost}<Badge variant="secondary">Disconnected</Badge>
         {:else}<Badge variant={healthVariant(communicator.health)}>{communicator.health === "live" ? "Live" : communicator.health === "stale" ? "Gone quiet" : "Closing"}</Badge>{/if}
         <Badge variant="outline">cxx {communicator.version}</Badge>
@@ -305,26 +302,7 @@
       </dl></details>
     </section>
 
-    <details><summary class="cursor-pointer text-caption">Runtime and connected agents</summary>
-    {#if communicator.resident}
-      {@const report = communicator.resident}
-      <section class="space-y-2 border-t pt-3" aria-label="Resident owner report">
-        <h3 class="section-label">Owner runtime <Badge variant="outline">{report.stale || ghost ? "Latest report · stale" : "Latest report"}</Badge></h3>
-        <p class="text-caption text-muted-foreground">Reported by the owner at {when(report.received_at)} (received by the server). This is not a confirmed exit.</p>
-        <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-body-sm">
-          <dt class="text-muted-foreground">Mode</dt><dd>{report.mode === "resident" ? "Resident" : "On demand"}{report.draining ? " · draining" : ""}</dd>
-          <dt class="text-muted-foreground">Keep running</dt><dd>{report.resident_enabled ? "requested" : "not requested"}</dd>
-          <dt class="text-muted-foreground">Remote starts</dt><dd>{report.execution_enabled ? "enabled" : "disabled"}</dd>
-          <dt class="text-muted-foreground">Execution</dt><dd>{report.execution ? `${report.execution.running ? "running" : "stopped"}${report.execution.fenced ? " · admission fenced" : ""}${report.execution.verified ? "" : " · state unverified"}` : "no controller"}</dd>
-          {#if report.execution}
-            <dt class="text-muted-foreground">Work retained</dt><dd>{report.execution.workload.accepted} accepted · {report.execution.workload.children} children · {report.execution.workload.receipts} receipts · {report.execution.workload.peer_claims} claims</dd>
-          {/if}
-          <dt class="text-muted-foreground">Local callers</dt><dd>{report.local_requests} requests · {report.legacy_clients} legacy clients</dd>
-          <dt class="text-muted-foreground">Binary SHA-256</dt><dd class="break-all font-mono text-caption">{report.binary_sha256}</dd>
-        </dl>
-      </section>
-    {/if}
-
+    <details><summary class="cursor-pointer text-caption">Connected agents</summary>
     <section class="space-y-2">
       <h3 class="section-label">Agents on this connection ({children.length})</h3>
       {#if children.length === 0}

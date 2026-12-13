@@ -188,6 +188,7 @@ describe('emulated account budgets', () => {
         name: 'quota_policy_account_1',
         version: JSON.stringify({ ...DEFAULT_QUOTA_POLICY, unlimited: true }),
       });
+    db.syncOwner();
     expect((await quotaSnapshot(db as never, 1, 'codex', now + 3600000))?.short).toBeNull();
   });
   it('uses the selected account only, and does not bypass admission for VIP hosts', () => {

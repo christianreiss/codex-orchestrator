@@ -1,6 +1,5 @@
-import { desc, eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { claudeUsageSnapshots, providerAccounts, versions } from '../db/schema.js';
+import { versions } from '../db/schema.js';
 import type { Keyring } from '../security/keyring.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
 import { ENGINE_CLAUDE } from '../util/engine.js';
@@ -154,6 +153,7 @@ function backoff(failures: number): number {
 
 type FetchLike = typeof fetch;
 let fetchImpl: FetchLike | null = null;
+
 /** Tests inject a fake transport; `null` restores the global fetch. */
 export function setClaudeUsageFetch(impl: FetchLike | null): void {
   fetchImpl = impl;
@@ -236,53 +236,35 @@ export async function readClaudeUsageReadState(
   accountId: number,
 ): Promise<ClaudeUsageReadState | null> {
   const owner = ownerRuntimeFor(reader as Database);
-  const raw = owner
-    ? owner.state.snapshot().table('versions').get(claudeUsageReadKey(accountId))?.version
-    : (await reader.select({ version: versions.version }).from(versions).where(eq(versions.name, claudeUsageReadKey(accountId))))[0]?.version;
+  const raw = owner.state.snapshot().table('versions').get(claudeUsageReadKey(accountId))?.version;
   return parseClaudeUsageReadState(raw);
 }
 
 async function writeState(db: Database, accountId: number, state: ClaudeUsageReadState): Promise<void> {
   const row = { name: claudeUsageReadKey(accountId), version: JSON.stringify(state), updatedAt: state.attempted_at };
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    await mutateOwnerState(owner, {
-      kind: 'usage.claude.read_state',
-      payload: { account_id: accountId, outcome: state.outcome },
-      prepare(ctx) {
-        ctx.draft.upsert('versions', row);
-        ctx.write((tx) =>
-          tx.insert(versions).values(row).onDuplicateKeyUpdate({ set: { version: row.version, updatedAt: row.updatedAt } }),
-        );
-        return null;
-      },
-    });
-    return;
-  }
-  await db.insert(versions).values(row).onDuplicateKeyUpdate({ set: { version: row.version, updatedAt: row.updatedAt } });
+  await mutateOwnerState(owner, {
+    kind: 'usage.claude.read_state',
+    payload: { account_id: accountId, outcome: state.outcome },
+    prepare(ctx) {
+      ctx.draft.upsert('versions', row);
+      ctx.write((tx) =>
+        tx.insert(versions).values(row).onDuplicateKeyUpdate({ set: { version: row.version, updatedAt: row.updatedAt } }),
+      );
+      return null;
+    },
+  });
+  return;
 }
 
 async function latestRow(db: Database, accountId: number): Promise<ClaudeUsageReadRow | null> {
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    return [...owner.state.snapshot().table('claudeUsageSnapshots').by('accountId', accountId)].sort((a, b) => b.id - a.id)[0] ?? null;
-  }
-  return (
-    (
-      await db
-        .select()
-        .from(claudeUsageSnapshots)
-        .where(eq(claudeUsageSnapshots.accountId, accountId))
-        .orderBy(desc(claudeUsageSnapshots.id))
-        .limit(1)
-    )[0] ?? null
-  );
+  return [...owner.state.snapshot().table('claudeUsageSnapshots').by('accountId', accountId)].sort((a, b) => b.id - a.id)[0] ?? null;
 }
 
 async function accountRow(db: Database, accountId: number) {
   const owner = ownerRuntimeFor(db);
-  if (owner) return owner.state.snapshot().accounts.get(accountId) ?? null;
-  return (await db.select().from(providerAccounts).where(eq(providerAccounts.id, accountId)))[0] ?? null;
+  return owner.state.snapshot().accounts.get(accountId) ?? null;
 }
 
 export interface ClaudeUsageReadResult {

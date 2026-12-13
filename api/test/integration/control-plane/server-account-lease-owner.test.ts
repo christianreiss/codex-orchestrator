@@ -15,6 +15,7 @@ import { ProviderAccountsService } from '../../../src/services/provider-accounts
 import type { RunnerClient } from '../../../src/services/runner-client.js';
 import { createRunnerValidationService } from '../../../src/services/runner-validation.js';
 import { readDbConfig } from '../../helpers/test-db.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
 const config = readDbConfig();
@@ -42,13 +43,15 @@ describe.skipIf(!config)('gateway account choice through the control-plane owner
       };
       try {
         await cleanup();
+        // Seeded through an owner of its own; the composed one starts on the stored rows.
+        const seeding = await sqlOwner(db);
         const validation = createRunnerValidationService({ db, keyring });
         const runner: RunnerClient = {
           isConfigured: () => true,
           verify: async () => ({ ok: true, status: 'ok', reachable: true }),
           verifyClaude: async () => ({ ok: true, status: 'ok', reachable: true }),
         };
-        const store = createPooledAuthStoreService({ db, keyring, runnerValidation: validation, runner });
+        const store = createPooledAuthStoreService({ db: seeding.db, keyring, runnerValidation: createRunnerValidationService({ db: seeding.db, keyring }), runner });
         const enroll = async (tag: string) =>
           (
             await store.storeCandidate({
@@ -63,8 +66,9 @@ describe.skipIf(!config)('gateway account choice through the control-plane owner
         const [head, spare] = [await enroll('owner-head'), await enroll('owner-spare')];
         const reset = new Date(Date.now() + 3600_000).toISOString();
         for (const [id, used] of [[head, 95], [spare, 34]] as const)
-          await new ClaudeUsageService(db, id).store({ hostId: null, accountId: id, fiveHourUsedPercent: 10, fiveHourResetsAt: reset, sevenDayUsedPercent: used, sevenDayResetsAt: reset });
-        await new ProviderAccountsService(db, keyring).update(head, { reserve_percent: 10 });
+          await new ClaudeUsageService(seeding.db, id).store({ hostId: null, accountId: id, fiveHourUsedPercent: 10, fiveHourResetsAt: reset, sevenDayUsedPercent: used, sevenDayResetsAt: reset });
+        await new ProviderAccountsService(seeding.db, keyring).update(head, { reserve_percent: 10 });
+        seeding.close();
 
         storage = await acquireStorageOwnership(directory);
         owner = await createOwnedControlPlane({ pool, handle: db, env, keyring, error: (error) => errors.push(error) });

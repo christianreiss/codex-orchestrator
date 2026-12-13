@@ -37,10 +37,6 @@ export function isEngine(x: unknown): x is Engine {
  * rejected. It used to fall through to `fallback`, which meant `{"engine":
  * "gemini"}` ran against Codex and `{"engine": "clude"}` did too: a typo
  * silently pointed a write at the wrong engine's canonical state.
- *
- * For a value read back out of the database, use `engineFromStoredValue` in
- * `engine-resolution.ts` instead — an unparseable stored column is history, not
- * a request to reject.
  */
 export function parseEngine(x: unknown, fallback: Engine = ENGINE_CODEX): Engine {
   if (x === undefined || x === null) return fallback;

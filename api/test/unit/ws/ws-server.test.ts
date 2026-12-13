@@ -11,10 +11,14 @@ const authority = vi.hoisted(() => ({
   listeners: new Set<() => void>(),
 }));
 vi.mock('../../../src/control-plane/state/runtime.js', () => ({
-  ownerRuntimeFor: () => authority.bound ? {
-    assertOwner: authority.assertOwner,
-    state: { subscribe: (listener: () => void) => { authority.listeners.add(listener); return () => authority.listeners.delete(listener); } },
-  } : undefined,
+  // As in production, a database without an owner never yields a runtime.
+  ownerRuntimeFor: () => {
+    if (!authority.bound) throw new Error('Control-plane owner is not bound');
+    return {
+      assertOwner: authority.assertOwner,
+      state: { subscribe: (listener: () => void) => { authority.listeners.add(listener); return () => authority.listeners.delete(listener); } },
+    };
+  },
 }));
 vi.mock('../../../src/control-plane/state/admission.js', () => ({ resolveOwnerAdmin: authority.resolve }));
 import { registerWsServer } from '../../../src/ws/server.js';
@@ -75,8 +79,12 @@ describe('admin owner stream', () => {
   it('requires owner readiness and current RAM authorization before upgrade', async () => {
     const { route, app } = await register();
     authority.bound = false;
-    await expect(route!.opts.preHandler(REQ)).rejects.toBeInstanceOf(UnauthorizedError);
-    authority.bound = true; authority.resolve.mockReturnValue(null);
+    await expect(route!.opts.preHandler(REQ)).rejects.toThrow('Control-plane owner is not bound');
+    authority.bound = true;
+    authority.assertOwner.mockImplementationOnce(() => { throw new Error('owner fenced'); });
+    await expect(route!.opts.preHandler(REQ)).rejects.toThrow('owner fenced');
+    expect(authority.resolve).not.toHaveBeenCalled();
+    authority.resolve.mockReturnValue(null);
     await expect(route!.opts.preHandler(REQ)).rejects.toBeInstanceOf(UnauthorizedError);
     expect(app.resolveAdmin).not.toHaveBeenCalled();
   });

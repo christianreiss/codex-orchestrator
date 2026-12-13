@@ -1,4 +1,3 @@
-import { receiverReady } from './agent-receiver-state.js';
 import { parseRfc3339Millis } from '../util/timestamp.js';
 
 /**
@@ -30,17 +29,6 @@ import { parseRfc3339Millis } from '../util/timestamp.js';
 export const AGENT_ADDRESS_PRESENCE_STATES = ['listening', 'online', 'resumable', 'offline', 'disabled'] as const;
 export type AgentAddressPresence = (typeof AGENT_ADDRESS_PRESENCE_STATES)[number];
 
-/**
- * Default freshness window, in seconds. Agrees with
- * `AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS` (`api/src/env.ts`) so the fleet has one
- * answer; callers that can reach env should pass the configured value instead.
- *
- * The wrapper heartbeats every 15s from its own goroutine, independent of
- * whatever turn the agent is inside (`agentportal/client.go`), so a long tool
- * call cannot make a live agent look dead. Three ticks of margin.
- */
-export const AGENT_PRESENCE_FRESH_SECONDS = 45;
-
 const PRESENT: ReadonlySet<string> = new Set<AgentAddressPresence>(['listening', 'online']);
 
 /**
@@ -53,51 +41,6 @@ const PRESENT: ReadonlySet<string> = new Set<AgentAddressPresence>(['listening',
  */
 export function isPresent(presence: AgentAddressPresence): boolean {
   return PRESENT.has(presence);
-}
-
-export interface PresenceAddress {
-  enabled: number;
-  archivedAt: string | null;
-  readiness: string;
-  currentSessionId: string | null;
-  lastUpstreamSessionId: string | null;
-  receiveHeartbeatAt: string | null;
-}
-
-export interface PresenceSession {
-  heartbeatAt: string | null;
-  endedAt: string | null;
-  receiver?: unknown;
-}
-
-/**
- * `freshAfter` is an ISO instant; anything stamped at or before it is stale.
- * Compare instants, not strings: historical rows may include fractional seconds
- * or offsets. Invalid or future timestamps are never evidence of liveness.
- *
- * A missing session means the binding is gone: `finishSession` nulls
- * `current_session_id`, so a clean exit drops presence on the next read rather
- * than lingering for a further window.
- */
-export function deriveAddressPresence(
-  address: PresenceAddress,
-  session: PresenceSession | null | undefined,
-  freshAfter: string,
-  nowMs = Date.now(),
-): AgentAddressPresence {
-  const cutoff = parseRfc3339Millis(freshAfter);
-  if (address.readiness === 'disabled' || address.enabled !== 1 || address.archivedAt) return 'disabled';
-  const live =
-    address.currentSessionId != null &&
-    session != null &&
-    session.endedAt == null &&
-    cutoff != null &&
-    isFreshPresenceTimestamp(session.heartbeatAt, cutoff, nowMs);
-  if (live) {
-    const receiving = session.receiver ? receiverReady(session.receiver, 'peer', nowMs) : isFreshPresenceTimestamp(address.receiveHeartbeatAt, cutoff!, nowMs);
-    return receiving ? 'listening' : 'online';
-  }
-  return address.lastUpstreamSessionId ? 'resumable' : 'offline';
 }
 
 /** Reachable first, then resumable, then gone. Used to order peer listings. */

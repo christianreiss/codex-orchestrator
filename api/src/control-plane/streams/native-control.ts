@@ -1,4 +1,3 @@
-import { legacyDrainFor } from '../legacy-drain.js';
 import { randomUUID } from 'node:crypto';
 import { agentNativeControls } from '../../db/schema.js';
 import { ConflictError, NotFoundError } from '../../http/errors.js';
@@ -8,7 +7,7 @@ import { stageUpdate } from '../state/rows.js';
 import { stageStopWatchdog } from '../state/session-lifecycle.js';
 import { ownerPresence } from '../presence.js';
 import { WATCHDOG_LIVE } from '../../services/watchdog-lifecycle.js';
-import { ownedEngineState } from '../state/messaging.js';
+import { ownedEngineState, sessionKeepsBinding } from '../state/messaging.js';
 import { isEngine } from '../../util/engine.js';
 import type { OwnerStateSnapshot } from '../state/store.js';
 import type { StateRow } from '../state/catalog.js';
@@ -20,8 +19,7 @@ export function ownedControlView(owner: OwnerRuntime, row: StateRow<'agentNative
   const attached =
     ownerPresence(owner)
       .session(row.sessionId, row.bindingGeneration, 'session')
-      .some((a) => a.scope.native_instance_id === row.instanceId) ||
-    Boolean(legacyDrainFor(owner)?.session(row.sessionId, row.bindingGeneration, row.instanceId));
+      .some((a) => a.scope.native_instance_id === row.instanceId);
   return {
     instance_id: row.instanceId,
     binding_generation: row.bindingGeneration,
@@ -35,11 +33,8 @@ export function ownedControlView(owner: OwnerRuntime, row: StateRow<'agentNative
 function binding(s: OwnerStateSnapshot, id: string) {
   const session = s.sessions.get(id);
   if (!session) throw new NotFoundError('Session not found');
-  if (session.agentBusAddressId) {
-    const a = s.addresses.get(session.agentBusAddressId);
-    if (!a || a.currentSessionId !== id || a.bindingGeneration !== session.bindingGeneration)
-      throw new ConflictError('Session binding changed', 'native_stop_binding_changed');
-  }
+  if (!sessionKeepsBinding(s, session))
+    throw new ConflictError('Session binding changed', 'native_stop_binding_changed');
   return session;
 }
 const answer = (row: StateRow<'agentNativeControls'>) => ({

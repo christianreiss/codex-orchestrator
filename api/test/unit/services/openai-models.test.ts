@@ -4,11 +4,12 @@ import {
   OPENAI_LEGACY_MODEL_UPGRADES,
   OPENAI_MODELS,
   UnsupportedModelError,
-  buildModelList,
   buildModelObject,
   isSupportedModel,
   resolveRequestedModel,
 } from '../../../src/services/openai-models.js';
+import { createGatewayBackends } from '../../../src/services/gateway-backends.js';
+import { createDbFake } from '../../helpers/db-fake.js';
 
 describe('resolveRequestedModel', () => {
   it('falls back to the default for empty, blank and non-string values', () => {
@@ -67,23 +68,19 @@ describe('buildModelObject', () => {
   });
 });
 
-describe('buildModelList', () => {
-  it('lists the catalog in order', () => {
-    const list = buildModelList();
-    expect(list.object).toBe('list');
-    expect(list.data.map((m) => m.id)).toEqual([...OPENAI_MODELS]);
+describe('the Codex gateway catalog', () => {
+  const catalog = () => createGatewayBackends({ db: createDbFake() as never, env: {} as never, keyring: {} as never }).get('codex').models.catalog();
+
+  it('lists the catalog in order, each id once', async () => {
+    const list = await catalog();
+    expect(list.map((m) => m.id)).toEqual([...OPENAI_MODELS]);
+    expect(new Set(list.map((m) => m.id)).size).toBe(list.length);
+    for (const entry of list) expect(entry).toMatchObject(buildModelObject(entry.id));
   });
 
-  it('does not let curated extras reintroduce deprecated models', () => {
-    expect(buildModelList(['gpt-5.5', 'gpt-5.3-codex-spark']).data.map((m) => m.id)).toEqual([...OPENAI_MODELS]);
-  });
-
-  it('appends extras and dedupes on id', () => {
-    const list = buildModelList(['gpt-5.6-terra', 'gpt-7.0', 'gpt-7.0']);
-    expect(list.data.map((m) => m.id)).toEqual([...OPENAI_MODELS, 'gpt-7.0']);
-    for (const entry of list.data) {
-      expect(entry.object).toBe('model');
-      expect(entry.owned_by).toBe('codex-orchestrator');
-    }
+  it('offers no deprecated model', async () => {
+    const deprecated = Object.keys(OPENAI_LEGACY_MODEL_UPGRADES);
+    expect(deprecated).toEqual(expect.arrayContaining(['gpt-5.5', 'gpt-5.3-codex-spark']));
+    expect((await catalog()).filter((m) => deprecated.includes(m.id))).toEqual([]);
   });
 });

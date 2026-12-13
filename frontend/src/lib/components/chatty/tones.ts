@@ -9,4 +9,3 @@ import Info from "@lucide/svelte/icons/info";
 import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
 
 export const TONE_ICON = { success: Check, warning: CircleAlert, danger: TriangleAlert, info: Info } as const;
-export type ChattyTone = keyof typeof TONE_ICON;

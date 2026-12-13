@@ -4,17 +4,7 @@ import { rtkArtifacts } from './rtk-artifacts.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { AgentPolicyProfilesService } from './agent-policy-profiles.js';
 import { housekeepingPolicy, type HousekeepingPolicy } from './session-housekeeping.js';
-import { createHash } from 'node:crypto';
-import { desc, eq } from 'drizzle-orm';
-import {
-  hosts as hostsTable,
-  agentsDocuments,
-  agentsDocumentState,
-  clientConfigDocuments,
-  skills as skillsTable,
-  versions,
-  type Host,
-} from '../db/schema.js';
+import { type Host } from '../db/schema.js';
 import type { Database } from '../db/client.js';
 import { ENGINE_CODEX, ENGINE_HOST_FIELDS, ENGINES, type Engine } from '../util/engine.js';
 import { isoOffsetSeconds } from '../util/timestamp.js';
@@ -41,6 +31,7 @@ import { loadClaudeSkipAccountDialog } from './claude-account-dialog.js';
 import { upgradeKimiModelId } from './kimi-models.js';
 import { isTruthyFlagValue, SettingsService } from './settings.js';
 import { withSpan, type TraceSpan } from '../observability/tracing.js';
+import { sha256Hex } from '../security/hash.js';
 
 /**
  * Per-host wrapper config bakery.
@@ -108,7 +99,6 @@ export interface WrapperConfigPayload {
     communicator_protocol?: number;
     communicator_sync_protocol?: number;
     communicator_state_protocol?: number;
-    communicator_runtime_protocol?: number;
     communicator_cache_protocol?: number;
     communicator_update_protocol?: number;
   };
@@ -187,7 +177,6 @@ export interface WrapperConfigService {
 export interface WrapperConfigDeps {
   communicatorEnabled?: boolean;
   communicatorSyncEnabled?: boolean;
-  communicatorRuntimeEnabled?: boolean;
   communicatorUpdateEnabled?: boolean;
   /**
    * Staged cxx rollout state (services/wrapper-rollout.ts). Absent means no
@@ -273,40 +262,21 @@ export function createWrapperConfigService(deps: WrapperConfigDeps): WrapperConf
 
   async function activeAgentsDocId(engine: Engine): Promise<number | null> {
     const runtime = ownerRuntimeFor(deps.db);
-    if (runtime) {
-      runtime.assertOwner();
-      const snapshot = runtime.state.snapshot(),
-        state = snapshot
-          .table('agentsDocumentState')
-          .all()
-          .find((row) => row.engine === engine);
-      return (
-        state?.activeDocumentId ??
-        snapshot
-          .table('agentsDocuments')
-          .all()
-          .filter((row) => row.engine === engine)
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]?.id ??
-        null
-      );
-    }
-    // agents_document_state is a singleton table (id=1) with the active doc id.
-    const rows = await deps.db
-      .select()
-      .from(agentsDocumentState)
-      .where(eq(agentsDocumentState.engine, engine))
-      .limit(1);
-    const state = rows[0];
-    if (state && state.activeDocumentId) return state.activeDocumentId;
-
-    // Fallback: latest agents document for this engine
-    const latest = await deps.db
-      .select()
-      .from(agentsDocuments)
-      .where(eq(agentsDocuments.engine, engine))
-      .orderBy(desc(agentsDocuments.updatedAt))
-      .limit(1);
-    return latest[0]?.id ?? null;
+    runtime.assertOwner();
+    const snapshot = runtime.state.snapshot(),
+      state = snapshot
+        .table('agentsDocumentState')
+        .all()
+        .find((row) => row.engine === engine);
+    return (
+      state?.activeDocumentId ??
+      snapshot
+        .table('agentsDocuments')
+        .all()
+        .filter((row) => row.engine === engine)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]?.id ??
+      null
+    );
   }
 
   async function activeAgentsDocSha(
@@ -319,44 +289,27 @@ export function createWrapperConfigService(deps: WrapperConfigDeps): WrapperConf
     const id = hostOverride ?? (await activeAgentsDocId(engine));
     if (!id) return null;
     const runtime = ownerRuntimeFor(deps.db);
-    if (runtime) {
-      runtime.assertOwner();
-      const row = runtime.state.snapshot().table('agentsDocuments').get(id);
-      return row ? { id: row.id, sha256: row.sha256 } : null;
-    }
-    const rows = await deps.db.select().from(agentsDocuments).where(eq(agentsDocuments.id, id)).limit(1);
-    const r = rows[0];
-    return r ? { id: r.id, sha256: r.sha256 } : null;
+    runtime.assertOwner();
+    const row = runtime.state.snapshot().table('agentsDocuments').get(id);
+    return row ? { id: row.id, sha256: row.sha256 } : null;
   }
 
   async function activeClientConfig(engine: Engine): Promise<{ id: number; sha256: string } | null> {
     const runtime = ownerRuntimeFor(deps.db);
-    if (runtime) {
-      runtime.assertOwner();
-      const row = runtime.state
-        .snapshot()
-        .table('clientConfigDocuments')
-        .all()
-        .filter((row) => row.engine === engine)
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-      return row ? { id: row.id, sha256: row.sha256 } : null;
-    }
-    const rows = await deps.db
-      .select()
-      .from(clientConfigDocuments)
-      .where(eq(clientConfigDocuments.engine, engine))
-      .orderBy(desc(clientConfigDocuments.updatedAt))
-      .limit(1);
-    const r = rows[0];
-    return r ? { id: r.id, sha256: r.sha256 } : null;
+    runtime.assertOwner();
+    const row = runtime.state
+      .snapshot()
+      .table('clientConfigDocuments')
+      .all()
+      .filter((row) => row.engine === engine)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    return row ? { id: row.id, sha256: row.sha256 } : null;
   }
 
   async function activeSkills(engine: Engine): Promise<Array<{ slug: string; sha256: string }>> {
     const runtime = ownerRuntimeFor(deps.db);
-    runtime?.assertOwner();
-    const rows = runtime
-      ? runtime.state.snapshot().table('skills').all().slice(0, 2000)
-      : await deps.db.select().from(skillsTable).limit(2000);
+    runtime.assertOwner();
+    const rows = runtime.state.snapshot().table('skills').all().slice(0, 2000);
     return rows
       .filter((s) => {
         if (s.deletedAt) return false;
@@ -368,30 +321,14 @@ export function createWrapperConfigService(deps: WrapperConfigDeps): WrapperConf
 
   async function agentMessagingGloballyEnabled(): Promise<boolean> {
     const runtime = ownerRuntimeFor(deps.db);
-    if (runtime) {
-      runtime.assertOwner();
-      return isTruthyFlagValue(runtime.state.snapshot().setting('agent_messaging_enabled'), false);
-    }
-    const rows = await deps.db
-      .select({ version: versions.version })
-      .from(versions)
-      .where(eq(versions.name, 'agent_messaging_enabled'))
-      .limit(1);
-    return isTruthyFlagValue(rows[0]?.version, false);
+    runtime.assertOwner();
+    return isTruthyFlagValue(runtime.state.snapshot().setting('agent_messaging_enabled'), false);
   }
 
   async function portalGloballyEnabled(): Promise<boolean> {
     const runtime = ownerRuntimeFor(deps.db);
-    if (runtime) {
-      runtime.assertOwner();
-      return isTruthyFlagValue(runtime.state.snapshot().setting('agent_portal_enabled'), false);
-    }
-    const rows = await deps.db
-      .select({ version: versions.version })
-      .from(versions)
-      .where(eq(versions.name, 'agent_portal_enabled'))
-      .limit(1);
-    return isTruthyFlagValue(rows[0]?.version, false);
+    runtime.assertOwner();
+    return isTruthyFlagValue(runtime.state.snapshot().setting('agent_portal_enabled'), false);
   }
 
   function resolveApiKey(host: Host): string {
@@ -488,7 +425,7 @@ if (engine === 'kimi') {
             ['darwin', 'amd64'],
           ];
     for (const [os, arch] of platformsToTry) {
-      const current = await deps.binaries.resolveCurrentBuild(engine, os, arch);
+      const current = await deps.binaries.resolveCurrentBuild(os, arch);
       if (!current) continue;
       // Same gate as /cron/check: a host the rollout has not admitted yet keeps
       // its current target. The updater applies only when both agree.
@@ -503,12 +440,12 @@ if (engine === 'kimi') {
       const build =
         gated === current.version
           ? current
-          : ((await deps.binaries.resolveVersion(engine, os, arch, gated)) ?? current);
+          : ((await deps.binaries.resolveVersion(os, arch, gated)) ?? current);
       return {
         version: build.version,
         track,
         auto_update: autoUpdate,
-        binary_url: wrapperBinaryUrl(publicBaseUrl, build.artifact, os, arch, build.version),
+        binary_url: wrapperBinaryUrl(publicBaseUrl, os, arch, build.version),
         binary_sha256: build.sha256,
       };
     }
@@ -603,10 +540,8 @@ if (engine === 'kimi') {
     // Bump config_version atomically; the new value becomes part of the
     // payload so the etag/signature change visibly when state changes.
     const owner = ownerRuntimeFor(deps.db);
-    owner?.assertOwner();
-    let newVersion = owner
-      ? 0
-      : await withSpan('wrapper.config.bump_version', {}, () => bumpConfigVersion(deps.db, host.id));
+    owner.assertOwner();
+    let newVersion = 0;
     span.setAttribute('wrapper.config_version', newVersion);
 
     const freebsd = platform?.os === 'freebsd';
@@ -628,7 +563,6 @@ if (engine === 'kimi') {
         ...(deps.communicatorEnabled && owner
           ? { communicator_state_protocol: 1 }
           : {}),
-        ...(deps.communicatorRuntimeEnabled && !freebsd ? { communicator_runtime_protocol: 1 } : {}),
         // Old callers keep their warm-launch protocol; capable callers require
         // protocol 3 keeps content locally; admissions still require the server.
         ...(deps.communicatorEnabled && deps.communicatorSyncEnabled
@@ -698,13 +632,11 @@ if (engine === 'kimi') {
       config_version: newVersion,
     };
 
-    if (owner) {
-      // Opaque semantic fingerprint, never an ordering or antirollback counter.
-      // Clock-only refreshes do not publish host changes or cause fetch loops.
-      newVersion = semanticConfigVersion(draft);
-      draft.config_version = newVersion;
-      span.setAttribute('wrapper.config_version', newVersion);
-    }
+    // Opaque semantic fingerprint, never an ordering or antirollback counter.
+    // Clock-only refreshes do not publish host changes or cause fetch loops.
+    newVersion = semanticConfigVersion(draft);
+    draft.config_version = newVersion;
+    span.setAttribute('wrapper.config_version', newVersion);
 
     // Hashing + signing, one span. `wrapper.signer_count` is the only thing
     // about the keys that reaches a span: no kid, no fingerprint, no signature
@@ -714,7 +646,7 @@ if (engine === 'kimi') {
       { 'wrapper.signer_count': signers.length },
       async () => {
         const canonicalForHashing = canonicalStringify(draft);
-        const etag = createHash('sha256').update(canonicalForHashing).digest('hex');
+        const etag = sha256Hex(canonicalForHashing);
         const payload: WrapperConfigPayload = { ...draft, etag } as WrapperConfigPayload;
         const canonicalForSigning = canonicalStringify(payload);
         const signatures: ConfigSignerSignature[] = signers.map((signer) => ({
@@ -740,7 +672,7 @@ if (engine === 'kimi') {
       payload: signed.payload,
       signature,
       signatures: signed.signatures,
-      bumped: !owner,
+      bumped: false,
       configVersion: newVersion,
       canonicalJson: signed.canonicalForSigning,
     };
@@ -777,25 +709,6 @@ export class WrapperBinaryUnavailableError extends Error {
   }
 }
 
-async function bumpConfigVersion(db: Database, hostId: number): Promise<number> {
-  return db.transaction(async (tx) => {
-    // SELECT ... FOR UPDATE locks the row so concurrent bakes for the same
-    // host serialize instead of both reading the same `cur` and computing
-    // the same `next` (which would stamp two different payloads with an
-    // identical config_version).
-    const rows = await tx
-      .select({ configVersion: hostsTable.configVersion })
-      .from(hostsTable)
-      .where(eq(hostsTable.id, hostId))
-      .for('update')
-      .limit(1);
-    const cur = rows[0]?.configVersion ?? 0;
-    const next = cur + 1;
-    await tx.update(hostsTable).set({ configVersion: next }).where(eq(hostsTable.id, hostId));
-    return next;
-  });
-}
-
 /**
  * Tiny canonical-JSON stringifier: sorts object keys recursively, leaves array
  * order intact, uses standard `JSON.stringify` for scalar encoding so the
@@ -830,6 +743,6 @@ export function semanticConfigVersion(payload: Record<string, unknown>): number 
   } = payload;
   return Math.max(
     1,
-    Number.parseInt(createHash('sha256').update(canonicalStringify(content)).digest('hex').slice(0, 13), 16),
+    Number.parseInt(sha256Hex(canonicalStringify(content)).slice(0, 13), 16),
   );
 }

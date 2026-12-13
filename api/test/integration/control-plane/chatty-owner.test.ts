@@ -109,7 +109,6 @@ describe.skipIf(!config)('Chatty owner store on real MySQL', () => {
         budget.reset();
         for (let i = 0; i < 200; i++) {
           await store.current(run!);
-          await store.heartbeat(run!);
           await store.settings();
           await store.active(userId);
         }

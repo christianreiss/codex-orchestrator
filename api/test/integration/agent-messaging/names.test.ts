@@ -2,9 +2,9 @@ import Fastify from 'fastify';
 import { envelopePlugin } from '../../../src/http/plugins/envelope.js';
 import { registerAgentMessagingRoutes } from '../../../src/routes/agent-messaging/index.js';
 import type { RouteContext } from '../../../src/routes/index.js';
+import { AgentCoordination } from '../../../src/services/agent-coordination/index.js';
 import { AgentReceiverService } from '../../../src/services/agent-receiver.js';
 import { AgentPortalService } from '../../../src/services/agent-portal.js';
-import { encrypt } from '../../../src/security/secret-box.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -19,8 +19,6 @@ import {
 } from '../../../src/db/schema.js';
 import { loadMigrations } from '../../../src/db/migrator.js';
 import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
-import { bindNativeMessagingIdentityLocked } from '../../../src/services/agent-messaging/native-identity.js';
-import { releaseAgentMessagingBindingsLocked } from '../../../src/services/agent-messaging/bindings.js';
 import { agentNameKey, namedSessionTitle } from '../../../src/services/agent-messaging/names.js';
 import { isoOffsetSeconds, nowIso } from '../../../src/util/timestamp.js';
 import type { Engine } from '../../../src/util/engine.js';
@@ -31,6 +29,7 @@ import {
   readDbConfig,
   type TestDb,
 } from '../../helpers/test-db.js';
+import { messagingOwner, type MessagingOwner } from '../../helpers/messaging-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
 describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout: 120_000 }, () => {
@@ -38,6 +37,7 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
   let db: TestDb;
   let host: typeof hosts.$inferSelect;
   let service: AgentMessagingService;
+  let owner: MessagingOwner;
   const sentinel = randomUUID();
   const identities: Array<{ sessionId: string; token: string }> = [];
   const exec = async (query: string) => await db!.execute(sql.raw(query));
@@ -92,13 +92,19 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
       .where(eq(hosts.apiKey, 'a'.repeat(64)))
       .orderBy(sql`${hosts.id} DESC`)
       .limit(1)) as [typeof host];
-    service = new AgentMessagingService(db!, loadTestEnv(), testKeyring());
     await exec(
       "INSERT INTO versions (name,version,updated_at) VALUES ('agent_messaging_enabled','1','2026-10-08T00:00:00Z') ON DUPLICATE KEY UPDATE version='1'",
     );
   }, isolatedDbSetupTimeoutMs);
-  beforeEach(cleanup);
-  afterEach(cleanup);
+  beforeEach(async () => {
+    await cleanup();
+    owner = await messagingOwner(db);
+    service = owner.connect(new AgentMessagingService(owner.db, loadTestEnv(), testKeyring()));
+  });
+  afterEach(async () => {
+    owner.close();
+    await cleanup();
+  });
   afterAll(async () => { await scoped?.close(); }, isolatedDbTeardownTimeoutMs);
 
   async function launch(
@@ -120,20 +126,20 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
     };
     const result = await service.registerSession(host, input);
     const address = result.address as { id: string; address: string; name: string | null };
-    return { sessionId, token, input, address };
+    return { sessionId, token, input, address, status: result.name_status, renamedFrom: result.renamed_from };
   }
-  async function onlyClaudia() {
+  /** Leaves only these names free. */
+  async function onlyFree(...keys: string[]) {
     await db!.update(agentNamePool).set({ currentSessionId: sentinel });
-    await db!
-      .update(agentNamePool)
-      .set({ currentSessionId: null })
-      .where(eq(agentNamePool.nameKey, 'claudia'));
+    await db!.update(agentNamePool).set({ currentSessionId: null }).where(inArray(agentNamePool.nameKey, keys));
+    await owner.sync();
   }
   async function expireCooldown(id: string) {
     await db!
       .update(agentNameLeases)
       .set({ endedAt: isoOffsetSeconds(-172800), cooldownUntil: nowIso() })
       .where(eq(agentNameLeases.sessionId, id));
+    await owner.sync();
   }
 
   it('seeds at least 500 distinct German names and re-applies without resetting an assignment', async () => {
@@ -145,6 +151,7 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
     const agent = await launch();
     const migration = (await loadMigrations()).find((m) => m.filename === '0045_agent_launch_names.sql')!;
     for (const statement of migration.statements) await exec(statement);
+    await owner.sync();
     expect((await service.translate(agent.address.name!)).uuid).toBe(agent.address.id);
   });
   it('allocates unique names across concurrent launches and all supported engines', async () => {
@@ -183,6 +190,7 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
   });
   it('rolls back strict launches when every name is reserved', async () => {
     await db!.update(agentNamePool).set({ currentSessionId: sentinel });
+    await owner.sync();
     const sessionId = randomUUID();
     await expect(
       service.registerSession(host, {
@@ -202,24 +210,18 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
   });
   it('rejects a stale or unnamed self binding', async () => {
     const agent = await launch();
-    await db!
-      .update(agentBusAddresses)
-      .set({ bindingGeneration: 99 })
-      .where(eq(agentBusAddresses.id, agent.address.id));
+    await owner.patch('agentBusAddresses', agent.address.id, { bindingGeneration: 99 });
     await expect(service.self(agent.sessionId, agent.token)).rejects.toMatchObject({
       code: 'agent_identity_unavailable',
     });
-    await db!
-      .update(agentBusAddresses)
-      .set({ bindingGeneration: 0 })
-      .where(eq(agentBusAddresses.id, agent.address.id));
-    await db!.update(agentSessions).set({ launchName: null }).where(eq(agentSessions.id, agent.sessionId));
+    await owner.patch('agentBusAddresses', agent.address.id, { bindingGeneration: 0 });
+    await owner.patch('agentSessions', agent.sessionId, { launchName: null });
     await expect(service.self(agent.sessionId, agent.token)).rejects.toMatchObject({
       code: 'agent_identity_unavailable',
     });
   });
   it('holds a name for 24h after exit, reports pool exhaustion and reuses exactly at the boundary', async () => {
-    await onlyClaudia();
+    await onlyFree('claudia');
     const first = await launch();
     expect(first.address.name).toBe('Claudia');
     await service.finishSession(first.sessionId, first.token, 'completed');
@@ -238,7 +240,7 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
   });
   it('preserves the receiver UUID and historical name when a named send is retried after reuse', async () => {
     const sender = await launch();
-    await onlyClaudia();
+    await onlyFree('claudia');
     const first = await launch('claude');
     const clientMessageId = randomUUID();
     const input = { to: 'Claudia', content: 'Review the API', clientMessageId };
@@ -270,7 +272,7 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
   });
   it('pins conference invitations to their first resolved UUID', async () => {
     const chair = await launch();
-    await onlyClaudia();
+    await onlyFree('claudia');
     const first = await launch('claude');
     const conference = await service.openConference(chair.sessionId, chair.token, {
       topic: 'Review',
@@ -298,22 +300,19 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
       .where(eq(agentBusMessages.targetAddressId, next.address.id));
     expect(messages).toHaveLength(0);
   });
-  it('ends expired leases via the reaper and preserves names across brief offline periods', async () => {
-    const agent = await launch();
-    await db!
-      .update(agentSessions)
-      .set({ heartbeatAt: isoOffsetSeconds(-300) })
-      .where(eq(agentSessions.id, agent.sessionId));
+  it('ends the name of an abandoned session and keeps it across brief offline periods', async () => {
+    const env = loadTestEnv(), agent = await launch();
+    const coordination = new AgentCoordination(owner.db, env, testKeyring(), service);
+    owner.detach(agent.sessionId);
+    await coordination.reconcileOwned(Date.now() + 300_000);
     expect((await service.translate(agent.address.name!)).status).toBe('active');
-    await db!
-      .update(agentSessions)
-      .set({ bridgeExpiresAt: isoOffsetSeconds(-30) })
-      .where(eq(agentSessions.id, agent.sessionId));
-    await db!.transaction((tx) => releaseAgentMessagingBindingsLocked(tx, [agent.sessionId]));
+    owner.advance(env.AGENT_PORTAL_BRIDGE_TTL_SECONDS * 1000 + 24 * 3600_000);
+    await coordination.reconcileOwned();
     expect((await service.translate(agent.address.name!)).status).toBe('ended');
-    // Re-registration of this same, non-terminal lifecycle during quarantine can recover it.
+    // Re-registration of this same lifecycle during quarantine can recover it.
     const recovered = await service.registerSession(host, agent.input);
     expect((recovered.address as { name: string }).name).toBe(agent.address.name);
+    expect((await service.translate(agent.address.name!)).status).toBe('active');
   });
   it.each(['codex', 'claude', 'grok', 'kimi'] as const)(
     'preserves the original name and UUID across repeated %s resumes',
@@ -356,44 +355,53 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
     const first = await launch();
     await service.finishSession(first.sessionId, first.token, 'completed');
     await expireCooldown(first.sessionId);
-    await db!
-      .update(agentBusAddresses)
-      .set({ launchName: 'Legacy renamed label' })
-      .where(eq(agentBusAddresses.id, first.address.id));
+    await owner.patch('agentBusAddresses', first.address.id, { launchName: 'Legacy renamed label' });
     const resumed = await launch('codex', {
       native: first.input.upstreamSessionId!,
       username: first.input.username,
     });
     expect(resumed.address).toMatchObject({ id: first.address.id, name: first.address.name });
   });
-  it('rejects a reused name, including its new cooldown, without rebinding either identity', async () => {
-    await onlyClaudia();
+  it.each(['held', 'in quarantine'])(
+    'resumes under a fresh name when the old one is %s by another identity, without rebinding either',
+    async (state) => {
+      await onlyFree('claudia');
+      const first = await launch();
+      await service.finishSession(first.sessionId, first.token, 'completed');
+      await expireCooldown(first.sessionId);
+      const other = await launch('grok');
+      expect(other.address.name).toBe('Claudia');
+      if (state === 'in quarantine') await service.finishSession(other.sessionId, other.token, 'completed');
+      await db!.update(agentNamePool).set({ currentSessionId: null }).where(eq(agentNamePool.nameKey, 'paula'));
+      await owner.sync();
+      const resume = () =>
+        launch('codex', { address: first.address.address, native: first.input.upstreamSessionId!, username: first.input.username });
+      const resumed = await resume();
+      expect(resumed).toMatchObject({
+        address: { id: first.address.id, name: 'Paula' }, status: 'renamed', renamedFrom: 'Claudia',
+      });
+      expect((await service.translate('Claudia')).uuid).toBe(other.address.id);
+      expect((await service.translate('Paula')).uuid).toBe(first.address.id);
+      // Later resumes keep the replacement, even once the old name is free again.
+      await service.finishSession(resumed.sessionId, resumed.token, 'completed');
+      if (state === 'held') await service.finishSession(other.sessionId, other.token, 'completed');
+      await expireCooldown(other.sessionId);
+      const again = await resume();
+      expect(again).toMatchObject({ address: { id: first.address.id, name: 'Paula' }, status: 'assigned' });
+    },
+  );
+  it('refuses a strict resume when its name is taken and no other is free', async () => {
+    await onlyFree('claudia');
     const first = await launch();
     await service.finishSession(first.sessionId, first.token, 'completed');
     await expireCooldown(first.sessionId);
-    const other = await launch('grok');
-    const resume = () =>
-      launch('codex', {
-        address: first.address.address,
-        native: first.input.upstreamSessionId!,
-        username: first.input.username,
-      });
-    await expect(resume()).rejects.toMatchObject({
-      code: 'agent_resume_name_conflict',
-      extra: { name: 'Claudia', uuid: first.address.id },
-    });
-    expect(await service.self(other.sessionId, other.token)).toMatchObject({
-      name: 'Claudia',
-      uuid: other.address.id,
-    });
-    expect(
-      (await db!.select().from(agentBusAddresses).where(eq(agentBusAddresses.id, first.address.id)))[0]
-        ?.currentSessionId,
-    ).toBeNull();
-    await service.finishSession(other.sessionId, other.token, 'completed');
-    await expect(resume()).rejects.toMatchObject({ code: 'agent_resume_name_conflict' });
-    await expireCooldown(other.sessionId);
-    expect((await resume()).address).toMatchObject({ id: first.address.id, name: 'Claudia' });
+    await launch('grok');
+    const sessionId = randomUUID();
+    await expect(service.registerSession(host, {
+      ...first.input, sessionId, requestedAddress: first.address.address, adapterCapabilities: { launch_identity_version: 1 },
+    })).rejects.toMatchObject({ code: 'agent_name_pool_exhausted' });
+    expect(await db!.select().from(agentSessions).where(eq(agentSessions.id, sessionId))).toHaveLength(0);
+    expect(owner.snapshot().addresses.get(first.address.id)?.currentSessionId).toBeNull();
   });
   it.each(['codex', 'claude', 'grok', 'kimi'] as const)(
     'restores the name after late %s picker binding and retains provisional history',
@@ -402,7 +410,7 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
       await service.finishSession(first.sessionId, first.token, 'completed');
       const picker = await launch(engine, { native: null, username: first.input.username });
       expect(picker.address.name).not.toBe(first.address.name);
-      const receiver = new AgentReceiverService(db!, loadTestEnv(), testKeyring());
+      const receiver = owner.connect(new AgentReceiverService(owner.db, loadTestEnv(), testKeyring()));
       const protocol =
         engine === 'codex' ? 'codex-queue-v1' : engine === 'claude' ? 'claude-channel-v1' : engine === 'grok' ? 'grok-acp-v1' : 'kimi-hooks-v1';
       await receiver.register(picker.sessionId, picker.token, {
@@ -436,8 +444,8 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
       expect((await service.translate(picker.address.name!)).status).toBe('ended');
     },
   );
-  it('rolls back late binding when the original name is reused', async () => {
-    await onlyClaudia();
+  it('binds late under a fresh name when the original one is reused', async () => {
+    await onlyFree('claudia');
     const first = await launch();
     await service.finishSession(first.sessionId, first.token, 'completed');
     await expireCooldown(first.sessionId);
@@ -447,30 +455,26 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
       .update(agentNamePool)
       .set({ currentSessionId: null })
       .where(eq(agentNamePool.currentSessionId, sentinel));
+    await owner.sync();
     const picker = await launch('codex', { native: null, username: first.input.username });
-    const receiver = new AgentReceiverService(db!, loadTestEnv(), testKeyring());
-    await expect(
-      receiver.register(picker.sessionId, picker.token, {
-        generation: randomUUID(),
-        protocol: 'codex-queue-v1',
-        native_session_id: first.input.upstreamSessionId!,
-      }),
-    ).rejects.toMatchObject({ code: 'agent_resume_name_conflict' });
-    expect(
-      (await db!.select().from(agentSessions).where(eq(agentSessions.id, picker.sessionId)))[0]?.receiver,
-    ).toBeNull();
-    expect(await service.self(picker.sessionId, picker.token)).toMatchObject({
-      uuid: picker.address.id,
-      name: picker.address.name,
-      native_session_id: null,
+    const receiver = owner.connect(new AgentReceiverService(owner.db, loadTestEnv(), testKeyring()));
+    await receiver.register(picker.sessionId, picker.token, {
+      generation: randomUUID(),
+      protocol: 'codex-queue-v1',
+      native_session_id: first.input.upstreamSessionId!,
     });
+    const self = await service.self(picker.sessionId, picker.token);
+    expect(self).toMatchObject({ uuid: first.address.id, native_session_id: first.input.upstreamSessionId });
+    expect(self.name).toBeTruthy();
+    expect(self.name).not.toBe('Claudia');
+    expect((await service.translate(String(self.name))).uuid).toBe(first.address.id);
     expect(await service.self(other.sessionId, other.token)).toMatchObject({
       uuid: other.address.id,
-      name: first.address.name,
+      name: 'Claudia',
     });
   });
   it('serializes a resume racing name reuse without allocating a replacement name', async () => {
-    await onlyClaudia();
+    await onlyFree('claudia');
     const first = await launch();
     await service.finishSession(first.sessionId, first.token, 'completed');
     await expireCooldown(first.sessionId);
@@ -483,8 +487,7 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
     );
     expect(named).toHaveLength(1);
     expect(named[0]!.address.name).toBe('Claudia');
-    if (results[0].status === 'rejected')
-      expect(results[0].reason).toMatchObject({ code: 'agent_resume_name_conflict' });
+    expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
   });
   it('migrates legacy leases without losing history and can reapply the migration', async () => {
     const table = 'ztest_resume_name_leases';
@@ -510,6 +513,7 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
   });
   it('assigns a first name when resuming a legacy unnamed identity', async () => {
     await db!.update(agentNamePool).set({ currentSessionId: sentinel });
+    await owner.sync();
     const legacy = await launch();
     expect(legacy.address.name).toBeNull();
     await service.finishSession(legacy.sessionId, legacy.token, 'completed');
@@ -517,6 +521,7 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
       .update(agentNamePool)
       .set({ currentSessionId: null })
       .where(eq(agentNamePool.currentSessionId, sentinel));
+    await owner.sync();
     const resumed = await launch('codex', {
       native: legacy.input.upstreamSessionId!,
       username: legacy.input.username,
@@ -530,15 +535,11 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
   });
   it('moves the name when native identity changes inside a launch', async () => {
     const agent = await launch();
-    const moved = await db!.transaction(async (tx) => {
-      const [session] = await tx
-        .select()
-        .from(agentSessions)
-        .where(eq(agentSessions.id, agent.sessionId))
-        .for('update');
-      return await bindNativeMessagingIdentityLocked(tx, session!, randomUUID(), nowIso());
-    });
+    const native = randomUUID();
+    await service.heartbeatSession(agent.sessionId, agent.token, { upstreamSessionId: native });
+    const moved = owner.snapshot().addresses.by('currentSessionId', agent.sessionId)[0]!;
     expect(moved.id).not.toBe(agent.address.id);
+    expect(moved.lastUpstreamSessionId).toBe(native);
     expect(moved.launchName).toBe(agent.address.name);
     expect((await service.translate(agent.address.name!)).uuid).toBe(moved.id);
     expect(await service.self(agent.sessionId, agent.token)).toMatchObject({
@@ -552,11 +553,8 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
       code: 'agent_messaging_alias_reserved',
     });
     await service.setAddressAlias(agent.address.id, 'build-bot');
-    await db!
-      .update(agentBusAddresses)
-      .set({ displayAlias: 'agent:claudia' })
-      .where(eq(agentBusAddresses.id, agent.address.id));
-    await onlyClaudia();
+    await owner.patch('agentBusAddresses', agent.address.id, { displayAlias: 'agent:claudia' });
+    await onlyFree('claudia');
     expect((await launch()).address.name).toBeNull();
   });
   it('serves authenticated host, session and admin translation without registering another launch', async () => {
@@ -566,7 +564,7 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
     app.decorate('requireAdmin', async () => {});
     app.decorate('resolveAdmin', async () => null);
     await registerAgentMessagingRoutes(app, {
-      db: db!,
+      db: owner.db,
       env: loadTestEnv(),
       keyring: testKeyring(),
     } as RouteContext);
@@ -627,16 +625,12 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
     }
   });
   it('renders assigned names and fresh task titles in actual session snapshots', async () => {
+    await owner.setting('agent_portal_enabled', '1');
     const agent = await launch();
-    const portal = new AgentPortalService(db!, loadTestEnv(), testKeyring());
+    const portal = new AgentPortalService(owner.db, loadTestEnv(), testKeyring());
     const insertName = async (name: string, nativeId: string) =>
-      await db!.insert(agentEvents).values({
-        sessionId: agent.sessionId,
-        clientEventId: randomUUID(),
-        eventType: 'session_named',
-        source: 'engine',
-        payloadEnc: encrypt(JSON.stringify({ name, native_session_id: nativeId }), testKeyring()),
-        createdAt: nowIso(),
+      await portal.addAgentEvent(agent.sessionId, agent.token, {
+        clientEventId: randomUUID(), type: 'session_named', source: 'engine', payload: { name, native_session_id: nativeId },
       });
     expect((await portal.listAgentsSnapshot()).sessions.find((s) => s.id === agent.sessionId)).toMatchObject({
       session_name: `(${agent.address.name})`,
@@ -651,7 +645,9 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
     expect((await portal.listAgentsSnapshot()).sessions.find((s) => s.id === agent.sessionId)).toMatchObject({
       session_name: `(${agent.address.name}) Fix tests`,
     });
-    await insertName('Wrong transcript', randomUUID());
+    await expect(insertName('Wrong transcript', randomUUID())).rejects.toMatchObject({ code: 'agent_session_name_stale' });
+    // A title belongs to its transcript.
+    await service.heartbeatSession(agent.sessionId, agent.token, { upstreamSessionId: randomUUID() });
     expect((await portal.listAgentsSnapshot()).sessions.find((s) => s.id === agent.sessionId)).toMatchObject({
       session_name: `(${agent.address.name})`,
       task_title: null,

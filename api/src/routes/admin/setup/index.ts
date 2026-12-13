@@ -5,7 +5,6 @@ import type { RouteContext } from '../../index.js';
 import { ok } from '../../../http/reply.js';
 import { publicBaseUrl } from '../../../http/proxy-trust.js';
 import { createAdminAuthService } from '../../../services/admin-auth.js';
-import { createAdminEventsService } from '../../../services/admin-events.js';
 import { createAdminUsersService } from '../../../services/admin-users.js';
 import { createSetupStatusService } from '../../../services/setup-status.js';
 import { SETUP_WIZARD_STEPS, createSetupWizardService } from '../../../services/setup-wizard.js';
@@ -13,7 +12,7 @@ import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI } from '../../../
 
 export async function registerAdminSetupRoutes(app: FastifyInstance, ctx: RouteContext): Promise<void> {
   const auth = createAdminAuthService(ctx.db, ctx.env);
-  const users = createAdminUsersService(ctx.db, auth, createAdminEventsService(ctx.db));
+  const users = createAdminUsersService(ctx.db, auth);
   const setup = createSetupStatusService(ctx.db, ctx.env, ctx.keyring);
   const wizard = createSetupWizardService(ctx.db);
 

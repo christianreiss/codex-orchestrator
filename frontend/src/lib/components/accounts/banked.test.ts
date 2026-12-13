@@ -3,7 +3,7 @@ import { describe, it, test } from "node:test";
 import type { BankedResetGrant, BankedResets, ProviderAccount } from "../../api/accounts";
 
 const mod: string = "./account-state.ts";
-const { bankedBadge, bankedSummary, earlyResetBadge, poolBankedText, heldText, bankedGroups, bankedVerdict, corridorTrack, bankedEmpty, bankedStaleRead, earlyResetFacts, kindName } = (await import(mod)) as typeof import("./account-state");
+const { bankedBadge, earlyResetBadge, heldText, bankedGroups, bankedVerdict, corridorTrack, bankedEmpty, bankedStaleRead, earlyResetFacts, kindName } = (await import(mod)) as typeof import("./account-state");
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
 const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString();
@@ -50,28 +50,9 @@ describe("banked resets", () => {
   });
 
   it("summarises an account in the detail row, unknown never as none", () => {
-    assert.match(bankedSummary(account(6, null)), /^Not checked yet/);
-    assert.equal(bankedSummary(account(7, banked({ grants: [grant({ kind: "fable" }), grant({ state: "used_up", resets_left: 0 })], used: 3 }))), "Holds 1 Fable reset; 3 used.");
-    assert.equal(bankedSummary(account(8, banked({}))), "No reset to use.");
-    // Anthropic answering no_grant is a check that found none, not an unreadable account.
-    assert.equal(bankedSummary(account(9, banked({ eligible: false, eligible_at: null, ineligible_reason: "no_grant" }))), "No reset offered: Anthropic lists none for this account.");
-    assert.match(bankedSummary(account(10, banked({ eligible: false, eligible_at: null, ineligible_reason: "cli_version" }))), /^Not readable yet \(cli_version\)/);
     assert.equal(heldText([grant({ kind: "weekly" }), grant({ kind: "fable", resets_left: 2 })]), "1 weekly reset, 2 Fable resets");
   });
 
-  it("adds up the pool and names the first to lapse across five accounts", () => {
-    const accounts = [
-      account(1, banked({ grants: [grant({})], next_expiry_at: at(200) })),
-      account(2, null),
-      account(3, banked({ grants: [grant({ ends_at: at(20), resets_left: 2 })], next_expiry_at: at(20) })),
-      account(4, banked({ grants: [grant({ state: "expired" })] })),
-      account(5, banked({})),
-    ];
-    const pool = poolBankedText(accounts, NOW)!;
-    assert.equal(pool.text, "3 banked resets on 2 accounts · first expires: Account 3 in 20 hours");
-    assert.equal(pool.soon, true);
-    assert.equal(poolBankedText([account(9, null)], NOW), null);
-  });
 });
 
 describe("banked resets in the detail row", () => {

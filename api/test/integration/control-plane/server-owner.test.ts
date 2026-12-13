@@ -28,7 +28,10 @@ import { installSqlBudget } from '../../helpers/sql-budget.js';
 import { ControlPlaneOwnership } from '../../../src/control-plane/owner.js';
 import { ChatAttachments } from '../../../src/services/agent-chat/attachments.js';
 import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
-import { agentBusGroups } from '../../../src/db/schema.js';
+import { agentBusGroups, versions } from '../../../src/db/schema.js';
+import { loadWrapperRollout } from '../../../src/services/wrapper-rollout.js';
+import { publishWrapper } from '../../helpers/wrapper-store.js';
+import { eq } from 'drizzle-orm';
 import { OpenAiKeyService } from '../../../src/services/openai-keys.js';
 import { flushGatewayKeyUsage } from '../../../src/services/gateway-key-usage.js';
 import { acquireOfflineDatabase } from '../../../src/ops/offline-database.js';
@@ -42,6 +45,7 @@ describe.skipIf(!handle)('complete owner server composition', () => {
 
   beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), 'orchestrator-owner-test-'));
+    await publishWrapper(root, '2.0.0');
     await handle!.pool.query('CREATE DATABASE ??', [database]);
     databaseCreated = true;
     const bootstrap = await mysql.createConnection({
@@ -105,9 +109,16 @@ describe.skipIf(!handle)('complete owner server composition', () => {
         .hosts.all()
         .find((row) => row.internalRole === 'advisor')!;
       expect(host).toBeDefined();
+      // What a first start provides, read back from RAM and from SQL.
+      const daemon = () => app!.controlPlane.runtime.state.snapshot().table('hostDaemons').get(host.id)!;
+      expect(daemon().settings).toMatchObject({ enabled: true, username: 'advisor', default_cwd: '/work', max_parallel: 8 });
+      const policies = runtime.state.snapshot().table('agentsDocuments').by('engine', 'codex');
+      expect(policies).toHaveLength(1);
+      expect(runtime.state.snapshot().setting('wrapper_version_codex')).toBe('2.0.0');
+      expect((await app.db.select().from(versions).where(eq(versions.name, 'wrapper_version_kimi')))[0]?.version).toBe('2.0.0');
       const tokens = new McpSessionService(app.db),
         issued = await tokens.issue(host.id);
-      const keys = new OpenAiKeyService({ db: app.db, keyring: app.keyring });
+      const keys = new OpenAiKeyService({ db: app.db });
       const issuedKeys = await Promise.all(
         (['codex', 'claude', 'grok', 'kimi'] as const).map(async (engine) => ({
           engine,
@@ -137,7 +148,7 @@ describe.skipIf(!handle)('complete owner server composition', () => {
       }
       await flushGatewayKeyUsage(runtime);
       for (const key of issuedKeys) {
-        expect((await keys.findById(key.record.id))?.useCount).toBe(20);
+        expect((await keys.listByEngine(key.engine)).find((row) => row.id === key.record.id)?.useCount).toBe(20);
         await keys.setActive(key.record.id, false, key.engine);
         expect(await keys.findActiveByBearer(key.key, key.engine)).toBeNull();
       }
@@ -268,6 +279,22 @@ describe.skipIf(!handle)('complete owner server composition', () => {
       } finally {
         await replacement.close();
       }
+
+      // The next start after a deploy: a newer cxx, rollouts on, another advisor limit.
+      await publishWrapper(root, '2.1.0');
+      vi.stubEnv('CXX_WRAPPER_ROLLOUT_ENABLED', '1');
+      vi.stubEnv('ADVISOR_MAX_PARALLEL', '3');
+      resetEnvCache();
+      app = await buildServer();
+      await app.ready();
+      expect(daemon().settings).toMatchObject({ enabled: true, max_parallel: 3 });
+      const next = app.controlPlane.runtime.state.snapshot();
+      expect(next.hosts.all().filter((row) => row.internalRole === 'advisor').map((row) => row.id)).toEqual([host.id]);
+      expect(next.table('agentsDocuments').by('engine', 'codex')).toHaveLength(1);
+      expect(next.setting('wrapper_version_codex')).toBe('2.1.0');
+      expect(await loadWrapperRollout(app.db)).toMatchObject({ from_version: '2.0.0', target_version: '2.1.0', status: 'active' });
+      await app.close();
+      app = undefined;
     } finally {
       await app?.close();
       vi.unstubAllEnvs();

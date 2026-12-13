@@ -3,10 +3,8 @@ import { GitDirectorService } from '../../../src/services/git-director.js';
 import { SettingsService } from '../../../src/services/settings.js';
 import { guardGitMutation } from '../../../src/services/agent-coordination/git-guard.js';
 import { runMigrations } from '../../../src/db/migrator.js';
-import type { GitClone, GitWorktree } from '../../../src/db/schema.js';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { isNull, and, eq, inArray, sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/mysql2';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import * as schema from '../../../src/db/schema.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -26,12 +24,15 @@ import { AgentCoordination } from '../../../src/services/agent-coordination/inde
 import { AgentRoomChat } from '../../../src/services/agent-room-chat/index.js';
 import { getTestDb } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
-import { decrypt, encrypt } from '../../../src/security/secret-box.js';
+import { decrypt } from '../../../src/security/secret-box.js';
 import { repositoryIdentity } from '../../../src/services/agent-coordination/model.js';
-import { sessionTaskTitles } from '../../../src/services/agent-messaging/task-titles.js';
-import { coordinationTickInput } from '../../../src/services/agent-coordination/idle-tick.js';
-import { readFile } from 'node:fs/promises';
-import { splitSqlStatements } from '../../../src/db/migration-sql.js';
+import { AgentPortalService } from '../../../src/services/agent-portal.js';
+import { stageScopeDispatch, stageScopeEvent } from '../../../src/control-plane/state/coordination.js';
+import { realignOwnedControl } from '../../../src/control-plane/streams/native-control.js';
+import { withNativePrincipal } from '../../../src/control-plane/state/native-principal.js';
+import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
+import { connectNative } from '../../helpers/native-session.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 import { registerAgentPortalAdminHostRoutes } from '../../../src/routes/agent-portal/admin-host.js';
 import { buildRouteApp } from '../../helpers/build-route-app.js';
 import { UnauthorizedError, ConflictError } from '../../../src/http/errors.js';
@@ -40,7 +41,7 @@ const handle = await getTestDb();
 describe.skipIf(!handle)('scope coordination with real MySQL transactions', { timeout: 120000 }, () => {
   const env = loadTestEnv(),
     keyring = testKeyring();
-  let bus: AgentMessagingService, service: AgentCoordination;
+  let owner: SqlOwner, bus: AgentMessagingService, service: AgentCoordination;
   let host: typeof hosts.$inferSelect;
   const sessions: string[] = [];
   const suffix = randomUUID();
@@ -64,24 +65,26 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
         .from(hosts)
         .where(eq(hosts.fqdn, `scope-${suffix}.example`))
     )[0]!;
-    bus = new AgentMessagingService(db, env, keyring);
-    service = new AgentCoordination(db, env, keyring, bus);
     await db
       .insert(versions)
-      .values({ name: 'agent_messaging_enabled', version: '1', updatedAt: now })
+      .values(['agent_messaging_enabled', 'agent_portal_enabled', 'git_director_enabled'].map((name) => ({ name, version: '1', updatedAt: now })))
       .onDuplicateKeyUpdate({ set: { version: '1' } });
+    owner = await sqlOwner(db);
+    bus = new AgentMessagingService(owner.db, env, keyring);
+    service = new AgentCoordination(owner.db, env, keyring, bus);
     await service.setEnabled(true);
   });
   async function register(engine: 'codex' | 'claude' | 'grok' | 'kimi', root = `/tmp/scopes-${suffix}`) {
     const id = randomUUID(),
       token = randomBytes(32).toString('base64url');
     sessions.push(id);
-    await bus.registerSession(host, {
+    const registration = {
       sessionId: id,
       bridgeToken: token,
       engine,
       username: id,
       cwd: root,
+      upstreamSessionId: randomUUID(),
       invocationKind: 'interactive',
       workspace: {
         cwd: root,
@@ -91,9 +94,35 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
         origin_url: `ssh://git@example.org/scopes-${suffix}.git`,
       },
       adapterCapabilities: { scope_protocol_version: 1, execution_contract_version: 2 },
-    });
-    return { id, token };
+    } as const;
+    await bus.registerSession(host, registration);
+    return { id, token, registration, native: await connectNative(owner, id) };
   }
+  const activeMembers = (id: string) => handle!.db.select().from(agentScopeMembers)
+    .where(and(eq(agentScopeMembers.sessionId, id), eq(agentScopeMembers.state, 'active')));
+  /** As the agent: its MCP broker proves the session on every Git call. */
+  const asAgent = <T>(agent: { id: string; token: string }, run: () => Promise<T>) =>
+    withNativePrincipal({ sessionId: agent.id, bridgeToken: agent.token }, run);
+  type EventDraft = [kind: string, actor: string, body: Record<string, unknown>];
+  /** Writes room events; with `dispatch` they are offered to the members in the same command. */
+  const roomEvents = async (scopeId: string, drafts: EventDraft[], dispatch = true) => {
+    const staged: Array<ReturnType<typeof stageScopeEvent>> = [];
+    await mutateOwnerState(owner.runtime, { kind: 'test.room-events', payload: {}, prepare(ctx) {
+      for (const [kind, actor, body] of drafts) staged.push(stageScopeEvent(ctx, keyring, scopeId, kind, actor, body));
+      if (dispatch) stageScopeDispatch(ctx, owner.runtime, keyring, staged);
+      return null;
+    } });
+    return staged;
+  };
+  /** Changes a stored session outside the services. */
+  const patchSession = async (id: string, patch: Partial<typeof agentSessions.$inferInsert>) => {
+    await handle!.db.update(agentSessions).set(patch).where(eq(agentSessions.id, id));
+    await owner.sync();
+  };
+  const patchHost = async (patch: Partial<typeof hosts.$inferInsert>) => {
+    await handle!.db.update(hosts).set(patch).where(eq(hosts.id, host.id));
+    await owner.sync();
+  };
   afterAll(async () => {
     const db = handle!.db;
     if (!host) {
@@ -120,6 +149,7 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
       .set({ endedAt: new Date().toISOString() })
       .where(inArray(agentSessions.id, sessions));
     await service.setEnabled(false);
+    owner.close();
     // Historical addresses are intentionally retained by the service. A test
     // must remove its own fleet records rather than polluting later discovery.
     await db.execute(sql`UPDATE agent_name_pool SET current_session_id = NULL WHERE current_session_id IN (SELECT id FROM agent_sessions WHERE host_id = ${host.id})`);
@@ -129,6 +159,10 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
     await db.execute(sql`DELETE FROM agent_events WHERE session_id IN (SELECT id FROM agent_sessions WHERE host_id = ${host.id})`);
     await db.execute(sql`DELETE FROM agent_messages WHERE session_id IN (SELECT id FROM agent_sessions WHERE host_id = ${host.id})`);
     await db.execute(sql`DELETE FROM agent_prompts WHERE session_id IN (SELECT id FROM agent_sessions WHERE host_id = ${host.id})`);
+    await db.delete(schema.agentNativeControls).where(inArray(schema.agentNativeControls.sessionId, sessions));
+    await db.execute(sql`DELETE FROM git_merge_requests WHERE clone_id IN (SELECT id FROM git_clones WHERE host_id = ${host.id})`);
+    await db.delete(schema.gitWorktrees).where(eq(schema.gitWorktrees.hostId, host.id));
+    await db.delete(schema.gitClones).where(eq(schema.gitClones.hostId, host.id));
     await db.delete(agentSessions).where(eq(agentSessions.hostId, host.id));
     await db.execute(sql`DELETE FROM agent_bus_addresses WHERE host_id = ${host.id}`);
     await db.delete(hosts).where(eq(hosts.id, host.id));
@@ -140,13 +174,14 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
     const now = new Date().toISOString();
     await handle!.db.insert(hosts).values({ fqdn, apiKey: randomBytes(32).toString('hex'), status: 'active', secure: 1, engines: 'codex', createdAt: now, updatedAt: now });
     const target = (await handle!.db.select().from(hosts).where(eq(hosts.fqdn, fqdn)))[0]!;
+    await owner.sync();
     const path = `/srv/remote-${suffix}`, common = path + '/.git';
     const claim = await service.claims.acquire(a.id, a.token, { client_request_id: randomUUID(), purpose: 'remote Git proof', resources: [
       { kind: 'path', host_id: target.id, path }, { kind: 'git', host_id: target.id, common_dir: common, branch: 'main' },
     ] });
     const app = await buildRouteApp();
-    registerCoordinationRoutes(app, { db: handle!.db, env, keyring }, bus);
-    const settings = new SettingsService(handle!.db);
+    registerCoordinationRoutes(app, { db: owner.db, env, keyring }, bus);
+    const settings = new SettingsService(owner.db);
     await settings.setFlag('git_director_enabled', true);
     const call = (operation: string, args: Record<string, unknown> = {}, overrides: Record<string, unknown> = {}) => app.inject({ method: 'POST',
       url: `/host/agent-sessions/${a.id}/agent-messaging/git/remote`, headers: { 'x-agent-bridge-token': a.token },
@@ -177,12 +212,14 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
       // Reusing an address never makes a different binding's live lease ours.
       await handle!.db.update(schema.gitWorktrees).set({ agentBindingGeneration: 2 })
         .where(eq(schema.gitWorktrees.worktreePath, path));
+      await owner.sync();
       const staleLease = await service.claims.acquire(a.id, a.token, { client_request_id: randomUUID(), purpose: 'foreign binding fence',
         resources: [{ kind: 'git', host_id: target.id, common_dir: common, branch: 'main' }] });
       expect(staleLease).toMatchObject({ state: 'waiting', blockers: [{ state: 'legacy_merge_lease' }] });
       await service.claims.release(a.id, a.token, { claim_id: staleLease.id, outcome: 'canceled', reason: 'binding fence verified' });
       await handle!.db.update(schema.gitWorktrees).set({ agentBindingGeneration: 1 })
         .where(eq(schema.gitWorktrees.worktreePath, path));
+      await owner.sync();
       expect((await call('release', { request_id: randomUUID() })).statusCode).toBe(403);
       expect((await call('release', { request_id: granted.json().request_id, outcome: 'aborted', deregister: true })).statusCode).toBe(200);
       await service.claims.release(a.id, a.token, { claim_id: claim.id, outcome: 'completed', reason: 'test finished' });
@@ -195,21 +232,16 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
       await handle!.db.execute(sql`DELETE FROM git_worktrees WHERE host_id=${target.id}`);
       await handle!.db.execute(sql`DELETE FROM git_clones WHERE host_id=${target.id}`);
       await handle!.db.delete(hosts).where(eq(hosts.id, target.id));
+      await owner.sync();
     }
   });
   it('joins all three engines once, separates host/project, and reads a durable idempotent chat', async () => {
     const agents = await Promise.all([register('codex'), register('claude'), register('grok')]);
     const a = agents[0]!;
-    const queries: string[] = [];
-    const measuredDb = drizzle(handle!.pool, { schema, mode: 'default', logger: { logQuery(query) { queries.push(query); } } });
-    const measured = new AgentCoordination(measuredDb, env, keyring, new AgentMessagingService(measuredDb, env, keyring));
-    const snapshot = await measured.context(a.id, a.token);
+    const snapshot = await service.context(a.id, a.token);
     expect(snapshot.rooms).toHaveLength(2);
     for (const room of snapshot.rooms) expect(room.member_count).toBe(3);
-    queries.length = 0;
-    const again = await measured.context(a.id, a.token);
-    expect(queries.filter(query => /from `agent_scopes` where `agent_scopes`.`scope_key`/.test(query))).toHaveLength(1);
-    expect(queries.filter(query => /from `agent_scope_bindings` where `agent_scope_bindings`.`repository_key`/.test(query))).toHaveLength(1);
+    const again = await service.context(a.id, a.token);
     expect(again.rooms.map((r) => r.cursor)).toEqual(snapshot.rooms.map((r) => r.cursor));
     const room = snapshot.rooms.find((r) => r.kind === 'project')!;
     const body = {
@@ -223,7 +255,7 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
     await expect(service.send(a.id, a.token, { ...body, content: 'changed' })).rejects.toThrow('Retry payload differs');
     const history = await service.read(agents[1]!.id, agents[1]!.token, { scope_id: room.id });
     expect(history.events.filter((e) => e.kind === 'chat')).toHaveLength(0);
-    const chat = new AgentRoomChat(handle!.db, env, keyring, bus);
+    const chat = new AgentRoomChat(owner.db, env, keyring, bus);
     const shared = await chat.read({ sessionId: agents[1]!.id, token: agents[1]!.token }, { room_id: room.id });
     expect(shared.events.filter((e) => e.kind === 'chat' && e.content === body.content)).toHaveLength(1);
     const stored = await handle!.db.select().from(agentScopeEvents).where(eq(agentScopeEvents.scopeId, room.id));
@@ -238,7 +270,7 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
   it('pushes a changed member context once without changing room membership', async () => {
     const a = await register('codex');
     const before = await service.context(a.id, a.token);
-    await handle!.db.update(agentSessions).set({ launchName: 'Jeanette' }).where(eq(agentSessions.id, a.id));
+    await patchSession(a.id, { launchName: 'Renamed' });
     const after = await service.context(a.id, a.token);
     expect(after.rooms.map((r) => r.id)).toEqual(before.rooms.map((r) => r.id));
     for (const room of after.rooms) {
@@ -246,7 +278,7 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
       const history = await service.read(a.id, a.token, { scope_id: room.id });
       expect(history.events.at(-1)).toMatchObject({
         kind: 'presence',
-        body: { action: 'updated', name: 'Jeanette' },
+        body: { action: 'updated', name: 'Renamed' },
       });
     }
     expect((await service.context(a.id, a.token)).rooms.map((r) => r.cursor)).toEqual(
@@ -264,17 +296,15 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
       const content = decrypt(message.contentEnc, keyring);
       return JSON.parse(content.slice(content.indexOf('\n{') + 1)) as { events: Array<{ id: string; kind: string }>; members: unknown[] };
     };
-    const presence = await service.run(a.id, a.token, async (tx) => {
-      const own = await service.event(tx, room.id, 'presence', a.id, { action: 'joined' });
-      const other = await service.event(tx, room.id, 'presence', b.id, { action: 'updated', task_title: 'Peer task' });
-      await service.dispatch(tx, [own]);
-      await service.dispatch(tx, [other]);
-      return [own, other];
-    });
+    const presence = await roomEvents(room.id, [
+      ['presence', a.id, { action: 'joined' }],
+      ['presence', b.id, { action: 'updated', task_title: 'Peer task' }],
+    ]);
     expect(await mail()).toHaveLength(0);
     await handle!.db.update(agentScopeEvents)
       .set({ createdAt: new Date(Date.now() - 3000).toISOString(), dispatched: 0 })
       .where(inArray(agentScopeEvents.id, presence.map((e) => e.id)));
+    await owner.sync();
     const publish = vi.spyOn(wsPublisher, 'publish');
     try {
       await service.tick();
@@ -289,28 +319,24 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
       .where(inArray(agentScopeEvents.id, presence.map((e) => e.id)));
     expect(stored.every((e) => e.dispatched === 1)).toBe(true);
 
-    const claim = await service.run(a.id, a.token, async (tx) => {
-      const routine = await service.event(tx, room.id, 'presence', a.id, { action: 'updated' });
-      const event = await service.event(tx, room.id, 'claim', a.id, { action: 'active', claim_id: randomUUID() });
-      await service.dispatch(tx, [routine, event]);
-      return event;
-    });
+    const [, claim] = await roomEvents(room.id, [
+      ['presence', a.id, { action: 'updated' }],
+      ['claim', a.id, { action: 'active', claim_id: randomUUID() }],
+    ]);
     const claimMail = await mail();
     expect(claimMail).toHaveLength(0);
     expect((await service.read(a.id, a.token, { scope_id: room.id })).events)
-      .toContainEqual(expect.objectContaining({ id: claim.id, kind: 'claim' }));
+      .toContainEqual(expect.objectContaining({ id: claim!.id, kind: 'claim' }));
 
-    const chat = await service.run(a.id, a.token, async (tx) => {
-      const routine = await service.event(tx, room.id, 'presence', b.id, { action: 'updated' });
-      const event = await service.event(tx, room.id, 'chat', a.id, { content: 'Substantive room coordination', name: 'Sender' });
-      await service.dispatch(tx, [routine, event]);
-      return event;
-    });
+    const [, chat] = await roomEvents(room.id, [
+      ['presence', b.id, { action: 'updated' }],
+      ['chat', a.id, { content: 'Substantive room coordination', name: 'Sender' }],
+    ]);
     const chatMail = (await mail()).filter((m) => !claimMail.some((before) => before.id === m.id));
     expect(chatMail).toHaveLength(2);
     expect(chatMail.every((m) => m.targetSessionId !== a.id)).toBe(true);
     for (const message of chatMail)
-      expect(payload(message).events).toEqual([expect.objectContaining({ id: chat.id, kind: 'chat' })]);
+      expect(payload(message).events).toEqual([expect.objectContaining({ id: chat!.id, kind: 'chat' })]);
   });
   it('atomically grants one overlapping writer, retains uncertain claims, and rejects stale generations', async () => {
     const [a, b] = await Promise.all([register('codex'), register('claude')]);
@@ -328,24 +354,22 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
       }),
     ]);
     expect([x.state, y.state].sort()).toEqual(['active', 'waiting']);
-    const owner = x.state === 'active' ? a! : b!,
+    const holder = x.state === 'active' ? a! : b!,
       waiter = x.state === 'active' ? b! : a!;
     const held = x.state === 'active' ? x : y,
       waiting = x.state === 'active' ? y : x;
-    const reconcile = vi.spyOn(service, 'reconcile');
-    try {
-      const renewed = await service.claims.status(owner.id, owner.token, { claim_id: held.id, renew: true });
-      expect(renewed).toMatchObject({ state: 'active', session_id: owner.id, generation: held.generation });
-      expect(Date.parse(String(renewed.expires_at))).toBeGreaterThanOrEqual(Date.parse(String(held.expires_at)));
-      expect(reconcile).not.toHaveBeenCalled();
+    {
+      const renewed = await service.claims.status(holder.id, holder.token, { claim_id: held.id, renew: true });
+      expect(renewed).toMatchObject({ state: 'active', session_id: holder.id, generation: held.generation });
+      // The connection holds the claim, so there is no deadline to push forward.
+      expect(renewed).toMatchObject({ ownership_mode: 'connection', expires_at: null });
       await expect(service.claims.status(waiter.id, waiter.token, { claim_id: held.id, renew: true }))
-        .rejects.toThrow('another session');
-    } finally { reconcile.mockRestore(); }
+        .rejects.toThrow('Original native connection');
+    }
     const ownerMail = await handle!.db.select().from(agentBusMessages)
-      .where(eq(agentBusMessages.targetSessionId, owner.id));
+      .where(eq(agentBusMessages.targetSessionId, holder.id));
     const conflictNotices = ownerMail.filter((m) => decrypt(m.contentEnc, keyring).startsWith('CLAIM/1\n'));
     expect(conflictNotices).toHaveLength(1);
-    expect(Date.parse(String(waiting.expires_at)) - Date.parse(waiting.created_at)).toBeGreaterThanOrEqual(180000);
     expect(await service.claims.status(waiter.id, waiter.token, { claim_id: waiting.id, renew: true })).toMatchObject({ state: 'waiting' });
     expect(waiting.blockers).toEqual(expect.arrayContaining([expect.objectContaining({ id: held.id, purpose: expect.any(String), owner_address: expect.stringMatching(/^agent:/), resources })]));
     expect(decrypt(conflictNotices[0]!.contentEnc, keyring)).toContain(waiting.id);
@@ -353,26 +377,27 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
       .update(agentResourceClaims)
       .set({ createdAt: new Date(Date.now() - 121000).toISOString() })
       .where(eq(agentResourceClaims.id, waiting.id));
+    await owner.sync();
     expect(
       (await service.claims.status(waiter.id, waiter.token, { claim_id: waiting.id })).isolation_available,
     ).toBe(true);
-    await service.claims.status(owner.id, owner.token, { claim_id: waiting.id, response: 'wait' });
+    await service.claims.status(holder.id, holder.token, { claim_id: waiting.id, response: 'wait' });
     expect(
       (await service.claims.status(waiter.id, waiter.token, { claim_id: waiting.id })).isolation_available,
     ).toBe(false);
-    await handle!.db
-      .update(agentResourceClaims)
-      .set({ expiresAt: new Date(Date.now() - 1000).toISOString() })
-      .where(eq(agentResourceClaims.id, held.id));
-    const uncertain = await service.claims.status(owner.id, owner.token, { claim_id: held.id });
+    holder.native.detach();
+    await service.tick();
+    const uncertain = await service.claims.status(holder.id, holder.token, { claim_id: held.id });
     expect(uncertain.state).toBe('uncertain');
     await expect(
-      service.claims.status(owner.id, owner.token, { claim_id: held.id, renew: true }),
-    ).rejects.toThrow('Only a live claim');
+      service.claims.status(holder.id, holder.token, { claim_id: held.id, renew: true }),
+    ).rejects.toThrow('Original native connection');
     expect((await service.claims.status(waiter.id, waiter.token, { claim_id: waiting.id })).state).toBe(
       'waiting',
     );
-    await service.claims.release(owner.id, owner.token, {
+    // The same process is back: its proof lets it report the outcome.
+    await connectNative(owner, holder.id, holder.native.instance);
+    await service.claims.release(holder.id, holder.token, {
       claim_id: held.id,
       outcome: 'completed',
       reason: 'process confirmed ended',
@@ -384,9 +409,11 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
       .update(agentResourceClaims)
       .set({ generation: 999 })
       .where(eq(agentResourceClaims.id, waiting.id));
-    await expect(
-      service.claims.status(waiter.id, waiter.token, { claim_id: waiting.id, renew: true }),
-    ).rejects.toThrow('older binding');
+    await owner.sync();
+    await expect(service.claims.status(waiter.id, waiter.token, { claim_id: waiting.id }))
+      .rejects.toThrow('older binding');
+    await expect(service.claims.status(waiter.id, waiter.token, { claim_id: waiting.id, renew: true }))
+      .rejects.toThrow('Original native connection');
   });
   it('forbids unrelated room reads and removes ended sessions without waking replacements', async () => {
     const a = await register('grok');
@@ -420,24 +447,18 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
       offset = page.next_member_offset;
     }
     expect(ids.size).toBe(room.member_count);
-    const event = await service.run(a.id, a.token, (tx) =>
-      service.event(tx, room.id, 'chat', 'operator:1', { content: 'restart_test' }),
-    );
+    const [event] = await roomEvents(room.id, [['chat', 'operator:1', { content: 'restart_test' }]], false);
     await handle!.db
       .update(agentScopeEvents)
       .set({ createdAt: new Date(Date.now() - 3000).toISOString() })
-      .where(eq(agentScopeEvents.id, event.id));
-    const restarted = new AgentCoordination(
-      handle!.db,
-      env,
-      keyring,
-      new AgentMessagingService(handle!.db, env, keyring),
-    );
+      .where(eq(agentScopeEvents.id, event!.id));
+    await owner.sync();
+    const restarted = new AgentCoordination(owner.db, env, keyring, new AgentMessagingService(owner.db, env, keyring));
     await restarted.tick();
     const [stored] = await handle!.db
       .select()
       .from(agentScopeEvents)
-      .where(eq(agentScopeEvents.id, event.id));
+      .where(eq(agentScopeEvents.id, event!.id));
     expect(stored!.dispatched).toBe(1);
     const messages = await handle!.db
       .select()
@@ -457,30 +478,29 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
     ).toBe(65);
   });
   it('requires path and target branch claims at the Git Director mutation gate', async () => {
-    const a = await register('codex', `/tmp/guard-${suffix}`);
-    const [session] = await handle!.db.select().from(agentSessions).where(eq(agentSessions.id, a.id));
-    const clone = { hostId: host.id, cloneDir: `/tmp/guard-${suffix}/.git` } as GitClone;
-    const worktree = {
-      agentBusAddressId: session!.agentBusAddressId,
-      worktreePath: `/tmp/guard-${suffix}`,
-    } as GitWorktree;
-    const check = () =>
-      service.run(a.id, a.token, (tx) => guardGitMutation(tx, clone, worktree, 'main', ['src/a.ts']));
+    const root = `/tmp/guard-${suffix}`, cloneDir = `${root}/.git`;
+    const a = await register('codex', root);
+    const director = new GitDirectorService({ db: owner.db, settings: new SettingsService(owner.db) });
+    const registered = await asAgent(a, () => director.register(
+      { worktree_path: root, clone_dir: cloneDir, repo_root: root, engine: 'codex', branch: 'main' }, host));
+    const [worktree] = await handle!.db.select().from(schema.gitWorktrees)
+      .where(eq(schema.gitWorktrees.id, String(registered.worktree_id)));
+    const [clone] = await handle!.db.select().from(schema.gitClones).where(eq(schema.gitClones.id, worktree!.cloneId));
+    const check = () => guardGitMutation(owner.db, clone!, worktree!, 'main', ['src/a.ts'], owner.runtime.state.snapshot());
     await expect(check()).rejects.toThrow('Acquire live path');
     const claim = await service.claims.acquire(a.id, a.token, {
       purpose: 'guarded merge',
       client_request_id: randomUUID(),
       resources: [
-        { kind: 'path', host_id: host.id, path: `/tmp/guard-${suffix}/src` },
-        { kind: 'git', host_id: host.id, common_dir: clone.cloneDir, branch: 'main' },
+        { kind: 'path', host_id: host.id, path: `${root}/src` },
+        { kind: 'git', host_id: host.id, common_dir: cloneDir, branch: 'main' },
       ],
     });
     expect(claim.state).toBe('active');
     await expect(check()).resolves.toBeUndefined();
-    await handle!.db
-      .update(agentResourceClaims)
-      .set({ expiresAt: new Date(Date.now() - 1).toISOString() })
-      .where(eq(agentResourceClaims.id, claim.id));
+    // The process that held the claim is gone, so its outcome is unknown.
+    a.native.detach();
+    await service.tick();
     await expect(check()).rejects.toThrow('reserved or uncertain');
   });
   it('binds the Git Director to an explicitly moved worktree and guards the real merge request', async () => {
@@ -496,13 +516,8 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
         origin_url: `ssh://git@example.org/scopes-${suffix}.git`,
       },
     });
-    const db = handle!.db;
-    await db
-      .insert(versions)
-      .values({ name: 'git_director_enabled', version: '1', updatedAt: new Date().toISOString() })
-      .onDuplicateKeyUpdate({ set: { version: '1' } });
-    const director = new GitDirectorService({ db, settings: new SettingsService(db) });
-    await director.register(
+    const director = new GitDirectorService({ db: owner.db, settings: new SettingsService(owner.db) });
+    await asAgent(a, () => director.register(
       {
         worktree_path: target,
         clone_dir: source + '/.git',
@@ -512,7 +527,7 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
         branch: 'feature',
       },
       host,
-    );
+    ));
     const args = {
       worktree_path: target,
       target_branch: 'main',
@@ -521,9 +536,9 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
       head_sha: 'b'.repeat(40),
       changed_paths: Array.from({ length: 673 }, (_, n) => `src/part-${n}.ts`),
     };
-    await expect(director.requestMerge(args, host)).rejects.toThrow('Acquire live path');
+    await expect(asAgent(a, () => director.requestMerge(args, host))).rejects.toThrow('Acquire live path');
     // The refusal names what is missing and which clone_dir the claim must use.
-    const refusal = director.requestMerge(args, host);
+    const refusal = asAgent(a, () => director.requestMerge(args, host));
     await expect(refusal).rejects.toMatchObject({
       code: 'resource_claim_required',
       extra: { registered_clone_dir: source + '/.git' },
@@ -538,10 +553,10 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
       ],
     });
     expect(claim.state).toBe('active');
-    const result = await director.requestMerge(args, host);
+    const result = await asAgent(a, () => director.requestMerge(args, host));
     expect(result.verdict).toBe('allow');
     expect(result).toMatchObject({ changed_path_scope: 'worktree', reported_changed_path_count: 673 });
-    await director.release({ worktree_path: target }, host);
+    await asAgent(a, () => director.release({ worktree_path: target }, host));
     await service.claims.release(a.id, a.token, {
       claim_id: claim.id,
       outcome: 'completed',
@@ -551,32 +566,26 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
   it('hints when clone_dir was registered as the checkout root instead of the git common dir', async () => {
     const root = `/tmp/hint-root-${suffix}`;
     const a = await register('codex', root);
-    const db = handle!.db;
-    await db
-      .insert(versions)
-      .values({ name: 'git_director_enabled', version: '1', updatedAt: new Date().toISOString() })
-      .onDuplicateKeyUpdate({ set: { version: '1' } });
-    const director = new GitDirectorService({ db, settings: new SettingsService(db) });
+    const director = new GitDirectorService({ db: owner.db, settings: new SettingsService(owner.db) });
     const base = { worktree_path: root, repo_root: root, username: a.id, engine: 'codex', branch: 'main' };
-    const wrong = await director.register({ ...base, clone_dir: root }, host);
+    const wrong = await asAgent(a, () => director.register({ ...base, clone_dir: root }, host));
     expect(wrong.clone).toMatchObject({ clone_dir: root });
     expect(String((wrong.clone as Record<string, unknown>).clone_dir_hint)).toContain('git-common-dir');
-    const right = await director.register({ ...base, clone_dir: root + '/.git' }, host);
+    // The wrong mapping still excludes others, so it is given up explicitly before the right one is taken.
+    const correct = () => asAgent(a, () => director.register({ ...base, clone_dir: root + '/.git' }, host));
+    await expect(correct()).rejects.toThrow('unregister it explicitly first');
+    await asAgent(a, () => director.release({ worktree_path: root, deregister: true }, host));
+    const right = await correct();
     expect(right.clone).toMatchObject({ clone_dir: root + '/.git' });
     expect(right.clone).not.toHaveProperty('clone_dir_hint');
   });
-  it('names an unbound registration as the merge blocker and allows the same request after binding', async () => {
+  it('refuses to register an unbound worktree, names an old unbound registration as the blocker, and merges after binding', async () => {
     const launch = `/tmp/unbound-launch-${suffix}`,
       worktreePath = `/tmp/unbound-wt-${suffix}`,
       commonDir = launch + '/.git';
     // Session started in the original checkout; the agent then works in a linked worktree.
-    const a = await register('codex', launch);
-    const db = handle!.db;
-    await db
-      .insert(versions)
-      .values({ name: 'git_director_enabled', version: '1', updatedAt: new Date().toISOString() })
-      .onDuplicateKeyUpdate({ set: { version: '1' } });
-    const director = new GitDirectorService({ db, settings: new SettingsService(db) });
+    const a = await register('codex', launch), b = await register('claude', launch);
+    const director = new GitDirectorService({ db: owner.db, settings: new SettingsService(owner.db) });
     const registration = {
       worktree_path: worktreePath,
       clone_dir: commonDir,
@@ -586,34 +595,16 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
       branch: 'feature',
       head_sha: 'b'.repeat(40),
     };
-    const unbound = await director.register(registration, host);
-    expect(unbound).toMatchObject({ registered: true, agent_address_bound: false });
-    expect(String(unbound.binding_hint)).toContain('agent_context_update');
-    const claim = await service.claims.acquire(a.id, a.token, {
-      purpose: 'merge from unbound worktree',
-      client_request_id: randomUUID(),
-      resources: [
-        { kind: 'path', host_id: host.id, path: worktreePath },
-        { kind: 'git', host_id: host.id, common_dir: commonDir, branch: 'main' },
-      ],
+    const refused = asAgent(a, () => director.register(registration, host));
+    await expect(refused).rejects.toMatchObject({
+      code: 'git_director_owner_required',
+      extra: { mismatch_fields: ['worktree_path'], linked_worktree_unmet: 'path_claim_missing' },
     });
-    expect(claim.state).toBe('active');
-    const args = {
-      worktree_path: worktreePath,
-      target_branch: 'main',
-      client_request_id: randomUUID(),
-      base_sha: 'a'.repeat(40),
-      head_sha: 'b'.repeat(40),
-      changed_paths: ['a.ts'],
-    };
-    const rejected = director.requestMerge(args, host);
-    await expect(rejected).rejects.toMatchObject({
-      code: 'resource_claim_conflict',
-      extra: { reason: 'registration_unbound', agent_address_bound: false, claim_ids: [claim.id] },
-    });
-    await expect(rejected).rejects.toThrow(/agent_address_bound=false.*git_register.*same client_request_id/);
+    await expect(refused).rejects.toThrow('agent_context_update');
+    expect(await handle!.db.select().from(schema.gitWorktrees)
+      .where(eq(schema.gitWorktrees.worktreePath, worktreePath))).toHaveLength(0);
 
-    // Supported repair: move the session scope to the worktree, re-register, retry the same request.
+    // Supported repair: move the session scope to the worktree, then register.
     await service.update(a.id, a.token, {
       workspace: {
         cwd: worktreePath,
@@ -623,28 +614,53 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
         origin_url: `ssh://git@example.org/scopes-${suffix}.git`,
       },
     });
-    const bound = await director.register(registration, host);
-    expect(bound).toMatchObject({ rebound: true, agent_address_bound: true });
+    const bound = await asAgent(a, () => director.register(registration, host));
+    expect(bound).toMatchObject({ registered: true, agent_address_bound: true });
     expect(bound).not.toHaveProperty('binding_hint');
 
-    // Binding does not weaken the guard: a genuinely foreign live claim still blocks generically.
-    const foreign = randomUUID(),
-      now = new Date().toISOString();
-    await db.execute(sql`INSERT INTO agent_resource_claims
-      (id,session_id,generation,request_id,purpose,resources,state,blockers,expires_at,created_at,updated_at)
-      VALUES (${foreign},${randomUUID()},1,${randomUUID()},'foreign hold',
-      ${JSON.stringify([{ kind: 'path', host_id: host.id, path: worktreePath + '/a.ts' }])},'active','[]',
-      ${new Date(Date.now() + 60000).toISOString()},${now},${now})`);
-    try {
-      await expect(director.requestMerge(args, host)).rejects.toThrow(
-        'Resources are reserved or uncertain; coordinate with owners before merging',
-      );
-    } finally {
-      await db.execute(sql`DELETE FROM agent_resource_claims WHERE id=${foreign}`);
-    }
-    const result = await director.requestMerge(args, host);
+    const args = {
+      worktree_path: worktreePath,
+      target_branch: 'main',
+      client_request_id: randomUUID(),
+      base_sha: 'a'.repeat(40),
+      head_sha: 'b'.repeat(40),
+      changed_paths: ['a.ts'],
+    };
+    // Binding does not weaken the guard: a genuinely foreign live claim still blocks.
+    const foreign = await service.claims.acquire(b.id, b.token, {
+      purpose: 'foreign hold',
+      client_request_id: randomUUID(),
+      resources: [{ kind: 'path', host_id: host.id, path: worktreePath + '/a.ts' }],
+    });
+    const claim = await service.claims.acquire(a.id, a.token, {
+      purpose: 'merge from the worktree',
+      client_request_id: randomUUID(),
+      resources: [
+        { kind: 'path', host_id: host.id, path: worktreePath },
+        { kind: 'git', host_id: host.id, common_dir: commonDir, branch: 'main' },
+      ],
+    });
+    expect(claim.state).toBe('waiting');
+    const blocked = asAgent(a, () => director.requestMerge(args, host));
+    await expect(blocked).rejects.toMatchObject({ code: 'resource_claim_conflict', extra: { claim_ids: [foreign.id] } });
+    await expect(blocked).rejects.toThrow('Resources are reserved or uncertain; coordinate with owners before merging');
+    await service.claims.release(b.id, b.token, { claim_id: foreign.id, outcome: 'completed', reason: 'peer finished' });
+
+    // A registration stored before sessions were bound cannot attribute the caller's own claim.
+    const [worktree] = await handle!.db.select().from(schema.gitWorktrees)
+      .where(eq(schema.gitWorktrees.worktreePath, worktreePath));
+    const [clone] = await handle!.db.select().from(schema.gitClones).where(eq(schema.gitClones.id, worktree!.cloneId));
+    const unbound = { ...worktree!, agentBusAddressId: null, agentSessionId: null, agentBindingGeneration: null, nativeInstanceId: null };
+    const rejected = guardGitMutation(owner.db, clone!, unbound, 'main', ['a.ts'], owner.runtime.state.snapshot());
+    await expect(rejected).rejects.toMatchObject({
+      code: 'resource_claim_conflict',
+      extra: { reason: 'registration_unbound', agent_address_bound: false, claim_ids: [claim.id] },
+    });
+    await expect(rejected).rejects.toThrow(/agent_address_bound=false.*git_register.*same client_request_id/);
+
+    const result = await asAgent(a, () => director.requestMerge(args, host));
     expect(result.verdict).toBe('allow');
-    await director.release({ worktree_path: worktreePath }, host);
+    await asAgent(a, () => director.release({ worktree_path: worktreePath }, host));
     await service.claims.release(a.id, a.token, {
       claim_id: claim.id,
       outcome: 'completed',
@@ -673,7 +689,7 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
       await rm(directory, { recursive: true, force: true });
     }
   });
-  it('keeps an ended owners uncertain claim reachable through its empty room', async () => {
+  it('keeps an ended owners uncertain claim reachable through its empty room until it is released', async () => {
     const a = await register('codex', `/tmp/ended-${suffix}`);
     await service.update(a.id, a.token, {
       workspace: { cwd: `/tmp/ended-${suffix}`, git_status: 'none', git_root: null, git_common_dir: null },
@@ -685,16 +701,19 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
       client_request_id: randomUUID(),
       resources: [{ kind: 'service', host_id: host.id, service: 'ended-owner' }],
     });
-    await handle!.db
-      .update(agentSessions)
-      .set({ endedAt: new Date().toISOString() })
-      .where(eq(agentSessions.id, a.id));
+    await patchSession(a.id, { endedAt: new Date().toISOString() });
     const snapshot = await service.context(null, null);
     expect(snapshot.rooms.find((r) => r.id === project.id)?.member_count).toBe(0);
     expect(snapshot.claims.find((c) => c.id === claim.id)).toMatchObject({
       state: 'uncertain',
       scope_ids: expect.arrayContaining([project.id]),
     });
+    // Nobody can come back for it, so the next pass releases it and the empty room is no longer listed.
+    const later = await service.context(null, null);
+    expect(later.claims.some((c) => c.id === claim.id)).toBe(false);
+    expect(later.rooms.some((r) => r.id === project.id)).toBe(false);
+    expect((await handle!.db.select().from(agentResourceClaims).where(eq(agentResourceClaims.id, claim.id)))[0])
+      .toMatchObject({ state: 'released' });
   });
   it('keeps the setting and its audit atomic and returns state independently of room snapshots', async () => {
     const db = handle!.db;
@@ -716,56 +735,63 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
       await service.setEnabled(true);
     }
   });
-  it('preserves confirmed registration through a broken optional scope join, then restores full context after migration', async () => {
+  it('preserves confirmed registration through an unavailable optional scope snapshot, then restores full context', async () => {
     const a = await register('codex');
     await service.context(a.id, a.token);
-    const [columnRows] = await handle!.pool.query<import('mysql2/promise').RowDataPacket[]>(
-      `SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE()
-       AND TABLE_NAME='agent_sessions' AND COLUMN_NAME='id'`);
-    const mismatch = columnRows[0]!.COLLATION_NAME === 'utf8mb4_unicode_ci' ? 'utf8mb4_0900_ai_ci' : 'utf8mb4_unicode_ci';
-    const migration = splitSqlStatements(await readFile(new URL('../../../src/db/migrations/0089_coordination_session_collation.sql', import.meta.url), 'utf8'));
+    const hiddenMembers = `scope_members_${suffix.replaceAll('-', '')}`;
     const app = await buildRouteApp();
-    await registerAgentPortalAdminHostRoutes(app, { db: handle!.db, env, keyring });
+    await registerAgentPortalAdminHostRoutes(app, { db: owner.db, env, keyring });
     const names = Array.from({ length: 10 }, (_, index) => `Scope-${suffix.slice(0, 8)}-${index}`);
     await handle!.db.insert(agentNamePool).values(names.map((name) => ({ nameKey: name.toLowerCase(), name })));
+    await owner.sync();
     const launch = async (engine: 'codex' | 'claude' | 'grok' | 'kimi' = 'codex') => {
       const id = randomUUID();
       sessions.push(id);
-      return app.inject({ method: 'POST', url: '/host/agent-sessions', headers: { 'x-api-key': host.apiKey }, payload: {
+      const response = await app.inject({ method: 'POST', url: '/host/agent-sessions', headers: { 'x-api-key': host.apiKey }, payload: {
         session_id: id, bridge_token: randomBytes(32).toString('base64url'), engine, username: id,
         cwd: `/tmp/registration-${id}`, invocation_kind: 'interactive',
         adapter_capabilities: { scope_protocol_version: 1, execution_contract_version: 2, launch_identity_version: 1 },
       } });
+      return { id, response };
     };
     try {
-      await handle!.pool.query(`ALTER TABLE agent_scope_members MODIFY session_id CHAR(36) CHARACTER SET utf8mb4 COLLATE ${mismatch} NOT NULL`);
-      await expect(service.context(a.id, a.token)).rejects.toMatchObject({ cause: { code: 'ER_CANT_AGGREGATE_2COLLATIONS' } });
-      expect(await service.state()).toMatchObject({ enabled: true });
+      // A member that joins now cannot be stored: the snapshot fails, the registration has committed.
+      await handle!.pool.query(`RENAME TABLE agent_scope_members TO ${hiddenMembers}`);
+      const degraded = [];
+      try {
+        const pending = await register('codex');
+        await expect(service.context(pending.id, pending.token)).rejects.toMatchObject({ cause: { code: 'ER_NO_SUCH_TABLE' } });
+        expect(await service.state()).toMatchObject({ enabled: true });
+        for (const engine of ['codex', 'claude', 'grok', 'kimi'] as const) {
+          const { id, response } = await launch(engine);
+          degraded.push(id);
+          expect(response.statusCode, response.body).toBe(200);
+          expect(response.json()).toMatchObject({ enabled: true, name_status: 'assigned',
+            agent_address: { name: expect.any(String) },
+            scope_context: { enabled: true, available: false, reason: 'snapshot_unavailable' } });
+        }
+      } finally { await handle!.pool.query(`RENAME TABLE ${hiddenMembers} TO agent_scope_members`); }
       for (const engine of ['codex', 'claude', 'grok', 'kimi'] as const) {
-        const degraded = await launch(engine);
-        expect(degraded.statusCode, degraded.body).toBe(200);
-        expect(degraded.json()).toMatchObject({ enabled: true, name_status: 'assigned',
-          agent_address: { name: expect.any(String) },
-          scope_context: { enabled: true, available: false, reason: 'snapshot_unavailable' } });
-      }
-      for (const statement of migration) await handle!.pool.query(statement);
-      for (const engine of ['codex', 'claude', 'grok', 'kimi'] as const) {
-        const restored = await launch(engine);
-        expect(restored.statusCode, restored.body).toBe(200);
-        expect(restored.json()).toMatchObject({ enabled: true, name_status: 'assigned',
+        const { response } = await launch(engine);
+        expect(response.statusCode, response.body).toBe(200);
+        expect(response.json()).toMatchObject({ enabled: true, name_status: 'assigned',
           scope_context: { enabled: true, rooms: expect.any(Array) } });
       }
+      // The refused pass left nothing half-done: a launch degraded then joins its rooms now.
+      await connectNative(owner, degraded[0]!);
+      await service.tick();
+      expect(await activeMembers(degraded[0]!)).toHaveLength(2);
       expect((await service.context(a.id, a.token)).rooms.length).toBeGreaterThan(0);
       const context = vi.spyOn(AgentCoordination.prototype, 'context');
       try {
         context.mockRejectedValueOnce(new UnauthorizedError('Credential revoked', 'agent_bridge_unauthorized'));
-        expect((await launch()).statusCode).toBe(401);
+        expect((await launch()).response.statusCode).toBe(401);
         context.mockRejectedValueOnce(new ConflictError('Binding changed', 'agent_messaging_binding_stale'));
-        expect((await launch()).statusCode).toBe(409);
+        expect((await launch()).response.statusCode).toBe(409);
       } finally { context.mockRestore(); }
     } finally {
-      for (const statement of migration) await handle!.pool.query(statement);
       await handle!.db.delete(agentNamePool).where(inArray(agentNamePool.nameKey, names.map((name) => name.toLowerCase())));
+      await owner.sync();
       await app.close();
     }
   });
@@ -785,10 +811,11 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
     });
     const [advisor] = await db.select().from(hosts).where(eq(hosts.fqdn, fqdn));
     const app = await buildRouteApp();
-    await registerAgentPortalAdminHostRoutes(app, { db, env, keyring });
+    await registerAgentPortalAdminHostRoutes(app, { db: owner.db, env, keyring });
     const advisorSessions: string[] = [];
     const names = Array.from({ length: 6 }, (_, index) => `Advisor-${suffix.slice(0, 8)}-${index}`);
     await db.insert(agentNamePool).values(names.map((name) => ({ nameKey: name.toLowerCase(), name })));
+    await owner.sync();
     try {
       for (const engine of ['codex', 'claude', 'grok', 'kimi'] as const) {
         const id = randomUUID(),
@@ -804,6 +831,7 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
           workspace: { cwd: '/work', git_status: 'none', git_root: null, git_common_dir: null },
           adapterCapabilities: { scope_protocol_version: 1, execution_contract_version: 2 },
         });
+        await connectNative(owner, id);
         const context = await service.context(id, token);
         expect(context).toMatchObject({ enabled: false, reason: 'internal_host', rooms: [], claims: [] });
         await expect(
@@ -856,291 +884,82 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
       await db.execute(sql`DELETE FROM agent_bus_addresses WHERE host_id = ${advisor!.id}`);
       await db.delete(hosts).where(eq(hosts.id, advisor!.id));
       await db.delete(agentNamePool).where(inArray(agentNamePool.nameKey, names.map((name) => name.toLowerCase())));
+      await owner.sync();
     }
   });
-  it('keeps stable background ticks lock-free but detects fresh heartbeat expiry and concurrent host changes', async () => {
+  it('keeps members in their rooms only while host, engine, window, connection and session allow it', async () => {
     const a = await register('codex');
-    const snapshot = await service.context(a.id, a.token);
-    const scopeIds = snapshot.rooms.map((room) => room.id);
-    await handle!.db
-      .update(agentScopeEvents)
-      .set({ dispatched: 1 })
-      .where(inArray(agentScopeEvents.scopeId, scopeIds));
-    // Hold the presence boundary steady while proving an unchanged idle tick.
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
-    await service.tick();
-    // Reconciliation can itself change the certified rows; settle that change
-    // before measuring the no-op fast path.
-    await service.tick();
-    const connection = vi.spyOn(handle!.pool, 'getConnection');
-    const query = vi.spyOn(handle!.pool, 'query');
-    try {
-      await service.tick();
-      expect(connection).not.toHaveBeenCalled();
-      expect(query).toHaveBeenCalledTimes(1);
-      // Renewed timestamps remain the same live-presence state.
-      await handle!.db
-        .update(agentSessions)
-        .set({ heartbeatAt: new Date(Date.now()).toISOString() })
-        .where(eq(agentSessions.id, a.id));
-      query.mockClear();
-      await service.tick();
-      expect(connection).not.toHaveBeenCalled();
-      expect(query).toHaveBeenCalledTimes(1);
-      await handle!.db
-        .update(agentSessions)
-        .set({ heartbeatAt: '2000-01-01T00:00:00Z' })
-        .where(eq(agentSessions.id, a.id));
-      await service.tick();
-      expect(connection).toHaveBeenCalledTimes(1);
-      expect(
-        await handle!.db
-          .select()
-          .from(agentScopeMembers)
-          .where(and(eq(agentScopeMembers.sessionId, a.id), eq(agentScopeMembers.state, 'active'))),
-      ).toHaveLength(0);
-    } finally {
-      clock.mockRestore();
-      connection.mockRestore();
-      query.mockRestore();
-    }
-    await handle!.db
-      .update(agentSessions)
-      .set({ heartbeatAt: new Date().toISOString() })
-      .where(eq(agentSessions.id, a.id));
-    const reconcile = service.reconcile.bind(service);
-    const changedDuring = vi.spyOn(service, 'reconcile').mockImplementationOnce(async (tx, now) => {
-      await reconcile(tx, now);
-      await handle!.db.update(hosts).set({ status: 'inactive' }).where(eq(hosts.id, host.id));
-    });
-    try {
-      await service.tick();
-      // A post-transaction observation would incorrectly absorb this mutation.
-      await service.tick();
-      expect(
-        await handle!.db
-          .select()
-          .from(agentScopeMembers)
-          .where(and(eq(agentScopeMembers.sessionId, a.id), eq(agentScopeMembers.state, 'active'))),
-      ).toHaveLength(0);
-    } finally {
-      changedDuring.mockRestore();
-      await handle!.db.update(hosts).set({ status: 'active' }).where(eq(hosts.id, host.id));
-    }
-  });
-  it('certifies the reconciled transaction snapshot rather than external A across an A-B-A race', async () => {
-    const a = await register('grok');
-    const snapshot = await service.context(a.id, a.token);
-    await handle!.db
-      .update(agentScopeEvents)
-      .set({ dispatched: 1 })
-      .where(
-        inArray(
-          agentScopeEvents.scopeId,
-          snapshot.rooms.map((room) => room.id),
-        ),
-      );
-    // A needs removal; B, observed only inside reconciliation, needs no write.
-    await handle!.db.update(hosts).set({ status: 'inactive' }).where(eq(hosts.id, host.id));
-    const transaction = bus.coordinationTransaction.bind(bus);
-    const flip = vi.spyOn(bus, 'coordinationTransaction').mockImplementationOnce(async (...args) => {
-      await handle!.db.update(hosts).set({ status: 'active' }).where(eq(hosts.id, host.id));
-      return transaction(...args);
-    });
-    try {
-      await service.tick();
-      expect(
-        await handle!.db
-          .select()
-          .from(agentScopeMembers)
-          .where(and(eq(agentScopeMembers.sessionId, a.id), eq(agentScopeMembers.state, 'active'))),
-      ).toHaveLength(2);
-      await handle!.db.update(hosts).set({ status: 'inactive' }).where(eq(hosts.id, host.id));
-      await service.tick();
-      expect(
-        await handle!.db
-          .select()
-          .from(agentScopeMembers)
-          .where(and(eq(agentScopeMembers.sessionId, a.id), eq(agentScopeMembers.state, 'active'))),
-      ).toHaveLength(0);
-    } finally {
-      flip.mockRestore();
-      await handle!.db.update(hosts).set({ status: 'active' }).where(eq(hosts.id, host.id));
-    }
-  });
-  it('ignores live claim renewals but reacts to titles, repository bindings and claim expiry', async () => {
-    const a = await register('claude');
-    await service.context(a.id, a.token);
-    const held = await service.claims.acquire(a.id, a.token, {
-      client_request_id: randomUUID(),
-      purpose: 'idle tick',
-      resources: [{ kind: 'service', host_id: host.id, service: `idle-${suffix}` }],
-    });
-    const settle = async () => {
-      // Earlier cases leave members in several rooms. Keep the fixture's other
-      // live sessions away from the 45-second boundary, and settle their own
-      // pending events before attributing a transaction to this claim renewal.
-      await handle!.db.update(agentSessions).set({ heartbeatAt: new Date().toISOString() })
-        .where(and(eq(agentSessions.hostId, host.id), isNull(agentSessions.endedAt)));
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const rooms = await handle!.db.select({ id: agentScopeMembers.scopeId })
-          .from(agentScopeMembers).innerJoin(agentSessions, eq(agentScopeMembers.sessionId, agentSessions.id))
-          .where(eq(agentSessions.hostId, host.id));
-        if (rooms.length) await handle!.db.update(agentScopeEvents).set({ dispatched: 1 })
-          .where(inArray(agentScopeEvents.scopeId, rooms.map(room => room.id)));
-        await service.tick();
-      }
+    const engineSwitch = async (version: string) => {
+      await handle!.db.insert(versions).values({ name: 'codex_engine_disabled', version, updatedAt: new Date().toISOString() })
+        .onDuplicateKeyUpdate({ set: { version } });
+      await owner.sync();
     };
-    await settle();
-    await handle!.db
-      .update(agentResourceClaims)
-      .set({ expiresAt: new Date(Date.now() + 90000).toISOString() })
-      .where(eq(agentResourceClaims.id, held.id));
-    const connection = vi.spyOn(handle!.pool, 'getConnection');
+    const insecure = (until: number) => patchHost({ secure: 0, insecureEnabledUntil: new Date(until) });
+    const joined = async () => { await service.tick(); return (await activeMembers(a.id)).length; };
+    expect(await joined()).toBe(2);
+    const gates: Array<[name: string, close: () => Promise<unknown>, open: () => Promise<unknown>]> = [
+      ['inactive host', () => patchHost({ status: 'inactive' }), () => patchHost({ status: 'active' })],
+      ['suspended engine', () => engineSwitch('1'), () => engineSwitch('0')],
+      ['closed insecure window', () => insecure(Date.now() - 1000), () => insecure(Date.now() + 600_000)],
+      ['closed connection', async () => a.native.detach(), () => connectNative(owner, a.id, a.native.instance)],
+    ];
     try {
-      await service.tick();
-      expect(connection).not.toHaveBeenCalled();
+      for (const [name, close, open] of gates) {
+        await close();
+        expect(await joined(), name).toBe(0);
+        await open();
+        expect(await joined(), name).toBe(2);
+      }
     } finally {
-      connection.mockRestore();
+      await engineSwitch('0');
+      await patchHost({ status: 'active', secure: 1, insecureEnabledUntil: null });
     }
-    const before = (
-      await handle!.db
-        .select()
-        .from(agentScopeMembers)
-        .where(and(eq(agentScopeMembers.sessionId, a.id), eq(agentScopeMembers.state, 'active')))
-    )[0]!.contextHash;
-    const inputBefore = await coordinationTickInput(handle!.db, env);
+    await patchSession(a.id, { endedAt: new Date().toISOString() });
+    expect(await joined()).toBe(0);
+    const actions = (await handle!.db.select().from(agentScopeEvents).where(eq(agentScopeEvents.actor, a.id)))
+      .map((event) => JSON.parse(decrypt(event.bodyEnc, keyring)).action as string);
+    // Both rooms: joined, left and returned per gate, then ended for good.
+    expect(actions.filter((action) => action === 'connection_lost')).toHaveLength(2 * gates.length);
+    expect(actions.filter((action) => action === 'returned')).toHaveLength(2 * gates.length);
+    expect(actions.filter((action) => action === 'left')).toHaveLength(2);
+  });
+  it('announces a new task title and follows the repository binding to its project room', async () => {
+    const a = await register('claude');
+    const before = await service.context(a.id, a.token);
+    const hostRoom = before.rooms.find((room) => room.kind === 'host')!;
     const [session] = await handle!.db.select().from(agentSessions).where(eq(agentSessions.id, a.id));
-    await handle!.db
-      .insert(schema.agentEvents)
-      .values({
-        sessionId: a.id,
-        clientEventId: randomUUID(),
-        eventType: 'session_named',
-        source: 'test',
-        payloadEnc: encrypt(
-          JSON.stringify({ native_session_id: session!.upstreamSessionId, name: 'Changed task' }),
-          keyring,
-        ),
-        createdAt: new Date().toISOString(),
-      });
-    expect((await sessionTaskTitles(handle!.db, keyring, [session!])).get(a.id)).toBe('Changed task');
-    expect((await coordinationTickInput(handle!.db, env))!.fingerprint).not.toBe(inputBefore!.fingerprint);
-    const reconciliation = vi.spyOn(service, 'reconcile');
+    const portal = new AgentPortalService(owner.db, env, keyring);
+    await portal.addAgentEvent(a.id, a.token, {
+      clientEventId: randomUUID(), type: 'session_named', source: 'engine',
+      payload: { native_session_id: session!.upstreamSessionId, name: 'Changed task' },
+    });
     await service.tick();
-    expect(reconciliation).toHaveBeenCalledTimes(1);
-    reconciliation.mockRestore();
-    expect(
-      (
-        await handle!.db
-          .select()
-          .from(agentScopeMembers)
-          .where(and(eq(agentScopeMembers.sessionId, a.id), eq(agentScopeMembers.state, 'active')))
-      )[0]!.contextHash,
-    ).not.toBe(before);
-    await settle();
+    expect((await service.read(a.id, a.token, { scope_id: hostRoom.id })).events.at(-1))
+      .toMatchObject({ kind: 'presence', actor: a.id, body: { action: 'updated', task_title: 'Changed task' } });
+
     const key = repositoryIdentity(session!);
-    const [prior] = await handle!.db
-      .select()
-      .from(schema.agentScopeBindings)
-      .where(eq(schema.agentScopeBindings.repositoryKey, key));
+    const [prior] = await handle!.db.select().from(schema.agentScopeBindings).where(eq(schema.agentScopeBindings.repositoryKey, key));
     try {
       await handle!.db
         .insert(schema.agentScopeBindings)
-        .values({ repositoryKey: key, projectSlug: `idle-${suffix}`, updatedAt: new Date().toISOString() })
-        .onDuplicateKeyUpdate({ set: { projectSlug: `idle-${suffix}` } });
+        .values({ repositoryKey: key, projectSlug: `bound-${suffix}`, updatedAt: new Date().toISOString() })
+        .onDuplicateKeyUpdate({ set: { projectSlug: `bound-${suffix}` } });
+      await owner.sync();
       await service.tick();
-      const [project] = await handle!.db
-        .select()
-        .from(agentScopes)
-        .where(eq(agentScopes.scopeKey, `project:idle-${suffix}`));
-      expect(
-        await handle!.db
-          .select()
-          .from(agentScopeMembers)
-          .where(
-            and(
-              eq(agentScopeMembers.sessionId, a.id),
-              eq(agentScopeMembers.scopeId, project!.id),
-              eq(agentScopeMembers.state, 'active'),
-            ),
-          ),
-      ).toHaveLength(1);
-      await handle!.db
-        .update(agentResourceClaims)
-        .set({ expiresAt: '2000-01-01T00:00:00Z' })
-        .where(eq(agentResourceClaims.id, held.id));
-      await service.tick();
-      expect(
-        (await handle!.db.select().from(agentResourceClaims).where(eq(agentResourceClaims.id, held.id)))[0]!
-          .state,
-      ).toBe('uncertain');
+      const [project] = await handle!.db.select().from(agentScopes).where(eq(agentScopes.scopeKey, `project:bound-${suffix}`));
+      expect((await activeMembers(a.id)).map((member) => member.scopeId).sort()).toEqual([hostRoom.id, project!.id].sort());
     } finally {
-      if (prior)
-        await handle!.db
-          .update(schema.agentScopeBindings)
-          .set({ projectSlug: prior.projectSlug })
-          .where(eq(schema.agentScopeBindings.repositoryKey, key));
-      else
-        await handle!.db
-          .delete(schema.agentScopeBindings)
-          .where(eq(schema.agentScopeBindings.repositoryKey, key));
+      if (prior) await handle!.db.update(schema.agentScopeBindings).set({ projectSlug: prior.projectSlug }).where(eq(schema.agentScopeBindings.repositoryKey, key));
+      else await handle!.db.delete(schema.agentScopeBindings).where(eq(schema.agentScopeBindings.repositoryKey, key));
+      await owner.sync();
     }
   });
-  it('honors certified engine flags when secondary reads fall back to all enabled', async () => {
+  it('announces nobody again after an API restart that changed nothing', async () => {
     const a = await register('codex');
-    await service.context(a.id, a.token);
-    await handle!.db.insert(versions).values({ name: 'codex_engine_disabled', version: '1', updatedAt: new Date().toISOString() }).onDuplicateKeyUpdate({ set: { version: '1' } });
-    const engineSwitch = await import('../../../src/services/engine-switch.js');
-    const fallback = vi.spyOn(engineSwitch, 'readFleetEngineState').mockResolvedValue({ codex: true, claude: true, grok: true, kimi: true });
-    try {
-      const reconciled = vi.spyOn(service, 'reconcile');
-      await service.tick();
-      expect(reconciled.mock.calls.at(-1)?.[2]).toEqual({ codex: false, claude: true, grok: true, kimi: true });
-      reconciled.mockRestore();
-      expect(await handle!.db.select().from(agentScopeMembers).where(and(eq(agentScopeMembers.sessionId, a.id), eq(agentScopeMembers.state, 'active')))).toHaveLength(0);
-    } finally {
-      fallback.mockRestore();
-      await handle!.db.update(versions).set({ version: '0' }).where(eq(versions.name, 'codex_engine_disabled'));
-    }
-  });
-
-  it('observes ended active members but omits retired historical sessions', async () => {
-    const a = await register('grok');
-    await service.context(a.id, a.token);
-    await handle!.db.update(agentSessions).set({ endedAt: new Date().toISOString() })
-      .where(eq(agentSessions.id, a.id));
-    const before = await coordinationTickInput(handle!.db, env);
-    await handle!.db.update(agentSessions).set({ launchName: 'Ended active member' })
-      .where(eq(agentSessions.id, a.id));
-    const changed = await coordinationTickInput(handle!.db, env);
-    expect(changed!.fingerprint).not.toBe(before!.fingerprint);
-    await service.tick();
-    expect(await handle!.db.select().from(agentScopeMembers).where(and(eq(agentScopeMembers.sessionId, a.id), eq(agentScopeMembers.state, 'active')))).toHaveLength(0);
-    const retired = await coordinationTickInput(handle!.db, env);
-    await handle!.db.update(agentSessions).set({ launchName: 'Ignored historical member' })
-      .where(eq(agentSessions.id, a.id));
-    expect((await coordinationTickInput(handle!.db, env))!.fingerprint).toBe(retired!.fingerprint);
-  });
-
-  it('uses the exact inclusive insecure-window boundary in the idle input proof', async () => {
-    const deadline = Math.ceil(Date.now() / 1000) * 1000 + 5000;
-    await handle!.db
-      .update(hosts)
-      .set({ secure: 0, insecureEnabledUntil: new Date(deadline) })
-      .where(eq(hosts.id, host.id));
-    try {
-      const before = await coordinationTickInput(handle!.db, env, { now: deadline - 1 });
-      const at = await coordinationTickInput(handle!.db, env, { now: deadline });
-      const after = await coordinationTickInput(handle!.db, env, { now: deadline + 1 });
-      expect(before!.fingerprint).toBe(at!.fingerprint);
-      expect(after!.fingerprint).not.toBe(at!.fingerprint);
-    } finally {
-      await handle!.db
-        .update(hosts)
-        .set({ secure: 1, insecureEnabledUntil: null })
-        .where(eq(hosts.id, host.id));
-    }
+    const cursors = async () => (await service.context(a.id, a.token)).rooms.map((room) => [room.id, room.cursor]);
+    const before = await cursors();
+    await owner.sync();
+    expect(await cursors()).toEqual(before);
   });
   it('coordinates an unmanaged canonical FQDN globally without a synthetic fleet host', async () => {
     const a = await register('codex'), b = await register('claude');
@@ -1166,11 +985,18 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
       client_request_id: randomUUID(),
     });
     // A client restart rebinds the same lifecycle at a newer generation.
-    await handle!.db.update(agentSessions)
-      .set({ bindingGeneration: sql`${agentSessions.bindingGeneration} + 8` })
-      .where(eq(agentSessions.id, a.id));
+    a.native.detach();
+    const [before] = await handle!.db.select().from(agentSessions).where(eq(agentSessions.id, a.id));
+    const bindingGeneration = claim.generation + 8;
+    await handle!.db.update(schema.agentBusAddresses).set({ bindingGeneration })
+      .where(eq(schema.agentBusAddresses.id, before!.agentBusAddressId!));
+    await patchSession(a.id, { bindingGeneration });
+    // The process moves to the new binding, as its stream proves it.
+    const instance = randomUUID();
+    await realignOwnedControl(owner.runtime, a.id, instance);
+    await connectNative(owner, a.id, instance);
     await expect(service.claims.release(b.id, b.token, { claim_id: claim.id, outcome: 'completed', reason: 'not mine' }))
-      .rejects.toThrow('different session binding');
+      .rejects.toThrow('Original owner proof required');
     expect((await service.claims.release(a.id, a.token, { claim_id: claim.id, outcome: 'completed', reason: 'ended before restart' })).state)
       .toBe('released');
   });

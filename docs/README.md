@@ -14,7 +14,7 @@ evidence, not instructions to repeat a rollout or proof of today's runtime state
 | [LOGIN](LOGIN.md) | Console login, passkeys and roles |
 | [SECURITY](SECURITY.md) | Trust boundaries, encryption and host access |
 | [OVERVIEW](OVERVIEW.md) | Architecture, request flow and source map |
-| [API](API.md) | HTTP endpoint reference |
+| [API](interface-api.md) | HTTP endpoint reference |
 | [MCP](MCP.md) | MCP tools and resources |
 | [CONFIG_BUILDER](CONFIG_BUILDER.md) | Fleet configuration authoring |
 | [Native configuration scopes](NATIVE_CONFIG_SCOPES.md) | Managed defaults versus native settings |
@@ -42,7 +42,7 @@ Keep these aligned with implementation and executable tests.
 | --- | --- |
 | Wrapper delivery | [Signed wrapper architecture](wrapper-v2-architecture.md) |
 | Authentication | [Auth runner](auth-runner.md), [credential resilience](auth-resilience.md) |
-| Communicator | [Local communicator](communicator.md), [resident runtime](communicator-resident-runtime.md) |
+| Communicator | [Local communicator](communicator.md) |
 | Agent conversations | [Operator chat](agent-chat.md), [smart queue](smart-queue.md), [Android companion](android-companion.md), [external clients](external-clients.md) |
 | Agent supervision | [Fleet task supervisor](agent-supervisor.md) |
 | Agent coordination | [Project/host rooms and resource claims](agent-coordination.md), [message timing](agent-messaging-timing.md) |

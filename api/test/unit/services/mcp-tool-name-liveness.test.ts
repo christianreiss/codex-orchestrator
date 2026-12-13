@@ -8,7 +8,8 @@ import { renderManagedAgentFeatures } from '../../../src/services/managed-agents
 import { buildManagedWatchdogSkill } from '../../../src/services/managed-watchdog-skill.js';
 import { buildManagedWakeCronSkill } from '../../../src/services/managed-wake-cron-skill.js';
 import { managedSkillManagerManifest } from '../../../src/services/managed-skill-manager.js';
-import { AGENT_MESSAGING_TOOLS, MANAGED_BLOCK_UNNAMED_TOOLS } from '../../../src/services/agent-messaging-tool-names.js';
+import { AGENT_MESSAGING_TOOLS } from '../../../src/services/agent-messaging-tool-names.js';
+import { MANAGED_BLOCK_UNNAMED_TOOLS } from '../../helpers/unnamed-tools.js';
 import { CURATION_TOOLS } from '../../../src/services/client-config.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX } from '../../../src/util/engine.js';
 

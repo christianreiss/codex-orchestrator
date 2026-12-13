@@ -1,5 +1,4 @@
 import { stageRoomEvent } from '../../control-plane/state/room-heads.js';
-import { recordRoomChange } from '../agent-room-chat/changes.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ownerRuntimeFor,mutateOwnerState,addOwnerResponseProof,bindOwnerResponseRuntime,type OwnerMutationContext } from '../../control-plane/state/runtime.js';
 import { ownedBridge,ownedAddress,requireOwnedMessaging } from '../../control-plane/state/messaging.js';
@@ -7,20 +6,21 @@ import { stageQueuedMessage,stageServerAddress } from '../../control-plane/state
 import { stageDelete } from '../../control-plane/state/rows.js';
 import type { Json } from '../../control-plane/commands.js';
 const groupCommand=new AsyncLocalStorage<OwnerMutationContext>();
-import type { MessagingHost } from './types.js';
+const activeCommand = (): OwnerMutationContext => {
+  const context = groupCommand.getStore();
+  if (!context) throw new Error('Group writes need an owner command');
+  return context;
+};
 import { randomUUID } from 'node:crypto';
-import { and, asc, count, eq, gte, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import {
-  agentBusAddresses,
   agentBusConversations,
   agentBusGroups,
   agentBusMessages,
-  agentBusPublications, agentRoomEvents,
+  agentBusPublications,
   agentBusSubscriptions,
-  agentSessions,
   type AgentBusAddress,
-  type AgentSession,
 } from '../../db/schema.js';
 import {
   ApiError,
@@ -29,7 +29,6 @@ import {
   NotFoundError,
   ValidationError,
 } from '../../http/errors.js';
-import { sha256 } from '../../security/hash.js';
 import type { Keyring } from '../../security/keyring.js';
 import { encrypt } from '../../security/secret-box.js';
 import { isoOffsetSeconds, nowIso } from '../../util/timestamp.js';
@@ -42,9 +41,10 @@ import {
   normalizeUuid,
 } from './normalize.js';
 import type { AgentMessagingDb } from './types.js';
-import { resolveWorkflowRunGroup, ownedWorkflowRunGroup } from '../workflow-run-group.js';
+import { ownedWorkflowRunGroup } from '../workflow-run-group.js';
 import { queuePolicy, deliveryTimingReceipt, receivesImmediately } from './smart-queue.js';
 import { newQueuedMessage } from './views.js';
+import { sha256Hex } from '../../security/hash.js';
 
 export const SERVER_ADDRESS_ID = '00000000-0000-4000-8000-000000000001';
 export const SERVER_PUBLICATION_TOPIC = `agent:${SERVER_ADDRESS_ID}`;
@@ -79,13 +79,7 @@ interface GroupsCore {
   db: Database;
   keyring: Keyring;
   requireEnabledLocked(db: AgentMessagingDb): Promise<void>;
-  authenticateBridge(sessionId: string, token: string): Promise<{ session: AgentSession; host: MessagingHost }>;
   requireAddressLocked(db: AgentMessagingDb, id: string): Promise<AgentBusAddress>;
-  assertSessionAddressLocked(
-    db: AgentMessagingDb,
-    sessionId: string,
-    address: AgentBusAddress,
-  ): Promise<void>;
   assertAddressEligibleLocked(db: AgentMessagingDb, address: AgentBusAddress): Promise<void>;
 }
 
@@ -105,13 +99,13 @@ interface Receipts {
 /** Opt-in routing only: a topic is never a tap into direct or conference traffic. */
 export class AgentMessagingGroups {
   constructor(private readonly core: GroupsCore) {}
-  private async managed(tx:AgentMessagingDb,id:string){const state=this.snapshot();return state?ownedWorkflowRunGroup(state,id):resolveWorkflowRunGroup(tx,id);}
-  private async rejectManaged(tx:AgentMessagingDb,id:string){if(await this.managed(tx,id))throw new ConflictError('Manage this group through its workflow run','workflow_group_managed');}
-  private snapshot(){const context=groupCommand.getStore();if(context)return context.draft.view();const owner=ownerRuntimeFor(this.core.db);owner?.assertOwner();return owner?.state.snapshot();}
-  private async transaction<T>(action:(tx:AgentMessagingDb)=>Promise<T>):Promise<T>{const owner=ownerRuntimeFor(this.core.db);if(!owner)return this.core.db.transaction(action);if(groupCommand.getStore())return action(this.core.db);let value!:T;await mutateOwnerState(owner,{kind:'messaging.group.command',payload:{},authorize:requireOwnedMessaging,prepare:ctx=>groupCommand.run(ctx,async()=>{value=await action(this.core.db);return ()=>JSON.parse(JSON.stringify(value??null)) as Json;})});return value;}
-  private async deleteSubscriptions(tx:AgentMessagingDb,rows:ReadonlyArray<typeof agentBusSubscriptions.$inferSelect>):Promise<void>{const ctx=groupCommand.getStore();if(ctx){for(const row of rows)stageDelete(ctx,'agentBusSubscriptions',row.id);return;}for(const row of rows)await tx.delete(agentBusSubscriptions).where(eq(agentBusSubscriptions.id,row.id));}
-  private async conversation(tx:AgentMessagingDb,row:typeof agentBusConversations.$inferInsert):Promise<void>{const ctx=groupCommand.getStore();if(ctx){ctx.draft.upsert('agentBusConversations',{...row,lastToASequence:0,lastToBSequence:0} as typeof agentBusConversations.$inferSelect);ctx.write(async owned=>owned.insert(agentBusConversations).values(row));return;}await tx.insert(agentBusConversations).values(row);}
-  private async queued(tx:AgentMessagingDb,row:typeof agentBusMessages.$inferInsert):Promise<void>{const ctx=groupCommand.getStore();if(ctx){stageQueuedMessage(ctx,row);return;}await tx.insert(agentBusMessages).values(row);}
+  private async managed(id:string){const state=this.snapshot();return ownedWorkflowRunGroup(state,id);}
+  private async rejectManaged(id:string){if(await this.managed(id))throw new ConflictError('Manage this group through its workflow run','workflow_group_managed');}
+  private snapshot(){const context=groupCommand.getStore();if(context)return context.draft.view();const owner=ownerRuntimeFor(this.core.db);owner.assertOwner();return owner.state.snapshot();}
+  private async transaction<T>(action:(tx:AgentMessagingDb)=>Promise<T>):Promise<T>{const owner=ownerRuntimeFor(this.core.db);if(groupCommand.getStore())return action(this.core.db);let value!:T;await mutateOwnerState(owner,{kind:'messaging.group.command',payload:{},authorize:requireOwnedMessaging,prepare:ctx=>groupCommand.run(ctx,async()=>{value=await action(this.core.db);return ()=>JSON.parse(JSON.stringify(value??null)) as Json;})});return value;}
+  private async deleteSubscriptions(rows:ReadonlyArray<typeof agentBusSubscriptions.$inferSelect>):Promise<void>{const ctx=activeCommand();for(const row of rows)stageDelete(ctx,'agentBusSubscriptions',row.id);return;}
+  private async conversation(row:typeof agentBusConversations.$inferInsert):Promise<void>{const ctx=activeCommand();ctx.draft.upsert('agentBusConversations',{...row,lastToASequence:0,lastToBSequence:0} as typeof agentBusConversations.$inferSelect);ctx.write(async owned=>owned.insert(agentBusConversations).values(row));return;}
+  private async queued(row:typeof agentBusMessages.$inferInsert):Promise<void>{const ctx=activeCommand();stageQueuedMessage(ctx,row);return;}
 
 
   private async asAgent<T>(
@@ -120,36 +114,25 @@ export class AgentMessagingGroups {
     action: (tx: AgentMessagingDb, actor: AgentBusAddress) => Promise<T>,
     readOnly=false,
   ): Promise<T> {
-    const owner=ownerRuntimeFor(this.core.db);if(owner){const admit=(snapshot=owner.state.snapshot())=>{owner.assertOwner();const {session}=ownedBridge(snapshot,sessionId,token);if(!session.agentBusAddressId)throw new ConflictError('Agent session has no messaging address','agent_messaging_address_missing');const actor=ownedAddress(snapshot,session.agentBusAddressId);if(actor.currentSessionId!==session.id||actor.bindingGeneration!==session.bindingGeneration)throw new ConflictError('Agent binding changed','agent_binding_changed');return actor;};
-      if(readOnly){
-        bindOwnerResponseRuntime(owner);
-        const actor=admit();
-        const proof=(snapshot: Parameters<typeof ownedBridge>[0])=>{
-          const current=admit(snapshot);
-          if(current.id!==actor.id||current.bindingGeneration!==actor.bindingGeneration)
-            throw new ConflictError('Agent binding changed','agent_binding_changed');
-        };
-        addOwnerResponseProof('messaging.group.read:'+sessionId,proof);
-        const result=await action(this.core.db,actor);
-        proof(owner.state.snapshot());
-        return result;
-      }
-      let value!:T;await mutateOwnerState(owner,{kind:'messaging.group.command',principal:'session:'+sessionId,payload:{},authorize:()=>{admit();},prepare:ctx=>groupCommand.run(ctx,async()=>{value=await action(this.core.db,admit());return ()=>JSON.parse(JSON.stringify(value??null)) as Json;})});return value;}
-    const auth = await this.core.authenticateBridge(sessionId, token);
-    if (!auth.session.agentBusAddressId)
-      throw new ConflictError('Agent session has no messaging address', 'agent_messaging_address_missing');
-    return this.transaction(async (tx) => {
-      // Same lock as every bus mutation, serializing publication snapshots with
-      // joins/leaves and the master switch, including zero-recipient publishes.
-      await this.core.requireEnabledLocked(tx);
-      const actor = await this.core.requireAddressLocked(tx, auth.session.agentBusAddressId!);
-      await this.core.assertSessionAddressLocked(tx, sessionId, actor);
-      return action(tx, actor);
-    });
+    const owner=ownerRuntimeFor(this.core.db);const admit=(snapshot=owner.state.snapshot())=>{owner.assertOwner();const {session}=ownedBridge(snapshot,sessionId,token);if(!session.agentBusAddressId)throw new ConflictError('Agent session has no messaging address','agent_messaging_address_missing');const actor=ownedAddress(snapshot,session.agentBusAddressId);if(actor.currentSessionId!==session.id||actor.bindingGeneration!==session.bindingGeneration)throw new ConflictError('Agent binding changed','agent_binding_changed');return actor;};
+          if(readOnly){
+            bindOwnerResponseRuntime(owner);
+            const actor=admit();
+            const proof=(snapshot: Parameters<typeof ownedBridge>[0])=>{
+              const current=admit(snapshot);
+              if(current.id!==actor.id||current.bindingGeneration!==actor.bindingGeneration)
+                throw new ConflictError('Agent binding changed','agent_binding_changed');
+            };
+            addOwnerResponseProof('messaging.group.read:'+sessionId,proof);
+            const result=await action(this.core.db,actor);
+            proof(owner.state.snapshot());
+            return result;
+          }
+          let value!:T;await mutateOwnerState(owner,{kind:'messaging.group.command',principal:'session:'+sessionId,payload:{},authorize:()=>{admit();},prepare:ctx=>groupCommand.run(ctx,async()=>{value=await action(this.core.db,admit());return ()=>JSON.parse(JSON.stringify(value??null)) as Json;})});return value;
   }
 
-  private async group(tx: AgentMessagingDb, slug: string): Promise<Group> {
-    const rows = this.snapshot()?.table('agentBusGroups').all().filter(r=>r.slug===slug)??await tx.select().from(agentBusGroups).where(eq(agentBusGroups.slug,slug)).limit(1);
+  private async group(slug: string): Promise<Group> {
+    const rows = this.snapshot().table('agentBusGroups').all().filter(r=>r.slug===slug);
     if (!rows[0]) throw new NotFoundError('Group not found', 'agent_messaging_group_not_found');
     return rows[0];
   }
@@ -167,15 +150,12 @@ export class AgentMessagingGroups {
     };
   }
 
-  private async list(tx: AgentMessagingDb) {
-    const state=this.snapshot();const rows=state?[...state.table('agentBusGroups').all()].sort((a,b)=>a.slug.localeCompare(b.slug)):await tx.select().from(agentBusGroups).orderBy(asc(agentBusGroups.slug));
-    const counts = state?rows.map(r=>({topic:'group:'+r.slug,value:state.table('agentBusSubscriptions').all().filter(s=>s.topic==='group:'+r.slug).length})):await tx
-      .select({ topic: agentBusSubscriptions.topic, value: count() })
-      .from(agentBusSubscriptions)
-      .groupBy(agentBusSubscriptions.topic);
+  private async list() {
+    const state=this.snapshot();const rows=[...state.table('agentBusGroups').all()].sort((a,b)=>a.slug.localeCompare(b.slug));
+    const counts = rows.map(r=>({topic:'group:'+r.slug,value:state.table('agentBusSubscriptions').all().filter(s=>s.topic==='group:'+r.slug).length}));
     return {
       groups: await Promise.all(rows.map(async row => {
-        const managed = await this.managed(tx, row.id);
+        const managed = await this.managed(row.id);
         return { ...this.view(row, Number(counts.find(c => c.topic === `group:${row.slug}`)?.value ?? 0)),
           ...(managed ? { workflow_managed: true, workflow_run_id: managed.run.id, workflow_report_url: `/admin/workflows/runs/${managed.run.id}`, status: managed.closed ? 'closed' : 'open' } : {}) };
       })),
@@ -187,14 +167,13 @@ export class AgentMessagingGroups {
   }
 
   async listAdmin() {
-    return this.list(this.core.db);
+    return this.list();
   }
   async listForAgent(sessionId: string, token: string) {
-    return this.asAgent(sessionId, token, (tx) => this.list(tx),true);
+    return this.asAgent(sessionId, token, () => this.list(),true);
   }
 
   private async create(
-    tx: AgentMessagingDb,
     actorId: string,
     input: { slug: string; title: string; description?: string | null },
   ) {
@@ -202,7 +181,7 @@ export class AgentMessagingGroups {
     if (slug.startsWith('workflow-run-')) throw new ConflictError('Workflow group slugs are reserved', 'workflow_group_managed');
     const title = normalizeRequiredText(input.title, 'title', 120);
     const description = normalizeOptionalText(input.description, 1024);
-    const existing=this.snapshot()?.table('agentBusGroups').all().filter(r=>r.slug===slug)??await tx.select().from(agentBusGroups).where(eq(agentBusGroups.slug,slug)).limit(1);
+    const existing=this.snapshot().table('agentBusGroups').all().filter(r=>r.slug===slug);
     if (existing[0]) {
       if (
         existing[0].createdByAddressId !== actorId ||
@@ -213,10 +192,7 @@ export class AgentMessagingGroups {
       }
       return { created: false, group: this.view(existing[0]) };
     }
-    const state=this.snapshot();const owned=state?[{value:state.table('agentBusGroups').all().filter(g=>g.createdByAddressId===actorId&&!state.table('workflowRuns').all().some(r=>r.communicationGroupId===g.id&&r.status==='completed')).length}]:await tx
-      .select({ value: count() })
-      .from(agentBusGroups)
-      .where(and(eq(agentBusGroups.createdByAddressId, actorId), sql`NOT EXISTS (SELECT 1 FROM workflow_runs r WHERE r.communication_group_id = ${agentBusGroups.id} AND r.status = 'completed')`));
+    const state=this.snapshot();const owned=[{value:state.table('agentBusGroups').all().filter(g=>g.createdByAddressId===actorId&&!state.table('workflowRuns').all().some(r=>r.communicationGroupId===g.id&&r.status==='completed')).length}];
     if (Number(owned[0]?.value ?? 0) >= MAX_AGENT_SUBSCRIPTIONS)
       throw new ConflictError('Group creation limit reached', 'agent_messaging_group_limit');
     const now = nowIso();
@@ -229,7 +205,7 @@ export class AgentMessagingGroups {
       createdAt: now,
       updatedAt: now,
     };
-    const ctx=groupCommand.getStore();if(ctx){ctx.draft.upsert('agentBusGroups',group);ctx.write(async owned=>owned.insert(agentBusGroups).values(group));}else await tx.insert(agentBusGroups).values(group);
+    const ctx=activeCommand();ctx.draft.upsert('agentBusGroups',group);ctx.write(async owned=>owned.insert(agentBusGroups).values(group));
     return { created: true, group: this.view(group) };
   }
 
@@ -238,14 +214,14 @@ export class AgentMessagingGroups {
     token: string,
     input: { slug: string; title: string; description?: string | null },
   ) {
-    const result = await this.asAgent(sessionId, token, (tx, actor) => this.create(tx, actor.id, input));
+    const result = await this.asAgent(sessionId, token, (tx, actor) => this.create(actor.id, input));
     if (result.created) wsPublisher.publish('agent_messaging.groups.changed', { slug: result.group.slug });
     return result;
   }
   async createAdmin(input: { slug: string; title: string; description?: string | null }) {
     const result = await this.transaction(async (tx) => {
       await this.core.requireEnabledLocked(tx);
-      return this.create(tx, SERVER_ADDRESS_ID, input);
+      return this.create(SERVER_ADDRESS_ID, input);
     });
     if (result.created) wsPublisher.publish('agent_messaging.groups.changed', { slug: result.group.slug });
     return result;
@@ -258,9 +234,9 @@ export class AgentMessagingGroups {
    * keep their lifecycle. `actorId` null is the operator, who holds no
    * subscription and may remove any empty group.
    */
-  private async remove(tx: AgentMessagingDb, actorId: string | null, rawSlug: string) {
-    const group = await this.group(tx, normalizeGroupSlug(rawSlug));
-    await this.rejectManaged(tx, group.id);
+  private async remove(actorId: string | null, rawSlug: string) {
+    const group = await this.group(normalizeGroupSlug(rawSlug));
+    await this.rejectManaged(group.id);
     if (actorId !== null && group.createdByAddressId !== actorId)
       throw new ForbiddenError(
         'Only the agent that created a group may delete it',
@@ -268,12 +244,9 @@ export class AgentMessagingGroups {
       );
     // A retired member can never unsubscribe itself; reclaim it first so a
     // dead host cannot make a short-lived group undeletable.
-    await this.pruneRetiredSubscriptions(tx);
+    await this.pruneRetiredSubscriptions();
     const topic = `group:${group.slug}`;
-    const members=this.snapshot()?.table('agentBusSubscriptions').all().filter(r=>r.topic===topic)??await tx
-      .select({ subscriberAddressId: agentBusSubscriptions.subscriberAddressId })
-      .from(agentBusSubscriptions)
-      .where(eq(agentBusSubscriptions.topic, topic));
+    const members=this.snapshot().table('agentBusSubscriptions').all().filter(r=>r.topic===topic);
     const others = members.filter((row) => row.subscriberAddressId !== actorId).length;
     if (others > 0)
       throw new ConflictError(
@@ -281,7 +254,7 @@ export class AgentMessagingGroups {
         'agent_messaging_group_members_remain',
         { member_count: others },
       );
-    const ctx=groupCommand.getStore();if(ctx){await this.deleteSubscriptions(tx,ctx.draft.table('agentBusSubscriptions').all().filter(r=>r.topic===topic));stageDelete(ctx,'agentBusGroups',group.id);}else{await tx.delete(agentBusSubscriptions).where(eq(agentBusSubscriptions.topic,topic));await tx.delete(agentBusGroups).where(eq(agentBusGroups.id,group.id));}
+    const ctx=activeCommand();await this.deleteSubscriptions(ctx.draft.table('agentBusSubscriptions').all().filter(r=>r.topic===topic));stageDelete(ctx,'agentBusGroups',group.id);
     return {
       deleted: true as const,
       slug: group.slug,
@@ -299,27 +272,22 @@ export class AgentMessagingGroups {
   }
   async deleteForAgent(sessionId: string, token: string, slug: string) {
     return this.announceRemoval(
-      await this.asAgent(sessionId, token, (tx, actor) => this.remove(tx, actor.id, slug)),
+      await this.asAgent(sessionId, token, (tx, actor) => this.remove(actor.id, slug)),
     );
   }
   async deleteAdmin(slug: string) {
     return this.announceRemoval(
       await this.transaction(async (tx) => {
         await this.core.requireEnabledLocked(tx);
-        return this.remove(tx, null, slug);
+        return this.remove(null, slug);
       }),
     );
   }
 
-  private async detail(tx: AgentMessagingDb, rawSlug: string) {
-    const group = await this.group(tx, normalizeGroupSlug(rawSlug));
-    const state=this.snapshot();const rows=state?state.table('agentBusSubscriptions').all().filter(r=>r.topic==='group:'+group.slug).flatMap(subscription=>{const address=state.addresses.get(subscription.subscriberAddressId);return address?[{subscription,address}]:[];}).sort((a,b)=>a.subscription.createdAt.localeCompare(b.subscription.createdAt)):await tx
-      .select({ subscription: agentBusSubscriptions, address: agentBusAddresses })
-      .from(agentBusSubscriptions)
-      .innerJoin(agentBusAddresses, eq(agentBusAddresses.id, agentBusSubscriptions.subscriberAddressId))
-      .where(eq(agentBusSubscriptions.topic, `group:${group.slug}`))
-      .orderBy(asc(agentBusSubscriptions.createdAt));
-    const managed = await this.managed(tx, group.id);
+  private async detail(rawSlug: string) {
+    const group = await this.group(normalizeGroupSlug(rawSlug));
+    const state=this.snapshot();const rows=state.table('agentBusSubscriptions').all().filter(r=>r.topic==='group:'+group.slug).flatMap(subscription=>{const address=state.addresses.get(subscription.subscriberAddressId);return address?[{subscription,address}]:[];}).sort((a,b)=>a.subscription.createdAt.localeCompare(b.subscription.createdAt));
+    const managed = await this.managed(group.id);
     return {
       group: { ...this.view(group, rows.length), ...(managed ? { workflow_managed: true, workflow_run_id: managed.run.id, workflow_report_url: `/admin/workflows/runs/${managed.run.id}`, status: managed.closed ? 'closed' : 'open' } : {}) },
       members: rows.map(({ subscription, address }) => ({
@@ -333,95 +301,58 @@ export class AgentMessagingGroups {
     };
   }
   async detailAdmin(slug: string) {
-    return this.detail(this.core.db, slug);
+    return this.detail(slug);
   }
   async detailForAgent(sessionId: string, token: string, slug: string) {
-    return this.asAgent(sessionId, token, (tx) => this.detail(tx, slug),true);
+    return this.asAgent(sessionId, token, () => this.detail(slug),true);
   }
 
   private async requireTopic(tx: AgentMessagingDb, topic: string) {
-    if (topic.startsWith('group:')) await this.group(tx, topic.slice(6));
+    if (topic.startsWith('group:')) await this.group(topic.slice(6));
     else if (topic !== SERVER_PUBLICATION_TOPIC) {
       const address = await this.core.requireAddressLocked(tx, topic.slice(6));
       await this.core.assertAddressEligibleLocked(tx, address);
     }
   }
 
-  private async pruneRetiredSubscriptions(tx: AgentMessagingDb): Promise<void> {
-    const ctx=groupCommand.getStore();if(ctx){const state=ctx.draft.view(),alive=(id:string)=>{const a=state.addresses.get(id);return a&&!a.archivedAt&&state.hosts.has(a.hostId);};await this.deleteSubscriptions(tx,state.table('agentBusSubscriptions').all().filter(r=>!alive(r.subscriberAddressId)||r.topic.startsWith('agent:')&&r.topic!==SERVER_PUBLICATION_TOPIC&&!alive(r.topic.slice(6))));return;}
-    // Disable, suspension and offline state preserve opt-in. Only permanent
-    // retirement may reclaim capacity; a retired agent cannot opt out itself.
-    await tx.delete(agentBusSubscriptions).where(sql`
-      NOT EXISTS (
-        SELECT 1 FROM agent_bus_addresses AS subscriber
-        INNER JOIN hosts AS subscriber_host ON subscriber_host.id = subscriber.host_id
-        WHERE subscriber.id = ${agentBusSubscriptions.subscriberAddressId}
-          AND subscriber.archived_at IS NULL
-      ) OR (
-        ${agentBusSubscriptions.topic} LIKE 'agent:%'
-        AND ${agentBusSubscriptions.topic} <> ${SERVER_PUBLICATION_TOPIC}
-        AND NOT EXISTS (
-          SELECT 1 FROM agent_bus_addresses AS publisher
-          INNER JOIN hosts AS publisher_host ON publisher_host.id = publisher.host_id
-          WHERE publisher.id = SUBSTRING(${agentBusSubscriptions.topic}, 7)
-            AND publisher.archived_at IS NULL
-        )
-      )
-    `);
+  private async pruneRetiredSubscriptions(): Promise<void> {
+    const ctx=activeCommand();const state=ctx.draft.view(),alive=(id:string)=>{const a=state.addresses.get(id);return a&&!a.archivedAt&&state.hosts.has(a.hostId);};await this.deleteSubscriptions(state.table('agentBusSubscriptions').all().filter(r=>!alive(r.subscriberAddressId)||r.topic.startsWith('agent:')&&r.topic!==SERVER_PUBLICATION_TOPIC&&!alive(r.topic.slice(6))));return;
   }
 
   async subscribe(sessionId: string, token: string, rawTopic: string, subscribed: boolean) {
     const topic = normalizePublicationTopic(rawTopic);
     const result = await this.asAgent(sessionId, token, async (tx, actor) => {
       if (topic.startsWith('group:')) {
-        const group = await this.group(tx, topic.slice(6));
-        await this.rejectManaged(tx, group.id);
+        const group = await this.group(topic.slice(6));
+        await this.rejectManaged(group.id);
       }
       // Leaving remains possible when the followed agent is retired or disabled.
       if (subscribed) await this.requireTopic(tx, topic);
-      if (subscribed) await this.pruneRetiredSubscriptions(tx);
+      if (subscribed) await this.pruneRetiredSubscriptions();
       if (subscribed && topic === `agent:${actor.id}`)
         throw new ValidationError('An agent cannot subscribe to its own feed', { param: 'topic' });
-      const predicate = and(
-        eq(agentBusSubscriptions.topic, topic),
-        eq(agentBusSubscriptions.subscriberAddressId, actor.id),
-      );
-      const state=this.snapshot();const existing=state?state.table('agentBusSubscriptions').all().filter(r=>r.topic===topic&&r.subscriberAddressId===actor.id):await tx.select().from(agentBusSubscriptions).where(predicate).limit(1);
+      const state=this.snapshot();const existing=state.table('agentBusSubscriptions').all().filter(r=>r.topic===topic&&r.subscriberAddressId===actor.id);
       if (!subscribed) {
-        await this.deleteSubscriptions(tx,existing);
+        await this.deleteSubscriptions(existing);
         return { topic, subscribed: false, changed: existing.length > 0 };
       }
       if (existing[0]) return { topic, subscribed: true, changed: false };
-      const [members,own]=state?[[{value:state.table('agentBusSubscriptions').all().filter(r=>r.topic===topic).length}],[{value:state.table('agentBusSubscriptions').all().filter(r=>r.subscriberAddressId===actor.id).length}]]:await Promise.all([
-        tx
-          .select({ value: count() })
-          .from(agentBusSubscriptions)
-          .where(eq(agentBusSubscriptions.topic, topic)),
-        tx
-          .select({ value: count() })
-          .from(agentBusSubscriptions)
-          .where(eq(agentBusSubscriptions.subscriberAddressId, actor.id)),
-      ]);
+      const [members,own]=[[{value:state.table('agentBusSubscriptions').all().filter(r=>r.topic===topic).length}],[{value:state.table('agentBusSubscriptions').all().filter(r=>r.subscriberAddressId===actor.id).length}]];
       if (
         Number(members[0]?.value ?? 0) >= MAX_TOPIC_SUBSCRIBERS ||
         Number(own[0]?.value ?? 0) >= MAX_AGENT_SUBSCRIPTIONS
       ) {
         throw new ConflictError('Subscription limit reached', 'agent_messaging_subscription_limit');
       }
-      const row={id:randomUUID(),topic,subscriberAddressId:actor.id,createdAt:nowIso()},ctx=groupCommand.getStore();if(ctx){ctx.draft.upsert('agentBusSubscriptions',row);ctx.write(async owned=>owned.insert(agentBusSubscriptions).values(row));}else await tx.insert(agentBusSubscriptions).values(row);
+      const row={id:randomUUID(),topic,subscriberAddressId:actor.id,createdAt:nowIso()},ctx=activeCommand();ctx.draft.upsert('agentBusSubscriptions',row);ctx.write(async owned=>owned.insert(agentBusSubscriptions).values(row));
       return { topic, subscribed: true, changed: true };
     });
     if (result.changed) wsPublisher.publish('agent_messaging.subscriptions.changed', { topic });
     return result;
   }
 
-  private async subscriptions(tx: AgentMessagingDb, subscriberId?: string) {
-    const state=this.snapshot();const rows=state?state.table('agentBusSubscriptions').all().filter(r=>!subscriberId||r.subscriberAddressId===subscriberId).flatMap(subscription=>{const address=state.addresses.get(subscription.subscriberAddressId);return address?[{subscription,address}]:[];}).sort((a,b)=>a.subscription.topic.localeCompare(b.subscription.topic)):await tx
-      .select({ subscription: agentBusSubscriptions, address: agentBusAddresses })
-      .from(agentBusSubscriptions)
-      .innerJoin(agentBusAddresses, eq(agentBusAddresses.id, agentBusSubscriptions.subscriberAddressId))
-      .where(subscriberId ? eq(agentBusSubscriptions.subscriberAddressId, subscriberId) : undefined)
-      .orderBy(asc(agentBusSubscriptions.topic));
+  private async subscriptions(subscriberId?: string) {
+    const state=this.snapshot();const rows=state.table('agentBusSubscriptions').all().filter(r=>!subscriberId||r.subscriberAddressId===subscriberId).flatMap(subscription=>{const address=state.addresses.get(subscription.subscriberAddressId);return address?[{subscription,address}]:[];}).sort((a,b)=>a.subscription.topic.localeCompare(b.subscription.topic));
     return {
       subscriptions: rows.map(({ subscription, address }) => ({
         topic: subscription.topic,
@@ -433,60 +364,24 @@ export class AgentMessagingGroups {
     };
   }
   async subscriptionsAdmin() {
-    return this.subscriptions(this.core.db);
+    return this.subscriptions();
   }
   async subscriptionsForAgent(sessionId: string, token: string) {
-    return this.asAgent(sessionId, token, (tx, actor) => this.subscriptions(tx, actor.id),true);
+    return this.asAgent(sessionId, token, (tx, actor) => this.subscriptions(actor.id),true);
   }
 
-  async server(tx: AgentMessagingDb): Promise<AgentBusAddress> {
-    const ctx=groupCommand.getStore();if(ctx)return stageServerAddress(ctx,nowIso());const state=this.snapshot();if(state){const row=state.addresses.get(SERVER_ADDRESS_ID);if(!row)throw new Error('Reserved Server identity is absent outside owner command');return row;}
-    const rows = await tx
-      .select()
-      .from(agentBusAddresses)
-      .where(eq(agentBusAddresses.id, SERVER_ADDRESS_ID))
-      .limit(1);
-    if (rows[0]) {
-      if (
-        rows[0].engine !== 'server' ||
-        rows[0].hostId !== 0 ||
-        rows[0].currentSessionId !== null ||
-        rows[0].enabled !== 1 ||
-        rows[0].archivedAt !== null
-      )
-        throw new ConflictError(
-          'Reserved Server identity conflicts',
-          'agent_messaging_server_identity_conflict',
-        );
-      return rows[0];
-    }
-    const now = nowIso();
-    await tx.insert(agentBusAddresses).values({
-      id: SERVER_ADDRESS_ID,
-      address: SERVER_PUBLICATION_TOPIC,
-      displayAlias: null,
-      hostId: 0,
-      engine: 'server',
-      username: 'Server',
-      cwd: '/',
-      cwdHash: sha256('/'),
-      continuity: 'server',
-      readiness: 'offline',
-      lastSeenAt: now,
-      createdAt: now,
-      updatedAt: now,
-    });
-    return this.core.requireAddressLocked(tx, SERVER_ADDRESS_ID);
+  async server(): Promise<AgentBusAddress> {
+    const ctx=activeCommand();return stageServerAddress(ctx,nowIso());
   }
 
-  private async timingReceipts(tx: AgentMessagingDb, receipts: Receipts, timing: 'immediate' | 'after_turn') {
+  private async timingReceipts(receipts: Receipts, timing: 'immediate' | 'after_turn') {
     const snapshot = this.snapshot();
     const deliveries = await Promise.all(receipts.deliveries.map(async delivery => {
       let capable = false;
       if (timing === 'immediate') {
-        const address = snapshot ? snapshot.addresses.get(delivery.address_id) : (await tx.select().from(agentBusAddresses).where(eq(agentBusAddresses.id, delivery.address_id)))[0];
+        const address = snapshot.addresses.get(delivery.address_id);
         if (address?.currentSessionId) {
-          const session = snapshot ? snapshot.sessions.get(address.currentSessionId) : (await tx.select().from(agentSessions).where(eq(agentSessions.id, address.currentSessionId)))[0];
+          const session = snapshot.sessions.get(address.currentSessionId);
           capable = !!session && receivesImmediately(address.engine, session.receiver);
         }
       }
@@ -510,17 +405,8 @@ export class AgentMessagingGroups {
     const ttl = normalizeMessageTtl(input.ttlSeconds);
     const clientId = normalizeUuid(input.clientMessageId, 'client_message_id');
     const deliveryTiming = queuePolicy({ delivery_timing: input.deliveryTiming }).deliveryTiming;
-    const digest = sha256(JSON.stringify({ topic, content, ttl, ...(deliveryTiming === 'immediate' ? { deliveryTiming } : {}) }));
-    const existing=this.snapshot()?.table('agentBusPublications').all().filter(r=>r.senderAddressId===sender.id&&r.clientMessageId===clientId)??await tx
-      .select()
-      .from(agentBusPublications)
-      .where(
-        and(
-          eq(agentBusPublications.senderAddressId, sender.id),
-          eq(agentBusPublications.clientMessageId, clientId),
-        ),
-      )
-      .limit(1);
+    const digest = sha256Hex(JSON.stringify({ topic, content, ttl, ...(deliveryTiming === 'immediate' ? { deliveryTiming } : {}) }));
+    const existing=this.snapshot().table('agentBusPublications').all().filter(r=>r.senderAddressId===sender.id&&r.clientMessageId===clientId);
     if (existing[0]) {
       if (existing[0].payloadSha256 !== digest)
         throw new ConflictError('Publication retry payload differs', 'agent_messaging_publication_conflict');
@@ -531,13 +417,13 @@ export class AgentMessagingGroups {
         topic,
         created: false,
         recipient_count: receipts.deliveries.length,
-        ...await this.timingReceipts(tx, receipts, deliveryTiming),
+        ...await this.timingReceipts(receipts, deliveryTiming),
       };
     }
     await this.requireTopic(tx, topic);
     if (topic.startsWith('group:')) {
-      const group = await this.group(tx, topic.slice(6));
-      const managed = await this.managed(tx, group.id);
+      const group = await this.group(topic.slice(6));
+      const managed = await this.managed(group.id);
       if (managed && (managed.closed || (sender.id !== SERVER_ADDRESS_ID && !managed.members.some(m => m.status === 'active' && m.agentAddressId === sender.id && m.sessionId === sessionId && m.bindingGeneration === sender.bindingGeneration))))
         throw new ForbiddenError('Active workflow membership is required to publish', 'workflow_member_required');
     }
@@ -548,42 +434,21 @@ export class AgentMessagingGroups {
           'agent_messaging_publication_forbidden',
         );
     } else if (sender.id !== SERVER_ADDRESS_ID) {
-      const joined=this.snapshot()?.table('agentBusSubscriptions').all().filter(r=>r.topic===topic&&r.subscriberAddressId===sender.id)??await tx
-        .select()
-        .from(agentBusSubscriptions)
-        .where(
-          and(
-            eq(agentBusSubscriptions.topic, topic),
-            eq(agentBusSubscriptions.subscriberAddressId, sender.id),
-          ),
-        )
-        .limit(1);
+      const joined=this.snapshot().table('agentBusSubscriptions').all().filter(r=>r.topic===topic&&r.subscriberAddressId===sender.id);
       if (!joined[0])
         throw new ForbiddenError(
           'Subscribe to a group before publishing',
           'agent_messaging_group_membership_required',
         );
     }
-    const state=this.snapshot();const recent=state?[{value:state.table('agentBusPublications').all().filter(r=>r.senderAddressId===sender.id&&Date.parse(r.createdAt)>=Date.now()-60000).length}]:await tx
-      .select({ value: count() })
-      .from(agentBusPublications)
-      .where(
-        and(
-          eq(agentBusPublications.senderAddressId, sender.id),
-          gte(agentBusPublications.createdAt, isoOffsetSeconds(-60)),
-        ),
-      );
+    const state=this.snapshot();const recent=[{value:state.table('agentBusPublications').all().filter(r=>r.senderAddressId===sender.id&&Date.parse(r.createdAt)>=Date.now()-60000).length}];
     if (Number(recent[0]?.value ?? 0) >= MAX_PUBLICATIONS_PER_MINUTE)
       throw new ApiError('Publication rate limit reached', {
         status: 429,
         code: 'agent_messaging_publication_rate_limited',
         headers: { 'retry-after': '60' },
       });
-    const subscribers=state?[...state.table('agentBusSubscriptions').all()].filter(r=>r.topic===topic).sort((a,b)=>a.subscriberAddressId.localeCompare(b.subscriberAddressId)):await tx
-      .select()
-      .from(agentBusSubscriptions)
-      .where(eq(agentBusSubscriptions.topic, topic))
-      .orderBy(asc(agentBusSubscriptions.subscriberAddressId));
+    const subscribers=[...state.table('agentBusSubscriptions').all()].filter(r=>r.topic===topic).sort((a,b)=>a.subscriberAddressId.localeCompare(b.subscriberAddressId));
     const publicationId = randomUUID();
     const now = nowIso();
     const receipts: Receipts = { deliveries: [], skipped: [] };
@@ -615,7 +480,7 @@ export class AgentMessagingGroups {
         continue;
       }
       const conversationId = randomUUID();
-      await this.conversation(tx,{
+      await this.conversation({
         id: conversationId,
         addressAId: sender.id,
         addressBId: target.id,
@@ -627,8 +492,7 @@ export class AgentMessagingGroups {
         updatedAt: now,
       });
       const messageId = randomUUID();
-      await this.queued(tx,
-        newQueuedMessage({
+      await this.queued(newQueuedMessage({
           id: messageId,
           conversationId,
           sequence: 1,
@@ -647,8 +511,8 @@ export class AgentMessagingGroups {
       receipts.deliveries.push({ address_id: target.id, message_id: messageId });
     }
     if (topic.startsWith('group:')) {
-      const group=await this.group(tx,topic.slice(6));
-      if(group){const event={id:publicationId,roomId:group.id,actor:`agent:${sender.id}`,requestId:clientId,payloadHash:digest,bodyEnc:encrypt(JSON.stringify({name:sender.launchName??sender.displayAlias??sender.username,content,attachments:[],kind:'publication'}),this.core.keyring),createdAt:now},ctx=groupCommand.getStore();if(ctx){stageRoomEvent(ctx,event);}else{await tx.insert(agentRoomEvents).values(event);await recordRoomChange(tx,group.id,'event',publicationId,now);}}
+      const group=await this.group(topic.slice(6));
+      if(group){const event={id:publicationId,roomId:group.id,actor:`agent:${sender.id}`,requestId:clientId,payloadHash:digest,bodyEnc:encrypt(JSON.stringify({name:sender.launchName??sender.displayAlias??sender.username,content,attachments:[],kind:'publication'}),this.core.keyring),createdAt:now},ctx=activeCommand();stageRoomEvent(ctx,event);}
     }
     const publication={
       id: publicationId,
@@ -660,14 +524,14 @@ export class AgentMessagingGroups {
       ttlSeconds: ttl,
       receipts,
       createdAt: now,
-    };const ctx=groupCommand.getStore();if(ctx){ctx.draft.upsert('agentBusPublications',publication);ctx.write(async owned=>owned.insert(agentBusPublications).values(publication));}else await tx.insert(agentBusPublications).values(publication);
+    };const ctx=activeCommand();ctx.draft.upsert('agentBusPublications',publication);ctx.write(async owned=>owned.insert(agentBusPublications).values(publication));
     return {
       requested_delivery_timing: deliveryTiming,
       publication_id: publicationId,
       topic,
       created: true,
       recipient_count: receipts.deliveries.length,
-      ...await this.timingReceipts(tx, receipts, deliveryTiming),
+      ...await this.timingReceipts(receipts, deliveryTiming),
     };
   }
 
@@ -696,7 +560,7 @@ export class AgentMessagingGroups {
     const body = normalizeMessageBody(content);
     const result = await this.transaction(async (tx) => {
       await this.core.requireEnabledLocked(tx);
-      const sender = await this.server(tx);
+      const sender = await this.server();
       const now = nowIso();
       const receipts: Receipts = { deliveries: [], skipped: [] };
       for (const id of [...new Set(addressIds)]) {
@@ -710,7 +574,7 @@ export class AgentMessagingGroups {
           continue;
         }
         if (noticeId) {
-          const known=this.snapshot()?.messages.by('clientMessageId',noticeId).find(m=>m.senderAddressId===sender.id&&m.targetAddressId===target.id);
+          const known=this.snapshot().messages.by('clientMessageId',noticeId).find(m=>m.senderAddressId===sender.id&&m.targetAddressId===target.id);
           const [existing] = known?[known]:await tx.select({ id: agentBusMessages.id }).from(agentBusMessages).where(and(
             eq(agentBusMessages.senderAddressId, sender.id), eq(agentBusMessages.targetAddressId, target.id),
             eq(agentBusMessages.clientMessageId, noticeId),
@@ -718,7 +582,7 @@ export class AgentMessagingGroups {
           if (existing) { receipts.deliveries.push({ address_id: id, message_id: existing.id }); continue; }
         }
         const conversationId = randomUUID();
-        await this.conversation(tx,{
+        await this.conversation({
           id: conversationId,
           addressAId: sender.id,
           addressBId: target.id,
@@ -745,7 +609,7 @@ export class AgentMessagingGroups {
             now,
           });
         if (noticeId) message.targetSessionId = target.currentSessionId;
-        await this.queued(tx,message);
+        await this.queued(message);
         receipts.deliveries.push({ address_id: target.id, message_id: messageId });
       }
       return receipts;
@@ -760,7 +624,7 @@ export class AgentMessagingGroups {
     return this.notify(
       await this.transaction(async (tx) => {
         await this.core.requireEnabledLocked(tx);
-        return this.publish(tx, await this.server(tx), null, input);
+        return this.publish(tx, await this.server(), null, input);
       }),
     );
   }

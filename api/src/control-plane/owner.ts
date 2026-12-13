@@ -1,6 +1,7 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { OwnerUnavailableError } from './commands.js';
+import { sha256Hex } from '../security/hash.js';
 
 export type OwnerPhase = 'new' | 'acquiring' | 'hydrating' | 'ready' | 'lost' | 'closed';
 
@@ -19,7 +20,7 @@ export class ControlPlaneOwnership {
     private readonly pool: Pool,
     database: string,
   ) {
-    this.lockName = 'orchestrator.owner.' + createHash('sha256').update(database).digest('hex').slice(0, 40);
+    this.lockName = 'orchestrator.owner.' + sha256Hex(database).slice(0, 40);
   }
   status(): OwnerPhase {
     return this.phase;

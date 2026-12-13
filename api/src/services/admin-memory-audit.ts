@@ -1,7 +1,6 @@
 import { and, desc, eq, inArray, like, lt, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { adminEvents, coordProjectEvents, logs, sharedMemoryRevisions } from '../db/schema.js';
-import { sha256 } from '../security/hash.js';
 import { AdminMemoryCatalog } from './admin-memory-catalog.js';
 import {
   decodeActivityPosition,
@@ -11,6 +10,7 @@ import {
   type ActivityPosition,
   type UnifiedMemoryRow,
 } from './admin-memory-model.js';
+import { sha256Hex } from '../security/hash.js';
 
 const SOURCE_ORDER = new Map([
   ['admin', 0],
@@ -77,7 +77,7 @@ export class AdminMemoryAudit {
     const nodeId = typeof input['node_id'] === 'string' ? input['node_id'].trim() : '';
     const { scope, recordId } = parseMemoryNodeId(nodeId);
     const limit = Math.max(1, Math.min(200, Math.trunc(Number(input['limit'] ?? 50) || 50)));
-    const fingerprint = sha256(`${nodeId}:${limit}`).slice(0, 16);
+    const fingerprint = sha256Hex(`${nodeId}:${limit}`).slice(0, 16);
     const position =
       typeof input['cursor'] === 'string' && input['cursor'] !== ''
         ? decodeActivityPosition(input['cursor'], fingerprint)

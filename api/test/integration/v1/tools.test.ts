@@ -7,8 +7,9 @@ import { registerOpenAiCompatRoutes } from '../../../src/routes/v1/index.js';
 import type { OpenAiKeyService } from '../../../src/services/openai-keys.js';
 import type { OpenaiApiKey } from '../../../src/db/schema.js';
 import { RunnerOpenAiAdapter } from '../../../src/services/adapters/runner-openai.js';
-import { sha256 } from '../../../src/security/hash.js';
 import type { Engine } from '../../../src/util/engine.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 /**
  * Function tools on the emulated `/v1` source (gateway tool protocol), through
@@ -35,7 +36,7 @@ async function harness(answers: string[], engine: Engine = 'claude') {
   const adapter = new RunnerOpenAiAdapter({ engine, execUrl: 'http://runner/exec', sharedSecret: 's', timeoutSeconds: 60, authSnapshot: async () => ({ tokens: {} }) });
   const app = Fastify({ logger: false });
   const keyRecord = {
-    id: 1, name: 'tools', keyPrefix: KEY.slice(0, 16), keyHash: sha256(KEY), adminUserId: null,
+    id: 1, name: 'tools', keyPrefix: KEY.slice(0, 16), keyHash: sha256Hex(KEY), adminUserId: null,
     isActive: 1, useCount: 0, lastUsedAt: null, expiresAt: null, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
     engine: 'codex', backendEngine: null, source: null, fallback: null, providerKeyId: null,
   } as OpenaiApiKey;
@@ -43,7 +44,7 @@ async function harness(answers: string[], engine: Engine = 'claude') {
   await app.register(cookie);
   await app.register(requestIdPlugin);
   await app.register(envelopePlugin);
-  await registerOpenAiCompatRoutes(app, { db: {} as never, env: {} as never, keyring: {} as never }, {
+  await registerOpenAiCompatRoutes(app, { db: memoryOwner().db, env: {} as never, keyring: {} as never }, {
     keys: { findActiveByBearer: async (t: string) => (t === KEY ? keyRecord : null), touch: async () => {} } as unknown as OpenAiKeyService,
     killSwitch: { isDisabled: async () => false, throwIfDisabled: async () => {} },
     adapter,

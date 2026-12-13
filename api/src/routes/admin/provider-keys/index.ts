@@ -140,11 +140,6 @@ export function providerKeyOrder(
   return requestOrder(usable, stored, null, preferred).map((key) => key.id);
 }
 
-/** The key the next request starts with, ignoring cooldowns; null without a usable key. */
-export function effectiveCurrentKeyId(rows: readonly (ProviderKeyMeta | ProviderKeyView)[], provider: ProviderId, stored: number | null): number | null {
-  return providerKeyOrder(rows, provider, stored)[0] ?? null;
-}
-
 async function recordLog(ctx: RouteContext, action: string, details: Record<string, unknown>): Promise<void> {
   try {
     await appendAuditLog(ctx.db, { hostId: null, action, details: JSON.stringify(details), createdAt: nowIso() });

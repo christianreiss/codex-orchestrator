@@ -6,13 +6,13 @@ import { AdminAuthService } from '../../../src/services/admin-auth.js';
 import type { Database } from '../../../src/db/client.js';
 import { adminSessions, adminUsers } from '../../../src/db/schema.js';
 import type { Env } from '../../../src/env.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { isoOffsetSeconds, nowIso } from '../../../src/util/timestamp.js';
 import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 /**
- * The plugin re-stamps `expires_at` on every request that carries an admin
- * cookie, so its clamp — not the login route's — decides how long a session
+ * The plugin re-stamps `expires_at` on a request with an admin cookie once half
+ * the session's lifetime is used, so its clamp — not the login route's — decides how long a session
  * really lives. With the shipped ADMIN_SESSION_TTL_MINUTES default of 30 days,
  * a wider bound here silently undoes the 7-day cap the session was issued
  * under, which is why the roll-forward is pinned against AdminAuthService.
@@ -20,7 +20,7 @@ import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
 
 const COOKIE = 'codex_admin_session';
 const TOKEN = 'a'.repeat(64);
-const TOKEN_HASH = sha256(TOKEN);
+const TOKEN_HASH = sha256Hex(TOKEN);
 const SEVEN_DAYS_SECONDS = 7 * 24 * 60 * 60;
 
 type Row = Record<string, unknown>;
@@ -65,49 +65,9 @@ function userRow(overrides: Row = {}): Row {
   };
 }
 
-/**
- * createDbFake has no innerJoin and drops the `expires_at > now` bound, so the
- * joined session lookup is served here (the token still comes from the query's
- * own params). Everything else — notably the roll-forward UPDATE these tests
- * read back — stays on the fake.
- */
 function makeDb(sessions: Row[], users: Row[]): { db: Database; fake: DbFake } {
-  const fake = createDbFake();
-  fake.tables.set(adminSessions, sessions);
-  fake.tables.set(adminUsers, users);
-
-  const select = () => ({
-    from: () => ({
-      innerJoin: () => ({
-        where: (where: unknown) => {
-          const params = whereParams(where);
-          const now = Date.now();
-          const joined = (fake.tables.get(adminSessions) ?? [])
-            .filter((s) => params.includes(s.tokenHash) && Date.parse(String(s.expiresAt)) > now)
-            .map((session) => ({
-              session,
-              user: (fake.tables.get(adminUsers) ?? []).find((u) => u.id === session.userId),
-            }))
-            .filter((row) => row.user);
-          return { limit: (n: number) => Promise.resolve(joined.slice(0, n)) };
-        },
-      }),
-    }),
-  });
-
-  return { db: { ...fake, select } as unknown as Database, fake };
-}
-
-/** Collects the bound values of a Drizzle where clause (Param nodes). */
-function whereParams(where: unknown, out: unknown[] = [], seen = new WeakSet<object>()): unknown[] {
-  if (!where || typeof where !== 'object' || seen.has(where)) return out;
-  seen.add(where);
-  if (where.constructor?.name === 'Param' && 'value' in where) {
-    out.push((where as { value: unknown }).value);
-    return out;
-  }
-  for (const value of Object.values(where as Record<string, unknown>)) whereParams(value, out, seen);
-  return out;
+  const fake = createDbFake(new Map<unknown, Row[]>([[adminSessions, sessions], [adminUsers, users]]));
+  return { db: fake as unknown as Database, fake };
 }
 
 async function buildApp(db: Database, env: Env): Promise<FastifyInstance> {
@@ -178,23 +138,35 @@ describe('auth-admin requireAdmin', () => {
 });
 
 describe('auth-admin rolled session expiry', () => {
-  /** Seconds between `expires_at` as re-stamped by the plugin and `from`. */
-  async function rollExpiry(env: Env): Promise<{ ttlFromEnd: number; ttlFromStart: number }> {
-    const { db, fake } = makeDb([sessionRow()], [userRow()]);
+  /** Seconds between `expires_at` as re-stamped by the plugin and the request. */
+  async function rollExpiry(env: Env, left: number): Promise<{ ttlFromEnd: number; ttlFromStart: number }> {
+    const { db, fake } = makeDb([sessionRow({ expiresAt: isoOffsetSeconds(left) })], [userRow()]);
     const app = await buildApp(db, env);
     const before = Date.now();
-    await app.resolveAdmin(request({ [COOKIE]: TOKEN }));
+    const ctx = await app.resolveAdmin(request({ [COOKIE]: TOKEN }));
     const after = Date.now();
-    const rolled = Date.parse(String(fake.updates[0]?.set.expiresAt));
+    const stored = String(fake.tables.get(adminSessions)![0]!.expiresAt);
+    // The request already sees the renewed session.
+    expect(ctx?.session.expiresAt).toBe(stored);
+    const rolled = Date.parse(stored);
     return { ttlFromEnd: (rolled - after) / 1000, ttlFromStart: (rolled - before) / 1000 };
   }
+
+  it('leaves a session with more than half its lifetime alone', async () => {
+    const env = makeEnv();
+    const expiresAt = isoOffsetSeconds(SEVEN_DAYS_SECONDS / 2 + 60);
+    const { db, fake } = makeDb([sessionRow({ expiresAt })], [userRow()]);
+    const app = await buildApp(db, env);
+    expect((await app.resolveAdmin(request({ [COOKIE]: TOKEN })))?.session.expiresAt).toBe(expiresAt);
+    expect(fake.updates).toEqual([]);
+  });
 
   it('caps the roll-forward at the issuer TTL with the 30-day default', async () => {
     const env = makeEnv({ ADMIN_SESSION_TTL_MINUTES: 43200 });
     const issued = new AdminAuthService({} as Database, env).sessionTtlSeconds();
     expect(issued).toBe(SEVEN_DAYS_SECONDS);
 
-    const { ttlFromEnd, ttlFromStart } = await rollExpiry(env);
+    const { ttlFromEnd, ttlFromStart } = await rollExpiry(env, SEVEN_DAYS_SECONDS / 2 - 60);
     expect(ttlFromEnd).toBeLessThanOrEqual(SEVEN_DAYS_SECONDS);
     expect(ttlFromEnd).toBeLessThanOrEqual(issued);
     expect(ttlFromStart).toBeGreaterThan(issued - 2);
@@ -204,7 +176,7 @@ describe('auth-admin rolled session expiry', () => {
     for (const minutes of [0, -1]) {
       const env = makeEnv({ ADMIN_SESSION_TTL_MINUTES: minutes });
       expect(new AdminAuthService({} as Database, env).sessionTtlSeconds()).toBe(300);
-      const { ttlFromEnd, ttlFromStart } = await rollExpiry(env);
+      const { ttlFromEnd, ttlFromStart } = await rollExpiry(env, 60);
       expect(ttlFromEnd).toBeLessThanOrEqual(300);
       expect(ttlFromStart).toBeGreaterThan(298);
     }

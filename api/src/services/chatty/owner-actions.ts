@@ -105,7 +105,7 @@ interface Core {
 export class OwnedChattyActions {
   constructor(private readonly core: Core) {}
   private get store() {
-    return this.core.store.owned!;
+    return this.core.store.owned;
   }
   private check(run: Run, tool: ChattyTool, s: OwnerStateSnapshot) {
     this.store.current(run, s);

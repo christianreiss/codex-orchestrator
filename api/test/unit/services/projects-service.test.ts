@@ -1,7 +1,7 @@
 /**
  * ProjectsService itself, over the in-memory db fake: the seq allocator every
- * mutation funnels through (host-projects and project-content reach the same
- * one via `_recordEvent`), the six-table cascade delete, the detail/change
+ * mutation funnels through (host-projects and project-content stage their
+ * events with the same `stageProjectEvent`), the six-table cascade delete, the detail/change
  * feed shapes clients poll, and the projects_module_enabled flag.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,6 +18,8 @@ import {
   coordProjectCards,
   versions,
 } from '../../../src/db/schema.js';
+import { stageProjectEvent } from '../../../src/control-plane/state/projects.js';
+import { mutateOwnerState, requireOwnerRuntime } from '../../../src/control-plane/state/runtime.js';
 import { ApiError, ConflictError, NotFoundError } from '../../../src/http/errors.js';
 import { ProjectsService } from '../../../src/services/projects.js';
 import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
@@ -28,27 +30,6 @@ const NOW = '2026-07-20T10:00:00Z';
 const LATER = '2026-07-20T11:30:00Z';
 const FLAG = 'projects_module_enabled';
 const MANAGED_SKILL = { slug: 'coco', uri: 'skill://coco' };
-
-/**
- * db-fake mirrors the host-api services, which never call `.$returningId()`.
- * ProjectsService needs it for both the project row and every event row, so
- * surface the generated id on top of the fake's insert builder.
- */
-function withReturningId(db: DbFake): DbFake {
-  const insert = db.insert.bind(db);
-  db.insert = (table: unknown) => {
-    const builder = insert(table) as { values(vals: Row): Promise<Array<{ insertId: number }>> };
-    return {
-      values: (vals: Row) => {
-        const result = builder.values(vals);
-        return Object.assign(result, {
-          $returningId: async () => (await result).map((row) => ({ id: row.insertId })),
-        });
-      },
-    };
-  };
-  return db;
-}
 
 /**
  * db-fake's select only decodes `eq(...)`, ignores `orderBy` and hands back
@@ -194,7 +175,7 @@ function rowValue(row: Row, column: string): unknown {
 }
 
 function makeDb(): DbFake {
-  const db = withReturningId(withRichSelect(createDbFake()));
+  const db = withRichSelect(createDbFake());
   db.tables.set(coordProjects, []);
   db.tables.set(coordProjectEvents, []);
   db.tables.set(versions, []);
@@ -276,6 +257,21 @@ describe('ProjectsService on an unknown slug', () => {
   });
 });
 
+/** One event on project 1, recorded the way every project service does it. */
+async function recordEvent(
+  db: DbFake,
+  ...[type, action, entityType, entityId, payload, hostId]: [string, string, string | null, number | null, Row | null, number | null]
+): Promise<void> {
+  await mutateOwnerState(requireOwnerRuntime(db as never), {
+    kind: 'test.project_event',
+    payload: {},
+    prepare(ctx) {
+      stageProjectEvent(ctx, 1, type, action, entityType, entityId, payload, hostId);
+      return null;
+    },
+  });
+}
+
 describe('ProjectsService event sequence', () => {
   it('allocates one strictly increasing seq per mutation and refreshes updated_at', async () => {
     const db = makeDb();
@@ -285,14 +281,12 @@ describe('ProjectsService event sequence', () => {
 
     await service.updateAbout('demo', { about: { title: 'Demo' } });
     await service.updateRoster('demo', { roster_markdown: '# Roster' });
-    await service._recordEvent(1, 'note', 'create', 'note', 7, { header: 'h' }, 3);
+    await recordEvent(db, 'note', 'create', 'note', 7, { header: 'h' }, 3);
 
     expect(rowsOf(db, coordProjectEvents).map((row) => row.seq)).toEqual([1, 2, 3, 4]);
-    expect(rowsOf(db, coordProjects)[0]).toMatchObject({
-      latestEventSeq: 4,
-      createdAt: NOW,
-      updatedAt: LATER,
-    });
+    const project = rowsOf(db, coordProjects)[0]!;
+    expect(project).toMatchObject({ latestEventSeq: 4, createdAt: NOW });
+    expect(Date.parse(String(project.updatedAt))).toBe(Date.parse(LATER));
     expect((await service.listChanges('demo')).latest_seq).toBe(4);
   });
 
@@ -301,8 +295,8 @@ describe('ProjectsService event sequence', () => {
     const service = makeService(db);
     await service.create({ slug: 'demo' });
 
-    await service._recordEvent(1, 'todo', 'delete', 'todo', 42, null, null);
-    await service._recordEvent(1, 'roster', 'update', null, null, null, null);
+    await recordEvent(db, 'todo', 'delete', 'todo', 42, null, null);
+    await recordEvent(db, 'roster', 'update', null, null, null, null);
 
     expect(rowsOf(db, coordProjectEvents)[1]).toMatchObject({
       entityId: '42',
@@ -554,14 +548,17 @@ describe('ProjectsService module flag', () => {
     expect(out).toEqual({ enabled: true, updated_at: NOW, managed_skill: MANAGED_SKILL });
   });
 
-  it('updates the existing flag row instead of inserting a second', async () => {
+  it('replaces the stored flag row', async () => {
     const db = makeDb();
     db.tables.set(versions, [{ name: FLAG, version: '1', updatedAt: LATER }]);
 
     const out = await makeService(db).setEnabled(false);
 
-    expect(db.inserts).toHaveLength(0);
-    expect(rowsOf(db, versions)).toEqual([{ name: FLAG, version: '0', updatedAt: NOW }]);
+    // db-fake has no unique keys, so the stored table cannot show the replaced row; the owner's copy can.
+    expect(requireOwnerRuntime(db as never).state.snapshot().table('versions').get(FLAG)).toEqual({
+      name: FLAG, version: '0', updatedAt: NOW,
+    });
+    expect(rowsOf(db, versions).at(-1)).toMatchObject({ name: FLAG, version: '0', updatedAt: NOW });
     expect(out).toEqual({ enabled: false, updated_at: NOW, managed_skill: MANAGED_SKILL });
   });
 

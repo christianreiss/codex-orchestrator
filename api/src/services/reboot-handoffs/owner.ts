@@ -2,7 +2,6 @@ import { stagePortalEvent } from '../../control-plane/state/portal-events.js';
 import { agentRebootHandoffs } from '../../db/schema.js';
 import type { Keyring } from '../../security/keyring.js';
 import { encrypt } from '../../security/secret-box.js';
-import { sha256 } from '../../security/hash.js';
 import { NotFoundError } from '../../http/errors.js';
 import { nowIso, isoOffsetSeconds } from '../../util/timestamp.js';
 import {
@@ -15,6 +14,7 @@ import { stageUpdate } from '../../control-plane/state/rows.js';
 import { assertNoOwnedRecovery } from '../../control-plane/state/reboot.js';
 import { ownedSessionAuthority } from '../../control-plane/streams/receiver.js';
 import { active, fail, prepareSchema } from './policy.js';
+import { sha256Hex } from '../../security/hash.js';
 
 type Handoff = Readonly<StateRow<'agentRebootHandoffs'>>;
 export function ownedHandoffView(r: Handoff) {
@@ -99,7 +99,7 @@ export async function prepareOwnedReboot(
   raw: unknown,
 ) {
   const v = prepareSchema.parse(raw),
-    hash = sha256(JSON.stringify(v));
+    hash = sha256Hex(JSON.stringify(v));
   return mutateOwnerState(runtime, {
     kind: 'reboot.prepare',
     payload: { sessionId, requestId: v.request_id, hash },

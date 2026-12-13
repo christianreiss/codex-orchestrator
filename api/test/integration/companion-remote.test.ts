@@ -9,14 +9,15 @@ import {
   adminUsers,
   agentBusAddresses,
   agentEvents,
-  companionDevices,
   agentPrompts,
   companionDaemonFollows,
   companionFollows,
-  hostDaemons,
   hosts,
 } from '../../src/db/schema.js';
-import { CompanionPush } from '../../src/services/companion/push.js';
+import { OwnerCompanionPush } from '../../src/services/companion/push-owner.js';
+import { mutateOwnerState } from '../../src/control-plane/state/runtime.js';
+import { stageUpdate } from '../../src/control-plane/state/rows.js';
+import type { OwnedTableName } from '../../src/control-plane/state/catalog.js';
 import { encrypt } from '../../src/security/secret-box.js';
 import { CompanionDevices } from '../../src/services/companion/devices.js';
 import { registerAgentPortalAdminHostRoutes } from '../../src/routes/agent-portal/admin-host.js';
@@ -27,18 +28,20 @@ import { createAgentPortalService } from '../../src/services/agent-portal.js';
 import { envelopePlugin } from '../../src/http/plugins/envelope.js';
 import { SettingsService } from '../../src/services/settings.js';
 import { nowIso } from '../../src/util/timestamp.js';
+import { sqlOwner, type SqlOwner } from '../helpers/test-owner.js';
 
 const handle = await getTestDb();
 describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
-  const ctx = {
-    db: handle ? handle.db : null!,
-    env: { ...loadTestEnv(), PUBLIC_BASE_URL: 'https://fleet.example' },
-    keyring: testKeyring(),
-  };
-  const daemon = new HostDaemonService(ctx);
-  const portal = createAgentPortalService(ctx.db, ctx.env, ctx.keyring);
-  const devices = new CompanionDevices(ctx);
+  const raw = handle?.db as NonNullable<typeof handle>['db'];
+  const instance = randomUUID();
+  let owner: SqlOwner, ctx: { db: SqlOwner['db']; env: ReturnType<typeof loadTestEnv>; keyring: ReturnType<typeof testKeyring> };
+  let daemon: HostDaemonService, portal: ReturnType<typeof createAgentPortalService>, devices: CompanionDevices;
+  let connected: { detach(): void };
   const app = Fastify();
+  const attachDaemon = () => owner.presence.attach({ connectionId: randomUUID(), hostId, username: 'root', scope: { topic: 'daemon', native_instance_id: instance } });
+  /** Changes a stored row the way another owner command would: memory and MySQL together. */
+  const patch = (table: OwnedTableName, key: string | number, set: Record<string, unknown>) =>
+    mutateOwnerState(owner.runtime, { kind: 'test.patch', payload: {}, prepare(c) { stageUpdate(c, table, key, set); return null; } });
   let userId: number, hostId: number, generation: string, token: string, deviceId: string;
   let logical: string, firstPortal: string, address: string;
   const headers = () => ({ authorization: `Bearer ${token}` });
@@ -51,7 +54,7 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
   beforeAll(async () => {
     await runMigrations(handle!.pool, { appliedBy: 'companion-remote-test' });
     const unique = randomUUID();
-    const [u] = await ctx.db
+    const [u] = await raw
       .insert(adminUsers)
       .values({
         name: unique,
@@ -64,7 +67,7 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
         updatedAt: nowIso(),
       });
     userId = u.insertId;
-    const [h] = await ctx.db
+    const [h] = await raw
       .insert(hosts)
       .values({
         fqdn: `${unique}.test`,
@@ -80,6 +83,11 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
         updatedAt: nowIso(),
       });
     hostId = h.insertId;
+    owner = await sqlOwner(raw);
+    ctx = { db: owner.db, env: { ...loadTestEnv(), PUBLIC_BASE_URL: 'https://fleet.example' }, keyring: testKeyring() };
+    daemon = new HostDaemonService(ctx);
+    portal = createAgentPortalService(ctx.db, ctx.env, ctx.keyring);
+    devices = new CompanionDevices(ctx);
     await new SettingsService(ctx.db).setFlag('agent_messaging_enabled', true);
     await portal.setEnabled(true);
     await daemon.configure(
@@ -88,13 +96,14 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
     );
     generation = (
       await daemon.connect(hostId, {
-        instance_id: randomUUID(),
+        instance_id: instance,
         username: 'root',
         version: 'test',
         engines: ['codex', 'claude', 'grok', 'kimi'],
         error: null,
       })
     ).generation;
+    connected = attachDaemon();
     const connection = await devices.exchange(
       JSON.parse((await devices.pair(userId)).qr).token,
       'Test phone',
@@ -110,22 +119,25 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
   afterAll(async () => {
     await app.close();
     await devices.revoke(userId, deviceId);
-    await ctx.db.delete(hosts).where(eq(hosts.id, hostId));
-    await ctx.db.delete(adminUsers).where(eq(adminUsers.id, userId));
+    owner.close();
+    await raw.delete(hosts).where(eq(hosts.id, hostId));
+    await raw.delete(adminUsers).where(eq(adminUsers.id, userId));
     await handle?.pool.end();
   });
-  it('rejects stale/offline hosts and engines outside the assignment before creating work', async () => {
-    const cfg = await daemon.settings(hostId);
-    await ctx.db.update(hostDaemons).set({ runtime: { ...cfg.runtime!, connected: false } }).where(eq(hostDaemons.hostId, hostId));
+  it('rejects offline hosts and engines outside the assignment before creating work', async () => {
+    connected.detach();
     const offline = await app.inject({ method: 'POST', url: '/companion/v1/daemon-sessions', headers: headers(), payload: request() });
     expect(offline.statusCode).toBe(409);
     expect(offline.json().code).toBe('daemon_unreachable');
-    await ctx.db.update(hostDaemons).set({ runtime: { ...cfg.runtime!, heartbeat_at: new Date(Date.now() - 90_000).toISOString() } }).where(eq(hostDaemons.hostId, hostId));
-    expect((await app.inject({ method: 'POST', url: '/companion/v1/daemon-sessions', headers: headers(), payload: request() })).statusCode).toBe(409);
-    await ctx.db.update(hostDaemons).set({ runtime: cfg.runtime }).where(eq(hostDaemons.hostId, hostId));
-    await ctx.db.update(hosts).set({ engines: 'codex' }).where(eq(hosts.id, hostId));
+    connected = attachDaemon();
+    // The connection counts, not the age of the last heartbeat.
+    const cfg = await daemon.settings(hostId);
+    await patch('hostDaemons', hostId, { runtime: { ...cfg.runtime!, heartbeat_at: new Date(Date.now() - 90_000).toISOString() } });
+    const cards = (await app.inject({ url: '/companion/v1/hosts', headers: headers() })).json().data.hosts;
+    expect(cards.find((h: { host_id: number }) => h.host_id === hostId)).toMatchObject({ startable: true, free_slots: 1 });
+    await patch('hosts', hostId, { engines: 'codex' });
     expect((await app.inject({ method: 'POST', url: '/companion/v1/daemon-sessions', headers: headers(), payload: { ...request(), engine: 'claude' } })).statusCode).toBe(403);
-    await ctx.db.update(hosts).set({ engines: 'codex,claude,grok,kimi' }).where(eq(hosts.id, hostId));
+    await patch('hosts', hostId, { engines: 'codex,claude,grok,kimi' });
   });
   it('starts contact once, follows before registration and rejects occupied slots', async () => {
     const payload = request();
@@ -138,7 +150,7 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
     expect(responses[0]!.json()).toEqual(responses[1]!.json());
     logical = responses[0]!.json().data.session_id;
     expect(
-      await ctx.db
+      await raw
         .select()
         .from(companionDaemonFollows)
         .where(eq(companionDaemonFollows.daemonSessionId, logical)),
@@ -172,8 +184,8 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
   it('binds the first real Portal greeting and keeps it writable after the process ends', async () => {
     const op = (await daemon.offer(hostId, generation))!;
     await daemon.accept(hostId, op.operation_id, op.claim_id);
-    const host = await daemon.host(hostId) as typeof hosts.$inferSelect;
-    const registered = await portal.registerAgent(host, {
+    const [host] = await handle!.db.select().from(hosts).where(eq(hosts.id, hostId));
+    const registered = await portal.registerAgent(host!, {
       engine: 'codex',
       username: 'root',
       cwd: '/tmp',
@@ -183,9 +195,9 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
     if (!registered.enabled) throw new Error('Portal disabled');
     firstPortal = registered.session_id;
     address = randomUUID();
-    await ctx.db
-      .insert(agentBusAddresses)
-      .values({
+    const mailbox: typeof agentBusAddresses.$inferSelect = {
+        enabled: 1, bindingGeneration: 1, continuity: 'native', readiness: 'offline', currentSessionId: null, archivedAt: null,
+        displayAlias: null, adapterProtocol: null, adapterCapabilities: null, receiveHeartbeatAt: null,
         id: address,
         address: `agent:${address}`,
         launchName: 'Testname',
@@ -198,10 +210,11 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
         lastSeenAt: nowIso(),
         createdAt: nowIso(),
         updatedAt: nowIso(),
-      });
+      };
+    await mutateOwnerState(owner.runtime, { kind: 'test.mailbox', payload: {}, prepare(c) { c.draft.upsert('agentBusAddresses', mailbox); c.write((tx) => tx.insert(agentBusAddresses).values(mailbox)); return null; } });
     await daemon.bind(hostId, op.operation_id, op.claim_id, firstPortal, address);
     expect(
-      await ctx.db.select().from(companionFollows).where(eq(companionFollows.sessionId, firstPortal)),
+      await raw.select().from(companionFollows).where(eq(companionFollows.sessionId, firstPortal)),
     ).toHaveLength(1);
     await portal.addAgentEvent(
       firstPortal,
@@ -234,7 +247,7 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
       liveness: 'sleeping',
     });
     expect((await snapshot()).some((s) => s.id === firstPortal)).toBe(false);
-    const [nativeAddress] = await ctx.db.select().from(agentBusAddresses).where(eq(agentBusAddresses.id, address));
+    const [nativeAddress] = await raw.select().from(agentBusAddresses).where(eq(agentBusAddresses.id, address));
     expect(nativeAddress?.lastUpstreamSessionId).toBe('native-test');
   });
   it('resumes the same transcript and replays a lost send response even after acceptance', async () => {
@@ -252,14 +265,14 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
     expect(op.upstream_session_id).toBe('native-test');
     await daemon.accept(hostId, op.operation_id, op.claim_id);
     expect((await send()).json()).toEqual(first.json());
-    const host = await daemon.host(hostId) as typeof hosts.$inferSelect;
+    const [stored] = await raw.select().from(hosts).where(eq(hosts.id, hostId));
     const registration = { engine: 'codex', username: 'root', cwd: '/tmp',
       invocation_kind: 'peer_delivery', upstream_session_id: 'native-test', resumed: true,
       session_id: randomUUID(), bridge_token: randomBytes(32).toString('base64url'),
       daemon_operation_id: op.operation_id, daemon_claim_id: op.claim_id,
       agent_address: `agent:${address}`, binding_generation: op.binding_generation, continuity: 'native' };
     const register = () => app.inject({ method: 'POST', url: '/host/agent-sessions',
-      headers: { 'x-api-key': host.apiKey }, payload: registration });
+      headers: { 'x-api-key': stored!.apiKey }, payload: registration });
     const response = await register();
     expect(response.statusCode, response.body).toBe(200);
     const reg = response.json();
@@ -311,18 +324,15 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
       });
     expect((await reply()).statusCode).toBe(202);
     expect((await reply()).statusCode).toBe(202);
-    expect((await ctx.db.select().from(agentPrompts).where(eq(agentPrompts.id, prompt.id)))[0]?.status).toBe(
+    expect((await raw.select().from(agentPrompts).where(eq(agentPrompts.id, prompt.id)))[0]?.status).toBe(
       'answered',
     );
   });
   it('sends push to the logical conversation including the first genuine reply', async () => {
-    const events = await ctx.db.select().from(agentEvents).where(eq(agentEvents.sessionId, firstPortal));
+    const events = await raw.select().from(agentEvents).where(eq(agentEvents.sessionId, firstPortal));
     const greeting = events.find((e) => e.eventType === 'assistant_message')!;
-    await ctx.db
-      .update(companionDevices)
-      .set({ fcmTokenEnc: encrypt('test-token', ctx.keyring), eventCursor: greeting.id - 1 })
-      .where(eq(companionDevices.id, deviceId));
-    const worker = new CompanionPush({
+    await patch('companionDevices', deviceId, { fcmTokenEnc: encrypt('test-token', ctx.keyring), eventCursor: greeting.id - 1 });
+    const worker = new OwnerCompanionPush({
       ...ctx,
       env: {
         ...ctx.env,
@@ -331,7 +341,10 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
       },
     });
     const send = vi.spyOn(worker.transport, 'send').mockResolvedValue('sent');
-    await worker.tick();
+    const due = () => worker.obligations(owner.runtime.state.snapshot()).filter((w) => w.dueAt <= Date.now() && !w.key.startsWith('quota:'));
+    for (let work = due(); work.length; work = due()) for (const item of work) await worker.run(item);
+    for (const job of owner.runtime.state.snapshot().table('companionNotifications').all())
+      if (job.state === 'outbox') await worker.effect({ id: randomUUID(), target: job.id, payload: {} });
     expect(
       send.mock.calls.some(
         ([, data]) =>
@@ -341,7 +354,7 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
       ),
     ).toBe(true);
     send.mockRestore();
-    await ctx.db.update(companionDevices).set({ fcmTokenEnc: null }).where(eq(companionDevices.id, deviceId));
+    await patch('companionDevices', deviceId, { fcmTokenEnc: null });
     const card = (await snapshot()).find((s) => s.id === logical)!;
     const read = await app.inject({
       method: 'POST',
@@ -354,7 +367,7 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
     expect((await snapshot()).find(s => s.id === logical)).toMatchObject({ read_cursor: card.reply_cursor, unread_reply_count: 0 });
   });
   it('does not expose transcript or start rights after a role downgrade', async () => {
-    await ctx.db.update(adminUsers).set({ accessLevel: 'viewer' }).where(eq(adminUsers.id, userId));
+    await patch('adminUsers', userId, { accessLevel: 'viewer' });
     expect(
       (
         await app.inject({
@@ -368,6 +381,6 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
     expect(
       (await app.inject({ url: `/companion/v1/agents/${logical}/events`, headers: headers() })).statusCode,
     ).toBe(403);
-    await ctx.db.update(adminUsers).set({ accessLevel: 'owner' }).where(eq(adminUsers.id, userId));
+    await patch('adminUsers', userId, { accessLevel: 'owner' });
   });
 });

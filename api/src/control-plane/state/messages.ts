@@ -6,9 +6,9 @@ import {
   type AgentBusMessage,
 } from '../../db/schema.js';
 import { ConflictError } from '../../http/errors.js';
-import { sha256 } from '../../security/hash.js';
 import { SERVER_ADDRESS_ID, SERVER_PUBLICATION_TOPIC } from '../../services/agent-messaging/groups.js';
 import type { OwnerMutationContext } from './runtime.js';
+import { sha256Hex } from '../../security/hash.js';
 
 /** New messages enter RAM only after MySQL returns their global dispatch order. */
 export function stageQueuedMessage(
@@ -120,7 +120,7 @@ export function stageServerAddress(context: OwnerMutationContext, now: string): 
     engine: 'server',
     username: 'Server',
     cwd: '/',
-    cwdHash: sha256('/'),
+    cwdHash: sha256Hex('/'),
     enabled: 1,
     currentSessionId: null,
     lastUpstreamSessionId: null,

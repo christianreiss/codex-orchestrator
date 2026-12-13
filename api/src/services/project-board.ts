@@ -1,7 +1,6 @@
 import {persistAuditLog} from './audit-log.js';
-import type { AnyMySqlTable } from 'drizzle-orm/mysql-core';
 import { currentNativePrincipal, type NativePrincipal } from '../control-plane/state/native-principal.js';
-import { ownedBridge } from '../control-plane/state/messaging.js';
+import { ownedNativeSession } from '../control-plane/state/messaging.js';
 import { nativeClaimAttachment } from '../control-plane/state/resource-claims.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ownerRuntimeFor, mutateOwnerState, type OwnerMutationContext } from '../control-plane/state/runtime.js';
@@ -11,17 +10,20 @@ import type { Json } from '../control-plane/commands.js';
 import { ownerPresence } from '../control-plane/presence.js';
 import { readWorkspace } from './agent-messaging/workspace.js';
 const boardCommand = new AsyncLocalStorage<OwnerMutationContext>();
+const activeCommand = (): OwnerMutationContext => {
+  const context = boardCommand.getStore();
+  if (!context) throw new Error('Project board writes need an owner command');
+  return context;
+};
 const boardPrincipals = new WeakMap<OwnerMutationContext,NativePrincipal>();
 /**
  * The project board: cards as the unit of coordinated work, with claim/lease
  * semantics mirroring the Git Director.
  *
- * A todo is a checkbox. A card is a claim — it records who is working on it, in
- * what capacity, since when, and until when. That last part is the whole point:
- * an agent that dies mid-task calls nothing, and a flat list has no way to
- * notice. Here the claim expires, and where Agent Messaging bound an address to
- * it the board can see the agent is gone within seconds instead of waiting out a
- * TTL.
+ * A todo is a checkbox. A card is a claim: it records who is working on it, in
+ * what capacity and since when. The claim belongs to the native process that took
+ * it. When that process is gone the board shows the claim as uncertain at once,
+ * which a flat list cannot; it stays until somebody releases it.
  *
  * ADVISORY, like everything else the orchestrator says about machines it cannot
  * see. Moving a card into a lane your role does not match still moves the card;
@@ -54,42 +56,29 @@ const boardPrincipals = new WeakMap<OwnerMutationContext,NativePrincipal>();
  * activity reaches the `project_changes` poll agents already run, and the board
  * needs no history table of its own.
  */
-import { randomUUID, createHash } from 'node:crypto';
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import {
-  agentBusAddresses,
-  agentSessions,
   coordProjectBoardColumns,
   coordProjectBoards,
   coordProjectCards,
   coordProjectCardDeps,
   coordProjectEvents,
-  coordProjects,
-  hosts,
   type CoordProjectBoardColumn,
   type CoordProjectCard,
   type Host,
 } from '../db/schema.js';
 import { ConflictError, NotFoundError, ValidationError } from '../http/errors.js';
-import { isoOffsetSeconds, nowIso, parseIso } from '../util/timestamp.js';
+import { isoOffsetSeconds, nowIso } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 import type { SettingsService } from './settings.js';
 import type { HostProjectsService, ProjectEventTx } from './host-projects.js';
 import { normalizeProjectBoardRole, PROJECT_BOARD_ROLES } from './project-board-roles.js';
-import { AGENT_PRESENCE_FRESH_SECONDS, deriveAddressPresence, isPresent } from './agent-presence.js';
+import { sha256Hex } from '../security/hash.js';
 
 /** The `versions` row that switches the whole module on. Absent means off. */
 export const PROJECT_BOARD_ENABLED_FLAG = 'project_board_enabled';
-
-/**
- * How long a claim survives without being renewed. Renewal is implicit: any call
- * naming the card by its holder pushes it out again, so an agent that keeps
- * working keeps its card without a heartbeat of its own. Thirty minutes is long
- * enough that a slow build does not lose a card and short enough that a crashed
- * agent with no bound address does not wedge one for a shift.
- */
-export const CARD_CLAIM_TTL_SECONDS = 1800;
 
 export const DEFAULT_BOARD_SLUG = 'default';
 
@@ -250,9 +239,6 @@ export function normalizeDependsOn(value: unknown): number[] | null {
   return out;
 }
 
-export function sha256(value: string): string {
-  return createHash('sha256').update(value).digest('hex');
-}
 
 export interface Advisory {
   code: string;
@@ -282,25 +268,6 @@ export function normalizeCardRef(raw: unknown): { id: string | null; number: num
   return { id: null, number: null };
 }
 
-export interface ClaimState {
-  role: string | null;
-  hostId: number | null;
-  username: string | null;
-  worktreeHash: string | null;
-  clientRequestId: string | null;
-  claimedAt: string | null;
-  expiresAt: string | null;
-  releasedAt: string | null;
-  ownershipMode?: string;
-}
-
-export interface ClaimRequester {
-  hostId: number | null;
-  username: string | null;
-  worktreeHash: string | null;
-  clientRequestId: string | null;
-}
-
 export type ClaimDecision =
   /** Nobody holds it. */
   | { outcome: 'granted' }
@@ -311,45 +278,9 @@ export type ClaimDecision =
   /** Somebody else holds it, and the board will not say otherwise. */
   | { outcome: 'held' };
 
-/** A claim is live while it has not been released and has not run out. */
-export function claimIsLive(state: ClaimState | null, now: string): boolean {
-  if (!state || state.releasedAt || !state.claimedAt) return false;
-  if (state.ownershipMode === 'connection') return true;
-  if (!state.expiresAt) return false;
-  const expires = parseIso(state.expiresAt);
-  const at = parseIso(now);
-  if (!expires || !at) return false;
-  return expires.getTime() > at.getTime();
-}
-
-/**
- * Who gets the card. The `retry` arm exists for the same reason
- * `uq_git_merge_requests_client` does: MCP tool calls get retried and models
- * re-call tools on ambiguous results, and without it a retry reads as a second
- * contender for a card the caller already holds. It is honoured only against a
- * LIVE claim, so a stale request id cannot resurrect one that was released.
- */
-export function resolveClaim(
-  state: ClaimState | null,
-  requester: ClaimRequester,
-  now: string,
-): ClaimDecision {
-  if (!claimIsLive(state, now)) return { outcome: 'granted' };
-  const live = state!;
-  if (
-    requester.clientRequestId &&
-    live.clientRequestId &&
-    requester.clientRequestId === live.clientRequestId
-  ) {
-    return { outcome: 'retry' };
-  }
-  const sameActor =
-    live.hostId !== null &&
-    live.hostId === requester.hostId &&
-    (live.username ?? null) === (requester.username ?? null) &&
-    (live.worktreeHash ?? null) === (requester.worktreeHash ?? null);
-  return sameActor ? { outcome: 'renewed' } : { outcome: 'held' };
-}
+/** A claim is live until it is released. */
+export const claimIsLive = (card: Pick<CoordProjectCard, 'claimedAt' | 'claimReleasedAt'>): boolean =>
+  Boolean(card.claimedAt && !card.claimReleasedAt);
 
 export interface AdvisoryColumn {
   key: string;
@@ -603,9 +534,9 @@ const boardTables={coordProjectBoards,coordProjectBoardColumns,coordProjectCards
 export class ProjectBoardService {
   private readonly now: () => string;
   private nativeProof(actor:CardActor,supplied?:NativePrincipal){
-    const owner=ownerRuntimeFor(this.deps.db)!;const principal=supplied??(boardCommand.getStore()?boardPrincipals.get(boardCommand.getStore()!):undefined)??currentNativePrincipal();
+    const owner=ownerRuntimeFor(this.deps.db);const principal=supplied??(boardCommand.getStore()?boardPrincipals.get(boardCommand.getStore()!):undefined)??currentNativePrincipal();
     if(!principal)throw new ConflictError('Authenticated native session required for card ownership','card_identity_required');
-    const {session}=ownedBridge(owner.state.snapshot(),principal.sessionId,principal.bridgeToken);
+    const {session}=ownedNativeSession(owner.state.snapshot(),principal.sessionId,principal.bridgeToken);
     // The session's location is its bound workspace (agent_context_update rebinds
     // it; session.cwd stays the launch directory), resolved exactly as the Git
     // Director does. A bound session may name its checkout root or its cwd.
@@ -617,15 +548,15 @@ export class ProjectBoardService {
     actor.username=session.username;actor.worktreePath=worktree;actor.engine=session.engine;
     return {session,instance:attachment.scope.native_instance_id};
   }
-  private claimConnected(card:CoordProjectCard):boolean{const owner=ownerRuntimeFor(this.deps.db);if(!owner||!card.claimSessionId||card.claimBindingGeneration===null||!card.claimNativeInstanceId)return false;return ownerPresence(owner).session(card.claimSessionId,card.claimBindingGeneration,'session').some(a=>a.scope.native_instance_id===card.claimNativeInstanceId);}
-  private snapshot(){const context=boardCommand.getStore();if(context)return context.draft.view();const owner=ownerRuntimeFor(this.deps.db);owner?.assertOwner();return owner?.state.snapshot();}
-  private async insertRow<K extends 'coordProjectBoards'|'coordProjectBoardColumns'|'coordProjectCards'|'coordProjectCardDeps'>(tx:ProjectBoardDb,name:K,values:typeof boardTables[K]['$inferInsert']):Promise<void>{
-    const ctx=boardCommand.getStore();if(!ctx){await tx.insert(boardTables[name] as typeof coordProjectCards).values(values as typeof coordProjectCards.$inferInsert);return;}
-    const defaults=name==='coordProjectCards'?{claimRole:null,claimedByHostId:null,claimedByUsername:null,claimedWorktreePath:null,claimedWorktreeHash:null,claimedAgentBusAddressId:null,claimClientRequestId:null,claimedAt:null,claimExpiresAt:null,claimReleasedAt:null,claimReleaseReason:null,dueAt:null,claimOwnershipMode:'connection',claimSessionId:null,claimBindingGeneration:null,claimNativeInstanceId:null,claimUncertaintyReason:null}:{};
+  private claimConnected(card:CoordProjectCard):boolean{const owner=ownerRuntimeFor(this.deps.db);if(!card.claimSessionId||card.claimBindingGeneration===null||!card.claimNativeInstanceId)return false;return ownerPresence(owner).session(card.claimSessionId,card.claimBindingGeneration,'session').some(a=>a.scope.native_instance_id===card.claimNativeInstanceId);}
+  private snapshot(){const context=boardCommand.getStore();if(context)return context.draft.view();const owner=ownerRuntimeFor(this.deps.db);owner.assertOwner();return owner.state.snapshot();}
+  private async insertRow<K extends 'coordProjectBoards'|'coordProjectBoardColumns'|'coordProjectCards'|'coordProjectCardDeps'>(name:K,values:typeof boardTables[K]['$inferInsert']):Promise<void>{
+    const ctx=activeCommand();
+    const defaults=name==='coordProjectCards'?{claimRole:null,claimedByHostId:null,claimedByUsername:null,claimedWorktreePath:null,claimedWorktreeHash:null,claimedAgentBusAddressId:null,claimClientRequestId:null,claimedAt:null,claimReleasedAt:null,claimReleaseReason:null,dueAt:null,claimSessionId:null,claimBindingGeneration:null,claimNativeInstanceId:null,claimUncertaintyReason:null}:{};
     ctx.draft.upsert(name,{...defaults,...values} as never);ctx.write(async owned=>owned.insert(boardTables[name] as typeof coordProjectCards).values(values as typeof coordProjectCards.$inferInsert));
   }
-  private async updateRow<K extends 'coordProjectBoards'|'coordProjectBoardColumns'|'coordProjectCards'>(tx:ProjectBoardDb,name:K,id:string,patch:Partial<typeof boardTables[K]['$inferSelect']>):Promise<void>{const ctx=boardCommand.getStore();if(ctx){stageUpdate(ctx,name,id,patch as never);return;}await tx.update(boardTables[name] as AnyMySqlTable).set(patch).where(eq(boardTables[name].id,id));}
-  private async deleteDependencies(tx:ProjectBoardDb,field:'cardId'|'dependsOnCardId',id:string):Promise<void>{const ctx=boardCommand.getStore();if(ctx){for(const row of ctx.draft.table('coordProjectCardDeps').all())if(row[field]===id)stageDelete(ctx,'coordProjectCardDeps',row.id);return;}await tx.delete(coordProjectCardDeps).where(eq(coordProjectCardDeps[field],id));}
+  private async updateRow<K extends 'coordProjectBoards'|'coordProjectBoardColumns'|'coordProjectCards'>(name:K,id:string,patch:Partial<typeof boardTables[K]['$inferSelect']>):Promise<void>{const ctx=activeCommand();stageUpdate(ctx,name,id,patch as never);return;}
+  private async deleteDependencies(field:'cardId'|'dependsOnCardId',id:string):Promise<void>{const ctx=activeCommand();for(const row of ctx.draft.table('coordProjectCardDeps').all())if(row[field]===id)stageDelete(ctx,'coordProjectCardDeps',row.id);return;}
 
 
   constructor(private readonly deps: ProjectBoardServiceDeps) {
@@ -646,44 +577,14 @@ export class ProjectBoardService {
 
   async adminState(): Promise<ProjectBoardModuleState> {
     const meta = await this.requireSettings().getWithMeta(PROJECT_BOARD_ENABLED_FLAG);
-    const boardRows = this.snapshot()?.table('coordProjectBoards').all().filter(row=>!row.archivedAt) ?? await this.deps.db
-      .select({ id: coordProjectBoards.id })
-      .from(coordProjectBoards)
-      .where(isNull(coordProjectBoards.archivedAt));
-    const cardRows = this.snapshot()?.table('coordProjectCards').all() ?? await this.deps.db
-      .select({
-        id: coordProjectCards.id,
-        claimedAt: coordProjectCards.claimedAt,
-        claimExpiresAt: coordProjectCards.claimExpiresAt,
-        claimReleasedAt: coordProjectCards.claimReleasedAt,
-        claimedAgentBusAddressId: coordProjectCards.claimedAgentBusAddressId,
-        archivedAt: coordProjectCards.archivedAt,
-      })
-      .from(coordProjectCards);
-    const now = this.now();
+    const boardRows = this.snapshot().table('coordProjectBoards').all().filter(row=>!row.archivedAt);
+    const cardRows = this.snapshot().table('coordProjectCards').all();
     const live = cardRows.filter((row) => !row.archivedAt);
-    const dead = await this.deadAddressIds(this.deps.db,
-      live.map((row) => row.claimedAgentBusAddressId).filter((id): id is string => Boolean(id)), now);
     return {
       enabled: await this.getEnabled(),
       boards: boardRows.length,
       cards: live.length,
-      claimed: live.filter((row) =>
-        !(row.claimedAgentBusAddressId && dead.has(row.claimedAgentBusAddressId)) && claimIsLive(
-          {
-            role: null,
-            hostId: null,
-            username: null,
-            worktreeHash: null,
-            clientRequestId: null,
-            claimedAt: row.claimedAt,
-            expiresAt: row.claimExpiresAt,
-            releasedAt: row.claimReleasedAt,
-            ownershipMode: ownerRuntimeFor(this.deps.db)?'connection':'timed',
-          },
-          now,
-        ),
-      ).length,
+      claimed: live.filter(claimIsLive).length,
       updated_at: meta.updatedAt,
     };
   }
@@ -707,45 +608,34 @@ export class ProjectBoardService {
    * entry point gets the same board whether or not anyone remembered.
    */
   private async ensureBoard(
-    tx: ProjectBoardDb,
     project: ProjectRow,
     now: string,
     template: string = DEFAULT_BOARD_TEMPLATE,
   ): Promise<{ boardId: string; columns: ColumnRow[] }> {
-    const existing = this.snapshot()?.table('coordProjectBoards').all().filter(row=>row.projectId===project.id&&row.slug===DEFAULT_BOARD_SLUG) ?? await tx
-      .select()
-      .from(coordProjectBoards)
-      .where(
-        and(
-          eq(coordProjectBoards.projectId, project.id),
-          eq(coordProjectBoards.slug, DEFAULT_BOARD_SLUG),
-        ),
-      )
-      .limit(1);
+    const existing = this.snapshot().table('coordProjectBoards').all().filter(row=>row.projectId===project.id&&row.slug===DEFAULT_BOARD_SLUG);
 
     let boardId = existing[0]?.id ?? null;
     if (!boardId) {
       boardId = randomUUID();
-      await this.insertRow(tx, 'coordProjectBoards', {
+      await this.insertRow('coordProjectBoards', {
         id: boardId,
         projectId: project.id,
         slug: DEFAULT_BOARD_SLUG,
         title: 'Board',
         nextCardNumber: 1,
-        claimTtlSeconds: null,
         archivedAt: null,
         createdAt: now,
         updatedAt: now,
       });
     }
 
-    let columns = await this.fetchColumns(tx, boardId);
+    let columns = await this.fetchColumns(boardId);
     if (columns.length === 0) {
       const seeds = BOARD_TEMPLATES[template] ?? SEEDED_COLUMNS;
       const ids = new Map<string, string>();
       for (const seed of seeds) ids.set(seed.key, randomUUID());
       for (const [position, seed] of seeds.entries()) {
-        await this.insertRow(tx, 'coordProjectBoardColumns', {
+        await this.insertRow('coordProjectBoardColumns', {
           id: ids.get(seed.key)!,
           boardId,
           projectId: project.id,
@@ -762,7 +652,7 @@ export class ProjectBoardService {
           updatedAt: now,
         });
       }
-      columns = await this.fetchColumns(tx, boardId);
+      columns = await this.fetchColumns(boardId);
     }
     return { boardId, columns };
   }
@@ -781,10 +671,7 @@ export class ProjectBoardService {
   async provisionBoard(slug: string, template: string): Promise<void> {
     const project = await this.deps.projects.requireProject(slug);
     const now = this.now();
-    const owner=ownerRuntimeFor(this.deps.db);if(owner){await mutateOwnerState(owner,{kind:'project.board.provision',payload:{slug,template},prepare:ctx=>boardCommand.run(ctx,async()=>{await this.ensureBoard(this.deps.db,project,now,template);return null;})});return;}
-    await this.deps.db.transaction(async (tx) => {
-      await this.ensureBoard(tx as ProjectBoardDb, project, now, template);
-    });
+    const owner=ownerRuntimeFor(this.deps.db);await mutateOwnerState(owner,{kind:'project.board.provision',payload:{slug,template},prepare:ctx=>boardCommand.run(ctx,async()=>{await this.ensureBoard(project,now,template);return null;})});return;
   }
 
   /**
@@ -795,15 +682,11 @@ export class ProjectBoardService {
    * (the dependency was deleted) is dropped rather than blocking forever.
    */
   private async loadReadiness(
-    tx: ProjectBoardDb,
     projectId: number,
     cards: CoordProjectCard[],
     columns: ColumnRow[],
   ): Promise<CardReadiness> {
-    const edges = this.snapshot()?.table('coordProjectCardDeps').all().filter(row=>row.projectId===projectId) ?? await tx
-      .select()
-      .from(coordProjectCardDeps)
-      .where(eq(coordProjectCardDeps.projectId, projectId));
+    const edges = this.snapshot().table('coordProjectCardDeps').all().filter(row=>row.projectId===projectId);
     if (edges.length === 0) return EMPTY_READINESS;
 
     const byId = new Map(cards.map((card) => [card.id, card]));
@@ -842,7 +725,7 @@ export class ProjectBoardService {
     card: CoordProjectCard,
     dependsOnNumbers: number[],
   ): Promise<void> {
-    const cards = await this.cardsOf(ctx.tx, ctx.project.id);
+    const cards = await this.cardsOf(ctx.project.id);
     const byNumber = new Map(cards.map((entry) => [Number(entry.cardNumber), entry]));
 
     const targets: CoordProjectCard[] = [];
@@ -859,10 +742,7 @@ export class ProjectBoardService {
       targets.push(target);
     }
 
-    const edges = this.snapshot()?.table('coordProjectCardDeps').all().filter(row=>row.projectId===ctx.project.id) ?? await ctx.tx
-      .select()
-      .from(coordProjectCardDeps)
-      .where(eq(coordProjectCardDeps.projectId, ctx.project.id));
+    const edges = this.snapshot().table('coordProjectCardDeps').all().filter(row=>row.projectId===ctx.project.id);
 
     // The graph as it will be once this write lands: this card's edges replaced,
     // everybody else's kept.
@@ -884,9 +764,9 @@ export class ProjectBoardService {
       });
     }
 
-    await this.deleteDependencies(ctx.tx, 'cardId', card.id);
+    await this.deleteDependencies('cardId', card.id);
     for (const target of targets) {
-      await this.insertRow(ctx.tx, 'coordProjectCardDeps', {
+      await this.insertRow('coordProjectCardDeps', {
         id: randomUUID(),
         projectId: ctx.project.id,
         cardId: card.id,
@@ -896,14 +776,8 @@ export class ProjectBoardService {
     }
   }
 
-  private async fetchColumns(tx: ProjectBoardDb, boardId: string): Promise<ColumnRow[]> {
-    const state=this.snapshot();if(state)return [...state.table('coordProjectBoardColumns').all()].filter(row=>row.boardId===boardId).sort((a,b)=>a.position-b.position);
-    const rows = await tx
-      .select()
-      .from(coordProjectBoardColumns)
-      .where(eq(coordProjectBoardColumns.boardId, boardId))
-      .orderBy(asc(coordProjectBoardColumns.position));
-    return [...rows].sort((a, b) => a.position - b.position);
+  private async fetchColumns(boardId: string): Promise<ColumnRow[]> {
+    const state=this.snapshot();return [...state.table('coordProjectBoardColumns').all()].filter(row=>row.boardId===boardId).sort((a,b)=>a.position-b.position);
   }
 
   /**
@@ -921,203 +795,14 @@ export class ProjectBoardService {
     return column;
   }
 
-  // ── claim sweep ───────────────────────────────────────────────────────────
-
-  /**
-   * Reclaim the cards forgotten clients left claimed, and record that they were
-   * forgotten rather than finished.
-   *
-   * An agent that vanishes mid-card is the normal case: a closed terminal, a
-   * killed wrapper, a session that simply ended. None of those release anything.
-   * Two independent signals, and using only the second is the mistake to avoid:
-   *
-   *  1. **Definitive death.** Where Agent Messaging bound an address to the
-   *     claim, `agent_bus_addresses.current_session_id` is NULL exactly when no
-   *     wrapper is attached. That is the fleet's own liveness, reused rather
-   *     than reinvented, and it frees the card in seconds.
-   *  2. **Silence.** With Agent Messaging off there is no address to ask, so the
-   *     TTL is all that is left. It is the fallback, never the primary.
-   *
-   * A bound-and-live agent whose claim has NOT expired is never touched, and
-   * neither is one that is quietly working between calls — its next call renews
-   * it. Reclaims DO record an event, unlike refused claims: they are rare, and a
-   * card that silently became free reads as one nobody ever wanted.
-   */
-  private async sweepClaims(
-    tx: ProjectEventTx,
-    project: ProjectRow,
-    now: string,
-  ): Promise<CoordProjectCard[]> {
-    const candidates = (
-      await tx
-        .select()
-        .from(coordProjectCards)
-        .where(and(eq(coordProjectCards.projectId, project.id), isNull(coordProjectCards.claimReleasedAt)))
-    ).filter((card) => card.claimedAt !== null && card.claimReleasedAt === null);
-    if (candidates.length === 0) return [];
-
-    const boundIds = candidates
-      .map((card) => card.claimedAgentBusAddressId)
-      .filter((id): id is string => typeof id === 'string' && id.length > 0);
-    const dead = await this.deadAddressIds(tx, boundIds, now);
-
-    const reclaimed: CoordProjectCard[] = [];
-    for (const card of candidates) {
-      const bound = card.claimedAgentBusAddressId;
-      const isDead = bound !== null && dead.has(bound);
-      const expired = !claimIsLive(this.claimStateOf(card), now);
-      if (!isDead && !expired) continue;
-      const reason = isDead
-        ? 'Claim reclaimed: the holding agent is no longer running.'
-        : 'Claim expired: it was never renewed and never released.';
-      await this.updateRow(tx, 'coordProjectCards', card.id, { claimReleasedAt: now, claimReleaseReason: reason, updatedAt: now });
-      reclaimed.push({ ...card, claimReleasedAt: now, claimReleaseReason: reason });
-      await this.deps.projects._recordEventTx(
-        tx,
-        project,
-        'card',
-        'claim_expired',
-        'card',
-        card.id,
-        {
-          card_id: card.id,
-          card_number: Number(card.cardNumber),
-          title: card.title,
-          role: card.claimRole,
-          username: card.claimedByUsername,
-          reason,
-        },
-        card.claimedByHostId ?? null,
-        now,
-      );
-    }
-    return reclaimed;
-  }
-
-  /**
-   * Which of these bound addresses no longer have a live agent behind them.
-   *
-   * Failing open is deliberate, and copied from the Git Director: if the Agent
-   * Messaging tables cannot be read — a box mid-deploy, the module never
-   * installed — nobody is reported dead and every claim falls back to its TTL.
-   * Guessing "dead" on a failed read would free cards out from under agents that
-   * are working on them.
-   */
-  private async deadAddressIds(tx: ProjectBoardDb, ids: readonly string[], now: string): Promise<Set<string>> {
-    const owner=ownerRuntimeFor(this.deps.db);if(owner)return new Set();
-    const unique = [...new Set(ids)];
-    if (unique.length === 0) return new Set();
-    try {
-      const rows = await tx
-        .select({
-          id: agentBusAddresses.id,
-          currentSessionId: agentBusAddresses.currentSessionId,
-          enabled: agentBusAddresses.enabled,
-          archivedAt: agentBusAddresses.archivedAt,
-          readiness: agentBusAddresses.readiness,
-          lastUpstreamSessionId: agentBusAddresses.lastUpstreamSessionId,
-          receiveHeartbeatAt: agentBusAddresses.receiveHeartbeatAt,
-          session: { heartbeatAt: agentSessions.heartbeatAt, endedAt: agentSessions.endedAt },
-        })
-        .from(agentBusAddresses)
-        .leftJoin(agentSessions, eq(agentSessions.id, agentBusAddresses.currentSessionId))
-        .where(inArray(agentBusAddresses.id, unique))
-        .limit(Math.max(unique.length, 1));
-      const known = new Map(rows.map((row) => [row.id, row]));
-      const clock = parseIso(now) ?? new Date();
-      const freshAfter = isoOffsetSeconds(-(this.deps.freshSeconds ?? AGENT_PRESENCE_FRESH_SECONDS), clock);
-      const dead = new Set<string>();
-      for (const id of unique) {
-        const row = known.get(id);
-        // An id we bound and can no longer find has been purged; that is gone too.
-        if (!row) {
-          dead.add(id);
-          continue;
-        }
-        if (!isPresent(deriveAddressPresence(row, row.session, freshAfter, clock.getTime()))) dead.add(id);
-      }
-      return dead;
-    } catch {
-      return new Set();
-    }
-  }
-
-  /**
-   * Enrich a claim with the caller's bus address, when there is one to find.
-   * Enrichment only: a miss leaves the claim on its TTL and must never fail it.
-   */
-  private async resolveAddress(
-    tx: ProjectBoardDb,
-    actor: CardActor,
-  ): Promise<{ id: string } | null> {
-    if (actor.hostId === null || !actor.engine || !actor.worktreePath || !actor.username) return null;
-    const cwdHash = sha256(actor.worktreePath);
-    try {
-      const rows = await tx
-        .select({
-          id: agentBusAddresses.id,
-          hostId: agentBusAddresses.hostId,
-          engine: agentBusAddresses.engine,
-          username: agentBusAddresses.username,
-          cwdHash: agentBusAddresses.cwdHash,
-          archivedAt: agentBusAddresses.archivedAt,
-        })
-        .from(agentBusAddresses)
-        .where(and(eq(agentBusAddresses.hostId, actor.hostId), eq(agentBusAddresses.cwdHash, cwdHash)))
-        .limit(4);
-      return (
-        rows.find(
-          (row) =>
-            row.hostId === actor.hostId &&
-            row.cwdHash === cwdHash &&
-            row.engine === actor.engine &&
-            row.username === actor.username &&
-            !row.archivedAt,
-        ) ?? null
-      );
-    } catch {
-      return null;
-    }
-  }
-
-  private claimStateOf(card: CoordProjectCard): ClaimState {
-    return {
-      role: card.claimRole,
-      hostId: card.claimedByHostId === null ? null : Number(card.claimedByHostId),
-      username: card.claimedByUsername,
-      worktreeHash: card.claimedWorktreeHash,
-      clientRequestId: card.claimClientRequestId,
-      claimedAt: card.claimedAt,
-      expiresAt: card.claimExpiresAt,
-      releasedAt: card.claimReleasedAt,
-      ownershipMode: card.claimOwnershipMode,
-    };
-  }
-
-  private requesterOf(actor: CardActor, clientRequestId: string | null): ClaimRequester {
-    return {
-      hostId: actor.hostId,
-      username: actor.username,
-      worktreeHash: actor.worktreePath ? sha256(actor.worktreePath) : null,
-      clientRequestId,
-    };
-  }
-
   // ── the mutation frame ────────────────────────────────────────────────────
 
   /**
    * Run one card operation under the invariant this file's header states: lock
-   * the project row, provision the board, renew this caller's claims, sweep what
-   * died, then decide. Everything the operation wants published is collected and
-   * flushed AFTER the commit, because a subscriber that reacts to an event by
-   * reading the row must not be able to read it before it exists.
-   *
-   * Renewal runs BEFORE the sweep on purpose. An agent whose thirty minutes are
-   * nearly up and which is calling right now is working, and a reaper that ran
-   * first would take its card away in the same transaction that proves it is
-   * alive. This is the same ordering `git_list` uses, for the same reason:
-   * watching is proof of life. Renewal only touches claims that already exist —
-   * polling must never mint a row.
+   * the project row, provision the board, then decide. Everything the operation
+   * wants published is collected and flushed AFTER the commit, because a
+   * subscriber that reacts to an event by reading the row must not be able to
+   * read it before it exists.
    */
   private async withBoard<T>(
     slug: string,
@@ -1129,38 +814,14 @@ export class ProjectBoardService {
     const now = this.now();
     const publishes: PendingPublish[] = [];
     const owner=ownerRuntimeFor(this.deps.db),nativePrincipal=currentNativePrincipal();
-    if(owner&&readOnly){const board=owner.state.snapshot().table('coordProjectBoards').all().find(row=>row.projectId===project.id&&row.slug===DEFAULT_BOARD_SLUG);const columns=board?await this.fetchColumns(this.deps.db,board.id):[];return run({tx:this.deps.db,project,boardId:board?.id??'',columns,now,actor,publishes});}
-    if(owner){let value!:T,nativeFence:string|undefined;await mutateOwnerState(owner,{kind:'project.board.command',payload:{slug,hostId:actor.hostId},authorize:()=>{if(nativePrincipal&&actor.hostId!==null){const proof=this.nativeProof(actor,nativePrincipal),fence=proof.session.id+':'+proof.session.bindingGeneration+':'+proof.instance;if(nativeFence&&nativeFence!==fence)throw new ConflictError('Native ownership changed during card command','card_connection_required');nativeFence=fence;}},prepare:ctx=>boardCommand.run(ctx,async()=>{
-      if(nativePrincipal)boardPrincipals.set(ctx,nativePrincipal);
-      if(!ctx.snapshot.table('coordProjects').has(project.id))throw new NotFoundError('Project not found');
-      const {boardId,columns}=await this.ensureBoard(this.deps.db,project,now);
-      const context = {tx:this.deps.db,project,boardId,columns,now,actor,publishes};
-      await this.sweepTimedClaimsOwned(context);
-      value=await run(context);return value as Json;
-    })});for(const pending of publishes)wsPublisher.publish(pending.event,pending.payload);return value;}
-    const value = await this.deps.db.transaction(async (tx) => {
-      // THE lock. Everything below — provisioning, renewal, the sweep, and the
-      // decision itself — happens while this transaction holds the project row,
-      // which is what makes two concurrent claims on one card resolve to exactly
-      // one winner. `_recordEventTx` re-takes it for free, but relying on that
-      // alone would leave the refusal path unserialised: a refused claim writes
-      // no event, so it would never lock anything and two callers could each
-      // read "unclaimed" before either wrote.
-      await tx
-        .select({ seq: coordProjects.latestEventSeq })
-        .from(coordProjects)
-        .where(eq(coordProjects.id, project.id))
-        .for('update');
-      const { boardId, columns } = await this.ensureBoard(tx, project, now);
-      await this.renewActorClaims(tx, project, actor, now, boardId);
-      const reclaimed = await this.sweepClaims(tx, project, now);
-      for (const card of reclaimed) {
-        publishes.push({ event: 'project.card.released', payload: { slug: project.slug, card_id: card.id, reclaimed: true } });
-      }
-      return await run({ tx, project, boardId, columns, now, actor, publishes });
-    });
-    for (const pending of publishes) wsPublisher.publish(pending.event, pending.payload);
-    return value;
+    if(readOnly){const board=owner.state.snapshot().table('coordProjectBoards').all().find(row=>row.projectId===project.id&&row.slug===DEFAULT_BOARD_SLUG);const columns=board?await this.fetchColumns(board.id):[];return run({tx:this.deps.db,project,boardId:board?.id??'',columns,now,actor,publishes});}
+    let value!:T,nativeFence:string|undefined;await mutateOwnerState(owner,{kind:'project.board.command',payload:{slug,hostId:actor.hostId},authorize:()=>{if(nativePrincipal&&actor.hostId!==null){const proof=this.nativeProof(actor,nativePrincipal),fence=proof.session.id+':'+proof.session.bindingGeneration+':'+proof.instance;if(nativeFence&&nativeFence!==fence)throw new ConflictError('Native ownership changed during card command','card_connection_required');nativeFence=fence;}},prepare:ctx=>boardCommand.run(ctx,async()=>{
+          if(nativePrincipal)boardPrincipals.set(ctx,nativePrincipal);
+          if(!ctx.snapshot.table('coordProjects').has(project.id))throw new NotFoundError('Project not found');
+          const {boardId,columns}=await this.ensureBoard(project,now);
+          const context = {tx:this.deps.db,project,boardId,columns,now,actor,publishes};
+          value=await run(context);return value as Json;
+        })});for(const pending of publishes)wsPublisher.publish(pending.event,pending.payload);return value;
   }
 
   /**
@@ -1175,18 +836,8 @@ export class ProjectBoardService {
     payload: Record<string, unknown>,
     event: string,
   ): Promise<void> {
-    const owned=boardCommand.getStore();
-    const seq = owned ? stageProjectEvent(owned,ctx.project.id,'card',action,'card',card.id,payload,ctx.actor.hostId).seq : await this.deps.projects._recordEventTx(
-      ctx.tx,
-      ctx.project,
-      'card',
-      action,
-      'card',
-      card.id,
-      payload,
-      ctx.actor.hostId,
-      ctx.now,
-    );
+    const owned=activeCommand();
+    const seq = stageProjectEvent(owned,ctx.project.id,'card',action,'card',card.id,payload,ctx.actor.hostId).seq;
     ctx.publishes.push({
       event: 'project.changed',
       payload: { slug: ctx.project.slug, seq, event_type: 'card', action, source_host_id: ctx.actor.hostId },
@@ -1203,119 +854,28 @@ export class ProjectBoardService {
   }
 
   private async log(hostId: number | null, action: string, details: Record<string, unknown>): Promise<void> {
-    const ctx=boardCommand.getStore();if(ctx){ctx.write(async tx=>persistAuditLog(tx, {hostId,action,details:JSON.stringify(details),createdAt:this.now(),engine:null}));return;}
-    await persistAuditLog(this.deps.db, {
-      hostId: hostId ?? null,
-      action,
-      details: JSON.stringify(details),
-      createdAt: this.now(),
-      engine: null,
-    });
-  }
-
-  /**
-   * Push this caller's live claims out by another TTL. Updates only; a caller
-   * with nothing claimed changes nothing, and an unidentifiable caller (the
-   * console, or an agent that sent no `worktree_path`) is skipped entirely
-   * rather than matched loosely — renewing somebody else's claim because two
-   * agents share a host would be worse than letting one expire.
-   */
-  /** Legacy timed cards retain their original deadline; connection grants never expire here. */
-  private async sweepTimedClaimsOwned(ctx: BoardContext): Promise<void> {
-    const owned = boardCommand.getStore()!;
-    for (const card of owned.draft.table('coordProjectCards').all()) {
-      if (card.projectId !== ctx.project.id || card.claimOwnershipMode !== 'timed' ||
-          !card.claimedAt || card.claimReleasedAt || !card.claimExpiresAt) continue;
-      const deadline = Date.parse(card.claimExpiresAt);
-      if (!Number.isFinite(deadline) || deadline > Date.parse(ctx.now)) continue;
-      const reason = 'Legacy timed claim expired at its original deadline.';
-      stageUpdate(owned, 'coordProjectCards', card.id, { claimReleasedAt: ctx.now, claimReleaseReason: reason, claimUncertaintyReason: null, updatedAt: ctx.now });
-      await this.emit(ctx, 'claim_expired', card, { card_id: card.id, card_number: Number(card.cardNumber), reason, ownership_mode: 'timed' }, 'project.card.released');
-    }
-  }
-
-  private async renewActorClaims(
-    tx: ProjectBoardDb,
-    project: ProjectRow,
-    actor: CardActor,
-    now: string,
-    boardId: string,
-  ): Promise<void> {
-    if (actor.hostId === null || !actor.worktreePath || !actor.username) return;
-    const hash = sha256(actor.worktreePath);
-    const held = (
-      await tx
-        .select()
-        .from(coordProjectCards)
-        .where(and(eq(coordProjectCards.projectId, project.id), isNull(coordProjectCards.claimReleasedAt)))
-    ).filter(
-      (card) =>
-        card.claimedByHostId === actor.hostId &&
-        card.claimedByUsername === actor.username &&
-        card.claimedWorktreeHash === hash &&
-        claimIsLive(this.claimStateOf(card), now),
-    );
-    if (held.length === 0) return;
-    const expires = await this.claimExpiry(tx, boardId, now);
-    await tx.update(coordProjectCards).set({claimExpiresAt:expires,updatedAt:now}).where(inArray(coordProjectCards.id,held.map(card=>card.id)));
-  }
-
-  private async claimExpiry(tx: ProjectBoardDb, boardId: string, now: string): Promise<string> {
-    const rows = await tx
-      .select({ ttl: coordProjectBoards.claimTtlSeconds })
-      .from(coordProjectBoards)
-      .where(eq(coordProjectBoards.id, boardId))
-      .limit(1);
-    const ttl = rows[0]?.ttl ?? null;
-    const seconds = ttl && ttl > 0 ? ttl : CARD_CLAIM_TTL_SECONDS;
-    return isoOffsetSeconds(seconds, parseIso(now) ?? new Date());
+    const ctx=activeCommand();ctx.write(async tx=>persistAuditLog(tx, {hostId,action,details:JSON.stringify(details),createdAt:this.now(),engine:null}));return;
   }
 
   // ── card lookup ───────────────────────────────────────────────────────────
 
-  private async cardsOf(tx: ProjectBoardDb, projectId: number): Promise<CoordProjectCard[]> {
-    const state=this.snapshot();if(state)return [...state.table('coordProjectCards').all()].filter(row=>row.projectId===projectId&&!row.archivedAt).sort((a,b)=>b.priority-a.priority||a.enteredColumnAt.localeCompare(b.enteredColumnAt));
-    const rows = await tx
-      .select()
-      .from(coordProjectCards)
-      .where(eq(coordProjectCards.projectId, projectId))
-      .orderBy(desc(coordProjectCards.priority), asc(coordProjectCards.enteredColumnAt));
-    return rows.filter((row) => !row.archivedAt);
+  private async cardsOf(projectId: number): Promise<CoordProjectCard[]> {
+    const state=this.snapshot();return [...state.table('coordProjectCards').all()].filter(row=>row.projectId===projectId&&!row.archivedAt).sort((a,b)=>b.priority-a.priority||a.enteredColumnAt.localeCompare(b.enteredColumnAt));
   }
 
   private async requireCard(
-    tx: ProjectBoardDb,
     projectId: number,
     ref: unknown,
-    lock: boolean,
   ): Promise<CoordProjectCard> {
     const { id, number } = normalizeCardRef(ref);
     if (!id && number === null) {
       throw new ValidationError('card must be a card number or a card id', { param: 'card' });
     }
-    const state=this.snapshot();if(state){const card=state.table('coordProjectCards').all().find(row=>row.projectId===projectId&&(id?row.id===id:Number(row.cardNumber)===number));if(!card||card.archivedAt)throw new NotFoundError('Card not found');return card;}
-    const where = id
-      ? and(eq(coordProjectCards.projectId, projectId), eq(coordProjectCards.id, id))
-      : and(eq(coordProjectCards.projectId, projectId), eq(coordProjectCards.cardNumber, number!));
-    const query = tx.select().from(coordProjectCards).where(where).limit(1);
-    // Locking the card as well as the project is belt-and-braces, but it is the
-    // same order every time, which is what keeps it from being a deadlock.
-    const rows = lock ? await query.for('update') : await query;
-    const card = rows[0];
-    if (!card || card.archivedAt) throw new NotFoundError('Card not found');
-    return card;
+    const state=this.snapshot();const card=state.table('coordProjectCards').all().find(row=>row.projectId===projectId&&(id?row.id===id:Number(row.cardNumber)===number));if(!card||card.archivedAt)throw new NotFoundError('Card not found');return card;
   }
 
-  private async allocateCardNumber(tx: ProjectBoardDb, boardId: string, now: string): Promise<number> {
-    const ctx=boardCommand.getStore();if(ctx){const row=ctx.draft.table('coordProjectBoards').get(boardId);if(!row)throw new NotFoundError('Board not found');const next=Number(row.nextCardNumber)||1;stageUpdate(ctx,'coordProjectBoards',boardId,{nextCardNumber:next+1,updatedAt:now});return next;}
-    const rows = await tx
-      .select({ next: coordProjectBoards.nextCardNumber })
-      .from(coordProjectBoards)
-      .where(eq(coordProjectBoards.id, boardId))
-      .limit(1);
-    const next = Number(rows[0]?.next ?? 1) || 1;
-    await this.updateRow(tx, 'coordProjectBoards', boardId, { nextCardNumber: next + 1, updatedAt: now });
-    return next;
+  private async allocateCardNumber(boardId: string, now: string): Promise<number> {
+    const ctx=activeCommand();const row=ctx.draft.table('coordProjectBoards').get(boardId);if(!row)throw new NotFoundError('Board not found');const next=Number(row.nextCardNumber)||1;stageUpdate(ctx,'coordProjectBoards',boardId,{nextCardNumber:next+1,updatedAt:now});return next;
   }
 
   // ── wire rendering ────────────────────────────────────────────────────────
@@ -1340,22 +900,13 @@ export class ProjectBoardService {
     now: string,
     actor: CardActor,
     hostLabels: Map<number, string>,
-    deadAddresses?: ReadonlySet<string>,
   ): Record<string, unknown> | null {
-    if (card.claimReleasedAt === null && card.claimedAgentBusAddressId && deadAddresses?.has(card.claimedAgentBusAddressId)) {
-      // Discovery computes availability without claiming a durable release time;
-      // the next scoped operation records the reclaim under the project lock.
-      return { held: false, released_at: null, release_reason: 'Holding agent is no longer running.' };
-    }
-    const state = this.claimStateOf(card);
-    const invalidTimedDeadline = Boolean(ownerRuntimeFor(this.deps.db) && card.claimOwnershipMode === 'timed' &&
-      card.claimedAt && !card.claimReleasedAt && (!card.claimExpiresAt || !Number.isFinite(Date.parse(card.claimExpiresAt))));
-    if (!claimIsLive(state, now) && !invalidTimedDeadline) {
+    if (!claimIsLive(card)) {
       return card.claimReleaseReason
         ? { held: false, released_at: card.claimReleasedAt, release_reason: card.claimReleaseReason }
         : null;
     }
-    const hash = actor.worktreePath ? sha256(actor.worktreePath) : null;
+    const hash = actor.worktreePath ? sha256Hex(actor.worktreePath) : null;
     return {
       held: true,
       role: card.claimRole,
@@ -1364,9 +915,7 @@ export class ProjectBoardService {
       host: card.claimedByHostId === null ? null : (hostLabels.get(Number(card.claimedByHostId)) ?? null),
       worktree_path: card.claimedWorktreePath,
       claimed_at: card.claimedAt,
-      expires_at: card.claimOwnershipMode === 'connection' || invalidTimedDeadline ? null : card.claimExpiresAt,
-      presence_source: card.claimOwnershipMode === 'connection' ? 'connection' : 'heartbeat',
-      ownership_state: invalidTimedDeadline ? 'uncertain' : card.claimOwnershipMode === 'connection' ? (!card.claimUncertaintyReason && this.claimConnected(card) ? 'active' : 'uncertain') : 'timed',
+      ownership_state: !card.claimUncertaintyReason && this.claimConnected(card) ? 'active' : 'uncertain',
       agent_address_bound: card.claimedAgentBusAddressId !== null,
       yours:
         card.claimedByHostId !== null &&
@@ -1383,7 +932,6 @@ export class ProjectBoardService {
     actor: CardActor,
     hostLabels: Map<number, string>,
     readiness?: CardReadiness,
-    deadAddresses?: ReadonlySet<string>,
   ): Record<string, unknown> {
     const column = columns.find((entry) => entry.id === card.columnId) ?? null;
     const waiting = readiness?.waitingOn.get(card.id) ?? [];
@@ -1403,7 +951,7 @@ export class ProjectBoardService {
       depends_on: (readiness?.dependsOn.get(card.id) ?? []).map((dep) => dep.number),
       blocked_reason: card.blockedReason,
       column: column ? { id: column.id, key: column.columnKey, title: column.title } : null,
-      claim: this.claimWire(card, now, actor, hostLabels, deadAddresses),
+      claim: this.claimWire(card, now, actor, hostLabels),
       entered_column_at: card.enteredColumnAt,
       created_at: card.createdAt,
       updated_at: card.updatedAt,
@@ -1411,20 +959,9 @@ export class ProjectBoardService {
   }
 
   /** fqdn lookup for the holder line, so "held by chris on crane" is possible. */
-  private async hostLabels(tx: ProjectBoardDb, ids: readonly (number | null)[]): Promise<Map<number, string>> {
+  private async hostLabels(ids: readonly (number | null)[]): Promise<Map<number, string>> {
     const unique = [...new Set(ids.filter((id): id is number => typeof id === 'number'))];
-    const state=this.snapshot();if(state)return new Map(state.hosts.all().filter(row=>unique.includes(row.id)).map(row=>[row.id,row.fqdn]));
-    if (unique.length === 0) return new Map();
-    try {
-      const rows = await tx
-        .select({ id: hosts.id, fqdn: hosts.fqdn })
-        .from(hosts)
-        .where(inArray(hosts.id, unique))
-        .limit(Math.max(unique.length, 1));
-      return new Map(rows.map((row) => [Number(row.id), row.fqdn]));
-    } catch {
-      return new Map();
-    }
+    const state=this.snapshot();return new Map(state.hosts.all().filter(row=>unique.includes(row.id)).map(row=>[row.id,row.fqdn]));
   }
 
   private capabilities(enabled: boolean): Record<string, boolean> {
@@ -1483,16 +1020,15 @@ export class ProjectBoardService {
     const boards: Record<string, unknown>[] = [];
     for (const each of slugs) {
       try {
-        // A named project gets the full frame — provision, renew, sweep — because
+        // A named project gets the full frame because
         // the caller is about to act on it. The fleet-wide listing does NOT: this
         // is the tool every agent calls first in every session, and taking a
         // write transaction and a `FOR UPDATE` on every project in the fleet to
         // answer "what is there" would make the cheapest call the most expensive
-        // one. Availability includes TTL and derived session liveness at render
-        // time, so dead holders appear unheld before their durable reclaim.
+        // one.
         boards.push(
           slug
-            ? await this.withBoard(each, actor, (ctx) => this.renderBoard(ctx, filters),Boolean(ownerRuntimeFor(this.deps.db)))
+            ? await this.withBoard(each, actor, (ctx) => this.renderBoard(ctx, filters),true)
             : await this.readBoard(each, actor, filters, !filters.column && !filters.role && !filters.mine && !filters.unclaimed),
         );
       } catch (error) {
@@ -1523,15 +1059,9 @@ export class ProjectBoardService {
     compact = false,
   ): Promise<Record<string, unknown>> {
     const project = await this.deps.projects.requireProject(slug);
-    const boards = this.snapshot()?.table('coordProjectBoards').all().filter(row=>row.projectId===project.id&&row.slug===DEFAULT_BOARD_SLUG) ?? await this.deps.db
-      .select({ id: coordProjectBoards.id })
-      .from(coordProjectBoards)
-      .where(
-        and(eq(coordProjectBoards.projectId, project.id), eq(coordProjectBoards.slug, DEFAULT_BOARD_SLUG)),
-      )
-      .limit(1);
+    const boards = this.snapshot().table('coordProjectBoards').all().filter(row=>row.projectId===project.id&&row.slug===DEFAULT_BOARD_SLUG);
     const boardId = boards[0]?.id;
-    const columns = boardId ? await this.fetchColumns(this.deps.db, boardId) : [];
+    const columns = boardId ? await this.fetchColumns(boardId) : [];
     return await this.renderBoard(
       {
         tx: this.deps.db,
@@ -1605,7 +1135,6 @@ export class ProjectBoardService {
           number: card['number'],
           title: card['title'],
           column: (card['column'] as Record<string, unknown> | null)?.['key'] ?? null,
-          expires_at: (card['claim'] as Record<string, unknown> | null)?.['expires_at'] ?? null,
         }))
       : [];
 
@@ -1620,12 +1149,7 @@ export class ProjectBoardService {
   }
 
   private async projectSlugs(): Promise<string[]> {
-    const state=this.snapshot();if(state)return state.table('coordProjects').all().filter(row=>!row.archivedAt).map(row=>row.slug);
-    const rows = await this.deps.db
-      .select({ slug: coordProjects.slug, archivedAt: coordProjects.archivedAt })
-      .from(coordProjects)
-      .orderBy(asc(coordProjects.slug));
-    return rows.filter((row) => !row.archivedAt).map((row) => row.slug);
+    const state=this.snapshot();return state.table('coordProjects').all().filter(row=>!row.archivedAt).map(row=>row.slug);
   }
 
   private async renderBoard(
@@ -1633,19 +1157,16 @@ export class ProjectBoardService {
     filters: { column: string | null; role: string | null; mine: boolean; unclaimed: boolean },
     compact = false,
   ): Promise<Record<string, unknown>> {
-    const cards = await this.cardsOf(ctx.tx, ctx.project.id);
-    const dead = await this.deadAddressIds(ctx.tx,
-      cards.filter((card) => card.claimReleasedAt === null)
-        .map((card) => card.claimedAgentBusAddressId).filter((id): id is string => Boolean(id)), ctx.now);
+    const cards = await this.cardsOf(ctx.project.id);
     if (compact) {
       const counts = new Map<string, number>();
       const yourClaims = [];
       const labels = new Map<number, string>();
       for (const card of cards) {
         counts.set(card.columnId, (counts.get(card.columnId) ?? 0) + 1);
-        const claim = this.claimWire(card, ctx.now, ctx.actor, labels, dead);
+        const claim = this.claimWire(card, ctx.now, ctx.actor, labels);
         if (claim?.['yours'] === true) {
-          yourClaims.push({ number: Number(card.cardNumber), title: card.title, expires_at: claim['expires_at'] });
+          yourClaims.push({ number: Number(card.cardNumber), title: card.title });
         }
       }
       return {
@@ -1656,20 +1177,18 @@ export class ProjectBoardService {
       };
     }
     const labels = await this.hostLabels(
-      ctx.tx,
       cards.map((card) => (card.claimedByHostId === null ? null : Number(card.claimedByHostId))),
     );
     // Once per render, not once per card: a project's edge set is small and the
     // per-card answers all come out of the same read.
-    const readiness = await this.loadReadiness(ctx.tx, ctx.project.id, cards, ctx.columns);
+    const readiness = await this.loadReadiness(ctx.project.id, cards, ctx.columns);
 
     const visible = cards.filter((card) => {
-      const live = !(card.claimedAgentBusAddressId && dead.has(card.claimedAgentBusAddressId)) &&
-        claimIsLive(this.claimStateOf(card), ctx.now);
+      const live = claimIsLive(card);
       if (filters.unclaimed && live) return false;
       if (filters.role && card.claimRole !== filters.role) return false;
       if (filters.mine) {
-        const wire = this.claimWire(card, ctx.now, ctx.actor, labels, dead);
+        const wire = this.claimWire(card, ctx.now, ctx.actor, labels);
         if (!wire || wire['yours'] !== true) return false;
       }
       return true;
@@ -1686,53 +1205,17 @@ export class ProjectBoardService {
           over_wip: column.wipLimit !== null && column.wipLimit > 0 && occupancy > column.wipLimit,
           cards: inColumn
             .slice(0, MAX_CARDS_PER_COLUMN)
-            .map((card) => this.cardWire(card, ctx.columns, ctx.now, ctx.actor, labels, readiness, dead)),
+            .map((card) => this.cardWire(card, ctx.columns, ctx.now, ctx.actor, labels, readiness)),
           truncated: inColumn.length > MAX_CARDS_PER_COLUMN,
         };
       });
 
     const yours = cards
       .filter((card) => {
-        const wire = this.claimWire(card, ctx.now, ctx.actor, labels, dead);
+        const wire = this.claimWire(card, ctx.now, ctx.actor, labels);
         return wire !== null && wire['yours'] === true;
       })
-      .map((card) => this.cardWire(card, ctx.columns, ctx.now, ctx.actor, labels, readiness, dead));
-
-    // What the SWEEP took back, so an agent that lost a card can see why rather
-    // than finding it mysteriously free.
-    //
-    // Read from the event log rather than from `claim_release_reason`, which
-    // every ordinary release also sets: filtering cards on "has a reason" listed
-    // a card that finished normally as reclaimed, under a heading that says its
-    // agent stopped without releasing. `claim_expired` is written by nothing but
-    // the sweep, so it answers the question exactly.
-    const reclaimed = (
-      this.snapshot()?.table('coordProjects').get(ctx.project.id)?.recentEvents.filter(e=>e.entityType==='card'&&e.action==='claim_expired').slice(0,10).map(e=>({entityId:e.entityId,payload:e.payloadJson,createdAt:e.createdAt})) ?? await ctx.tx
-        .select({
-          entityId: coordProjectEvents.entityId,
-          payload: coordProjectEvents.payloadJson,
-          createdAt: coordProjectEvents.createdAt,
-        })
-        .from(coordProjectEvents)
-        .where(
-          and(
-            eq(coordProjectEvents.projectId, ctx.project.id),
-            eq(coordProjectEvents.entityType, 'card'),
-            eq(coordProjectEvents.action, 'claim_expired'),
-          ),
-        )
-        .orderBy(desc(coordProjectEvents.seq))
-        .limit(10)
-    ).map((event) => {
-      const payload = (event.payload ?? {}) as Record<string, unknown>;
-      return {
-        id: event.entityId,
-        number: Number(payload['card_number'] ?? 0),
-        title: String(payload['title'] ?? ''),
-        released_at: event.createdAt,
-        reason: payload['reason'] === undefined ? null : String(payload['reason']),
-      };
-    });
+      .map((card) => this.cardWire(card, ctx.columns, ctx.now, ctx.actor, labels, readiness));
 
     return {
       project: ctx.project.slug,
@@ -1740,7 +1223,6 @@ export class ProjectBoardService {
       latest_seq: ctx.project.latest_event_seq,
       columns,
       your_claims: yours,
-      reclaimed_recently: reclaimed,
     };
   }
 
@@ -1749,8 +1231,8 @@ export class ProjectBoardService {
     const slug = requiredString(args, 'slug');
     const actor = host ? actorFromHost(host, args, optionalString(args, 'engine')) : OPERATOR_ACTOR;
     return await this.withBoard(slug, actor, async (ctx) => {
-      const card = await this.requireCard(ctx.tx, ctx.project.id, args['card'], false);
-      const labels = await this.hostLabels(ctx.tx, [
+      const card = await this.requireCard(ctx.project.id, args['card']);
+      const labels = await this.hostLabels([
         card.claimedByHostId === null ? null : Number(card.claimedByHostId),
       ]);
       const events = await ctx.tx
@@ -1766,9 +1248,8 @@ export class ProjectBoardService {
         .orderBy(desc(coordProjectEvents.seq))
         .limit(RECENT_EVENTS);
       const readiness = await this.loadReadiness(
-        ctx.tx,
         ctx.project.id,
-        await this.cardsOf(ctx.tx, ctx.project.id),
+        await this.cardsOf(ctx.project.id),
         ctx.columns,
       );
       return {
@@ -1781,7 +1262,7 @@ export class ProjectBoardService {
           source_host_id: event.sourceHostId === null ? null : Number(event.sourceHostId),
         })),
       };
-    },Boolean(ownerRuntimeFor(this.deps.db)));
+    },true);
   }
 
   async createCard(args: Record<string, unknown>, host: Host | null): Promise<Record<string, unknown>> {
@@ -1798,9 +1279,9 @@ export class ProjectBoardService {
       await this.log(actor.hostId,'project.card.create',{slug,title});
       const requested = optionalString(args, 'column');
       const column = requested ? this.columnByRef(ctx.columns, requested) : this.intakeColumn(ctx.columns);
-      const number = await this.allocateCardNumber(ctx.tx, ctx.boardId, ctx.now);
+      const number = await this.allocateCardNumber(ctx.boardId, ctx.now);
       const id = randomUUID();
-      await this.insertRow(ctx.tx, 'coordProjectCards', {
+      await this.insertRow('coordProjectCards', {
         id,
         projectId: ctx.project.id,
         boardId: ctx.boardId,
@@ -1812,7 +1293,6 @@ export class ProjectBoardService {
         priority,
         dueAt,
         blockedReason: null,
-        sourceTodoId: null,
         createdByHostId: actor.hostId,
         enteredColumnAt: ctx.now,
         archivedAt: null,
@@ -1826,12 +1306,11 @@ export class ProjectBoardService {
         { card_id: id, card_number: number, title, column: column.columnKey },
         'project.card.created',
       );
-      const card = await this.requireCard(ctx.tx, ctx.project.id, id, false);
+      const card = await this.requireCard(ctx.project.id, id);
       if (dependsOn && dependsOn.length > 0) await this.setDependencies(ctx, card, dependsOn);
       const readiness = await this.loadReadiness(
-        ctx.tx,
         ctx.project.id,
-        await this.cardsOf(ctx.tx, ctx.project.id),
+        await this.cardsOf(ctx.project.id),
         ctx.columns,
       );
       return {
@@ -1867,12 +1346,12 @@ export class ProjectBoardService {
     if (note) boundedText(note, MAX_NOTE_LENGTH, 'note');
 
     return await this.withBoard(slug, actor, async (ctx) => {
-      const card = await this.requireCard(ctx.tx, ctx.project.id, args['card'], true);
-      const owner=ownerRuntimeFor(this.deps.db),proof=owner?this.nativeProof(actor):null;
+      const card = await this.requireCard(ctx.project.id, args['card']);
+      const proof=this.nativeProof(actor);
       const held=Boolean(card.claimedAt&&!card.claimReleasedAt);
-      const same=proof&&card.claimSessionId===proof.session.id&&card.claimBindingGeneration===proof.session.bindingGeneration&&card.claimNativeInstanceId===proof.instance;
-      const decision:ClaimDecision=owner?(held?(same?{outcome:clientRequestId&&clientRequestId===card.claimClientRequestId?'retry':'renewed'}:{outcome:'held'}):{outcome:'granted'}):resolveClaim(this.claimStateOf(card),this.requesterOf(actor,clientRequestId),ctx.now);
-      const labels = await this.hostLabels(ctx.tx, [
+      const same=card.claimSessionId===proof.session.id&&card.claimBindingGeneration===proof.session.bindingGeneration&&card.claimNativeInstanceId===proof.instance;
+      const decision:ClaimDecision=(held?(same?{outcome:clientRequestId&&clientRequestId===card.claimClientRequestId?'retry':'renewed'}:{outcome:'held'}):{outcome:'granted'});
+      const labels = await this.hostLabels([
         card.claimedByHostId === null ? null : Number(card.claimedByHostId),
       ]);
 
@@ -1890,22 +1369,20 @@ export class ProjectBoardService {
       }
 
       if (decision.outcome === 'retry') {
-        if(owner&&proof&&card.claimUncertaintyReason){await this.updateRow(ctx.tx,'coordProjectCards',card.id,{claimUncertaintyReason:null});await this.emit(ctx,'claim_recovered',card,{card_id:card.id},'project.card.claimed');}
+        if(card.claimUncertaintyReason){await this.updateRow('coordProjectCards',card.id,{claimUncertaintyReason:null});await this.emit(ctx,'claim_recovered',card,{card_id:card.id},'project.card.claimed');}
         return {
           claimed: true,
           retried: true,
           project: ctx.project.slug,
           card: this.cardWire(card, ctx.columns, ctx.now, actor, labels),
           role: card.claimRole,
-          expires_at: card.claimExpiresAt,
           advisories: [],
         };
       }
 
-      const address = proof?{id:proof.session.agentBusAddressId}:await this.resolveAddress(ctx.tx,actor);
-      const expires = owner?null:await this.claimExpiry(ctx.tx,ctx.boardId,ctx.now);
+      const addressId = proof.session.agentBusAddressId;
       const column = ctx.columns.find((entry) => entry.id === card.columnId) ?? null;
-      const occupancy = (await this.cardsOf(ctx.tx, ctx.project.id)).filter(
+      const occupancy = (await this.cardsOf(ctx.project.id)).filter(
         (entry) => entry.columnId === card.columnId && entry.id !== card.id,
       ).length;
       const advisories = column
@@ -1927,9 +1404,8 @@ export class ProjectBoardService {
       // has no way to say so. The claim is granted, and the reply names what is
       // still open.
       const claimReadiness = await this.loadReadiness(
-        ctx.tx,
         ctx.project.id,
-        await this.cardsOf(ctx.tx, ctx.project.id),
+        await this.cardsOf(ctx.project.id),
         ctx.columns,
       );
       const unmet = claimReadiness.waitingOn.get(card.id) ?? [];
@@ -1942,17 +1418,19 @@ export class ProjectBoardService {
         });
       }
 
-      await this.updateRow(ctx.tx,'coordProjectCards',card.id,{
-          ...(proof?{claimOwnershipMode:'connection',claimSessionId:proof.session.id,claimBindingGeneration:proof.session.bindingGeneration,claimNativeInstanceId:proof.instance,claimUncertaintyReason:null}:{}),
+      await this.updateRow('coordProjectCards',card.id,{
+          claimSessionId: proof.session.id,
+          claimBindingGeneration: proof.session.bindingGeneration,
+          claimNativeInstanceId: proof.instance,
+          claimUncertaintyReason: null,
           claimRole: role,
           claimedByHostId: actor.hostId,
           claimedByUsername: actor.username,
           claimedWorktreePath: actor.worktreePath,
-          claimedWorktreeHash: actor.worktreePath ? sha256(actor.worktreePath) : null,
-          claimedAgentBusAddressId: address?.id ?? null,
+          claimedWorktreeHash: actor.worktreePath ? sha256Hex(actor.worktreePath) : null,
+          claimedAgentBusAddressId: addressId,
           claimClientRequestId: clientRequestId,
           claimedAt: decision.outcome === 'renewed' ? (card.claimedAt ?? ctx.now) : ctx.now,
-          claimExpiresAt: expires,
           claimReleasedAt: null,
           claimReleaseReason: null,
           updatedAt: ctx.now,
@@ -1969,22 +1447,20 @@ export class ProjectBoardService {
           role,
           username: actor.username,
           worktree_path: actor.worktreePath,
-          expires_at: expires,
           note,
           advisories,
         },
         'project.card.claimed',
       );
 
-      const fresh = await this.requireCard(ctx.tx, ctx.project.id, card.id, false);
+      const fresh = await this.requireCard(ctx.project.id, card.id);
       return {
         claimed: true,
         renewed: decision.outcome === 'renewed',
         project: ctx.project.slug,
         card: this.cardWire(fresh, ctx.columns, ctx.now, actor, labels),
         role,
-        expires_at: expires,
-        agent_address_bound: address !== null,
+        agent_address_bound: addressId !== null,
         advisories,
       };
     });
@@ -1995,10 +1471,9 @@ export class ProjectBoardService {
     const hostId = card.claimedByHostId === null ? null : Number(card.claimedByHostId);
     const where = hostId !== null ? (labels.get(hostId) ?? `host ${hostId}`) : 'an unknown host';
     const since = card.claimedAt ?? 'an unknown time';
-    const until = card.claimExpiresAt ?? 'an unknown time';
     return (
       `Card #${Number(card.cardNumber)} "${card.title}" is claimed by ${who} on ${where} since ${since}, ` +
-      `until ${until}. Take another card, or ask them to release it. Nothing stops you working on it anyway — ` +
+      `until they release it. Take another card, or ask them to release it. Nothing stops you working on it anyway — ` +
       `the board simply will not record it as yours.`
     );
   }
@@ -2013,7 +1488,7 @@ export class ProjectBoardService {
     if (note) boundedText(note, MAX_NOTE_LENGTH, 'note');
 
     return await this.withBoard(slug, actor, async (ctx) => {
-      const card = await this.requireCard(ctx.tx, ctx.project.id, args['card'], true);
+      const card = await this.requireCard(ctx.project.id, args['card']);
       const column = this.columnByRef(ctx.columns, target);
       const from = ctx.columns.find((entry) => entry.id === card.columnId) ?? null;
       const result = await this.applyMove(ctx, card, column, role, note, null);
@@ -2040,7 +1515,7 @@ export class ProjectBoardService {
     note: string | null,
     blockedReason: string | null,
   ): Promise<{ card: Record<string, unknown>; advisories: Advisory[] }> {
-    const occupancy = (await this.cardsOf(ctx.tx, ctx.project.id)).filter(
+    const occupancy = (await this.cardsOf(ctx.project.id)).filter(
       (entry) => entry.columnId === column.id && entry.id !== card.id,
     ).length;
     const advisories =
@@ -2060,7 +1535,7 @@ export class ProjectBoardService {
     // Landing in the terminal lane ends the claim: a card nobody is working on
     // any more must not keep a lease that would have to expire on its own.
     const terminal = column.isTerminal === 1;
-    await this.updateRow(ctx.tx, 'coordProjectCards', card.id, {
+    await this.updateRow('coordProjectCards', card.id, {
         columnId: column.id,
         enteredColumnAt: card.columnId === column.id ? card.enteredColumnAt : ctx.now,
         blockedReason: column.isBlocked === 1 ? (blockedReason ?? card.blockedReason) : null,
@@ -2099,7 +1574,7 @@ export class ProjectBoardService {
       });
     }
 
-    const fresh = await this.requireCard(ctx.tx, ctx.project.id, card.id, false);
+    const fresh = await this.requireCard(ctx.project.id, card.id);
     return {
       card: this.cardWire(fresh, ctx.columns, ctx.now, ctx.actor, new Map()),
       advisories,
@@ -2125,8 +1600,8 @@ export class ProjectBoardService {
     const requestedColumn = optionalString(args, 'column');
 
     return await this.withBoard(slug, actor, async (ctx) => {
-      const card = await this.requireCard(ctx.tx, ctx.project.id, args['card'], true);
-      if(ownerRuntimeFor(this.deps.db)&&host&&card.claimedAt&&!card.claimReleasedAt){const proof=this.nativeProof(actor);if(card.claimSessionId!==proof.session.id||card.claimBindingGeneration!==proof.session.bindingGeneration||card.claimNativeInstanceId!==proof.instance)throw new ConflictError('Original native owner required to release card','card_owner_uncertain');}
+      const card = await this.requireCard(ctx.project.id, args['card']);
+      if(host&&card.claimedAt&&!card.claimReleasedAt){const proof=this.nativeProof(actor);if(card.claimSessionId!==proof.session.id||card.claimBindingGeneration!==proof.session.bindingGeneration||card.claimNativeInstanceId!==proof.instance)throw new ConflictError('Original native owner required to release card','card_owner_uncertain');}
       const current = ctx.columns.find((entry) => entry.id === card.columnId) ?? null;
       if (!current) throw new NotFoundError('Card is not in any column of this board');
 
@@ -2160,9 +1635,9 @@ export class ProjectBoardService {
 
       // A move into a terminal lane already released the claim; releasing again
       // would overwrite the reason with a less specific one.
-      const after = await this.requireCard(ctx.tx, ctx.project.id, card.id, false);
+      const after = await this.requireCard(ctx.project.id, card.id);
       if (!after.claimReleasedAt) {
-        await this.updateRow(ctx.tx, 'coordProjectCards', card.id, {
+        await this.updateRow('coordProjectCards', card.id, {
             claimReleasedAt: ctx.now,
             claimReleaseReason: note ? textSummary(`Released: ${note}`, 255) : 'Released by its holder.',
             updatedAt: ctx.now,
@@ -2185,7 +1660,7 @@ export class ProjectBoardService {
         'project.card.released',
       );
 
-      const fresh = await this.requireCard(ctx.tx, ctx.project.id, card.id, false);
+      const fresh = await this.requireCard(ctx.project.id, card.id);
       return {
         released: true,
         project: ctx.project.slug,
@@ -2202,7 +1677,7 @@ export class ProjectBoardService {
     const actor = host ? actorFromHost(host, args, optionalString(args, 'engine')) : OPERATOR_ACTOR;
 
     return await this.withBoard(slug, actor, async (ctx) => {
-      const card = await this.requireCard(ctx.tx, ctx.project.id, args['card'], true);
+      const card = await this.requireCard(ctx.project.id, args['card']);
       const patch: Record<string, unknown> = { updatedAt: ctx.now };
       if (args['title'] !== undefined) {
         patch['title'] = boundedText(requiredString(args, 'title'), MAX_TITLE, 'title');
@@ -2218,10 +1693,10 @@ export class ProjectBoardService {
       }
       if (args['due_at'] !== undefined) patch['dueAt'] = normalizeDueAt(args['due_at']);
 
-      await this.updateRow(ctx.tx, 'coordProjectCards', card.id, patch);
+      await this.updateRow('coordProjectCards', card.id, patch);
       const dependsOn = normalizeDependsOn(args['depends_on']);
       if (dependsOn !== null) await this.setDependencies(ctx, card, dependsOn);
-      const fresh = await this.requireCard(ctx.tx, ctx.project.id, card.id, false);
+      const fresh = await this.requireCard(ctx.project.id, card.id);
       await this.emit(
         ctx,
         'update',
@@ -2230,9 +1705,8 @@ export class ProjectBoardService {
         'project.card.updated',
       );
       const readiness = await this.loadReadiness(
-        ctx.tx,
         ctx.project.id,
-        await this.cardsOf(ctx.tx, ctx.project.id),
+        await this.cardsOf(ctx.project.id),
         ctx.columns,
       );
       return {
@@ -2247,8 +1721,8 @@ export class ProjectBoardService {
     const slug = requiredString(args, 'slug');
     const actor = host ? actorFromHost(host, args, optionalString(args, 'engine')) : OPERATOR_ACTOR;
     return await this.withBoard(slug, actor, async (ctx) => {
-      const card = await this.requireCard(ctx.tx, ctx.project.id, args['card'], true);
-      await this.updateRow(ctx.tx, 'coordProjectCards', card.id, {
+      const card = await this.requireCard(ctx.project.id, args['card']);
+      await this.updateRow('coordProjectCards', card.id, {
           archivedAt: ctx.now,
           claimReleasedAt: card.claimReleasedAt ?? ctx.now,
           claimReleaseReason: card.claimReleaseReason ?? 'Card archived.',
@@ -2257,8 +1731,8 @@ export class ProjectBoardService {
       // Edges in both directions: a dependency on an archived card would leave
       // its dependents waiting on something nobody can finish, and the table
       // declares no foreign keys to do this for us.
-      await this.deleteDependencies(ctx.tx, 'cardId', card.id);
-      await this.deleteDependencies(ctx.tx, 'dependsOnCardId', card.id);
+      await this.deleteDependencies('cardId', card.id);
+      await this.deleteDependencies('dependsOnCardId', card.id);
       await this.emit(
         ctx,
         'delete',
@@ -2323,18 +1797,12 @@ export class ProjectBoardService {
    * a listing that reclaims claims would make an innocuous read a write.
    */
   async todoRowsFor(projectId: number): Promise<ProjectTodoWire[]> {
-    const boards = this.snapshot()?.table('coordProjectBoards').all().filter(row=>row.projectId===projectId&&row.slug===DEFAULT_BOARD_SLUG) ?? await this.deps.db
-      .select({ id: coordProjectBoards.id })
-      .from(coordProjectBoards)
-      .where(
-        and(eq(coordProjectBoards.projectId, projectId), eq(coordProjectBoards.slug, DEFAULT_BOARD_SLUG)),
-      )
-      .limit(1);
+    const boards = this.snapshot().table('coordProjectBoards').all().filter(row=>row.projectId===projectId&&row.slug===DEFAULT_BOARD_SLUG);
     const boardId = boards[0]?.id;
     if (!boardId) return [];
     const [columns, cards] = await Promise.all([
-      this.fetchColumns(this.deps.db, boardId),
-      this.cardsOf(this.deps.db, projectId),
+      this.fetchColumns(boardId),
+      this.cardsOf(projectId),
     ]);
     return cards
       .map((card) => this.todoWire(card, columns))
@@ -2349,9 +1817,9 @@ export class ProjectBoardService {
     const actor: CardActor = { ...OPERATOR_ACTOR, hostId: sourceHostId };
     return await this.withBoard(slug, actor, async (ctx) => {
       const column = this.intakeColumn(ctx.columns);
-      const number = await this.allocateCardNumber(ctx.tx, ctx.boardId, ctx.now);
+      const number = await this.allocateCardNumber(ctx.boardId, ctx.now);
       const id = randomUUID();
-      await this.insertRow(ctx.tx, 'coordProjectCards', {
+      await this.insertRow('coordProjectCards', {
         id,
         projectId: ctx.project.id,
         boardId: ctx.boardId,
@@ -2362,7 +1830,6 @@ export class ProjectBoardService {
         labels: null,
         priority: 0,
         blockedReason: null,
-        sourceTodoId: null,
         createdByHostId: actor.hostId,
         enteredColumnAt: ctx.now,
         archivedAt: null,
@@ -2376,8 +1843,8 @@ export class ProjectBoardService {
         { card_id: id, card_number: number, title: payload.title, column: column.columnKey, via: 'todo' },
         'project.card.created',
       );
-      const card = await this.requireCard(ctx.tx, ctx.project.id, id, false);
-      if (ownerRuntimeFor(this.deps.db)) await this.log(sourceHostId, 'project.todo.create', { slug: ctx.project.slug, todo_id: number });
+      const card = await this.requireCard(ctx.project.id, id);
+      await this.log(sourceHostId, 'project.todo.create', { slug: ctx.project.slug, todo_id: number });
       return { project: ctx.project.slug, todo: this.todoWire(card, ctx.columns) };
     });
   }
@@ -2391,8 +1858,8 @@ export class ProjectBoardService {
     const actor: CardActor = { ...OPERATOR_ACTOR, hostId: sourceHostId };
     return await this.withBoard(slug, actor, async (ctx) => {
       const card = await this.requireCardAsTodo(ctx, id);
-      await this.updateRow(ctx.tx, 'coordProjectCards', card.id, { title: payload.title, detail: payload.detail, updatedAt: ctx.now });
-      const fresh = await this.requireCard(ctx.tx, ctx.project.id, card.id, false);
+      await this.updateRow('coordProjectCards', card.id, { title: payload.title, detail: payload.detail, updatedAt: ctx.now });
+      const fresh = await this.requireCard(ctx.project.id, card.id);
       await this.emit(
         ctx,
         'update',
@@ -2400,7 +1867,7 @@ export class ProjectBoardService {
         { card_id: card.id, card_number: Number(card.cardNumber), title: fresh.title, via: 'todo' },
         'project.card.updated',
       );
-      if (ownerRuntimeFor(this.deps.db)) await this.log(sourceHostId, 'project.todo.update', { slug: ctx.project.slug, todo_id: id });
+      await this.log(sourceHostId, 'project.todo.update', { slug: ctx.project.slug, todo_id: id });
       return { project: ctx.project.slug, todo: this.todoWire(fresh, ctx.columns) };
     });
   }
@@ -2428,43 +1895,16 @@ export class ProjectBoardService {
         const target = done ? this.pickFlagged(ctx.columns, 'isTerminal') : this.intakeColumn(ctx.columns);
         if (target) await this.applyMove(ctx, card, target, null, null, null);
       }
-      const fresh = await this.requireCard(ctx.tx, ctx.project.id, card.id, false);
-      if (ownerRuntimeFor(this.deps.db)) await this.log(sourceHostId, 'project.todo.done', { slug: ctx.project.slug, todo_id: id, done });
+      const fresh = await this.requireCard(ctx.project.id, card.id);
+      await this.log(sourceHostId, 'project.todo.done', { slug: ctx.project.slug, todo_id: id, done });
       return { project: ctx.project.slug, todo: this.todoWire(fresh, ctx.columns) };
-    });
-  }
-
-  async todoDelete(slug: string, id: number, sourceHostId: number | null): Promise<{ project: string; deleted: number }> {
-    const actor: CardActor = { ...OPERATOR_ACTOR, hostId: sourceHostId };
-    return await this.withBoard(slug, actor, async (ctx) => {
-      const card = await this.requireCardAsTodo(ctx, id);
-      await this.updateRow(ctx.tx, 'coordProjectCards', card.id, {
-          archivedAt: ctx.now,
-          claimReleasedAt: card.claimReleasedAt ?? ctx.now,
-          claimReleaseReason: card.claimReleaseReason ?? 'Card archived.',
-          updatedAt: ctx.now,
-        });
-      // Edges in both directions: a dependency on an archived card would leave
-      // its dependents waiting on something nobody can finish, and the table
-      // declares no foreign keys to do this for us.
-      await this.deleteDependencies(ctx.tx, 'cardId', card.id);
-      await this.deleteDependencies(ctx.tx, 'dependsOnCardId', card.id);
-      await this.emit(
-        ctx,
-        'delete',
-        card,
-        { card_id: card.id, card_number: Number(card.cardNumber), via: 'todo' },
-        'project.card.deleted',
-      );
-      if (ownerRuntimeFor(this.deps.db)) await this.log(sourceHostId, 'project.todo.delete', { slug: ctx.project.slug, todo_id: id });
-      return { project: ctx.project.slug, deleted: id };
     });
   }
 
   /** `Todo not found` rather than `Card not found`: the caller asked for a todo. */
   private async requireCardAsTodo(ctx: BoardContext, id: number): Promise<CoordProjectCard> {
     try {
-      return await this.requireCard(ctx.tx, ctx.project.id, id, true);
+      return await this.requireCard(ctx.project.id, id);
     } catch {
       throw new NotFoundError('Todo not found', 'todo_not_found');
     }
@@ -2473,10 +1913,7 @@ export class ProjectBoardService {
   // ── admin surface ─────────────────────────────────────────────────────────
 
   async adminBoard(slug: string): Promise<Record<string, unknown>> {
-    if(ownerRuntimeFor(this.deps.db))return this.readBoard(slug,OPERATOR_ACTOR,{column:null,role:null,mine:false,unclaimed:false});
-    return await this.withBoard(slug, OPERATOR_ACTOR, (ctx) =>
-      this.renderBoard(ctx, { column: null, role: null, mine: false, unclaimed: false }),
-    );
+    return this.readBoard(slug,OPERATOR_ACTOR,{column:null,role:null,mine:false,unclaimed:false});
   }
 
   /**
@@ -2486,11 +1923,11 @@ export class ProjectBoardService {
    */
   async adminForceRelease(slug: string, ref: unknown, reason: string | null): Promise<Record<string, unknown>> {
     return await this.withBoard(slug, OPERATOR_ACTOR, async (ctx) => {
-      const card = await this.requireCard(ctx.tx, ctx.project.id, ref, true);
+      const card = await this.requireCard(ctx.project.id, ref);
       const message = reason?.trim()
         ? `Released by an operator: ${reason.trim()}`
         : 'Released by an operator.';
-      await this.updateRow(ctx.tx, 'coordProjectCards', card.id, { claimReleasedAt: ctx.now, claimReleaseReason: textSummary(message, 255), updatedAt: ctx.now });
+      await this.updateRow('coordProjectCards', card.id, { claimReleasedAt: ctx.now, claimReleaseReason: textSummary(message, 255), updatedAt: ctx.now });
       await this.emit(
         ctx,
         'force_release',
@@ -2504,7 +1941,7 @@ export class ProjectBoardService {
         },
         'project.card.released',
       );
-      const fresh = await this.requireCard(ctx.tx, ctx.project.id, card.id, false);
+      const fresh = await this.requireCard(ctx.project.id, card.id);
       return {
         released: true,
         project: ctx.project.slug,

@@ -27,7 +27,7 @@ const seekTable = (task: ColdTask) => task.seekIndex
 const DAY = 86_400_000;
 const validStamp = (column: string) =>
   sql`${sql.identifier(column)} REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+]00:00)$'`;
-export function coldTasks(family: ColdFamily, p: ServerRetentionPolicy, includeDashboardHistory = true): ColdTask[] {
+export function coldTasks(family: ColdFamily, p: ServerRetentionPolicy): ColdTask[] {
   if (!p.armed) return [];
   if (family === 'auditlogs' || family === 'adminaudit')
     return [
@@ -47,12 +47,6 @@ export function coldTasks(family: ColdFamily, p: ServerRetentionPolicy, includeD
         delay: p.quota_days * DAY,
         guard: sql`NOT (${workingSetPredicate(name)!})`,
       })),
-      ...(includeDashboardHistory ? [{
-        table: 'dashboard_graph_quota_snapshots',
-        column: 'fetched_at',
-        delay: p.quota_days * DAY,
-        guard: sql`1=1`,
-      }] : []),
     ];
   const free = sql`NOT EXISTS (SELECT 1 FROM control_plane_outbox o WHERE BINARY o.principal=BINARY control_plane_command_receipts.principal AND BINARY o.request_id=BINARY control_plane_command_receipts.request_id AND o.completed_at IS NULL)
     AND NOT EXISTS (SELECT 1 FROM chatty_actions a WHERE BINARY a.id=BINARY control_plane_command_receipts.request_id AND a.status IN ('executing','unknown'))
@@ -91,12 +85,10 @@ export async function coldClock(
   family: ColdFamily,
   now: number,
   policy: ServerRetentionPolicy,
-  includeDashboardHistory = true,
-  dashboardExhausted?: () => void,
 ) {
   let past = false,
     next: number | null = null;
-  for (const task of coldTasks(family, policy, includeDashboardHistory)) {
+  for (const task of coldTasks(family, policy)) {
     const cutoff = new Date(now - task.delay).toISOString();
     const base = sql`(${task.clockGuard ?? sql`1=1`}) AND (${validStamp(task.column)})`;
     const [old] = await tx.execute(
@@ -118,8 +110,6 @@ export async function coldClock(
       cursor = rows.at(-1)!.at;
       limit = 64;
     }
-    if (task.table === 'dashboard_graph_quota_snapshots' && !hasOld && !at)
-      dashboardExhausted?.();
     if (at) {
       const parsed = Date.parse(at);
       if (!Number.isFinite(parsed)) continue;
@@ -165,9 +155,8 @@ export async function purgeCold(
   family: ColdFamily,
   p: ServerRetentionPolicy,
   now = Date.now(),
-  includeDashboardHistory = true,
 ): Promise<number> {
-  for (const task of coldTasks(family, p, includeDashboardHistory)) {
+  for (const task of coldTasks(family, p)) {
     const receipt = task.table === 'control_plane_command_receipts';
     const cutoff = new Date(now - task.delay).toISOString();
     // Current guards belong to the owner. Cold SQL only locates aged history.

@@ -54,7 +54,6 @@ fun hostReasonText(reason: HostReason): String = stringResource(when (reason) {
     HostReason.MessagingDisabled -> R.string.hosts_reason_messaging_disabled
     HostReason.AccessBlocked -> R.string.hosts_reason_access_blocked
     HostReason.Installing -> R.string.hosts_reason_installing
-    HostReason.Migrating -> R.string.hosts_reason_migrating
     HostReason.HeartbeatExpired -> R.string.hosts_reason_heartbeat_expired
     HostReason.Reconnecting -> R.string.hosts_reason_reconnecting
     HostReason.UserMismatch -> R.string.hosts_reason_user_mismatch
@@ -71,7 +70,6 @@ fun hostRepairText(reason: HostReason): String = stringResource(when (reason) {
     HostReason.MessagingDisabled -> R.string.hosts_repair_messaging_disabled
     HostReason.AccessBlocked -> R.string.hosts_repair_access_blocked
     HostReason.Installing -> R.string.hosts_repair_installing
-    HostReason.Migrating -> R.string.hosts_repair_migrating
     HostReason.HeartbeatExpired -> R.string.hosts_repair_heartbeat_expired
     HostReason.Reconnecting -> R.string.hosts_repair_reconnecting
     HostReason.UserMismatch -> R.string.hosts_repair_user_mismatch
@@ -86,7 +84,7 @@ fun hostRepairText(reason: HostReason): String = stringResource(when (reason) {
 fun hostReasonTone(reason: HostReason): StatusTone = when (reason) {
     HostReason.AccessBlocked, HostReason.MessagingDisabled, HostReason.UserMismatch, HostReason.DaemonError, HostReason.NoEngine -> StatusTone.Error
     HostReason.HeartbeatExpired, HostReason.Reconnecting -> StatusTone.Idle
-    HostReason.Installing, HostReason.Migrating -> StatusTone.Info
+    HostReason.Installing -> StatusTone.Info
     HostReason.EnginesPartial, HostReason.WindowClosed, HostReason.Busy -> StatusTone.Warning
     HostReason.Unknown -> StatusTone.Neutral
 }

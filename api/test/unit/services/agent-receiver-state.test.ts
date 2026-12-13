@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  receiverReady,
   receiverView,
   type ReceiverState,
 } from '../../../src/services/agent-receiver-state.js';
@@ -15,33 +14,36 @@ function state(): ReceiverState {
     probes: { peer: {}, portal: {} },
   };
 }
+/** The state the view gives one source; undefined while the source is not offered. */
+const source = (s: ReceiverState, name: 'peer' | 'portal', at: number) =>
+  receiverView(s, at)?.sources.find((item) => item.source === name)?.state;
 describe('receiver transport health', () => {
   it.each(['codex-queue-v1', 'claude-channel-v1'] as const)(
     'needs no model acknowledgment for %s',
     (protocol) => {
       const s = { ...state(), protocol };
-      expect(receiverReady(s, 'peer', now)).toBe(true);
-      expect(receiverReady(s, 'portal', now)).toBe(true);
+      expect(source(s, 'peer', now)).toBe('ready');
+      expect(source(s, 'portal', now)).toBe('ready');
       expect(receiverView(s, now)?.state).toBe('ready');
     },
   );
   it('expires health independently of wrapper heartbeats and rejects future health', () => {
     const s = state();
-    expect(receiverReady(s, 'peer', now + 45_000)).toBe(false);
+    expect(source(s, 'peer', now + 45_000)).toBe('unavailable');
     expect(receiverView(s, now + 45_000)?.state).toBe('unavailable');
-    expect(receiverReady(s, 'peer', now - 1)).toBe(false);
+    expect(source(s, 'peer', now - 1)).toBe('unavailable');
     s.failure = 'adapter_disconnected';
-    expect(receiverReady(s, 'peer', now)).toBe(false);
+    expect(source(s, 'peer', now)).toBe('failed');
     expect(receiverView(s, now)?.state).toBe('failed');
   });
   it('keeps disabled and closed sources unavailable without closing the peer source', () => {
     const s = state();
     s.portal_closed = true;
-    expect(receiverReady(s, 'portal', now)).toBe(false);
+    expect(source(s, 'portal', now)).toBeUndefined();
     expect(receiverView(s, now)?.sources.map((p) => p.source)).toEqual(['peer']);
-    expect(receiverReady(s, 'peer', now)).toBe(true);
+    expect(source(s, 'peer', now)).toBe('ready');
     delete s.probes.peer;
-    expect(receiverReady(s, 'peer', now)).toBe(false);
+    expect(source(s, 'peer', now)).toBeUndefined();
     expect(receiverView(s, now)?.state).toBe('unavailable');
   });
   it('ignores old pending, expired, or acknowledged probes without exposing their evidence', () => {
@@ -54,7 +56,7 @@ describe('receiver transport health', () => {
         acknowledged_at,
         latency_ms: 7,
       };
-      expect(receiverReady(s, 'peer', now)).toBe(true);
+      expect(source(s, 'peer', now)).toBe('ready');
       expect(receiverView(s, now)?.state).toBe('ready');
       expect(receiverView(s, now)?.sources[0]).toMatchObject({
         delivery_id: null,
@@ -67,8 +69,8 @@ describe('receiver transport health', () => {
   it.each(['codex-queue-v1', 'claude-channel-v1', 'grok-acp-v1', 'kimi-hooks-v1'] as const)(
     'exposes a fresh negotiated claim gate without changing %s transport readiness',
     (protocol) => {
-      const s = { ...state(), protocol, claim_gate_v1: true, claim_gate: { state: 'thread_active', seconds: 18, observed_at: new Date(now).toISOString() } };
-      expect(receiverReady(s, 'peer', now)).toBe(true);
+      const s = { ...state(), protocol, claim_gate_v1: true, claim_gate: { state: 'thread_active' as const, seconds: 18, observed_at: new Date(now).toISOString() } };
+      expect(source(s, 'peer', now)).toBe('ready');
       expect(receiverView(s, now)).toMatchObject({ state: 'ready', claim_gate: 'thread_active', claim_gate_seconds: 18, claim_gate_observed_at: s.heartbeat_at });
       expect(receiverView(s, now + 45_000)).not.toHaveProperty('claim_gate');
       expect(receiverView({ ...s, failure: 'disconnected' }, now)).not.toHaveProperty('claim_gate');

@@ -1,426 +1,153 @@
-import { Buffer } from 'node:buffer';
-import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MySqlDialect } from 'drizzle-orm/mysql-core';
-import type { SQL } from 'drizzle-orm';
-import { runBootChecks } from '../../../src/ops/boot-checks.js';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { recordBootObservations, runBootChecks } from '../../../src/ops/boot-checks.js';
+import { authPayloads, claudeArtifacts, versions } from '../../../src/db/schema.js';
 import type { Database } from '../../../src/db/client.js';
 import type { Env } from '../../../src/env.js';
 import { ENGINES } from '../../../src/util/engine.js';
+import { WRAPPER_ROLLOUT_ENABLED_KEY, loadWrapperRollout } from '../../../src/services/wrapper-rollout.js';
+import { createBareDbFake } from '../../helpers/db-fake.js';
+import { memoryOwner, persisted, type MemoryOwner } from '../../helpers/memory-owner.js';
+import { loadTestEnv } from '../../helpers/test-keyring.js';
+import { publishWrapper } from '../../helpers/wrapper-store.js';
 
-const env = {
-  ENCRYPTION_ACTIVE_KEY: Buffer.alloc(32, 7).toString('base64'),
-} as Env;
+const at = '2026-01-01T00:00:00Z';
+let dataRoot: string;
+beforeEach(async () => { dataRoot = await mkdtemp(join(tmpdir(), 'cxx-boot-check-')); });
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await rm(dataRoot, { recursive: true, force: true });
+});
 
-function renderedSql(query: SQL): string {
-  return new MySqlDialect().sqlToQuery(query).sql;
-}
-
-afterEach(() => vi.unstubAllGlobals());
+const stored = (memory: MemoryOwner) =>
+  Object.fromEntries(persisted(memory.fake, versions).map((row) => [row.name, row.version]));
 
 describe('boot database checks', () => {
-  it('probes the required Claude artifact table before optional boot work', async () => {
-    const execute = vi.fn().mockResolvedValue([]);
-    const select = vi.fn(() => ({
-      from: () => ({ where: () => Object.assign(Promise.resolve([{ version: 'complete' }]), { limit: async () => [] }) }),
-    }));
+  it('stops the start when a required table is missing', async () => {
+    const db = createBareDbFake();
+    await expect(runBootChecks(loadTestEnv(), db as unknown as Database)).resolves.toBeUndefined();
 
-    await runBootChecks(env, { execute, select } as unknown as Database);
-
-    expect(execute.mock.calls.map(([query]) => renderedSql(query as SQL))).toEqual([
-      'SELECT 1',
-      'SELECT 1 FROM claude_artifacts LIMIT 0',
-      'SELECT generation, superseded_at, purge_after FROM auth_payloads LIMIT 0',
-      'SELECT 1 FROM auth_canonical_heads LIMIT 0',
-    ]);
-    expect(select).toHaveBeenCalledOnce();
+    const missing = new Error("Table 'claude_artifacts' doesn't exist"),
+      select = db.select.bind(db);
+    db.select = ((...fields: never[]) => {
+      const builder = (select as (...args: never[]) => { from(table: unknown): unknown })(...fields);
+      return { from: (table: unknown) => (table === claudeArtifacts ? { limit: () => Promise.reject(missing) } : builder.from(table)) };
+    }) as never;
+    await expect(runBootChecks(loadTestEnv(), db as unknown as Database)).rejects.toBe(missing);
   });
 
-  it('fails startup when the required Claude artifact table is missing', async () => {
-    const missing = new Error("Table 'codex_auth.claude_artifacts' doesn't exist");
-    const execute = vi.fn().mockResolvedValueOnce([]).mockRejectedValueOnce(missing);
+  it('names the release to start first when logins were never numbered', async () => {
+    const db = createBareDbFake(new Map([[authPayloads, [{ id: 1, engine: 'codex', generation: null, createdAt: '2026-06-01T00:00:00Z' }]]]));
+    await expect(runBootChecks(loadTestEnv(), db as unknown as Database)).rejects.toThrow('Start release v0.9.191 once');
+  });
+});
 
-    await expect(runBootChecks(env, { execute } as unknown as Database)).rejects.toBe(missing);
-    expect(execute).toHaveBeenCalledTimes(2);
+describe('published cxx release', () => {
+  const env = () => ({ ...loadTestEnv(), AUTH_RUNNER_URL: undefined, DATA_ROOT: dataRoot, PUBLIC_BASE_URL: 'https://orchestrator.example/' }) as Env;
+
+  it('is the target of all four engines', async () => {
+    const { sha256 } = await publishWrapper(dataRoot, '2.0.0'),
+      memory = memoryOwner();
+    await recordBootObservations(env(), memory.db);
+
+    const url = 'https://orchestrator.example/wrapper/v2/bin/cxx/linux-amd64/v2.0.0/cxx';
+    expect(stored(memory)).toEqual(Object.fromEntries(ENGINES.flatMap((engine) => [
+      [`wrapper_version_${engine}`, '2.0.0'], [`wrapper_sha256_${engine}`, sha256], [`wrapper_url_${engine}`, url],
+    ])));
+    expect(memory.state.snapshot().setting('wrapper_version_kimi')).toBe('2.0.0');
+    // A first installation has nothing to roll out from.
+    expect(await loadWrapperRollout(memory.db)).toBeNull();
   });
 
-  it('mirrors one common cxx target into all four engine compatibility keys', async () => {
-    const dataRoot = await mkdtemp(join(tmpdir(), 'cxx-boot-check-'));
-    const payload = 'cxx test binary';
-    const sha256 = createHash('sha256').update(payload).digest('hex');
-    for (const platform of ['linux-amd64', 'linux-arm64', 'darwin-amd64', 'darwin-arm64', 'freebsd-amd64']) {
-      const [os, arch] = platform.split('-');
-      const manifestPath = join(dataRoot, 'wrapper', 'v2', 'bin', 'cxx', platform, 'manifest.json');
-      await mkdir(dirname(manifestPath), { recursive: true });
-      await writeFile(
-        manifestPath,
-        JSON.stringify({
-          engine: 'cxx',
-          os,
-          arch,
-          current: '2.0.0',
-          builds: [{ version: '2.0.0', sha256, size_bytes: Buffer.byteLength(payload) }],
-        }),
-      );
-      const binaryPath = join(dirname(manifestPath), 'v2.0.0', 'cxx');
-      await mkdir(dirname(binaryPath), { recursive: true });
-      await writeFile(binaryPath, payload);
-    }
-
-    const execute = vi.fn().mockResolvedValue([]);
-    const select = vi.fn(() => ({
-      from: () => ({ where: () => Object.assign(Promise.resolve([{ version: 'complete' }]), { limit: async () => [] }) }),
-    }));
-
-    try {
-      await runBootChecks(
-        {
-          ...env,
-          DATA_ROOT: dataRoot,
-          PUBLIC_BASE_URL: 'https://orchestrator.example/',
-        },
-        { execute, select } as unknown as Database,
-      );
-
-      const writes = execute.mock.calls
-        .slice(4)
-        .map(([query]) => new MySqlDialect().sqlToQuery(query as SQL).params.slice(0, 2));
-      const commonUrl = 'https://orchestrator.example/wrapper/v2/bin/cxx/linux-amd64/v2.0.0/cxx';
-      expect(writes).toEqual([
-        ['wrapper_version_codex', '2.0.0'],
-        ['wrapper_sha256_codex', sha256],
-        ['wrapper_url_codex', commonUrl],
-        ['wrapper_version_claude', '2.0.0'],
-        ['wrapper_sha256_claude', sha256],
-        ['wrapper_url_claude', commonUrl],
-        ['wrapper_version_grok', '2.0.0'],
-        ['wrapper_sha256_grok', sha256],
-        ['wrapper_url_grok', commonUrl],
-        ['wrapper_version_kimi', '2.0.0'],
-        ['wrapper_sha256_kimi', sha256],
-        ['wrapper_url_kimi', commonUrl],
-      ]);
-    } finally {
-      await rm(dataRoot, { recursive: true, force: true });
-    }
+  it('writes nothing when the next start finds the same release', async () => {
+    await publishWrapper(dataRoot, '2.0.0');
+    const memory = memoryOwner();
+    await recordBootObservations(env(), memory.db);
+    const revision = memory.state.revision().sequence;
+    await recordBootObservations(env(), memory.db);
+    expect(memory.state.revision().sequence).toBe(revision);
   });
 
-  it.each(ENGINES)('publishes the legacy %s artifact under its own namespace', async engine => {
-    const dataRoot = await mkdtemp(join(tmpdir(), 'cxx-legacy-boot-'));
-    const binary = { codex: 'cdx', claude: 'clx', grok: 'cgx', kimi: 'ckx' }[engine];
-    const payload = `legacy ${engine} binary`;
-    const sha256 = createHash('sha256').update(payload).digest('hex');
-    const root = join(dataRoot, 'wrapper', 'v2', 'bin', engine, 'linux-amd64');
-    await mkdir(join(root, 'v2.0.0'), { recursive: true });
-    await writeFile(join(root, 'manifest.json'), JSON.stringify({ engine, os: 'linux', arch: 'amd64', current: '2.0.0', builds: [{ version: '2.0.0', sha256, size_bytes: Buffer.byteLength(payload) }] }));
-    await writeFile(join(root, 'v2.0.0', binary), payload);
-    const execute = vi.fn().mockResolvedValue([]);
-    const select = vi.fn(() => ({ from: () => ({ where: () => Object.assign(Promise.resolve([{ version: 'complete' }]), { limit: async () => [] }) }) }));
-    try {
-      await runBootChecks({ ...env, DATA_ROOT: dataRoot, PUBLIC_BASE_URL: 'https://fleet.test' }, { execute, select } as unknown as Database);
-      expect(execute.mock.calls.slice(4).map(([query]) => new MySqlDialect().sqlToQuery(query as SQL).params.slice(0, 2))).toEqual([
-        [`wrapper_version_${engine}`, '2.0.0'], [`wrapper_sha256_${engine}`, sha256],
-        [`wrapper_url_${engine}`, `https://fleet.test/wrapper/v2/bin/${engine}/linux-amd64/v2.0.0/${binary}`],
-      ]);
-    } finally { await rm(dataRoot, { recursive: true, force: true }); }
+  it('starts a rollout from the previous release when rollouts are on', async () => {
+    const memory = memoryOwner({ versions: [{ name: WRAPPER_ROLLOUT_ENABLED_KEY, version: '1', updatedAt: at }] });
+    await publishWrapper(dataRoot, '2.0.0');
+    await recordBootObservations(env(), memory.db);
+    await publishWrapper(dataRoot, '2.1.0');
+    await recordBootObservations(env(), memory.db);
+    expect(await loadWrapperRollout(memory.db)).toMatchObject({ from_version: '2.0.0', target_version: '2.1.0', status: 'active' });
+    expect(stored(memory).wrapper_version_codex).toBe('2.1.0');
   });
 
-  it('leaves published wrapper keys untouched for a partial cxx platform matrix', async () => {
-    const dataRoot = await mkdtemp(join(tmpdir(), 'cxx-partial-boot-check-'));
-    const payload = 'partial cxx binary';
-    const sha256 = createHash('sha256').update(payload).digest('hex');
-    const manifestPath = join(
-      dataRoot,
-      'wrapper',
-      'v2',
-      'bin',
-      'cxx',
-      'linux-amd64',
-      'manifest.json',
-    );
-    await mkdir(dirname(manifestPath), { recursive: true });
-    await writeFile(
-      manifestPath,
-      JSON.stringify({
-        engine: 'cxx',
-        os: 'linux',
-        arch: 'amd64',
-        current: '2.0.0',
-        builds: [{ version: '2.0.0', sha256, size_bytes: Buffer.byteLength(payload) }],
-      }),
-    );
-    const binaryPath = join(dirname(manifestPath), 'v2.0.0', 'cxx');
-    await mkdir(dirname(binaryPath), { recursive: true });
-    await writeFile(binaryPath, payload);
-
-    const execute = vi.fn().mockResolvedValue([]);
-    const select = vi.fn(() => ({
-      from: () => ({ where: () => Object.assign(Promise.resolve([{ version: 'complete' }]), { limit: async () => [] }) }),
-    }));
-
-    try {
-      await runBootChecks(
-        { ...env, DATA_ROOT: dataRoot, PUBLIC_BASE_URL: 'https://orchestrator.example/' },
-        { execute, select } as unknown as Database,
-      );
-      expect(execute).toHaveBeenCalledTimes(4);
-    } finally {
-      await rm(dataRoot, { recursive: true, force: true });
-    }
-  });
-
-  it('leaves published wrapper keys untouched when one cxx checksum is invalid', async () => {
-    const dataRoot = await mkdtemp(join(tmpdir(), 'cxx-corrupt-boot-check-'));
-    const payload = 'complete cxx binary';
-    const sha256 = createHash('sha256').update(payload).digest('hex');
-    for (const platform of ['linux-amd64', 'linux-arm64', 'darwin-amd64', 'darwin-arm64', 'freebsd-amd64']) {
-      const [os, arch] = platform.split('-');
-      const manifestPath = join(dataRoot, 'wrapper', 'v2', 'bin', 'cxx', platform, 'manifest.json');
-      await mkdir(dirname(manifestPath), { recursive: true });
-      await writeFile(
-        manifestPath,
-        JSON.stringify({
-          engine: 'cxx',
-          os,
-          arch,
-          current: '2.0.0',
-          builds: [
-            {
-              version: '2.0.0',
-              sha256: platform === 'darwin-arm64' ? '0'.repeat(64) : sha256,
-              size_bytes: Buffer.byteLength(payload),
-            },
-          ],
-        }),
-      );
-      const binaryPath = join(dirname(manifestPath), 'v2.0.0', 'cxx');
-      await mkdir(dirname(binaryPath), { recursive: true });
-      await writeFile(binaryPath, payload);
-    }
-
-    const execute = vi.fn().mockResolvedValue([]);
-    const select = vi.fn(() => ({
-      from: () => ({ where: () => Object.assign(Promise.resolve([{ version: 'complete' }]), { limit: async () => [] }) }),
-    }));
-
-    try {
-      await runBootChecks(
-        { ...env, DATA_ROOT: dataRoot, PUBLIC_BASE_URL: 'https://orchestrator.example/' },
-        { execute, select } as unknown as Database,
-      );
-      expect(execute).toHaveBeenCalledTimes(4);
-    } finally {
-      await rm(dataRoot, { recursive: true, force: true });
-    }
+  it.each([
+    ['a platform is missing', { platforms: ['linux-amd64'] }],
+    ['a checksum is wrong', { corrupt: 'darwin-arm64' }],
+  ])('keeps the last good release while %s', async (_label, broken) => {
+    const memory = memoryOwner({ versions: [{ name: 'wrapper_version_codex', version: '1.0.0', updatedAt: at }] });
+    await publishWrapper(dataRoot, '2.0.0', broken);
+    await recordBootObservations(env(), memory.db);
+    expect(stored(memory)).toEqual({ wrapper_version_codex: '1.0.0' });
   });
 
   it.each([
     ['an empty object', {}],
-    [
-      'null builds',
-      {
-        engine: 'cxx',
-        os: 'linux',
-        arch: 'amd64',
-        current: '2.0.0',
-        builds: null,
-      },
-    ],
-    [
-      'a mismatched artifact identity',
-      {
-        engine: 'codex',
-        os: 'linux',
-        arch: 'amd64',
-        current: '2.0.0',
-        builds: [
-          { version: '2.0.0', sha256: '0'.repeat(64), size_bytes: 0 },
-        ],
-      },
-    ],
-    [
-      'a traversal-like version',
-      {
-        engine: 'cxx',
-        os: 'linux',
-        arch: 'amd64',
-        current: '../../escape',
-        builds: [
-          { version: '../../escape', sha256: '0'.repeat(64), size_bytes: 0 },
-        ],
-      },
-    ],
-  ])('does not throw or update wrapper pointers for %s', async (_label, manifest) => {
-    const dataRoot = await mkdtemp(join(tmpdir(), 'cxx-invalid-boot-check-'));
-    const manifestPath = join(
-      dataRoot,
-      'wrapper',
-      'v2',
-      'bin',
-      'cxx',
-      'linux-amd64',
-      'manifest.json',
-    );
-    await mkdir(dirname(manifestPath), { recursive: true });
-    await writeFile(manifestPath, JSON.stringify(manifest));
-
-    const execute = vi.fn().mockResolvedValue([]);
-    const select = vi.fn(() => ({
-      from: () => ({ where: () => Object.assign(Promise.resolve([{ version: 'complete' }]), { limit: async () => [] }) }),
-    }));
-
-    try {
-      await expect(
-        runBootChecks(
-          { ...env, DATA_ROOT: dataRoot, PUBLIC_BASE_URL: 'https://orchestrator.example/' },
-          { execute, select } as unknown as Database,
-        ),
-      ).resolves.toBeUndefined();
-      expect(execute).toHaveBeenCalledTimes(4);
-    } finally {
-      await rm(dataRoot, { recursive: true, force: true });
-    }
-  });
-
-  it('rejects a split manifest whose identity does not match its boot path', async () => {
-    const dataRoot = await mkdtemp(join(tmpdir(), 'split-identity-boot-check-'));
-    const payload = 'legacy codex binary';
-    const sha256 = createHash('sha256').update(payload).digest('hex');
-    const manifestPath = join(
-      dataRoot,
-      'wrapper',
-      'v2',
-      'bin',
-      'codex',
-      'linux-amd64',
-      'manifest.json',
-    );
-    await mkdir(dirname(manifestPath), { recursive: true });
-    await writeFile(
-      manifestPath,
-      JSON.stringify({
-        engine: 'claude',
-        os: 'linux',
-        arch: 'amd64',
-        current: '2.0.0',
-        builds: [{ version: '2.0.0', sha256, size_bytes: Buffer.byteLength(payload) }],
-      }),
-    );
-    const binaryPath = join(dirname(manifestPath), 'v2.0.0', 'cdx');
-    await mkdir(dirname(binaryPath), { recursive: true });
-    await writeFile(binaryPath, payload);
-
-    const execute = vi.fn().mockResolvedValue([]);
-    const select = vi.fn(() => ({
-      from: () => ({ where: () => Object.assign(Promise.resolve([{ version: 'complete' }]), { limit: async () => [] }) }),
-    }));
-
-    try {
-      await runBootChecks(
-        { ...env, DATA_ROOT: dataRoot, PUBLIC_BASE_URL: 'https://orchestrator.example/' },
-        { execute, select } as unknown as Database,
-      );
-      expect(execute).toHaveBeenCalledTimes(4);
-    } finally {
-      await rm(dataRoot, { recursive: true, force: true });
-    }
-  });
-
-  it('publishes all four legacy split artifacts when no common cxx release exists', async () => {
-    const dataRoot = await mkdtemp(join(tmpdir(), 'legacy-split-boot-check-'));
-    const payload = 'legacy split test binary';
-    const sha256 = createHash('sha256').update(payload).digest('hex');
-    for (const [engine, binary] of [['codex', 'cdx'], ['claude', 'clx'], ['grok', 'cgx'], ['kimi', 'ckx']] as const) {
-      const root = join(dataRoot, 'wrapper', 'v2', 'bin', engine, 'linux-amd64');
-      await mkdir(join(root, 'v2.0.0'), { recursive: true });
-      await writeFile(join(root, 'manifest.json'), JSON.stringify({
-        engine, os: 'linux', arch: 'amd64', current: '2.0.0',
-        builds: [{ version: '2.0.0', sha256, size_bytes: Buffer.byteLength(payload) }],
-      }));
-      await writeFile(join(root, 'v2.0.0', binary), payload);
-    }
-    const execute = vi.fn().mockResolvedValue([]);
-    const select = vi.fn(() => ({ from: () => ({ where: () => Object.assign(Promise.resolve([{ version: 'complete' }]), { limit: async () => [] }) }) }));
-    try {
-      await runBootChecks({ ...env, DATA_ROOT: dataRoot, PUBLIC_BASE_URL: 'https://orchestrator.example/' }, { execute, select } as unknown as Database);
-      const keys = execute.mock.calls.slice(4).map(([query]) => new MySqlDialect().sqlToQuery(query as SQL).params[0]);
-      expect(keys).toEqual([
-        'wrapper_version_codex', 'wrapper_sha256_codex', 'wrapper_url_codex',
-        'wrapper_version_claude', 'wrapper_sha256_claude', 'wrapper_url_claude',
-        'wrapper_version_grok', 'wrapper_sha256_grok', 'wrapper_url_grok',
-        'wrapper_version_kimi', 'wrapper_sha256_kimi', 'wrapper_url_kimi',
-      ]);
-    } finally {
-      await rm(dataRoot, { recursive: true, force: true });
-    }
+    ['null builds', { engine: 'cxx', os: 'linux', arch: 'amd64', current: '2.0.0', builds: null }],
+    ['another artifact', { engine: 'codex', os: 'linux', arch: 'amd64', current: '2.0.0', builds: [{ version: '2.0.0', sha256: '0'.repeat(64), size_bytes: 0 }] }],
+    ['a version that leaves the directory', { engine: 'cxx', os: 'linux', arch: 'amd64', current: '../../escape', builds: [{ version: '../../escape', sha256: '0'.repeat(64), size_bytes: 0 }] }],
+  ])('ignores a manifest with %s', async (_label, manifest) => {
+    const memory = memoryOwner(),
+      root = join(dataRoot, 'wrapper', 'v2', 'bin', 'cxx', 'linux-amd64');
+    await mkdir(root, { recursive: true });
+    await writeFile(join(root, 'manifest.json'), JSON.stringify(manifest));
+    await recordBootObservations(env(), memory.db);
+    expect(stored(memory)).toEqual({});
   });
 });
 
-describe('boot runner health projections', () => {
-  const healthEnv = { ...env, AUTH_RUNNER_URL: 'http://runner.example/verify', AUTH_RUNNER_TIMEOUT: 2 } as Env;
+describe('runner health at boot', () => {
+  const healthEnv = () => ({ ...loadTestEnv(), PUBLIC_BASE_URL: undefined, AUTH_RUNNER_URL: 'http://runner.example/verify', AUTH_RUNNER_TIMEOUT: 2 }) as Env;
   const healthy = { available: true, version_matches: true };
+  const suffix = (engine: string) => (engine === 'codex' ? '' : `_${engine}`);
 
-  async function bootWithResponse(body: unknown, ok = true): Promise<Map<string, unknown>> {
-    const fetch = vi.fn().mockResolvedValue({ ok, json: async () => body });
+  async function boot(answer: { ok: boolean; body: unknown } | Error): Promise<Record<string, unknown>> {
+    const fetch = answer instanceof Error
+      ? vi.fn().mockRejectedValue(answer)
+      : vi.fn().mockResolvedValue({ ok: answer.ok, json: async () => answer.body });
     vi.stubGlobal('fetch', fetch);
-    const execute = vi.fn().mockResolvedValue([]);
-    const select = vi.fn(() => ({ from: () => ({ where: () => Object.assign(Promise.resolve([{ version: 'complete' }]), { limit: async () => [] }) }) }));
-    await runBootChecks(healthEnv, { execute, select } as unknown as Database);
+    const memory = memoryOwner();
+    await recordBootObservations(healthEnv(), memory.db);
     expect(fetch).toHaveBeenCalledWith('http://runner.example/health', expect.objectContaining({ signal: expect.any(AbortSignal) }));
-    return new Map(execute.mock.calls.slice(4).map(([query]) => {
-      const params = new MySqlDialect().sqlToQuery(query as SQL).params;
-      return [String(params[0]), params[1]];
-    }));
+    return stored(memory);
   }
 
-  it('records success and fresh timestamps independently for all three engines', async () => {
-    const writes = await bootWithResponse({ status: 'ok', engines: Object.fromEntries(ENGINES.map(engine => [engine, healthy])) });
-    for (const suffix of ['', '_claude', '_grok']) {
-      expect(writes.get(`runner_state${suffix}`)).toBe('ok');
-      expect(writes.get(`runner_last_check${suffix}`)).toEqual(expect.any(String));
-      expect(writes.get(`runner_last_ok${suffix}`)).toBe(writes.get(`runner_last_check${suffix}`));
-      expect(writes.has(`runner_last_fail${suffix}`)).toBe(false);
-    }
-  });
-
-  it.each(ENGINES)('keeps healthy engines usable when %s reports a mismatched CLI', async broken => {
-    const writes = await bootWithResponse({
-      status: 'degraded', engines: Object.fromEntries(ENGINES.map(engine => [engine, { ...healthy, version_matches: engine !== broken }])),
-    });
+  it('records every engine with its own timestamps', async () => {
+    const rows = await boot({ ok: true, body: { status: 'ok', engines: Object.fromEntries(ENGINES.map((engine) => [engine, healthy])) } });
     for (const engine of ENGINES) {
-      const suffix = engine === 'codex' ? '' : `_${engine}`;
-      expect(writes.get(`runner_state${suffix}`)).toBe(engine === broken ? 'fail' : 'ok');
-      expect(writes.has(`runner_last_${engine === broken ? 'fail' : 'ok'}${suffix}`)).toBe(true);
+      expect(rows[`runner_state${suffix(engine)}`]).toBe('ok');
+      expect(rows[`runner_last_check${suffix(engine)}`]).toEqual(expect.any(String));
+      expect(rows[`runner_last_ok${suffix(engine)}`]).toBe(rows[`runner_last_check${suffix(engine)}`]);
+      expect(rows).not.toHaveProperty(`runner_last_fail${suffix(engine)}`);
     }
   });
 
-  it.each([undefined, { available: false }, { available: true, version_matches: false }])('marks only Grok failed when its evidence is %j', async grok => {
-    const writes = await bootWithResponse({ status: 'degraded', engines: { codex: healthy, claude: healthy, grok } });
-    expect(writes.get('runner_state')).toBe('ok');
-    expect(writes.get('runner_state_claude')).toBe('ok');
-    expect(writes.get('runner_state_grok')).toBe('fail');
-  });
+  it.each(ENGINES.flatMap((engine) => [undefined, { available: false }, { available: true, version_matches: false }].map((evidence) => [engine, evidence] as const)))(
+    'marks only %s as failed when its evidence is %j',
+    async (broken, evidence) => {
+      const rows = await boot({ ok: true, body: { status: 'degraded', engines: Object.fromEntries(ENGINES.map((engine) => [engine, engine === broken ? evidence : healthy])) } });
+      for (const engine of ENGINES) expect(rows[`runner_state${suffix(engine)}`]).toBe(engine === broken ? 'fail' : 'ok');
+    },
+  );
 
-  it.each([null, { status: 'ok' }, { engines: { codex: healthy, claude: healthy, grok: healthy } }])('fails all three engines for an HTTP error regardless of body %j', async body => {
-    const writes = await bootWithResponse(body, false);
-    expect(['', '_claude', '_grok'].map(suffix => writes.get(`runner_state${suffix}`))).toEqual(['fail', 'fail', 'fail']);
-  });
-
-  it('fails all three engines and records failure timestamps when health cannot be fetched', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('runner unreachable')));
-    const execute = vi.fn().mockResolvedValue([]);
-    const select = vi.fn(() => ({ from: () => ({ where: () => Object.assign(Promise.resolve([{ version: 'complete' }]), { limit: async () => [] }) }) }));
-    await runBootChecks(healthEnv, { execute, select } as unknown as Database);
-    const writes = new Map(execute.mock.calls.slice(4).map(([query]) => {
-      const params = new MySqlDialect().sqlToQuery(query as SQL).params;
-      return [String(params[0]), params[1]];
-    }));
-    for (const suffix of ['', '_claude', '_grok']) {
-      expect(writes.get(`runner_state${suffix}`)).toBe('fail');
-      expect(writes.get(`runner_last_fail${suffix}`)).toBe(writes.get(`runner_last_check${suffix}`));
+  it.each([
+    ['an HTTP error', { ok: false, body: { engines: Object.fromEntries(ENGINES.map((engine) => [engine, healthy])) } }],
+    ['an empty answer', { ok: true, body: null }],
+    ['a runner that cannot be reached', new Error('runner unreachable')],
+  ])('marks every engine as failed after %s', async (_label, answer) => {
+    const rows = await boot(answer);
+    for (const engine of ENGINES) {
+      expect(rows[`runner_state${suffix(engine)}`]).toBe('fail');
+      expect(rows[`runner_last_fail${suffix(engine)}`]).toBe(rows[`runner_last_check${suffix(engine)}`]);
     }
   });
 });

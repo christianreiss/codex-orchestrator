@@ -21,7 +21,7 @@
  * the real balance, so the estimate beside it measures the estimate's error.
  * No request body, token text or provider answer is ever recorded.
  */
-import { eq, sql } from 'drizzle-orm';
+
 import {
   mutateOwnerState,
   ownerRuntimeFor,
@@ -48,21 +48,6 @@ export type UpstreamReason =
   | 'timeout'
   | 'blocked_address'
   | 'invalid_response';
-
-export const UPSTREAM_REASONS: readonly UpstreamReason[] = [
-  'ok',
-  'unauthorized',
-  'forbidden',
-  'rate_limited',
-  'credit_exhausted',
-  'restricted',
-  'upstream_error',
-  'unexpected_status',
-  'unreachable',
-  'timeout',
-  'blocked_address',
-  'invalid_response',
-];
 
 export const MAX_REASON_LENGTH = 255;
 
@@ -119,10 +104,6 @@ function pending(owner: OwnerRuntime, id: number): PendingTelemetry | null {
 /** A committed answer was served with this key. */
 export function recordProviderKeyUse(db: Database, id: number, at = new Date().toISOString()): void {
   const owner = ownerRuntimeFor(db);
-  if (!owner) {
-    void legacyUpdate(db, id, { lastUsedAt: at });
-    return;
-  }
   const entry = pending(owner, id);
   if (entry && (!entry.usedAt || at > entry.usedAt)) entry.usedAt = at;
 }
@@ -137,10 +118,6 @@ export function recordProviderKeyError(
 ): void {
   const owner = ownerRuntimeFor(db);
   const text = describeReason(reason, status);
-  if (!owner) {
-    void legacyUpdate(db, id, { lastErrorAt: at, lastErrorStatus: status, lastErrorReason: text });
-    return;
-  }
   const entry = pending(owner, id);
   if (entry && (!entry.errorAt || at >= entry.errorAt)) {
     entry.errorAt = at;
@@ -168,10 +145,6 @@ export interface SpendObservation {
 export function recordProviderKeySpend(db: Database, id: number, observed: SpendObservation): void {
   const at = observed.at ?? new Date();
   const owner = ownerRuntimeFor(db);
-  if (!owner) {
-    void legacySpend(db, id, observed, at);
-    return;
-  }
   const row = owner.state.snapshot().table('providerApiKeys').get(id);
   if (!row || row.creditCents === null || row.creditCents === undefined) return;
   const periodStart = billingPeriod(at, row.creditResetDay ?? 1).start;
@@ -188,43 +161,6 @@ export function recordProviderKeySpend(db: Database, id: number, observed: Spend
   if (observed.exhausted && entry.spend.exhaustedAt === null) {
     entry.spend.exhaustedAt = at.toISOString();
     entry.spend.refusedAtMicros = entry.spend.micros;
-  }
-}
-
-/** Owner-less databases (fixture tests): one atomic SQL update per observation. */
-async function legacySpend(db: Database, id: number, observed: SpendObservation, at: Date): Promise<void> {
-  try {
-    const [row] = await db.select().from(providerApiKeys).where(eq(providerApiKeys.id, id));
-    if (!row || row.creditCents === null) return;
-    const periodStart = billingPeriod(at, row.creditResetDay ?? 1).start;
-    const micros = Math.max(0, Math.ceil(observed.micros));
-    const same = sql`${providerApiKeys.creditPeriodStart} = ${periodStart}`;
-    await db
-      .update(providerApiKeys)
-      .set({
-        creditSpentMicros: sql`CASE WHEN ${same} THEN ${providerApiKeys.creditSpentMicros} + ${micros} ELSE ${micros} END`,
-        creditUnmetered: sql`CASE WHEN ${same} THEN ${providerApiKeys.creditUnmetered} + ${observed.unmetered ? 1 : 0} ELSE ${observed.unmetered ? 1 : 0} END`,
-        ...(observed.unpricedModel ? { creditUnpricedModel: observed.unpricedModel.slice(0, 128) } : {}),
-        ...(observed.exhausted
-          ? {
-              // MySQL assigns left to right: the snapshot must read the refusal state before it is set.
-              creditRefusedSpentMicros: sql`CASE WHEN ${same} AND ${providerApiKeys.creditExhaustedAt} IS NOT NULL THEN ${providerApiKeys.creditRefusedSpentMicros} WHEN ${same} THEN ${providerApiKeys.creditSpentMicros} ELSE 0 END`,
-              creditExhaustedAt: sql`CASE WHEN ${same} AND ${providerApiKeys.creditExhaustedAt} IS NOT NULL THEN ${providerApiKeys.creditExhaustedAt} ELSE ${at.toISOString()} END`,
-            }
-          : {}),
-        creditPeriodStart: periodStart,
-      })
-      .where(eq(providerApiKeys.id, id));
-  } catch {
-    /* best-effort metering */
-  }
-}
-
-async function legacyUpdate(db: Database, id: number, patch: Partial<typeof providerApiKeys.$inferInsert>): Promise<void> {
-  try {
-    await db.update(providerApiKeys).set(patch).where(eq(providerApiKeys.id, id));
-  } catch {
-    /* best-effort telemetry */
   }
 }
 

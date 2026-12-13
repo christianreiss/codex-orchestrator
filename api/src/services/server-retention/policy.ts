@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import { ValidationError } from '../../http/errors.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
+import { sha256Hex } from '../../security/hash.js';
 
 export const RETENTION_POLICY_KEY = 'server_retention_policy_v1';
 export const RETENTION_RUN_KEY = 'server_retention_run_v1';
@@ -37,8 +37,8 @@ export function serverRetentionPolicy(snapshot: OwnerStateSnapshot): ServerReten
   return parseServerRetention(snapshot.setting(RETENTION_POLICY_KEY));
 }
 export function retentionRevision(policy: ServerRetentionPolicy): string {
-  return createHash('sha256').update(JSON.stringify(policy)).digest('hex');
+  return sha256Hex(JSON.stringify(policy));
 }
-export function historyRetentionHours(snapshot: OwnerStateSnapshot | undefined, fallback = 24): number {
-  return snapshot?.setting(RETENTION_POLICY_KEY) ? serverRetentionPolicy(snapshot).history_hours : fallback;
+export function historyRetentionHours(snapshot: OwnerStateSnapshot, fallback = 24): number {
+  return snapshot.setting(RETENTION_POLICY_KEY) ? serverRetentionPolicy(snapshot).history_hours : fallback;
 }

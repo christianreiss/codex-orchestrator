@@ -1,8 +1,6 @@
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
-import { and, eq } from 'drizzle-orm';
-import { authCanonicalHeads, authPayloads, providerAccounts } from '../db/schema.js';
+import { authPayloads } from '../db/schema.js';
 import type { Database } from '../db/client.js';
-import { sha256 } from '../security/hash.js';
 import { decryptOrNull } from '../security/secret-box.js';
 import type { Keyring } from '../security/keyring.js';
 import { ValidationError } from '../http/errors.js';
@@ -19,6 +17,7 @@ import {
   pairFingerprints,
   resolveCodexCredential,
 } from './auth-generation.js';
+import { sha256Hex } from '../security/hash.js';
 
 const MIN_REFRESH_EPOCH_MS = Date.UTC(2000, 0, 1);
 const MAX_FUTURE_SKEW_MS = 300 * 1000;
@@ -119,71 +118,40 @@ export function createRunnerValidationService(deps: RunnerValidationDeps): Runne
   const service: RunnerValidationService = {
     async resolveCanonicalPayload(engine, accountId) {
       const owner = ownerRuntimeFor(db);
-      if (owner) {
-        owner.assertOwner();
-        const snapshot = owner.state.snapshot();
-        const load = async (id: number) => {
-          const metadata = snapshot.table('authPayloads').get(id);
-          if (!metadata) return null;
-          const body = snapshot.content('authPayloads', id, 'body');
-          if (body === undefined)
-            throw new Error('Current canonical credential body missing from owner state');
-          return toCanonicalPayloadRow({ ...metadata, body } as typeof authPayloads.$inferSelect);
-        };
-        if (accountId !== undefined) {
-          const account = await resolveProviderAccount(db, accountId, engine);
-          if (!account || account.state === 'removed' || !account.payloadId) return null;
-          const row = await load(account.payloadId);
-          return row?.accountId === account.id && row.engine === engine ? row : null;
-        }
-        const head = snapshot.table('authCanonicalHeads').get(engine);
-        if (head) {
-          const row = await load(head.payloadId);
-          if (row?.accountId && snapshot.accounts.get(row.accountId)?.state !== 'enabled') return null;
-          return row;
-        }
-        const candidates = snapshot
-          .table('authPayloads')
-          .by('engine', engine)
-          .filter((r) => r.accountId === null);
-        const rows = (await Promise.all(candidates.map((r) => load(r.id))))
-          .filter((r): r is CanonicalPayloadRow => r !== null)
-          .sort(compareCanonicalRowsNewestFirst);
-        return (
-          rows.find(
-            (row) => row.verificationState === 'verified' && service.validateCanonicalPayload(row) !== null,
-          ) ?? null
-        );
-      }
+      owner.assertOwner();
+      const snapshot = owner.state.snapshot();
+      const load = async (id: number) => {
+        const metadata = snapshot.table('authPayloads').get(id);
+        if (!metadata) return null;
+        const body = snapshot.content('authPayloads', id, 'body');
+        if (body === undefined)
+          throw new Error('Current canonical credential body missing from owner state');
+        return toCanonicalPayloadRow({ ...metadata, body } as typeof authPayloads.$inferSelect);
+      };
       if (accountId !== undefined) {
         const account = await resolveProviderAccount(db, accountId, engine);
         if (!account || account.state === 'removed' || !account.payloadId) return null;
-        const rows = await db.select().from(authPayloads).where(eq(authPayloads.id, account.payloadId));
-        const row = rows[0];
-        return row?.accountId === account.id && row.engine === engine ? toCanonicalPayloadRow(row) : null;
+        const row = await load(account.payloadId);
+        return row?.accountId === account.id && row.engine === engine ? row : null;
       }
-      const heads = await db.select().from(authCanonicalHeads).where(eq(authCanonicalHeads.engine, engine));
-      const head = heads[0];
+      const head = snapshot.table('authCanonicalHeads').get(engine);
       if (head) {
-        const selected = await db.select().from(authPayloads).where(eq(authPayloads.id, head.payloadId));
-        // Once an explicit head exists it is the lineage authority. Returning
-        // null for a dangling pointer, or the selected invalid row for callers
-        // to fail closed on, prevents silent resurrection of older history.
-        if (selected[0]?.accountId) {
-          const accounts = await db
-            .select()
-            .from(providerAccounts)
-            .where(eq(providerAccounts.id, selected[0].accountId));
-          if (accounts[0]?.state !== 'enabled') return null;
-        }
-        return selected[0] ? toCanonicalPayloadRow(selected[0]) : null;
+        const row = await load(head.payloadId);
+        if (row?.accountId && snapshot.accounts.get(row.accountId)?.state !== 'enabled') return null;
+        return row;
       }
-      // RFC3339 values can contain offsets, so VARCHAR ordering is not
-      // chronological (`10:30+02:00` is older than `09:00Z`). Resolve by the
-      // parsed instant instead. Before explicit heads were introduced, only a
-      // verified row was distributable; pending/failed history is quarantine,
-      // not an implicit canonical head.
-      return firstValid((await lineageRows(db, engine, accountId, { state: 'verified' })).sort(compareCanonicalRowsNewestFirst));
+      const candidates = snapshot
+        .table('authPayloads')
+        .by('engine', engine)
+        .filter((r) => r.accountId === null);
+      const rows = (await Promise.all(candidates.map((r) => load(r.id))))
+        .filter((r): r is CanonicalPayloadRow => r !== null)
+        .sort(compareCanonicalRowsNewestFirst);
+      return (
+        rows.find(
+          (row) => row.verificationState === 'verified' && service.validateCanonicalPayload(row) !== null,
+        ) ?? null
+      );
     },
 
     async resolvePendingQuarantine(engine, accountId) {
@@ -214,7 +182,7 @@ export function createRunnerValidationService(deps: RunnerValidationDeps): Runne
       if (typeof lr !== 'string' || !isRfc3339(lr)) return null;
       if (!isRfc3339(row.lastRefresh) || compareRfc3339(lr, row.lastRefresh) !== 0) return null;
       if (!isReasonableLastRefresh(lr, nowMs)) return null;
-      if (sha256(body) !== row.sha256) return null;
+      if (sha256Hex(body) !== row.sha256) return null;
       const engine = isEngine(row.engine) ? row.engine : null;
       if (!engine) return null;
       const withFallback = service.ensureAuthsFallback(auth, engine);
@@ -247,7 +215,7 @@ export function createRunnerValidationService(deps: RunnerValidationDeps): Runne
       // credentials or unrelated auth targets the runner never verified.
       // Serve only the exact projection that was live-probed. The background
       // worker force-verifies and promotes this projection for older rows.
-      if (sha256(JSON.stringify(normalized)) !== row.sha256) return null;
+      if (sha256Hex(JSON.stringify(normalized)) !== row.sha256) return null;
       const identity = inspectCredential(validated.auth, engine);
       if (!identity) return null;
       const derivedToken = nativeAuthsToken(validated.auth, engine);
@@ -445,7 +413,7 @@ export function createRunnerValidationService(deps: RunnerValidationDeps): Runne
     },
 
     calculateDigest(canonicalJson) {
-      return sha256(canonicalJson);
+      return sha256Hex(canonicalJson);
     },
   };
   return service;
@@ -594,15 +562,8 @@ function toCanonicalPayloadRow(row: typeof authPayloads.$inferSelect): Canonical
 /** Enabled provider accounts of `engine`: the pool a lease draws from. */
 export async function enabledProviderAccountIds(db: Pick<Database, 'select'>, engine: Engine): Promise<number[]> {
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    owner.assertOwner();
-    return owner.state.snapshot().accounts.by('engine', engine).filter((a) => a.state === 'enabled').map((a) => a.id);
-  }
-  const rows = await db
-    .select({ id: providerAccounts.id })
-    .from(providerAccounts)
-    .where(and(eq(providerAccounts.engine, engine), eq(providerAccounts.state, 'enabled')));
-  return rows.map((row) => row.id);
+  owner.assertOwner();
+  return owner.state.snapshot().accounts.by('engine', engine).filter((a) => a.state === 'enabled').map((a) => a.id);
 }
 
 /**

@@ -13,7 +13,7 @@ func TestNativeCancellationAllowsTermHandler(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	testutil.Cancellation(t, func(ctx context.Context, path string) (int, error) {
 		t.Setenv("CLX_CLAUDE_BIN", path)
-		code, _, err := RunCapture(ctx, &config.Config{}, nil)
+		code, _, err := RunCaptureWithAuthSession(ctx, &config.Config{}, nil, nil)
 		return code, err
 	})
 }

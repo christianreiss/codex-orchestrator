@@ -18,7 +18,7 @@ import { SERVER_ADDRESS_ID } from '../../../../src/services/agent-messaging/grou
 import { claimOwnedDelivery, explicitClaimBlocker, type OwnedClaimOptions } from '../../../../src/services/agent-messaging/owned-claim.js';
 import { newQueuedMessage } from '../../../../src/services/agent-messaging/views.js';
 import { decrypt, encrypt } from '../../../../src/security/secret-box.js';
-import { createDbFake } from '../../../helpers/db-fake.js';
+import { createBareDbFake } from '../../../helpers/db-fake.js';
 import { testKeyring } from '../../../helpers/test-keyring.js';
 
 const turn = vi.hoisted(() => ({ busy: false }));
@@ -82,7 +82,7 @@ function fixture(engine: string, count = 2, receipts?: Map<string, CommandReceip
     agentNativeControls: [{ sessionId, instanceId: instance, bindingGeneration: 1, status: 'ready' }],
   } as unknown as StateSeed;
   const state = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed));
-  const db = createDbFake(new Map<unknown, Record<string, unknown>[]>([[schema.agentBusMessages, messages]]));
+  const db = createBareDbFake(new Map<unknown, Record<string, unknown>[]>([[schema.agentBusMessages, messages]]));
   // Messages have a UUID key but MySQL's insertId is their numeric dispatch order.
   const insert = db.insert.bind(db);
   let dispatchOrder = count;

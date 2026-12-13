@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { SlopJobsService, startSlopJobsWorker } from '../../../src/services/slop-jobs.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
+import { createDbFake } from '../../helpers/db-fake.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
 function start() {
@@ -9,7 +10,7 @@ function start() {
   startSlopJobsWorker({
     log: { error: vi.fn() },
     addHook: (_event, hook) => { close = hook; },
-  }, { db: {}, env: loadTestEnv(), keyring: testKeyring() } as RouteContext);
+  }, { db: createDbFake(), env: loadTestEnv(), keyring: testKeyring() } as unknown as RouteContext);
   return () => close();
 }
 

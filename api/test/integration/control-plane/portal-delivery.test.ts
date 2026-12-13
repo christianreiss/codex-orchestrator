@@ -18,8 +18,8 @@ import { hydrateOwnerState } from '../../../src/control-plane/state/hydrate.js';
 import { bindOwnerRuntime, mutateOwnerState, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
 import { stageUpdate } from '../../../src/control-plane/state/rows.js';
 import { AGENT_PORTAL_QUEUED_MESSAGE_TTL_SECONDS, AgentPortalService } from '../../../src/services/agent-portal.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { decrypt } from '../../../src/security/secret-box.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const handle = await getTestDb();
 const base = handle;
@@ -57,7 +57,7 @@ describe.skipIf(!handle)('owned portal delivery receipts with MySQL', () => {
     const [h] = await scoped!.db.insert(schema.hosts).values({
       fqdn: `delivery-${suffix}.test`,
       apiKey: `fixture-${suffix}`,
-      apiKeyHash: sha256(`fixture-${suffix}`),
+      apiKeyHash: sha256Hex(`fixture-${suffix}`),
       secure: 1,
       status: 'active',
       engines: 'codex',

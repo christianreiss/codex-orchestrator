@@ -17,10 +17,10 @@ import {
   KIMI_MODELS,
   KIMI_DEFAULT_MODEL,
 } from './data.js';
-import type { EngineRegistry, ModelEntry, ModelTier } from './types.js';
+import type { EngineRegistry, ModelEntry } from './types.js';
 
-export type { ClaudeModelLine, EngineRegistry, ModelEntry, ModelStatus, ModelTier } from './types.js';
-export { CLAUDE_ADVISOR_ALIASES, CODEX_DEFAULT_EFFORT, CODEX_FORCED_UPGRADES_FROM } from './data.js';
+export type { ClaudeModelLine, ModelEntry, ModelTier } from './types.js';
+export { CLAUDE_ADVISOR_ALIASES, CODEX_DEFAULT_EFFORT } from './data.js';
 
 export type ClaudeModel = (typeof CLAUDE_MODELS)[number]['id'];
 export type GrokModel = (typeof GROK_MODELS)[number]['id'];
@@ -32,9 +32,6 @@ export const MODEL_REGISTRY: Readonly<Record<Engine, EngineRegistry>> = {
   grok: { models: GROK_MODELS, defaultModel: GROK_DEFAULT_MODEL },
   kimi: { models: KIMI_MODELS, defaultModel: KIMI_DEFAULT_MODEL },
 };
-
-const own = <T>(map: Readonly<Record<string, T>>, key: string): T | undefined =>
-  Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined;
 
 /** Every registered entry of an engine, in canonical order, whatever its status. */
 export function registryModels(engine: Engine): readonly ModelEntry[] {
@@ -86,19 +83,6 @@ export function upgradeMap(engine: Engine): Record<string, string> {
     if (entry.status === 'retired') continue;
     for (const alias of entry.aliases ?? []) out[alias] = entry.id;
   }
-  return out;
-}
-
-/** Family -> tier for families whose members all share one tier. */
-export function familyTiers(engine: Engine): Record<string, ModelTier> {
-  const out: Record<string, ModelTier> = {};
-  const mixed = new Set<string>();
-  for (const entry of registryModels(engine)) {
-    const known = own(out, entry.family);
-    if (known !== undefined && known !== entry.tier) mixed.add(entry.family);
-    else out[entry.family] = entry.tier;
-  }
-  for (const family of mixed) delete out[family];
   return out;
 }
 

@@ -17,7 +17,7 @@ import (
 
 func TestPostRunWaitsForSlowVerification(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	if err := claude.WriteAuth(json.RawMessage(`{"claudeAiOauth":{"accessToken":"new-login"}}`)); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(`{"claudeAiOauth":{"accessToken":"new-login"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	var requests atomic.Int32

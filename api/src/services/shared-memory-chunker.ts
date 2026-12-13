@@ -2,8 +2,8 @@
  * Pure chunking for `shared_memories`.
  *
  * Shared memories are documents, not facts — up to 1 MiB of markdown. Handing a
- * whole one back to an agent is a context bomb, and indexing it as a single
- * FULLTEXT row makes every hit rank the same. So the indexed unit is a chunk:
+ * whole one back to an agent is a context bomb, and indexing it as one
+ * unit makes every hit rank the same. So the indexed unit is a chunk:
  * a few paragraphs, tagged with the markdown heading breadcrumb it lives under.
  *
  * Two invariants the rest of the service relies on, both covered by tests:
@@ -237,8 +237,8 @@ export function preview(content: string, max = 240): string {
 /**
  * Excerpt a chunk around the first query term that appears in it, so a search
  * hit shows the matching text rather than whichever sentence happens to start
- * the chunk. Falls back to a leading preview when nothing matches (FULLTEXT
- * ranks on stems and proximity, so a hit need not contain the literal term).
+ * the chunk. Falls back to a leading preview when nothing matches
+ * literally (a hit on title or tags need not occur in the chunk).
  */
 export function excerptFor(content: string, query: string, max = 320): string {
   const flat = content.replace(/\s+/g, ' ').trim();

@@ -3,17 +3,16 @@ import { sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import { HostProjectsService } from '../../../src/services/host-projects.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 import type { Host } from '../../../src/db/schema.js';
 
 /**
  * The half of the lean read paths `db-fake` cannot reach.
  *
- * `fetchFileSummaries` asks MySQL for `octet_length(content)` instead of
- * selecting the body and measuring it in JS — that is the difference between a
- * listing that ships 424 KB of LONGTEXT and one that ships a few hundred bytes.
- * The fake discards the projection passed to `select()` and returns whole rows,
- * so there it evaluates to nothing and every file reports 0 bytes. Only a real
- * database can say whether the number is right.
+ * A listing reports sizes without shipping bodies. When the server starts, the
+ * owner asks MySQL for them with `OCTET_LENGTH(content)`; files written later
+ * are measured in JS. The fake discards projections, so only a real database can
+ * say whether the two agree.
  *
  * CI runs without a database, so this skips there. Run it with:
  *
@@ -27,6 +26,7 @@ const handle = await getTestDb();
 
 describe.skipIf(!handle)('lean project reads against a real database', () => {
   let db: TestDb;
+  let owner: SqlOwner;
   let svc: HostProjectsService;
   let host: Host;
 
@@ -55,19 +55,22 @@ describe.skipIf(!handle)('lean project reads against a real database', () => {
     );
     host = rowsOf(await exec(`SELECT id, fqdn FROM hosts WHERE fqdn = '${FQDN}'`))[0] as unknown as Host;
 
-    svc = new HostProjectsService(db);
+    owner = await sqlOwner(db);
+    svc = new HostProjectsService(owner.db);
     await svc.createProject({ slug: SLUG }, host);
     await svc.upsertFile(SLUG, { stored_name: 'context/big.md', content: ASCII }, host);
     await svc.upsertFile(SLUG, { stored_name: 'context/umlaut.md', content: UNICODE }, host);
+    await owner.sync();
   });
 
   afterAll(async () => {
     await cleanup();
+    owner?.close();
     await handle?.pool.end();
   });
 
   it('reports byte-accurate sizes without shipping the bodies', async () => {
-    const out = (await svc.listFileSummaries(SLUG, host)) as {
+    const out = (await svc.listFileSummaries(SLUG)) as {
       files: Record<string, unknown>[];
     };
     const byName = new Map(out.files.map((f) => [String(f['stored_name']), f]));
@@ -81,9 +84,9 @@ describe.skipIf(!handle)('lean project reads against a real database', () => {
   });
 
   it('agrees with the size the full read derives, so the two paths cannot drift', async () => {
-    const lean = (await svc.listFileSummaries(SLUG, host)) as { files: Record<string, unknown>[] };
+    const lean = (await svc.listFileSummaries(SLUG)) as { files: Record<string, unknown>[] };
     for (const summary of lean.files) {
-      const { file } = await svc.readFile(SLUG, { storedName: String(summary['stored_name']) }, host);
+      const { file } = await svc.readFile(SLUG, { storedName: String(summary['stored_name']) });
       expect(summary['size_bytes']).toBe(file.size_bytes);
       expect(summary['content_sha256']).toBe(file.content_sha256);
     }
@@ -95,7 +98,7 @@ describe.skipIf(!handle)('lean project reads against a real database', () => {
     let guard = 0;
     for (;;) {
       if (++guard > 100) throw new Error('window walk did not terminate');
-      const { file } = await svc.readFile(SLUG, { storedName: 'context/big.md', offset, limit: 8_192 }, host);
+      const { file } = await svc.readFile(SLUG, { storedName: 'context/big.md', offset, limit: 8_192 });
       chunks.push(Buffer.from(file.content, 'utf8'));
       if (!file.truncated) break;
       offset = file.next_offset!;
@@ -125,7 +128,7 @@ describe.skipIf(!handle)('lean project reads against a real database', () => {
       host,
     );
 
-    const { file } = await svc.readFile(SLUG, { storedName: 'context/capture.png' }, host);
+    const { file } = await svc.readFile(SLUG, { storedName: 'context/capture.png' });
     expect(file.content_encoding).toBe('base64');
     // The size and digest describe the PNG, not the envelope it travelled in —
     // so this sha can be checked against one taken of the file on disk.
@@ -136,7 +139,7 @@ describe.skipIf(!handle)('lean project reads against a real database', () => {
     expect(file.mime_type).toBe('image/png');
 
     // And the lean listing agrees, having never read the body.
-    const lean = (await svc.listFileSummaries(SLUG, host)) as { files: Record<string, unknown>[] };
+    const lean = (await svc.listFileSummaries(SLUG)) as { files: Record<string, unknown>[] };
     const summary = lean.files.find((f) => f['stored_name'] === 'context/capture.png')!;
     expect(summary['size_bytes']).toBe(bytes.length);
     expect(summary['content_sha256']).toBe(sha);
@@ -152,7 +155,7 @@ describe.skipIf(!handle)('lean project reads against a real database', () => {
       extra: { errors: { content: ['content is not valid base64'] } },
     });
 
-    const lean = (await svc.listFileSummaries(SLUG, host)) as { files: Record<string, unknown>[] };
+    const lean = (await svc.listFileSummaries(SLUG)) as { files: Record<string, unknown>[] };
     expect(lean.files.map((f) => f['stored_name'])).not.toContain('context/bad.bin');
   });
 
@@ -181,7 +184,7 @@ describe.skipIf(!handle)('lean project reads against a real database', () => {
       file: { id: number };
     };
     try {
-      const detail = (await svc.readFile(SLUG, { id: put.file.id }, host)).file;
+      const detail = (await svc.readFile(SLUG, { id: put.file.id })).file;
       expect(detail).toMatchObject({ content: '', content_encoding: 'base64', size_bytes: 0 });
       await svc.upsertFile(
         SLUG,
@@ -193,7 +196,7 @@ describe.skipIf(!handle)('lean project reads against a real database', () => {
         },
         host,
       );
-      expect((await svc.readFile(SLUG, { id: put.file.id }, host)).file).toMatchObject({
+      expect((await svc.readFile(SLUG, { id: put.file.id })).file).toMatchObject({
         description: 'Reopened canonical binary',
         size_bytes: 0,
         content_sha256: createHash('sha256').update(Buffer.alloc(0)).digest('hex'),

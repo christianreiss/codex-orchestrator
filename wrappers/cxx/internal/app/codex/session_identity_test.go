@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 )
 
@@ -34,7 +33,7 @@ func TestConversationCommandsRegisterBeforeStartingProvider(t *testing.T) {
 				}
 				t.Setenv("CDX_CODEX_BIN", cli)
 				payload := json.RawMessage(fmt.Sprintf(`{"last_refresh":%q,"tokens":{"access_token":"fixture-access","refresh_token":"fixture-refresh"}}`, time.Now().UTC().Format(time.RFC3339Nano)))
-				if err := codex.WriteAuth(payload); err != nil {
+				if err := seedCodexAuth(payload); err != nil {
 					t.Fatal(err)
 				}
 				var registrations atomic.Int32

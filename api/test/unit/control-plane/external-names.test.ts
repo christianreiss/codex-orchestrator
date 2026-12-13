@@ -1,19 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
-import { CommandExecutor } from '../../../src/control-plane/commands.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import { OwnerStateSnapshot, OwnerStateStore, type PreparedOwnerState } from '../../../src/control-plane/state/store.js';
+import { OwnerStateSnapshot } from '../../../src/control-plane/state/store.js';
 import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import { bindOwnerRuntime, mutateOwnerState, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
+import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
 import { registerOwnedMessagingSession } from '../../../src/control-plane/state/session-registration.js';
 import { stageEndNames, stageLaunchName, stageReleaseFixedName, translateOwnedAgent } from '../../../src/control-plane/state/names.js';
 import { stageUpdate } from '../../../src/control-plane/state/rows.js';
 import type { Env } from '../../../src/env.js';
 import type { Host } from '../../../src/db/schema.js';
-import { createDbFake } from '../../helpers/db-fake.js';
-import { captureLegacyDrainManifest } from '../../../src/control-plane/legacy-drain.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
 /**
  * External clients carry their configured name as a fixed, reserved launch name
@@ -26,9 +22,9 @@ const FLEET = 1,
   EXTERNAL = 2,
   WEB01 = 3;
 const env = { AGENT_PORTAL_BRIDGE_TTL_SECONDS: 3600 } as Env;
-const queues: DeadlineQueue[] = [];
+const open: Array<() => void> = [];
 afterEach(() => {
-  queues.splice(0).forEach((q) => q.close());
+  open.splice(0).forEach((close) => close());
 });
 
 const host = (id: number, extra: Record<string, unknown>) => ({
@@ -57,43 +53,8 @@ function harness(extra: Record<string, Record<string, unknown>[]> = {}) {
     versions: [{ name: 'agent_messaging_enabled', version: '1' }],
     ...extra,
   };
-  const fake = createDbFake(
-    new Map(
-      Object.entries(seed).map(([name, values]) => [
-        (schema as unknown as Record<string, unknown>)[name],
-        structuredClone(values),
-      ]),
-    ),
-  );
-  const state = new OwnerStateStore(
-    new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed as unknown as StateSeed),
-  );
-  const deadlines = new DeadlineQueue((e) => {
-    throw e;
-  });
-  queues.push(deadlines);
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(e) {
-      throw e;
-    },
-    committed() {},
-    notificationError(e) {
-      throw e;
-    },
-    persistence: {
-      async receipt() {
-        return undefined;
-      },
-      async transaction(run) {
-        await run(fake as unknown as PersistenceTransaction);
-      },
-      async record() {},
-    },
-  });
-  const runtime: OwnerRuntime = { state, deadlines, assertOwner() {}, execute: (command) => executor.execute(command) };
-  bindOwnerRuntime(fake, runtime);
+  const { fake, owner: runtime, state, close } = memoryOwner(seed);
+  open.push(close);
   const hostRow = (id: number) => (fake.tables.get(schema.hosts) as Host[]).find((row) => row.id === id)!;
   const register = (sessionId: string, fixedName: string | null, hostId = EXTERNAL, requestedAddress?: string) =>
     registerOwnedMessagingSession(
@@ -177,38 +138,6 @@ describe('external client names', () => {
     const bot = (await h.register(other, 'Hermes Bot')) as { address: { id: string; name: string } };
     expect(bot.address.name).toBe('Hermes Bot');
     expect(translateOwnedAgent(h.state.snapshot(), 'hermes bot', new Date().toISOString()).uuid).toBe(bot.address.id);
-  });
-
-  it('never captures an external virtual session in the legacy drain, so a restart cannot pin its old name', async () => {
-    // Production 2026-11-05: after the deploy the owner captured Jessica's session for
-    // legacy recovery; every poll renewed the capture and registration (and with it
-    // the fixed name) never ran again while the client kept polling.
-    const h = harness({ agentNamePool: pool(['Viktoria', null], ['Ida', null]) });
-    const external = randomUUID(),
-      fleet = randomUUID();
-    await h.register(external, 'Jessica');
-    await h.register(fleet, null, FLEET);
-    const now = new Date().toISOString();
-    await mutateOwnerState(h.runtime, {
-      kind: 'test.controls',
-      payload: {},
-      prepare(context) {
-        for (const id of [external, fleet]) {
-          const binding = context.draft.table('agentSessions').get(id)!.bindingGeneration;
-          context.draft.upsert('agentNativeControls', {
-            sessionId: id,
-            instanceId: randomUUID(),
-            bindingGeneration: binding,
-            status: 'ready',
-            requestId: null,
-            updatedAt: now,
-          } as never);
-        }
-        return null;
-      },
-    });
-    const manifest = captureLegacyDrainManifest(h.state.snapshot());
-    expect(manifest.map((record) => record.id)).toEqual([fleet]);
   });
 
   it('only honours a fixed name on the server-owned external host', async () => {

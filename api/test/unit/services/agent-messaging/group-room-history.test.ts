@@ -1,16 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { AgentRoomChat } from '../../../../src/services/agent-room-chat/index.js';
-import {
-  agentBusGroups,
-  agentBusPublications,
-  agentBusMessages,
-  agentRoomEvents,
-} from '../../../../src/db/schema.js';
+import { agentBusMessages, agentRoomEvents } from '../../../../src/db/schema.js';
 import { encrypt } from '../../../../src/security/secret-box.js';
-import { createDbFake } from '../../../helpers/db-fake.js';
+import { memoryOwner } from '../../../helpers/memory-owner.js';
 import { testKeyring } from '../../../helpers/test-keyring.js';
-import type { Database } from '../../../../src/db/client.js';
 import type { Env } from '../../../../src/env.js';
 import type { AgentMessagingService } from '../../../../src/services/agent-messaging.js';
 
@@ -51,52 +45,34 @@ describe('group history follows immutable room identity', () => {
             createdAt: publicationAt,
             bodyEnc: encrypt(JSON.stringify({ content: privateText, kind: 'publication' }), keyring),
           });
-        const db = createDbFake(
-          new Map<unknown, Record<string, unknown>[]>([
-            [agentBusGroups, [{ id: roomId, slug: 'reused', createdAt }]],
-            [agentRoomEvents, events],
-            [
-              agentBusPublications,
-              [
-                {
-                  id: publicationId,
-                  topic: 'group:reused',
-                  createdAt: publicationAt,
-                  senderAddressId: randomUUID(),
-                  receipts: { deliveries: [{ message_id: messageId }] },
-                },
-              ],
-            ],
-            [
-              agentBusMessages,
-              [{ id: messageId, contentEnc: encrypt(`PUBLICATION/1 old\n\n${privateText}`, keyring) }],
-            ],
-          ]),
-        );
+        const memory = memoryOwner({
+          versions: [{ name: 'agent_messaging_enabled', version: '1', updatedAt: createdAt }],
+          agentBusGroups: [{ id: roomId, slug: 'reused', title: 'New group', description: '', createdByAddressId: 'server', createdAt, updatedAt: createdAt }],
+          agentBusPublications: [
+            {
+              id: publicationId,
+              topic: 'group:reused',
+              createdAt: publicationAt,
+              senderAddressId: randomUUID(),
+              receipts: { deliveries: [{ message_id: messageId }] },
+            },
+          ],
+        });
+        // Event and message bodies live in the database only; the history reader pages them there.
+        memory.fake.tables.set(agentRoomEvents, events);
+        memory.fake.tables.set(agentBusMessages, [
+          { id: messageId, contentEnc: encrypt(`PUBLICATION/1 old\n\n${privateText}`, keyring) },
+        ]);
         const chat = new AgentRoomChat(
-          db as unknown as Database,
+          memory.db,
           { DATA_ROOT: '/tmp' } as Env,
           keyring,
           {} as AgentMessagingService,
         );
-        // Authorization is covered separately. Exercise the real history reader,
-        // SQL predicates, encrypted bodies and pagination for an admitted member.
-        const internal = chat as unknown as {
-          run(actor: unknown, fn: (tx: unknown, session: null) => Promise<unknown>): Promise<unknown>;
-        };
-        vi.spyOn(internal, 'run').mockImplementation((_actor, fn) => fn(db, null));
-        vi.spyOn(chat, 'room').mockResolvedValue({
-          id: roomId,
-          kind: 'group',
-          members: [],
-          title: 'New group',
-          description: '',
-          status: 'open',
-          created_at: createdAt,
-        });
         const result = await chat.read({ adminId: 1 }, { room_id: roomId });
         expect(result.events.map((event) => event.content)).toEqual(['current group content']);
         expect(result.events.map((event) => event.id)).toEqual([eventId]);
+        memory.close();
       });
     }
   }

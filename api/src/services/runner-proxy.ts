@@ -1,18 +1,17 @@
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
 import { stageDelete } from '../control-plane/state/rows.js';
-import { sha256 } from '../security/hash.js';
 import { randomBytes } from 'node:crypto';
 import { inspectCredential } from './auth-generation.js';
 import { assessLoginExpiry, type LoginExpiry } from './login-expiry.js';
-import { lt } from 'drizzle-orm';
 import { ServiceUnavailableError, ValidationError } from '../http/errors.js';
 import type { Env } from '../env.js';
 import { resolvePooledCanonicalPayload, type RunnerValidationService } from './runner-validation.js';
 import type { CanonicalAuthStoreService } from './canonical-auth-store.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, ENGINE_LABELS, parseEngine, type Engine } from '../util/engine.js';
 import type { Database } from '../db/client.js';
-import { authSeedTokens, versions } from '../db/schema.js';
+import { authSeedTokens } from '../db/schema.js';
 import { isoOffsetSeconds, nowIso } from '../util/timestamp.js';
+import { sha256Hex } from '../security/hash.js';
 
 type Logger = {
   info?: (...args: unknown[]) => void;
@@ -103,7 +102,6 @@ export interface SeedTokenGrant {
  * makes that branch unrepresentable.
  */
 export interface SeedTokenStore {
-  purgeExpired(before: string): Promise<void>;
   issue(grant: SeedTokenGrant): Promise<void>;
 }
 
@@ -121,40 +119,21 @@ export interface RunnerProxyDeps {
 
 export function createSeedTokenStore(db: Database): SeedTokenStore {
   return {
-    async purgeExpired(before) {
-      // Owner issuance composes expiry pruning with the new grant. No separate
-      // command can consume the action identity before the grant is durable.
-      if(ownerRuntimeFor(db))return;
-      await db.delete(authSeedTokens).where(lt(authSeedTokens.expiresAt, before));
-    },
     async issue(grant) {
       const owner=ownerRuntimeFor(db);
-      if(owner){await mutateOwnerState(owner,{kind:'auth.seed.issue',payload:{accountId:grant.accountId??null,tokenHash:sha256(grant.token),baseUrl:grant.baseUrl,engine:grant.engine,expiresAt:grant.expiresAt},prepare(ctx){
-        if(grant.accountId&&ctx.snapshot.table('providerAccounts').get(grant.accountId)?.engine!==grant.engine)throw new ValidationError('Seed account is unavailable');
-        for(const row of ctx.draft.table('authSeedTokens').all())if(Date.parse(row.expiresAt)<Date.now())stageDelete(ctx,'authSeedTokens',row.id);
-        const values={accountId:grant.accountId??null,token:sha256(grant.token),tokenEnc:null,baseUrl:grant.baseUrl,engine:grant.engine,expiresAt:grant.expiresAt,usedAt:null,createdAt:grant.createdAt};
-        ctx.write(async tx=>{const [inserted]=await tx.insert(authSeedTokens).values(values);ctx.draft.upsert('authSeedTokens',{...values,id:Number(inserted.insertId)});});return null;
-      }});return;}
-
-      await db.insert(authSeedTokens).values({
-        accountId: grant.accountId,
-        token: grant.token,
-        tokenEnc: null,
-        baseUrl: grant.baseUrl,
-        engine: grant.engine,
-        expiresAt: grant.expiresAt,
-        usedAt: null,
-        createdAt: grant.createdAt,
-      });
+      await mutateOwnerState(owner,{kind:'auth.seed.issue',payload:{accountId:grant.accountId??null,tokenHash:sha256Hex(grant.token),baseUrl:grant.baseUrl,engine:grant.engine,expiresAt:grant.expiresAt},prepare(ctx){
+              if(grant.accountId&&ctx.snapshot.table('providerAccounts').get(grant.accountId)?.engine!==grant.engine)throw new ValidationError('Seed account is unavailable');
+              for(const row of ctx.draft.table('authSeedTokens').all())if(Date.parse(row.expiresAt)<Date.now())stageDelete(ctx,'authSeedTokens',row.id);
+              const values={accountId:grant.accountId??null,token:sha256Hex(grant.token),tokenEnc:null,baseUrl:grant.baseUrl,engine:grant.engine,expiresAt:grant.expiresAt,usedAt:null,createdAt:grant.createdAt};
+              ctx.write(async tx=>{const [inserted]=await tx.insert(authSeedTokens).values(values);ctx.draft.upsert('authSeedTokens',{...values,id:Number(inserted.insertId)});});return null;
+            }});return;
     },
   };
 }
 
 export function createRunnerTelemetryReader(db: Database): RunnerTelemetryReader {
   return async () => {
-    const owner=ownerRuntimeFor(db);if(owner){owner.assertOwner();return new Map(owner.state.snapshot().settings.all().map(row=>[row.name,row.version]));}
-    const rows = await db.select().from(versions);
-    return new Map(rows.map((row) => [row.name, row.version]));
+    const owner=ownerRuntimeFor(db);owner.assertOwner();return new Map(owner.state.snapshot().settings.all().map(row=>[row.name,row.version]));
   };
 }
 
@@ -310,8 +289,6 @@ export class RunnerProxyService {
     const expiresAt = isoOffsetSeconds(ttlSeconds);
     const createdAt = nowIso();
     const engine: Engine = payload.engine !== undefined ? parseEngine(payload.engine) : ENGINE_CODEX;
-
-    await this.deps.seedTokens.purgeExpired(createdAt);
 
     const token = randomBytes(32).toString('hex');
     await this.deps.seedTokens.issue({

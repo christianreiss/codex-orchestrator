@@ -1,5 +1,3 @@
-import { makeAccountLock, type AccountOwner } from './provider-account-lock.js';
-
-export type GrokAccountOwner = AccountOwner;
+import { makeAccountLock } from './provider-account-lock.js';
 
 export const withGrokAccountLock = makeAccountLock({ engine: 'grok', label: 'Grok' });

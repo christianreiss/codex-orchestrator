@@ -376,12 +376,8 @@ type stageDir struct {
 	create bool
 }
 
-// createStageFile creates a private temporary file in the first writable
-// directory of dirs and reports which one it used.
-func createStageFile(dirs []stageDir) (*os.File, int, error) {
-	return createStageFileWithSpace(context.Background(), dirs, "", 0)
-}
-
+// createStageFileWithSpace creates a private temporary file in the first
+// writable directory of dirs with room for size and reports which one it used.
 func createStageFileWithSpace(ctx context.Context, dirs []stageDir, dest string, size uint64) (*os.File, int, error) {
 	var errs []error
 	for i, dir := range dirs {

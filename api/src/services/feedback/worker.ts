@@ -1,9 +1,7 @@
 import { ownerRuntimeFor, mutateOwnerState } from '../../control-plane/state/runtime.js';
 import { stageUpdate } from '../../control-plane/state/rows.js';
-import { and, eq, isNull, ne, or } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { RouteContext } from '../../routes/index.js';
-import { feedbackItems, feedbackPipeline, hosts } from '../../db/schema.js';
 import { ApiError, ConflictError, ServiceUnavailableError } from '../../http/errors.js';
 import { ChattyInference } from '../chatty/inference.js';
 import { DEFAULT_SETTINGS } from '../chatty/contracts.js';
@@ -99,14 +97,11 @@ INPUT:\n${input}`;
     const identity = this.identity();
     if (identity.commit && !identity.dirty && this.seenBuild !== identity.commit) {
       const owner = ownerRuntimeFor(this.ctx.db);
-      if (owner) {
-        const rows = owner.state.snapshot().table('feedbackPipeline').all().filter(row => row.versionState === 'old_version' && row.testedCommit !== identity.commit);
-        if (rows.length) await mutateOwnerState(owner, { kind: 'feedback.build-recheck', payload: { commit: identity.commit }, prepare(context) {
-          for (const row of context.snapshot.table('feedbackPipeline').all()) if (row.versionState === 'old_version' && row.testedCommit !== identity.commit) stageUpdate(context, 'feedbackPipeline', row.feedbackId, { nextAttemptAt: new Date().toISOString(), attempts: 0 });
-          return null;
-        } });
-      } else await this.ctx.db.update(feedbackPipeline).set({ nextAttemptAt: new Date().toISOString(), attempts: 0 })
-        .where(and(eq(feedbackPipeline.versionState, 'old_version'), or(isNull(feedbackPipeline.testedCommit), ne(feedbackPipeline.testedCommit, identity.commit))));
+      const rows = owner.state.snapshot().table('feedbackPipeline').all().filter(row => row.versionState === 'old_version' && row.testedCommit !== identity.commit);
+      if (rows.length) await mutateOwnerState(owner, { kind: 'feedback.build-recheck', payload: { commit: identity.commit }, prepare(context) {
+        for (const row of context.snapshot.table('feedbackPipeline').all()) if (row.versionState === 'old_version' && row.testedCommit !== identity.commit) stageUpdate(context, 'feedbackPipeline', row.feedbackId, { nextAttemptAt: new Date().toISOString(), attempts: 0 });
+        return null;
+      } });
       this.seenBuild = identity.commit;
     }
     const row = await this.store.take();
@@ -133,7 +128,7 @@ INPUT:\n${input}`;
     }
     if (row.deliveryState === 'sent') return;
     const owner = ownerRuntimeFor(this.ctx.db);
-    const item = owner ? owner.state.snapshot().table('feedbackItems').get(row.feedbackId) : (await this.ctx.db.select().from(feedbackItems).where(eq(feedbackItems.id, row.feedbackId)))[0];
+    const item = owner.state.snapshot().table('feedbackItems').get(row.feedbackId);
     if (!item) return;
     if (item.status !== 'open') {
       await this.store.finish(row, { nextAttemptAt: null, reason: 'Local report is closed or claimed' }); return;
@@ -153,7 +148,7 @@ INPUT:\n${input}`;
     if (/wrapper|cxx|cdx|clx|cgx|ckx/i.test(item.component)) {
       const hostId = Number(item.source.host_id);
       const host = Number.isSafeInteger(hostId) && hostId > 0
-        ? owner ? owner.state.snapshot().hosts.get(hostId) : (await this.ctx.db.select().from(hosts).where(eq(hosts.id, hostId)).limit(1))[0] : undefined;
+        ? owner.state.snapshot().hosts.get(hostId) : undefined;
       // Free-form report.versions is not authoritative host telemetry.
       const actual = item.source.engine === 'claude' ? host?.claudeWrapperVersion
         : item.source.engine === 'kimi' ? host?.kimiWrapperVersion : item.source.engine === 'grok' ? host?.grokWrapperVersion : host?.wrapperVersion;
@@ -231,7 +226,7 @@ INPUT:\n${input}`;
     const verdict = patch.evidence.verdict!;
     const latestConfig = await this.configuration.read();
     const owner = ownerRuntimeFor(this.ctx.db);
-    const latestItem = owner ? owner.state.snapshot().table('feedbackItems').get(item.id) : (await this.ctx.db.select().from(feedbackItems).where(eq(feedbackItems.id, item.id)))[0];
+    const latestItem = owner.state.snapshot().table('feedbackItems').get(item.id);
     const flags = new SettingsService(this.ctx.db);
     if (latestConfig.revision !== config.revision || latestConfig.mode !== 'user' || !latestConfig.auto_publish || !latestConfig.runner_enabled ||
       !await flags.getFlag('feedback_enabled', false) || await flags.getFlag('api_disabled', false) ||
@@ -268,11 +263,9 @@ INPUT:\n${input}`;
     catch {
       await this.store.finish(row, { deliveryState: 'local', nextAttemptAt: null, reason: 'Publication stopped because the selected engine is disabled' }); return;
     }
-    if (owner) {
-      owner.assertOwner();
-      const snapshot = owner.state.snapshot(), current = snapshot.table('feedbackItems').get(item.id), lease = snapshot.table('feedbackPipeline').get(row.feedbackId);
-      if (!current || current.status !== 'open' || digestReport(current) !== digestReport(item) || lease?.leaseToken !== row.leaseToken || !lease.leaseExpiresAt || lease.leaseExpiresAt <= new Date().toISOString()) throw new ConflictError('Feedback authority changed before publication');
-    }
+    owner.assertOwner();
+    const snapshot = owner.state.snapshot(), current = snapshot.table('feedbackItems').get(item.id), lease = snapshot.table('feedbackPipeline').get(row.feedbackId);
+    if (!current || current.status !== 'open' || digestReport(current) !== digestReport(item) || lease?.leaseToken !== row.leaseToken || !lease.leaseExpiresAt || lease.leaseExpiresAt <= new Date().toISOString()) throw new ConflictError('Feedback authority changed before publication');
     const result = await github.publish(verdict.public_title, body, target);
     await this.store.finish(row, { deliveryState: 'sent', githubIssueNumber: result.number, githubUrl: result.html_url,
       nextAttemptAt: null, reason: 'Publication confirmed on GitHub' }, 'publication_confirmed');

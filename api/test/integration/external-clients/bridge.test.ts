@@ -19,7 +19,7 @@ import { registerOwnedMessagingSession } from '../../../src/control-plane/state/
 import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
 import { ExternalClientsService } from '../../../src/services/external-clients/index.js';
 import { ensureExternalHost } from '../../../src/ops/ensure-external-host.js';
-import { sha256 } from '../../../src/security/hash.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const handle = await getTestDb();
 describe.skipIf(!handle)('external clients over the owned messaging bus', () => {
@@ -40,7 +40,7 @@ describe.skipIf(!handle)('external clients over the owned messaging bus', () => 
     const [inserted] = await handle!.db.insert(schema.hosts).values({
       fqdn: `external-peer-${suffix}.test`,
       apiKey: `k-${suffix}`,
-      apiKeyHash: sha256(`k-${suffix}`),
+      apiKeyHash: sha256Hex(`k-${suffix}`),
       secure: 1,
       status: 'active',
       engines: 'claude',

@@ -1,21 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import { inArray } from 'drizzle-orm';
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clientConfigDocuments } from '../../../src/db/schema.js';
 import { ClientConfigService } from '../../../src/services/client-config.js';
 import { DEFAULT_CODEX_MODEL } from '../../../src/services/codex-model-upgrades.js';
 import { ModelDefaultsService } from '../../../src/services/model-defaults.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, type Engine } from '../../../src/util/engine.js';
 import { getTestDb } from '../../helpers/test-db.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 
 const handle = await getTestDb();
 
-// The fake DB cannot prove range locking or transaction visibility. Run these
-// with TEST_USE_DB=1 against a disposable MySQL server.
+// The revision is the id MySQL generates. Run these with TEST_USE_DB=1 against
+// a disposable server.
 describe.skipIf(!handle)('atomic configuration revisions against MySQL', () => {
   const ownedIds = new Set<number>();
   const engines = [ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI];
-  const service = () => new ClientConfigService(handle!.db);
+  let owner: SqlOwner;
+  const service = () => new ClientConfigService(owner.db);
   const remember = (revision: string | null) => {
     if (revision !== null) ownedIds.add(Number(revision));
   };
@@ -25,8 +27,10 @@ describe.skipIf(!handle)('atomic configuration revisions against MySQL', () => {
     return result;
   }
 
+  beforeEach(async () => { owner = await sqlOwner(handle!.db); });
   afterEach(async () => {
     vi.restoreAllMocks();
+    owner.close();
     if (ownedIds.size) await handle!.db.delete(clientConfigDocuments).where(inArray(clientConfigDocuments.id, [...ownedIds]));
     ownedIds.clear();
   });
@@ -80,7 +84,7 @@ describe.skipIf(!handle)('atomic configuration revisions against MySQL', () => {
     expect(unchanged.change).toBe('unchanged');
   });
 
-  it.each(engines)('serializes %s model-default read/merge/write with config writes', async engine => {
+  it.each(engines)('merges a %s model default into a config write that landed under it, and keeps refusing a named revision', async engine => {
     const initial = await store(engine, { orchestrator_mcp_enabled: true });
     let release!: () => void;
     let entered!: () => void;
@@ -96,21 +100,45 @@ describe.skipIf(!handle)('atomic configuration revisions against MySQL', () => {
       }
       return originalStore.call(this, payload, sourceHostId, selectedEngine);
     });
-    const defaults = new ModelDefaultsService(handle!.db);
+    const defaults = new ModelDefaultsService(owner.db);
     const current = await defaults.get(engine);
     const selected = current.catalog.find(entry => entry.model !== current.model)!;
     const modelUpdate = defaults.set(engine, { model: selected.model });
     await started;
-    const configUpdate = store(engine, { ...initial.settings, orchestrator_mcp_enabled: false }, initial.revision);
-    // Both requests are pending while the model-default transaction holds the
-    // lock. Releasing it must make the stale config write fail, not erase it.
-    release();
-    const outcomes = await Promise.allSettled([modelUpdate, configUpdate]);
+    // The model update has read the saved settings but not written yet, so this
+    // write lands first. The update names no revision of its own: it reads the
+    // new settings and merges only its model fields into them.
+    let edited: Awaited<ReturnType<typeof store>>;
+    try {
+      edited = await store(engine, { ...initial.settings, orchestrator_mcp_enabled: false }, initial.revision);
+    } finally { release(); }
+    await modelUpdate;
     const final = await service().adminFetch(engine);
-    if (final.revision !== initial.revision) remember(final.revision);
-    expect(outcomes[0]?.status).toBe('fulfilled');
-    expect(outcomes[1]?.status).toBe('rejected');
-    expect(outcomes[1] && 'reason' in outcomes[1] && outcomes[1].reason).toMatchObject({ status: 409, code: 'config_revision_conflict' });
-    expect(final.settings).toMatchObject({ model: selected.model, orchestrator_mcp_enabled: true });
+    remember(final.revision);
+    expect(final.revision).not.toBe(edited.revision);
+    expect(final.settings).toMatchObject({ model: selected.model, orchestrator_mcp_enabled: false });
+    expect((await defaults.get(engine)).model).toBe(selected.model);
+    // A writer that names the revision it edited is refused, never merged.
+    await expect(store(engine, { ...edited.settings, orchestrator_mcp_enabled: true }, edited.revision))
+      .rejects.toMatchObject({ status: 409, code: 'config_revision_conflict' });
+    expect((await service().adminFetch(engine)).revision).toBe(final.revision);
+  });
+
+  it('refuses a model default that meets another write on every attempt', async () => {
+    const initial = await store(ENGINE_CODEX, { orchestrator_mcp_enabled: true });
+    const originalStore = ClientConfigService.prototype.store;
+    let attempts = 0;
+    vi.spyOn(ClientConfigService.prototype, 'store').mockImplementation(async function (this: ClientConfigService, payload, sourceHostId, engine) {
+      attempts += 1;
+      const other = await originalStore.call(this, { settings: { ...initial.settings, orchestrator_mcp_enabled: attempts % 2 === 0 } }, null, engine);
+      remember(other.revision);
+      return originalStore.call(this, payload, sourceHostId, engine);
+    });
+    const defaults = new ModelDefaultsService(owner.db);
+    const current = await defaults.get(ENGINE_CODEX);
+    const selected = current.catalog.find(entry => entry.model !== current.model)!;
+    await expect(defaults.set(ENGINE_CODEX, { model: selected.model })).rejects.toMatchObject({ status: 409, code: 'config_revision_conflict' });
+    expect(attempts).toBe(5);
+    expect((await defaults.get(ENGINE_CODEX)).model).toBe(current.model);
   });
 });

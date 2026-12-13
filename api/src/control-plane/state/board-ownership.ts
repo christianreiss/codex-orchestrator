@@ -47,8 +47,7 @@ export function trackBoardOwnership(owner: OwnerRuntime): () => void {
             )
               continue;
             stageUpdate(ctx, 'coordProjectCards', card.id, {
-              claimUncertaintyReason:
-                card.claimOwnershipMode === 'connection' ? 'connection_lost' : 'legacy_owner_unproven',
+              claimUncertaintyReason: 'connection_lost',
             });
           }
           return null;

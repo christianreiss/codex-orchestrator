@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { base } from "$app/paths";
@@ -14,7 +13,7 @@
   import { advancedEngineForHash, movedAnchorTarget, tabEngineForHash } from "$lib/components/engines/engine-anchors";
   import { ENGINES, ENGINE_META, isEngine, type Engine } from "$lib/constants/engines";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import { scrollToAnchor } from "$lib/utils/anchor";
+  import { followHash } from "$lib/utils/follow-hash.svelte";
 
   const fleet = useFleetEngines();
 
@@ -33,38 +32,15 @@
     void goto(`?engine=${engine}`, { replaceState: true, noScroll: true, keepFocus: true });
   }
 
-  let followedHash = "";
-
-  async function follow(hash: string) {
-    followedHash = hash;
+  followHash(async (hash) => {
     // Sections that moved to /limits and /settings keep their old bookmarks working.
     const moved = movedAnchorTarget(hash);
-    if (moved) return void goto(`${base}${moved}`, { replaceState: true });
+    if (moved) { void goto(`${base}${moved}`, { replaceState: true }); return false; }
 
     const engine = tabEngineForHash(hash);
     if (engine && engine !== current) await goto(`?engine=${engine}${hash}`, { replaceState: true, noScroll: true, keepFocus: true });
     const advancedEngine = advancedEngineForHash(hash);
     if (advancedEngine) advanced[advancedEngine] = true;
-    const id = hash.replace(/^#/, "");
-    if (!id) return;
-    await tick();
-    // Forms above the target load after the first paint and push it down, so
-    // scroll again once they have settled. Tab and Advanced are already open.
-    scrollToAnchor(id);
-  }
-
-  // A client-side navigation to another section of this page (the command palette's
-  // `goto`) changes the URL without firing `hashchange`, so follow the router's hash too.
-  $effect(() => {
-    const hash = page.url.hash;
-    untrack(() => { if (hash && hash !== followedHash) void follow(hash); });
-  });
-
-  onMount(() => {
-    void follow(location.hash);
-    const onHash = () => void follow(location.hash);
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
   });
 </script>
 

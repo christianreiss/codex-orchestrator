@@ -34,9 +34,8 @@ import (
 // from an owner that did not see its announcement. A server is never sent a field
 // it did not announce it understands.
 const (
-	controlTerminate       = "terminate"
-	controlOwnerIdentity   = "owner_identity"
-	controlResidentRuntime = "resident_runtime"
+	controlTerminate     = "terminate"
+	controlOwnerIdentity = "owner_identity"
 )
 
 // terminateDrain bounds how long a terminating owner keeps serving local
@@ -95,13 +94,7 @@ func (c *connection) announceCapabilities(identity bool) {
 		frame["state_liveness"] = "communicator"
 	}
 	c.mu.Unlock()
-	if c.send(frame) != nil {
-		return
-	}
-	c.mu.Lock()
-	c.residentReporting = identity && c.residentAnnounced
-	c.mu.Unlock()
-	c.queueResidentReport()
+	_ = c.send(frame)
 }
 
 // sendWithin writes one frame, giving up after bound whether the write is slow or
@@ -143,12 +136,6 @@ func (c *connection) handleTerminate(f frame) {
 	if c.onTerminate == nil {
 		reply(false, "unsupported")
 		return
-	}
-	if c.preTerminate != nil {
-		if reason := c.preTerminate(); reason != "" {
-			reply(false, reason)
-			return
-		}
 	}
 	c.mu.Lock()
 	first := !c.terminateSeen[f.RequestID]

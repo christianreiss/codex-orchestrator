@@ -27,8 +27,8 @@ import { AdminPasswordService } from '../src/services/admin-password.js';
 import type { AdminEventsService } from '../src/services/admin-events.js';
 import type { Mailer } from '../src/services/mailer.js';
 import { hash } from '../src/security/password.js';
-import { sha256 } from '../src/security/hash.js';
-import { createDbFake } from './helpers/db-fake.js';
+import { createBareDbFake } from './helpers/db-fake.js';
+import { sha256Hex } from '../src/security/hash.js';
 
 const epoch = '12345678-1234-1234-1234-123456789012';
 const now = '2026-10-24T00:00:00Z';
@@ -60,7 +60,7 @@ function session(id: number, userId: number, token: string): schema.AdminSession
   return {
     id,
     userId,
-    tokenHash: sha256(token),
+    tokenHash: sha256Hex(token),
     ip: null,
     userAgent: null,
     createdAt: now,
@@ -75,7 +75,7 @@ function harness(seed: Record<string, Record<string, unknown>[]> = {}) {
       structuredClone(rows),
     ]),
   );
-  const fake = createDbFake(tables);
+  const fake = createBareDbFake(tables);
   const db = fake as unknown as Database;
   const select = vi.spyOn(fake, 'select');
   const state = new OwnerStateStore(new OwnerStateSnapshot({ epoch, sequence: 0n }, seed as StateSeed));
@@ -137,8 +137,8 @@ function harness(seed: Record<string, Record<string, unknown>[]> = {}) {
     events,
     mailer,
     auth,
-    users: new AdminUsersService(db, auth, events),
-    passwords: new AdminPasswordService(db, env, auth, events, mailer),
+    users: new AdminUsersService(db, auth),
+    passwords: new AdminPasswordService(db, env, auth),
     fail() {
       failCommit = true;
     },
@@ -168,11 +168,11 @@ describe('owner admin lifecycle', () => {
     const existing = user(1);
     const h = harness({ adminUsers: [existing] });
     const created = await h.auth.createSession(existing, null, null, 'admin.auth.login');
-    const context = resolveOwnerAdmin(h.db, sha256(created.token));
+    const context = resolveOwnerAdmin(h.db, sha256Hex(created.token));
     expect(context?.user.id).toBe(1);
     expect(context?.user).not.toHaveProperty('passwordHash');
     await h.auth.logoutByToken(created.token);
-    expect(resolveOwnerAdmin(h.db, sha256(created.token))).toBeNull();
+    expect(resolveOwnerAdmin(h.db, sha256Hex(created.token))).toBeNull();
     expect(h.select).not.toHaveBeenCalled();
   });
 
@@ -212,7 +212,7 @@ describe('owner admin lifecycle', () => {
   it('atomically revokes sessions with deactivation and audit', async () => {
     const h = harness({ adminUsers: [user(1), user(2)], adminSessions: [session(1, 2, 'second')] });
     await h.users.update(2, { active: false });
-    expect(resolveOwnerAdmin(h.db, sha256('second'))).toBeNull();
+    expect(resolveOwnerAdmin(h.db, sha256Hex('second'))).toBeNull();
     expect(h.runtime.state.snapshot().adminSessions.size).toBe(0);
     expect(h.fake.tables.get(schema.adminEvents)?.at(-1)?.type).toBe('user.updated');
   });
@@ -221,7 +221,7 @@ describe('owner admin lifecycle', () => {
     const h = harness({ adminUsers: [user(1), user(2)], adminSessions: [session(1, 2, 'second')] });
     h.fail();
     await expect(h.users.update(2, { active: false })).rejects.toThrow('persistence failure');
-    expect(resolveOwnerAdmin(h.db, sha256('second'))?.user.active).toBe(1);
+    expect(resolveOwnerAdmin(h.db, sha256Hex('second'))?.user.active).toBe(1);
     expect(h.fake.tables.get(schema.adminSessions)).toHaveLength(1);
     expect(h.runtime.state.revision().sequence).toBe(0n);
   });
@@ -250,7 +250,7 @@ describe('owner admin lifecycle', () => {
       adminUsers: [user(1), user(2)],
       adminPasskeys: [{ id: 1, userId: 1, credentialId: 'USCDv4btSHSqCk6MySxr7g', credentialIdHash: 'key', transports: 'internal' }],
     });
-    const passkeys = new AdminPasskeyService(h.db, env, h.events);
+    const passkeys = new AdminPasskeyService(h.db, env);
     for (const name of ['owner2', 'nobody']) {
       const options = (await passkeys.beginAuthentication(name)) as { allowCredentials: Array<{ id: string }> };
       expect(options.allowCredentials[0]!.id).toMatch(/^[A-Za-z0-9_-]{22}$/);
@@ -268,7 +268,7 @@ describe('owner admin lifecycle', () => {
         {
           id: 1,
           userId: 1,
-          tokenHash: sha256('reset-token'),
+          tokenHash: sha256Hex('reset-token'),
           expiresAt: future,
           usedAt: null,
           createdAt: now,

@@ -1,6 +1,6 @@
 /**
  * AGENTS.md / CLAUDE.md document store. The versioning rules live entirely in
- * this service -- per-engine state rows, the locked-mode fallback that heals a
+ * this service -- per-engine state rows, the locked-mode fallback past a
  * dangling pin, the dedup short-circuit and the cross-engine prune -- and the
  * admin routes hand raw JSON straight to it, so the validation messages and the
  * served/latest/active flags are contract surface.
@@ -8,6 +8,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { agentsDocuments, agentsDocumentState, hosts } from '../../../src/db/schema.js';
+import { requireOwnerRuntime } from '../../../src/control-plane/state/runtime.js';
 import { ApiError, NotFoundError, ValidationError } from '../../../src/http/errors.js';
 import { AgentsService } from '../../../src/services/agents.js';
 import { defaultAgentPolicyComposition } from '../../../src/services/agent-policy-composer.js';
@@ -23,32 +24,11 @@ function sha256Hex(s: string): string {
   return createHash('sha256').update(s).digest('hex');
 }
 
-/**
- * db-fake ignores `orderBy`, so `agents_documents` is kept newest-first: the
- * service's `orderBy(desc(id)).limit(1)` then lands on the highest id the way
- * MySQL would. The fake's insert builder also has no `$returningId`, which
- * store() and revertVersion() both call.
- */
 function makeDb(): DbFake {
-  const db = createDbFake(new Map<unknown, Row[]>([
+  return createDbFake(new Map<unknown, Row[]>([
     [agentsDocuments, []],
     [agentsDocumentState, []],
   ]));
-  const insert = db.insert.bind(db);
-  db.insert = (table: unknown) => {
-    if (table !== agentsDocuments) return insert(table);
-    return {
-      values: (vals: Row) => {
-        const rows = db.tables.get(agentsDocuments) ?? [];
-        const id = rows.reduce((max, row) => Math.max(max, Number(row.id)), 0) + 1;
-        rows.unshift({ id, ...vals });
-        db.tables.set(agentsDocuments, rows);
-        const result = Promise.resolve([{ insertId: id, affectedRows: 1 }]);
-        return Object.assign(result, { $returningId: async () => [{ id }] });
-      },
-    };
-  };
-  return db;
 }
 
 function makeService(db: DbFake, backupLimit: number | null = null): AgentsService {
@@ -93,7 +73,12 @@ function stateRows(db: DbFake): Row[] {
 }
 
 function documentIds(db: DbFake): number[] {
-  return (db.tables.get(agentsDocuments) ?? []).map((row) => row.id as number);
+  return documents(db).map((row) => row.id as number);
+}
+
+/** Stored documents, newest first. */
+function documents(db: DbFake): Row[] {
+  return [...(db.tables.get(agentsDocuments) ?? [])].sort((a, b) => Number(b.id) - Number(a.id));
 }
 
 /** Resolve to the error a call threw, failing the test if it resolved instead. */
@@ -107,7 +92,7 @@ async function caught(promise: Promise<unknown>): Promise<ApiError> {
 }
 
 describe('agents admin view', () => {
-  it('reports missing on an empty store and seeds a state row per engine', async () => {
+  it('reports missing on an empty store and writes a state row per engine only when the mode is set', async () => {
     const db = makeDb();
     const svc = makeService(db);
 
@@ -125,7 +110,11 @@ describe('agents admin view', () => {
     const claudeView = await svc.adminFetch('claude');
     expect(claudeView.status).toBe('missing');
 
+    expect(stateRows(db)).toEqual([]);
+
     // codex takes state row id 1, claude id 2 (the legacy convention).
+    await svc.setServeMode('latest', null, 'codex');
+    await svc.setServeMode('latest', null, 'claude');
     expect(stateRows(db).map((row) => ({ id: row.id, mode: row.mode, engine: row.engine, active: row.activeDocumentId })))
       .toEqual([
         { id: 1, mode: 'latest', engine: 'codex', active: null },
@@ -227,25 +216,32 @@ describe('agents served-version resolution', () => {
     expect(view.content).toBe('x2');
   });
 
-  it('resets a lock that points at a deleted version', async () => {
+  it('serves the latest version when a lock points at a deleted one', async () => {
     const db = makeDb();
     seedDocs(db, [{ id: 1, body: 'one' }, { id: 2, body: 'two' }]);
     seedState(db, [{ id: 1, mode: 'locked', activeDocumentId: 99, engine: 'codex' }]);
     const svc = makeService(db);
 
     const view = await svc.adminFetch();
-    expect(view.served_id).toBe(2);
+    expect(view).toMatchObject({ served_id: 2, content: 'two' });
+    // Reading writes nothing: the lock stays visible until an operator sets the mode.
+    expect(view).toMatchObject({ mode: 'locked', active_id: 99 });
+    expect(stateRows(db)[0]).toMatchObject({ id: 1, mode: 'locked', activeDocumentId: 99 });
+    expect(await svc.setServeMode('latest', null)).toMatchObject({ mode: 'latest', active_id: null, served_id: 2 });
     expect(stateRows(db)[0]).toMatchObject({ id: 1, mode: 'latest', activeDocumentId: null });
   });
 
-  it.each(['codex', 'claude', 'grok', 'kimi'] as const)('heals a historical %s lock pointing at another engine', async (engine) => {
+  it.each(['codex', 'claude', 'grok', 'kimi'] as const)('ignores a historical %s lock pointing at another engine', async (engine) => {
     const db = makeDb();
     const foreign = engine === 'codex' ? 'claude' : 'codex';
     const stateId = { codex: 1, claude: 2, grok: 3, kimi: 4 }[engine];
     seedDocs(db, [{ id: 1, body: 'own policy', engine }, { id: 2, body: 'foreign policy', engine: foreign }]);
     seedState(db, [{ id: stateId, mode: 'locked', activeDocumentId: 2, engine }]);
 
-    expect(await makeService(db).adminFetch(engine)).toMatchObject({ served_id: 1, content: 'own policy' });
+    const svc = makeService(db);
+    expect(await svc.adminFetch(engine)).toMatchObject({ served_id: 1, content: 'own policy' });
+    expect(stateRows(db)[0]).toMatchObject({ id: stateId, mode: 'locked', activeDocumentId: 2 });
+    expect(await svc.setServeMode('latest', null, engine)).toMatchObject({ mode: 'latest', served_id: 1 });
     expect(stateRows(db)[0]).toMatchObject({ id: stateId, mode: 'latest', activeDocumentId: null });
   });
 });
@@ -304,7 +300,7 @@ describe('agents store', () => {
     expect(await svc.store('alpha', null)).toMatchObject({ status: 'created', version_id: 4 });
 
     expect(documentIds(db)).toEqual([4, 3, 2, 1]);
-    expect((db.tables.get(agentsDocuments) ?? [])[0]).toMatchObject({ engine: 'codex', sourceHostId: null });
+    expect(documents(db)[0]).toMatchObject({ engine: 'codex', sourceHostId: null });
   });
 
   it('records the source host and the requested engine', async () => {
@@ -312,7 +308,7 @@ describe('agents store', () => {
     const svc = makeService(db);
 
     await svc.store('alpha', null, 7, 'claude');
-    expect((db.tables.get(agentsDocuments) ?? [])[0]).toMatchObject({ sourceHostId: 7, engine: 'claude' });
+    expect(documents(db)[0]).toMatchObject({ sourceHostId: 7, engine: 'claude' });
 
     // An unknown engine is rejected. It used to fall back to Codex, so a typo
     // in the engine field wrote the document against the wrong engine's fleet
@@ -325,7 +321,7 @@ describe('agents store', () => {
     // Omitting the engine still means Codex, which is what the older wrappers
     // and the admin surface both rely on.
     await svc.store('gamma', null, null, undefined);
-    expect((db.tables.get(agentsDocuments) ?? [])[0]).toMatchObject({ engine: 'codex' });
+    expect(documents(db)[0]).toMatchObject({ engine: 'codex' });
   });
 
   it('stores builder provenance with the rendered body and rehydrates it in admin views', async () => {
@@ -339,7 +335,7 @@ describe('agents store', () => {
 
     const created = await svc.storeComposition(composition);
     expect(created.status).toBe('created');
-    const row = (db.tables.get(agentsDocuments) ?? [])[0];
+    const row = documents(db)[0];
     expect(row).toBeDefined();
     if (!row) throw new Error('expected stored agents document');
     expect(row.builderState).toEqual(composition);
@@ -470,6 +466,15 @@ describe('agents version deletion', () => {
     expect(documentIds(db)).toEqual([2]);
   });
 
+  it('keeps a version that another engine serves', async () => {
+    const db = makeDb();
+    seedDocs(db, [{ id: 1, body: 'one', engine: 'claude' }, { id: 2, body: 'two', engine: 'claude' }, { id: 3, body: 'three' }]);
+    seedState(db, [{ id: 2, mode: 'locked', activeDocumentId: 1, engine: 'claude' }]);
+
+    expect((await caught(makeService(db).deleteVersion(1))).message).toBe('cannot delete the served version');
+    expect(documentIds(db)).toEqual([3, 2, 1]);
+  });
+
   it('raises version_not_found for an absent id', async () => {
     const db = makeDb();
     seedDocs(db, [{ id: 1, body: 'one' }]);
@@ -486,32 +491,33 @@ describe('agents version deletion', () => {
 
 describe('agents backup retention', () => {
   it('maps 0 and the empty string to null and rejects out-of-range or fractional limits', async () => {
-    const svc = makeService(makeDb());
-    const seen: Array<number | null> = [];
-    const setter = async (value: number | null): Promise<void> => {
-      seen.push(value);
-    };
+    const db = makeDb();
+    const svc = makeService(db);
+    const stored = () => requireOwnerRuntime(db as never).state.snapshot().setting('agents_backup_limit');
 
-    expect(await svc.updateBackupRetention(0, setter)).toEqual({ backup_limit: null, pruned_count: 0 });
-    expect(await svc.updateBackupRetention('', setter)).toEqual({ backup_limit: null, pruned_count: 0 });
-    expect(await svc.updateBackupRetention(null, setter)).toEqual({ backup_limit: null, pruned_count: 0 });
-    expect(await svc.updateBackupRetention('5', setter)).toEqual({ backup_limit: 5, pruned_count: 0 });
-    expect(await svc.updateBackupRetention(200, setter)).toEqual({ backup_limit: 200, pruned_count: 0 });
-    expect(seen).toEqual([null, null, null, 5, 200]);
+    expect(await svc.updateBackupRetention('5')).toEqual({ backup_limit: 5, pruned_count: 0 });
+    expect(stored()).toBe('5');
+    for (const none of [0, '', null]) {
+      await svc.updateBackupRetention(5);
+      expect(await svc.updateBackupRetention(none)).toEqual({ backup_limit: null, pruned_count: 0 });
+      expect(stored()).toBeNull();
+    }
+    expect(await svc.updateBackupRetention(200)).toEqual({ backup_limit: 200, pruned_count: 0 });
+    expect(stored()).toBe('200');
 
-    const tooLarge = await caught(svc.updateBackupRetention(201, setter));
+    const tooLarge = await caught(svc.updateBackupRetention(201));
     expect(tooLarge).toBeInstanceOf(ValidationError);
     expect(tooLarge.message).toBe('backup_limit must be between 0 and 200');
     expect(tooLarge.param).toBe('backup_limit');
 
-    expect((await caught(svc.updateBackupRetention(-1, setter))).message).toBe('backup_limit must be between 0 and 200');
-    expect((await caught(svc.updateBackupRetention(1.5, setter))).message)
+    expect((await caught(svc.updateBackupRetention(-1))).message).toBe('backup_limit must be between 0 and 200');
+    expect((await caught(svc.updateBackupRetention(1.5))).message)
       .toBe('backup_limit must be an integer between 0 and 200');
-    expect((await caught(svc.updateBackupRetention('abc', setter))).message)
+    expect((await caught(svc.updateBackupRetention('abc'))).message)
       .toBe('backup_limit must be an integer between 0 and 200');
 
-    // A rejected limit never reaches the setter.
-    expect(seen).toHaveLength(5);
+    // A rejected limit is never stored.
+    expect(stored()).toBe('200');
   });
 
   it('prunes rows beyond the limit while protecting every engine lock', async () => {
@@ -529,15 +535,14 @@ describe('agents backup retention', () => {
       { id: 2, mode: 'locked', activeDocumentId: 3, engine: 'claude' },
     ]);
     const svc = makeService(db);
-    const setter = async (): Promise<void> => {};
 
     // The scan spans both engines: eligible = 6,5,4,1 and the two locked ids
     // survive regardless of age.
-    expect(await svc.updateBackupRetention(2, setter)).toEqual({ backup_limit: 2, pruned_count: 2 });
+    expect(await svc.updateBackupRetention(2)).toEqual({ backup_limit: 2, pruned_count: 2 });
     expect(documentIds(db)).toEqual([6, 5, 3, 2]);
 
     // Nothing left beyond the limit.
-    expect(await svc.updateBackupRetention(10, setter)).toEqual({ backup_limit: 10, pruned_count: 0 });
+    expect(await svc.updateBackupRetention(10)).toEqual({ backup_limit: 10, pruned_count: 0 });
     expect(documentIds(db)).toEqual([6, 5, 3, 2]);
   });
 
@@ -561,7 +566,7 @@ describe('agents backup retention', () => {
     ] as Row[]);
     const svc = makeService(db);
 
-    expect(await svc.updateBackupRetention(2, async () => {})).toEqual({
+    expect(await svc.updateBackupRetention(2)).toEqual({
       backup_limit: 2,
       pruned_count: 1,
     });

@@ -77,7 +77,6 @@
     })),
   );
   const entries = $derived(($list.data?.pages ?? []).flatMap((p) => p.entries));
-  const degraded = $derived(($list.data?.pages ?? []).some((p) => p.degraded));
 
   // Card titles for the project view; the board query is usually cached already.
   const board = createQuery(
@@ -143,9 +142,6 @@
       {#if slug}<Button onclick={() => { editing = null; dialogOpen = true; }}><Plus class="h-4 w-4" /> New entry</Button>{/if}
     {/snippet}
   </Toolbar>
-  {#if degraded}
-    <p class="text-body-sm text-muted-foreground">Full-text index unavailable; results come from a slower substring match.</p>
-  {/if}
 {/if}
 
 <DataTable

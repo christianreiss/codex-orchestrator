@@ -1,17 +1,5 @@
-/**
- * Optional per-host AGENTS instructions (`hosts.agents_extra`, migration 0126).
- *
- * Operator-authored text appended to the fleet document one host receives —
- * Codex `AGENTS.md`, Claude `CLAUDE.md` Grok `AGENTS.md` and Kimi `AGENTS.md` alike. It carries the
- * same trust as the fleet policy (only `hosts.manage` can write it) and sits at
- * the very end, after the managed blocks, under a heading that names the host.
- *
- * The served sha256 is computed over the appended body, so editing the text
- * changes the digest every wrapper compares its on-disk file against and the
- * next sync rewrites the file. No wrapper change is involved.
- */
-import { createHash } from 'node:crypto';
 import { ValidationError } from '../http/errors.js';
+import { sha256Hex } from '../security/hash.js';
 
 /** UTF-8 bytes after trimming. Fits MySQL TEXT (65,535 bytes) with headroom. */
 export const HOST_AGENTS_EXTRA_MAX_BYTES = 32 * 1024;
@@ -47,7 +35,7 @@ export function summarizeHostAgentsExtra(text: string | null | undefined): HostA
   return {
     content,
     size_bytes: content ? Buffer.byteLength(content, 'utf8') : 0,
-    sha256: content ? createHash('sha256').update(content).digest('hex') : null,
+    sha256: content ? sha256Hex(content) : null,
     max_bytes: HOST_AGENTS_EXTRA_MAX_BYTES,
   };
 }
@@ -64,6 +52,6 @@ export function appendHostAgentsExtra(
   if (!extra) return { body, sha256: null };
   return {
     body: `${body.replace(/\s+$/, '')}\n\n## Host-specific instructions (${host.fqdn})\n\n${extra}\n`,
-    sha256: createHash('sha256').update(extra).digest('hex'),
+    sha256: sha256Hex(extra),
   };
 }

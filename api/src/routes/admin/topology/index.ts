@@ -150,7 +150,6 @@ export async function registerAdminTopologyRoutes(app: FastifyInstance, ctx: Rou
         failure = error instanceof Error ? error.message : 'close failed';
         throw error;
       } finally {
-        topology.invalidate();
         await events.record({
           type: 'communicator.disconnected',
           hostId: target.view.host_id,
@@ -201,7 +200,6 @@ export async function registerAdminTopologyRoutes(app: FastifyInstance, ctx: Rou
         failure = error instanceof Error ? error.message : 'terminate failed';
         throw error;
       } finally {
-        topology.invalidate();
         await events.record({
           type: 'communicator.terminated',
           hostId: target.view.host_id,

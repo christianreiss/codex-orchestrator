@@ -1,13 +1,5 @@
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
-// Traffic-as-verification: a successful gateway exec ran a real completion
-// with the canonical credential, which proves the token live at zero extra
-// cost. Touching verificationCheckedAt moves the verification worker's
-// dynamic probe schedule forward, so background probes only fire when the
-// fleet is idle. The launch gate is untouched — it serves on the stored
-// verdict alone and never reads the timestamp.
-import { and, eq, isNull } from 'drizzle-orm';
-import { authPayloads } from '../db/schema.js';
 import type { Database } from '../db/client.js';
 import type { Engine } from '../util/engine.js';
 import type { CanonicalPayloadRow, RunnerValidationService } from './runner-validation.js';
@@ -114,65 +106,40 @@ export function createAuthTrafficVerifier(deps: AuthTrafficVerifierDeps): AuthTr
         // still the verified canonical head — traffic proof must never
         // resurrect a failed or pending lineage.
         const owner = ownerRuntimeFor(db);
-        if (owner) {
-          const snapshot = owner.state.snapshot(),
-            pointer = served.accountId
-              ? snapshot.accounts.get(served.accountId)
-              : snapshot.table('authCanonicalHeads').get(engine),
-            row = snapshot.table('authPayloads').get(rowId);
-          if (pointer?.payloadId !== rowId || row?.verificationState !== 'verified' || row.supersededAt)
-            return;
-          const checkedAt = nowMs();
-          if (rowId === lastTouchRowId && checkedAt - lastTouchMs < minIntervalMs) return;
-          lastTouchRowId = rowId;
-          lastTouchMs = checkedAt;
-          const ts = now();
-          const touched = await mutateOwnerState(owner, {
-            kind: 'auth.traffic.verified',
-            persistence: 'volatile',
-            payload: { engine, rowId, checkedAt: ts },
-            prepare(c) {
-              const pointer = served.accountId
-                  ? c.snapshot.accounts.get(served.accountId)
-                  : c.snapshot.table('authCanonicalHeads').get(engine),
-                current = c.snapshot.table('authPayloads').get(rowId);
-              if (
-                pointer?.payloadId !== rowId ||
-                current?.verificationState !== 'verified' ||
-                current.supersededAt
-              )
-                return false;
-              if (!current.verificationCheckedAt || current.verificationCheckedAt < ts)
-                stageUpdate(c, 'authPayloads', rowId, { verificationCheckedAt: ts });
-              return true;
-            },
-          });
-          if (touched) await writeRunnerTelemetry(db, engine, 'ok', ts);
+        const snapshot = owner.state.snapshot(),
+          pointer = served.accountId
+            ? snapshot.accounts.get(served.accountId)
+            : snapshot.table('authCanonicalHeads').get(engine),
+          row = snapshot.table('authPayloads').get(rowId);
+        if (pointer?.payloadId !== rowId || row?.verificationState !== 'verified' || row.supersededAt)
           return;
-        }
-        const head = await runnerValidation.resolveCanonicalPayload(engine, served.accountId ?? undefined);
-        if (!head || head.id !== rowId || head.verificationState !== 'verified') return;
-        // A stale completion must neither credit nor throttle the replacement.
-        // Recheck after the read so concurrent first successes still coalesce.
         const checkedAt = nowMs();
         if (rowId === lastTouchRowId && checkedAt - lastTouchMs < minIntervalMs) return;
         lastTouchRowId = rowId;
         lastTouchMs = checkedAt;
         const ts = now();
-        const touched = await db
-          .update(authPayloads)
-          .set({ verificationCheckedAt: ts })
-          .where(
-            and(
-              eq(authPayloads.id, rowId),
-              eq(authPayloads.verificationState, 'verified'),
-              isNull(authPayloads.supersededAt),
-            ),
-          );
-        // A concurrent failure or replacement may have won after the head
-        // lookup. A skipped touch supplies no runner-health proof.
-        if (Number(touched[0]?.affectedRows ?? 0) === 0) return;
-        await writeRunnerTelemetry(db, engine, 'ok', ts);
+        const touched = await mutateOwnerState(owner, {
+          kind: 'auth.traffic.verified',
+          persistence: 'volatile',
+          payload: { engine, rowId, checkedAt: ts },
+          prepare(c) {
+            const pointer = served.accountId
+                ? c.snapshot.accounts.get(served.accountId)
+                : c.snapshot.table('authCanonicalHeads').get(engine),
+              current = c.snapshot.table('authPayloads').get(rowId);
+            if (
+              pointer?.payloadId !== rowId ||
+              current?.verificationState !== 'verified' ||
+              current.supersededAt
+            )
+              return false;
+            if (!current.verificationCheckedAt || current.verificationCheckedAt < ts)
+              stageUpdate(c, 'authPayloads', rowId, { verificationCheckedAt: ts });
+            return true;
+          },
+        });
+        if (touched) await writeRunnerTelemetry(db, engine, 'ok', ts);
+        return;
       })().catch((err) => deps.log?.debug?.({ err, engine }, 'traffic verification touch failed'));
     },
   };

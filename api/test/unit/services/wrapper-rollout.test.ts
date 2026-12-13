@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDbFake } from '../../helpers/db-fake.js';
-import { hosts as hostsTable, logs as logsTable, versions as versionsTable } from '../../../src/db/schema.js';
+import { changeRow } from '../../helpers/owner-rows.js';
+import { hosts as hostsTable, versions as versionsTable } from '../../../src/db/schema.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
 import { CommunicatorRegistry } from '../../../src/services/topology/communicator-registry.js';
 import {
   CHURN_HALT_THRESHOLD,
-  ROLLOUT_ADVANCED_EVENT,
   WRAPPER_ROLLOUT_KEY,
   churningHosts,
   computeAdmitted,
@@ -16,7 +16,6 @@ import {
   loadWrapperRollout,
   parseRolloutStages,
   promoteRollout,
-  resetWrapperRolloutCache,
   resolveHostWrapperTarget,
   resumeRollout,
   setHostWrapperCanary,
@@ -139,15 +138,12 @@ describe('rollout lifecycle', () => {
   let unsubscribe: () => void;
 
   beforeEach(() => {
-    resetWrapperRolloutCache();
-    db = createDbFake();
-    db.tables.set(hostsTable, [
-      { id: 1, wrapperCanary: 1, autoUpdateOverride: null, wrapperVersion: '0.9.80', claudeWrapperVersion: null, grokWrapperVersion: null },
-      { id: 2, wrapperCanary: 0, autoUpdateOverride: null, wrapperVersion: '0.9.80', claudeWrapperVersion: null, grokWrapperVersion: null },
-      { id: 3, wrapperCanary: 0, autoUpdateOverride: null, wrapperVersion: '0.9.80', claudeWrapperVersion: null, grokWrapperVersion: null },
-    ]);
-    db.tables.set(versionsTable, []);
-    db.tables.set(logsTable, []);
+    const host = { autoUpdateOverride: null, wrapperVersion: '0.9.80', claudeWrapperVersion: null, grokWrapperVersion: null, kimiWrapperVersion: null };
+    db = createDbFake(
+      new Map([
+        [hostsTable, [{ id: 1, wrapperCanary: 1, ...host }, { id: 2, wrapperCanary: 0, ...host }, { id: 3, wrapperCanary: 0, ...host }]],
+      ]),
+    );
     published.length = 0;
     unsubscribe = wsPublisher.subscribe((e) => published.push(e.type));
   });
@@ -157,7 +153,6 @@ describe('rollout lifecycle', () => {
   });
 
   const fresh = async () => {
-    resetWrapperRolloutCache();
     return (await loadWrapperRollout(db as never))!;
   };
 
@@ -169,7 +164,7 @@ describe('rollout lifecycle', () => {
   it('starts at canary, waits for soak and a confirmed host, then advances and publishes', async () => {
     const started = await startRolloutOnPublish(db as never, settings, '0.9.80', '0.9.81');
     expect(started).toMatchObject({ status: 'active', stage_index: 0, admitted_host_ids: [1], from_version: '0.9.80' });
-    expect(published).toContain(ROLLOUT_ADVANCED_EVENT);
+    expect(published).toContain('version.wrapper_rollout_advanced');
     expect(db.tables.get(versionsTable)!.filter((r) => r.name === WRAPPER_ROLLOUT_KEY)).toHaveLength(1);
 
     // Idempotent on the same target.
@@ -181,20 +176,20 @@ describe('rollout lifecycle', () => {
     // Soaked, but the canary still runs the old build: lag is not failure, just wait.
     expect((await evaluateRollout(db as never, { now: soakStart + 31 * 60_000, registry })).advanced).toBe(false);
 
-    db.tables.get(hostsTable)![0]!.wrapperVersion = '0.9.81';
+    await changeRow(db, 'hosts', 1, { wrapperVersion: '0.9.81' });
     published.length = 0;
     const result = await evaluateRollout(db as never, { now: soakStart + 31 * 60_000, registry });
     expect(result.advanced).toBe(true);
     const after = await fresh();
     expect(after.stage_index).toBe(1);
     expect(after.admitted_host_ids.length).toBe(2);
-    expect(published).toContain(ROLLOUT_ADVANCED_EVENT);
+    expect(published).toContain('version.wrapper_rollout_advanced');
   });
 
   it('needs a host from the current wave, not just the canary, before the next wave', async () => {
     const started = await startRolloutOnPublish(db as never, settings, '0.9.80', '0.9.81');
     const registry = new CommunicatorRegistry();
-    db.tables.get(hostsTable)![0]!.wrapperVersion = '0.9.81';
+    await changeRow(db, 'hosts', 1, { wrapperVersion: '0.9.81' });
     const t0 = Date.parse(started!.stage_started_at);
     expect((await evaluateRollout(db as never, { now: t0 + 31 * 60_000, registry })).advanced).toBe(true);
     const tenPercent = await fresh();
@@ -203,14 +198,14 @@ describe('rollout lifecycle', () => {
     const t1 = Date.parse(tenPercent.stage_started_at);
     // Soaked, canary still fine, but the wave's own host is stuck on the old build.
     expect((await evaluateRollout(db as never, { now: t1 + 31 * 60_000, registry })).advanced).toBe(false);
-    db.tables.get(hostsTable)!.find((h) => h.id === waveHost)!.wrapperVersion = '0.9.81';
+    await changeRow(db, 'hosts', waveHost, { wrapperVersion: '0.9.81' });
     expect((await evaluateRollout(db as never, { now: t1 + 31 * 60_000, registry })).advanced).toBe(true);
   });
 
   it('halts, refuses to advance while halted, resumes with a fresh soak', async () => {
     await startRolloutOnPublish(db as never, settings, '0.9.80', '0.9.81');
     await haltRollout(db as never, 'ops', 'looks wrong');
-    db.tables.get(hostsTable)![0]!.wrapperVersion = '0.9.81';
+    await changeRow(db, 'hosts', 1, { wrapperVersion: '0.9.81' });
     expect((await evaluateRollout(db as never, { now: Date.now() + 3_600_000, registry: new CommunicatorRegistry() })).advanced).toBe(false);
     expect((await fresh()).status).toBe('halted');
     const resumed = await resumeRollout(db as never, 'ops');

@@ -97,16 +97,7 @@ describe.skipIf(!handle)('migration runner against a real database', { timeout: 
     for (const table of ['claude_artifacts', 'coord_project_memories', 'shared_memories', 'shared_memory_chunks', 'shared_memory_revisions', 'skill_files']) {
       await expect(db.execute(sql.raw(`SELECT 1 FROM ${table} LIMIT 0`))).resolves.toBeDefined();
     }
-    // …including the FULLTEXT indexes `drizzle-kit push` cannot express.
-    // STATISTICS carries one row per indexed column, hence DISTINCT.
-    expect(
-      await scalar(
-        `SELECT COUNT(DISTINCT INDEX_NAME) FROM information_schema.STATISTICS
-          WHERE TABLE_SCHEMA = DATABASE() AND INDEX_TYPE = 'FULLTEXT'
-            AND INDEX_NAME IN ('idx_shared_memories_search', 'idx_shared_memory_chunks_search', 'idx_coord_project_memories_search')`,
-      ),
-    ).toBe(3);
-    // …and the ON DELETE CASCADE foreign keys it cannot express either.
+    // …and the ON DELETE CASCADE foreign keys `drizzle-kit push` cannot express.
     expect(
       await scalar(
         `SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS

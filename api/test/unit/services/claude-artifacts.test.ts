@@ -5,9 +5,7 @@ import { claudeArtifacts } from '../../../src/db/schema.js';
 import { ClaudeArtifactsService } from '../../../src/services/claude-artifacts.js';
 import { HostClaudeArtifactsService } from '../../../src/services/host-claude-artifacts.js';
 import type { Database } from '../../../src/db/client.js';
-import type { Host } from '../../../src/db/schema.js';
 
-const host = { id: 1 } as unknown as Host;
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
 function freshDb() {
@@ -95,7 +93,7 @@ describe('HostClaudeArtifactsService bundle/retrieve', () => {
   it('returns the complete live set, omits content on sha match, excludes deleted', async () => {
     const { db, bodyC, shaA, shaC } = seeded();
     const svc = new HostClaudeArtifactsService(db as unknown as Database);
-    const bundle = await svc.bundle(host, 'claude', { subagent: { a: shaA } });
+    const bundle = await svc.bundle('claude', { subagent: { a: shaA } });
     expect(bundle.subagent.map((e) => e.slug)).toEqual(['a']); // 'gone' (deleted) excluded
     expect(bundle.subagent[0]).toMatchObject({ slug: 'a', sha256: shaA, status: 'unchanged' });
     expect(bundle.subagent[0]!.content).toBeUndefined();

@@ -5,28 +5,17 @@ import type { Env } from '../../../src/env.js';
 import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
 import { stageUpdate } from '../../../src/control-plane/state/rows.js';
 import { recordAuthCall, flushAuthCalls, uninstallOwnedHost } from '../../../src/routes/auth/owner.js';
-import type { Database } from '../../../src/db/client.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
-import { CommandExecutor } from '../../../src/control-plane/commands.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import {
-  OwnerStateSnapshot,
-  OwnerStateStore,
-  type PreparedOwnerState,
-} from '../../../src/control-plane/state/store.js';
-import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
-import { createDbFake } from '../../helpers/db-fake.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { RebootHandoffs } from '../../../src/services/reboot-handoffs.js';
 import { expireRebootHandoffs } from '../../../src/services/reboot-handoffs/binding.js';
 import { approveOwnedFreshStart } from '../../../src/services/agent-messaging/task-execution.js';
-const queues: DeadlineQueue[] = [];
-afterEach(() => queues.splice(0).forEach((q) => q.close()));
+import { memoryOwner } from '../../helpers/memory-owner.js';
+import { sha256Hex } from '../../../src/security/hash.js';
+const open: Array<() => void> = [];
+afterEach(() => open.splice(0).forEach((close) => close()));
 function harness(rows: Record<string, Record<string, unknown>[]> = {}) {
   const now = new Date().toISOString();
   const seed = {
@@ -45,50 +34,9 @@ function harness(rows: Record<string, Record<string, unknown>[]> = {}) {
     authPayloads: [{ id: 1, engine: 'codex', accountId: 1, verificationState: 'verified' }],
     ...rows,
   };
-  const db = createDbFake(
-    new Map(
-      Object.entries(seed).map(([name, values]) => [
-        (schema as unknown as Record<string, unknown>)[name],
-        structuredClone(values),
-      ]),
-    ),
-  );
-  const state = new OwnerStateStore(
-    new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed as unknown as StateSeed),
-  );
-  const deadlines = new DeadlineQueue((e) => {
-    throw e;
-  });
-  queues.push(deadlines);
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(e) {
-      throw e;
-    },
-    committed() {},
-    notificationError(e) {
-      throw e;
-    },
-    persistence: {
-      async receipt() {
-        return undefined;
-      },
-      async transaction(run) {
-        await run(db as unknown as PersistenceTransaction);
-      },
-      async record() {},
-    },
-  });
-  const owner: OwnerRuntime = {
-    state,
-    deadlines,
-    assertOwner() {},
-    execute: (command) => executor.execute(command),
-  };
-  const select = vi.spyOn(db, 'select');
-  bindOwnerRuntime(db, owner);
-  return { owner, state, db, select };
+  const memory = memoryOwner(seed);
+  open.push(memory.close);
+  return { ...memory, select: vi.spyOn(memory.fake, 'select') };
 }
 
 function fixture(engine: string) {
@@ -133,8 +81,8 @@ function fixture(engine: string) {
         activeTurnId: null,
         agentBusAddressId: addressId,
         bindingGeneration: 1,
-        bridgeTokenHash: sha256('test-token'),
-        hostAuthFingerprint: sha256('host-key'),
+        bridgeTokenHash: sha256Hex('test-token'),
+        hostAuthFingerprint: sha256Hex('host-key'),
         bridgeExpiresAt: new Date(Date.now() + 86400000).toISOString(),
         adapterCapabilities: { reboot_protocol_version: 1 },
         username: 'root',
@@ -177,7 +125,7 @@ function fixture(engine: string) {
         engines: engine,
         expiresAt: null,
         apiKeyHash: 'host-key',
-        authFingerprint: sha256('host-key'),
+        authFingerprint: sha256Hex('host-key'),
       },
     ],
     versions: [{ name: 'agent_messaging_enabled', version: '1' }],
@@ -190,7 +138,7 @@ function fixture(engine: string) {
     id,
     messageId,
     claimId,
-    service: new RebootHandoffs(h.db as unknown as Database, testKeyring()),
+    service: new RebootHandoffs(h.db, testKeyring()),
   };
 }
 describe('owned reboot and replacement lifecycle', () => {
@@ -248,7 +196,7 @@ describe('owned reboot and replacement lifecycle', () => {
     const other = fixture('grok');
     await other.service.arm(other.sessionId, other.id);
     await expireRebootHandoffs(
-      other.db as unknown as Database,
+      other.db,
       new Date(Date.now() + 90000000).toISOString(),
     );
     expect(other.state.snapshot().table('agentRebootHandoffs').get(other.id)?.status).toBe('expired');
@@ -292,7 +240,7 @@ describe('owned host auth routes', () => {
     const h = harness({ hosts: [{ id: 1, apiCalls: 3, apiKey: 'key', status: 'active' }] });
     const host = { id: 1, apiCalls: 3 } as schema.Host;
     const before = h.state.revision().sequence;
-    for (let i = 0; i < 10; i++) expect(await recordAuthCall(h.db as unknown as Database, host)).toBe(4 + i);
+    for (let i = 0; i < 10; i++) expect(await recordAuthCall(h.db, host)).toBe(4 + i);
     expect(h.state.revision().sequence).toBe(before);
     await flushAuthCalls(h.owner);
     expect(h.state.snapshot().hosts.get(1)?.apiCalls).toBe(13);
@@ -365,7 +313,7 @@ describe('agent insecure enable owner authorization', () => {
       insecureEnabledUntil: null,
     });
     h.state.publish(draft.seal({ epoch: h.state.snapshot().revision.epoch, sequence: 1n }));
-    const db = h.db as unknown as Database;
+    const db = h.db;
     const service = new InsecureWindowAdminService({
       db,
       env: { INSECURE_GRACE_MINUTES: 5 } as Env,

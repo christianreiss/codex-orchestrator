@@ -88,17 +88,18 @@ func (c *Config) WithSourcePath(path string) *Config {
 }
 
 type Orchestrator struct {
-	CommunicatorStateProtocol   int     `json:"communicator_state_protocol,omitempty"`
-	CommunicatorProtocol        int     `json:"communicator_protocol,omitempty"`
-	CommunicatorSyncProtocol    int     `json:"communicator_sync_protocol,omitempty"`
-	CommunicatorRuntimeProtocol int     `json:"communicator_runtime_protocol,omitempty"`
-	CommunicatorCacheProtocol   int     `json:"communicator_cache_protocol,omitempty"`
-	CommunicatorUpdateProtocol  int     `json:"communicator_update_protocol,omitempty"`
-	BaseURL                     string  `json:"base_url"`
-	APIKey                      string  `json:"api_key"`
-	CABundlePath                *string `json:"ca_bundle_path,omitempty"`
-	AllowInsecure               bool    `json:"allow_insecure"`
-	InstallationID              string  `json:"installation_id"`
+	// CommunicatorStateProtocol is part of the signed schema but decides
+	// nothing: an enabled communicator always uses control state.
+	CommunicatorStateProtocol  int     `json:"communicator_state_protocol,omitempty"`
+	CommunicatorProtocol       int     `json:"communicator_protocol,omitempty"`
+	CommunicatorSyncProtocol   int     `json:"communicator_sync_protocol,omitempty"`
+	CommunicatorCacheProtocol  int     `json:"communicator_cache_protocol,omitempty"`
+	CommunicatorUpdateProtocol int     `json:"communicator_update_protocol,omitempty"`
+	BaseURL                    string  `json:"base_url"`
+	APIKey                     string  `json:"api_key"`
+	CABundlePath               *string `json:"ca_bundle_path,omitempty"`
+	AllowInsecure              bool    `json:"allow_insecure"`
+	InstallationID             string  `json:"installation_id"`
 }
 
 type Host struct {

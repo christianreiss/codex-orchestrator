@@ -4,7 +4,7 @@ import { peekOwnedMailbox } from '../../../src/services/agent-messaging/owned-re
 import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
 import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
 import type { OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import { sha256 } from '../../../src/security/hash.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 function fixture(
   options: { portal?: boolean; active?: number; status?: string; due?: string; messages?: Record<string, unknown>[]; peers?: Record<string, unknown>[] } = {},
@@ -26,9 +26,9 @@ function fixture(
         hostId: 1,
         engine: 'kimi',
         endedAt: null,
-        bridgeTokenHash: sha256(token),
+        bridgeTokenHash: sha256Hex(token),
         bridgeExpiresAt: '2099-01-01T00:00:00.000Z',
-        hostAuthFingerprint: sha256('a'.repeat(64)),
+        hostAuthFingerprint: sha256Hex('a'.repeat(64)),
         agentBusAddressId: addressId,
         bindingGeneration: 1,
       },

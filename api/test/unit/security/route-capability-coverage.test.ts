@@ -29,7 +29,7 @@ import { requestIdPlugin } from '../../../src/http/plugins/request-id.js';
 import { makeCapabilitiesPlugin } from '../../../src/http/plugins/capabilities.js';
 import { registerAllRoutes } from '../../../src/routes/index.js';
 import { registerWsServer } from '../../../src/ws/server.js';
-import { isCapability } from '../../../src/security/capabilities.js';
+import { CAPABILITIES } from '../../../src/security/capabilities.js';
 import {
   ROUTE_CAPABILITIES,
   guardForRoute,
@@ -171,7 +171,7 @@ describe('route capability coverage', () => {
 
   it('names only capabilities that exist', () => {
     const unknown = Object.entries(ROUTE_CAPABILITIES)
-      .filter(([, guard]) => guard.kind !== 'public' && !isCapability(guard.capability))
+      .filter(([, guard]) => guard.kind !== 'public' && !CAPABILITIES.includes(guard.capability))
       .map(([key]) => key);
     expect(unknown).toEqual([]);
   });

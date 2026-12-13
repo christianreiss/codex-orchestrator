@@ -18,15 +18,21 @@ import {
   AgentPortalService,
   type PortalActor,
 } from '../../../src/services/agent-portal.js';
+import { RetentionDeadlineIndex } from '../../../src/services/server-retention/deadlines.js';
+import { bindOwnerRetention } from '../../../src/services/server-retention/owner.js';
+import { runOwnerPortalRetention } from '../../../src/services/server-retention/portal-owner.js';
+import { connectNative } from '../../helpers/native-session.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 
 const PREFIX = 'ztest-portal-lifecycle';
 const HOST_FQDN = `${PREFIX}.example`;
 const HOST_KEY = 'b'.repeat(64);
 const RELAY_FRESH_SECONDS = 60;
-/** Mirrors AGENT_PORTAL_WORKING_RELAY_MULTIPLE. */
+/** A turn older than this is cleared by the turn sweep. */
 const WORKING_MAX_SECONDS = RELAY_FRESH_SECONDS * 10;
+const REGISTRATION = { engine: 'codex', username: 'portal-test', cwd: '/tmp/portal-test', invocationKind: 'interactive' } as const;
 const handle = await getTestDb();
 
 interface World {
@@ -34,11 +40,13 @@ interface World {
   actor: PortalActor;
   sessionId: string;
   bridgeToken: string;
+  native: Awaited<ReturnType<typeof connectNative>>;
 }
 
 describe.skipIf(!handle)('agent portal lifecycle edges', { timeout: 120_000 }, () => {
   let db: TestDb;
   let env: Env;
+  let owner: SqlOwner;
   let host: typeof hosts.$inferSelect;
 
   const exec = async (query: string) => await db.execute(sql.raw(query));
@@ -52,6 +60,7 @@ describe.skipIf(!handle)('agent portal lifecycle edges', { timeout: 120_000 }, (
         SELECT id FROM agent_sessions WHERE host_id = ${host?.id ?? 0}
       )`);
     }
+    await exec(`DELETE FROM agent_native_controls WHERE session_id IN (SELECT id FROM agent_sessions WHERE host_id = ${host?.id ?? 0})`);
     await exec(`DELETE FROM agent_sessions WHERE host_id = ${host?.id ?? 0}`);
     await exec(`DELETE FROM host_daemon_sessions WHERE host_id = ${host?.id ?? 0}`);
     await exec(`DELETE FROM agent_reboot_handoffs WHERE host_id = ${host?.id ?? 0}`);
@@ -82,8 +91,17 @@ describe.skipIf(!handle)('agent portal lifecycle edges', { timeout: 120_000 }, (
     } as Env;
   });
 
-  beforeEach(cleanup);
-  afterEach(cleanup);
+  beforeEach(async () => {
+    await cleanup();
+    owner = await sqlOwner(db);
+    const retention = new RetentionDeadlineIndex();
+    await retention.hydrate(async () => ({ past: false, next: null }));
+    bindOwnerRetention(owner.runtime, retention, WORKING_MAX_SECONDS * 1000, owner.presence);
+  });
+  afterEach(async () => {
+    owner.close();
+    await cleanup();
+  });
   afterAll(async () => {
     await cleanup();
     await exec(`DELETE FROM hosts WHERE fqdn = '${HOST_FQDN}'`);
@@ -91,19 +109,15 @@ describe.skipIf(!handle)('agent portal lifecycle edges', { timeout: 120_000 }, (
   });
 
   async function makeWorld(label: string = randomUUID()): Promise<World> {
-    const service = new AgentPortalService(db, env, testKeyring());
+    const service = new AgentPortalService(owner.db, env, testKeyring());
     await service.setEnabled(true);
     const username = `${PREFIX}-${label}`;
     const now = new Date().toISOString();
     await db.insert(adminUsers).values({ name: username, username, email: `${username}@example.test`, passwordHash: 'x', accessLevel: 'owner', active: 1, createdAt: now, updatedAt: now });
     const [user] = await db.select().from(adminUsers).where(eq(adminUsers.username, username));
+    await owner.sync();
     const actor: PortalActor = { kind: 'admin', user: { id: user!.id, displayName: username } };
-    const registered = await service.registerAgent(host, {
-      engine: 'codex',
-      username: 'portal-test',
-      cwd: '/tmp/portal-test',
-      invocationKind: 'interactive',
-    });
+    const registered = await service.registerAgent(host, REGISTRATION);
     if (!registered.enabled) throw new Error('portal unexpectedly disabled');
     await service.heartbeatAgent(
       registered.session_id,
@@ -116,17 +130,25 @@ describe.skipIf(!handle)('agent portal lifecycle edges', { timeout: 120_000 }, (
       actor,
       sessionId: registered.session_id,
       bridgeToken: registered.bridge_token,
+      native: await connectNative(owner, registered.session_id),
     };
   }
 
+  /** One pass of the portal housekeeping the owner otherwise runs when a deadline falls due. */
+  const sweep = async (): Promise<void> => {
+    const receivers = owner.runtime.state.snapshot().sessions.all().filter((session) => !session.endedAt && session.receiver);
+    for (const key of ['history:turns', 'history:portal', ...receivers.map((session) => `receiver:${session.id}`)])
+      await runOwnerPortalRetention(owner.db, owner.runtime, env, { key, revision: 'test', dueAt: 0 });
+  };
+
   const agentOf = async (world: World) =>
-    (await world.service.listAgents()).find((agent) => agent['id'] === world.sessionId)!;
+    ((await world.service.listAgentsSnapshot()).sessions).find((agent) => agent['id'] === world.sessionId)!;
 
   const eventTypes = async (sessionId: string) =>
     (await db.select({ type: agentEvents.eventType }).from(agentEvents).where(eq(agentEvents.sessionId, sessionId)))
       .map((row) => row.type);
 
-  it.each(['stale', 'stopped', 'fresh'] as const)('expires unanswered questions only when the native receiver is %s', async (kind) => {
+  it.each(['stale', 'stopped', 'fresh', 'connected'] as const)('expires unanswered questions only when the native receiver is %s', async (kind) => {
     const world = await makeWorld();
     const promptId = randomUUID();
     await world.service.addAgentEvent(world.sessionId, world.bridgeToken, {
@@ -136,16 +158,19 @@ describe.skipIf(!handle)('agent portal lifecycle edges', { timeout: 120_000 }, (
     const now = new Date().toISOString();
     const receiver = {
       generation: randomUUID(), protocol: 'codex-queue-v1', native_session_id: randomUUID(),
-      heartbeat_at: kind === 'stale' ? new Date(Date.now() - 60_000).toISOString() : now,
+      heartbeat_at: ['stale', 'connected'].includes(kind) ? new Date(Date.now() - 60_000).toISOString() : now,
       failure: kind === 'stopped' ? 'adapter_disconnected' : null, probes: { portal: {} },
     };
     await db.update(agentSessions).set({ receiver, heartbeatAt: now, bridgeExpiresAt: new Date(Date.now() + 900_000).toISOString() }).where(eq(agentSessions.id, world.sessionId));
-    await world.service.purgeExpired();
+    await owner.sync();
+    if (kind === 'connected') world.native.receiver(receiver.generation);
+    const kept = kind === 'fresh' || kind === 'connected';
+    await sweep();
     const [prompt] = await db.select().from(agentPrompts).where(eq(agentPrompts.id, promptId));
     const [session] = await db.select().from(agentSessions).where(eq(agentSessions.id, world.sessionId));
-    expect(prompt).toMatchObject({ status: kind === 'fresh' ? 'open' : 'expired', version: kind === 'fresh' ? 1 : 2 });
-    expect(session).toMatchObject({ endedAt: null, status: kind === 'fresh' ? 'waiting' : 'active' });
-    await world.service.purgeExpired();
+    expect(prompt).toMatchObject({ status: kept ? 'open' : 'expired', version: kept ? 1 : 2 });
+    expect(session).toMatchObject({ endedAt: null, status: kept ? 'waiting' : 'active' });
+    await sweep();
     const [again] = await db.select().from(agentPrompts).where(eq(agentPrompts.id, promptId));
     expect(again!.version).toBe(prompt!.version);
   });
@@ -169,7 +194,8 @@ describe.skipIf(!handle)('agent portal lifecycle edges', { timeout: 120_000 }, (
     } else {
       await db.insert(agentRebootHandoffs).values({ id: randomUUID(), hostId: host.id, addressId: randomUUID(), oldSessionId: world.sessionId, engine: 'codex', username: 'portal-test', cwd: '/tmp/test', nativeSessionId: randomUUID(), bootId: randomUUID(), requestSha: 'a'.repeat(64), continuationEnc: 'test', reason: 'test', status: 'armed', busMessageIds: [], portalMessageIds: [], expiresAt: new Date(Date.now()+900_000).toISOString(), createdAt: now, updatedAt: now });
     }
-    await world.service.purgeExpired();
+    await owner.sync();
+    await sweep();
     const [prompt] = await db.select().from(agentPrompts).where(eq(agentPrompts.id, promptId));
     expect(prompt).toMatchObject({ status: 'open', version: 1 });
   });
@@ -183,20 +209,23 @@ describe.skipIf(!handle)('agent portal lifecycle edges', { timeout: 120_000 }, (
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       vi.setSystemTime(start + 48 * 3_600_000);
-      // A continuously running agent keeps renewing its bridge independently of chat age.
-      await db.update(agentSessions).set({ bridgeExpiresAt: new Date(Date.now() + 900_000).toISOString(), heartbeatAt: new Date().toISOString() }).where(eq(agentSessions.id, world.sessionId));
-      await world.service.purgeExpired();
+      // A continuously running agent keeps reconnecting, whatever the age of its chat.
+      world.native.detach();
+      await world.service.registerAgent(host, { ...REGISTRATION, sessionId: world.sessionId, bridgeToken: world.bridgeToken });
+      world.native = await connectNative(owner, world.sessionId, world.native.instance);
+      await sweep();
       expect(await agentOf(world)).toBeDefined();
       await world.service.finishAgent(world.sessionId, world.bridgeToken, { status: 'completed' }, host.id);
       const endedAt = Date.now();
       vi.setSystemTime(endedAt + 24 * 3_600_000 - 1);
-      await world.service.purgeExpired();
+      await sweep();
       expect(await agentOf(world)).toMatchObject({ presence: 'ended' });
       expect((await world.service.listEvents(world.sessionId)).events).toEqual(expect.arrayContaining([
         expect.objectContaining({ type: 'assistant_message', payload: expect.objectContaining({ text: 'Keep this history' }) }),
       ]));
-      vi.setSystemTime(endedAt + 24 * 3_600_000);
-      await world.service.purgeExpired();
+      // Stored times have whole seconds.
+      vi.setSystemTime(endedAt + 24 * 3_600_000 + 1_000);
+      await sweep();
       expect(await agentOf(world)).toBeUndefined();
       await expect(world.service.listEvents(world.sessionId)).rejects.toMatchObject({ code: 'agent_session_not_found' });
     } finally {
@@ -212,33 +241,28 @@ describe.skipIf(!handle)('agent portal lifecycle edges', { timeout: 120_000 }, (
       host.id,
     );
 
-  /** Ages the relay heartbeat without touching liveness, i.e. the agent is up but not polling. */
-  const staleRelay = async (sessionId: string) =>
-    await db
-      .update(agentSessions)
-      .set({ relayHeartbeatAt: new Date(Date.now() - (RELAY_FRESH_SECONDS + 30) * 1000).toISOString() })
-      .where(eq(agentSessions.id, sessionId));
-
   /**
    * Marks the session as executing a turn. `cxx portal accept` does exactly
-   * this: acknowledge, then stamp the turn on the heartbeat.
+   * this: claim an instruction and acknowledge it with the turn it started.
    */
   const beginTurn = async (world: World, secondsAgo = 0) => {
-    const messageId = randomUUID();
-    await db.insert(agentEvents).values({
-      sessionId: world.sessionId,
-      clientEventId: `accepted:${messageId}`,
-      eventType: 'message_accepted',
-      source: 'portal',
-      payloadEnc: JSON.stringify({}),
-      createdAt: new Date(Date.now() - secondsAgo * 1000).toISOString(),
+    const sent = await world.service.enqueueMessage(world.actor, {
+      sessionId: world.sessionId, clientMessageId: randomUUID(), content: 'start working',
     });
-    await db
-      .update(agentSessions)
-      .set({ activeTurnId: messageId })
-      .where(eq(agentSessions.id, world.sessionId));
+    const messageId = String(sent.message_id), leaseOwner = randomUUID();
+    await world.service.claimMessage(world.sessionId, world.bridgeToken, leaseOwner, host.id);
+    await world.service.acknowledgeMessage(world.sessionId, world.bridgeToken, {
+      messageId, leaseOwner, outcome: 'accepted', upstreamId: messageId,
+    }, host.id);
+    if (secondsAgo) {
+      await db.update(agentEvents).set({ createdAt: new Date(Date.now() - secondsAgo * 1000).toISOString() })
+        .where(eq(agentEvents.clientEventId, `server:accepted:${messageId}`));
+      await owner.sync();
+    }
     return messageId;
   };
+  const closeRelay = (world: World) =>
+    world.service.heartbeatAgent(world.sessionId, world.bridgeToken, { relayAction: 'close' }, host.id);
 
   describe('a dead session releases the operator', () => {
     // The notice used to stay outstanding for the whole retention window with
@@ -277,13 +301,12 @@ describe.skipIf(!handle)('agent portal lifecycle edges', { timeout: 120_000 }, (
     // tells the client to escalate rather than report a dead end.
     it('refuses a cooperative close against an unreachable agent', async () => {
       const world = await makeWorld();
-      await staleRelay(world.sessionId);
-      await expect(
-        world.service.requestClose(world.actor, {
-          sessionId: world.sessionId,
-          clientMessageId: randomUUID(),
-        }),
-      ).rejects.toMatchObject({ code: 'agent_relay_unavailable' });
+      const close = () => world.service.requestClose(world.actor, { sessionId: world.sessionId, clientMessageId: randomUUID() });
+      await closeRelay(world);
+      await expect(close()).rejects.toMatchObject({ code: 'agent_relay_not_ready' });
+      world.native.detach();
+      await expect(close()).rejects.toMatchObject({ code: 'agent_offline' });
+      expect(await db.select().from(agentMessages).where(eq(agentMessages.sessionId, world.sessionId))).toHaveLength(0);
     });
   });
 
@@ -325,37 +348,57 @@ describe.skipIf(!handle)('agent portal lifecycle edges', { timeout: 120_000 }, (
   });
 
   describe('working is reported from the turn, not guessed from the relay', () => {
-    // The relay goes stale during execution because nothing polls while the
-    // agent works. Reporting that as "not listening" was the ambiguity this
-    // state exists to remove.
-    it('reports working while a turn is open even with a stale relay', async () => {
+    // The relay closes during execution because nothing polls while the agent
+    // works. Reporting that as "not listening" was the ambiguity this state
+    // exists to remove.
+    it('reports working while a turn is open even with a closed relay', async () => {
       const world = await makeWorld();
-      await beginTurn(world);
-      await staleRelay(world.sessionId);
+      const turn = await beginTurn(world);
+      await closeRelay(world);
 
       const agent = await agentOf(world);
-      expect(agent).toMatchObject({ presence: 'working', relay_ready: false });
+      expect(agent).toMatchObject({ presence: 'working', relay_ready: false, active_turn_id: turn });
       expect(agent['active_turn_started_at']).toBeTruthy();
     });
 
-    // Otherwise a turn that died between accept and say would hold the channel
-    // open and writable until the bridge credential lapsed.
-    it('falls back to idle once the turn outlives its ceiling', async () => {
+    // An agent that is gone is not working, whatever its last turn says.
+    it('reports offline when the connection drops mid-turn', async () => {
+      const world = await makeWorld();
+      await beginTurn(world);
+      world.native.detach();
+      expect(await agentOf(world)).toMatchObject({ presence: 'offline' });
+    });
+
+    // Otherwise a turn that died between accept and say would hold the session
+    // "working" for as long as its process stays connected.
+    it('falls back to idle and refuses instructions once the sweep clears an outlived turn', async () => {
       const world = await makeWorld();
       await beginTurn(world, WORKING_MAX_SECONDS + 60);
-      await staleRelay(world.sessionId);
+      await closeRelay(world);
 
+      await sweep();
       const agent = await agentOf(world);
-      expect(agent).toMatchObject({ presence: 'idle' });
+      expect(agent).toMatchObject({ presence: 'idle', active_turn_id: null });
       expect(agent['active_turn_started_at']).toBeNull();
+      const rows = await db
+        .select({ activeTurnId: agentSessions.activeTurnId })
+        .from(agentSessions)
+        .where(eq(agentSessions.id, world.sessionId));
+      expect(rows[0]?.activeTurnId).toBeNull();
+      await expect(
+        world.service.enqueueMessage(world.actor, {
+          sessionId: world.sessionId,
+          clientMessageId: randomUUID(),
+          content: 'too late',
+        }),
+      ).rejects.toMatchObject({ code: 'agent_relay_not_ready' });
     });
 
     // A working agent returns to its relay and reads the queue then, so holding
     // the message is right; refusing it was the old behaviour.
-    it('accepts an instruction queued mid-turn', async () => {
+    it('accepts an instruction queued mid-turn and delivers it afterwards', async () => {
       const world = await makeWorld();
       await beginTurn(world);
-      await staleRelay(world.sessionId);
 
       const queued = await world.service.enqueueMessage(world.actor, {
         sessionId: world.sessionId,
@@ -363,40 +406,16 @@ describe.skipIf(!handle)('agent portal lifecycle edges', { timeout: 120_000 }, (
         content: 'one more thing',
       });
       expect(queued).toMatchObject({ status: 'queued' });
-    });
-
-    it('refuses an instruction once the turn has aged out', async () => {
-      const world = await makeWorld();
-      await beginTurn(world, WORKING_MAX_SECONDS + 60);
-      await staleRelay(world.sessionId);
-
-      await expect(
-        world.service.enqueueMessage(world.actor, {
-          sessionId: world.sessionId,
-          clientMessageId: randomUUID(),
-          content: 'too late',
-        }),
-      ).rejects.toMatchObject({ code: 'agent_relay_unavailable' });
-    });
-
-    it('clears a stale turn from the purge sweep', async () => {
-      const world = await makeWorld();
-      await beginTurn(world, WORKING_MAX_SECONDS + 60);
-
-      const result = await world.service.purgeExpired();
-      expect(result.stale_turns).toBe(1);
-      const rows = await db
-        .select({ activeTurnId: agentSessions.activeTurnId })
-        .from(agentSessions)
-        .where(eq(agentSessions.id, world.sessionId));
-      expect(rows[0]?.activeTurnId).toBeNull();
+      await world.service.heartbeatAgent(world.sessionId, world.bridgeToken, { activeTurnId: null, relayAction: 'poll' }, host.id);
+      expect(await world.service.claimMessage(world.sessionId, world.bridgeToken, randomUUID(), host.id))
+        .toMatchObject({ message_id: queued.message_id, content: 'one more thing' });
     });
 
     it('leaves a live turn alone', async () => {
       const world = await makeWorld();
-      await beginTurn(world);
-      const result = await world.service.purgeExpired();
-      expect(result.stale_turns).toBe(0);
+      const turn = await beginTurn(world);
+      await sweep();
+      expect(await agentOf(world)).toMatchObject({ presence: 'working', active_turn_id: turn });
     });
   });
 });

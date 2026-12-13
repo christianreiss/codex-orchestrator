@@ -22,13 +22,6 @@ import { ValidationError } from '../http/errors.js';
 export const ARTIFACT_KINDS = ['subagent', 'command', 'output-style'] as const;
 export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
 
-/** Maps an artifact kind to the `~/.claude/<dir>/` it is written into. */
-export const KIND_DIRS: Record<ArtifactKind, string> = {
-  subagent: 'agents',
-  command: 'commands',
-  'output-style': 'output-styles',
-};
-
 /** Required frontmatter keys per kind — missing ones make the CLI ignore the file. */
 const REQUIRED_FIELDS: Record<ArtifactKind, readonly string[]> = {
   subagent: ['name', 'description'],

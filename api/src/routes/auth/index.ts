@@ -8,7 +8,7 @@ import { ownedEngineState } from '../../control-plane/state/messaging.js';
 import { UnauthorizedError, ForbiddenError } from '../../http/errors.js';
 import { insecureWindowActive } from '../../services/insecure-window.js';
 import { quotaSnapshot } from '../../services/quota-observation.js';
-import { appendAuditLog, persistAuditLog } from '../../services/audit-log.js';
+import { appendAuditLog } from '../../services/audit-log.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { recordAuthCall, flushAuthCalls, uninstallOwnedHost } from './owner.js';
 import { readQuotaPolicy } from '../../services/quota-policy.js';
@@ -28,15 +28,7 @@ import { advicePool, readQuotaAdvice, quotaAdviceSnapshot, type AdvicePool } fro
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { join, resolve } from 'node:path';
 import { and, eq, inArray, isNull, desc } from 'drizzle-orm';
-import {
-  providerAccounts,
-  authPayloads,
-  hostAuthDigests,
-  hostAuthStates,
-  hosts as hostsTable,
-  installTokens,
-  type Host,
-} from '../../db/schema.js';
+import { providerAccounts, authPayloads, hosts as hostsTable, type Host } from '../../db/schema.js';
 import type { RouteContext } from '../index.js';
 import { ApiError, ValidationError, ServiceUnavailableError } from '../../http/errors.js';
 import { publicBaseUrl } from '../../http/proxy-trust.js';
@@ -95,7 +87,6 @@ import { inspectCredential } from '../../services/auth-generation.js';
 import { resolveAuthRequestEngine } from './engine-resolution.js';
 import { parseHostLoginRejection } from '../../services/host-login-rejection.js';
 import { resolveWrapperPlatform } from '../../util/wrapper-platform.js';
-import { suspendAgentMessagingRuntimeLocked } from '../../services/agent-messaging.js';
 
 /**
  * The credential a switch commit returns, per engine: the full canonical head
@@ -136,7 +127,7 @@ export function switchCommitShape(engine: Engine): 'canonical' | 'projection' | 
 export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext): Promise<void> {
   app.addHook('onClose', async () => {
     const owner = ownerRuntimeFor(ctx.db);
-    if (owner) await flushAuthCalls(owner);
+    await flushAuthCalls(owner);
   });
   const insecure = createInsecureWindowService({ db: ctx.db, env: ctx.env });
   const hostAuth = createHostAuthService({ db: ctx.db, env: ctx.env, insecure });
@@ -245,12 +236,7 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
     const [row] = await ctx.db.select().from(hostsTable).where(eq(hostsTable.id, id)).limit(1);
     const key = row && isRescueMediaHost(row) ? decryptOrNull(row.apiKeyEnc, ctx.keyring) : null;
     if (!row || !key || !verifyRescueToken(id, key, token)) throw new UnauthorizedError('Invalid rescue identity');
-    // Check approval before auth can bind a roaming IP. Release and version
-    // never need provider material or an IP change.
-    // SQL stores the encrypted key. The owner holds the current host policy,
-    // including window deadlines that may differ from persisted timestamps.
-    const owner = ownerRuntimeFor(ctx.db);
-    let host = owner ? resolveOwnerHost(ctx.db, hashApiKey(key), key) : { ...row, apiKey: key, apiKeyEnc: null };
+    let host = resolveOwnerHost(ctx.db, hashApiKey(key), key);
     if (!host || host.id !== id || !isRescueMediaHost(host) || host.status !== 'active' ||
         (host.expiresAt && Date.parse(host.expiresAt) <= Date.now()))
       throw new UnauthorizedError('Inactive rescue identity');
@@ -263,14 +249,12 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
       if (!isRescueMediaHost(host) || !insecureWindowActive(host))
         throw new ForbiddenError('Rescue access closed', 'rescue_approval_required');
     }
-    if (owner) {
-      bindOwnerHostPrincipal(ctx.db, host, launch);
-      addOwnerResponseProof('rescue-policy', snapshot => {
-        const current = snapshot.hosts.get(id);
-        if (!current || !isRescueMediaHost(current)) throw new UnauthorizedError('Rescue identity changed');
-        if (action !== 'release') assertHostEngineEnabled(current, engine, ownedEngineState(snapshot));
-      });
-    }
+    bindOwnerHostPrincipal(ctx.db, host, launch);
+    addOwnerResponseProof('rescue-policy', snapshot => {
+      const current = snapshot.hosts.get(id);
+      if (!current || !isRescueMediaHost(current)) throw new UnauthorizedError('Rescue identity changed');
+      if (action !== 'release') assertHostEngineEnabled(current, engine, ownedEngineState(snapshot));
+    });
     if (action !== 'release') assertHostEngineEnabled(host, engine, await readFleetEngineState(ctx.db));
     if (action === 'version') {
       const policy = applyHostVersionPolicy(await versions.summary(engine), host, engine);
@@ -555,7 +539,7 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
     const result =
       command === 'retrieve'
         ? await handleRetrieve(app, ctx, enforcedHost, payload, engine, runnerValidation, projectedVersions, authStore)
-        : await handleStore(app, ctx, enforcedHost, payload, engine, authStore, runnerValidation, projectedVersions);
+        : await handleStore(app, ctx, enforcedHost, payload, engine, authStore, projectedVersions);
     return withPoolExtras(result, enforcedHost.id, engine, payload.session_id);
   });
 
@@ -850,104 +834,10 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
     const force = query.force === '1';
     const explicitEngine = typeof query.engine === 'string' && query.engine.trim() !== '';
     const owner = ownerRuntimeFor(ctx.db);
-    if (owner) {
-      const requested = explicitEngine ? query.engine!.trim().toLowerCase() : undefined;
-      if (requested && !isEngine(requested))
-        throw new ValidationError('engine must be "codex", "claude", "grok" or "kimi"', { param: 'engine' });
-      return uninstallOwnedHost(owner, host, requested as Engine | undefined, force);
-    }
-    if (explicitEngine) {
-      const engine = query.engine!.trim().toLowerCase();
-      if (!isEngine(engine)) {
-        throw new ValidationError('engine must be "codex", "claude", "grok" or "kimi"', { param: 'engine' });
-      }
-      // Uninstalling a suspended engine is cleanup, not use: host check only.
-      assertHostEngineAssigned(host, engine);
-      const remaining = hostEnginesList(host.engines).filter((item) => item !== engine);
-      if (remaining.length > 0) {
-        const now = nowIso();
-        await ctx.db.transaction(async (tx) => {
-          await suspendAgentMessagingRuntimeLocked(tx, host.id, 'engine_disabled', [engine]);
-          await persistAuditLog(tx, {
-            hostId: host.id,
-            action: 'host.engine.delete',
-            details: JSON.stringify({ fqdn: host.fqdn, engine, initiator: 'host_api', force }),
-            createdAt: now,
-          });
-          await tx
-            .delete(hostAuthDigests)
-            .where(and(eq(hostAuthDigests.hostId, host.id), eq(hostAuthDigests.engine, engine)));
-          await tx
-            .delete(hostAuthStates)
-            .where(and(eq(hostAuthStates.hostId, host.id), eq(hostAuthStates.engine, engine)));
-          // A pending installer embeds the shared host API key. Revoke any
-          // installer for the removed engine so an old one-time URL cannot be
-          // used after that engine has been uninstalled.
-          await tx
-            .delete(installTokens)
-            .where(and(eq(installTokens.hostId, host.id), eq(installTokens.engine, engine)));
-          await tx
-            .update(hostsTable)
-            .set({
-              engines: remaining.join(','),
-              ...(engine === ENGINE_KIMI ? { kimiAuthDigest: null, kimiLastRefresh: null, kimiClientVersion: null, kimiClientVersionOverride: null, kimiWrapperVersion: null, kimiModelOverride: null, kimiReasoningEffortOverride: null } : engine === ENGINE_GROK
-                ? {
-                    grokAuthDigest: null,
-                    grokLastRefresh: null,
-                    grokClientVersion: null,
-                    grokClientVersionOverride: null,
-                    grokWrapperVersion: null,
-                    grokModelOverride: null,
-                    grokReasoningEffortOverride: null,
-                  }
-                : engine === ENGINE_CLAUDE
-                  ? {
-                      claudeAuthDigest: null,
-                      claudeLastRefresh: null,
-                      claudeClientVersion: null,
-                      claudeClientVersionOverride: null,
-                      claudeWrapperVersion: null,
-                      claudeModelOverride: null,
-                      claudeReasoningEffortOverride: null,
-                    }
-                  : {
-                      authDigest: null,
-                      lastRefresh: null,
-                      clientVersion: null,
-                      clientVersionOverride: null,
-                      wrapperVersion: null,
-                      lanePreference: null,
-                      modelOverride: null,
-                      reasoningEffortOverride: null,
-                    }),
-              updatedAt: now,
-            })
-            .where(eq(hostsTable.id, host.id));
-        });
-        wsPublisher.publish('host.updated', { id: host.id, fqdn: host.fqdn, engine });
-        return { deleted_engine: engine, remaining_engines: remaining };
-      }
-    }
-
-    // Legacy requests without `engine` (and an explicit uninstall of the last
-    // enabled engine) retain the whole-host de-registration behaviour.
-    await ctx.db.transaction(async (tx) => {
-      await suspendAgentMessagingRuntimeLocked(tx, host.id, 'host_inactive');
-      // Keep the audit row independent of host FK policy: the host identity is
-      // preserved in details while the nullable FK is deliberately unset.
-      await persistAuditLog(tx, {
-        hostId: null,
-        action: 'host.delete',
-        details: JSON.stringify({ host_id: host.id, fqdn: host.fqdn, initiator: 'host_api', force }),
-        createdAt: nowIso(),
-      });
-      await tx.delete(installTokens).where(eq(installTokens.hostId, host.id));
-      await tx.delete(hostAuthDigests).where(eq(hostAuthDigests.hostId, host.id));
-      await tx.delete(hostAuthStates).where(eq(hostAuthStates.hostId, host.id));
-      await tx.delete(hostsTable).where(eq(hostsTable.id, host.id));
-    });
-    wsPublisher.publish('host.deleted', { id: host.id, fqdn: host.fqdn });
-    return { deleted: host.fqdn };
+    const requested = explicitEngine ? query.engine!.trim().toLowerCase() : undefined;
+    if (requested && !isEngine(requested))
+      throw new ValidationError('engine must be "codex", "claude", "grok" or "kimi"', { param: 'engine' });
+    return uninstallOwnedHost(owner, host, requested as Engine | undefined, force);
   });
 
   // POST /sync/status — periodic check-in.
@@ -1213,7 +1103,6 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
     // on-disk manifest. Older/codex hosts simply never see this block.
     if (engine === ENGINE_CLAUDE) {
       out.claude_artifacts = await claudeArtifactsService.bundle(
-        enforced,
         engine,
         readArtifactDigests(payload),
       );
@@ -1227,15 +1116,15 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
       // fleet-owned native copies; omitted/disabled MCP keeps the native fallback.
       out.claude_skills = managedMcpEnabled
         ? []
-        : await skillsService.bundle(enforced, engine, readSkillDigests(payload));
+        : await skillsService.bundle(engine, readSkillDigests(payload));
     }
     // Grok Build loads the same SKILL.md layout natively from ~/.grok/skills, so
     // it receives the identical complete live set instead of relying on MCP alone.
     if (engine === ENGINE_GROK) {
-      out.grok_skills = await skillsService.bundle(enforced, engine, readSkillDigests(payload));
+      out.grok_skills = await skillsService.bundle(engine, readSkillDigests(payload));
     }
 if (engine === ENGINE_KIMI) {
-      out.kimi_skills = await skillsService.bundle(enforced, engine, readSkillDigests(payload));
+      out.kimi_skills = await skillsService.bundle(engine, readSkillDigests(payload));
     }
 
     // Fleet-wide managed-sync activity for the cdx/clx boot-screen activity
@@ -1927,7 +1816,6 @@ async function handleStore(
   payload: Record<string, unknown>,
   engine: Engine,
   authStore: ReturnType<typeof createCanonicalAuthStoreService>,
-  runnerValidation: ReturnType<typeof createRunnerValidationService>,
   projectVersions: RequestVersionProjector,
 ): Promise<Record<string, unknown>> {
   const incoming = extractAuthPayload(payload);
@@ -2201,8 +2089,8 @@ async function readAuthQuotaSnapshots(
     (e) => e === engine || (alternatives && enabled.includes(e)),
   );
   const owner = ownerRuntimeFor(ctx.db);
-  owner?.assertOwner();
-  const snapshot = owner?.state.snapshot();
+  owner.assertOwner();
+  const snapshot = owner.state.snapshot();
   const accounts =
     alternatives && snapshot
       ? snapshot

@@ -6,6 +6,7 @@ import { authoritativeReads, authoritativeSnapshot } from '../../src/db/fresh-re
 import { versions, hosts, clientConfigDocuments } from '../../src/db/schema.js';
 import { readDbConfig } from '../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../helpers/test-keyring.js';
+import { sqlOwner } from '../helpers/test-owner.js';
 import { buildHostApiTestApp } from '../helpers/build-host-api-app.js';
 import { registerProjectsClientRoutes } from '../../src/routes/projects-client/index.js';
 import { hashApiKey } from '../../src/util/api-key-helpers.js';
@@ -86,8 +87,9 @@ describe.skipIf(!config)('communicator authoritative snapshots against MySQL', (
       CXX_COMMUNICATOR_SYNC_ENABLED: true,
       PUBLIC_BASE_URL: 'https://cache.example',
     };
-    const app = await buildHostApiTestApp({ db: handle.db, env, keyring: testKeyring() });
-    await registerProjectsClientRoutes(app, { db: handle.db, env, keyring: testKeyring() });
+    const owner = await sqlOwner(handle.db);
+    const app = await buildHostApiTestApp({ db: owner.db, env, keyring: testKeyring() });
+    await registerProjectsClientRoutes(app, { db: owner.db, env, keyring: testKeyring() });
     const input = {
       protocol: 2,
       request_id: randomUUID(),
@@ -115,11 +117,13 @@ describe.skipIf(!config)('communicator authoritative snapshots against MySQL', (
       expect(second.statusCode, second.payload).toBe(200);
       expect(second.json().data.resources.every((r: object) => !('content' in r))).toBe(true);
       await outside.execute('UPDATE hosts SET status = ? WHERE id = ?', ['disabled', host!.id]);
+      await owner.sync();
       input.request_id = randomUUID();
       const refused = await readConfig();
       expect(refused.statusCode, refused.payload).toBe(403);
     } finally {
       await app.close();
+      owner.close();
       await handle.db.delete(clientConfigDocuments).where(eq(clientConfigDocuments.id, doc!.id));
       await handle.db.delete(hosts).where(eq(hosts.id, host!.id));
     }

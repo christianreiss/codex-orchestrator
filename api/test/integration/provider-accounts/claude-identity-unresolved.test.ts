@@ -11,6 +11,8 @@ import {
 } from '../../../src/db/schema.js';
 import { eq } from 'drizzle-orm';
 import { getTestDb } from '../../helpers/test-db.js';
+import { removeHosts, seedHosts } from '../../helpers/host-rows.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { createRunnerValidationService } from '../../../src/services/runner-validation.js';
 import { createPooledAuthStoreService } from '../../../src/services/pooled-auth-store.js';
@@ -24,17 +26,19 @@ const TOKEN_EXPIRES_AT = Date.now() + 7 * 86_400_000;
 
 const AUDIT = 'provider_account.identity_unresolved';
 const handle = await getTestDb();
+const owner = handle && await sqlOwner(handle.db);
 describe.skipIf(!handle)('Claude logins nobody could attribute', () => {
   const db = handle?.db as NonNullable<typeof handle>['db'];
+  const owned = owner?.db as typeof db;
   const keyring = testKeyring();
-  const validation = createRunnerValidationService({ db, keyring });
-  const accounts = new ProviderAccountsService(db, keyring);
+  const validation = createRunnerValidationService({ db: owned, keyring });
+  const accounts = new ProviderAccountsService(owned, keyring);
   const runner: RunnerClient = {
     isConfigured: () => true,
     verify: async () => ({ ok: true, status: 'ok', reachable: true }),
     verifyClaude: async () => ({ ok: true, status: 'ok', reachable: true }),
   };
-  const store = createPooledAuthStoreService({ db, keyring, runnerValidation: validation, runner });
+  const store = createPooledAuthStoreService({ db: owned, keyring, runnerValidation: validation, runner });
   const profiles: Record<string, string> = { alice: 'acc-alice', bob: 'acc-bob', carol: 'acc-carol' };
   // Token tag "<person>-<n>". `down` lists tags Anthropic fails for (HTTP 503);
   // "anon-*" is refused (401); every other unknown person is refused as well.
@@ -73,6 +77,8 @@ describe.skipIf(!handle)('Claude logins nobody could attribute', () => {
     await db.delete(providerAccounts);
     await db.delete(agentSessions);
     await db.delete(logs).where(eq(logs.action, AUDIT));
+    await seedHosts(db, 1);
+    await owner!.sync();
   };
   beforeEach(async () => {
     await cleanup();
@@ -92,6 +98,8 @@ describe.skipIf(!handle)('Claude logins nobody could attribute', () => {
   afterEach(() => setClaudeIdentityFetch(null));
   afterAll(async () => {
     await cleanup();
+    await removeHosts(db, 1);
+    owner!.close();
     await handle!.pool.end();
   });
 
@@ -172,6 +180,7 @@ describe.skipIf(!handle)('Claude logins nobody could attribute', () => {
     await put('bob-1');
     // Enrolled 2026-09-30, before the e-mail was stored: identity known, e-mail empty.
     await db.update(providerAccounts).set({ label: 'Private', providerEmail: null }).where(eq(providerAccounts.id, a));
+    await owner!.sync();
     const email = async () => (await accounts.list('claude')).find((row) => row.id === a)?.provider_email ?? null;
     expect(await email()).toBeNull();
     // A cold cache during an outage: the known token lands by lineage, with no profile and so no e-mail.

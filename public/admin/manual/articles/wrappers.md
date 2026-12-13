@@ -2,7 +2,7 @@
 title: The shared cxx wrapper
 section: Fleet operations
 verified: 2026-11-13
-sources: wrappers/cxx, wrappers/cxx/internal/agentportal/command.go, api/src/services/wrapper-config.ts, api/src/services/wrapper-signing-key.ts, api/src/services/wrapper-bin-registry.ts, api/src/services/wrapper-download.ts, api/src/services/wrapper-transition.ts, api/src/services/install-token.ts, api/src/routes/wrapper-v2/index.ts, api/src/routes/install/index.ts, wrappers/schemas/host-config-v1.json, wrappers/cxx/internal/emergency/emergency.go, wrappers/cxx/internal/workload/run_linux.go
+sources: wrappers/cxx, wrappers/cxx/internal/agentportal/command.go, api/src/services/wrapper-config.ts, api/src/services/wrapper-signing-key.ts, api/src/services/wrapper-bin-registry.ts, api/src/services/wrapper-transition.ts, api/src/services/install-token.ts, api/src/routes/wrapper-v2/index.ts, api/src/routes/install/index.ts, wrappers/schemas/host-config-v1.json, wrappers/cxx/internal/emergency/emergency.go, wrappers/cxx/internal/workload/run_linux.go
 ---
 
 Grok Build (`cgx`) is supported alongside Codex, Claude and Kimi Code; see [Grok Build](cgx) for
@@ -94,16 +94,15 @@ these presentation options changes authentication, quotas or session handling.
 - **Binaries** — published under
   `<DATA_ROOT>/wrapper/v2/bin/cxx/<os>-<arch>/v<version>/cxx` (or
   `storage/wrapper/v2/bin/...` relative to the repo when `DATA_ROOT` is unset).
-  `wrapper-bin-registry.ts` discovers them via `manifest.json` files or a
-  directory scan; SHA256 + size are recorded per build.
+  `wrapper-bin-registry.ts` reads the `manifest.json` next to them, which
+  records version, SHA256 and size of every build.
 - **Shell scripts** — `wrapper-transition.ts` builds the POSIX `sh` installer
   (it shells out to `python3` for the JSON/sha256 work, an undocumented host
   dependency): `buildWrapperV2InstallerScript` — wrapped by `install-token.ts`'s
   `buildInstallerScript` and served at `GET /install/{token}` — fetches and
   gates all enabled configs first, followed by one binary download + sha-check,
   atomic relative alias migration, and one host-wide bootstrap.
-  `wrapper-download.ts` is a thin binary-stream facade backing
-  `GET /wrapper/v2/bin/:artifact/:platform/v:version/:binary`.
+  The binary comes from `GET /wrapper/v2/bin/cxx/:platform/v:version/cxx`.
 
 ## Public endpoints
 
@@ -574,7 +573,6 @@ callers.
 - api/src/services/wrapper-config.ts (signed per-host config bakery)
 - api/src/services/wrapper-signing-key.ts (Ed25519 key from wrapper_signing_keys)
 - api/src/services/wrapper-bin-registry.ts (binary inventory, SHA256)
-- api/src/services/wrapper-download.ts (binary-stream facade)
 - api/src/services/wrapper-transition.ts, api/src/services/install-token.ts (installer shell script generation)
 - api/src/routes/wrapper-v2/index.ts (HTTP surface)
 - api/src/routes/install/index.ts (installer + seed-auth tokens)

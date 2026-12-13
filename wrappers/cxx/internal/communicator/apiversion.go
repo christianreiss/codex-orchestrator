@@ -178,7 +178,6 @@ func (s *server) observeAPI(levels APILevels, authoritative bool) {
 	changed := s.apiLevels != levels
 	s.apiLevels = levels
 	s.mu.Unlock()
-	s.apiHello.Store(levels.Server > 0)
 	if changed {
 		s.triggerUpdate()
 	}

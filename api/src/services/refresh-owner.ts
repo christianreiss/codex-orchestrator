@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, gt } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { ownerPresence } from '../control-plane/presence.js';
 import { ownerRuntimeFor, withOwnerBackgroundScope } from '../control-plane/state/runtime.js';
 import { canonicalState, canonicalTransaction, patchCanonicalPayload } from '../control-plane/streams/canonical-state.js';
 import { ownedProviderSession } from '../control-plane/streams/provider-leases.js';
 import type { Database } from '../db/client.js';
-import { authPayloads, providerAccountSessions, type grokAuthRefreshState, type kimiAuthRefreshState } from '../db/schema.js';
+import { authPayloads, type grokAuthRefreshState, type kimiAuthRefreshState } from '../db/schema.js';
 import { ApiError, ConflictError, NotFoundError, ServiceUnavailableError } from '../http/errors.js';
 import type { Keyring } from '../security/keyring.js';
 import { decrypt, encrypt } from '../security/secret-box.js';
@@ -146,18 +146,16 @@ export function createRefreshOwner<C extends RefreshCredential>(deps: AuthOwnerD
       const stored = async () => (await db.select().from(table).where(eq(table.accountId, account.id)))[0] as RefreshStateRow | undefined;
       let state: RefreshStateRow | undefined;
       const owned = canonicalState(db);
-      if (owned) {
+      {
         // The owner keeps everything but the captured answer in memory.
         const metadata = owned.table(provider.stateTable).get(account.id);
         if (metadata) state = { ...metadata, responseEnc: metadata.state === 'idle' ? null : ((await stored())?.responseEnc ?? null) };
-      } else state = await stored();
+      }
 
       async function setState(next: RefreshState, extra: Partial<RefreshStateRow> = {}) {
         await provider.setState(db, account.id, { ...extra, state: next, updatedAt: nowIso() });
-        if (ownerRuntimeFor(db)) {
-          const metadata = canonicalState(db)!.table(provider.stateTable).get(account.id)!;
-          state = { ...metadata, responseEnc: extra.responseEnc === undefined ? (state?.responseEnc ?? null) : extra.responseEnc };
-        } else state = await stored();
+        const metadata = canonicalState(db).table(provider.stateTable).get(account.id)!;
+        state = { ...metadata, responseEnc: extra.responseEnc === undefined ? (state?.responseEnc ?? null) : extra.responseEnc };
       }
       async function audit(action: string, detail: Record<string, unknown> = {}) {
         await canonicalTransaction(db, `auth.${engine}.audit`, async (tx) => { await persistAuditLog(tx, { engine, action: `${engine}.auth.refresh.${action}`, details: JSON.stringify({ account_id: account.id, attempt_id: state?.attemptId, base_generation: base!.generation, ...detail }), createdAt: nowIso() });});
@@ -333,17 +331,13 @@ export function createRefreshOwner<C extends RefreshCredential>(deps: AuthOwnerD
 async function assertSession(db: Database, engine: RefreshEngine, label: string, input: AuthFreshInput, accountId: number) {
   if (!input.sourceHostId || !input.sessionId) throw new ConflictError(`${label} account session is required`, `${engine}_session_required`);
   const runtime=ownerRuntimeFor(db);
-  if (runtime) {
-    const lease = ownedProviderSession(runtime, input.sourceHostId, engine, input.sessionId);
-    const bootstrap = input.bootstrapSession === true && input.refreshIfGeneration === undefined &&
-      Date.parse(lease.expiresAt) > Date.now();
-    if (lease.accountId !== accountId ||
-      (lease.ownershipMode === 'connection' && !ownerPresence(runtime).hasProvider(lease.id) && !bootstrap))
-      throw new NotFoundError('Account session not found');
-    return;
-  }
-  const rows = await db.select().from(providerAccountSessions).where(and(eq(providerAccountSessions.id, input.sessionId), eq(providerAccountSessions.hostId, input.sourceHostId), eq(providerAccountSessions.engine, engine), eq(providerAccountSessions.accountId, accountId), gt(providerAccountSessions.expiresAt, nowIso()))).limit(1);
-  if (!rows.length) throw new NotFoundError('Account session not found');
+  const lease = ownedProviderSession(runtime, input.sourceHostId, engine, input.sessionId);
+  const bootstrap = input.bootstrapSession === true && input.refreshIfGeneration === undefined &&
+    Date.parse(lease.expiresAt) > Date.now();
+  if (lease.accountId !== accountId ||
+    (lease.ownershipMode === 'connection' && !ownerPresence(runtime).hasProvider(lease.id) && !bootstrap))
+    throw new NotFoundError('Account session not found');
+  return;
 }
 
 type Unavailable = 'refresh_pending' | 'refresh_transient' | 'refresh_uncertain';

@@ -78,9 +78,9 @@ const (
 
 // goldenRTK pins every signed RTK field independently of the fixture bytes.
 func goldenRTK(engine string) *RTKPolicy {
-	revision := "51ed530bef618745db9d8e4d0af752934b4792887fb9aba0593ab8479ed9860c"
+	revision := "6cd8cec706fa11110d83fb46f97df1f9be43b4c570f3390e7c7f6a5173f595e6"
 	if engine == EngineClaude {
-		revision = "91030886a11803e2b1dcefb9f17563b7e77c9b69317f3addc1fb4e4d532c5d55"
+		revision = "6cd8cec706fa11110d83fb46f97df1f9be43b4c570f3390e7c7f6a5173f595e6"
 	}
 	return &RTKPolicy{Enabled: false, Protocol: 1, Version: "1.2.0", AdapterMode: "instructions", PolicyRevision: goldenString(revision), Artifacts: map[string]RTKArtifact{
 		"linux/amd64":  {URL: "https://orchestrator.example.com/wrapper/v2/rtk/v1.2.0/linux-amd64?engine=" + engine, SHA256: "a28407dc13038bdc9c2a1f5a047b0c636e0c1d495b15523576e2adb992a06a17"},
@@ -137,7 +137,7 @@ func goldenFixtures() []goldenFixture {
 					BinaryURL:    "https://orchestrator.example.com/wrapper/v2/bin/cxx/linux-amd64/v2.4.0/cxx",
 					BinarySHA256: strings.Repeat("b1", 32),
 				},
-				ConfigVersion: 12,
+				ConfigVersion: 502243222551797,
 			},
 		},
 		{
@@ -192,7 +192,7 @@ func goldenFixtures() []goldenFixture {
 					BinaryURL:    "https://orchestrator.example.com/wrapper/v2/bin/cxx/linux-amd64/v2.4.0/cxx",
 					BinarySHA256: strings.Repeat("b1", 32),
 				},
-				ConfigVersion: 5,
+				ConfigVersion: 3789031385424155,
 			},
 		},
 		{
@@ -260,7 +260,7 @@ func goldenFixtures() []goldenFixture {
 					BinaryURL:    "https://orchestrator.example.com/wrapper/v2/bin/cxx/linux-amd64/v2.4.0/cxx",
 					BinarySHA256: strings.Repeat("b1", 32),
 				},
-				ConfigVersion: 8,
+				ConfigVersion: 3661141794522855,
 			},
 		},
 		{
@@ -289,7 +289,7 @@ func goldenFixtures() []goldenFixture {
 					BinaryURL:    "https://orchestrator.example.com/wrapper/v2/bin/cxx/linux-amd64/v2.4.0/cxx",
 					BinarySHA256: strings.Repeat("b1", 32),
 				},
-				ConfigVersion: 10,
+				ConfigVersion: 1855425743822184,
 			},
 		},
 	}

@@ -1,31 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { registerSyncCacheRoutes } from '../../../src/routes/sync-cache.js';
-import {
-  authoritativeReads,
-  requiresAuthoritativeReads,
-  scopedDatabase,
-} from '../../../src/db/fresh-read.js';
 import { ForbiddenError, UnauthorizedError } from '../../../src/http/errors.js';
 import { buildRouteApp } from '../../helpers/build-route-app.js';
 import { randomUUID } from 'node:crypto';
-import { sha256 } from '../../../src/security/hash.js';
-import {
-  bindOwnerRuntime,
-  finalizeOwnerResponse,
-  withOwnerRequestScope,
-  type OwnerRuntime,
-} from '../../../src/control-plane/state/runtime.js';
-import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
-import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
+import { ownerResponseFinalizer, withOwnerRequestScope } from '../../../src/control-plane/state/runtime.js';
+import { hosts } from '../../../src/db/schema.js';
+import { memoryOwner, type MemoryOwner } from '../../helpers/memory-owner.js';
+import { changeRow, storedRow, bridgeSession } from '../../helpers/owner-rows.js';
 
 const state = vi.hoisted(() => ({ allowed: true, enabled: true }));
 vi.mock('../../../src/services/host-auth.js', () => ({
   createHostAuthService: () => ({
     authenticate: async () => {
       if (!state.allowed) throw new ForbiddenError('revoked');
-      expect(requiresAuthoritativeReads()).toBe(true);
       return { id: 1, secure: 1 };
     },
   }),
@@ -46,35 +34,41 @@ vi.mock('../../../src/services/mcp-session.js', () => ({
 }));
 
 let app: FastifyInstance;
+let owned: MemoryOwner | undefined;
 afterEach(async () => {
   state.allowed = state.enabled = true;
   await app?.close();
+  owned?.close();
+  owned = undefined;
 });
+
+const nativeSession = (id: string, token: string, engine = 'codex') =>
+  bridgeSession(id, token, { id: 1, apiKey: 'host-key' }, { engine });
 
 async function setup(
   admissionAuth?: Record<string, unknown>,
-  nativePair?: { session: string; token: string },
+  nativePair?: { session: string; token: string; engine?: string },
 ) {
   app = await buildRouteApp();
   const errors: Error[] = [];
   app.addHook('onError', async (_req, _reply, error) => {
     errors.push(error);
   });
-  const seen: Array<{ path: string; body: unknown; snapshot: boolean }> = [];
-  const base = {
-    tag: () => false,
-    transaction: async (run: (tx: unknown) => Promise<unknown>) => run({ tag: () => true }),
-  };
-  const db = scopedDatabase(base);
+  const seen: Array<{ path: string; body: unknown }> = [];
+  owned = memoryOwner({
+    versions: [{ name: 'agent_messaging_enabled', version: '1', updatedAt: '2026-01-01T00:00:00Z' }],
+    hosts: [storedRow(hosts, { id: 1, fqdn: 'cache.example.com', apiKey: 'host-key', secure: 1, engines: 'codex,claude,grok,kimi' })],
+    agentSessions: nativePair ? [nativeSession(nativePair.session, nativePair.token, nativePair.engine)] : [],
+  });
+  const { db, owner } = owned;
   await registerSyncCacheRoutes(app, {
-    db: db as never,
+    db,
     env: { CXX_COMMUNICATOR_ENABLED: true, CXX_COMMUNICATOR_SYNC_ENABLED: true } as never,
     keyring: {} as never,
   });
-  for (const path of ['/sync/bootstrap', '/config/retrieve', '/auth', '/auth/sessions', '/mcp']) {
+  for (const path of ['/sync/bootstrap', '/auth', '/auth/sessions', '/mcp']) {
     app.post(path, async (req) => {
-      expect(requiresAuthoritativeReads()).toBe(true);
-      seen.push({ path, body: req.body, snapshot: db.tag() });
+      seen.push({ path, body: req.body });
       const input = req.body as Record<string, unknown>;
       if (
         path === '/mcp' &&
@@ -102,9 +96,11 @@ async function setup(
     });
   }
   await app.ready();
-  return { seen, db, errors };
+  return { seen, db, owner, errors };
 }
-function input(path = '/config/retrieve', body: Record<string, unknown> = {}) {
+/** A read of the fleet content alone; only that may be answered from local content. */
+const CONTENT = { include_auth: false, include_content: true };
+function input(path = '/sync/bootstrap', body: Record<string, unknown> = path === '/sync/bootstrap' ? CONTENT : {}) {
   return {
     protocol: 2,
     request_id: randomUUID(),
@@ -118,79 +114,28 @@ function input(path = '/config/retrieve', body: Record<string, unknown> = {}) {
 
 describe('strict communicator cache route', () => {
   it('rechecks native binding on the outer cache response after the nested MCP request completed', async () => {
-    const { db, errors } = await setup(undefined, { session: 'native-session', token: 'native-token' });
-    const session = {
-      id: 'native-session',
-      hostId: 1,
-      engine: 'codex',
-      endedAt: null,
-      bridgeTokenHash: sha256('native-token'),
-      hostAuthFingerprint: sha256('host-key'),
-      bridgeExpiresAt: new Date(Date.now() + 60_000).toISOString(),
-      bindingGeneration: 1,
+    const { db, owner, errors } = await setup(undefined, { session: 'native-session', token: 'native-token' });
+    const request = input('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'skill_list' } });
+    request.headers = {
+      authorization: 'Bearer own',
+      'x-agent-session-id': 'native-session',
+      'x-agent-bridge-token': 'native-token',
     };
-    const state = new OwnerStateStore(
-      new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, {
-        versions: [{ name: 'agent_messaging_enabled', version: '1' }],
-        hosts: [
-          {
-            id: 1,
-            apiKey: 'host-key',
-            secure: 1,
-            status: 'active',
-            engines: 'codex',
-            expiresAt: null,
-            insecureEnabledUntil: null,
-          },
-        ],
-        agentSessions: [session],
-      } as unknown as StateSeed),
-    );
-    const deadlines = new DeadlineQueue((error) => {
-      throw error;
+    let confirm!: () => unknown;
+    await withOwnerRequestScope(async () => {
+      const reply = await app.inject({ method: 'POST', url: '/sync/cache', payload: request });
+      expect(reply.statusCode, errors.map((error) => error.stack).join('\n')).toBe(200);
+      confirm = ownerResponseFinalizer(owner).bind(null, reply.body);
+      expect(confirm).not.toThrow();
     });
-    const owner: OwnerRuntime = {
-      state,
-      deadlines,
-      assertOwner() {},
-      execute: async () => {
-        throw new Error('Unexpected write');
-      },
-    };
-    bindOwnerRuntime(db, owner);
-    try {
-      await withOwnerRequestScope(async () => {
-        const request = input('/mcp', {
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'tools/call',
-          params: { name: 'skill_list' },
-        });
-        request.headers = {
-          authorization: 'Bearer own',
-          'x-agent-session-id': session.id,
-          'x-agent-bridge-token': 'native-token',
-        };
-        const reply = await app.inject({ method: 'POST', url: '/sync/cache', payload: request });
-        expect(reply.statusCode, errors.map((error) => error.stack).join('\n')).toBe(200);
-        expect(() => finalizeOwnerResponse(owner, reply.body)).not.toThrow();
-        const draft = state.begin();
-        draft.upsert('agentSessions', {
-          ...state.snapshot().sessions.get(session.id)!,
-          bindingGeneration: 2,
-        });
-        state.publish(draft.seal({ ...state.revision(), sequence: state.revision().sequence + 1n }));
-        expect(() => finalizeOwnerResponse(owner, reply.body)).toThrow('binding generation changed');
-      });
-    } finally {
-      deadlines.close();
-    }
+    await changeRow(db, 'agentSessions', 'native-session', { bindingGeneration: 2 });
+    expect(confirm).toThrow('binding generation changed');
   });
 
   it.each(['codex', 'claude', 'grok', 'kimi'])(
     'preserves paired %s native identity through the original authenticated MCP route',
     async (engine) => {
-      const { seen } = await setup(undefined, { session: 'fixture-session', token: 'fixture-bridge' });
+      const { seen } = await setup(undefined, { session: 'fixture-session', token: 'fixture-bridge', engine });
       const request = input('/mcp', {
         jsonrpc: '2.0',
         id: 1,
@@ -219,7 +164,7 @@ describe('strict communicator cache route', () => {
   );
 
   it('retains protocol-3 fresh-reply compatibility for native readers without local authority', async () => {
-    const { seen } = await setup();
+    const { seen } = await setup(undefined, { session: 'fixture', token: 'fixture' });
     const request = {
       ...input('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'skill_list' } }),
       protocol: 3,
@@ -257,7 +202,6 @@ describe('strict communicator cache route', () => {
     expect(seen).toEqual([
       {
         path: '/auth/sessions',
-        snapshot: false,
         body: { engine: 'claude', scope_id: 'native-home', session_id: 'one-admission' },
       },
     ]);
@@ -269,18 +213,18 @@ describe('strict communicator cache route', () => {
     expect(proof.body.session_id).toBe('one-admission');
   });
 
-  it('checks every read, enters a consistent snapshot and confirms unchanged bytes', async () => {
+  it('checks every read and confirms unchanged bytes', async () => {
     const { seen } = await setup();
     const first = await app.inject({
       method: 'POST',
       url: '/sync/cache',
-      payload: input('/config/retrieve', { config: 'old disk digest' }),
+      payload: input('/sync/bootstrap', { ...CONTENT, config: 'old disk digest' }),
     });
     expect(first.statusCode).toBe(200);
     const one = first.json().data;
     expect(one.protocol).toBe(2);
     expect(one.resources.length).toBeGreaterThan(0);
-    expect(seen).toEqual([{ path: '/config/retrieve', body: { engine: 'codex' }, snapshot: true }]);
+    expect(seen).toEqual([{ path: '/sync/bootstrap', body: { engine: 'codex', ...CONTENT } }]);
     const request = input();
     request.known = Object.fromEntries(
       one.resources.map((r: { path: string[]; revision: string }) => [JSON.stringify(r.path), r.revision]),
@@ -292,7 +236,7 @@ describe('strict communicator cache route', () => {
     expect(seen).toHaveLength(2);
   });
 
-  it('keeps credential work outside the content snapshot and never repeats candidates', async () => {
+  it('runs credential work once, before the content read, and never repeats candidates', async () => {
     const { seen } = await setup();
     const reply = await app.inject({
       method: 'POST',
@@ -305,8 +249,8 @@ describe('strict communicator cache route', () => {
     });
     expect(reply.statusCode).toBe(200);
     expect(seen).toHaveLength(2);
-    expect(seen[0]?.snapshot).toBe(false);
-    expect(seen[1]?.snapshot).toBe(true);
+    expect(seen[0]?.body).toMatchObject({ auth_candidate: { test: 'candidate' }, include_content: false });
+    expect(seen[1]?.body).toMatchObject({ include_auth: false, include_content: true });
     expect(seen[1]?.body).not.toHaveProperty('auth_candidate');
     expect(seen[1]?.body).not.toHaveProperty('session_id');
     expect(reply.json().data.body.auth.account_id).toBe(4);
@@ -331,8 +275,6 @@ describe('strict communicator cache route', () => {
     expect((await app.inject({ method: 'POST', url: '/sync/cache', payload: request })).statusCode).toBe(422);
     state.enabled = false;
     expect((await app.inject({ method: 'POST', url: '/sync/cache', payload: input() })).statusCode).toBe(403);
-    expect(requiresAuthoritativeReads()).toBe(false);
-    expect(authoritativeReads(() => requiresAuthoritativeReads())).toBe(true);
   });
 });
 
@@ -342,8 +284,8 @@ it('grants protocol-3 content only, keeps admission live and omits content in an
   const content = await app.inject({ method: 'POST', url: '/sync/cache', payload: request });
   expect(content.statusCode).toBe(200);
   expect(content.json().data.protocol).toBe(3);
-  // This legacy SQL fixture has no exclusive owner/push-coherent catalogue.
-  expect(content.json().data.local_content).toBe(false);
+  expect(content.json().data.local_content).toBe(true);
+  expect(content.json().data.grant_until).toBeNull();
   const admission = await app.inject({
     method: 'POST',
     url: '/sync/cache',

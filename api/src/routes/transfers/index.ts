@@ -1,8 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RouteContext } from '../index.js';
-import { clientConfigDocuments, type Host } from '../../db/schema.js';
+import { type Host } from '../../db/schema.js';
 import { AgentTransfersService } from '../../services/agent-transfers.js';
 import { BINARY_CHUNK_BYTES } from '../../services/agent-transfers/binary.js';
 import { SettingsService } from '../../services/settings.js';
@@ -51,14 +50,9 @@ export async function registerTransfersRoutes(app: FastifyInstance, ctx: RouteCo
         throw new ValidationError('engine must be codex, claude, grok or kimi');
       assertHostEngineEnabled(host, engine, await readFleetEngineState(ctx.db));
       const owner = ownerRuntimeFor(ctx.db);
-      owner?.assertOwner();
-      const rows = owner ? owner.state.snapshot().table('clientConfigDocuments').all()
-        .filter(row => row.engine === engine).sort((a, b) => b.id - a.id).slice(0, 1) : await ctx.db
-        .select()
-        .from(clientConfigDocuments)
-        .where(eq(clientConfigDocuments.engine, engine))
-        .orderBy(desc(clientConfigDocuments.id))
-        .limit(1);
+      owner.assertOwner();
+      const rows = owner.state.snapshot().table('clientConfigDocuments').all()
+        .filter(row => row.engine === engine).sort((a, b) => b.id - a.id).slice(0, 1);
       const row = rows.find((r) => r.engine === engine);
       if (!row && engine !== 'claude') throw new ForbiddenError('Managed configuration missing');
       const settings = normalizeSettings(row?.settings ?? {}, {

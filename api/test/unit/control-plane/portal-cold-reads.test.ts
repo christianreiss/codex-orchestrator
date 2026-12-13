@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { ConnectionPresence, bindOwnerPresence } from '../../../src/control-plane/presence.js';
 import { AgentPortalService } from '../../../src/services/agent-portal.js';
 import { encrypt } from '../../../src/security/secret-box.js';
 import { memoryOwner } from '../../helpers/memory-owner.js';
@@ -48,10 +47,6 @@ describe('owned portal cold reads', () => {
         },
       ],
     });
-    const presence = new ConnectionPresence((e) => {
-      throw e;
-    });
-    bindOwnerPresence(memory.owner, presence);
     try {
       const portal = new AgentPortalService(memory.db, loadTestEnv(), keyring);
       const select = vi.spyOn(memory.db, 'select');
@@ -94,7 +89,6 @@ describe('owned portal cold reads', () => {
       });
       expect(select).not.toHaveBeenCalled();
     } finally {
-      presence.close();
       memory.close();
     }
   });

@@ -93,14 +93,12 @@
       </Badge>
     {/if}
     {#if held}
-      <!-- The expiry is the useful part, not the fact of a claim: it is what
+      <!-- A holder whose process is gone does not release by itself: that is what
            tells an operator whether to wait or to force a release. -->
       <Badge variant="secondary">
         <span>
           {card.claim?.role ?? "held"} · {holder}
-          {#if card.claim?.expires_at}
-            · expires <Timestamp value={card.claim.expires_at} />
-          {/if}
+          {#if card.claim?.ownership_state === "uncertain"}· not connected{/if}
         </span>
       </Badge>
     {:else if card.claim?.release_reason}

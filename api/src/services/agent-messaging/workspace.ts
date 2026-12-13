@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import { z } from 'zod';
-import { sha256 } from '../../security/hash.js';
 import { normalizeRemote } from '../git-director/remote-normalization.js';
+import { sha256Hex } from '../../security/hash.js';
 
 const path = z
   .string()
@@ -43,7 +43,7 @@ export function repositoryKeyForRemote(originUrl: string | null | undefined): st
     /^(?:https?|ssh|git):\/\//i.test(origin) ||
     (/^(?:[^/@:]+@)?[^/:]+:[^:]/.test(origin) && !origin.includes('://'));
   const remote = networkRemote ? normalizeRemote(origin) : null;
-  return remote ? sha256(remote) : null;
+  return remote ? sha256Hex(remote) : null;
 }
 
 /** Remote text is never persisted or returned; local remotes cannot identify a fleet project. */

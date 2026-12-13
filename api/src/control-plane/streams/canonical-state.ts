@@ -18,10 +18,6 @@ export async function canonicalTransaction(
   run: (tx: CanonicalDb) => Promise<void>,
 ) {
   const owner = ownerRuntimeFor(db);
-  if (!owner) {
-    await db.transaction(run);
-    return;
-  }
   await mutateOwnerState(owner, {
     kind,
     payload: {},
@@ -37,7 +33,6 @@ export async function insertCanonicalPayload(
   keyring?: Keyring,
 ): Promise<number> {
   const values = {
-    accountId: null,
     sourceHostId: null,
     body: null,
     verificationState: 'pending',
@@ -58,6 +53,9 @@ export async function insertCanonicalPayload(
     supersededAt: null,
     purgeAfter: null,
     ...input,
+    // A caller without an account passes `undefined`, which would replace the
+    // NULL that MySQL stores and hide the row from the accountless lineage.
+    accountId: input.accountId ?? null,
   };
   const result = await tx.insert(authPayloads).values(values);
   const id = Number((result[0] as { insertId: number | bigint }).insertId);
@@ -83,18 +81,15 @@ export async function patchCanonicalPayload(
     return;
   }
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    await mutateOwnerState(owner, {
-      kind: 'auth.payload.verification',
-      payload: { id, ...patch },
-      prepare(c) {
-        stageUpdate(c, 'authPayloads', id, patch);
-        return null;
-      },
-    });
-    return;
-  }
-  await db.update(authPayloads).set(patch).where(eq(authPayloads.id, id));
+  await mutateOwnerState(owner, {
+    kind: 'auth.payload.verification',
+    payload: { id, ...patch },
+    prepare(c) {
+      stageUpdate(c, 'authPayloads', id, patch);
+      return null;
+    },
+  });
+  return;
 }
 type GrokRefreshPatch = Partial<typeof grokAuthRefreshState.$inferSelect>;
 type GrokRefreshProof = Pick<
@@ -152,19 +147,6 @@ export async function setOwnedGrokState(
   if (patch.accountId !== undefined && patch.accountId !== accountId)
     throw new ConflictError('Grok refresh account changed', 'grok_generation_conflict');
   const capture = patch.state === 'refreshing' && typeof patch.responseEnc === 'string';
-  if (!owner) {
-    if (capture) {
-      const [prior] = await db.select().from(grokAuthRefreshState).where(eq(grokAuthRefreshState.accountId, accountId));
-      assertGrokResponseAttempt(prior, patch);
-      await persistGrokResponse(db, accountId, patch);
-      return;
-    }
-    await db
-      .insert(grokAuthRefreshState)
-      .values({ accountId, state: 'idle', updatedAt: new Date().toISOString(), ...patch })
-      .onDuplicateKeyUpdate({ set: patch });
-    return;
-  }
   await mutateOwnerState(owner, {
     kind: 'auth.grok.refresh-state',
     payload: { accountId, state: patch.state ?? null, attemptId: patch.attemptId ?? null },
@@ -266,19 +248,6 @@ export async function setOwnedKimiState(
   if (patch.accountId !== undefined && patch.accountId !== accountId)
     throw new ConflictError('Kimi refresh account changed', 'kimi_generation_conflict');
   const capture = patch.state === 'refreshing' && typeof patch.responseEnc === 'string';
-  if (!owner) {
-    if (capture) {
-      const [prior] = await db.select().from(kimiAuthRefreshState).where(eq(kimiAuthRefreshState.accountId, accountId));
-      assertKimiResponseAttempt(prior, patch);
-      await persistKimiResponse(db, accountId, patch);
-      return;
-    }
-    await db
-      .insert(kimiAuthRefreshState)
-      .values({ accountId, state: 'idle', updatedAt: new Date().toISOString(), ...patch })
-      .onDuplicateKeyUpdate({ set: patch });
-    return;
-  }
   await mutateOwnerState(owner, {
     kind: 'auth.kimi.refresh-state',
     payload: { accountId, state: patch.state ?? null, attemptId: patch.attemptId ?? null },

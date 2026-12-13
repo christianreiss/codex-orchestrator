@@ -37,7 +37,6 @@ describe('Android remote start contract', () => {
     expect(status(['busy'], { daemon: { startable: false, slots_free: 0 } })).toBe('busy');
     expect(status([], { daemon: { startable: false, slots_free: 0 } })).toBe('busy');
     expect(status(['installation_pending'])).toBe('setting_up');
-    expect(status(['migration_pending'])).toBe('setting_up');
     expect(status(['reconnecting'], { online: false })).toBe('offline');
     expect(status(['heartbeat_expired'], { online: false })).toBe('offline');
     expect(status(['reconnecting'])).toBe('problem');

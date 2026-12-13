@@ -285,17 +285,4 @@ describe("Agent Messaging mutations", () => {
     ]);
   });
 
-  it("reveals plaintext without putting it in the query cache or invalidating it", async () => {
-    const content = await messaging.revealAgentMessage("message-1");
-
-    assert.equal(content, "decrypted content");
-    assert.deepEqual(invalidations, []);
-    assert.deepEqual(calls, [
-      {
-        method: "POST",
-        path: "/admin/agent-messaging/messages/message-1/reveal",
-        body: undefined,
-      },
-    ]);
-  });
 });

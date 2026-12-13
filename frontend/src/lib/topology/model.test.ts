@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import type { Topology, TopologyAgent, TopologyCommunicator } from "../api/topology";
 
 const modelModule: string = "./model.ts";
-const { trackGhosts, emptyGhostState, graphModel, matchesQuery, nodeState, communicatorAppearance, communicatorLabel, summarize, actionReason, ageLabel, GHOST_TTL_MS } =
+const { trackGhosts, emptyGhostState, graphModel, matchesQuery, nodeState, communicatorLabel, summarize, actionReason, ageLabel, GHOST_TTL_MS } =
   (await import(modelModule)) as typeof import("./model");
 
 const comm = (id: string, overrides: Partial<TopologyCommunicator> = {}): TopologyCommunicator => ({
@@ -88,13 +88,6 @@ describe("labels and summaries", () => {
     assert.equal(communicatorLabel(comm("c1")), "web01.example.com");
     assert.equal(communicatorLabel(comm("c2", { label: "alice@web01 · rt0123" })), "web01.example.com · rt0123");
   });
-  it("uses fresh owner mode rather than requested residence or daemon attachment", () => {
-    const report = { mode: "on_demand", resident_enabled: true, stale: false } as NonNullable<TopologyCommunicator["resident"]>;
-    assert.equal(communicatorAppearance(comm("c1", { resident: report, daemon_attached: true })).kind, "spawned");
-    assert.equal(communicatorAppearance(comm("c1", { resident: { ...report, mode: "resident" } })).kind, "persistent");
-    assert.equal(communicatorAppearance(comm("c1", { resident: { ...report, mode: "resident", stale: true } })).kind, "unknown");
-    assert.equal(communicatorAppearance(comm("c1", { daemon_attached: true })).kind, "unknown");
-  });
   it("summarises the tree", () => {
     const s = summarize(snapshot([comm("c1"), comm("c2", { health: "stale" })], [agent("a1", { presence: "working" }), agent("a2")]));
     assert.deepEqual(s, { communicators: 2, liveCommunicators: 1, agents: 2, attributed: 2, stale: 0, unattributed: 0, working: 1, listening: 1 });
@@ -127,18 +120,12 @@ describe("graph model", () => {
   });
 });
 
-const { runtimeStyle, filterGraph } = (await import(modelModule)) as typeof import("./model");
+const { filterGraph } = (await import(modelModule)) as typeof import("./model");
 
-it("runtime style never infers persistence from daemon attachment", () => {
-  assert.equal(runtimeStyle(comm("a", { daemon_attached: true })).mode, "unknown");
-  const resident = { mode: "resident", stale: true } as TopologyCommunicator["resident"];
-  assert.equal(runtimeStyle(comm("a", { resident })).label, "Last reported: Persistent");
-  assert.equal(runtimeStyle(comm("a", { resident })).dash, undefined);
-});
 it("filtered and collapsed branches retain evidence-based parentage", () => {
   const model = { communicators: [{ node: comm("c"), ghost: null, strength: 1 }], agents: [{ node: agent("a", { association: { state: "attributed", basis: "session_traffic", parent_id: "c", last_seen_at: null, age_s: 0, also_seen_on: [] } }), ghost: null, strength: 1 }] };
-  const filters = { engine: "all", status: "all", host: "all", mode: "all" };
+  const filters = { engine: "all", status: "all", host: "all" };
   assert.equal(filterGraph(model, filters, new Set(["c"])).agents.length, 0);
-  assert.equal(filterGraph(model, { ...filters, mode: "resident" }, new Set()).agents.length, 0);
+  assert.equal(filterGraph(model, { ...filters, host: "99" }, new Set()).agents.length, 0);
   assert.equal(filterGraph(model, filters, new Set()).agents[0].node.association.parent_id, "c");
 });

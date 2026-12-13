@@ -48,12 +48,12 @@ class Publisher {
     return () => this.listeners.delete(listener);
   }
 
-  recent(limit = 50): WsEvent[] {
-    return this.backlog.slice(-limit);
-  }
-
   setBacklogCap(cap: number): void {
     this.backlogCap = Math.max(1, cap);
+  }
+
+  recent(limit = 50): WsEvent[] {
+    return this.backlog.slice(-limit);
   }
 }
 

@@ -34,12 +34,12 @@ func TestRelayAdvertisesConfiguredStateProtocol(t *testing.T) {
 					t.Errorf("missing negotiated protocol: %v", body.Capabilities)
 				}
 				if protocol == 0 && present {
-					t.Errorf("legacy configuration advertised state protocol: %v", value)
+					t.Errorf("host without a communicator advertised the state protocol: %v", value)
 				}
 				io.WriteString(w, `{"relay_id":"55555555-5555-4555-8555-555555555555","relay_token":"token","generation":1}`)
 			}))
 			defer server.Close()
-			client, err := newRelayClient(&config.Config{Orchestrator: config.Orchestrator{BaseURL: server.URL, APIKey: "test-key", CommunicatorStateProtocol: protocol}})
+			client, err := newRelayClient(&config.Config{Orchestrator: config.Orchestrator{BaseURL: server.URL, APIKey: "test-key", CommunicatorProtocol: protocol}})
 			if err != nil {
 				t.Fatal(err)
 			}

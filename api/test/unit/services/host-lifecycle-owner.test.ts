@@ -1,14 +1,11 @@
-import { LegacyDrainRegistry } from '../../../src/control-plane/legacy-drain.js';
 import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { memoryOwner, persisted, type MemoryOwner } from '../../helpers/memory-owner.js';
 import { hosts } from '../../../src/db/schema.js';
 import { hashApiKey } from '../../../src/util/api-key-helpers.js';
-import { bindOwnerPresence, ConnectionPresence } from '../../../src/control-plane/presence.js';
 import { requestHost } from '../../../src/control-plane/state/admission.js';
 import { stopHostActivity } from '../../../src/control-plane/state/host-activity.js';
 import {
-  checkpointConnectedHost,
   reconcileHostTransport,
   pruneHosts,
   recordHostContact,
@@ -49,11 +46,7 @@ function fixture(row: Record<string, unknown> = {}, since = t - 10 * day) {
     ],
   });
   instances.push(h);
-  const presence = new ConnectionPresence((e) => {
-    throw e;
-  });
-  bindOwnerPresence(h.owner, presence);
-  return { ...h, presence, authenticated: (key = KEY) => requestHost(h.state.snapshot().hosts.get(7)!, key) };
+  return { ...h, authenticated: (key = KEY) => requestHost(h.state.snapshot().hosts.get(7)!, key) };
 }
 afterEach(() => {
   for (const h of instances.splice(0)) {
@@ -178,7 +171,6 @@ describe('authenticated contacts under the owner', () => {
       await reconcileHostTransport(h.owner, 7);
       expect(h.state.snapshot().hosts.get(7)?.transportPruneGuard).toBe('open');
       clock.mockReturnValue(t + 8 * 3_600_000);
-      await checkpointConnectedHost(h.db, 7, new Date(Date.now()));
       await recordHostContact(h.db, h.authenticated(), new Date(Date.now()));
       first.detach();
       await reconcileHostTransport(h.owner, 7);
@@ -229,38 +221,6 @@ describe('authenticated contacts under the owner', () => {
       return run(command);
     });
     expect(await pruneHosts(h.db, undefined, new Date(Date.now() + 10 * day))).toBe(0);
-  });
-
-  it('persists the observed disconnect when a legacy lease is still fresh at delayed reconciliation', async () => {
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(t);
-    const h = fixture({ apiCalls: 0 });
-    const legacy = new LegacyDrainRegistry(h.owner, [], { session: 60_000, relay: 60_000 });
-    try {
-      vi.spyOn(legacy, 'hostActivity').mockReturnValue({ connected: true, lastAt: t - 1000 });
-      const socket = h.presence.attach({ hostId: 7, connectionId: 'old', username: 'test', scope: { topic: 'session', session_id: 'old' } });
-      await reconcileHostTransport(h.owner, 7);
-      clock.mockReturnValue(t + 1000);
-      socket.detach();
-      clock.mockReturnValue(t + 20_000);
-      await reconcileHostTransport(h.owner, 7);
-      const host = h.state.snapshot().hosts.get(7)!;
-      expect(host.lastContactAt).toBe(iso(t + 1000));
-      expect(host.transportPruneGuard).toBe(iso(t + 1000));
-    } finally { legacy.close(); clock.mockRestore(); }
-  });
-
-  it('resumes coarse crash protection when a legacy lease is the only remaining contact', async () => {
-    const h = fixture({ apiCalls: 0, lastContactAt: iso(t), transportPruneGuard: iso(t) });
-    const legacy = new LegacyDrainRegistry(h.owner, [], { session: 60_000, relay: 60_000 });
-    try {
-      vi.spyOn(legacy, 'hostActivity').mockReturnValue({ connected: true, lastAt: t + 300_000 });
-      await checkpointConnectedHost(h.db, 7, new Date(t + 300_000));
-      const host = h.state.snapshot().hosts.get(7)!;
-      expect(host.transportPruneGuard).toBeNull();
-      expect(host.lastContactAt).toBe(iso(t + 300_000));
-      const reboot = hostPruneDeadlines(host, 0, null, 0, iso(t - day));
-      expect(reboot.never_provisioned).toBe(t + 300_000 + 300_000 + 1_800_001);
-    } finally { legacy.close(); }
   });
 
   it('holds a new connection ACK behind a prepared old close until the replacement open is durable', async () => {

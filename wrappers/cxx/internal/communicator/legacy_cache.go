@@ -56,7 +56,7 @@ func cacheRequestFrame(req *http.Request, path string) (frame, error) {
 		return f, nil
 	}
 	switch strings.Split(path, "?")[0] {
-	case "/auth", "/auth/sessions", "/sync/bootstrap", "/agents/retrieve", "/config/retrieve", "/skills/retrieve", "/mcp":
+	case "/auth", "/auth/sessions", "/sync/bootstrap", "/mcp":
 	default:
 		return f, nil
 	}

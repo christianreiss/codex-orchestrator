@@ -50,12 +50,6 @@ export async function loadExternalRoomIndex(db: Database): Promise<number> {
   return byClient.size;
 }
 
-/** Test hook. */
-export function clearExternalRoomIndex(): void {
-  byAddress.clear();
-  byClient.clear();
-}
-
 interface BindingLookup {
   table(name: 'agentScopeBindings'): { get(key: string): { projectSlug: string } | undefined };
 }
@@ -78,4 +72,10 @@ export function externalProjectMembers(snapshot: BindingLookup, scopeKey: string
 export function externalProjectScopeKey(snapshot: BindingLookup, addressId: string): string | null {
   const repositoryKey = byAddress.get(addressId);
   return repositoryKey ? externalScopeKey(snapshot, repositoryKey) : null;
+}
+
+/** Test hook. */
+export function clearExternalRoomIndex(): void {
+  byAddress.clear();
+  byClient.clear();
 }

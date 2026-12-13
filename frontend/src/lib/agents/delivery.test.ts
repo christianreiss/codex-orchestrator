@@ -14,7 +14,7 @@ registerHooks({ resolve(specifier, context, nextResolve) { return nextResolve(/^
 const fixturesModule: string = "./test-fixtures.ts";
 const deliveryModule: string = "./delivery.ts";
 const { NOW, at } = (await import(fixturesModule)) as typeof import("./test-fixtures");
-const { alwaysLabelled, deliveryIndex, locallyFailed, mergeDelivery, serverDelivery, terminal, withdrawable } = (await import(deliveryModule)) as typeof import("./delivery");
+const { alwaysLabelled, deliveryIndex, mergeDelivery, serverDelivery, withdrawable } = (await import(deliveryModule)) as typeof import("./delivery");
 
 const view = (state: string, extra: Partial<DeliveryView> = {}): DeliveryView => ({
   state, reason: null, attempts: 0, max_attempts: 12, retry_at: null, waiting_for_receiver: false,
@@ -63,7 +63,7 @@ describe("own message delivery", () => {
     assert.equal(waiting.kind, "waiting");
     assert.equal(waiting.reason, "receiver_not_ready");
     const failed = serverDelivery(view("failed", { reason: "attempts_exhausted" }))!;
-    assert.ok(alwaysLabelled(failed.kind) && terminal(failed.kind) && !withdrawable(failed.kind));
+    assert.ok(alwaysLabelled(failed.kind) && !withdrawable(failed.kind));
     assert.equal(serverDelivery(view("working", { processing_at: at(NOW - 7_000) }))!.since, NOW - 7_000);
     assert.equal(serverDelivery(view("replied", { replied_at: at(NOW - 3_000) }))!.since, NOW - 3_000);
   });
@@ -72,8 +72,7 @@ describe("own message delivery", () => {
     assert.deepEqual(mergeDelivery(null, "c", new Map(), { state: "in_flight" }), { kind: "sending", reason: null, attempts: 0, retryAt: null, since: null });
     const rejected = mergeDelivery(null, "c", new Map(), { state: "rejected", code: "agent_offline" })!;
     assert.deepEqual(rejected, { kind: "not_sent", reason: "agent_offline", attempts: 0, retryAt: null, since: null });
-    assert.ok(locallyFailed(rejected.kind) && alwaysLabelled(rejected.kind));
-    assert.equal(locallyFailed("sending"), false);
+    assert.ok(alwaysLabelled(rejected.kind));
     // No receipt reconstruction: transcript receipts alone give no state.
     assert.equal(mergeDelivery("m", null, deliveryIndex([event("message_accepted", { message_id: "m" })])), null);
     assert.equal(mergeDelivery(null, null, new Map()), null);
@@ -82,6 +81,5 @@ describe("own message delivery", () => {
   it("offers withdraw only while the server still holds the message", () => {
     assert.deepEqual(ALL.filter(withdrawable), ["queued", "waiting", "retrying"]);
     assert.deepEqual(ALL.filter(alwaysLabelled), ["not_sent", "withdrawn", "expired", "failed"]);
-    assert.deepEqual(ALL.filter(terminal), ["not_sent", "replied", "withdrawn", "expired", "failed"]);
   });
 });

@@ -6,8 +6,6 @@ import { livenessDueAt } from '../../control-plane/state/owner-liveness.js';
 import { GitDirectorNotifications } from '../../services/git-director/notifications.js';
 import { normalizePath } from '../../services/git-director.js';
 import { SettingsService } from '../../services/settings.js';
-import { and, eq } from 'drizzle-orm';
-import { gitWorktrees, gitClones, gitMergeRequests } from '../../db/schema.js';
 import { GitDirectorService } from '../../services/git-director.js';
 import { remoteGitOwner } from '../../services/git-director/remote.js';
 import { ForbiddenError } from '../../http/errors.js';
@@ -17,8 +15,6 @@ import type { RouteContext } from '../index.js';
 import { UnauthorizedError } from '../../http/errors.js';
 import type { AgentMessagingService } from '../../services/agent-messaging.js';
 import { AgentCoordination } from '../../services/agent-coordination/index.js';
-import { createAdminEventsService } from '../../services/admin-events.js';
-import { wsPublisher } from '../../ws/publisher.js';
 
 export function registerCoordinationRoutes(
   app: FastifyInstance,
@@ -26,7 +22,6 @@ export function registerCoordinationRoutes(
   messaging: AgentMessagingService,
 ) {
   const service = new AgentCoordination(ctx.db, ctx.env, ctx.keyring, messaging);
-  const audit = createAdminEventsService(ctx.db);
   const director = new GitDirectorService({ db: ctx.db, settings: new SettingsService(ctx.db), notifications: new GitDirectorNotifications(messaging), cloneArchiveDays: ctx.env.GIT_DIRECTOR_CLONE_ARCHIVE_DAYS });
   const bridge = (req: FastifyRequest) => {
     const token = req.headers['x-agent-bridge-token'];
@@ -79,15 +74,15 @@ export function registerCoordinationRoutes(
     // Only this bridge-authenticated route can supply private provenance. A
     // remote host key cannot impersonate the originating managed session.
     if (input.operation === 'register') return withNativePrincipal({ sessionId: id, bridgeToken: token }, () => director.register(args, host, proof));
-    const runtime=ownerRuntimeFor(ctx.db),snapshot=runtime?.state.snapshot();
-    const registration=snapshot?snapshot.table('gitWorktrees').by('hostId',host.id).flatMap(worktree=>{
+    const runtime=ownerRuntimeFor(ctx.db),snapshot=runtime.state.snapshot();
+    const registration=snapshot.table('gitWorktrees').by('hostId',host.id).flatMap(worktree=>{
       const clone=snapshot.table('gitClones').get(worktree.cloneId);
       return clone&&worktree.worktreePath===input.args.worktree_path&&clone.cloneDir===input.common_dir&&worktree.status==='active'?[{worktree,clone}]:[];
-    })[0]:(await ctx.db.select({worktree:gitWorktrees,clone:gitClones}).from(gitWorktrees).innerJoin(gitClones,eq(gitWorktrees.cloneId,gitClones.id)).where(and(eq(gitWorktrees.hostId,host.id),eq(gitWorktrees.worktreePath,input.args.worktree_path),eq(gitClones.cloneDir,input.common_dir),eq(gitWorktrees.status,'active'))).limit(1))[0];
+    })[0];
     if (!registration || registration.worktree.agentSessionId !== id || registration.worktree.agentBindingGeneration !== session.bindingGeneration)
       throw new ForbiddenError('Remote registration belongs to another session binding', 'git_remote_binding_stale');
     if (typeof input.args.request_id === 'string') {
-      const request=snapshot?snapshot.table('gitMergeRequests').get(input.args.request_id):(await ctx.db.select().from(gitMergeRequests).where(eq(gitMergeRequests.id,input.args.request_id)))[0];
+      const request=snapshot.table('gitMergeRequests').get(input.args.request_id);
       if (!request || request.worktreeId !== registration.worktree.id)
         throw new ForbiddenError('Remote request belongs to another worktree', 'git_remote_scope_mismatch');
     }
@@ -124,113 +119,52 @@ export function registerCoordinationRoutes(
   );
   app.post('/admin/agent-messaging/scopes/resolve', { preHandler: app.requireAdmin }, async (req) => {
     const result = await service.claims.release(null, null, req.body, req.admin!.user.id);
-    if (!ownerRuntimeFor(ctx.db)) await audit.record(
-      {
-        type: 'agent_coordination.resolved',
-        payload: {
-          claim_id: result.id,
-          admin_user_id: req.admin!.user.id,
-          outcome: (req.body as { outcome: string }).outcome,
-          reason: (req.body as { reason: string }).reason,
-        },
-      },
-      { broadcast: false },
-    );
     return result;
   });
   const owner = ownerRuntimeFor(ctx.db);
-  if (owner) {
-    const key = 'coordination:event', pendingKey = 'coordination:pending', gitKey='coordination:git-expiry', livenessKey='coordination:liveness';
-    let closed = false, running: Promise<void> | undefined, again = false;
-    const armPending = () => {
-      const snapshot=owner.state.snapshot();
-      owner.deadlines.cancel(gitKey);
-      const leases=snapshot.table('gitMergeRequests').all().filter(row=>row.verdict==='allow'&&!row.completedAt&&row.leaseExpiresAt).map(row=>Date.parse(row.leaseExpiresAt!)).filter(Number.isFinite);
-      if(leases.length)owner.deadlines.schedule(gitKey,Math.max(Date.now()+1,Math.min(...leases)),run);
-      // Grace periods elapse without any state or presence change, so they need
-      // their own wake-up. The floor stops a due item that something else still
-      // holds (a present successor, an armed reboot) from spinning the tick.
-      owner.deadlines.cancel(livenessKey);
-      const liveness=livenessDueAt(owner,snapshot,ctx.env.AGENT_PORTAL_BRIDGE_TTL_SECONDS*1000);
-      if(liveness!==null)owner.deadlines.schedule(livenessKey,Math.max(Date.now()+30_000,liveness),run);
-      if(snapshot.setting('agent_coordination_enabled')!=='1'||snapshot.setting('agent_messaging_enabled')!=='1'){owner.deadlines.cancel(pendingKey);return;}
-      const due = owner.state.snapshot().table('agentScopeEvents').all().filter(row => row.dispatched === 0).map(row => Date.parse(row.createdAt)+2000).filter(Number.isFinite);
-      owner.deadlines.cancel(pendingKey);
-      if (due.length) owner.deadlines.schedule(pendingKey, Math.max(Date.now()+1,Math.min(...due)), run);
-    };
-    const run = () => {
-      if (closed) return;
-      if (running) { again=true; return; }
-      let failed=false;
-      running=service.tick().then(()=>director.reconcileOwned()).catch(error=>{
-        failed=true;
-        app.log.error({err:error},'Scope coordination event failed');
-        if (!closed) owner.deadlines.schedule(key,Date.now()+5000,run);
-      }).finally(()=>{
-        running=undefined;
-        if (!closed) { if(!failed)armPending(); if(again){again=false; schedule();} }
-      });
-    };
-    const schedule=()=>{if(!closed)owner.deadlines.schedule(key,Date.now(),run);};
-    let observed = owner.state.snapshot();
-    const unsubscribeState=owner.state.subscribe(snapshot=>{
-      const relevant=['agentSessions','hosts','versions','agentScopeBindings','agentResourceClaims','agentScopeEvents','gitWorktrees','gitMergeRequests'] as const;
-      const changed=relevant.some(table=>semanticTableToken(observed,table)!==semanticTableToken(snapshot,table)); observed=snapshot;
-      if(changed)schedule();
-    });
-    const unsubscribePresence=ownerPresence(owner).subscribe(change => {
-      if (change.kind !== 'metadata' || change.attachment.scope.topic === 'session') schedule();
-    }, { metadata: true });
-    schedule();
-    app.addHook('onClose',async()=>{closed=true;unsubscribeState();unsubscribePresence();owner.deadlines.cancel(key);owner.deadlines.cancel(pendingKey);owner.deadlines.cancel(gitKey);owner.deadlines.cancel(livenessKey);await running;});
-    return;
-  }
-  // Reconciliation follows the events that change its input. The fallback only
-  // catches time-based transitions: presence freshness, claim expiry, and the
-  // 2 s dispatch delay of a scope event that nobody announced. A blind 2 s
-  // interval cost one ~6,000-row input snapshot every tick (2026-10-23).
-  let running: Promise<void> | undefined;
-  let again = false;
-  let soon: ReturnType<typeof setTimeout> | undefined;
+  const key = 'coordination:event', pendingKey = 'coordination:pending', gitKey='coordination:git-expiry', livenessKey='coordination:liveness';
+  let closed = false, running: Promise<void> | undefined, again = false;
+  const armPending = () => {
+    const snapshot=owner.state.snapshot();
+    owner.deadlines.cancel(gitKey);
+    const leases=snapshot.table('gitMergeRequests').all().filter(row=>row.verdict==='allow'&&!row.completedAt&&row.leaseExpiresAt).map(row=>Date.parse(row.leaseExpiresAt!)).filter(Number.isFinite);
+    if(leases.length)owner.deadlines.schedule(gitKey,Math.max(Date.now()+1,Math.min(...leases)),run);
+    // Grace periods elapse without any state or presence change, so they need
+    // their own wake-up. The floor stops a due item that something else still
+    // holds (a present successor, an armed reboot) from spinning the tick.
+    owner.deadlines.cancel(livenessKey);
+    const liveness=livenessDueAt(owner,snapshot,ctx.env.AGENT_PORTAL_BRIDGE_TTL_SECONDS*1000);
+    if(liveness!==null)owner.deadlines.schedule(livenessKey,Math.max(Date.now()+30_000,liveness),run);
+    if(snapshot.setting('agent_coordination_enabled')!=='1'||snapshot.setting('agent_messaging_enabled')!=='1'){owner.deadlines.cancel(pendingKey);return;}
+    const due = owner.state.snapshot().table('agentScopeEvents').all().filter(row => row.dispatched === 0).map(row => Date.parse(row.createdAt)+2000).filter(Number.isFinite);
+    owner.deadlines.cancel(pendingKey);
+    if (due.length) owner.deadlines.schedule(pendingKey, Math.max(Date.now()+1,Math.min(...due)), run);
+  };
   const run = () => {
-    if (running) {
-      again = true;
-      return;
-    }
-    running = service
-      .tick()
-      .catch((error) => app.log.error({ err: error }, 'Scope coordination tick failed'))
-      .finally(() => {
-        running = undefined;
-        if (again) {
-          again = false;
-          schedule();
-        }
-      });
+    if (closed) return;
+    if (running) { again=true; return; }
+    let failed=false;
+    running=service.tick().then(()=>director.reconcileOwned()).catch(error=>{
+      failed=true;
+      app.log.error({err:error},'Scope coordination event failed');
+      if (!closed) owner.deadlines.schedule(key,Date.now()+5000,run);
+    }).finally(()=>{
+      running=undefined;
+      if (!closed) { if(!failed)armPending(); if(again){again=false; schedule();} }
+    });
   };
-  const schedule = () => {
-    if (soon) return;
-    soon = setTimeout(() => {
-      soon = undefined;
-      run();
-    }, COORDINATION_EVENT_DELAY_MS);
-    soon.unref();
-  };
-  const unsubscribe = wsPublisher.subscribe(({ type }) => {
-    if (COORDINATION_INPUT_EVENTS.test(type)) schedule();
+  const schedule=()=>{if(!closed)owner.deadlines.schedule(key,Date.now(),run);};
+  let observed = owner.state.snapshot();
+  const unsubscribeState=owner.state.subscribe(snapshot=>{
+    const relevant=['agentSessions','hosts','versions','agentScopeBindings','agentResourceClaims','agentScopeEvents','gitWorktrees','gitMergeRequests'] as const;
+    const changed=relevant.some(table=>semanticTableToken(observed,table)!==semanticTableToken(snapshot,table)); observed=snapshot;
+    if(changed)schedule();
   });
-  const timer = setInterval(run, COORDINATION_FALLBACK_MS);
-  timer.unref();
-  app.addHook('onClose', async () => {
-    unsubscribe();
-    clearInterval(timer);
-    if (soon) clearTimeout(soon);
-    await running;
-  });
+  const unsubscribePresence=ownerPresence(owner).subscribe(change => {
+    if (change.kind !== 'metadata' || change.attachment.scope.topic === 'session') schedule();
+  }, { metadata: true });
+  schedule();
+  app.addHook('onClose',async()=>{closed=true;unsubscribeState();unsubscribePresence();owner.deadlines.cancel(key);owner.deadlines.cancel(pendingKey);owner.deadlines.cancel(gitKey);owner.deadlines.cancel(livenessKey);await running;});
+  return;
 }
 
-/** Just past the 2 s scope-event dispatch delay, so one tick sees the new event as due. */
-const COORDINATION_EVENT_DELAY_MS = 2100;
-const COORDINATION_FALLBACK_MS = 10_000;
-const COORDINATION_INPUT_EVENTS =
-  /^(agent_portal\.sessions\.|agent_coordination\.|agent_messaging\.(address|state|host|relay)\.|host\.(?!daemon\.)|settings\.|engine\.|auth\.invalidated|apikey\.|project\.)/;

@@ -56,7 +56,6 @@
         <div><Label for="host-communicator-resident">Keep communicator running</Label><p class="text-body-sm text-muted-foreground">Stay online for communication and sync without enabling remote starts.</p></div>
         <Switch id="host-communicator-resident" checked={settings.resident_enabled ?? false} onCheckedChange={(value) => { settings.resident_enabled = value; dirty = true; }}/>
       </div>
-      {#if $query.data?.resident_enabled && !$query.data.residence?.runtime_enabled}<p role="status" class="text-body-sm text-muted-foreground">Residence requested; waiting for resident service support.</p>{/if}
       <div class="flex items-center justify-between gap-3 border-b pb-3">
         <Label for="host-daemon-enabled">Enable remote starts</Label>
         <Switch id="host-daemon-enabled" checked={settings.enabled} onCheckedChange={(value) => { settings.enabled = value; dirty = true; }}/>

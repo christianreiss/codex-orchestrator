@@ -1,8 +1,6 @@
-import { eq } from 'drizzle-orm';
 import type { PersistenceTransaction } from '../../control-plane/persistence.js';
 import type { StateRow } from '../../control-plane/state/catalog.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
-import { agentSessions } from '../../db/schema.js';
 import { isEngine } from '../../util/engine.js';
 import type { QuotaRecovery } from '../quota-observation.js';
 import { quotaRecoveryGate, type QuotaGate } from '../quota-pool.js';
@@ -40,11 +38,7 @@ export async function scheduleQuotaGate(
   const owner = ownerRuntimeFor(db);
   const sessionId = target.currentSessionId;
   const session = !sessionId ? undefined
-    : owner ? owner.state.snapshot().sessions.get(sessionId)
-    : (await db.select({
-        hostId: agentSessions.hostId, providerSessionId: agentSessions.providerSessionId,
-        providerAccountId: agentSessions.providerAccountId, endedAt: agentSessions.endedAt,
-      }).from(agentSessions).where(eq(agentSessions.id, sessionId)).limit(1))[0];
+    : owner.state.snapshot().sessions.get(sessionId);
   return quotaRecoveryGate(db, {
     engine: target.engine, target, session, now,
     scope: session && !session.endedAt ? { hostId: session.hostId, leaseId: session.providerSessionId ?? null } : null,

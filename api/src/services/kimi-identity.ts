@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import { selectKimiCredential } from './kimi-auth.js';
+import { sha256Hex } from '../security/hash.js';
 
 /**
  * Kimi Code credentials carry no account identity: a second subscription's
@@ -93,7 +93,7 @@ export async function lookupKimiIdentity(auth: Record<string, unknown> | null | 
   if (!oauthHost || (auth.oauth_host !== undefined && auth.oauth_host !== oauthHost)) return { status: 'skipped' };
   // Test suites use fabricated tokens; they opt in by injecting a transport.
   if (!fetchImpl && process.env.VITEST) return { status: 'skipped' };
-  const key = createHash('sha256').update(`${baseUrl}\u0000${credential.access}`).digest('hex');
+  const key = sha256Hex(`${baseUrl}\u0000${credential.access}`);
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < hit.ttl) return hit.lookup;
   let lookup: KimiIdentityLookup;

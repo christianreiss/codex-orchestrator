@@ -1,20 +1,12 @@
-/**
- * The `CONF/1` wire envelope and the room-bounded message expiry.
- *
- * Part of the `agent-messaging` module; the public interface is the
- * `AgentMessagingService` facade in `../agent-messaging.ts`.
- */
 
-import { createHash } from 'node:crypto';
-
-import { sql, type SQLWrapper } from 'drizzle-orm';
-import { agentBusMessages, type AgentBusConference, type AgentBusMessage } from '../../db/schema.js';
+import { type AgentBusConference, type AgentBusMessage } from '../../db/schema.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import { ConflictError } from '../../http/errors.js';
 import { isoOffsetSeconds } from '../../util/timestamp.js';
 import {
   AGENT_MESSAGING_MAX_TTL_SECONDS,
 } from './constants.js';
+import { sha256Hex } from '../../security/hash.js';
 
 /**
  * The wire envelope: `CONF/1 <VERB> k=v ...` on the first line, free text below.
@@ -54,18 +46,7 @@ export function conferenceEnvelope(
  * unique index never depends on topic length, and so the key reveals nothing.
  */
 export function conferenceRendezvousKey(identity: string, topicKey: string): string {
-  return createHash('sha256').update(`conference-rendezvous/v1\0${identity}\0${topicKey}`).digest('hex');
-}
-
-/** A deadlock or duplicate on the rendezvous index means another opener won the race. */
-export function isRendezvousRaceError(error: unknown): boolean {
-  for (let current: unknown = error, depth = 0; current && typeof current === 'object' && depth < 4; depth += 1) {
-    const candidate = current as { code?: unknown; errno?: unknown; cause?: unknown };
-    if (['ER_DUP_ENTRY', 'ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT'].includes(String(candidate.code))) return true;
-    if (candidate.errno === 1062 || candidate.errno === 1213 || candidate.errno === 1205) return true;
-    current = candidate.cause;
-  }
-  return false;
+  return sha256Hex(`conference-rendezvous/v1\0${identity}\0${topicKey}`);
 }
 
 export function conferenceInviteBody(conference: AgentBusConference, note: string): string {
@@ -109,36 +90,4 @@ export function ownedConferenceAdmissionOpen(snapshot: OwnerStateSnapshot, messa
     const conference = snapshot.table('agentBusConferences').get(member.conferenceId);
     return !conference || Date.parse(conference.deadlineAt) > Date.parse(now);
   });
-}
-
-/** Indexed lookup in the existing claim/ACK statement, without another SQL round trip. */
-export function conferenceAdmissionOpenSql(now: string, alias?: 'earlier' | 'in_flight') {
-  const column = (name: string, original: SQLWrapper) => alias
-    ? sql`${sql.identifier(alias)}.${sql.identifier(name)}` : sql`${original}`;
-  const message = {
-    id: column('id', agentBusMessages.id), kind: column('kind', agentBusMessages.kind),
-    workKind: column('work_kind', agentBusMessages.workKind),
-    replyToMessageId: column('reply_to_message_id', agentBusMessages.replyToMessageId),
-    conversationId: column('conversation_id', agentBusMessages.conversationId),
-    senderAddressId: column('sender_address_id', agentBusMessages.senderAddressId),
-    targetAddressId: column('target_address_id', agentBusMessages.targetAddressId),
-  };
-  return sql<number>`((${message.kind} = 'reply' AND ${message.workKind} IS NULL AND EXISTS (
-    SELECT 1 FROM agent_bus_messages AS accepted_parent
-    WHERE accepted_parent.id = ${message.replyToMessageId}
-      AND accepted_parent.accepted_at IS NOT NULL AND accepted_parent.work_kind IS NOT NULL
-      AND accepted_parent.conversation_id = ${message.conversationId}
-      AND accepted_parent.sender_address_id = ${message.targetAddressId}
-      AND accepted_parent.target_address_id = ${message.senderAddressId}
-  )) OR (NOT EXISTS (
-    SELECT 1 FROM agent_bus_conference_members AS conference_member
-    INNER JOIN agent_bus_conferences AS conference_room ON conference_room.id = conference_member.conference_id
-    WHERE conference_member.conversation_id = ${message.conversationId}
-      AND conference_room.deadline_at <= ${now}
-  ) AND NOT EXISTS (
-    SELECT 1 FROM agent_room_deliveries AS conference_delivery
-    INNER JOIN agent_room_events AS conference_event ON conference_event.id = conference_delivery.event_id
-    INNER JOIN agent_bus_conferences AS delivery_room ON delivery_room.id = BINARY conference_event.room_id
-    WHERE conference_delivery.message_id = ${message.id} AND delivery_room.deadline_at <= ${now}
-  )))`;
 }

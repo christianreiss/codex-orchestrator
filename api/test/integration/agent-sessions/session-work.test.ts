@@ -1,30 +1,24 @@
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
+import { afterAll, describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import { loadSessionWork, pathLineage } from '../../../src/services/agent-session-work.js';
-import { sha256 } from '../../../src/services/git-director.js';
+import { loadSessionWork, pathLineage, type SessionWorkInput } from '../../../src/services/agent-session-work.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 /**
- * The work enrichment against real MySQL.
- *
- * `db-fake` answers a `SELECT` by walking arrays, so every assertion below would
- * pass there for the fake's reasons rather than the schema's. What actually has
- * to hold is SQL:
+ * The work enrichment over rows as MySQL stores them. What has to hold:
  *
  *  1. **The ancestor walk resolves a real registration.** An agent working in
- *     `…/repo/api` must pick up the task declared for `…/repo`, which is an
- *     `IN` over a set of computed hashes plus a host match in JS -- and the
- *     deepest hit has to win, or a nested worktree would be reported under its
- *     parent's task.
+ *     `…/repo/api` must pick up the task declared for `…/repo`, and the deepest
+ *     hit has to win, or a nested worktree would be reported under its parent's
+ *     task.
  *  2. **A hash is not an identity.** `git_worktrees.worktree_hash` is unique per
  *     clone, not per fleet: two hosts registering the same absolute path produce
  *     the same hash, and only the `host_id` pairing keeps one host's task off the
  *     other's session.
  *  3. **The address join follows a nullable unique column.** `current_session_id`
- *     is NULL for every address that is not currently bound, and
- *     `inArray(..., sessionIds)` against a nullable column is exactly where a
- *     fake and a database disagree.
+ *     is NULL for every address that is not currently bound.
  */
 
 const FQDN_A = 'ztest-sessionwork-a.example';
@@ -36,6 +30,7 @@ const handle = await getTestDb();
 
 describe.skipIf(!handle)('session work enrichment against a real database', () => {
   let db: TestDb;
+  let owner: SqlOwner;
   let hostA = 0;
   let hostB = 0;
 
@@ -68,7 +63,7 @@ describe.skipIf(!handle)('session work enrichment against a real database', () =
       `INSERT INTO git_worktrees
          (id, clone_id, host_id, worktree_path, worktree_hash, username, engine, branch, task,
           declared_paths, target_branch, status, registered_at, heartbeat_at, expires_at, created_at, updated_at)
-       VALUES ('${randomUUID()}', '${cloneId}', ${hostId}, '${path}', '${sha256(path)}', 'chris', 'claude',
+       VALUES ('${randomUUID()}', '${cloneId}', ${hostId}, '${path}', '${sha256Hex(path)}', 'fixture', 'claude',
                '${branch}', '${task}', '["api/src"]', 'main', 'active',
                '${stamp}', '${stamp}', '${stamp}', '${stamp}', '${stamp}')`,
     );
@@ -82,18 +77,25 @@ describe.skipIf(!handle)('session work enrichment against a real database', () =
          (id, host_id, engine, username, cwd, invocation_kind, status,
           host_auth_fingerprint, bridge_token_hash, bridge_expires_at,
           started_at, heartbeat_at, created_at, updated_at)
-       VALUES ('${id}', ${hostId}, 'claude', 'chris', '${cwd}', 'interactive', 'active',
+       VALUES ('${id}', ${hostId}, 'claude', 'fixture', '${cwd}', 'interactive', 'active',
                SHA2('fp', 256), SHA2('${id}', 256), '${stamp}',
                '${stamp}', '${stamp}', '${stamp}', '${stamp}')`,
     );
     return id;
   }
 
+  const workOf = async (sessions: SessionWorkInput[]) => {
+    await owner.sync();
+    return loadSessionWork(owner.db, sessions);
+  };
+
   beforeAll(async () => {
     db = handle!.db;
     hostA = await makeHost(FQDN_A);
     hostB = await makeHost(FQDN_B);
+    owner = await sqlOwner(db);
   });
+  afterAll(() => owner?.close());
 
   beforeEach(async () => {
     for (const hostId of [hostA, hostB]) {
@@ -108,7 +110,7 @@ describe.skipIf(!handle)('session work enrichment against a real database', () =
     await registerWorktree(hostA, ROOT, 'Rewrite the presence ladder', 'feat/presence');
     const id = await makeSession(hostA, NESTED);
 
-    const work = await loadSessionWork(db, [{ id, host_id: hostA, cwd: NESTED }]);
+    const work = await workOf([{ id, host_id: hostA, cwd: NESTED }]);
 
     // Matching the cwd alone -- which is all a worktree_hash lookup does -- would
     // have returned nothing here, and nothing is what most of the fleet would
@@ -124,7 +126,7 @@ describe.skipIf(!handle)('session work enrichment against a real database', () =
     await registerWorktree(hostA, NESTED, 'Inner task', 'feat/inner');
     const id = await makeSession(hostA, NESTED);
 
-    const work = await loadSessionWork(db, [{ id, host_id: hostA, cwd: NESTED }]);
+    const work = await workOf([{ id, host_id: hostA, cwd: NESTED }]);
     expect(work.get(id)?.task).toBe('Inner task');
   });
 
@@ -133,7 +135,7 @@ describe.skipIf(!handle)('session work enrichment against a real database', () =
     await registerWorktree(hostB, ROOT, 'Task belonging to host B', 'main');
     const id = await makeSession(hostA, ROOT);
 
-    const work = await loadSessionWork(db, [{ id, host_id: hostA, cwd: ROOT }]);
+    const work = await workOf([{ id, host_id: hostA, cwd: ROOT }]);
     expect(work.get(id)).toBeUndefined();
   });
 
@@ -142,7 +144,7 @@ describe.skipIf(!handle)('session work enrichment against a real database', () =
     await exec(`UPDATE git_worktrees SET status = 'abandoned' WHERE host_id = ${hostA}`);
     const id = await makeSession(hostA, ROOT);
 
-    const work = await loadSessionWork(db, [{ id, host_id: hostA, cwd: ROOT }]);
+    const work = await workOf([{ id, host_id: hostA, cwd: ROOT }]);
     expect(work.get(id)).toBeUndefined();
   });
 
@@ -155,24 +157,24 @@ describe.skipIf(!handle)('session work enrichment against a real database', () =
       `INSERT INTO agent_bus_addresses
          (id, address, display_alias, host_id, engine, username, cwd, cwd_hash, enabled,
           current_session_id, readiness, last_seen_at, created_at, updated_at)
-       VALUES ('${randomUUID()}', 'zt-bound', 'crisp-otter', ${hostA}, 'claude', 'chris', '${ROOT}',
-               '${sha256(ROOT)}', 1, '${bound}', 'ready', '${stamp}', '${stamp}', '${stamp}')`,
+       VALUES ('${randomUUID()}', 'zt-bound', 'crisp-otter', ${hostA}, 'claude', 'fixture', '${ROOT}',
+               '${sha256Hex(ROOT)}', 1, '${bound}', 'ready', '${stamp}', '${stamp}', '${stamp}')`,
     );
     await exec(
       `INSERT INTO agent_bus_addresses
          (id, address, display_alias, host_id, engine, username, cwd, cwd_hash, enabled,
           current_session_id, readiness, last_seen_at, created_at, updated_at)
-       VALUES ('${randomUUID()}', 'zt-unbound', 'stale-heron', ${hostA}, 'claude', 'chris', '${ROOT}',
-               '${sha256(ROOT)}', 1, NULL, 'offline', '${stamp}', '${stamp}', '${stamp}')`,
+       VALUES ('${randomUUID()}', 'zt-unbound', 'stale-heron', ${hostA}, 'claude', 'fixture', '${ROOT}',
+               '${sha256Hex(ROOT)}', 1, NULL, 'offline', '${stamp}', '${stamp}', '${stamp}')`,
     );
 
-    const work = await loadSessionWork(db, [{ id: bound, host_id: hostA, cwd: ROOT }]);
+    const work = await workOf([{ id: bound, host_id: hostA, cwd: ROOT }]);
     expect(work.get(bound)?.address).toBe('zt-bound');
     expect(work.get(bound)?.address_alias).toBe('crisp-otter');
   });
 
   it('returns an empty map rather than querying for no sessions', async () => {
-    expect((await loadSessionWork(db, [])).size).toBe(0);
+    expect((await loadSessionWork(owner.db, [])).size).toBe(0);
   });
 });
 

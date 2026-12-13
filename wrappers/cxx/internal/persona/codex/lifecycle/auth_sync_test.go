@@ -32,7 +32,7 @@ func sessionAuthClient(t *testing.T, known bool, handler http.HandlerFunc) (*orc
 		t.Fatal(err)
 	}
 	if known {
-		if err := codex.WriteAuth(json.RawMessage(sessionAuthOld)); err != nil {
+		if err := seedCodexAuth(json.RawMessage(sessionAuthOld)); err != nil {
 			t.Fatal(err)
 		}
 	} else if err := os.WriteFile(path, []byte(sessionAuthOld), 0o600); err != nil {

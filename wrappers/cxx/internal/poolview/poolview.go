@@ -277,19 +277,7 @@ func (p *Pace) Note() terminalui.PaceNote {
 	return terminalui.PaceNote{Verdict: strings.TrimSpace(p.Verdict), Line: text}
 }
 
-// PaceLine is "Pace: <line>" (the headline when the line is empty), or "" when
-// the server reported no pace.
-func (s *State) PaceLine() string {
-	if s == nil {
-		return ""
-	}
-	if text := s.Pace.text(); text != "" {
-		return "Pace: " + text
-	}
-	return ""
-}
-
-// PaceNote is the structured form of PaceLine, shown for pools only.
+// PaceNote is the pace of the pool, shown for pools only.
 func (s *State) PaceNote() terminalui.PaceNote {
 	if !s.Multi() {
 		return terminalui.PaceNote{}

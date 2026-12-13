@@ -4,6 +4,7 @@ import * as schema from '../../../src/db/schema.js';
 import { authCanonicalHeads, authEntries, authPayloads, logs, providerAccounts, versions } from '../../../src/db/schema.js';
 import type { Database } from '../../../src/db/client.js';
 import { getTestDb } from '../../helpers/test-db.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { createRunnerValidationService } from '../../../src/services/runner-validation.js';
 import { createPooledAuthStoreService } from '../../../src/services/pooled-auth-store.js';
@@ -17,17 +18,18 @@ import {
 } from '../../../src/services/claude-usage-read.js';
 import { ProviderAccountsService } from '../../../src/services/provider-accounts.js';
 import { RESET_READ_GRACE_MS } from '../../../src/services/account-selection.js';
-import { invalidateFleetEngineState } from '../../../src/services/engine-switch.js';
 import { setNewAccountUsageReader } from '../../../src/services/account-usage-refresh.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const handle = await getTestDb();
+const owner = handle && await sqlOwner(handle.db);
 
 describe.skipIf(!handle)('Claude server usage read after a reset (MySQL)', () => {
   const db = handle?.db as Database;
+  const owned = owner?.db as typeof db;
   const keyring = testKeyring();
-  const validation = createRunnerValidationService({ db, keyring });
+  const validation = createRunnerValidationService({ db: owned, keyring });
   const runner: RunnerClient = {
     isConfigured: () => true,
     verify: async () => ({ ok: true, status: 'ok', reachable: true, definitive: true }),
@@ -39,7 +41,7 @@ describe.skipIf(!handle)('Claude server usage read after a reset (MySQL)', () =>
       throw new Error('a usage read must never spend a refresh token');
     },
   };
-  const store = createPooledAuthStoreService({ db, keyring, runnerValidation: validation, runner });
+  const store = createPooledAuthStoreService({ db: owned, keyring, runnerValidation: validation, runner });
   let run = 0;
   let request: ReturnType<typeof vi.fn<typeof fetch>>;
 
@@ -68,7 +70,7 @@ describe.skipIf(!handle)('Claude server usage read after a reset (MySQL)', () =>
   /** The console evidence: weekly 99 % whose reset passed 6 h ago, read from a statusline before. */
   const staleReading = async (accountId: number, resetAgoMs = 6 * HOUR) => {
     const at = Date.now() - resetAgoMs - 30 * MINUTE;
-    await new ClaudeUsageService(db, accountId).store(
+    await new ClaudeUsageService(owned, accountId).store(
       {
         accountId,
         source: 'statusline',
@@ -98,10 +100,10 @@ describe.skipIf(!handle)('Claude server usage read after a reset (MySQL)', () =>
     await db.delete(authPayloads);
     await db.delete(providerAccounts);
     await db.delete(logs).where(or(like(logs.action, 'provider_account.%'), like(logs.action, 'auth.%'), like(logs.action, 'test.%')));
+    await owner!.sync();
   };
   beforeEach(async () => {
     await cleanup();
-    invalidateFleetEngineState(db);
     forgetClaudeReadingConfirmations();
     setClaudeIdentityFetch((async () =>
       new Response(JSON.stringify({ account: { uuid: `acc-${run + 1}` }, organization: { uuid: 'org' } }))) as typeof fetch);
@@ -117,13 +119,14 @@ describe.skipIf(!handle)('Claude server usage read after a reset (MySQL)', () =>
   });
   afterAll(async () => {
     await cleanup();
+    owner!.close();
     await handle!.pool.end();
   });
 
   it('reads an idle account after its reset, files it as a server read and lets the console show it', async () => {
     const accountId = await enroll(Date.now() + 4 * HOUR);
     await staleReading(accountId);
-    const result = await readClaudeAccountUsage({ db, keyring }, accountId);
+    const result = await readClaudeAccountUsage({ db: owned, keyring }, accountId);
     expect(result.outcome).toBe('read');
     expect(request).toHaveBeenCalledTimes(1);
     const row = await latest(accountId);
@@ -132,54 +135,55 @@ describe.skipIf(!handle)('Claude server usage read after a reset (MySQL)', () =>
     expect(row.sevenDayUsedPercent).toBe(2);
     expect(row.fiveHourUsedPercent).toBe(0);
     expect(row.fiveHourResetsAt).toBeNull();
-    expect((await readClaudeUsageReadState(db, accountId))?.outcome).toBe('read');
-    const usage = (await new ProviderAccountsService(db, keyring).usage(accountId, 'claude')) as Record<string, unknown>;
+    expect((await readClaudeUsageReadState(owned, accountId))?.outcome).toBe('read');
+    const usage = (await new ProviderAccountsService(owned, keyring).usage(accountId, 'claude')) as Record<string, unknown>;
     expect(usage.source).toBe('server_read');
     expect(usage.weekly_used_percent).toBe(2);
     expect(usage.server_read).toBeNull();
     // The new window is running: nothing is due until its own reset.
-    await expect(readClaudeAccountUsage({ db, keyring }, accountId)).resolves.toEqual({ outcome: 'not_due' });
+    await expect(readClaudeAccountUsage({ db: owned, keyring }, accountId)).resolves.toEqual({ outcome: 'not_due' });
     expect(request).toHaveBeenCalledTimes(1);
   });
 
   it('waits for the grace after a reset, so a working session reports first', async () => {
     const accountId = await enroll(Date.now() + 4 * HOUR);
     await staleReading(accountId, RESET_READ_GRACE_MS / 2);
-    await expect(readClaudeAccountUsage({ db, keyring }, accountId)).resolves.toEqual({ outcome: 'not_due' });
+    await expect(readClaudeAccountUsage({ db: owned, keyring }, accountId)).resolves.toEqual({ outcome: 'not_due' });
     expect(request).not.toHaveBeenCalled();
   });
 
   it('never spends the refresh token: an expired access token is recorded and not sent', async () => {
     const accountId = await enroll(Date.now() - 2 * HOUR);
     await staleReading(accountId);
-    await expect(readClaudeAccountUsage({ db, keyring }, accountId)).resolves.toEqual({ outcome: 'access_expired' });
+    await expect(readClaudeAccountUsage({ db: owned, keyring }, accountId)).resolves.toEqual({ outcome: 'access_expired' });
     expect(request).not.toHaveBeenCalled();
-    const usage = (await new ProviderAccountsService(db, keyring).usage(accountId, 'claude')) as Record<string, unknown>;
+    const usage = (await new ProviderAccountsService(owned, keyring).usage(accountId, 'claude')) as Record<string, unknown>;
     expect((usage.server_read as { outcome: string }).outcome).toBe('access_expired');
     // Same login: not asked again.
-    await expect(readClaudeAccountUsage({ db, keyring }, accountId)).resolves.toEqual({ outcome: 'not_due' });
+    await expect(readClaudeAccountUsage({ db: owned, keyring }, accountId)).resolves.toEqual({ outcome: 'not_due' });
   });
 
   it('records a refusal without failing the login and backs off after an outage', async () => {
     const accountId = await enroll(Date.now() + 4 * HOUR);
     await staleReading(accountId);
     setClaudeUsageFetch(async () => new Response('{}', { status: 401 }));
-    await expect(readClaudeAccountUsage({ db, keyring }, accountId)).resolves.toEqual({ outcome: 'rejected' });
+    await expect(readClaudeAccountUsage({ db: owned, keyring }, accountId)).resolves.toEqual({ outcome: 'rejected' });
     const head = await validation.resolveCanonicalPayload('claude', accountId);
     expect(head?.verificationState).toBe('verified');
 
     await db.delete(versions).where(like(versions.name, 'claude_usage_read:%'));
+    await owner!.sync();
     const outage = vi.fn<typeof fetch>(async () => new Response('{}', { status: 503 }));
     setClaudeUsageFetch(outage);
-    await expect(readClaudeAccountUsage({ db, keyring }, accountId)).resolves.toEqual({ outcome: 'unavailable' });
-    const state = await readClaudeUsageReadState(db, accountId);
+    await expect(readClaudeAccountUsage({ db: owned, keyring }, accountId)).resolves.toEqual({ outcome: 'unavailable' });
+    const state = await readClaudeUsageReadState(owned, accountId);
     expect(state?.failures).toBe(1);
     expect(Date.parse(state!.next_at) - Date.parse(state!.attempted_at)).toBe(5 * MINUTE);
-    await expect(readClaudeAccountUsage({ db, keyring }, accountId)).resolves.toEqual({ outcome: 'not_due' });
+    await expect(readClaudeAccountUsage({ db: owned, keyring }, accountId)).resolves.toEqual({ outcome: 'not_due' });
     // Five minutes on, the second failure doubles the wait.
     const later = Date.now() + 5 * MINUTE + 1000;
-    await expect(readClaudeAccountUsage({ db, keyring, now: () => later }, accountId)).resolves.toEqual({ outcome: 'unavailable' });
-    const second = await readClaudeUsageReadState(db, accountId);
+    await expect(readClaudeAccountUsage({ db: owned, keyring, now: () => later }, accountId)).resolves.toEqual({ outcome: 'unavailable' });
+    const second = await readClaudeUsageReadState(owned, accountId);
     expect(second?.failures).toBe(2);
     expect(Date.parse(second!.next_at) - Date.parse(second!.attempted_at)).toBe(10 * MINUTE);
     expect(outage).toHaveBeenCalledTimes(2);
@@ -188,8 +192,8 @@ describe.skipIf(!handle)('Claude server usage read after a reset (MySQL)', () =>
   it('an operator Verify reads a new account at once, never with a refresh, and keeps a running retry wait', async () => {
     // A new account without any reading: the schedule never reads it, a forced read does.
     const accountId = await enroll(Date.now() + 4 * HOUR);
-    await expect(readClaudeAccountUsage({ db, keyring }, accountId)).resolves.toEqual({ outcome: 'not_due' });
-    const forced = await readClaudeAccountUsage({ db, keyring }, accountId, { force: true });
+    await expect(readClaudeAccountUsage({ db: owned, keyring }, accountId)).resolves.toEqual({ outcome: 'not_due' });
+    const forced = await readClaudeAccountUsage({ db: owned, keyring }, accountId, { force: true });
     expect(forced.outcome).toBe('read');
     expect(request).toHaveBeenCalledTimes(1);
     expect((await latest(accountId)).sevenDayUsedPercent).toBe(2);
@@ -197,22 +201,22 @@ describe.skipIf(!handle)('Claude server usage read after a reset (MySQL)', () =>
     // An outage recorded by a forced read without a reading binds row 0 and holds back only the next forced read.
     const other = await enroll(Date.now() + 4 * HOUR);
     setClaudeUsageFetch(async () => new Response('{}', { status: 503 }));
-    await expect(readClaudeAccountUsage({ db, keyring }, other, { force: true })).resolves.toEqual({ outcome: 'unavailable' });
-    expect((await readClaudeUsageReadState(db, other))?.row_id).toBe(0);
-    await expect(readClaudeAccountUsage({ db, keyring }, other, { force: true })).resolves.toEqual({ outcome: 'backoff' });
+    await expect(readClaudeAccountUsage({ db: owned, keyring }, other, { force: true })).resolves.toEqual({ outcome: 'unavailable' });
+    expect((await readClaudeUsageReadState(owned, other))?.row_id).toBe(0);
+    await expect(readClaudeAccountUsage({ db: owned, keyring }, other, { force: true })).resolves.toEqual({ outcome: 'backoff' });
     await staleReading(other);
     setClaudeUsageFetch(request);
-    await expect(readClaudeAccountUsage({ db, keyring }, other)).resolves.toMatchObject({ outcome: 'read' });
+    await expect(readClaudeAccountUsage({ db: owned, keyring }, other)).resolves.toMatchObject({ outcome: 'read' });
 
     // An expired access token stays unsent when forced, too.
     const expired = await enroll(Date.now() - 2 * HOUR);
-    await expect(readClaudeAccountUsage({ db, keyring }, expired, { force: true })).resolves.toEqual({ outcome: 'access_expired' });
+    await expect(readClaudeAccountUsage({ db: owned, keyring }, expired, { force: true })).resolves.toEqual({ outcome: 'access_expired' });
     expect(request).toHaveBeenCalledTimes(2);
   });
 
   it('reads a new account once right after it is enrolled, through the installed reader', async () => {
     const reader = vi.fn(async (_engine: string, accountId: number) => {
-      const result = await readClaudeAccountUsage({ db, keyring }, accountId, { force: true });
+      const result = await readClaudeAccountUsage({ db: owned, keyring }, accountId, { force: true });
       return { outcome: result.outcome === 'read' ? ('read' as const) : ('skipped' as const), reason: null };
     });
     setNewAccountUsageReader(reader);
@@ -230,8 +234,8 @@ describe.skipIf(!handle)('Claude server usage read after a reset (MySQL)', () =>
     const accountId = await enroll(Date.now() + 4 * HOUR);
     await staleReading(accountId);
     await db.insert(versions).values({ name: 'claude_engine_disabled', version: '1', updatedAt: new Date().toISOString() });
-    invalidateFleetEngineState(db);
-    await expect(readClaudeAccountUsage({ db, keyring }, accountId)).resolves.toEqual({ outcome: 'not_due' });
+    await owner!.sync();
+    await expect(readClaudeAccountUsage({ db: owned, keyring }, accountId)).resolves.toEqual({ outcome: 'not_due' });
     expect(request).not.toHaveBeenCalled();
   });
 });

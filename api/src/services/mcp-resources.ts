@@ -246,7 +246,7 @@ export class McpResourcesService {
 
   async list(host: Host, engine: Engine = ENGINE_CODEX): Promise<ResourceDescriptor[]> {
     const [projects, skills] = await Promise.all([
-      this.deps.projects.listProjects(host),
+      this.deps.projects.listProjects(),
       this.deps.skills.listSkills(host, engine),
     ]);
     const resources: ResourceDescriptor[] = [];
@@ -260,7 +260,7 @@ export class McpResourcesService {
       // Enumerate per-project files (capped) so MCP clients can discover them
       // without an additional tools/call round-trip.
       try {
-        const filesResp = (await this.deps.projects.listFiles(p.slug, host)) as {
+        const filesResp = (await this.deps.projects.listFiles(p.slug)) as {
           files?: Array<{
             stored_name?: string;
             description?: string | null;
@@ -287,7 +287,7 @@ export class McpResourcesService {
       // speaks resources rather than tools can still discover what a project
       // remembers without guessing keys.
       try {
-        const memResp = (await this.deps.projects.listMemories(p.slug, { include_content: false }, host)) as {
+        const memResp = (await this.deps.projects.listMemories(p.slug, { include_content: false })) as {
           memories?: Array<{ key?: string; preview?: string }>;
         };
         const memories = memResp?.memories ?? [];
@@ -334,7 +334,7 @@ export class McpResourcesService {
       });
       if (hasStoredSkillFiles(s)) {
         try {
-          const files = await this.deps.skills.listFiles(slug, host, engine);
+          const files = await this.deps.skills.listFiles(slug, engine);
           for (const file of files.slice(0, SKILL_FILES_LIST_CAP)) {
             resources.push({
               uri: buildSkillFileUri(slug, file.path),
@@ -375,7 +375,7 @@ export class McpResourcesService {
     }
     if (scheme === 'project') {
       if (parsed.projectMemory) {
-        const result = await this.deps.projects.getMemory(id, parsed.projectMemory.key, host);
+        const result = await this.deps.projects.getMemory(id, parsed.projectMemory.key);
         return {
           contents: [
             {
@@ -391,7 +391,6 @@ export class McpResourcesService {
         const { file } = await this.deps.projects.readFile(
           id,
           { storedName: parsed.projectFile.storedName },
-          host,
         );
         const mime = file.mime_type ?? 'text/plain';
         const content: ResourceContent = {
@@ -410,7 +409,7 @@ export class McpResourcesService {
           ],
         };
       }
-      const bootstrap = await this.deps.projects.bootstrap(id, host);
+      const bootstrap = await this.deps.projects.bootstrap(id);
       return {
         contents: [
           { uri, name: id, mimeType: 'application/json', text: JSON.stringify(bootstrap) },
@@ -429,7 +428,7 @@ export class McpResourcesService {
     if (scheme === 'skill') {
       if (parsed.subPath) {
         const filePath = decodeSkillSubPath(parsed.subPath);
-        const file = await this.deps.skills.retrieveFile(id, filePath, host, engine);
+        const file = await this.deps.skills.retrieveFile(id, filePath, engine);
         return {
           contents: [
             {
@@ -441,9 +440,9 @@ export class McpResourcesService {
           ],
         };
       }
-      const skill = await this.deps.skills.retrieve(id, null, host, engine);
+      const skill = await this.deps.skills.retrieve(id, null, engine);
       const manifest = typeof skill['manifest'] === 'string' ? (skill['manifest'] as string) : JSON.stringify(skill);
-      const files = hasStoredSkillFiles(skill) ? await this.deps.skills.listFiles(id, host, engine) : [];
+      const files = hasStoredSkillFiles(skill) ? await this.deps.skills.listFiles(id, engine) : [];
       return {
         contents: [
           {

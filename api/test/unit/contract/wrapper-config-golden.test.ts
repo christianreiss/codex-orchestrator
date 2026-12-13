@@ -4,7 +4,6 @@ import { CODEX_MODEL_MIN_CLI_VERSIONS } from '../../../src/services/codex-model-
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createHash, createPrivateKey, createPublicKey, sign as cryptoSign } from 'node:crypto';
-import { getTableName, type Table } from 'drizzle-orm';
 
 import type { Host } from '../../../src/db/schema.js';
 import type { Database } from '../../../src/db/client.js';
@@ -25,6 +24,7 @@ import type {
   BinaryBuild,
   PlatformManifest,
 } from '../../../src/services/wrapper-bin-registry.js';
+import { memoryOwner, type MemoryOwner } from '../../helpers/memory-owner.js';
 
 /**
  * Golden round-trip fixtures for the baked per-host config.
@@ -93,18 +93,17 @@ function goldenSigner(kid: string): WrapperSigner {
 
 function signingService(...signers: WrapperSigner[]): WrapperSigningKeyService {
   return {
-    async active() {
-      return signers[0] ?? null;
-    },
     async allActive() {
       return [...signers];
     },
     async available() {
       return signers.length > 0;
     },
-    invalidate() {},
   };
 }
+
+/** Fleet switches the fixtures turn on or off together. */
+const FLEET_FLAGS = ['agent_messaging_enabled', 'agent_portal_enabled'];
 
 /** Frozen registry: one build, one platform, so `wrapper.*` never moves. */
 function fakeBinaries(): WrapperBinRegistry {
@@ -117,20 +116,11 @@ function fakeBinaries(): WrapperBinRegistry {
     async manifestForPlatform(): Promise<PlatformManifest | null> {
       return null;
     },
-    async currentBuild() {
-      return build;
-    },
     async resolveCurrentBuild() {
-      return { ...build, artifact: 'cxx', path: '/fixtures/cxx' };
+      return { ...build, path: '/fixtures/cxx' };
     },
     async resolveVersion() {
-      return { ...build, artifact: 'cxx', path: '/fixtures/cxx' };
-    },
-    async latestVersion() {
-      return WRAPPER_VERSION;
-    },
-    async binaryDescriptor() {
-      return null;
+      return { ...build, path: '/fixtures/cxx' };
     },
     async openBinary() {
       throw new Error('not implemented');
@@ -139,95 +129,47 @@ function fakeBinaries(): WrapperBinRegistry {
   };
 }
 
-interface FakeRows {
-  /** `hosts.config_version` BEFORE the bake; the payload carries this + 1. */
-  configVersion: number;
+interface StoredRows {
   agentsDocumentId: number | null;
   clientConfigId: number | null;
   skills: Array<{ slug: string; sha256: string; deletedAt: string | null; engine: string | null }>;
-  /** Raw `versions.agent_messaging_enabled` value, or null for "row absent". */
+  /** The fleet's messaging switches, or null for "never stored". */
   agentMessagingFlag: string | null;
   latestOnly?: boolean;
 }
 
+const owners: MemoryOwner[] = [];
+
 /**
- * Fake DB dispatching on the queried table. Row order is fixed here because the
- * payload preserves `skills` array order — see the note in
- * `wrappers/testdata/README.md`.
+ * The owner state one fixture bakes from. The payload preserves the order of
+ * `skills` — see the note in `wrappers/testdata/README.md`.
  */
-function fakeDb(rows: FakeRows): Database {
-  const rowsFor: Record<string, unknown[]> = {
-    hosts: [{ configVersion: rows.configVersion }],
-    agents_document_state: [
-      { id: 1, mode: 'active', activeDocumentId: rows.agentsDocumentId, engine: 'codex' },
+function ownedDb(engine: Engine, host: Host, rows: StoredRows): Database {
+  const at = '2026-01-02T00:00:00Z';
+  const flags: Record<string, string> = {
+    ...(rows.agentMessagingFlag === null
+      ? {}
+      : Object.fromEntries(FLEET_FLAGS.map((name) => [name, rows.agentMessagingFlag!]))),
+    ...(rows.latestOnly ? { [`${engine}_models_latest_only`]: '1' } : {}),
+  };
+  const owner = memoryOwner({
+    hosts: [host],
+    agentsDocumentState: [
+      { id: 1, engine, mode: 'active', activeDocumentId: rows.agentsDocumentId, createdAt: at, updatedAt: at },
     ],
-    agents_documents:
+    agentsDocuments:
       rows.agentsDocumentId === null
         ? []
-        : [
-            {
-              id: rows.agentsDocumentId,
-              sha256: AGENTS_SHA256,
-              updatedAt: '2026-01-02T00:00:00Z',
-            },
-          ],
-    client_config_documents:
+        : [{ id: rows.agentsDocumentId, engine, sha256: AGENTS_SHA256, body: 'text', createdAt: at, updatedAt: at }],
+    clientConfigDocuments:
       rows.clientConfigId === null
         ? []
-        : [
-            {
-              id: rows.clientConfigId,
-              sha256: CLIENT_CONFIG_SHA256,
-              updatedAt: '2026-01-03T00:00:00Z',
-            },
-          ],
-    skills: rows.skills,
-    // `where()` below is a no-op, so this one row answers every `versions`
-    // lookup the baker makes, starting with `agent_messaging_enabled`. The
-    // golden files therefore pin "every fleet flag on" and "every fleet flag
-    // off" rather than each switch separately,
-    // which is what they are for: proving the wrapper decodes a complete
-    // payload byte for byte. Per-flag behaviour is covered by the unit tests
-    // over `buildWrapperConfig` itself.
-    versions:
-      rows.agentMessagingFlag === null ? [] : [{ version: rows.agentMessagingFlag }],
-  };
-
-  const chain = () => {
-    let selected: unknown[] = [];
-    const self = {
-      from(table: unknown) {
-        selected = rowsFor[getTableName(table as Table)] ?? [];
-        return self;
-      },
-      where(condition: { queryChunks?: unknown[] }) {
-        const values: unknown[] = [];
-        const walk = (v: unknown) => { if (v && typeof v === 'object') { const x = v as { queryChunks?: unknown[]; value?: unknown }; if ('value' in x) values.push(x.value); x.queryChunks?.forEach(walk); } };
-        walk(condition);
-        if (values.some(v => typeof v === 'string' && v.startsWith('session_housekeeping_'))) selected = [];
-        if (values.some(v => typeof v === 'string' && v.endsWith('_models_latest_only'))) selected = rows.latestOnly ? [{ version: '1' }] : [];
-        if (values.some(v => typeof v === 'string' && v.endsWith('_models_disabled'))) selected = [];
-        return self;
-      },
-      orderBy() {
-        return self;
-      },
-      for() {
-        return self;
-      },
-      async limit(n: number) {
-        return selected.slice(0, n);
-      },
-    };
-    return self;
-  };
-
-  const db = {
-    select: () => chain(),
-    update: () => ({ set: () => ({ where: async () => {} }) }),
-    transaction: async (cb: (tx: Database) => Promise<unknown>) => cb(db as unknown as Database),
-  };
-  return db as unknown as Database;
+        : [{ id: rows.clientConfigId, engine, sha256: CLIENT_CONFIG_SHA256, body: 'text', createdAt: at, updatedAt: at }],
+    skills: rows.skills.map((skill, index) => ({ ...skill, id: index + 1, manifest: 'text', createdAt: at, updatedAt: at })),
+    versions: Object.entries(flags).map(([name, version]) => ({ name, version, updatedAt: at })),
+  });
+  owners.push(owner);
+  return owner.db;
 }
 
 function host(overrides: Partial<Host>): Host {
@@ -301,7 +243,7 @@ interface Fixture {
   name: string;
   engine: Engine;
   host: Host;
-  rows: FakeRows;
+  rows: StoredRows;
   settings: {
     silent: boolean;
     adminTheme: string | null;
@@ -360,7 +302,6 @@ const FIXTURES: Fixture[] = [
       configVersion: 11,
     }),
     rows: {
-      configVersion: 11,
       agentsDocumentId: 10,
       clientConfigId: 3,
       // A claude-only and a soft-deleted skill are present so the fixture also
@@ -396,7 +337,6 @@ const FIXTURES: Fixture[] = [
       configVersion: 4,
     }),
     rows: {
-      configVersion: 4,
       agentsDocumentId: 10,
       // Null client_config and an empty skills list pin the empty shapes.
       clientConfigId: null,
@@ -422,7 +362,6 @@ const FIXTURES: Fixture[] = [
       configVersion: 7,
     }),
     rows: {
-      configVersion: 7,
       agentsDocumentId: 10,
       clientConfigId: 3,
       skills: [SHARED_SKILL, CODEX_SKILL, CLAUDE_SKILL, RETIRED_SKILL],
@@ -435,14 +374,14 @@ const FIXTURES: Fixture[] = [
     name: 'host-grok',
     engine: 'grok',
     host: host({ id: 45, fqdn: 'host-grok.fleet.example.com', apiKey: 'sk-golden-grok-not-a-real-key', secure: 1, curlInsecure: 0, engines: 'codex,claude,grok', grokModelOverride: 'grok-4.6', grokReasoningEffortOverride: 'xhigh', grokWrapperVersion: WRAPPER_VERSION, configVersion: 9 }),
-    rows: { configVersion: 9, agentsDocumentId: 10, clientConfigId: 3, skills: [SHARED_SKILL, CODEX_SKILL, CLAUDE_SKILL, GROK_SKILL, RETIRED_SKILL], agentMessagingFlag: '1' },
+    rows: { agentsDocumentId: 10, clientConfigId: 3, skills: [SHARED_SKILL, CODEX_SKILL, CLAUDE_SKILL, GROK_SKILL, RETIRED_SKILL], agentMessagingFlag: '1' },
     settings: { silent: true, adminTheme: 'auto', autoUpdate: true, track: 'stable' },
   },
 ];
 
 function bake(fixture: Fixture, ...signers: WrapperSigner[]): Promise<BakeResult> {
   const svc = createWrapperConfigService({
-    db: fakeDb(fixture.rows),
+    db: ownedDb(fixture.engine, fixture.host, fixture.rows),
     // Every fixture host carries a plaintext api_key, so nothing decrypts.
     keyring: {} as Keyring,
     binaries: fakeBinaries(),
@@ -472,6 +411,7 @@ describe('wrapper config golden fixtures', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    for (const owner of owners.splice(0)) owner.close();
   });
 
   it('pins the TTL that gives the fixtures their expires_at', () => {

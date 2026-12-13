@@ -26,7 +26,7 @@ export function stageNativeIdentity(
   session: AgentSession,
   nativeId: string,
   now: string,
-  runtime?: OwnerRuntime,
+  runtime: OwnerRuntime,
 ) {
   assertOwnedHousekeeping(context, session.hostId, session.engine);
   const { draft } = context;
@@ -50,7 +50,7 @@ export function stageNativeIdentity(
   if (
     known?.currentSessionId &&
     known.currentSessionId !== session.id &&
-    !(runtime && detachedHolderReplaceable(runtime, draft.view(), known.currentSessionId, session.hostId))
+    !(detachedHolderReplaceable(runtime, draft.view(), known.currentSessionId, session.hostId))
   )
     throw new ConflictError(
       'Native transcript is already bound to another lifecycle',
@@ -63,7 +63,7 @@ export function stageNativeIdentity(
     control &&
     (control.status !== 'ready' ||
       control.requestId ||
-      !runtime ||
+      false ||
       !ownerPresence(runtime)
         .session(session.id, session.bindingGeneration, 'session')
         .some((attachment) => attachment.scope.native_instance_id === control.instanceId))

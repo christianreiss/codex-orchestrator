@@ -5,18 +5,14 @@ import {
   ownedClaimCandidates,
   type OwnedClaimOptions,
 } from '../../../../src/services/agent-messaging/owned-claim.js';
-import { OwnerStateSnapshot, OwnerStateStore } from '../../../../src/control-plane/state/store.js';
+import { OwnerStateSnapshot } from '../../../../src/control-plane/state/store.js';
 import { acknowledgeOwnedDelivery } from '../../../../src/services/agent-messaging/owned-delivery.js';
-import { CommandExecutor } from '../../../../src/control-plane/commands.js';
-import { createDbFake } from '../../../helpers/db-fake.js';
 import { testKeyring } from '../../../helpers/test-keyring.js';
-import type { OwnerRuntime } from '../../../../src/control-plane/state/runtime.js';
-import type { PersistenceTransaction } from '../../../../src/control-plane/persistence.js';
-import type { PreparedOwnerState } from '../../../../src/control-plane/state/store.js';
 import { ownedConferenceAdmissionOpen } from '../../../../src/services/agent-messaging/conference-protocol.js';
 import { newQueuedMessage } from '../../../../src/services/agent-messaging/views.js';
 import type { AgentBusAddress, AgentBusConference } from '../../../../src/db/schema.js';
 import type { StateSeed } from '../../../../src/control-plane/state/catalog.js';
+import { memoryOwner } from '../../../helpers/memory-owner.js';
 
 describe('conference delivery deadline', () => {
   const now = '2026-10-25T12:00:00Z',
@@ -126,36 +122,8 @@ describe('conference late ACK preserves accepted work', () => {
           agentBusConferences: [
             { id: conferenceId, status: 'adjourning', deadlineAt: '2000-01-01T00:00:00Z' },
           ],
-        } as unknown as StateSeed;
-        const state = new OwnerStateStore(
-          new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed),
-        );
-        const db = createDbFake();
-        const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-          state,
-          assertOwner() {},
-          loseOwner(error) {
-            throw error;
-          },
-          notificationError(error) {
-            throw error;
-          },
-          committed() {},
-          persistence: {
-            async receipt() {
-              return undefined;
-            },
-            async record() {},
-            async transaction(run) {
-              await run(db as unknown as PersistenceTransaction);
-            },
-          },
-        });
-        const runtime = {
-          state,
-          assertOwner() {},
-          execute: (command) => executor.execute(command),
-        } as OwnerRuntime;
+        } as unknown as Record<string, Record<string, unknown>[]>;
+        const { db, owner: runtime, state, close } = memoryOwner(seed);
         const result = acknowledgeOwnedDelivery(
           db as never,
           runtime,
@@ -189,7 +157,7 @@ describe('conference late ACK preserves accepted work', () => {
             ownedConferenceAdmissionOpen(state.snapshot(), { ...reply, senderAddressId: senderId }, now),
           ).toBe(false);
         }
-        await executor.drain();
+        close();
       });
     }
   }

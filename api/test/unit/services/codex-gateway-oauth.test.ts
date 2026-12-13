@@ -74,6 +74,7 @@ describe('Codex gateway OAuth native semantics', () => {
     const row = db.tables.get(clientConfigDocuments)!.at(-1)!;
     const authored = { native_settings: document(provider({ base_url: 'http://user:PRIVATE_SENTINEL@gateway.example.test' })) };
     row.settings = authored;
+    db.syncOwner();
     const fetched = await service.adminFetch();
     expect(fetched.settings).toEqual(authored);
     expect(fetched.content).toBe(stored.content);

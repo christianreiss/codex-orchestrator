@@ -9,7 +9,6 @@ import mysql from 'mysql2/promise';
 import type { Browser, BrowserContext } from 'playwright';
 import { AdminAuthService } from '../../../src/services/admin-auth.js';
 import { AdminUsersService } from '../../../src/services/admin-users.js';
-import { AdminEventsService } from '../../../src/services/admin-events.js';
 import { describe, it, expect, vi } from 'vitest';
 import { buildServer } from '../../../src/server.js';
 import { loadBaseline } from '../../../src/db/migrator.js';
@@ -304,7 +303,7 @@ describe.skipIf(!seconds || process.env.TEST_USE_DB !== '1' || !process.env.TEST
           budget.reset();
           if (tabs) {
             const auth = new AdminAuthService(app.db, app.env);
-            await new AdminUsersService(app.db, auth, new AdminEventsService(app.db)).create({
+            await new AdminUsersService(app.db, auth).create({
               name: 'Idle observer',
               username: 'idle-observer',
               email: 'idle@example.invalid',

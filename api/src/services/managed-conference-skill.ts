@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
 import { AUTHENTICATED_PEER_GUIDANCE } from './agent-messaging-guidance.js';
 import type { ManagedSkillManifest } from './managed-skills.js';
 import { AGENT_MESSAGING_CONFERENCE_MAX_MEMBERS } from './agent-messaging/constants.js';
+import { sha256Hex } from '../security/hash.js';
 
 export const MANAGED_CONFERENCE_SKILL_SLUG = 'conference';
 
@@ -224,7 +224,7 @@ export function isManagedConferenceSlug(slug: string): boolean {
 export function buildManagedConferenceSkill(updatedAt: string): ManagedSkillManifest {
   return {
     slug: MANAGED_CONFERENCE_SKILL_SLUG,
-    sha256: createHash('sha256').update(MANIFEST).digest('hex'),
+    sha256: sha256Hex(MANIFEST),
     display_name: 'Agent Conference',
     description: DESCRIPTION,
     manifest: MANIFEST,

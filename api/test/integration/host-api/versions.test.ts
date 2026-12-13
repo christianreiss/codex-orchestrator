@@ -728,15 +728,15 @@ describe('cron report content invalidation', () => {
     const unsubscribe = wsPublisher.subscribe((e) => { if (e.type === 'host.updated') events.push(e.payload as Record<string, unknown>); });
     try {
       for (const version of ['2.1.233', '2.1.240', '2.1.240']) {
-        const host = db.tables.get(hostsTable)?.[0] as Record<string, unknown>;
         const response = await app.inject({ method: 'POST', url: '/cron/report',
           headers: { authorization: `Bearer ${apiKey}` }, payload: { engine: 'claude', client_version: version } });
         expect(response.statusCode).toBe(200);
-        expect(host.claudeClientVersion).toBe(version);
+        expect(db.tables.get(hostsTable)![0]!.claudeClientVersion).toBe(version);
       }
       const content = events.filter((p) => p.source === undefined);
       expect(content).toEqual([expect.objectContaining({ field: 'claudeClientVersion' })]);
-      expect(events.filter((p) => p.source === 'cron_report')).toHaveLength(3);
+      // A report that repeats the stored versions changes nothing and tells nobody.
+      expect(events.filter((p) => p.source === 'cron_report')).toHaveLength(1);
     } finally {
       unsubscribe();
       await app.close();

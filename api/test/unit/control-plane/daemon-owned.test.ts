@@ -13,7 +13,6 @@ import {
   ownedDestroyProgress,
 } from '../../../src/control-plane/streams/engine-destroy.js';
 import { destroyDirectivesForHost } from '../../../src/services/engine-destroy.js';
-import { LegacyDrainRegistry, captureLegacyDrainManifest, legacyDrainDeadline } from '../../../src/control-plane/legacy-drain.js';
 import {
   registerOwnedReceiver,
   updateOwnedReceiver,
@@ -41,28 +40,17 @@ import { recordOwnedNativeReceipt } from '../../../src/control-plane/streams/nat
 import { createHash, randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
-import { CommandExecutor } from '../../../src/control-plane/commands.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import {
-  OwnerStateSnapshot,
-  OwnerStateStore,
-  type PreparedOwnerState,
-} from '../../../src/control-plane/state/store.js';
-import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
-import { bindOwnerPresence, ConnectionPresence } from '../../../src/control-plane/presence.js';
-import { createDbFake } from '../../helpers/db-fake.js';
 import { testKeyring, loadTestEnv } from '../../helpers/test-keyring.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
 import { daemonSettingsSchema } from '../../../src/services/host-daemon/policy.js';
 import { NativeStopService } from '../../../src/services/native-stop.js';
 import { daemonSweepObligations } from '../../../src/control-plane/streams/daemon-deadlines.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
-const queues: DeadlineQueue[] = [];
+const open: Array<() => void> = [];
 afterEach(() => {
-  queues.splice(0).forEach((q) => q.close());
+  open.splice(0).forEach((close) => close());
   vi.useRealTimers();
 });
 function harness(extra: Record<string, Record<string, unknown>[]> = {}) {
@@ -95,53 +83,9 @@ function harness(extra: Record<string, Record<string, unknown>[]> = {}) {
     versions: [{ name: 'agent_messaging_enabled', version: '1' }],
     ...extra,
   };
-  const fake = createDbFake(
-    new Map(
-      Object.entries(seed).map(([name, values]) => [
-        (schema as unknown as Record<string, unknown>)[name],
-        structuredClone(values),
-      ]),
-    ),
-  );
-  const state = new OwnerStateStore(
-    new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed as unknown as StateSeed),
-  );
-  const deadlines = new DeadlineQueue((e) => {
-    throw e;
-  });
-  queues.push(deadlines);
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(e) {
-      throw e;
-    },
-    committed() {},
-    notificationError(e) {
-      throw e;
-    },
-    persistence: {
-      async receipt() {
-        return undefined;
-      },
-      async transaction(run) {
-        await run(fake as unknown as PersistenceTransaction);
-      },
-      async record() {},
-    },
-  });
-  const runtime: OwnerRuntime = {
-    state,
-    deadlines,
-    assertOwner() {},
-    execute: (command) => executor.execute(command),
-  };
-  bindOwnerRuntime(fake, runtime);
-  const presence = new ConnectionPresence((e) => {
-    throw e;
-  });
-  bindOwnerPresence(runtime, presence);
-  const ctx = { db: fake, keyring: testKeyring(), env: loadTestEnv() } as unknown as RouteContext;
+  const { db, fake, owner: runtime, state, presence, close } = memoryOwner(seed);
+  open.push(close);
+  const ctx = { db, keyring: testKeyring(), env: loadTestEnv() } as unknown as RouteContext;
   const service = new HostDaemonService(ctx);
   return { state, runtime, presence, fake, ctx, service };
 }
@@ -160,6 +104,19 @@ describe('connection-owned daemon commands', () => {
     expect(rows.map((row) => row.type)).toContain('host.daemon.stop_requested');
     const last = Math.max(...rows.map((row) => row.id));
     expect(Number(h.state.snapshot().setting('owner_admin_event_id'))).toBe(last);
+  });
+
+  // The fields an operator leaves out must be absent in memory too, not stored
+  // as undefined: the daemon's next connection answers with these settings.
+  it('lets the daemon connect and the switch be flipped after the settings were saved', async () => {
+    const h = harness();
+    await h.service.configure(1, daemonSettingsSchema.parse({ enabled: true, username: 'user' }));
+    const connect = () => h.service.connect(1, { instance_id: randomUUID(), username: 'user', version: 'test', engines: ['codex'], error: null });
+    expect((await connect()).settings).toEqual({ ...daemonSettingsSchema.parse({ enabled: true, username: 'user' }), resident_enabled: false });
+    await h.service.configureEnabled(1, false);
+    await h.service.configureEnabled(1, true);
+    expect((await connect()).settings.enabled).toBe(true);
+    expect(h.state.snapshot().daemons.get(1)!.settings).not.toHaveProperty('migration');
   });
 
   it('rejects oversized Kimi start/turn prompts before owner mutations', async () => {
@@ -320,14 +277,14 @@ describe('connection-owned daemon commands', () => {
   });
   it('has no empty sweep deadline, and preserves an exact deadline across its due instant', async () => {
     const h = harness();
-    expect(daemonSweepObligations(h.state.snapshot(), Date.now(), 24)).toEqual([]);
+    expect(daemonSweepObligations(h.state.snapshot(), 24)).toEqual([]);
     const started = await h.service.start(
       { host_id: 1, engine: 'claude', title: 'test', prompt: 'hello', client_message_id: randomUUID() },
       'admin:1',
     );
-    const before = daemonSweepObligations(h.state.snapshot(), Date.now(), 24)[0]!;
+    const before = daemonSweepObligations(h.state.snapshot(), 24)[0]!;
     expect(before.key).toBe('1');
-    expect(daemonSweepObligations(h.state.snapshot(), before.dueAt, 24)[0]?.dueAt).toBe(before.dueAt);
+    expect(daemonSweepObligations(h.state.snapshot(), 24)[0]?.dueAt).toBe(before.dueAt);
     vi.useFakeTimers();
     vi.setSystemTime(before.dueAt);
     const deadline = new Date(before.dueAt).toISOString();
@@ -895,94 +852,6 @@ describe('connection-owned daemon commands', () => {
   });
 });
 
-describe('explicit legacy process drain', () => {
-  it('renews only captured exact identities without writes and revokes on host transport policy change', async () => {
-    const id = randomUUID(),
-      instance = randomUUID(),
-      generation = randomUUID(),
-      native = randomUUID(),
-      token = 'legacy-fixture',
-      now = new Date().toISOString();
-    const h = harness({
-      agentSessions: [
-        {
-          id,
-          hostId: 1,
-          username: 'user',
-          engine: 'codex',
-          bindingGeneration: 1,
-          endedAt: null,
-          expiresAt: null,
-          upstreamSessionId: native,
-          hostAuthFingerprint: createHash('sha256').update('test').digest('hex'),
-          bridgeTokenHash: createHash('sha256').update(token).digest('hex'),
-          bridgeExpiresAt: new Date(Date.now() + 60000).toISOString(),
-          adapterCapabilities: {},
-          receiver: {
-            generation,
-            protocol: 'codex-queue-v1',
-            native_session_id: native,
-            heartbeat_at: now,
-            failure: null,
-            probes: { peer: {} },
-          },
-        },
-      ],
-      agentNativeControls: [
-        {
-          sessionId: id,
-          instanceId: instance,
-          bindingGeneration: 1,
-          status: 'ready',
-          requestId: null,
-          updatedAt: now,
-        },
-      ],
-    });
-    const manifest = captureLegacyDrainManifest(h.state.snapshot());
-    expect(manifest).toHaveLength(1);
-    const registry = new LegacyDrainRegistry(h.runtime, manifest, { session: 600000, relay: 600000 });
-    const revision = h.state.revision().sequence;
-    for (let i = 0; i < 20; i++) {
-      expect(registry.renew('session', id, token, { instanceId: instance })).toBe(true);
-      await updateOwnedReceiver(h.runtime, id, token, generation, 'heartbeat', {});
-    }
-    expect(h.state.revision().sequence).toBe(revision);
-    expect(h.presence.all()).toHaveLength(0);
-    expect(ownedReceiverReady(h.runtime, h.state.snapshot().sessions.get(id)!, 'peer')).toBe(false);
-    const replacement = randomUUID();
-    await registerOwnedReceiver(h.runtime, h.ctx.env, id, token, {
-      generation: replacement,
-      protocol: 'codex-queue-v1',
-      native_session_id: native,
-    });
-    expect(registry.receiver(id, 1, replacement)).toBe(true);
-    const reboundRevision = h.state.revision();
-    for (let i = 0; i < 5; i++) await updateOwnedReceiver(h.runtime, id, token, replacement, 'heartbeat', {});
-    expect(h.state.revision()).toEqual(reboundRevision);
-    await expect(
-      registerOwnedReceiver(h.runtime, h.ctx.env, id, token, {
-        generation: randomUUID(),
-        protocol: 'codex-queue-v1',
-        native_session_id: randomUUID(),
-      }),
-    ).rejects.toThrow('cannot be replaced');
-    expect(() => registry.renew('session', id, token, { instanceId: randomUUID() })).toThrow(
-      'does not match',
-    );
-    await mutateOwnerState(h.runtime, {
-      kind: 'fixture.policy',
-      payload: {},
-      prepare(c) {
-        c.draft.upsert('hosts', { ...c.snapshot.hosts.get(1)!, allowRoamingIps: 1 });
-        return null;
-      },
-    });
-    expect(registry.deadline(h.state.snapshot(), 'session', id)).toBeUndefined();
-    registry.close();
-  });
-});
-
 describe('owned engine destruction', () => {
   type OpenedDestroy = { request: { request_id: string }; hosts_targeted: number };
   const fleetHost = (id: number, engines: string, extra: Record<string, unknown> = {}) => ({
@@ -1328,284 +1197,3 @@ describe('owned advisor composition', () => {
   });
 });
 
-describe('captured legacy protected operations', () => {
-  function fixture() {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-10-24T15:00:00Z'));
-    const id = randomUUID(),
-      instance = randomUUID(),
-      claimId = randomUUID(),
-      gitId = randomUUID();
-    const now = new Date().toISOString(),
-      expiresAt = new Date(Date.now() + 60000).toISOString();
-    const token = 'legacy-protected';
-    const h = harness({
-      agentSessions: [
-        {
-          id,
-          hostId: 1,
-          username: 'user',
-          engine: 'codex',
-          bindingGeneration: 1,
-          endedAt: null,
-          expiresAt: new Date(Date.now() + 120000).toISOString(),
-          adapterCapabilities: {},
-          receiver: null,
-          upstreamSessionId: randomUUID(),
-          bridgeTokenHash: createHash('sha256').update(token).digest('hex'),
-          hostAuthFingerprint: createHash('sha256').update('test').digest('hex'),
-          bridgeExpiresAt: expiresAt,
-        },
-      ],
-      agentNativeControls: [
-        { sessionId: id, instanceId: instance, bindingGeneration: 1, status: 'ready', updatedAt: now },
-      ],
-      agentResourceClaims: [
-        {
-          id: claimId,
-          sessionId: id,
-          generation: 1,
-          nativeInstanceId: null,
-          ownershipMode: 'timed',
-          uncertaintyReason: null,
-          requestId: randomUUID(),
-          purpose: 'existing operation',
-          resources: [{ kind: 'path', host_id: 1, path: '/repo' }],
-          state: 'active',
-          blockers: [],
-          repliedAt: null,
-          createdAt: now,
-          updatedAt: now,
-          expiresAt,
-        },
-      ],
-      gitWorktrees: [
-        {
-          id: gitId,
-          cloneId: randomUUID(),
-          hostId: 1,
-          worktreePath: '/repo',
-          worktreeHash: 'hash',
-          username: 'user',
-          engine: 'codex',
-          agentSessionId: id,
-          agentBindingGeneration: 1,
-          nativeInstanceId: null,
-          ownershipMode: 'timed',
-          uncertaintyReason: null,
-          status: 'active',
-          registeredAt: now,
-          heartbeatAt: now,
-          expiresAt,
-          releasedAt: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-      ],
-    });
-    const capture = () =>
-      captureLegacyDrainManifest(h.state.snapshot(), Date.now(), {
-        resourceClaimIds: [claimId],
-        gitRegistrationIds: [gitId],
-      });
-    const change = (run: (draft: ReturnType<typeof h.state.begin>) => void) => {
-      const revision = h.state.revision(),
-        draft = h.state.begin();
-      run(draft);
-      h.state.publish(draft.seal({ ...revision, sequence: revision.sequence + 1n }));
-    };
-    return { ...h, id, instance, claimId, gitId, token, capture, change };
-  }
-  it('defaults to no protected grants, captures only selected IDs, and preserves timed metadata', () => {
-    const h = fixture();
-    const empty = captureLegacyDrainManifest(h.state.snapshot());
-    expect(empty[0]?.resourceClaims).toEqual([]);
-    expect(empty[0]?.gitRegistrations).toEqual([]);
-    const registry = new LegacyDrainRegistry(h.runtime, h.capture(), { session: 600000, relay: 600000 });
-    const revision = h.state.revision();
-    expect(registry.resourceClaim(h.claimId, h.id, 1)).toBe(true);
-    expect(registry.gitRegistration(h.gitId, h.id, 1)).toBe(true);
-    expect(registry.resourceClaim(randomUUID(), h.id, 1)).toBe(false);
-    expect(registry.resourceClaim(h.claimId, h.id, 2)).toBe(false);
-    expect(registry.resourceClaim(h.claimId, randomUUID(), 1)).toBe(false);
-    expect(registry.protectedDeadline(h.id, 1)).toBe(Date.now() + 45000);
-    expect(legacyDrainDeadline(h.state.begin().view(), 'session', h.id))
-      .toBe(registry.deadline(h.state.snapshot(), 'session', h.id));
-    expect(registry.counts()).toMatchObject({ legacy_resource_claims: 1, legacy_git_registrations: 1 });
-    expect(h.state.revision()).toEqual(revision);
-    expect(h.state.snapshot().claims.get(h.claimId)?.ownershipMode).toBe('timed');
-    registry.close();
-  });
-  it.each(['expired', 'uncertain', 'wrong-binding', 'wrong-instance'] as const)(
-    'refuses %s candidates even when selected',
-    (kind) => {
-      const h = fixture();
-      h.change((draft) => {
-        const claim = draft.table('agentResourceClaims').get(h.claimId)!,
-          git = draft.table('gitWorktrees').get(h.gitId)!;
-        if (kind === 'expired') {
-          draft.upsert('agentResourceClaims', {
-            ...claim,
-            expiresAt: new Date(Date.now() - 1).toISOString(),
-          });
-          draft.upsert('gitWorktrees', { ...git, expiresAt: new Date(Date.now() - 1).toISOString() });
-        }
-        if (kind === 'uncertain') {
-          draft.upsert('agentResourceClaims', {
-            ...claim,
-            state: 'uncertain',
-            uncertaintyReason: 'reported_unknown',
-          });
-          draft.upsert('gitWorktrees', { ...git, status: 'uncertain', uncertaintyReason: 'disconnected' });
-        }
-        if (kind === 'wrong-binding') {
-          draft.upsert('agentResourceClaims', { ...claim, generation: 2 });
-          draft.upsert('gitWorktrees', { ...git, agentBindingGeneration: 2 });
-        }
-        if (kind === 'wrong-instance') {
-          draft.upsert('agentResourceClaims', { ...claim, nativeInstanceId: randomUUID() });
-          draft.upsert('gitWorktrees', { ...git, nativeInstanceId: randomUUID() });
-        }
-      });
-      const registry = new LegacyDrainRegistry(h.runtime, h.capture(), { session: 600000, relay: 600000 });
-      expect(registry.resourceClaim(h.claimId, h.id, 1)).toBe(false);
-      expect(registry.gitRegistration(h.gitId, h.id, 1)).toBe(false);
-      registry.close();
-    },
-  );
-  it.each(['instance', 'host-key', 'engine', 'session-end', 'scope-change', 'reported-unknown'] as const)(
-    'revokes %s after capture',
-    (kind) => {
-      const h = fixture(),
-        registry = new LegacyDrainRegistry(h.runtime, h.capture(), { session: 600000, relay: 600000 });
-      h.change((draft) => {
-        if (kind === 'instance')
-          draft.upsert('agentNativeControls', {
-            ...draft.table('agentNativeControls').get(h.id)!,
-            instanceId: randomUUID(),
-          });
-        if (kind === 'host-key')
-          draft.upsert('hosts', { ...h.state.snapshot().hosts.get(1)!, apiKeyHash: 'rotated' });
-        if (kind === 'engine')
-          draft.upsert('versions', {
-            name: 'codex_engine_disabled',
-            version: '1',
-            updatedAt: new Date().toISOString(),
-          });
-        if (kind === 'session-end')
-          draft.upsert('agentSessions', {
-            ...h.state.snapshot().sessions.get(h.id)!,
-            endedAt: new Date().toISOString(),
-          });
-        if (kind === 'scope-change') {
-          draft.upsert('agentResourceClaims', {
-            ...draft.table('agentResourceClaims').get(h.claimId)!,
-            resources: [],
-          });
-          draft.upsert('gitWorktrees', {
-            ...draft.table('gitWorktrees').get(h.gitId)!,
-            worktreePath: '/elsewhere',
-          });
-        }
-        if (kind === 'reported-unknown') {
-          draft.upsert('agentResourceClaims', {
-            ...draft.table('agentResourceClaims').get(h.claimId)!,
-            state: 'uncertain',
-            uncertaintyReason: 'reported_unknown',
-          });
-          draft.upsert('gitWorktrees', {
-            ...draft.table('gitWorktrees').get(h.gitId)!,
-            status: 'uncertain',
-            uncertaintyReason: 'reported_unknown',
-          });
-        }
-      });
-      expect(registry.resourceClaim(h.claimId, h.id, 1)).toBe(false);
-      expect(registry.gitRegistration(h.gitId, h.id, 1)).toBe(false);
-      registry.close();
-    },
-  );
-  it.each([false, true])(
-    'does not widen original insecure security cap when the host window extends (restart=%s)',
-    (restart) => {
-      const h = fixture(),
-        capturedAt = Date.now(),
-        originalDeadline = capturedAt + 30000;
-      h.change((draft) =>
-        draft.upsert('hosts', {
-          ...h.state.snapshot().hosts.get(1)!,
-          secure: 0,
-          insecureEnabledUntil: new Date(originalDeadline),
-        }),
-      );
-      let registry = new LegacyDrainRegistry(h.runtime, h.capture(), { session: 600000, relay: 600000 });
-      expect(registry.resourceClaim(h.claimId, h.id, 1)).toBe(true);
-      h.change((draft) =>
-        draft.upsert('hosts', {
-          ...h.state.snapshot().hosts.get(1)!,
-          insecureEnabledUntil: new Date(capturedAt + 120000),
-        }),
-      );
-      if (restart) {
-        registry.close();
-        registry = new LegacyDrainRegistry(
-          h.runtime,
-          captureLegacyDrainManifest(h.state.snapshot(), Date.now(), {
-            capturedAt,
-            resourceClaimIds: [h.claimId],
-            gitRegistrationIds: [h.gitId],
-            securityDeadlines: { [h.id]: originalDeadline },
-          }),
-          { session: 600000, relay: 600000 },
-        );
-      }
-      vi.advanceTimersByTime(20000);
-      registry.renew('session', h.id, h.token, { instanceId: h.instance });
-      expect(registry.protectedDeadline(h.id, 1)).toBe(originalDeadline);
-      vi.advanceTimersByTime(10000);
-      expect(registry.session(h.id, 1)).toBe(true);
-      expect(registry.resourceClaim(h.claimId, h.id, 1)).toBe(false);
-      expect(registry.gitRegistration(h.gitId, h.id, 1)).toBe(false);
-      expect(registry.protectedDeadline(h.id, 1)).toBeNull();
-      registry.close();
-    },
-  );
-  it('accepts expired-at-boot TTL only with a valid earlier quiescent capture and fresh exact native proof', () => {
-    const h = fixture(),
-      capturedAt = Date.now();
-    vi.advanceTimersByTime(70000);
-    const ordinary = h.capture();
-    expect(ordinary[0]?.resourceClaims).toEqual([]);
-    const manifest = captureLegacyDrainManifest(h.state.snapshot(), Date.now(), {
-      capturedAt,
-      resourceClaimIds: [h.claimId],
-      gitRegistrationIds: [h.gitId],
-    });
-    const registry = new LegacyDrainRegistry(h.runtime, manifest, { session: 600000, relay: 600000 });
-    expect(registry.resourceClaim(h.claimId, h.id, 1)).toBe(false);
-    registry.recover('session', h.id, h.token, 1, 'user', () => {});
-    registry.renew('session', h.id, h.token, { instanceId: h.instance });
-    expect(registry.resourceClaim(h.claimId, h.id, 1)).toBe(true);
-    expect(registry.gitRegistration(h.gitId, h.id, 1)).toBe(true);
-    registry.close();
-  });
-  it('requires fresh native observation, survives old heartbeat TTL and respects fixed session expiry', () => {
-    const h = fixture(),
-      registry = new LegacyDrainRegistry(h.runtime, h.capture(), { session: 600000, relay: 600000 });
-    vi.advanceTimersByTime(45000);
-    expect(registry.resourceClaim(h.claimId, h.id, 1)).toBe(false);
-    registry.renew('session', h.id, h.token, { instanceId: h.instance });
-    expect(registry.resourceClaim(h.claimId, h.id, 1)).toBe(true);
-    vi.advanceTimersByTime(15000);
-    expect(registry.resourceClaim(h.claimId, h.id, 1)).toBe(true);
-    expect(registry.gitRegistration(h.gitId, h.id, 1)).toBe(true);
-    registry.renew('session', h.id, h.token, { instanceId: h.instance });
-    vi.advanceTimersByTime(30000);
-    registry.renew('session', h.id, h.token, { instanceId: h.instance });
-    vi.advanceTimersByTime(30000);
-    expect(registry.resourceClaim(h.claimId, h.id, 1)).toBe(false);
-    expect(registry.gitRegistration(h.gitId, h.id, 1)).toBe(false);
-    expect(registry.protectedDeadline(h.id, 1)).toBeNull();
-    registry.close();
-  });
-});

@@ -158,7 +158,7 @@ jq -n --arg m "$(cat docs/skills/<slug>.SKILL.md)" \
 
 ## Managed skills (code-derived, never stored)
 
-`afk`, `coco`, `conference`, `context`, `reboot-safe`, `wake-cron`, `watchdog`, and `skill-manager` are NOT rows in the `skills`
+`afk`, `coco`, `conference`, `reboot-safe`, `wake-cron`, `watchdog`, and `skill-manager` are NOT rows in the `skills`
 table and must never be stored with `POST /admin/skills/store` or MCP `skill_store`; the
 mutation paths reject every managed slug. Their manifests are constants in
 `api/src/services/managed-afk-skill.ts`, `api/src/services/managed-coco-skill.ts`,
@@ -180,16 +180,6 @@ table describes a turn discipline that the `agent_conf_*` tools enforce, and a s
 could drift from the tool catalog it documents. A skill that tells an agent to expect a
 reply the server will never send walks it into a deadlock, so the text ships in the same
 image as the tools.
-
-**`context` is retired and is served no longer** (2026-07-31). Its slug stays in
-`isManagedSkillSlug` so the mutation paths keep refusing it, but it is absent from
-`listManagedSkills`. That split matters: shadowing is computed from the *served*
-list, so leaving the slug reserved without also tombstoning the old row would have
-un-shadowed it and started serving the superseded 2026-07-19 manifest to the whole
-fleet. `api/src/ops/retire-context-skill.ts` tombstones that row on boot,
-signature-matched so an operator-authored replacement survives. The manifest/builder
-module is gone; only the slug reservation (`managed-skills.ts`) and that boot hook remain.
-Un-reserving the slug is Release B, once the fleet has converged.
 
 ## Current manifests
 

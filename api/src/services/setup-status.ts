@@ -1,22 +1,10 @@
-import { visibleHost } from './internal-hosts.js';
-import { eq, sql } from 'drizzle-orm';
 import { join, resolve } from 'node:path';
 import type { Database } from '../db/client.js';
-import {
-  adminUsers,
-  clientConfigDocuments,
-  hosts,
-  schemaMigrations,
-  wrapperSigningKeys,
-} from '../db/schema.js';
 import type { Env } from '../env.js';
 import type { Keyring } from '../security/keyring.js';
-import { isEnvelope } from '../security/secret-box.js';
 import { loadMigrations } from '../db/migrator.js';
 import {
-  CXX_ARTIFACT,
   SUPPORTED_WRAPPER_PLATFORMS,
-  wrapperPlatformsForVersion,
   createWrapperBinRegistry,
   type WrapperBinRegistry,
 } from './wrapper-bin-registry.js';
@@ -35,7 +23,6 @@ import { createRunnerValidationService, enabledProviderAccountIds, resolvePooled
 const ownerMigrationFiles = new WeakMap<OwnerRuntime, ReturnType<typeof loadMigrations>>();
 function migrationFiles(db: Database, directory: string | undefined) {
   const owner=ownerRuntimeFor(db);
-  if(!owner)return loadMigrations(directory);
   let files=ownerMigrationFiles.get(owner);
   if(!files){files=loadMigrations(directory);ownerMigrationFiles.set(owner,files);files.catch(()=>ownerMigrationFiles.delete(owner));}
   return files;
@@ -80,7 +67,6 @@ export class SetupStatusService {
     private readonly db: Database,
     private readonly env: Env,
     private readonly keyring: Keyring,
-    private readonly fetchImpl: typeof fetch = fetch,
   ) {
     const binRoot = this.env.DATA_ROOT
       ? join(this.env.DATA_ROOT, 'wrapper', 'v2', 'bin')
@@ -90,7 +76,7 @@ export class SetupStatusService {
   }
 
   async readiness(): Promise<Pick<SetupStatus, 'critical_complete' | 'checks'>> {
-    ownerRuntimeFor(this.db)?.assertOwner();
+    ownerRuntimeFor(this.db).assertOwner();
     return this.criticalChecks(await this.databaseCheck());
   }
 
@@ -124,7 +110,7 @@ export class SetupStatusService {
 
   async status(requestOrigin?: string | null): Promise<SetupStatus> {
     const owner = ownerRuntimeFor(this.db);
-    owner?.assertOwner();
+    owner.assertOwner();
     // Probed first so a dead database reports as a failing check instead of
     // a 500: every read below it is skipped and falls back to "nothing yet".
     const database = await this.databaseCheck();
@@ -133,16 +119,13 @@ export class SetupStatusService {
     const [readiness, users, codexAuth, claudeAuth, grokAuth, kimiAuth, hostRows, wizard, fleetDefaults] =
       await Promise.all([
         this.criticalChecks(database),
-        whenDb(() => owner ? Promise.resolve(owner.state.snapshot().table('adminUsers').all().map(row=>({id:row.id}))) : this.db.select({ id: adminUsers.id }).from(adminUsers), []),
+        whenDb(() => Promise.resolve(owner.state.snapshot().table('adminUsers').all().map(row=>({id:row.id}))), []),
         whenDb(() => this.hasCanonicalAuth('codex'), false),
         whenDb(() => this.hasCanonicalAuth('claude'), false),
         whenDb(() => this.hasCanonicalAuth('grok'), false),
         whenDb(() => this.hasCanonicalAuth('kimi'), false),
         whenDb(
-          () => owner ? Promise.resolve(owner.state.snapshot().hosts.all().filter(row => !row.internalRole).map(row => ({id:row.id,codex:row.lastRefresh,claude:row.claudeLastRefresh,grok:row.grokLastRefresh,kimi:row.kimiLastRefresh}))) : this.db
-            .select({ id: hosts.id, codex: hosts.lastRefresh, claude: hosts.claudeLastRefresh, grok: hosts.grokLastRefresh, kimi: hosts.kimiLastRefresh })
-            .from(hosts)
-            .where(visibleHost),
+          () => Promise.resolve(owner.state.snapshot().hosts.all().filter(row => !row.internalRole).map(row => ({id:row.id,codex:row.lastRefresh,claude:row.claudeLastRefresh,grok:row.grokLastRefresh,kimi:row.kimiLastRefresh}))),
           [],
         ),
         // Carried here so the dashboard resume card and the wizard itself can
@@ -167,7 +150,7 @@ export class SetupStatusService {
     if (publicBaseUrl && requestOrigin && normalizeOrigin(requestOrigin) !== normalizeOrigin(publicBaseUrl)) {
       warnings.push(`Browser origin ${normalizeOrigin(requestOrigin)} differs from PUBLIC_BASE_URL ${normalizeOrigin(publicBaseUrl)}.`);
     }
-    const capacity = owner ? ownerStateWarnings(owner.state.snapshot(), owner.state.limits) : [];
+    const capacity = ownerStateWarnings(owner.state.snapshot(), owner.state.limits);
     warnings.push(...capacity.map((warning) => `Record limit ${warning.text}`));
     if (!ownerCreated) warnings.push('The first-owner claim is open. Do not expose this installation publicly until an owner is created.');
 
@@ -190,19 +173,19 @@ export class SetupStatusService {
       { id: 'first_host', complete: hostRows.length > 0, label: 'Register the first host', href: '/admin/hosts?dialog=new-host' },
       { id: 'first_sync', complete: syncedHosts > 0, label: 'Confirm the first successful host sync', href: '/admin/hosts' },
       // On from the start on new installations; an upgraded one decides for itself.
-      ...(owner ? [{
+      ...([{
         id: 'server_cleanup',
         complete: serverRetentionPolicy(owner.state.snapshot()).armed,
         label: 'Turn on automatic cleanup of audit, quota and command history',
         href: '/admin/settings?group=retention',
-      }] : []),
+      }]),
     ];
 
     return {
       critical_complete: criticalComplete,
       owner_created: ownerCreated,
       setup_complete: criticalComplete && ownerCreated,
-      checks: owner ? [...checks, capacityCheck(owner, capacity)] : checks,
+      checks: [...checks, capacityCheck(owner, capacity)],
       configured_engines: configuredEngines,
       default_engines: defaultEngines,
       canonical_auth: { codex: codexAuth, claude: claudeAuth, grok: grokAuth, kimi: kimiAuth },
@@ -217,9 +200,7 @@ export class SetupStatusService {
   private async databaseCheck(): Promise<SetupCheck> {
     try {
       const owner = ownerRuntimeFor(this.db);
-      if (owner) { owner.assertOwner(); return { id:'database',label:'Database',ok:true,critical:true,detail:'exclusive owner connected; boot hydration verified' }; }
-      await this.db.execute(sql`SELECT 1`);
-      return { id: 'database', label: 'Database', ok: true, critical: true, detail: 'query succeeded' };
+      owner.assertOwner(); return { id:'database',label:'Database',ok:true,critical:true,detail:'exclusive owner connected; boot hydration verified' };
     } catch (error) {
       return { id: 'database', label: 'Database', ok: false, critical: true, detail: safeError(error) };
     }
@@ -232,21 +213,14 @@ export class SetupStatusService {
    */
   private async hasFleetDefaults(): Promise<boolean> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) { owner.assertOwner(); return owner.state.snapshot().table('clientConfigDocuments').by('engine',ENGINE_CODEX).length > 0; }
-    const rows = await this.db
-      .select({ id: clientConfigDocuments.id, engine: clientConfigDocuments.engine })
-      .from(clientConfigDocuments)
-      .where(eq(clientConfigDocuments.engine, ENGINE_CODEX))
-      .limit(1);
-    // Fakes may ignore WHERE; never count another engine's row.
-    return rows.some((row) => row.engine === ENGINE_CODEX);
+    owner.assertOwner(); return owner.state.snapshot().table('clientConfigDocuments').by('engine',ENGINE_CODEX).length > 0;
   }
 
   private async migrationCheck(): Promise<SetupCheck> {
     try {
       const [files, applied] = await Promise.all([
         migrationFiles(this.db,this.env.MIGRATIONS_DIR),
-        ownerRuntimeFor(this.db) ? Promise.resolve(ownerRuntimeFor(this.db)!.state.snapshot().table('schemaMigrations').all()) : this.db.select().from(schemaMigrations),
+        Promise.resolve(ownerRuntimeFor(this.db).state.snapshot().table('schemaMigrations').all()),
       ]);
       const ledger = new Map(applied.map((row) => [row.version, row.checksum]));
       const pending = files.filter((file) => !ledger.has(file.version));
@@ -267,30 +241,19 @@ export class SetupStatusService {
       return { id: 'runner', label: 'Auth runner', ok: false, critical: true, detail: 'runner URL or shared secret missing' };
     }
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      const snapshot = owner.state.snapshot();
-      const engines = parseEnginesInput(this.env.DEFAULT_HOST_ENGINES,[ENGINE_CODEX]).filter(engine => !['1','true','yes','on'].includes(snapshot.setting(`${engine}_engine_disabled`)?.toLowerCase() ?? ''));
-      const ok = engines.every(engine => snapshot.setting(engine === 'codex' ? 'runner_state' : `runner_state_${engine}`) === 'ok');
-      return { id:'runner',label:'Auth runner',ok,critical:true,detail:ok ? 'last observed health is healthy' : 'runner health is missing or failed' };
-    }
-    const healthUrl = raw.replace(/\/verify(?:\?.*)?$/, '/health');
-    try {
-      const response = await this.fetchImpl(healthUrl, { signal: AbortSignal.timeout(Math.max(1000, (this.env.AUTH_RUNNER_TIMEOUT ?? 8) * 1000)) });
-      const body = (await response.json().catch(() => null)) as { status?: string } | null;
-      const ok = response.ok && body?.status === 'ok';
-      return { id: 'runner', label: 'Auth runner', ok, critical: true, detail: ok ? 'healthy' : `health returned HTTP ${response.status}` };
-    } catch {
-      return { id: 'runner', label: 'Auth runner', ok: false, critical: true, detail: 'runner health request failed' };
-    }
+    owner.assertOwner();
+    const snapshot = owner.state.snapshot();
+    const engines = parseEnginesInput(this.env.DEFAULT_HOST_ENGINES,[ENGINE_CODEX]).filter(engine => !['1','true','yes','on'].includes(snapshot.setting(`${engine}_engine_disabled`)?.toLowerCase() ?? ''));
+    const ok = engines.every(engine => snapshot.setting(engine === 'codex' ? 'runner_state' : `runner_state_${engine}`) === 'ok');
+    return { id:'runner',label:'Auth runner',ok,critical:true,detail:ok ? 'last observed health is healthy' : 'runner health is missing or failed' };
   }
 
   private async signerCheck(): Promise<SetupCheck> {
     // Several keys may be active at once during a rotation; all of them sign,
     // so the check passes only when every active row is encrypted and loadable.
     const owner = ownerRuntimeFor(this.db);
-    const activeRows = owner ? owner.state.snapshot().table('wrapperSigningKeys').all().filter(row => row.active === 1) : await this.db.select().from(wrapperSigningKeys).where(eq(wrapperSigningKeys.active, 1));
-    const encrypted = activeRows.length > 0 && (Boolean(owner) || activeRows.every(row => 'privateKeyEnc' in row && typeof row.privateKeyEnc === 'string' && isEnvelope(row.privateKeyEnc)));
+    const activeRows = owner.state.snapshot().table('wrapperSigningKeys').all().filter(row => row.active === 1);
+    const encrypted = activeRows.length > 0 && (true);
     const signers = encrypted
       ? await createWrapperSigningKeyService({ db: this.db, keyring: this.keyring }).allActive()
       : [];
@@ -308,23 +271,17 @@ export class SetupStatusService {
   }
 
   private async wrapperCheck(): Promise<SetupCheck> {
-    const first = await this.binaries.manifestForPlatform(CXX_ARTIFACT, SUPPORTED_WRAPPER_PLATFORMS[0]);
-    if (!first) return wrapperFailure('linux-amd64 manifest missing or invalid');
-    const platforms = wrapperPlatformsForVersion(first.current);
     const versions = new Set<string>();
-    for (const platform of platforms) {
-      const manifest = await this.binaries.manifestForPlatform(CXX_ARTIFACT, platform);
-      const build = manifest?.builds.find((candidate) => candidate.version === manifest.current);
-      if (!manifest || !build) return wrapperFailure(`${platform} manifest missing or invalid`);
-      const [os, arch] = platform.split('-');
-      const descriptor = await this.binaries.binaryDescriptor(CXX_ARTIFACT, os!, arch!, build.version);
-      if (!descriptor || descriptor.sha256 !== build.sha256 || descriptor.size !== build.size_bytes) {
+    for (const platform of SUPPORTED_WRAPPER_PLATFORMS) {
+      const manifest = await this.binaries.manifestForPlatform(platform);
+      if (!manifest) return wrapperFailure(`${platform} manifest missing or invalid`);
+      const [os, arch] = platform.split('-') as [string, string];
+      if (!(await this.binaries.resolveVersion(os, arch, manifest.current)))
         return wrapperFailure(`${platform} artifact missing or checksum mismatch`);
-      }
-      versions.add(build.version);
+      versions.add(manifest.current);
     }
     if (versions.size !== 1) return wrapperFailure('platform artifacts use mixed versions');
-    return { id: 'wrappers', label: 'Wrapper platform matrix', ok: true, critical: true, detail: `${platforms.length} platforms at ${[...versions][0]}` };
+    return { id: 'wrappers', label: 'Wrapper platform matrix', ok: true, critical: true, detail: `${SUPPORTED_WRAPPER_PLATFORMS.length} platforms at ${[...versions][0]}` };
   }
 
   /**

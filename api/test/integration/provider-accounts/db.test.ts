@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import {
   authCanonicalHeads,
   authEntries,
@@ -11,6 +11,8 @@ import {
   claudeUsageSnapshots,
 } from '../../../src/db/schema.js';
 import { getTestDb } from '../../helpers/test-db.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
+import { removeHosts, seedHosts } from '../../helpers/host-rows.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { splitSqlStatements } from '../../../src/db/migration-sql.js';
 import { createRunnerValidationService } from '../../../src/services/runner-validation.js';
@@ -23,20 +25,22 @@ import { withAccountTask } from '../../../src/services/account-task.js';
 import { createAuthTrafficVerifier } from '../../../src/services/auth-traffic-verification.js';
 import type { RunnerClient } from '../../../src/services/runner-client.js';
 import { encrypt } from '../../../src/security/secret-box.js';
-import { sha256 } from '../../../src/security/hash.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const handle = await getTestDb();
+const owner = handle && await sqlOwner(handle.db);
 describe.skipIf(!handle)('provider accounts on MySQL', () => {
   const db = handle?.db as NonNullable<typeof handle>['db'];
+  const owned = owner?.db as typeof db;
   const keyring = testKeyring();
-  const validation = createRunnerValidationService({ db, keyring });
-  const accounts = new ProviderAccountsService(db, keyring);
+  const validation = createRunnerValidationService({ db: owned, keyring });
+  const accounts = new ProviderAccountsService(owned, keyring);
   const runner: RunnerClient = {
     isConfigured: () => true,
     verify: async () => ({ ok: true, status: 'ok', reachable: true }),
     verifyClaude: async () => ({ ok: true, status: 'ok', reachable: true }),
   };
-  const store = createPooledAuthStoreService({ db, keyring, runnerValidation: validation, runner });
+  const store = createPooledAuthStoreService({ db: owned, keyring, runnerValidation: validation, runner });
   const auth = (engine: 'codex' | 'claude', tag: string) =>
     engine === 'codex'
       ? {
@@ -67,11 +71,15 @@ describe.skipIf(!handle)('provider accounts on MySQL', () => {
     await db.delete(claudeUsageSnapshots);
     await db.delete(authPayloads);
     await db.delete(providerAccounts);
+    await seedHosts(db, 1, 2);
+    await owner!.sync();
   };
   beforeAll(cleanup);
   beforeEach(cleanup);
   afterAll(async () => {
     await cleanup();
+    await removeHosts(db, 1, 2);
+    owner!.close();
     await handle!.pool.end();
   });
 
@@ -88,12 +96,14 @@ describe.skipIf(!handle)('provider accounts on MySQL', () => {
     const other = await enroll('claude', 'plan-unknown');
     const now = new Date().toISOString();
     await db.insert(chatgptUsageSnapshots).values({ accountId: codex, status: 'ok', planType: 'pro', fetchedAt: now, createdAt: now, nextEligibleAt: now });
+    await owner!.sync();
     const listed = await accounts.list();
     expect(listed.find(a => a.id === codex)?.plan).toMatchObject({ name: 'Pro', source: 'chatgpt_usage', stale: false });
     expect(listed.find(a => a.id === claude.account_id)?.plan).toMatchObject({ name: 'Max 20×', source: 'claude_login' });
     expect(listed.find(a => a.id === other)?.plan).toMatchObject({ name: null, source: 'claude_login' });
     expect(JSON.stringify(listed)).not.toMatch(/private-plan-refresh|sk-ant-oat01-plan-claude|accessToken|refreshToken/);
     await db.update(authPayloads).set({ verificationState: 'failed' }).where(eq(authPayloads.accountId, claude.account_id!));
+    await owner!.sync();
     expect((await accounts.list('claude')).find(a => a.id === claude.account_id)?.plan?.name).toBeNull();
   });
 
@@ -103,7 +113,7 @@ describe.skipIf(!handle)('provider accounts on MySQL', () => {
       await db.insert(providerAccounts).values({ engine, label, state, createdAt: at, updatedAt: at });
       const id = (await db.select().from(providerAccounts).where(eq(providerAccounts.label, label)))[0]!.id;
       if (verificationState === null) return id;
-      const result = await db.insert(authPayloads).values({ engine, accountId: id, lastRefresh: at, sha256: sha256(label), body: null, createdAt: at, verificationState });
+      const result = await db.insert(authPayloads).values({ engine, accountId: id, lastRefresh: at, sha256: sha256Hex(label), body: null, createdAt: at, verificationState });
       await db.update(providerAccounts).set({ payloadId: Number(result[0].insertId) }).where(eq(providerAccounts.id, id));
       return id;
     };
@@ -112,12 +122,14 @@ describe.skipIf(!handle)('provider accounts on MySQL', () => {
     await account('grok', 'g-failed', 'enabled', 'failed');
     await account('grok', 'g-none', 'enabled', null);
     await account('codex', 'c-ok', 'enabled', 'verified');
+    await owner!.sync();
     expect(await accounts.countLeasable('grok')).toBe(1);
     expect(await db.select().from(providerAccountSessions)).toEqual([]);
     expect((await accounts.acquire(1, 'grok', 'scope-a', 'session-a', 90)).account.id).toBe(leasable);
     await db.update(providerAccounts).set({ state: 'paused' }).where(eq(providerAccounts.id, leasable));
+    await owner!.sync();
     expect(await accounts.countLeasable('grok')).toBe(0);
-    await expect(accounts.acquire(1, 'grok', 'scope-b', 'session-b', 90)).rejects.toThrow(/No verified Grok account/);
+    await expect(accounts.acquire(1, 'grok', 'scope-b', 'session-b', 90)).rejects.toMatchObject({ code: 'account_unavailable', message: 'No verified provider account available' });
   });
 
   it('adopts legacy head bytes without changing its digest or generation and migrates idempotently', async () => {
@@ -129,7 +141,7 @@ describe.skipIf(!handle)('provider accounts on MySQL', () => {
     const result = await db.insert(authPayloads).values({
       engine: 'codex',
       lastRefresh: native.last_refresh,
-      sha256: sha256(raw),
+      sha256: sha256Hex(raw),
       body,
       generation: 7,
       createdAt: native.last_refresh,
@@ -150,10 +162,11 @@ describe.skipIf(!handle)('provider accounts on MySQL', () => {
     } finally {
       connection.release();
     }
+    await owner!.sync();
     const rows = await db.select().from(providerAccounts);
     expect(rows).toHaveLength(1);
     const adopted = await validation.resolveCanonicalPayload('codex', rows[0]!.id);
-    expect(adopted).toMatchObject({ id, body, sha256: sha256(raw), generation: 7 });
+    expect(adopted).toMatchObject({ id, body, sha256: sha256Hex(raw), generation: 7 });
     const freshLogin = {
       ...native,
       tokens: { ...native.tokens, access_token: 'new-access', refresh_token: 'new-refresh' },
@@ -287,6 +300,7 @@ describe.skipIf(!handle)('provider accounts on MySQL', () => {
         .set({ state: 'removed', payloadId: null, mergedIntoAccountId: a })
         .where(eq(providerAccounts.id, b));
     });
+    await owner!.sync();
     expect((await accounts.get(b, 'claude')).id).toBe(a);
     expect(await accounts.canonicalId(b, 'claude')).toBe(a);
     expect((await validation.resolveCanonicalPayload('claude', b))?.id).toBe(head!.id);
@@ -309,7 +323,7 @@ describe.skipIf(!handle)('provider accounts on MySQL', () => {
     const ids = [await enroll('claude', 'a'), await enroll('claude', 'b'), await enroll('claude', 'c')];
     const reset = new Date(Date.now() + 3600_000).toISOString();
     for (const [i, id] of ids.entries())
-      await new ClaudeUsageService(db, id).store({
+      await new ClaudeUsageService(owned, id).store({
         hostId: null,
         accountId: id,
         fiveHourUsedPercent: i === 1 ? 80 : 20,
@@ -331,22 +345,22 @@ describe.skipIf(!handle)('provider accounts on MySQL', () => {
     const retry = await accounts.acquire(1, 'claude', 'scope-0', 'session-0', 95);
     expect(retry.account.id).toBe(pinned);
     await expect(accounts.acquire(2, 'claude', 'scope-0', 'session-0', 95)).rejects.toThrow('already in use');
-    await expect(accounts.acquire(1, 'codex', 'scope-0', 'codex-session', 95)).rejects.toThrow(
-      'No verified ChatGPT',
-    );
+    await expect(accounts.acquire(1, 'codex', 'scope-0', 'codex-session', 95)).rejects.toMatchObject({
+      code: 'account_unavailable',
+    });
   });
 
-  it('launches past an account at its quota reserve, and honours a soft preference only below it (SQL acquire)', async () => {
+  it('launches past an account at its quota reserve, and honours a soft preference only below it', async () => {
     const [a, b] = [await enroll('claude', 'reserve-a'), await enroll('claude', 'reserve-b')];
     const reset = new Date(Date.now() + 3600_000).toISOString();
     // a at 70 %, b at 80 %: without a reserve a is the less used account.
     for (const [id, used] of [[a, 70], [b, 80]] as const)
-      await new ClaudeUsageService(db, id).store({ hostId: null, accountId: id, fiveHourUsedPercent: 10, fiveHourResetsAt: reset, sevenDayUsedPercent: used, sevenDayResetsAt: reset });
+      await new ClaudeUsageService(owned, id).store({ hostId: null, accountId: id, fiveHourUsedPercent: 10, fiveHourResetsAt: reset, sevenDayUsedPercent: used, sevenDayResetsAt: reset });
     expect((await accounts.acquire(1, 'claude', 'plain', 'plain-session', 85)).account.id).toBe(a);
     await accounts.release(1, 'claude', 'plain-session');
     // 20 reserved: a scores 90, over the 85 % limit; b (80) takes the launch.
     await accounts.update(a, { reserve_percent: 20 });
-    expect((await new AccountSwitchService(db, keyring).pool('claude')).find((row) => row.id === a)).toMatchObject({ score: 90, used: 70, reserve_percent: 20 });
+    expect((await new AccountSwitchService(owned, keyring).pool('claude')).find((row) => row.id === a)).toMatchObject({ score: 90, used: 70, reserve_percent: 20 });
     expect((await accounts.acquire(1, 'claude', 'reserved', 'reserved-session', 85)).account.id).toBe(b);
     // A soft preference for a is ignored at its reserve and kept below it.
     expect((await accounts.acquire(1, 'claude', 'prefer-tight', 'prefer-tight-session', 85, undefined, 'connection', { prefer: a })).account.id).toBe(b);
@@ -373,14 +387,19 @@ describe.skipIf(!handle)('provider accounts on MySQL', () => {
       .update(authPayloads)
       .set({ purgeAfter: '2001-01-01T00:00:00Z', supersededAt: '2000-01-01T00:00:00Z' })
       .where(eq(authPayloads.accountId, id));
-    await pruneSupersededAuth(db);
+    await owner!.sync();
+    await pruneSupersededAuth(owned);
     await expect(enroll('claude', 'drain')).rejects.toThrow('retired');
     const other = await enroll('claude', 'other');
-    await accounts.acquire(1, 'claude', 'scope', 'expired', 95);
+    await accounts.acquire(1, 'claude', 'scope', 'expired', 95, undefined, 'timed');
+    // A connection-owned lease ends with its connection, so the same old time does not end it.
+    await accounts.acquire(1, 'claude', 'connected-scope', 'connected', 95);
     await db
       .update(providerAccountSessions)
       .set({ expiresAt: '2000-01-01T00:00:00Z' })
-      .where(eq(providerAccountSessions.id, 'expired'));
+      .where(inArray(providerAccountSessions.id, ['expired', 'connected']));
+    await owner!.sync();
+    expect((await accounts.heartbeat(1, 'claude', 'connected')).account_id).toBe(other);
     await expect(accounts.heartbeat(1, 'claude', 'expired')).rejects.toThrow('not found');
     // A wrapper resuming from sleep re-reserves the reaped ID on its bound account.
     const reattached = await accounts.acquire(1, 'claude', 'scope', 'expired', 95, other);
@@ -394,7 +413,7 @@ describe.skipIf(!handle)('provider accounts on MySQL', () => {
     await expect(
       withAccountTask(
         accounts,
-        db,
+        owned,
         validation,
         'codex',
         async () => {
@@ -417,14 +436,14 @@ describe.skipIf(!handle)('provider accounts on MySQL', () => {
     expect((await validation.resolveCanonicalPayload('claude'))?.accountId).toBe(head);
     const reset = new Date(Date.now() + 3600_000).toISOString();
     for (const [id, used] of [[head, 95], [spare, 34]] as const)
-      await new ClaudeUsageService(db, id).store({ hostId: null, accountId: id, fiveHourUsedPercent: 10, fiveHourResetsAt: reset, sevenDayUsedPercent: used, sevenDayResetsAt: reset });
+      await new ClaudeUsageService(owned, id).store({ hostId: null, accountId: id, fiveHourUsedPercent: 10, fiveHourResetsAt: reset, sevenDayUsedPercent: used, sevenDayResetsAt: reset });
     await accounts.update(head, { reserve_percent: 10 });
 
     // The canonical-head behaviour before: refused although the spare account has room.
-    const headOnly = createAuthTrafficVerifier({ db, runnerValidation: validation, engine: 'claude' });
+    const headOnly = createAuthTrafficVerifier({ db: owned, runnerValidation: validation, engine: 'claude' });
     await expect(headOnly.getAuthSnapshot()).rejects.toMatchObject({ code: 'quota_reserve' });
 
-    const traffic = createAuthTrafficVerifier({ db, runnerValidation: validation, engine: 'claude', pool: { accounts } });
+    const traffic = createAuthTrafficVerifier({ db: owned, runnerValidation: validation, engine: 'claude', pool: { accounts } });
     const snapshot = (await traffic.getAuthSnapshot()) as { claudeAiOauth: { accessToken: string } };
     expect(snapshot.claudeAiOauth.accessToken).toBe('sk-ant-oat01-gw-spare');
     const held = await db.select().from(providerAccountSessions);
@@ -433,7 +452,7 @@ describe.skipIf(!handle)('provider accounts on MySQL', () => {
     expect(await db.select().from(providerAccountSessions)).toHaveLength(0);
 
     // Every account at its reserve: only then the 429, and no lease is left behind.
-    await new ClaudeUsageService(db, spare).store({ hostId: null, accountId: spare, fiveHourUsedPercent: 10, fiveHourResetsAt: reset, sevenDayUsedPercent: 95, sevenDayResetsAt: reset });
+    await new ClaudeUsageService(owned, spare).store({ hostId: null, accountId: spare, fiveHourUsedPercent: 10, fiveHourResetsAt: reset, sevenDayUsedPercent: 95, sevenDayResetsAt: reset });
     await accounts.update(spare, { reserve_percent: 10 });
     await expect(traffic.getAuthSnapshot()).rejects.toMatchObject({ status: 429, code: 'quota_reserve' });
     expect(await db.select().from(providerAccountSessions)).toHaveLength(0);
@@ -458,7 +477,7 @@ describe.skipIf(!handle)('provider accounts on MySQL', () => {
       },
     };
     const saving = createPooledAuthStoreService({
-      db,
+      db: owned,
       keyring,
       runnerValidation: validation,
       runner: slow,

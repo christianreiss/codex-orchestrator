@@ -1,6 +1,4 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
-import mysql from 'mysql2/promise';
-import { drizzle } from 'drizzle-orm/mysql2';
 import { eq, inArray, like, or } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import * as schema from '../../../src/db/schema.js';
@@ -17,7 +15,8 @@ import {
   versions,
 } from '../../../src/db/schema.js';
 import type { Database } from '../../../src/db/client.js';
-import { getTestDb, readDbConfig } from '../../helpers/test-db.js';
+import { getTestDb } from '../../helpers/test-db.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { hashApiKey } from '../../../src/util/api-key-helpers.js';
 import { createRunnerValidationService } from '../../../src/services/runner-validation.js';
@@ -34,11 +33,12 @@ import type { RunnerClient, RunnerRefreshResult, RunnerVerifyInput, RunnerVerify
 const MINUTE = 60_000;
 
 const handle = await getTestDb();
+const owner = handle && await sqlOwner(handle.db);
 describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
   const db = handle?.db as Database;
+  const owned = owner?.db as typeof db;
   const keyring = testKeyring();
-  const validation = createRunnerValidationService({ db, keyring });
-  const otherPools: mysql.Pool[] = [];
+  const validation = createRunnerValidationService({ db: owned, keyring });
   const okProbe: RunnerVerifyResult = { ok: true, status: 'ok', reachable: true, definitive: true };
   let probe: RunnerVerifyResult;
   let probed: Record<string, unknown>[];
@@ -56,8 +56,8 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
     refreshClaude: refreshCall,
     refreshCodex: refreshCall,
   };
-  const store = createPooledAuthStoreService({ db, keyring, runnerValidation: validation, runner });
-  const spender = (connection: Database = db) => createAccountRefreshSpender({ db: connection, keyring, runner });
+  const store = createPooledAuthStoreService({ db: owned, keyring, runnerValidation: validation, runner });
+  const spender = () => createAccountRefreshSpender({ db: owned, keyring, runner });
 
   const claude = (tag: string, expiresAt: number) => ({
     last_refresh: new Date(Date.now() - 120 * MINUTE).toISOString(),
@@ -82,6 +82,7 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
     });
     const accountId = result.account_id!;
     await db.update(authPayloads).set({ verificationCheckedAt: new Date(Date.now() - 3 * 86_400_000).toISOString() }).where(eq(authPayloads.accountId, accountId));
+    await owner!.sync();
     return accountId;
   };
   const rotatedClaude = (input: RunnerVerifyInput, tag = 'new'): RunnerRefreshResult => {
@@ -107,24 +108,32 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
     const at = new Date().toISOString();
     const [row] = await db.insert(hosts).values({ fqdn: `spend-${randomUUID()}.test`, apiKey: key, apiKeyHash: hashApiKey(key),
       engines: 'claude,codex', secure: 1, vip: 0, status: 'active', createdAt: at, updatedAt: at });
+    await owner!.sync();
     createdHosts.push(Number(row.insertId));
     return { id: Number(row.insertId), apiKeyHash: hashApiKey(key) };
   };
-  const agentSession = async (hostId: number, apiKeyHash: string, accountId: number, heartbeatAgoMs: number) => {
+  const agentSession = async (hostId: number, apiKeyHash: string, accountId: number, heartbeatAgoMs: number, connected: boolean) => {
     const at = new Date().toISOString();
+    const id = randomUUID();
     await db.insert(agentSessions).values({
-      id: randomUUID(), hostId, providerAccountId: accountId, engine: 'claude', username: 'fixture', cwd: '/srv',
+      id, hostId, providerAccountId: accountId, engine: 'claude', username: 'fixture', cwd: '/srv',
       invocationKind: 'interactive', status: 'running', hostAuthFingerprint: createHash('sha256').update(apiKeyHash).digest('hex'),
       bridgeTokenHash: 'a'.repeat(64), bridgeExpiresAt: new Date(Date.now() + 60 * MINUTE).toISOString(),
       startedAt: at, heartbeatAt: new Date(Date.now() - heartbeatAgoMs).toISOString(), createdAt: at, updatedAt: at,
     });
+    await owner!.sync();
+    return connected
+      ? owner!.presence.attach({ connectionId: randomUUID(), hostId, username: 'fixture', scope: { topic: 'session', session_id: id, binding_generation: 1, native_instance_id: randomUUID() } })
+      : null;
   };
-  const setIntent = (accountId: number, intent: Partial<RefreshSpendIntent> & Pick<RefreshSpendIntent, 'state' | 'base_payload_id'>) =>
-    db.insert(versions).values({
+  const setIntent = async (accountId: number, intent: Partial<RefreshSpendIntent> & Pick<RefreshSpendIntent, 'state' | 'base_payload_id'>) => {
+    await db.insert(versions).values({
       name: refreshSpendIntentKey(accountId),
       version: JSON.stringify({ engine: 'claude', attempt_id: 'fixture', base_digest: '', base_generation: 0, candidate_payload_id: null, error_code: null, started_at: '', updated_at: '', ...intent }),
       updatedAt: new Date().toISOString(),
     });
+    await owner!.sync();
+  };
 
   const cleanup = async () => {
     await db.delete(versions).where(like(versions.name, 'account_refresh_spend:%'));
@@ -141,6 +150,7 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
     await db.delete(authPayloads);
     await db.delete(providerAccounts);
     await db.delete(logs).where(or(like(logs.action, 'provider_account.%'), like(logs.action, 'auth.%'), like(logs.action, 'test.%')));
+    await owner!.sync();
   };
   beforeEach(async () => {
     await cleanup();
@@ -158,7 +168,7 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
   afterEach(() => setClaudeIdentityFetch(null));
   afterAll(async () => {
     await cleanup();
-    await Promise.all(otherPools.map((pool) => pool.end()));
+    owner!.close();
     await handle!.pool.end();
   });
 
@@ -181,7 +191,7 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
     expect(row.sourceKind).toBe('runner');
     expect(row.parentPayloadId).toBe(base.id);
     expect(validation.validateCanonicalPayload(promoted)!.auth.claudeAiOauth).toMatchObject({ refreshToken: `sk-ant-ort01-alice-new-r${run}`, subscriptionType: 'max' });
-    expect((await readRefreshSpendIntent(db, accountId))).toMatchObject({ state: 'done', base_payload_id: base.id, candidate_payload_id: promoted.id });
+    expect((await readRefreshSpendIntent(owned, accountId))).toMatchObject({ state: 'done', base_payload_id: base.id, candidate_payload_id: promoted.id });
     expect((await audits('provider_account.refresh_spend')).map((entry) => entry.phase)).toEqual(['started', 'promoted']);
     expect(await audits('provider_account.refresh_spend')).toContainEqual(expect.objectContaining({ actor: 'admin:fixture', trigger: 'test' }));
     // Proven now: a later call spends nothing.
@@ -195,6 +205,7 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
       const h = await host();
       await db.insert(providerAccountSessions).values({ id: randomUUID(), hostId: h.id, engine: 'claude', scopeId: 'scope', accountId,
         expiresAt: new Date(Date.now() + 4 * MINUTE).toISOString(), createdAt: new Date().toISOString() });
+      await owner!.sync();
       expect(await spender()('claude', accountId)).toMatchObject({ ok: false, code: 'holder_present', reason: expect.stringContaining('lease') });
       expect(sent).toHaveLength(0);
     });
@@ -204,10 +215,13 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
       const h = await host();
       const past = new Date(Date.now() - 30 * MINUTE).toISOString();
       await db.insert(providerAccountSessions).values({ id: randomUUID(), hostId: h.id, engine: 'claude', scopeId: 'a', accountId, ownershipMode: 'timed', expiresAt: past, createdAt: past });
+      await owner!.sync();
       const connection = randomUUID();
       await db.insert(providerAccountSessions).values({ id: connection, hostId: h.id, engine: 'claude', scopeId: 'b', accountId, ownershipMode: 'connection', expiresAt: past, createdAt: past });
+      await owner!.sync();
       expect(await spender()('claude', accountId)).toMatchObject({ code: 'holder_present' });
       await db.delete(providerAccountSessions).where(eq(providerAccountSessions.id, connection));
+      await owner!.sync();
       expect(await spender()('claude', accountId)).toEqual({ ok: true });
       expect(sent).toHaveLength(1);
     });
@@ -215,12 +229,15 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
     it('a running agent session bound to the account blocks only on an online host', async () => {
       const accountId = await enrollClaude();
       const online = await host();
-      await agentSession(online.id, online.apiKeyHash, accountId, 5_000);
+      const live = await agentSession(online.id, online.apiKeyHash, accountId, 10 * MINUTE, true);
       expect(await spender()('claude', accountId)).toMatchObject({ code: 'holder_present', reason: expect.stringContaining('agent session') });
       expect(sent).toHaveLength(0);
+      live!.detach();
       await db.delete(agentSessions);
+      await owner!.sync();
       const offline = await host();
-      await agentSession(offline.id, offline.apiKeyHash, accountId, 10 * MINUTE);
+      // Only the connection counts: a recent stored heartbeat does not make the host online.
+      await agentSession(offline.id, offline.apiKeyHash, accountId, 5_000, false);
       expect(await spender()('claude', accountId)).toEqual({ ok: true });
       expect(sent).toHaveLength(1);
     });
@@ -230,9 +247,11 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
       const base = (await head('claude', accountId))!;
       const h = await host();
       await db.insert(hostAuthStates).values({ hostId: h.id, payloadId: base.id, seenDigest: base.sha256, seenAt: new Date(Date.now() - 2 * MINUTE).toISOString(), engine: 'claude' });
+      await owner!.sync();
       expect(await spender()('claude', accountId)).toMatchObject({ code: 'holder_present', reason: expect.stringContaining('fetched') });
       expect(sent).toHaveLength(0);
       await db.update(hostAuthStates).set({ seenAt: new Date(Date.now() - 60 * MINUTE).toISOString() }).where(eq(hostAuthStates.hostId, h.id));
+      await owner!.sync();
       expect(await spender()('claude', accountId)).toEqual({ ok: true });
     });
 
@@ -250,21 +269,20 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
       expect(await spender()('kimi', 1)).toMatchObject({ code: 'unverifiable' });
       const accountId = await enrollClaude();
       await db.update(providerAccounts).set({ state: 'paused' }).where(eq(providerAccounts.id, accountId));
+      await owner!.sync();
       expect(await spender()('claude', accountId)).toMatchObject({ code: 'unverifiable', reason: 'account is paused' });
       await db.update(providerAccounts).set({ state: 'enabled' }).where(eq(providerAccounts.id, accountId));
       await db.update(authPayloads).set({ verificationState: 'failed' }).where(eq(authPayloads.accountId, accountId));
+      await owner!.sync();
       expect(await spender()('claude', accountId)).toMatchObject({ code: 'unverifiable', reason: 'login is failed' });
       expect(sent).toHaveLength(0);
     });
   });
 
-  it('two concurrent spenders on separate pools send one refresh and both see the login proven', async () => {
+  it('two spenders at the same time send one refresh and both see the login proven', async () => {
     const accountId = await enrollClaude();
-    const pool = mysql.createPool(readDbConfig()!);
-    otherPools.push(pool);
-    const secondDb = drizzle(pool, { schema, mode: 'default' }) as unknown as Database;
     refreshImpl = async (input) => { await new Promise((resolve) => setTimeout(resolve, 150)); return rotatedClaude(input); };
-    const results = await Promise.all([spender()('claude', accountId), spender(secondDb)('claude', accountId)]);
+    const results = await Promise.all([spender()('claude', accountId), spender()('claude', accountId)]);
     expect(results).toEqual([{ ok: true }, { ok: true }]);
     expect(sent).toHaveLength(1);
   });
@@ -283,7 +301,7 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
       const base = (await head('claude', accountId))!;
       await setIntent(accountId, { state: 'refreshing', base_payload_id: base.id, base_digest: base.sha256 });
       expect(await spender()('claude', accountId)).toMatchObject({ ok: false, code: 'unverifiable', reason: expect.stringContaining('never sent again') });
-      expect(await readRefreshSpendIntent(db, accountId)).toMatchObject({ state: 'uncertain', error_code: 'owner_lost_after_send' });
+      expect(await readRefreshSpendIntent(owned, accountId)).toMatchObject({ state: 'uncertain', error_code: 'owner_lost_after_send' });
       expect(await spender()('claude', accountId)).toMatchObject({ code: 'unverifiable' });
       expect(sent).toHaveLength(0);
       expect((await head('claude', accountId))!.verificationState).toBe('verified');
@@ -300,10 +318,10 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
       const accountId = await enrollClaude();
       refreshImpl = async () => ({ outcome: 'unavailable', consumed: false, reason: 'runner unreachable (ECONNREFUSED)' });
       expect(await spender()('claude', accountId)).toMatchObject({ code: 'runner_unavailable' });
-      expect(await readRefreshSpendIntent(db, accountId)).toMatchObject({ state: 'idle' });
+      expect(await readRefreshSpendIntent(owned, accountId)).toMatchObject({ state: 'idle' });
       refreshImpl = async () => ({ outcome: 'unavailable', consumed: null, reason: 'provider token endpoint timed out' });
       expect(await spender()('claude', accountId)).toMatchObject({ code: 'runner_unavailable', reason: expect.stringContaining('never sent again') });
-      expect(await readRefreshSpendIntent(db, accountId)).toMatchObject({ state: 'uncertain', error_code: 'outcome_unknown' });
+      expect(await readRefreshSpendIntent(owned, accountId)).toMatchObject({ state: 'uncertain', error_code: 'outcome_unknown' });
       expect(await spender()('claude', accountId)).toMatchObject({ code: 'unverifiable' });
       expect(sent).toHaveLength(2);
     });
@@ -313,7 +331,7 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
       const base = (await head('claude', accountId))!;
       probe = { ok: false, status: 'fail', reachable: false, definitive: false, reason: 'runner unreachable' };
       expect(await spender()('claude', accountId)).toMatchObject({ code: 'runner_unavailable', reason: expect.stringContaining('kept') });
-      const captured = (await readRefreshSpendIntent(db, accountId))!;
+      const captured = (await readRefreshSpendIntent(owned, accountId))!;
       expect(captured).toMatchObject({ state: 'captured', base_payload_id: base.id });
       expect((await payload(captured.candidate_payload_id!)).verificationState).toBe('pending');
       expect((await head('claude', accountId))!.id).toBe(base.id);
@@ -330,8 +348,9 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
       const base = (await head('claude', accountId))!;
       probe = { ok: false, status: 'fail', reachable: false, definitive: false, reason: 'usage limit' };
       expect(await spender()('claude', accountId)).toMatchObject({ code: 'runner_unavailable' });
-      const captured = (await readRefreshSpendIntent(db, accountId))!;
+      const captured = (await readRefreshSpendIntent(owned, accountId))!;
       await db.update(authPayloads).set({ accessExpiresAt: new Date(Date.now() - MINUTE).toISOString() }).where(eq(authPayloads.id, captured.candidate_payload_id!));
+      await owner!.sync();
       // The provider would refuse the lapsed access token; the server must not ask it.
       probe = { ok: false, status: 'fail', reachable: true, definitive: true, reason: 'API Error: 401 OAuth access token has expired' };
       return { accountId, base, kept: captured.candidate_payload_id! };
@@ -366,7 +385,7 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
       const { accountId, kept } = await captureThenLapse();
       refreshImpl = async () => ({ outcome: 'unavailable', consumed: false, reason: 'runner busy' });
       expect(await spender()('claude', accountId)).toMatchObject({ code: 'runner_unavailable' });
-      expect(await readRefreshSpendIntent(db, accountId)).toMatchObject({ state: 'captured', candidate_payload_id: kept });
+      expect(await readRefreshSpendIntent(owned, accountId)).toMatchObject({ state: 'captured', candidate_payload_id: kept });
       expect((await payload(kept)).verificationState).toBe('pending');
     });
   });
@@ -388,7 +407,7 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
     const current = (await head('claude', accountId))!;
     expect(current.verificationState).toBe('verified');
     expect(validation.validateCanonicalPayload(current)!.auth.claudeAiOauth).toMatchObject({ accessToken: `sk-ant-oat01-alice-host-r${run}` });
-    expect(await readRefreshSpendIntent(db, accountId)).toMatchObject({ state: 'superseded' });
+    expect(await readRefreshSpendIntent(owned, accountId)).toMatchObject({ state: 'superseded' });
     expect(await audits('provider_account.live_check_failed')).toEqual([expect.objectContaining({ code: 'rotated_elsewhere', account_id: accountId })]);
     expect((await db.select().from(authPayloads).where(eq(authPayloads.verificationState, 'failed')))).toHaveLength(0);
   });
@@ -404,7 +423,7 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
     expect(await audits('provider_account.live_check_failed')).toEqual([
       expect.objectContaining({ engine: 'claude', account_id: accountId, code: 'login_rejected', actor: 'system:proof', trigger: 'drain', reason: expect.stringContaining('invalid_grant') }),
     ]);
-    expect(await readRefreshSpendIntent(db, accountId)).toMatchObject({ state: 'rejected' });
+    expect(await readRefreshSpendIntent(owned, accountId)).toMatchObject({ state: 'rejected' });
     expect(sent).toHaveLength(1);
   });
 
@@ -425,7 +444,7 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
     probe = { ok: false, status: 'fail', reachable: true, definitive: true, reason: 'authentication_error' };
     expect(await spender()('claude', accountId)).toMatchObject({ code: 'login_rejected' });
     expect((await payload(base.id)).verificationState).toBe('failed');
-    const candidate = (await readRefreshSpendIntent(db, accountId))!.candidate_payload_id!;
+    const candidate = (await readRefreshSpendIntent(owned, accountId))!.candidate_payload_id!;
     expect((await payload(candidate)).verificationState).toBe('failed');
   });
 
@@ -446,6 +465,7 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
     const enrolled = await store.storeCandidate({ engine: 'codex', auth, sourceHostId: null, requireLastRefresh: false, logAction: 'test.enroll', enrollAccount: true, runnerVerified: true });
     const accountId = enrolled.account_id!;
     await db.update(authPayloads).set({ verificationCheckedAt: new Date(Date.now() - 86_400_000).toISOString() }).where(eq(authPayloads.accountId, accountId));
+    await owner!.sync();
     refreshImpl = async (input) => {
       const tokens = input.authJson.tokens as Record<string, unknown>;
       expect(tokens.refresh_token).toBe(`rt-codex-base-${run}`);

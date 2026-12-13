@@ -16,21 +16,31 @@ import type { WorkflowTx } from './contract.js';
 const reads = new AsyncLocalStorage<{ owner: OwnerRuntime; snapshot: OwnerStateSnapshot }>();
 export function withWorkflowRead<T>(db: Database, run: () => T): T {
   const owner = ownerRuntimeFor(db);
-  if (!owner) return run();
   owner.assertOwner();
   return reads.run({ owner, snapshot: owner.state.snapshot() }, run);
 }
-const context = new AsyncLocalStorage<{ owner: OwnerRuntime; command: OwnerMutationContext }>();
-export const workflowOwnerContext = () => context.getStore();
-export const workflowOwnerRuntime = () => context.getStore()?.owner ?? reads.getStore()?.owner;
-export function workflowState(db?: Database): OwnerStateSnapshot | undefined {
+interface OwnedWorkflowCommand {
+  owner: OwnerRuntime;
+  command: OwnerMutationContext;
+}
+const context = new AsyncLocalStorage<OwnedWorkflowCommand>();
+export function workflowOwnerContext(): OwnedWorkflowCommand {
+  const active = context.getStore();
+  if (!active) throw new Error('Workflow writes need an owner command');
+  return active;
+}
+export function workflowOwnerRuntime(): OwnerRuntime {
+  return reads.getStore()?.owner ?? workflowOwnerContext().owner;
+}
+export function workflowState(db?: Database): OwnerStateSnapshot {
   const active = context.getStore();
   if (active) return active.command.draft.view();
   const reading = reads.getStore();
   if (reading) return reading.snapshot;
-  const owner = db ? ownerRuntimeFor(db) : undefined;
-  owner?.assertOwner();
-  return owner?.state.snapshot();
+  if (!db) throw new Error('Workflow state was read outside a workflow command or read');
+  const owner = ownerRuntimeFor(db);
+  owner.assertOwner();
+  return owner.state.snapshot();
 }
 export async function workflowTransaction<T>(
   db: Database,
@@ -40,7 +50,6 @@ export async function workflowTransaction<T>(
   authorize?: (snapshot: OwnerStateSnapshot) => void,
 ): Promise<T> {
   const owner = ownerRuntimeFor(db);
-  if (!owner) return db.transaction(run);
   let result: T;
   await mutateOwnerState(owner, {
     kind: `workflow.${kind}`,
@@ -57,11 +66,10 @@ export async function workflowTransaction<T>(
 }
 /** Explicit publication paired with domain SQL; this helper never interprets SQL predicates. */
 export function publishWorkflowRow<N extends OwnedTableName>(name: N, row: StateRow<N>) {
-  context.getStore()?.command.draft.upsert(name, row);
+  workflowOwnerContext().command.draft.upsert(name, row);
 }
 export function patchWorkflowRow<N extends OwnedTableName>(name: N, id: string, patch: Partial<StateRow<N>>) {
-  const active = context.getStore();
-  if (!active) return;
+  const active = workflowOwnerContext();
   const row = active.command.draft.table(name).get(id);
   if (!row) throw new Error(`Missing ${name} metadata for workflow mutation`);
   active.command.draft.upsert(name, { ...row, ...patch } as StateRow<N>);
@@ -80,7 +88,6 @@ const defaults = {
   workflows: { status: 'active', currentVersion: 1, controlVersion: 1 },
   workflowVersions: { previousVersionId: null, sourceRunId: null },
   workflowRuns: {
-    coordinatorOwnershipMode: 'timed',
     coordinatorSessionId: null,
     coordinatorBindingGeneration: null,
     coordinatorNativeInstanceId: null,
@@ -88,7 +95,6 @@ const defaults = {
   workflowRunMembers: { reason: null },
   workflowRunInvitations: { messageId: null },
   workflowRunTasks: {
-    claimOwnershipMode: 'timed',
     claimNativeInstanceId: null,
     status: 'pending',
     version: 1,
@@ -98,7 +104,6 @@ const defaults = {
     claimBindingGeneration: null,
     claimGeneration: 0,
     claimTokenHash: null,
-    claimLeaseUntil: null,
     claimRecovery: 0,
     skipReason: null,
     reason: null,
@@ -161,7 +166,7 @@ export async function workflowInsert<N extends WorkflowTable>(
         .values(row as typeof schema.workflowRunEvaluations.$inferInsert);
       break;
   }
-  context.getStore()?.command.draft.upsert(name, row as StateRow<N>);
+  workflowOwnerContext().command.draft.upsert(name, row as StateRow<N>);
 }
 
 export async function workflowPatch<N extends WorkflowTable>(

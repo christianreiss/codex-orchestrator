@@ -71,10 +71,10 @@ describe('Grok engine administration', () => {
     await expect(service.resolveRequestedModel('grok-api-model')).rejects.toMatchObject({ code: 'model_not_found' });
     expect((await app.inject({ method: 'POST', url: '/admin/grok/models/grok-api-model/toggle', payload: { enabled: true } })).statusCode).toBe(422);
     expect((await app.inject({ method: 'POST', url: '/admin/grok/models/grok-4.6/toggle', payload: {} })).statusCode).toBe(422);
-    // The in-memory fake does not enforce MySQL upsert uniqueness; inspect the
-    // real enabled path's write and retain a single persisted setting row.
     await service.setEnabled('grok-4.5', true);
-    expect(db.inserts.at(-1)?.values).toMatchObject({ name: 'grok_models_disabled', version: '' });
+    expect(await service.resolveRequestedModel('grok-4.5')).toBe('grok-4.5');
+    // The fake appends where MySQL upserts: the last row is the stored setting.
+    expect(db.tables.get(versions)?.filter((row) => row.name === 'grok_models_disabled').at(-1)).toMatchObject({ version: '' });
   });
 
   it('renders and persists Grok TOML independently and returns it through both read surfaces', async () => {

@@ -1,5 +1,4 @@
 import { eq, inArray } from 'drizzle-orm';
-import { createHash } from 'node:crypto';
 import {
   adminEvents,
   adminPasskeys,
@@ -11,11 +10,9 @@ import { ConflictError, NotFoundError, UnauthorizedError } from '../../http/erro
 import type { OwnerMutationContext } from './runtime.js';
 import type { PersistenceTransaction } from '../persistence.js';
 import type { StateRow } from './catalog.js';
+import { sha256Hex } from '../../security/hash.js';
 
 export type AdminMetadata = StateRow<'adminUsers'>;
-export function credentialDigest(verifier: string): string {
-  return createHash('sha256').update(verifier).digest('hex');
-}
 export function requireCurrentUser(
   ctx: OwnerMutationContext,
   id: number,
@@ -98,7 +95,7 @@ export function patchAdminUser(
   const next = {
     ...current,
     ...patch,
-    ...(patch.passwordHash !== undefined ? { credentialDigest: credentialDigest(patch.passwordHash) } : {}),
+    ...(patch.passwordHash !== undefined ? { credentialDigest: sha256Hex(patch.passwordHash) } : {}),
   };
   ctx.draft.upsert('adminUsers', next);
   ctx.write(async (tx) => tx.update(adminUsers).set(patch).where(eq(adminUsers.id, id)));
@@ -128,7 +125,7 @@ export async function insertOwnedAdminEvent(
 export function adminAudit(
   ctx: OwnerMutationContext,
   type: string,
-  payload: Record<string, unknown> | (() => Record<string, unknown>),
+  payload: Record<string, unknown> | null | (() => Record<string, unknown>),
   createdAt = new Date().toISOString(),
   hostId: number | null = null,
 ): () => number {

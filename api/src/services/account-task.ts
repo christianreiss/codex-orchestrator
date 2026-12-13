@@ -1,10 +1,29 @@
-import type { Engine } from '../util/engine.js';
+import { ENGINE_CLAUDE, ENGINE_CODEX, type Engine } from '../util/engine.js';
 import { ServiceUnavailableError } from '../http/errors.js';
 import type { ProviderAccountsService } from './provider-accounts.js';
 import type { RunnerValidationService } from './runner-validation.js';
 import type { Database } from '../db/client.js';
-import { assertFleetEngineEnabledForAdmin } from './engine-switch.js';
+import { assertFleetEngineEnabledForAdmin, isFleetEngineEnabled } from './engine-switch.js';
 import { acquireServerAccount } from './server-account-lease.js';
+
+/**
+ * The engine AI assist drafts run on: Codex, or Claude when Codex is switched
+ * off or has no credential. Grok and Kimi need their renewal owner, which
+ * drafts never run on.
+ */
+export async function draftEngine(
+  accounts: ProviderAccountsService | undefined,
+  db: Database | undefined,
+  validation: RunnerValidationService,
+): Promise<Engine> {
+  if (!db) return ENGINE_CODEX;
+  for (const engine of [ENGINE_CODEX, ENGINE_CLAUDE] as const) {
+    if (!(await isFleetEngineEnabled(db, engine))) continue;
+    if (accounts && (await accounts.countLeasable(engine)) > 0) return engine;
+    if (await validation.resolveCanonicalPayload(engine)) return engine;
+  }
+  return ENGINE_CODEX;
+}
 
 /**
  * Reserve and release internal runner work under the same pool rules as every

@@ -1,5 +1,4 @@
 import { persistAuditLog } from './audit-log.js';
-import { executeColdRead } from '../db/fresh-read.js';
 import {
   mutateOwnerState,
   ownerRuntimeFor,
@@ -21,7 +20,7 @@ import type { Json } from '../control-plane/commands.js';
  *
  * Neither holds "everything the fleet knows about X" as a document you can find
  * without already knowing its key. That is what this is: slug-addressed
- * documents up to 1 MiB, chunked and FULLTEXT-indexed, discovered by `list`
+ * documents up to 1 MiB, searched by chunk, discovered by `list`
  * (no query needed) and narrowed by `search`.
  *
  * Scoping note for future readers: `source_host_id` / `source_engine` are
@@ -32,19 +31,18 @@ import type { Json } from '../control-plane/commands.js';
  * apply here either: that reservation exists to push shared state out of
  * host-scoped storage, and this IS shared storage.
  */
-import { and, asc, desc, eq, gt, isNull, like, lte, sql } from 'drizzle-orm';
+import { and, eq, isNull, like, lte } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { sharedMemories, sharedMemoryChunks, sharedMemoryRevisions } from '../db/schema.js';
+import { sharedMemories, sharedMemoryRevisions } from '../db/schema.js';
 import type { Host } from '../db/schema.js';
 import type { Engine } from '../util/engine.js';
 import { ConflictError, NotFoundError, ValidationError } from '../http/errors.js';
-import { isMissingFulltextIndex } from '../util/mysql-fulltext.js';
-import { sha256 } from '../security/hash.js';
 import { nowIso } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { parseTags, sortedLowercase } from './memory-tags.js';
-import { chunkContent, excerptFor, preview, type Chunk } from './shared-memory-chunker.js';
+import { chunkContent, excerptFor, preview } from './shared-memory-chunker.js';
 import { searchOwnedKnowledge } from './runtime-knowledge.js';
+import { sha256Hex } from '../security/hash.js';
 
 /** 1 MiB. Two orders of magnitude above the 32k both other substrates cap at. */
 export const MAX_CONTENT_CHARS = 1_048_576;
@@ -70,20 +68,6 @@ const PREVIEW_FETCH_CHARS = 400;
  * response, and 200 would be a denial of service against the API itself.
  */
 const INCLUDE_CONTENT_MAX = 20;
-/**
- * Caps for the degraded (no FULLTEXT index) search path. It has to substring-
- * scan bodies, so it reads a bounded prefix of each rather than the whole
- * document: 200 × 64 KiB, not 200 × 1 MiB. A match past the prefix is missed,
- * which is an acceptable loss on a path that already reports `degraded: true`.
- */
-const FALLBACK_SCAN_DOCS = 200;
-/**
- * Ceiling on how many pages a search will walk. Tag filtering runs in JS, so
- * without this a tag matching nothing paged through every hit in the corpus,
- * re-running the full MATCH for each page.
- */
-const SEARCH_MAX_PAGES = 5;
-const FALLBACK_PREFIX_CHARS = 65_536;
 
 /**
  * How many recent replaces keep an undo body in the ledger. Older revision rows
@@ -142,6 +126,11 @@ export class SharedMemoriesService {
     private readonly options: { publishEvents?: boolean; ownerContext?: OwnerMutationContext } = {},
   ) {}
 
+  /** The same service working on the draft of a running owner command. */
+  private inside(ctx: OwnerMutationContext): SharedMemoriesService {
+    return new SharedMemoriesService(this.db, { publishEvents: false, ownerContext: ctx });
+  }
+
   // ──────────────────────────────────────────────────────────────────────
   // Reads
   // ──────────────────────────────────────────────────────────────────────
@@ -152,7 +141,7 @@ export class SharedMemoriesService {
    * search terms. The retired `#context` skill disqualified host-scoped
    * `memory_*` for exactly the lack of this call.
    */
-  async list(payload: Record<string, unknown>, host: Host | null = null): Promise<Record<string, unknown>> {
+  async list(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
     const errors: Record<string, string[]> = {};
     const limit = normalizeInt(payload['limit'], 50, 1, 200);
     // Offsetting is applied in JS over the scanned window, so accepting an
@@ -178,22 +167,15 @@ export class SharedMemoriesService {
       (offset + effectiveLimit) * (tags.length > 0 ? 5 : 1) + effectiveLimit,
     );
     const owner = ownerRuntimeFor(this.db);
-    owner?.assertOwner();
-    const rows = owner
-      ? owner.state
+    owner.assertOwner();
+    const rows = owner.state
           .snapshot()
           .table('sharedMemories')
           .all()
           .filter((row) => !row.deletedAt && (prefix === '' || row.slug.startsWith(prefix)))
           .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id - a.id)
           .slice(0, scanCap)
-          .map((row) => ({ ...row, content: row.contentPreview }))
-      : await this.db
-          .select(listColumns())
-          .from(sharedMemories)
-          .where(and(...conditions))
-          .orderBy(desc(sharedMemories.updatedAt), desc(sharedMemories.id))
-          .limit(scanCap);
+          .map((row) => ({ ...row, content: row.contentPreview }));
 
     const items: SharedMemorySummary[] = [];
     let skipped = 0;
@@ -237,7 +219,7 @@ export class SharedMemoriesService {
    * into one entry per document (best score wins) for callers that want a
    * reading list rather than passages.
    */
-  async search(payload: Record<string, unknown>, host: Host | null = null): Promise<Record<string, unknown>> {
+  async search(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
     const errors: Record<string, string[]> = {};
     const query = String(payload['query'] ?? payload['q'] ?? '').trim();
     const limit = normalizeInt(payload['limit'], 10, 1, 50);
@@ -254,7 +236,7 @@ export class SharedMemoriesService {
     if (query === '') {
       // Empty query is a recency listing, not an error — same affordance the
       // other two memory searches give.
-      const listed = (await this.list({ limit, tags: payload['tags'] }, host)) as {
+      const listed = (await this.list({ limit, tags: payload['tags'] })) as {
         memories: SharedMemorySummary[];
       };
       return {
@@ -262,7 +244,6 @@ export class SharedMemoriesService {
         query,
         mode,
         limit,
-        degraded: false,
         count: listed.memories.length,
         matches: listed.memories.map((m) => ({
           slug: m.slug,
@@ -281,99 +262,21 @@ export class SharedMemoriesService {
     }
 
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      const hits = searchOwnedKnowledge(owner.state.snapshot(), query, tags);
-      const matches =
-        mode === 'documents'
-          ? foldToDocuments(hits, query, limit)
-          : hits.slice(0, limit).map((row) => chunkMatch(row, query));
-      return {
-        status: 'ok',
-        query,
-        mode,
-        limit,
-        degraded: false,
-        truncated: false,
-        count: matches.length,
-        matches,
-      };
-    }
-    await this.materializeStandaloneSearch();
-    let degraded = false;
-    // Documents mode needs several chunks per document to pick a winner, so it
-    // pulls a wider net before folding.
-    const perFetch = mode === 'documents' ? limit * 5 : limit * (tags.length > 0 ? 3 : 1);
-
-    const fetchBatch = async (offset: number): Promise<Array<Record<string, unknown>>> => {
-      try {
-        const res = await executeColdRead(
-          this.db,
-          sql`SELECT c.memory_id, c.ordinal, c.heading, c.content AS chunk_content, c.char_start, c.char_end,
-                     m.slug, m.title, m.summary, m.tags, m.content_length, m.chunk_count, m.revision, m.updated_at,
-                     MATCH(c.content, c.heading, c.tags_text) AGAINST (${query} IN NATURAL LANGUAGE MODE) AS score
-                FROM shared_memory_chunks c
-                JOIN shared_memories m ON m.id = c.memory_id AND m.revision = c.revision
-               WHERE m.deleted_at IS NULL
-                 AND MATCH(c.content, c.heading, c.tags_text) AGAINST (${query} IN NATURAL LANGUAGE MODE)
-               ORDER BY score DESC, m.updated_at DESC, c.id DESC
-               LIMIT ${perFetch} OFFSET ${offset}`,
-        );
-        // mysql2 hands back [rows, fields]; drizzle's execute passes that
-        // through for raw SQL. Skipping this unwrap yields zero rows forever.
-        const rows = Array.isArray(res) ? (res[0] as unknown) : (res as unknown);
-        return Array.isArray(rows) ? (rows as Array<Record<string, unknown>>) : [];
-      } catch (err) {
-        // MySQL 1191 "Can't find FULLTEXT index matching the column list". The
-        // index ships in 0006_add_shared_memories.sql, but nothing applies
-        // migrations automatically, so a DB built by `drizzle-kit push` would
-        // otherwise hard-fail every search. Fall back to a bounded substring
-        // scan and tell the caller via `degraded`.
-        if (!isMissingFulltextIndex(err)) throw err;
-        degraded = true;
-        return this.substringFallback(query, perFetch, offset);
-      }
-    };
-
-    const hits: Array<Record<string, unknown>> = [];
-    const distinctDocs = new Set<string>();
-    let offset = 0;
-    let truncated = false;
-    const wanted = mode === 'documents' ? limit * 5 : limit;
-    // Paging is capped. Tag filtering happens here rather than in SQL, so a tag
-    // that matches nothing used to walk the entire hit set one deepening OFFSET
-    // at a time — and each page re-runs the whole MATCH. A bounded number of
-    // pages turns that into a bounded cost with an honest `truncated` flag.
-    for (let page = 0; ; page++) {
-      if (page >= SEARCH_MAX_PAGES) {
-        truncated = true;
-        break;
-      }
-      const batch = await fetchBatch(offset);
-      for (const row of batch) {
-        if (tags.length > 0) {
-          const rowTags = sortedLowercase(parseTags(row['tags'] ?? null));
-          if (!tags.every((t) => rowTags.includes(t))) continue;
-        }
-        hits.push(row);
-        distinctDocs.add(String(row['slug'] ?? ''));
-        if (hits.length >= wanted) break;
-      }
-      // In documents mode the goal is distinct documents, not raw hits: one
-      // chunk-heavy document can otherwise fill the whole window and starve
-      // every other match out of the results.
-      const satisfied =
-        mode === 'documents' ? distinctDocs.size >= limit || hits.length >= wanted : hits.length >= wanted;
-      if (satisfied || batch.length < perFetch) break;
-      offset += perFetch;
-    }
-
+    owner.assertOwner();
+    const hits = searchOwnedKnowledge(owner.state.snapshot(), query, tags);
     const matches =
       mode === 'documents'
         ? foldToDocuments(hits, query, limit)
-        : hits.slice(0, limit).map((r) => chunkMatch(r, query));
-
-    return { status: 'ok', query, mode, limit, degraded, truncated, count: matches.length, matches };
+        : hits.slice(0, limit).map((row) => chunkMatch(row, query));
+    return {
+      status: 'ok',
+      query,
+      mode,
+      limit,
+      truncated: false,
+      count: matches.length,
+      matches,
+    };
   }
 
   /**
@@ -382,7 +285,7 @@ export class SharedMemoriesService {
    * chunk range. `truncated` + `next_offset` let a caller walk a 1 MiB document
    * without ever holding all of it.
    */
-  async read(payload: Record<string, unknown>, host: Host | null = null): Promise<Record<string, unknown>> {
+  async read(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
     const errors: Record<string, string[]> = {};
     const slug = this.normalizeSlug(payload['slug'] ?? payload['id'] ?? payload['key'], errors);
     if (Object.keys(errors).length || !slug) {
@@ -471,14 +374,6 @@ export class SharedMemoriesService {
     host: Host | null = null,
     engine: Engine | null = null,
   ): Promise<Record<string, unknown>> {
-    return this.retryOnWriteRace(() => this.writeOnce(payload, host, engine));
-  }
-
-  private async writeOnce(
-    payload: Record<string, unknown>,
-    host: Host | null,
-    engine: Engine | null,
-  ): Promise<Record<string, unknown>> {
     const errors: Record<string, string[]> = {};
     const slug = this.normalizeSlug(payload['slug'] ?? payload['id'] ?? payload['key'], errors);
     const content = this.normalizeContent(payload['content'] ?? payload['text'], errors);
@@ -492,20 +387,16 @@ export class SharedMemoriesService {
       });
     }
 
-    if (this.options.ownerContext) {
-      const existing = await this.findBySlug(slug, true),
+    const store = async (service: SharedMemoriesService) => {
+      const existing = await service.findBySlug(slug, true),
+        live = existing && existing.deletedAtIsNull ? existing.doc : null,
         expected = payload.expected_sha256;
-      if (
-        typeof expected === 'string' &&
-        expected.trim() &&
-        (existing && existing.deletedAtIsNull ? existing.doc.contentSha256 : null) !== expected.trim()
-      )
+      if (typeof expected === 'string' && expected.trim() && (live?.contentSha256 ?? null) !== expected.trim())
         throw new ConflictError(
-          `shared memory "${slug}" changed since it was read`,
+          `shared memory "${slug}" changed since it was read; re-read before writing`,
           'shared_memory_conflict',
         );
-      const live = existing && existing.deletedAtIsNull ? existing.doc : null;
-      return this.persist({
+      return service.persist({
         slug,
         title: supplied(payload, 'title') ? title : (live?.title ?? title),
         summary: supplied(payload, 'summary') ? summary : (live?.summary ?? summary),
@@ -517,102 +408,17 @@ export class SharedMemoriesService {
         host,
         engine,
       });
-    }
-    const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      const result = (await mutateOwnerState(owner, {
-        kind: 'shared.memory.write',
-        payload: { slug, sha256: sha256(content) },
-        prepare: async (ctx) => {
-          const scoped = new SharedMemoriesService(this.db, { publishEvents: false, ownerContext: ctx }),
-            existing = await scoped.findBySlug(slug, true),
-            expected = payload.expected_sha256;
-          if (
-            typeof expected === 'string' &&
-            expected.trim() &&
-            (existing && existing.deletedAtIsNull ? existing.doc.contentSha256 : null) !== expected.trim()
-          )
-            throw new ConflictError(
-              `shared memory "${slug}" changed since it was read`,
-              'shared_memory_conflict',
-            );
-          const live = existing && existing.deletedAtIsNull ? existing.doc : null;
-          return (await scoped.persist({
-            slug,
-            title: supplied(payload, 'title') ? title : (live?.title ?? title),
-            summary: supplied(payload, 'summary') ? summary : (live?.summary ?? summary),
-            content,
-            tags: supplied(payload, 'tags') ? tags : (live?.tags ?? tags),
-            metadata: supplied(payload, 'metadata') ? metadata : (live?.metadata ?? metadata),
-            existing,
-            op: 'write',
-            host,
-            engine,
-          })) as Json;
-        },
-      })) as Record<string, unknown>;
-      if (result.status !== 'unchanged')
-        this.publish(result.status === 'created' ? 'shared_memory.created' : 'shared_memory.changed', {
-          slug,
-        });
-      return result;
-    }
-
-    // Lock before reading the digest and keep the lock through chunks, parent
-    // and revision writes. A check outside the transaction lets two replaces
-    // accept the same digest; sharing append's lock also protects against an
-    // append that lands while a replacement is checking its expected digest.
-    const { result, id } = await this.db.transaction(async (tx) => {
-      await tx
-        .select({ id: sharedMemories.id })
-        .from(sharedMemories)
-        .where(eq(sharedMemories.slug, slug))
-        .for('update');
-      const scoped = new SharedMemoriesService(tx as unknown as Database, { publishEvents: false });
-      const existing = await scoped.findBySlug(slug, true);
-      const expected = payload['expected_sha256'];
-      if (typeof expected === 'string' && expected.trim() !== '') {
-        const actual = existing && existing.deletedAtIsNull ? existing.doc.contentSha256 : null;
-        if (actual !== expected.trim()) {
-          throw new ConflictError(
-            `shared memory "${slug}" changed since it was read (expected_sha256 ${expected.trim()}, current ${actual ?? 'absent'}); re-read before writing`,
-            'shared_memory_conflict',
-          );
-        }
-      }
-
-      // `write` replaces the BODY. Labels the caller did not supply are carried
-      // over from the stored document rather than reset: the resource surface
-      // (`resources/update shared://{slug}`) can only send text, so blanking
-      // unsupplied fields there silently stripped a document's title, summary,
-      // tags and metadata.
-      const live = existing && existing.deletedAtIsNull ? existing.doc : null;
-      const result = await scoped.persist({
+    };
+    if (this.options.ownerContext) return store(this);
+    const result = (await mutateOwnerState(ownerRuntimeFor(this.db), {
+      kind: 'shared.memory.write',
+      payload: { slug, sha256: sha256Hex(content) },
+      prepare: async (ctx) => (await store(this.inside(ctx))) as Json,
+    })) as Record<string, unknown>;
+    if (result.status !== 'unchanged')
+      this.publish(result.status === 'created' ? 'shared_memory.created' : 'shared_memory.changed', {
         slug,
-        title: supplied(payload, 'title') ? title : (live?.title ?? title),
-        summary: supplied(payload, 'summary') ? summary : (live?.summary ?? summary),
-        content,
-        tags: supplied(payload, 'tags') ? tags : (live?.tags ?? tags),
-        metadata: supplied(payload, 'metadata') ? metadata : (live?.metadata ?? metadata),
-        existing,
-        op: 'write',
-        host,
-        engine,
       });
-      const saved = await tx
-        .select({ id: sharedMemories.id })
-        .from(sharedMemories)
-        .where(eq(sharedMemories.slug, slug))
-        .limit(1);
-      return { result, id: saved[0]?.id };
-    });
-    // Consumers must not re-read a change before the transaction commits.
-    if (result['status'] !== 'unchanged') {
-      this.publish(result['status'] === 'created' ? 'shared_memory.created' : 'shared_memory.changed', {
-        slug,
-        id,
-      });
-    }
     return result;
   }
 
@@ -734,14 +540,6 @@ export class SharedMemoriesService {
     host: Host | null = null,
     engine: Engine | null = null,
   ): Promise<Record<string, unknown>> {
-    return this.retryOnWriteRace(() => this.appendOnce(payload, host, engine));
-  }
-
-  private async appendOnce(
-    payload: Record<string, unknown>,
-    host: Host | null,
-    engine: Engine | null,
-  ): Promise<Record<string, unknown>> {
     const errors: Record<string, string[]> = {};
     const slug = this.normalizeSlug(payload['slug'] ?? payload['id'] ?? payload['key'], errors);
     const addition = this.normalizeContent(payload['content'] ?? payload['text'], errors);
@@ -757,101 +555,21 @@ export class SharedMemoriesService {
       });
     }
 
-    const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      const result = (await mutateOwnerState(owner, {
-        kind: 'shared.memory.append',
-        payload: { slug, sha256: sha256(addition) },
-        prepare: async (ctx) =>
-          new SharedMemoriesService(this.db, { publishEvents: false, ownerContext: ctx }).appendLocked({
-            slug,
-            addition,
-            heading,
-            separator,
-            tags,
-            metadata,
-            payload,
-            host,
-            engine,
-          }) as Promise<Json>,
-      })) as Record<string, unknown>;
-      if (result.status !== 'unchanged')
-        this.publish(result.status === 'created' ? 'shared_memory.created' : 'shared_memory.changed', {
-          slug,
-        });
-      return result;
-    }
-
-    // Everything from here runs inside a transaction that first takes a row
-    // lock on the slug. Append is read-modify-write, so without serialization
-    // two hosts appending at the same time both read the same base, both merge
-    // onto it, and the second UPDATE overwrites the first — no error, one
-    // writer's text simply gone. That is precisely the failure `append` exists
-    // to prevent, and it is the behavior the tool description promises.
-    // An absent slug takes a gap lock; competing inserts can deadlock while
-    // upgrading it, so retryOnWriteRace retries the rolled-back transaction.
-    return this.db.transaction(async (tx) => {
-      await tx
-        .select({ id: sharedMemories.id })
-        .from(sharedMemories)
-        .where(eq(sharedMemories.slug, slug))
-        .for('update');
-      const scoped = new SharedMemoriesService(tx as unknown as Database);
-      return scoped.appendLocked({
+    const input = { slug, addition, heading, separator, tags, metadata, payload, host, engine };
+    if (this.options.ownerContext) return this.appendLocked(input);
+    const result = (await mutateOwnerState(ownerRuntimeFor(this.db), {
+      kind: 'shared.memory.append',
+      payload: { slug, sha256: sha256Hex(addition) },
+      prepare: async (ctx) => (await this.inside(ctx).appendLocked(input)) as Json,
+    })) as Record<string, unknown>;
+    if (result.status !== 'unchanged')
+      this.publish(result.status === 'created' ? 'shared_memory.created' : 'shared_memory.changed', {
         slug,
-        addition,
-        heading,
-        separator,
-        tags,
-        metadata,
-        payload,
-        host,
-        engine,
       });
-    });
+    return result;
   }
 
-  /**
-   * Transaction seam for callers that already hold `shared_memories.slug`'s
-   * row/gap lock. Keeping the merge here means admin lifecycle writes use the
-   * exact same chunk/revision machinery as MCP append without nesting another
-   * transaction or publishing before the outer transaction commits.
-   */
-  async appendOwned(
-    context: OwnerMutationContext,
-    payload: Record<string, unknown>,
-    host: Host | null = null,
-    engine: Engine | null = null,
-  ): Promise<Record<string, unknown>> {
-    return new SharedMemoriesService(this.db, {
-      publishEvents: false,
-      ownerContext: context,
-    }).appendAlreadyLocked(payload, host, engine);
-  }
-
-  async appendAlreadyLocked(
-    payload: Record<string, unknown>,
-    host: Host | null = null,
-    engine: Engine | null = null,
-  ): Promise<Record<string, unknown>> {
-    const errors: Record<string, string[]> = {};
-    const slug = this.normalizeSlug(payload['slug'] ?? payload['id'] ?? payload['key'], errors);
-    const addition = this.normalizeContent(payload['content'] ?? payload['text'], errors);
-    const tags = this.normalizeTags(payload['tags'], errors);
-    const metadata = this.normalizeMetadata(payload['metadata'], errors);
-    const headingRaw = payload['heading'];
-    const heading = typeof headingRaw === 'string' && headingRaw.trim() !== '' ? headingRaw.trim() : null;
-    const separatorRaw = payload['separator'];
-    const separator = typeof separatorRaw === 'string' ? separatorRaw : '\n\n';
-    if (Object.keys(errors).length || slug === null || addition === null) {
-      throw new ValidationError('Validation failed', {
-        extra: { errors: Object.keys(errors).length ? errors : { slug: ['slug is required'] } },
-      });
-    }
-    return this.appendLocked({ slug, addition, heading, separator, tags, metadata, payload, host, engine });
-  }
-
-  /** The merge itself, already serialized by `appendOnce`'s row lock. */
+  /** The merge itself, inside the owner command. */
   private async appendLocked(input: {
     slug: string;
     addition: string;
@@ -921,145 +639,55 @@ export class SharedMemoriesService {
     }
 
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      const result = (await mutateOwnerState(owner, {
-        kind: 'shared.memory.delete',
-        payload: { slug },
-        prepare: (ctx) => {
-          const row = ctx.snapshot.table('sharedMemories').by('slug', slug)[0],
-            now = nowIso(),
-            status = !row || row.deletedAt ? 'missing' : 'deleted';
-          if (row && !row.deletedAt) {
-            const revision = Math.max(row.highestRevision, row.revision) + 1;
-            stageUpdate(ctx, 'sharedMemories', row.id, { deletedAt: now, updatedAt: now, revision });
-            ctx.draft.upsert('sharedMemories', {
-              ...ctx.draft.table('sharedMemories').get(row.id)!,
-              highestRevision: revision,
-            });
-            ctx.write(async (tx) => {
-              await tx.delete(sharedMemoryChunks).where(eq(sharedMemoryChunks.memoryId, row.id));
-              await tx
-                .insert(sharedMemoryRevisions)
-                .values({
-                  memoryId: row.id,
-                  revision,
-                  op: 'delete',
-                  contentSha256: row.contentSha256,
-                  contentLength: 0,
-                  deltaLength: -row.contentLength,
-                  sourceHostId: host?.id ?? null,
-                  sourceEngine: engine,
-                  note: null,
-                  prevContent: null,
-                  createdAt: now,
-                });
-            });
-          }
-          ctx.write(async (tx) =>
-            persistAuditLog(tx, {
-              hostId: host?.id ?? null,
-              action: 'shared_memory.delete',
-              details: JSON.stringify({ slug, status }),
-              createdAt: now,
-              engine: null,
-            }),
-          );
-          return { status, slug };
-        },
-      })) as Record<string, unknown>;
-      if (result.status === 'deleted') {
-        this.publish('shared_memory.deleted', { slug });
-        this.publish('shared_memory.changed', { slug });
-      }
-      return result;
+    const result = (await mutateOwnerState(owner, {
+      kind: 'shared.memory.delete',
+      payload: { slug },
+      prepare: (ctx) => {
+        const row = ctx.snapshot.table('sharedMemories').by('slug', slug)[0],
+          now = nowIso(),
+          status = !row || row.deletedAt ? 'missing' : 'deleted';
+        if (row && !row.deletedAt) {
+          const revision = Math.max(row.highestRevision, row.revision) + 1;
+          stageUpdate(ctx, 'sharedMemories', row.id, { deletedAt: now, updatedAt: now, revision });
+          ctx.draft.upsert('sharedMemories', {
+            ...ctx.draft.table('sharedMemories').get(row.id)!,
+            highestRevision: revision,
+          });
+          ctx.write(async (tx) => {
+            await tx
+              .insert(sharedMemoryRevisions)
+              .values({
+                memoryId: row.id,
+                revision,
+                op: 'delete',
+                contentSha256: row.contentSha256,
+                contentLength: 0,
+                deltaLength: -row.contentLength,
+                sourceHostId: host?.id ?? null,
+                sourceEngine: engine,
+                note: null,
+                prevContent: null,
+                createdAt: now,
+              });
+          });
+        }
+        ctx.write(async (tx) =>
+          persistAuditLog(tx, {
+            hostId: host?.id ?? null,
+            action: 'shared_memory.delete',
+            details: JSON.stringify({ slug, status }),
+            createdAt: now,
+            engine: null,
+          }),
+        );
+        return { status, slug };
+      },
+    })) as Record<string, unknown>;
+    if (result.status === 'deleted') {
+      this.publish('shared_memory.deleted', { slug });
+      this.publish('shared_memory.changed', { slug });
     }
-
-    const doc = await this.findBySlug(slug);
-    if (!doc) {
-      await this.recordLog(host, 'shared_memory.delete', { slug, status: 'missing' });
-      return { status: 'missing', slug };
-    }
-
-    const now = nowIso();
-    const revision = doc.revision + 1;
-    // The revision counter has to advance on the row too, not just in the
-    // ledger: a soft delete leaves the slug in place, so the next write revives
-    // this same row and computes its revision from it. Leaving the row at N
-    // while the ledger already holds N+1 makes that revive collide on
-    // uniq_shared_memory_revision and fail the write outright.
-    await this.db
-      .update(sharedMemories)
-      .set({ deletedAt: now, updatedAt: now, revision })
-      .where(eq(sharedMemories.id, doc.id));
-    // Chunks are pure derived data; drop them so a soft-deleted document stops
-    // consuming FULLTEXT index space and can never surface in a search.
-    await this.db.delete(sharedMemoryChunks).where(eq(sharedMemoryChunks.memoryId, doc.id));
-    await this.recordRevision(
-      doc.id,
-      revision,
-      'delete',
-      doc.contentSha256,
-      0,
-      -doc.contentLength,
-      host,
-      engine,
-    );
-    await this.recordLog(host, 'shared_memory.delete', { slug, status: 'deleted' });
-    this.publish('shared_memory.deleted', { slug, id: doc.id });
-    this.publish('shared_memory.changed', { slug, id: doc.id });
-    return { status: 'deleted', slug };
-  }
-
-  // ──────────────────────────────────────────────────────────────────────
-  // Admin
-  // ──────────────────────────────────────────────────────────────────────
-
-  /**
-   * Undo a replace by putting back the body the document had before it.
-   *
-   * This is the counterpart to telling agents to rewrite stale records: the
-   * instruction is only safe because the mistake is reversible. Restoring writes
-   * a NEW revision rather than rewinding the counter — the ledger stays
-   * append-only, and the restore is itself undoable.
-   */
-  async restore(
-    payload: Record<string, unknown>,
-    host: Host | null = null,
-    engine: Engine | null = null,
-  ): Promise<Record<string, unknown>> {
-    const errors: Record<string, string[]> = {};
-    const slug = this.normalizeSlug(payload['slug'] ?? payload['id'], errors);
-    if (Object.keys(errors).length || !slug) {
-      throw new ValidationError('Validation failed', {
-        extra: { errors: Object.keys(errors).length ? errors : { slug: ['slug is required'] } },
-      });
-    }
-    // Include soft-deleted: restoring the body of a document someone deleted is
-    // exactly as valid as undoing a bad replace, and `write` revives the row.
-    const found = await this.findBySlug(slug, true);
-    if (!found) throw new NotFoundError('Shared memory not found', 'shared_memory_not_found');
-    const doc = found.doc;
-
-    const target = normalizeInt(payload['revision'], doc.revision, 1, Number.MAX_SAFE_INTEGER);
-    const rows = await this.db
-      .select()
-      .from(sharedMemoryRevisions)
-      .where(and(eq(sharedMemoryRevisions.memoryId, doc.id), eq(sharedMemoryRevisions.revision, target)))
-      .limit(1);
-    const prev = rows[0]?.prevContent ?? null;
-    if (prev === null) {
-      throw new ValidationError('That revision has no restorable body', {
-        extra: {
-          errors: {
-            revision: [
-              `revision ${target} kept no prior body (only the newest ${PREV_CONTENT_KEEP} replaces do)`,
-            ],
-          },
-        },
-      });
-    }
-
-    return this.write({ slug, content: prev }, host, engine);
+    return result;
   }
 
   // ──────────────────────────────────────────────────────────────────────
@@ -1074,21 +702,12 @@ export class SharedMemoriesService {
    */
   async listRecent(limit = 20): Promise<SharedMemorySummary[]> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      return [...owner.state.snapshot().table('sharedMemories').all()]
-        .filter((row) => !row.deletedAt)
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id - a.id)
-        .slice(0, Math.max(1, Math.min(200, limit)))
-        .map((row) => this.summarize(hydrate({ ...row, content: row.contentPreview }), false));
-    }
-    const rows = await this.db
-      .select(listColumns())
-      .from(sharedMemories)
-      .where(isNull(sharedMemories.deletedAt))
-      .orderBy(desc(sharedMemories.updatedAt), desc(sharedMemories.id))
-      .limit(Math.max(1, Math.min(200, limit)));
-    return rows.map((r) => this.summarize(hydrate(r as unknown as Record<string, unknown>), false));
+    owner.assertOwner();
+    return [...owner.state.snapshot().table('sharedMemories').all()]
+      .filter((row) => !row.deletedAt)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id - a.id)
+      .slice(0, Math.max(1, Math.min(200, limit)))
+      .map((row) => this.summarize(hydrate({ ...row, content: row.contentPreview }), false));
   }
 
   async readForResource(slug: string): Promise<{ summary: SharedMemorySummary; content: string } | null> {
@@ -1119,7 +738,7 @@ export class SharedMemoriesService {
   }): Promise<Record<string, unknown>> {
     const { slug, content, tags, metadata, existing, op, host, engine } = input;
     const now = nowIso();
-    const digest = sha256(content);
+    const digest = sha256Hex(content);
     const tagsText = tags.length > 0 ? tags.join(' ') : null;
     const live = existing && existing.deletedAtIsNull ? existing.doc : null;
 
@@ -1140,342 +759,100 @@ export class SharedMemoriesService {
       };
     }
 
-    const ownerContext = this.options.ownerContext;
-    if (ownerContext) {
-      const ctx = ownerContext,
-        chunks = chunkContent(content),
-        prior = ctx.draft.table('sharedMemories').by('slug', slug)[0],
-        revision = Math.max(prior?.highestRevision ?? 0, prior?.revision ?? 0) + 1;
-      const status = live ? (op === 'append' ? 'appended' : 'updated') : 'created',
-        resolvedOp = op === 'append' ? 'append' : live ? 'replace' : 'create';
-      let memoryId = prior?.id ?? 0;
-      const values = {
-        slug,
-        title: input.title,
-        summary: input.summary,
-        content,
-        contentSha256: digest,
-        contentLength: content.length,
-        chunkIndexPending: 1,
-        chunkCount: chunks.length,
-        revision,
-        metadata,
-        tags: tags.length ? tags : null,
-        tagsText,
-        sourceHostId: host?.id ?? null,
-        sourceEngine: engine,
-        updatedAt: now,
-        deletedAt: null,
-      };
-      if (prior) {
-        stageUpdate(ctx, 'sharedMemories', prior.id, values);
+    const ctx = this.options.ownerContext!,
+      chunks = chunkContent(content),
+      prior = ctx.draft.table('sharedMemories').by('slug', slug)[0],
+      revision = Math.max(prior?.highestRevision ?? 0, prior?.revision ?? 0) + 1;
+    const status = live ? (op === 'append' ? 'appended' : 'updated') : 'created',
+      resolvedOp = op === 'append' ? 'append' : live ? 'replace' : 'create';
+    let memoryId = prior?.id ?? 0;
+    const values = {
+      slug,
+      title: input.title,
+      summary: input.summary,
+      content,
+      contentSha256: digest,
+      contentLength: content.length,
+      chunkCount: chunks.length,
+      revision,
+      metadata,
+      tags: tags.length ? tags : null,
+      tagsText,
+      sourceHostId: host?.id ?? null,
+      sourceEngine: engine,
+      updatedAt: now,
+      deletedAt: null,
+    };
+    if (prior) {
+      stageUpdate(ctx, 'sharedMemories', prior.id, values);
+      ctx.draft.upsert('sharedMemories', {
+        ...ctx.draft.table('sharedMemories').get(prior.id)!,
+        highestRevision: revision,
+        contentPreview: content.slice(0, PREVIEW_FETCH_CHARS),
+      });
+    } else
+      ctx.write(async (tx) => {
+        const row = { ...values, createdAt: now },
+          inserted = await tx.insert(sharedMemories).values(row);
+        memoryId = readInsertId(inserted) ?? 0;
+        if (!memoryId) throw new Error('Shared memory insert returned no identity');
         ctx.draft.upsert('sharedMemories', {
-          ...ctx.draft.table('sharedMemories').get(prior.id)!,
+          id: memoryId,
+          ...row,
           highestRevision: revision,
           contentPreview: content.slice(0, PREVIEW_FETCH_CHARS),
         });
-      } else
-        ctx.write(async (tx) => {
-          const row = { ...values, createdAt: now },
-            inserted = await tx.insert(sharedMemories).values(row);
-          memoryId = readInsertId(inserted) ?? 0;
-          if (!memoryId) throw new Error('Shared memory insert returned no identity');
-          ctx.draft.upsert('sharedMemories', {
-            id: memoryId,
-            ...row,
-            highestRevision: revision,
-            contentPreview: content.slice(0, PREVIEW_FETCH_CHARS),
-          });
-        });
-      ctx.write(async (tx) => {
-        // A pre-owner or standalone SQL index can hold old text. Discard it once on transition.
-        if (prior && !prior.chunkIndexPending)
-          await tx.delete(sharedMemoryChunks).where(eq(sharedMemoryChunks.memoryId, memoryId));
-        await tx
-          .insert(sharedMemoryRevisions)
-          .values({
-            memoryId,
-            revision,
-            op: resolvedOp,
-            contentSha256: digest,
-            contentLength: content.length,
-            deltaLength: content.length - (live?.contentLength ?? 0),
-            sourceHostId: host?.id ?? null,
-            sourceEngine: engine,
-            note: null,
-            prevContent: resolvedOp === 'replace' ? (live?.content ?? null) : null,
-            createdAt: now,
-          });
-        if (resolvedOp === 'replace' && revision > PREV_CONTENT_KEEP)
-          await tx
-            .update(sharedMemoryRevisions)
-            .set({ prevContent: null })
-            .where(
-              and(
-                eq(sharedMemoryRevisions.memoryId, memoryId),
-                lte(sharedMemoryRevisions.revision, revision - PREV_CONTENT_KEEP),
-              ),
-            );
-        await persistAuditLog(tx, {
-          hostId: host?.id ?? null,
-          action: `shared_memory.${op}`,
-          details: JSON.stringify({
-            slug,
-            status,
-            revision,
-            content_length: content.length,
-            chunks: chunks.length,
-            tags: tags.length,
-          }),
-          createdAt: now,
-          engine: null,
-        });
       });
-      // Summary carries no database-generated identity, so it can be prepared now.
-      const doc = hydrate({ id: memoryId, ...values, createdAt: prior?.createdAt ?? now });
-      return {
-        status,
-        slug,
-        revision,
-        appended_chars: input.appendedChars ?? null,
-        memory: this.summarize(doc, false),
-      };
-    }
-    const chunks = chunkContent(content);
-    let memoryId: number;
-    let revision: number;
-    let status: 'created' | 'updated' | 'appended';
-
-    if (existing) {
-      memoryId = existing.doc.id;
-      // The next revision has to clear every number already used anywhere, not
-      // just the one on the parent row. A write that died partway leaves chunk
-      // rows at a revision the parent never adopted, and the delete ledger can
-      // sit ahead of the row too; reusing either number collides on a unique
-      // key and — before this — wedged the slug so that EVERY later write to it
-      // failed forever.
-      revision = (await this.highestRevision(memoryId, existing.doc.revision)) + 1;
-      status = live ? (op === 'append' ? 'appended' : 'updated') : 'created';
-      // Chunks for the new revision go in BEFORE the parent flips to it: reads
-      // join on `chunk.revision = memory.revision`, so until that update lands
-      // the new rows are invisible and the old document stays whole. A crash in
-      // between leaves orphan rows, never a half-updated document.
-      await this.writeChunks(memoryId, revision, chunks, tagsText, now);
-      await this.db
-        .update(sharedMemories)
-        .set({
-          title: input.title,
-          summary: input.summary,
-          content,
+    ctx.write(async (tx) => {
+      await tx
+        .insert(sharedMemoryRevisions)
+        .values({
+          memoryId,
+          revision,
+          op: resolvedOp,
           contentSha256: digest,
           contentLength: content.length,
-          chunkCount: chunks.length,
-          chunkIndexPending: 0,
-          revision,
-          metadata,
-          tags: tags.length > 0 ? tags : null,
-          tagsText,
+          deltaLength: content.length - (live?.contentLength ?? 0),
           sourceHostId: host?.id ?? null,
-          sourceEngine: engine ?? null,
-          updatedAt: now,
-          deletedAt: null,
-        })
-        .where(eq(sharedMemories.id, memoryId));
-    } else {
-      revision = 1;
-      status = 'created';
-      const res = await this.db.insert(sharedMemories).values({
-        slug,
-        title: input.title,
-        summary: input.summary,
-        content,
-        contentSha256: digest,
-        contentLength: content.length,
-        chunkCount: chunks.length,
-          chunkIndexPending: 0,
-        revision,
-        metadata,
-        tags: tags.length > 0 ? tags : null,
-        tagsText,
-        sourceHostId: host?.id ?? null,
-        sourceEngine: engine ?? null,
+          sourceEngine: engine,
+          note: null,
+          prevContent: resolvedOp === 'replace' ? (live?.content ?? null) : null,
+          createdAt: now,
+        });
+      if (resolvedOp === 'replace' && revision > PREV_CONTENT_KEEP)
+        await tx
+          .update(sharedMemoryRevisions)
+          .set({ prevContent: null })
+          .where(
+            and(
+              eq(sharedMemoryRevisions.memoryId, memoryId),
+              lte(sharedMemoryRevisions.revision, revision - PREV_CONTENT_KEEP),
+            ),
+          );
+      await persistAuditLog(tx, {
+        hostId: host?.id ?? null,
+        action: `shared_memory.${op}`,
+        details: JSON.stringify({
+          slug,
+          status,
+          revision,
+          content_length: content.length,
+          chunks: chunks.length,
+          tags: tags.length,
+        }),
         createdAt: now,
-        updatedAt: now,
-        deletedAt: null,
+        engine: null,
       });
-      const insertId = readInsertId(res);
-      if (insertId !== null) {
-        memoryId = insertId;
-      } else {
-        const back = await this.findBySlug(slug);
-        if (!back) throw new Error('shared memory insert did not persist');
-        memoryId = back.id;
-      }
-      await this.writeChunks(memoryId, revision, chunks, tagsText, now);
-    }
-
-    await this.dropStaleChunks(memoryId, revision);
-
-    const delta = content.length - (live?.contentLength ?? 0);
-    // The PRIOR body rides along on a replace, so the write that clobbers a
-    // document also records how to undo itself. Not on append (nothing is lost)
-    // and not on create (there was nothing before).
-    const resolvedOp = op === 'append' ? 'append' : live ? 'replace' : 'create';
-    await this.recordRevision(
-      memoryId,
-      revision,
-      resolvedOp,
-      digest,
-      content.length,
-      delta,
-      host,
-      engine,
-      resolvedOp === 'replace' ? (live?.content ?? null) : null,
-    );
-    if (resolvedOp === 'replace') await this.prunePrevContent(memoryId, revision);
-    await this.recordLog(host, `shared_memory.${op}`, {
-      slug,
-      status,
-      revision,
-      content_length: content.length,
-      chunks: chunks.length,
-      tags: tags.length,
     });
-    this.publish(status === 'created' ? 'shared_memory.created' : 'shared_memory.changed', {
-      slug,
-      id: memoryId,
-    });
-
-    const saved = await this.findBySlug(slug);
+    // Summary carries no database-generated identity, so it can be prepared now.
+    const doc = hydrate({ id: memoryId, ...values, createdAt: prior?.createdAt ?? now });
     return {
       status,
       slug,
       revision,
       appended_chars: input.appendedChars ?? null,
-      memory: saved ? this.summarize(saved, false) : null,
+      memory: this.summarize(doc, false),
     };
-  }
-
-  /**
-   * Highest revision number this document has ever used, across the parent row,
-   * any leftover chunk rows, and the revision ledger. Cheap: both children are
-   * indexed on `memory_id`, and a healthy document has one chunk revision and a
-   * short ledger.
-   */
-  private async highestRevision(memoryId: number, parentRevision: number): Promise<number> {
-    const [chunkRows, ledgerRows] = await Promise.all([
-      this.db
-        .select({ revision: sharedMemoryChunks.revision })
-        .from(sharedMemoryChunks)
-        .where(eq(sharedMemoryChunks.memoryId, memoryId)),
-      this.db
-        .select({ revision: sharedMemoryRevisions.revision })
-        .from(sharedMemoryRevisions)
-        .where(eq(sharedMemoryRevisions.memoryId, memoryId)),
-    ]);
-    let highest = parentRevision;
-    for (const row of [...chunkRows, ...ledgerRows]) {
-      const rev = Number((row as { revision?: unknown }).revision);
-      if (Number.isFinite(rev) && rev > highest) highest = rev;
-    }
-    return highest;
-  }
-
-  /** Standalone FULLTEXT readers materialize only owner-written revisions, from the canonical
-   * document. One row lock serializes competing searches/writes. Directory scans carry IDs only. */
-  private async materializeStandaloneSearch(): Promise<void> {
-    let afterId = 0;
-    for (;;) {
-      const page = await this.db.select({ id: sharedMemories.id }).from(sharedMemories)
-        .where(and(eq(sharedMemories.chunkIndexPending, 1), isNull(sharedMemories.deletedAt), gt(sharedMemories.id, afterId)))
-        .orderBy(asc(sharedMemories.id)).limit(32);
-      if (!page.length) return;
-      for (const { id } of page) {
-        await this.db.transaction(async tx => {
-          const [doc] = await tx.select({
-            revision: sharedMemories.revision, content: sharedMemories.content, tagsText: sharedMemories.tagsText,
-            updatedAt: sharedMemories.updatedAt,
-          }).from(sharedMemories).where(and(eq(sharedMemories.id, id),
-            eq(sharedMemories.chunkIndexPending, 1), isNull(sharedMemories.deletedAt))).limit(1).for('update');
-          if (!doc) return;
-          const scoped = new SharedMemoriesService(tx as unknown as Database);
-          await tx.delete(sharedMemoryChunks).where(eq(sharedMemoryChunks.memoryId, id));
-          await scoped.writeChunks(id, doc.revision, chunkContent(doc.content), doc.tagsText, doc.updatedAt);
-          await tx.update(sharedMemories).set({ chunkIndexPending: 0 }).where(eq(sharedMemories.id, id));
-        });
-      }
-      if (page.length < 32) return;
-      afterId = page.at(-1)!.id;
-    }
-  }
-
-  private async writeChunks(
-    memoryId: number,
-    revision: number,
-    chunks: Chunk[],
-    tagsText: string | null,
-    now: string,
-  ): Promise<void> {
-    const rows = chunks.map((c) => ({
-      memoryId,
-      revision,
-      ordinal: c.ordinal,
-      heading: c.heading,
-      content: c.content,
-      charStart: c.charStart,
-      charEnd: c.charEnd,
-      tagsText,
-      createdAt: now,
-    }));
-    // Batched so a 500-chunk document does not become one oversized packet.
-    const BATCH = 100;
-    for (let i = 0; i < rows.length; i += BATCH) {
-      await this.db.insert(sharedMemoryChunks).values(rows.slice(i, i + BATCH));
-    }
-  }
-
-  /**
-   * Competing creates can hit a duplicate slug or deadlock while upgrading
-   * their gap locks to insert. Retry the entire rolled-back transaction so an
-   * append merges onto the winner's text and a replace rechecks its digest.
-   * Attempts are bounded; unrelated database errors are never retried.
-   */
-  private async retryOnWriteRace<T>(run: () => Promise<T>): Promise<T> {
-    let lastErr: unknown;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        return await run();
-      } catch (err) {
-        if (!isWriteRace(err)) throw err;
-        lastErr = err;
-      }
-    }
-    throw lastErr;
-  }
-
-  /**
-   * Remove chunks left behind by earlier revisions. Deletes are issued one
-   * revision at a time with plain equality predicates rather than a single
-   * `revision <> current`, because equality is what both MySQL and the test
-   * fakes agree on — a predicate the fake cannot decode is silently dropped,
-   * which here would mean deleting the chunks that were just written.
-   * Normally there is exactly one stale revision, so this is one extra DELETE.
-   */
-  private async dropStaleChunks(memoryId: number, currentRevision: number): Promise<void> {
-    const rows = await this.db
-      .select({ revision: sharedMemoryChunks.revision })
-      .from(sharedMemoryChunks)
-      .where(eq(sharedMemoryChunks.memoryId, memoryId));
-    const stale = new Set<number>();
-    for (const r of rows) {
-      const rev = Number((r as { revision?: unknown }).revision);
-      if (Number.isFinite(rev) && rev !== currentRevision) stale.add(rev);
-    }
-    for (const rev of stale) {
-      await this.db
-        .delete(sharedMemoryChunks)
-        .where(and(eq(sharedMemoryChunks.memoryId, memoryId), eq(sharedMemoryChunks.revision, rev)));
-    }
   }
 
   private async chunkSpan(
@@ -1488,60 +865,6 @@ export class SharedMemoriesService {
     return chunks.length ? { start: chunks[0]!.charStart, end: chunks.at(-1)!.charEnd } : null;
   }
 
-  /**
-   * Search path for a database whose FULLTEXT index never got created. The
-   * project-memory equivalent scans every row in the project, which is bounded
-   * by project size; this corpus is fleet-wide and holds 1 MiB documents, so an
-   * unbounded scan would trade a missing index for an out-of-memory. Hence the
-   * document and byte caps — a degraded search is explicitly best-effort, and
-   * `degraded: true` in the response says so.
-   */
-  private async substringFallback(
-    query: string,
-    limit: number,
-    offset: number,
-  ): Promise<Array<Record<string, unknown>>> {
-    const needle = query.toLowerCase();
-    const docs = await this.db
-      .select(listColumns(FALLBACK_PREFIX_CHARS))
-      .from(sharedMemories)
-      .where(isNull(sharedMemories.deletedAt))
-      .orderBy(desc(sharedMemories.updatedAt), desc(sharedMemories.id))
-      .limit(FALLBACK_SCAN_DOCS);
-
-    const out: Array<Record<string, unknown>> = [];
-    for (const raw of docs) {
-      const doc = hydrate(raw as unknown as Record<string, unknown>);
-      const idx = doc.content.toLowerCase().indexOf(needle);
-      const inTags = doc.tags.some((t) => t.toLowerCase().includes(needle));
-      const inTitle = doc.title.toLowerCase().includes(needle);
-      if (idx === -1 && !inTags && !inTitle) continue;
-      // Re-derive the chunk the hit lands in rather than querying the chunk
-      // table: chunking is pure, so the same content yields the same boundaries.
-      const chunks = chunkContent(doc.content);
-      const hitAt = idx === -1 ? 0 : idx;
-      const chunk = chunks.find((c) => hitAt >= c.charStart && hitAt < c.charEnd) ?? chunks[0]!;
-      out.push({
-        memory_id: doc.id,
-        ordinal: chunk.ordinal,
-        heading: chunk.heading,
-        chunk_content: chunk.content,
-        char_start: chunk.charStart,
-        char_end: chunk.charEnd,
-        slug: doc.slug,
-        title: doc.title,
-        summary: doc.summary,
-        tags: doc.tags,
-        content_length: doc.contentLength,
-        chunk_count: doc.chunkCount,
-        revision: doc.revision,
-        updated_at: doc.updatedAt,
-        score: null,
-      });
-    }
-    return out.slice(offset, offset + limit);
-  }
-
   private async findBySlug(slug: string): Promise<DocRow | null>;
   private async findBySlug(
     slug: string,
@@ -1552,40 +875,24 @@ export class SharedMemoriesService {
     includeDeleted = false,
   ): Promise<DocRow | { doc: DocRow; deletedAtIsNull: boolean } | null> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      const state = this.options.ownerContext?.draft.view() ?? owner.state.snapshot(),
-        metadata = state.table('sharedMemories').by('slug', slug)[0];
-      if (!metadata || (!includeDeleted && metadata.deletedAt)) return null;
-      const content = state.content('sharedMemories', metadata.id, 'content');
-      if (typeof content !== 'string') throw new Error('Current knowledge body missing from owner state');
-      const doc = hydrate({ ...metadata, content });
-      return includeDeleted ? { doc, deletedAtIsNull: !metadata.deletedAt } : doc;
-    }
-    const rows = await this.db.select().from(sharedMemories).where(eq(sharedMemories.slug, slug)).limit(1);
-    const row = rows[0];
-    if (!row) return null;
-    const doc = hydrate(row as unknown as Record<string, unknown>);
-    if (includeDeleted)
-      return { doc, deletedAtIsNull: row.deletedAt === null || row.deletedAt === undefined };
-    return row.deletedAt ? null : doc;
+    owner.assertOwner();
+    const state = this.options.ownerContext?.draft.view() ?? owner.state.snapshot(),
+      metadata = state.table('sharedMemories').by('slug', slug)[0];
+    if (!metadata || (!includeDeleted && metadata.deletedAt)) return null;
+    const content = state.content('sharedMemories', metadata.id, 'content');
+    if (typeof content !== 'string') throw new Error('Current knowledge body missing from owner state');
+    const doc = hydrate({ ...metadata, content });
+    return includeDeleted ? { doc, deletedAtIsNull: !metadata.deletedAt } : doc;
   }
 
   private async countLive(): Promise<number> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      return owner.state
-        .snapshot()
-        .table('sharedMemories')
-        .all()
-        .filter((row) => !row.deletedAt).length;
-    }
-    const rows = await this.db
-      .select({ c: sql<number>`count(*)` })
-      .from(sharedMemories)
-      .where(isNull(sharedMemories.deletedAt));
-    return Number(rows[0]?.c ?? 0);
+    owner.assertOwner();
+    return owner.state
+      .snapshot()
+      .table('sharedMemories')
+      .all()
+      .filter((row) => !row.deletedAt).length;
   }
 
   private summarize(doc: DocRow, includeContent: boolean): SharedMemorySummary {
@@ -1614,61 +921,6 @@ export class SharedMemoriesService {
     };
     if (includeContent) (out as SharedMemorySummary & { content: string }).content = doc.content;
     return out;
-  }
-
-  private async recordRevision(
-    memoryId: number,
-    revision: number,
-    op: string,
-    digest: string,
-    contentLength: number,
-    delta: number,
-    host: Host | null,
-    engine: Engine | null,
-    prevContent: string | null = null,
-  ): Promise<void> {
-    await this.db.insert(sharedMemoryRevisions).values({
-      memoryId,
-      revision,
-      op,
-      contentSha256: digest,
-      contentLength,
-      deltaLength: delta,
-      sourceHostId: host?.id ?? null,
-      sourceEngine: engine ?? null,
-      note: null,
-      prevContent,
-      createdAt: nowIso(),
-    });
-  }
-
-  /**
-   * Keep undo bodies for the most recent replaces only. A 1 MiB document rewritten
-   * daily would otherwise grow an unbounded pile of full copies in the ledger,
-   * which is the exact cost 0006 avoided by keeping it metadata-only. Clearing the
-   * text leaves the attribution row intact.
-   */
-  private async prunePrevContent(memoryId: number, currentRevision: number): Promise<void> {
-    const cutoff = currentRevision - PREV_CONTENT_KEEP;
-    if (cutoff < 1) return;
-    await this.db
-      .update(sharedMemoryRevisions)
-      .set({ prevContent: null })
-      .where(and(eq(sharedMemoryRevisions.memoryId, memoryId), lte(sharedMemoryRevisions.revision, cutoff)));
-  }
-
-  private async recordLog(
-    host: Host | null,
-    action: string,
-    details: Record<string, unknown>,
-  ): Promise<void> {
-    await persistAuditLog(this.db, {
-      hostId: host?.id ?? null,
-      action,
-      details: JSON.stringify(details),
-      createdAt: nowIso(),
-      engine: null,
-    });
   }
 
   private publish(type: string, payload: Record<string, unknown>): void {
@@ -1804,38 +1056,6 @@ export class SharedMemoriesService {
 }
 
 // ── module-local helpers ─────────────────────────────────────────────────
-
-/**
- * Column list for any read that does not need the body. `content` is LONGTEXT
- * capped at 1 MiB, so selecting it to build a preview is the difference between
- * a few hundred kilobytes and a couple of gigabytes on a wide scan. The
- * `content` alias carries a bounded prefix instead, which `hydrate` treats as
- * the body — every consumer of these rows is preview-only.
- *
- * Note for the test fakes: `db-fake` ignores the projection argument entirely
- * and hands back whole seeded rows, so unit tests see the full `content` and
- * cannot detect a projection mistake here. The DB-gated suite asserts that a
- * summary-less document still gets a non-empty preview.
- */
-function listColumns(prefixChars: number = PREVIEW_FETCH_CHARS) {
-  return {
-    id: sharedMemories.id,
-    slug: sharedMemories.slug,
-    title: sharedMemories.title,
-    summary: sharedMemories.summary,
-    content: sql<string>`LEFT(${sharedMemories.content}, ${prefixChars})`,
-    contentSha256: sharedMemories.contentSha256,
-    contentLength: sharedMemories.contentLength,
-    chunkCount: sharedMemories.chunkCount,
-    revision: sharedMemories.revision,
-    metadata: sharedMemories.metadata,
-    tags: sharedMemories.tags,
-    sourceHostId: sharedMemories.sourceHostId,
-    sourceEngine: sharedMemories.sourceEngine,
-    createdAt: sharedMemories.createdAt,
-    updatedAt: sharedMemories.updatedAt,
-  };
-}
 
 function hydrate(row: Record<string, unknown>): DocRow {
   const num = (v: unknown): number => (v === null || v === undefined ? 0 : Number(v));
@@ -2037,13 +1257,3 @@ function readInsertId(res: unknown): number | null {
   return pick(res);
 }
 
-/** Drizzle wraps driver errors, so walk the cause chain like the FULLTEXT probe. */
-function isWriteRace(err: unknown): boolean {
-  for (let cur: unknown = err, depth = 0; cur && depth < 5; depth++) {
-    const e = cur as { errno?: unknown; code?: unknown; message?: unknown; cause?: unknown };
-    if (e.errno === 1062 || e.code === 'ER_DUP_ENTRY' || e.errno === 1213 || e.code === 'ER_LOCK_DEADLOCK')
-      return true;
-    cur = e.cause;
-  }
-  return false;
-}

@@ -130,18 +130,16 @@ func TestKimiReceiverOwnsStateWithoutClaimingIdleWork(t *testing.T) {
 	}
 }
 
-func TestReceiverCannotDowngradeNegotiatedState(t *testing.T) {
+func TestReceiverRequiresItsConnectionState(t *testing.T) {
 	r := &autoReceiver{client: &sessionClient{id: "launch", socket: filepath.Join(socketFixtureDir(t), "missing")}}
-	ctx := context.Background()
-	if s, e := r.openReceiverState(ctx, "kimi", "gen", 1, false); s != nil || e != nil {
-		t.Fatal("legacy registration without state", s, e)
+	if _, err := r.openReceiverState(context.Background(), "kimi", "gen", 1, 0); !errors.Is(err, communicator.ErrStateUnsupported) {
+		t.Fatalf("server without the state protocol: %v", err)
 	}
-	if _, e := r.openReceiverState(ctx, "kimi", "gen", 1, true); e == nil {
-		t.Fatal("missing required stream granted presence")
+	if _, err := r.openReceiverState(context.Background(), "kimi", "gen", 1, 1); err == nil || errors.Is(err, communicator.ErrStateUnsupported) {
+		t.Fatalf("missing stream: %v", err)
 	}
-	r.connectionOwned = true
-	if _, e := r.openReceiverState(ctx, "kimi", "gen", 1, false); e == nil {
-		t.Fatal("negotiated connection fell back to leases")
+	if r.connectionOwned {
+		t.Fatal("receiver without a stream claims connection ownership")
 	}
 }
 

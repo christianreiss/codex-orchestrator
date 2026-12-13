@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ManualStore, parseFrontmatter, splitFrontmatter } from '../../../src/services/manual-articles.js';
@@ -97,12 +97,16 @@ describe('ManualStore', () => {
     expect(article?.body).toContain('Welcome body line 2');
   });
 
-  it('invalidates the cache and reloads after invalidate()', () => {
-    writeFileSync(join(root, 'manual', 'articles', 'a.md'), '---\ntitle: A\n---\nA');
+  it('reads the directory again once it has changed', () => {
+    const dir = join(root, 'manual', 'articles');
+    writeFileSync(join(dir, 'a.md'), '---\ntitle: A\n---\nA');
+    utimesSync(dir, 1_000, 1_000);
     const store = new ManualStore(root);
-    expect(store.manifest().articles).toHaveLength(1);
-    writeFileSync(join(root, 'manual', 'articles', 'b.md'), '---\ntitle: B\n---\nB');
-    store.invalidate();
+    const first = store.manifest();
+    expect(first.articles).toHaveLength(1);
+    expect(store.manifest()).toBe(first);
+    writeFileSync(join(dir, 'b.md'), '---\ntitle: B\n---\nB');
+    utimesSync(dir, 2_000, 2_000);
     expect(store.manifest().articles).toHaveLength(2);
   });
 

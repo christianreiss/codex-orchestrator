@@ -22,11 +22,7 @@ import { createHostAuthService } from '../services/host-auth.js';
 import { registerWebsocketTransport } from '../ws/transport.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { ApiError, ForbiddenError, UnauthorizedError } from '../http/errors.js';
-import {
-  communicatorRegistry,
-  connections,
-  type CommunicatorView,
-} from '../services/topology/communicator-registry.js';
+import { communicatorRegistry, connections } from '../services/topology/communicator-registry.js';
 import type { RouteContext } from './index.js';
 import { join, resolve } from 'node:path';
 import { createWrapperBinRegistry } from '../services/wrapper-bin-registry.js';
@@ -37,8 +33,6 @@ import {
   parseClientApiLevel,
   readCommunicatorApiLevels,
 } from '../services/communicator-api-version.js';
-
-export type { CommunicatorView };
 
 // HTTP envelopes retain the existing route authorization, validation, audit and
 // response contracts. Neither arbitrary URLs nor admin/provider routes are tunnelled.
@@ -70,7 +64,7 @@ export function communicatorPathAllowed(path: string): boolean {
     pathname.includes('/attachments/')
   )
     return false;
-  return /^(?:\/auth(?:\/accounts|\/sessions(?:\/(?:heartbeat|release|switch|switch-request|pause))?)?|\/versions|\/skills(?:\/[^?]*)?|\/agents\/retrieve|\/config\/retrieve|\/sync\/(?:bootstrap|status|cache)|\/cron\/(?:check|report)|\/mcp(?:\/[^?]*)?|\/host\/[^?]+|\/wrapper\/(?:v2\/)?[^?]+|\/claude\/usage\/report|\/claude\/banked-resets\/report)$/.test(
+  return /^(?:\/auth(?:\/accounts|\/sessions(?:\/(?:heartbeat|release|switch|switch-request|pause))?)?|\/versions|\/skills(?:\/[^?]*)?|\/sync\/(?:bootstrap|status|cache)|\/cron\/(?:check|report)|\/mcp(?:\/[^?]*)?|\/host\/[^?]+|\/wrapper\/(?:v2\/)?[^?]+|\/claude\/usage\/report|\/claude\/banked-resets\/report)$/.test(
     pathname,
   );
 }
@@ -84,12 +78,11 @@ export function communicatorPathAllowed(path: string): boolean {
 // enters a frame. The Location is relative to the request URL so it stays on the
 // same host (the updater keeps X-API-Key) and under any base-URL path prefix.
 const legacyBinPath =
-  /^\/wrapper\/v2\/bin\/([a-z0-9]+)\/([a-z0-9]+-[a-z0-9]+)\/v([A-Za-z0-9][A-Za-z0-9._+-]*)\/([A-Za-z0-9][A-Za-z0-9._-]*)$/;
+  /^\/wrapper\/v2\/bin\/(cxx\/[a-z0-9]+-[a-z0-9]+\/v[A-Za-z0-9][A-Za-z0-9._+-]*\/cxx)$/;
 export function legacyBinaryRedirect(frame: { method?: unknown; path?: unknown }): string | null {
   if (frame.method !== 'GET' || typeof frame.path !== 'string') return null;
-  const m = legacyBinPath.exec(frame.path);
-  if (!m) return null;
-  return `../../../../download/${m[1]}/${m[2]}/v${m[3]}/${m[4]}`;
+  const artifact = legacyBinPath.exec(frame.path)?.[1];
+  return artifact ? `../../../../download/${artifact}` : null;
 }
 
 // Frame parsers on this connection drop fields they do not know and validate the
@@ -125,7 +118,6 @@ export function communicatorResponseMayRepeat(frame: {
   if (frame.method === 'GET' || frame.method === 'HEAD') return true;
   if (frame.method !== 'POST') return false;
   const pathname = communicatorPathname(frame.path);
-  if (pathname === '/agents/retrieve' || pathname === '/config/retrieve') return true;
   if (pathname !== '/sync/bootstrap') return false;
   try {
     const parsed: unknown = JSON.parse(Buffer.from(frame.body, 'base64').toString());
@@ -191,7 +183,6 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
   app.post('/host/native-control/receipt', async (req) => {
     const host = await authorize(req);
     const runtime = ownerRuntimeFor(ctx.db);
-    if (!runtime) throw new ForbiddenError('Connection owner unavailable', 'owner_unavailable');
     const input = z
       .object({
         session_id: z.guid(),
@@ -378,11 +369,7 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
               payload?.source === 'daemon_window')
           )
             return;
-          if (/^host\.daemon\.(?:changed|start_requested|stop_requested)$/.test(event.type)) {
-            if (payload?.policy_changed === true && (payload.host_id === hostId || payload.id === hostId))
-              send({ type: 'resident_policy_changed' });
-            return;
-          }
+          if (/^host\.daemon\.(?:changed|start_requested|stop_requested)$/.test(event.type)) return;
           // A named host event changes only that host. Another host's lane change or
           // admin edit must not make this connection resynchronize. An event with no
           // numeric id still reaches every connection.
@@ -476,24 +463,22 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
             const apiLevels = await readCommunicatorApiLevels(apiSettings);
             if (closed) return;
             hostId = host.id;
-            if (owner) {
-              // Admission and API-level negotiation await I/O. A key rotation there
-              // must not bind this old request to the replacement fingerprint.
-              if (owner.state.snapshot().hosts.get(host.id)?.credentialLookupHash !== hashApiKey(host.apiKey))
-                throw new UnauthorizedError('Communicator authorization changed', 'state_host_revoked');
-              stateAuthorization = new StreamAuthorization(owner, host.id, host);
-              stateAuthorization.transport();
-              stateStreams = new ControlStateStreams(
-                new OwnerStateProvider(owner, stateAuthorization, connectionID, hello.username),
-                {
-                  send,
-                  bufferedBytes: () => socket.bufferedAmount,
-                  error: (error) => req.log.debug({ err: error }, 'Control state rejected'),
-                },
-              );
-              stopAuthorization = owner.state.subscribe(watchAuthorization);
-              watchAuthorization();
-            }
+            // Admission and API-level negotiation await I/O. A key rotation there
+            // must not bind this old request to the replacement fingerprint.
+            if (owner.state.snapshot().hosts.get(host.id)?.credentialLookupHash !== hashApiKey(host.apiKey))
+              throw new UnauthorizedError('Communicator authorization changed', 'state_host_revoked');
+            stateAuthorization = new StreamAuthorization(owner, host.id, host);
+            stateAuthorization.transport();
+            stateStreams = new ControlStateStreams(
+              new OwnerStateProvider(owner, stateAuthorization, connectionID, hello.username),
+              {
+                send,
+                bufferedBytes: () => socket.bufferedAmount,
+                error: (error) => req.log.debug({ err: error }, 'Control state rejected'),
+              },
+            );
+            stopAuthorization = owner.state.subscribe(watchAuthorization);
+            watchAuthorization();
             const clientApi = parseClientApiLevel(hello.api_version);
             if (clientApi !== null) apiLevelTracker.observe(host.id, clientApi);
             communicatorRegistry.register(
@@ -516,7 +501,7 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
               },
             );
             // The first lasting transport for a permanent host is restart-safe before ready.
-            if (owner) await reconcileHostTransport(owner, host.id);
+            await reconcileHostTransport(owner, host.id);
             if (closed) return;
             stateAuthorization?.transport();
             wsPublisher.publish('communicator.updated', { host_id: host.id });
@@ -535,7 +520,6 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
               control: [
                 'terminate',
                 'owner_identity',
-                'resident_runtime',
                 ...(updateEnabled ? ['wrapper_update'] : []),
                 ...(stateStreams ? [CONTROL_STATE_CAPABILITY, COMMUNICATOR_STATE_LIVENESS_CAPABILITY] : []),
               ],
@@ -591,50 +575,6 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
               stateStreams.delegateTransportLiveness();
               send({ type: 'state_liveness_ready', protocol: 1 });
             }
-            wsPublisher.publish('communicator.updated', { host_id: hostId });
-            return;
-          }
-          if (parsed.type === 'resident_status') {
-            const count = z.number().int().min(0).max(1_000_000);
-            const result = z
-              .object({
-                type: z.literal('resident_status'),
-                sequence: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-                owner_instance_id: z.guid(),
-                runtime_protocol: z.literal(1),
-                mode: z.enum(['on_demand', 'resident']),
-                managed: z.boolean(),
-                resident_enabled: z.boolean(),
-                execution_enabled: z.boolean(),
-                binary_sha256: z.string().regex(/^[a-f0-9]{64}$/),
-                draining: z.boolean(),
-                local_requests: count,
-                legacy_clients: count,
-                execution: z
-                  .object({
-                    running: z.boolean(),
-                    fenced: z.boolean(),
-                    verified: z.boolean(),
-                    workload: z
-                      .object({
-                        accepted: count,
-                        peer_claims: count,
-                        children: count,
-                        receipts: count,
-                        writes: count,
-                        requests: count,
-                        legacy_clients: count,
-                      }),
-                  })
-                  .nullable(),
-              })
-              .safeParse(parsed);
-            // Diagnostics grant nothing. Unknown versions, wrong values and wrong
-            // identities must not drop request relay or remote control. The
-            // existing heartbeat rechecks host authorization every 15 seconds.
-            if (!result.success) return;
-            const { type: _type, ...report } = result.data;
-            if (!communicatorRegistry.setResidentReport(connectionID, report)) return;
             wsPublisher.publish('communicator.updated', { host_id: hostId });
             return;
           }
@@ -896,12 +836,10 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
         clearTimeout(authorizationDeadline);
         stopAuthorization?.();
         stateStreams?.close('transport_lost');
-        if (owner) {
-          try {
-            ownerPresence(owner).disconnect(connectionID);
-          } catch {
-            /* owner already lost */
-          }
+        try {
+          ownerPresence(owner).disconnect(connectionID);
+        } catch {
+          /* owner already lost */
         }
         unsubscribe();
         daemonEvents.emit('close');

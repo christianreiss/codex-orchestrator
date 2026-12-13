@@ -1,21 +1,18 @@
 import { createReadStream, mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import Fastify from 'fastify';
 import { registerHealthRoutes } from '../../../src/routes/health.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { adminUsers, clientConfigDocuments, hosts, providerAccounts, versions } from '../../../src/db/schema.js';
-import type { Database } from '../../../src/db/client.js';
 import type { Env } from '../../../src/env.js';
 import type { Keyring } from '../../../src/security/keyring.js';
 import { SetupStatusService } from '../../../src/services/setup-status.js';
 import { DEFAULT_SERVER_RETENTION, RETENTION_POLICY_KEY } from '../../../src/services/server-retention/policy.js';
 import { SETUP_WIZARD_STATE_KEY } from '../../../src/services/setup-wizard.js';
-import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
-import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
+import { OwnerUnavailableError } from '../../../src/control-plane/commands.js';
+import { memoryOwner, type MemoryOwner } from '../../helpers/memory-owner.js';
 import { SUPPORTED_WRAPPER_PLATFORMS } from '../../../src/services/wrapper-bin-registry.js';
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -24,6 +21,7 @@ vi.mock('node:fs', async (importOriginal) => {
 });
 
 let dir: string;
+const owners: MemoryOwner[] = [];
 
 beforeEach(() => {
   vi.mocked(createReadStream).mockClear();
@@ -31,12 +29,19 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const memory of owners.splice(0)) memory.close();
   rmSync(dir, { recursive: true, force: true });
 });
 
-function service(db: DbFake, env: Partial<Env> = {}): SetupStatusService {
+function installation(...args: Parameters<typeof memoryOwner>): MemoryOwner {
+  const memory = memoryOwner(...args);
+  owners.push(memory);
+  return memory;
+}
+
+function service({ db }: MemoryOwner, env: Partial<Env> = {}): SetupStatusService {
   return new SetupStatusService(
-    db as unknown as Database,
+    db,
     { MIGRATIONS_DIR: dir, DATA_ROOT: dir, PUBLIC_BASE_URL: 'https://o.example', ...env } as Env,
     {} as Keyring,
   );
@@ -69,12 +74,11 @@ function installWrapperFixture() {
 describe('SetupStatusService', () => {
   it('uses only critical checks and retains verified digests across public readiness requests', async () => {
     installWrapperFixture();
-    const db = createDbFake();
-    const reads = vi.spyOn(db.tables, 'get');
+    const { db } = installation();
     const app = Fastify();
     try {
       await registerHealthRoutes(app, {
-        db: db as unknown as Database,
+        db,
         env: { MIGRATIONS_DIR: dir, DATA_ROOT: dir, PUBLIC_BASE_URL: 'https://o.example' } as Env,
         keyring: {} as Keyring,
       } as RouteContext);
@@ -87,9 +91,6 @@ describe('SetupStatusService', () => {
         expect(checks).toContainEqual(expect.objectContaining({ id: 'wrappers', ok: true }));
       }
       expect(createReadStream).toHaveBeenCalledTimes(SUPPORTED_WRAPPER_PLATFORMS.length);
-      for (const table of [adminUsers, clientConfigDocuments, hosts, providerAccounts]) {
-        expect(reads).not.toHaveBeenCalledWith(table);
-      }
     } finally {
       await app.close();
     }
@@ -97,7 +98,7 @@ describe('SetupStatusService', () => {
 
   it('reuses verified wrapper digests between polls and rechecks changed binaries', async () => {
     const binary = installWrapperFixture();
-    const checker = service(createDbFake());
+    const checker = service(installation());
     const wrappers = async () => (await checker.status()).checks.find(check => check.id === 'wrappers');
     expect(await wrappers()).toMatchObject({ ok: true });
     expect(createReadStream).toHaveBeenCalledTimes(SUPPORTED_WRAPPER_PLATFORMS.length);
@@ -123,7 +124,7 @@ describe('SetupStatusService', () => {
   });
 
   it('builds auth next actions from configured engines and adds fleet defaults before the first host', async () => {
-    const db = createDbFake();
+    const db = installation();
     const status = await service(db, { DEFAULT_HOST_ENGINES: 'codex' }).status();
 
     expect(status.default_engines).toEqual(['codex']);
@@ -132,6 +133,7 @@ describe('SetupStatusService', () => {
       'fleet_defaults',
       'first_host',
       'first_sync',
+      'server_cleanup',
     ]);
     expect(status.next_actions.find((action) => action.id === 'fleet_defaults')).toEqual({
       id: 'fleet_defaults',
@@ -143,7 +145,7 @@ describe('SetupStatusService', () => {
   });
 
   it('prefers the wizard engine answer over configured engines', async () => {
-    const db = createDbFake(new Map([[versions, [wizardRow(['claude'])]]]));
+    const db = installation({ versions: [wizardRow(['claude'])] });
     const status = await service(db, { DEFAULT_HOST_ENGINES: 'codex' }).status();
 
     expect(status.configured_engines).toEqual(['codex']);
@@ -154,7 +156,7 @@ describe('SetupStatusService', () => {
   });
 
   it('includes Grok auth readiness without requiring the other provider logins', async () => {
-    const db = createDbFake(new Map([[versions, [wizardRow(['grok'])]]]));
+    const db = installation({ versions: [wizardRow(['grok'])] });
     const status = await service(db).status();
     expect(status.default_engines).toEqual(['grok']);
     expect(status.next_actions.filter(action => action.id.startsWith('auth_')).map(action => action.id)).toEqual(['auth_grok']);
@@ -162,56 +164,56 @@ describe('SetupStatusService', () => {
   });
 
   it('falls back to configured engines when the wizard answer is empty', async () => {
-    const db = createDbFake(new Map([[versions, [wizardRow([])]]]));
+    const db = installation({ versions: [wizardRow([])] });
     const status = await service(db, { DEFAULT_HOST_ENGINES: 'codex,claude' }).status();
 
     expect(status.default_engines).toEqual(['codex', 'claude']);
   });
 
   it('marks fleet defaults complete only for a Codex client config row', async () => {
-    const claudeOnly = createDbFake(new Map([[clientConfigDocuments, [{ id: 1, engine: 'claude' }]]]));
-    const withCodex = createDbFake(new Map([[clientConfigDocuments, [{ id: 2, engine: 'codex' }]]]));
+    const at = '2026-09-23T00:00:00Z';
+    const config = (engine: string) => ({
+      clientConfigDocuments: [
+        { id: 1, engine, sha256: 'a'.repeat(64), body: '', settings: null, sourceHostId: null, createdAt: at, updatedAt: at },
+      ],
+    });
 
     const pick = (status: Awaited<ReturnType<SetupStatusService['status']>>) =>
       status.next_actions.find((action) => action.id === 'fleet_defaults')?.complete;
-    expect(pick(await service(claudeOnly).status())).toBe(false);
-    expect(pick(await service(withCodex).status())).toBe(true);
+    expect(pick(await service(installation(config('claude'))).status())).toBe(false);
+    expect(pick(await service(installation(config('codex'))).status())).toBe(true);
   });
 
-  it('reports an unreachable database as a failing check instead of throwing', async () => {
-    const db = createDbFake();
-    db.execute = () => Promise.reject(new Error('connect ECONNREFUSED 127.0.0.1:3306'));
-    // Every other read must be skipped; one that reached the fake would throw.
-    db.select = () => {
-      throw new Error('select must not run while the database is down');
-    };
-
-    const status = await service(db).status();
-
-    expect(status.critical_complete).toBe(false);
-    expect(status.checks.find((check) => check.id === 'database')).toMatchObject({
-      ok: false,
-      detail: 'connect ECONNREFUSED 127.0.0.1:3306',
+  // The process ends with its owner, so there is no degraded answer: nothing may call the last known state ready.
+  it('reports nothing once the owner is lost', async () => {
+    const memory = installation();
+    vi.spyOn(memory.owner, 'assertOwner').mockImplementation(() => {
+      throw new OwnerUnavailableError('Control-plane owner lost');
     });
-    expect(status.checks.find((check) => check.id === 'migrations')).toMatchObject({ ok: false });
-    expect(status.owner_created).toBe(false);
+    await expect(service(memory).status()).rejects.toThrow('Control-plane owner lost');
+    await expect(service(memory).readiness()).rejects.toThrow('Control-plane owner lost');
+    const app = Fastify();
+    try {
+      await registerHealthRoutes(app, { db: memory.db, env: { MIGRATIONS_DIR: dir, DATA_ROOT: dir } as Env, keyring: {} as Keyring } as RouteContext);
+      expect((await app.inject({ method: 'GET', url: '/readyz' })).statusCode).toBeGreaterThanOrEqual(500);
+      expect((await app.inject({ method: 'GET', url: '/healthz' })).statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
   });
+
   it('reports record limits as a non-critical check with the table to clean up', async () => {
-    const db = createDbFake(new Map());
     const rows = Array.from({ length: 8 }, (_, i) => ({ name: `s${i}`, version: '1', updatedAt: '2026-12-12T00:00:00Z' }));
-    const store = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, { versions: rows }), { rowsPerTable: 10 });
-    bindOwnerRuntime(db as unknown as Database, { state: store, assertOwner() {} } as unknown as OwnerRuntime);
-    const status = await service(db).status();
+    const memory = installation({ versions: rows }, { rowsPerTable: 10 });
+    const status = await service(memory).status();
     expect(status.checks.at(-1)).toMatchObject({ id: 'capacity', ok: false, critical: false, detail: expect.stringContaining('8 of 10 rows in versions') });
     expect(status.warnings).toContainEqual(expect.stringMatching(/^Record limit 80 % used/));
-    expect((await service(db).readiness()).checks.map((check) => check.id)).not.toContain('capacity');
+    expect((await service(memory).readiness()).checks.map((check) => check.id)).not.toContain('capacity');
   });
+
   it.each([true, false])('keeps the cleanup action open while automatic cleanup is off (armed: %s)', async (armed) => {
-    const db = createDbFake(new Map());
     const policy = { name: RETENTION_POLICY_KEY, version: JSON.stringify({ ...DEFAULT_SERVER_RETENTION, armed }), updatedAt: '2026-12-12T00:00:00Z' };
-    const store = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, { versions: [policy] }));
-    bindOwnerRuntime(db as unknown as Database, { state: store, assertOwner() {} } as unknown as OwnerRuntime);
-    const status = await service(db).status();
+    const status = await service(installation({ versions: [policy] })).status();
     expect(status.next_actions.find((action) => action.id === 'server_cleanup')).toMatchObject({ complete: armed, href: '/admin/settings?group=retention' });
   });
 });

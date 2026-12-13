@@ -1,9 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { quotaSnapshot, quotaInterruption, quotaResumeGate } from '../../../src/services/quota-observation.js';
 import { readQuotaPolicy, DEFAULT_QUOTA_POLICY } from '../../../src/services/quota-policy.js';
-import { agentSessions, providerAccounts, versions, chatgptUsageSnapshots, claudeUsageSnapshots, grokUsageSnapshots } from '../../../src/db/schema.js';
+import { agentBusMessages, providerAccounts, versions, chatgptUsageSnapshots, claudeUsageSnapshots, grokUsageSnapshots } from '../../../src/db/schema.js';
 import { createDbFake } from '../../helpers/db-fake.js';
-import { warnQuotaSessions } from '../../../src/ops/quota-worker.js';
+import { memoryOwner, persisted } from '../../helpers/memory-owner.js';
+import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { withOwnerBackgroundScope } from '../../../src/control-plane/state/runtime.js';
+import { createOwnerProviderMaintenance } from '../../../src/ops/owner-provider-maintenance.js';
+import type { RouteContext } from '../../../src/routes/index.js';
+import type { FastifyInstance } from 'fastify';
 const now = Date.parse('2026-10-20T12:00:00Z');
 const iso = (delta: number) => new Date(now + delta * 1000).toISOString();
 function fixture(engine = 'claude') {
@@ -71,6 +76,7 @@ describe('account quota observation and recovery policy', () => {
     plain!.policy.long_auto_resume = true;
     expect(quotaResumeGate(plain!, 'short', iso(300), 0, null, now)).toEqual({ wait_until: iso(360) });
     db.tables.get(providerAccounts)![0]!.reservePercent = 20;
+    db.syncOwner();
     const q = await quotaSnapshot(db as never, 1, 'claude', now);
     expect(q!.reserve_percent).toBe(20);
     q!.policy.long_auto_resume = true;
@@ -82,15 +88,31 @@ describe('account quota observation and recovery policy', () => {
     expect(quotaResumeGate(q, 'short', null, 1, iso(1000), now + 1000000)).toEqual({ wait_until: iso(1300) });
     expect(quotaResumeGate(q, 'short', null, 4, iso(1000), now + 1000000)).toEqual({ stop: 'quota_resume_attempts_exhausted' });
   });
-  it('emits stable warning IDs across sweeps and only for active bound sessions', async () => {
-    const db = fixture(); const real = Date.now();
-    db.tables.set(versions, [{ name: 'fleet_engine_claude_enabled', version: '1' }]);
-    db.tables.get(claudeUsageSnapshots)![0]!.fetchedAt = new Date(real).toISOString();
-    db.tables.get(claudeUsageSnapshots)![0]!.fiveHourResetsAt = new Date(real + 3600000).toISOString();
-    db.tables.set(agentSessions, [{ id: 's1', engine: 'claude', status: 'active', endedAt: null, providerAccountId: 1, agentBusAddressId: 'a1', heartbeatAt: new Date(real).toISOString() }, { id: 's2', engine: 'claude', status: 'active', endedAt: null }]);
-    const ids: string[] = [];
-    const notify = async (_ids: string[], _body: string, key: string) => { ids.push(key); };
-    await warnQuotaSessions(db as never, notify); await warnQuotaSessions(db as never, notify);
-    expect(ids.length).toBe(2); expect(ids[0]).toBe(ids[1]);
+  it('warns a connected session once per window and level, across sweeps and restarts', async () => {
+    const real = Date.now(), at = (ms: number) => new Date(real + ms).toISOString();
+    const session = (id: string, address: string) => ({ id, hostId: 1, engine: 'claude', username: 'user', cwd: '/srv', status: 'active', endedAt: null, providerAccountId: 1, agentBusAddressId: address, bindingGeneration: 1, heartbeatAt: at(0) });
+    const address = (id: string, sessionId: string) => ({ id, address: `agent:${id}`, hostId: 1, username: 'user', engine: 'claude', enabled: 1, archivedAt: null, currentSessionId: sessionId, bindingGeneration: 1, adapterCapabilities: {} });
+    const { db, fake, presence, close } = memoryOwner({
+      versions: [{ name: 'agent_messaging_enabled', version: '1' }],
+      hosts: [{ id: 1, fqdn: 'host.example.org', apiKey: 'test', status: 'active', secure: 1, engines: 'claude', expiresAt: null }],
+      providerAccounts: [{ id: 1, engine: 'claude', state: 'enabled', label: 'One' }],
+      claudeUsageSnapshots: [{ id: 1, accountId: 1, fetchedAt: at(0), fiveHourUsedPercent: 100, fiveHourResetsAt: at(3_600_000), sevenDayUsedPercent: 10, sevenDayResetsAt: at(86_400_000) }],
+      agentSessions: [session('s1', 'a1'), session('s2', 'a2')],
+      agentBusAddresses: [address('a1', 's1'), address('a2', 's2')],
+    });
+    try {
+      // s2 is bound to the same full account but has no connection.
+      presence.attach({ connectionId: 'c1', hostId: 1, username: 'user', scope: { topic: 'session', session_id: 's1', binding_generation: 1 } });
+      const sweep = async (handlers: ReturnType<typeof createOwnerProviderMaintenance>) => {
+        for (const key of ['s1', 's2'])
+          expect(await withOwnerBackgroundScope(() => handlers['quota-notices']({ key, revision: '1', dueAt: 0 }))).toEqual({ observed: true });
+      };
+      const start = () => createOwnerProviderMaintenance({ log: { error() {}, warn() {} } } as unknown as FastifyInstance, { db, env: loadTestEnv(), keyring: testKeyring() } as RouteContext);
+      const first = start();
+      await sweep(first);
+      await sweep(first);
+      await sweep(start());
+      expect(persisted(fake, agentBusMessages).map((row) => [row.targetAddressId, row.targetSessionId, row.kind])).toEqual([['a1', 's1', 'presence_notice']]);
+    } finally { close(); }
   });
 });

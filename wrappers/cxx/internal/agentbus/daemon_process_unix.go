@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-func prepareDaemonProcess(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
 func stopDaemonProcess(cmd *exec.Cmd, done <-chan error) {
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
 	select {

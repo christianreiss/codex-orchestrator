@@ -112,49 +112,37 @@ describe('coercion', () => {
 });
 
 describe('set', () => {
-  it('inserts when no row exists', async () => {
+  it('stores a new row', async () => {
     const h = harness();
 
     await h.svc.set('kill_switch', '1');
 
-    expect(h.db.inserts).toEqual([
-      {
-        table: versionsTable,
-        values: { name: 'kill_switch', version: '1', updatedAt: expect.stringMatching(ISO) },
-      },
+    expect(versionRows(h.db)).toEqual([
+      expect.objectContaining({ name: 'kill_switch', version: '1', updatedAt: expect.stringMatching(ISO) }),
     ]);
-    expect(h.db.updates).toHaveLength(0);
     await expect(h.svc.getRaw('kill_switch')).resolves.toBe('1');
   });
 
-  it('updates in place and refreshes updatedAt when a row exists', async () => {
+  it('replaces the value and refreshes updatedAt when a row exists', async () => {
     const h = harness({ kill_switch: '0' });
 
     await h.svc.set('kill_switch', '1');
 
-    expect(h.db.inserts).toHaveLength(0);
-    expect(h.db.updates).toHaveLength(1);
-    const rows = versionRows(h.db);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ name: 'kill_switch', version: '1' });
-    expect(rows[0]!.updatedAt).not.toBe(SEEDED_AT);
-    expect(rows[0]!.updatedAt).toMatch(ISO);
+    const { value, updatedAt } = await h.svc.getWithMeta('kill_switch');
+    expect(value).toBe('1');
+    expect(updatedAt).not.toBe(SEEDED_AT);
+    expect(updatedAt).toMatch(ISO);
+    // The fake appends where MySQL replaces by name; the last row is the stored one.
+    expect(versionRows(h.db).at(-1)).toMatchObject({ name: 'kill_switch', version: '1', updatedAt });
   });
 
-  it('falls back to an update when the insert loses a write race', async () => {
-    const h = harness();
-    h.db.insert = () => ({ values: () => Promise.reject(new Error('duplicate key')) });
+  it('writes and publishes nothing when the value is already stored', async () => {
+    const h = harness({ kill_switch: '1' });
 
     await h.svc.set('kill_switch', '1');
 
-    expect(h.db.updates).toEqual([
-      {
-        table: versionsTable,
-        set: { version: '1', updatedAt: expect.stringMatching(ISO) },
-        where: expect.anything(),
-      },
-    ]);
-    expect(events).toEqual([{ type: 'settings.changed', payload: { key: 'kill_switch' } }]);
+    expect(versionRows(h.db)).toEqual([{ name: 'kill_switch', version: '1', updatedAt: SEEDED_AT }]);
+    expect(events).toEqual([]);
   });
 });
 
@@ -166,8 +154,8 @@ describe('typed writers and delete', () => {
     await on.svc.setFlag('kill_switch', true);
     await off.svc.setFlag('kill_switch', false);
 
-    expect(on.db.inserts[0]!.values).toMatchObject({ version: '1' });
-    expect(off.db.inserts[0]!.values).toMatchObject({ version: '0' });
+    expect(versionRows(on.db)).toEqual([expect.objectContaining({ name: 'kill_switch', version: '1' })]);
+    expect(versionRows(off.db)).toEqual([expect.objectContaining({ name: 'kill_switch', version: '0' })]);
   });
 
   it('writes a truncated string for ints', async () => {
@@ -175,7 +163,7 @@ describe('typed writers and delete', () => {
 
     await h.svc.setInt('inactivity_window_days', 7.9);
 
-    expect(h.db.inserts[0]!.values).toMatchObject({ version: '7' });
+    expect(versionRows(h.db)).toEqual([expect.objectContaining({ name: 'inactivity_window_days', version: '7' })]);
     await expect(h.svc.getInt('inactivity_window_days', 0)).resolves.toBe(7);
   });
 
@@ -184,7 +172,6 @@ describe('typed writers and delete', () => {
 
     await h.svc.delete('kill_switch');
 
-    expect(h.db.deletes).toHaveLength(1);
     expect(versionRows(h.db)).toEqual([expect.objectContaining({ name: 'other' })]);
     await expect(h.svc.getRaw('kill_switch')).resolves.toBeNull();
   });
@@ -218,7 +205,11 @@ describe('settings.changed publishing', () => {
     await h.svc.setInt('number', 3, { publish: false });
     await h.svc.delete('existing', { publish: false });
 
-    expect(h.db.inserts.length + h.db.updates.length + h.db.deletes.length).toBe(5);
+    expect(versionRows(h.db).map(({ name, version }) => [name, version])).toEqual([
+      ['inserted', 'a'],
+      ['flag', '1'],
+      ['number', '3'],
+    ]);
     expect(events).toEqual([]);
   });
 });

@@ -1,8 +1,7 @@
 import { persistAuditLog } from '../../services/audit-log.js';
 import type { Json } from '../../control-plane/commands.js';
-import { eq, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { hosts, type Host } from '../../db/schema.js';
+import { type Host } from '../../db/schema.js';
 import {
   mutateOwnerState,
   ownerRuntimeFor,
@@ -23,13 +22,6 @@ const pending = new WeakMap<OwnerRuntime, Map<number, number>>();
 /** Approximate request telemetry; only dirty counters schedule one bounded flush. */
 export async function recordAuthCall(db: Database, host: Host): Promise<number> {
   const owner = ownerRuntimeFor(db);
-  if (!owner) {
-    await db
-      .update(hosts)
-      .set({ apiCalls: sql`${hosts.apiCalls} + 1`, updatedAt: nowIso() })
-      .where(eq(hosts.id, host.id));
-    return Number(host.apiCalls ?? 0) + 1;
-  }
   owner.assertOwner();
   let buffer = pending.get(owner);
   if (!buffer) {

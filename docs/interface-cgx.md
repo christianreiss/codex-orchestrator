@@ -1346,8 +1346,8 @@ From cxx 0.9.118, negotiated heartbeat telemetry also exposes the last local
 claim gate through `agent_list`. A ready Grok receiver may report `thread_active`
 while messages remain queued for the native idle boundary. The bounded snapshot
 includes `claim_gate_observed_at`, expires with native health, and never changes
-scheduling or certifies delivery. Older servers receive generation-only heartbeats;
-see [receiver telemetry](interface-api.md#automatic-receiver-protocol-0810).
+scheduling or certifies delivery; see
+[receiver telemetry](interface-api.md#automatic-receiver-protocol-0810).
 
 From cxx 0.9.91 the Claude ringer (`cxx agent poll --hook Stop|UserPromptSubmit`)
 prints nothing inside a Grok lifecycle (`CXX_AGENT_PORTAL_ENGINE=grok`). On hosts
@@ -1533,10 +1533,8 @@ its original recorded name and UUID, including picker/continue resumes discovere
 by the receiver. Same-launch bridge recovery preserves its confirmed name. Exit
 or bridge expiry starts a 24-hour quarantine; offline presence alone does not.
 A resume can reclaim its own name during quarantine or after expiry while free.
-If another identity owns the name or its quarantine, registration returns HTTP 409
-`agent_resume_name_conflict` with `name`, `uuid` and `address`; no replacement name
-is allocated. Direct resumes stop before provider startup; late receiver binding
-is refused without activating delivery. Retry once the name is free. Names remain
+If the name belongs to another agent by then, the resume keeps its UUID, address and
+history, continues under a fresh name and is told so. Names remain
 reusable after 24 hours, so keep UUIDs for durable references. Existing renamed
 identities restore their earliest surviving name on their next native resume.
 From cxx 0.9.37, messaging-enabled launches require a confirmed name before
@@ -1567,10 +1565,9 @@ From cxx 0.9.118, an unconfirmed registration reports its HTTP failure status
 instead of implying that the server returned an unnamed registration. Server
 response bodies are excluded from this diagnostic; the identity gate is unchanged.
 The one exception is a 4xx refusal whose code is on the wrapper's known list
-(`agent_resume_name_conflict`, `agent_messaging_address_busy`,
-`agent_messaging_binding_stale`, ...): the refusal then names the server's
+(`agent_messaging_address_busy`, `agent_messaging_binding_stale`, ...): the refusal then names the server's
 `message` next to the code, for example `registration unavailable (HTTP 409:
-Cannot resume Vivian: ...); native launch refused (agent_resume_name_conflict)`.
+...); native launch refused (agent_messaging_address_busy)`.
 The message is reduced to one printable line of at most 200 characters and is
 dropped if it contains a URL; unknown codes stay `api_rejected` and 5xx bodies
 stay hidden. Exit status and refusal are unchanged.
@@ -1881,9 +1878,8 @@ or a model reply.
 
 ### Daemon permission mode
 
-From cxx 0.9.146 the daemon `hello` carries `permission_mode_version: 1`; a
-server that rejects that field gets the hello again without it. Each offered
-operation may carry `permission_mode`; the server never offers a `plan`
+From cxx 0.9.146 the daemon `hello` carries `permission_mode_version: 1`.
+Each offered operation may carry `permission_mode`; the server never offers a `plan`
 operation to a daemon without the capability. For Grok, `plan` appends
 `--permission-mode plan` (a value Grok Build 1.0.70 lists for that flag) to
 the native `run` argv on every turn of a plan-mode session, including peer
@@ -2326,15 +2322,7 @@ waiting on the publisher lock. Only that captured baseline is suppressed; later
 content changes or credential rotations remain eligible for delivery. A busy
 session delivery lock fails immediately and preserves the pending notice.
 
-## Resident communicator workstream
-
-The independent, default-off signed `communicator_runtime_protocol: 1` prepares
-`cxx communicator run` as the persistent owner for transport, content sync and
-the existing remote execution controller. Residence and remote starts have
-separate settings; native auth/account locks and engine-specific refresh ownership
-remain in their existing lifecycles. See [runtime, migration and acceptance](communicator-resident-runtime.md).
-
-### Native process stop (cxx 0.9.85)
+## Native process stop (cxx 0.9.85)
 
 Managed native launches expose a launch-scoped stop capability only after their owned child starts. Live Topology can request TERM followed by KILL after five seconds. The wrapper signals only its own child or owned process group, never an inherited terminal process group, and reports exit only after Wait. The same channel works during a model turn. Old servers disable this optional polling with 404; old wrappers offer no native capability. See [native control endpoints](interface-api.md#live-topology-endpoints) for identity, recovery and receipt semantics.
 

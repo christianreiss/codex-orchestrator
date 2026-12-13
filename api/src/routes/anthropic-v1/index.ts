@@ -138,7 +138,7 @@ async function mountAnthropicCompatRoutes(
   options: RegisterAnthropicCompatOptions,
 ): Promise<void> {
   const runGeneration = createGatewayLifecycle(app);
-  const keyResolver = options.keyResolver ?? createClaudeKeyResolver(new OpenAiKeyService({ db: ctx.db, keyring: ctx.keyring }));
+  const keyResolver = options.keyResolver ?? createClaudeKeyResolver(new OpenAiKeyService({ db: ctx.db }));
   const killSwitch = options.killSwitch ?? makeOpenAiKillSwitch(ctx.db, 'claude_api_disabled', 'Claude');
   const gateway = options.gateway ?? defaultGatewayWiring(ctx, app.log);
   const identity = SURFACE.identityBackend;

@@ -173,13 +173,9 @@ describe("mapped events", () => {
     }
   });
 
-  it("keeps Agent Messaging state, host and delivery views live", () => {
+  it("keeps Agent Messaging state and delivery views live", () => {
     emit("agent_messaging.state.changed");
     assert.deepEqual(qc.keys, [["agent-messaging"]]);
-
-    qc.keys = [];
-    emit("agent_messaging.host.changed");
-    assert.deepEqual(qc.keys, [["agent-messaging"], ["hosts"]]);
 
     for (const type of [
       "agent_messaging.address.changed",
@@ -217,7 +213,6 @@ describe("project-scoped events", () => {
       ["project.note.deleted", "notes"],
       ["project.todo.created", "todos"],
       ["project.todo.updated", "todos"],
-      ["project.todo.deleted", "todos"],
       ["project.file.upserted", "files"],
       ["project.file.updated", "files"],
       ["project.file.deleted", "files"],

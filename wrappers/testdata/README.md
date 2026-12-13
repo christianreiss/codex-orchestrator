@@ -54,14 +54,13 @@ over canonical JSON that itself contains `issued_at` and `config_version`.
 | host row | per-fixture literal | in-test `Host` object |
 | `wrapper.*` | version `2.4.0`, `linux/amd64`, fixed sha256 | fake `WrapperBinRegistry` |
 | `orchestrator.installation_id` | `golden-installation-0001` | `WrapperConfigDeps.installationId` |
-| `config_version` | fake `hosts.config_version` **+ 1** | fake DB (`bumpConfigVersion` returns `cur + 1`) |
-| `documents` / `skills` | fixed rows in fixed order | fake DB |
+| `config_version` | fingerprint of the rest of the payload | `semanticConfigVersion`: derived, never a stored counter |
+| `documents` / `skills` | fixed rows in fixed order | seeded control-plane owner |
 | signature | the checked-in TEST-ONLY seed | Ed25519 is deterministic (RFC 8032) |
 
-`activeSkills` selects without an `ORDER BY` and the payload preserves array
-order, so in production the `skills` order — and therefore the `etag` — follows
-whatever order the database returns. Here it is pinned only because the fake
-DB's array order is fixed.
+The payload preserves the order in which the owner holds the skills, so the
+`skills` order is part of the `etag` and of `config_version`. Here it is the
+order of the seeded rows.
 
 ### The TTL is part of the fixtures' identity
 

@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
-import {
-  MATTPOCOCK_SKILLS_REFRESH_INTERVAL_MS,
-  runMattPocockSkillsWorkerTick,
-} from '../../../src/ops/mattpocock-skills-worker.js';
-import type { SkillSourceState } from '../../../src/services/mattpocock-skills.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
+import { startMattPocockSkillsWorker } from '../../../src/ops/mattpocock-skills-worker.js';
+import { MATTPOCOCK_STATE_KEY, type SkillSourceState } from '../../../src/services/mattpocock-skills.js';
+import { ownerWorkerFixture } from '../../helpers/owner-worker.js';
+
+const NOW = Date.parse('2026-07-29T12:00:00Z');
+const REFRESH_INTERVAL_MS = 6 * 60 * 60_000;
 
 function state(overrides: Partial<SkillSourceState> = {}): SkillSourceState {
   return {
@@ -24,57 +26,56 @@ function state(overrides: Partial<SkillSourceState> = {}): SkillSourceState {
   };
 }
 
+/** Start the worker over a stored source state; a refresh is the `skill-source` command. */
+async function start(stored: SkillSourceState | null) {
+  const versions = stored
+    ? [{ name: MATTPOCOCK_STATE_KEY, version: JSON.stringify(stored), updatedAt: new Date(NOW).toISOString() }]
+    : [];
+  const fixture = await ownerWorkerFixture({ versions } satisfies StateSeed);
+  fixture.run.mockResolvedValue({ observed: true });
+  startMattPocockSkillsWorker(fixture.app, fixture.db);
+  return fixture;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('mattpocock skills update worker', () => {
-  it('does no outbound refresh while the source is disabled', async () => {
-    const refresh = vi.fn();
-    const result = await runMattPocockSkillsWorkerTick({
-      service: { getState: async () => state(), refresh },
-    });
-    expect(result).toBe('disabled');
-    expect(refresh).not.toHaveBeenCalled();
+  it.each([
+    ['was never configured', null],
+    ['is disabled', state()],
+    ['is enabled but pinned', state({ enabled: true, auto_update: false })],
+  ])('does no outbound refresh and keeps no timer while the source %s', async (_label, stored) => {
+    const f = await start(stored);
+    await vi.advanceTimersByTimeAsync(2 * REFRESH_INTERVAL_MS);
+    expect(f.run).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    await f.close();
   });
 
-  it('leaves an enabled but pinned source alone', async () => {
-    const refresh = vi.fn();
-    const result = await runMattPocockSkillsWorkerTick({
-      service: { getState: async () => state({ enabled: true, auto_update: false }), refresh },
-    });
-    expect(result).toBe('manual');
-    expect(refresh).not.toHaveBeenCalled();
+  it('refreshes a recently checked source only once the interval has passed', async () => {
+    const f = await start(state({ enabled: true, last_checked_at: new Date(NOW - 60_000).toISOString() }));
+    await vi.advanceTimersByTimeAsync(REFRESH_INTERVAL_MS - 60_000 - 1);
+    expect(f.run).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2);
+    expect(f.run).toHaveBeenCalledTimes(1);
+    expect(f.run).toHaveBeenCalledWith('skill-source', expect.objectContaining({ key: 'mattpocock' }));
+    await f.close();
   });
 
-  it('does not refresh a recently checked source', async () => {
-    const now = Date.parse('2026-07-29T12:00:00Z');
-    const refresh = vi.fn();
-    const result = await runMattPocockSkillsWorkerTick({
-      service: {
-        getState: async () => state({
-          enabled: true,
-          last_checked_at: new Date(now - MATTPOCOCK_SKILLS_REFRESH_INTERVAL_MS + 1).toISOString(),
-        }),
-        refresh,
-      },
-      now: () => now,
-    });
-    expect(result).toBe('fresh');
-    expect(refresh).not.toHaveBeenCalled();
-  });
-
-  it('refreshes a stale enabled auto-updating source', async () => {
-    const now = Date.parse('2026-07-29T12:00:00Z');
-    const refreshed = state({ enabled: true, status: 'ok' });
-    const refresh = vi.fn().mockResolvedValue(refreshed);
-    const result = await runMattPocockSkillsWorkerTick({
-      service: {
-        getState: async () => state({
-          enabled: true,
-          last_checked_at: new Date(now - MATTPOCOCK_SKILLS_REFRESH_INTERVAL_MS).toISOString(),
-        }),
-        refresh,
-      },
-      now: () => now,
-    });
-    expect(result).toBe('refreshed');
-    expect(refresh).toHaveBeenCalledWith({ force: false });
+  it.each([
+    ['stale', new Date(NOW - REFRESH_INTERVAL_MS).toISOString()],
+    ['never checked', null],
+  ])('refreshes a %s enabled auto-updating source at once', async (_label, last_checked_at) => {
+    const f = await start(state({ enabled: true, last_checked_at }));
+    await vi.advanceTimersByTimeAsync(2);
+    expect(f.run).toHaveBeenCalledTimes(1);
+    expect(f.error).not.toHaveBeenCalled();
+    await f.close();
   });
 });

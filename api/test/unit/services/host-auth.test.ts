@@ -10,8 +10,10 @@ vi.mock('node:dns', () => ({ promises: dnsMock }));
 
 import type { FastifyRequest } from 'fastify';
 import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
+import { changeRow, storedRow } from '../../helpers/owner-rows.js';
 import { hosts, insecureAuthRequests, versions, type Host } from '../../../src/db/schema.js';
 import { createHostAuthService, ipBindingRefusal, type HostAuthService } from '../../../src/services/host-auth.js';
+import { pruneHosts } from '../../../src/services/host-lifecycle.js';
 import { createInsecureWindowService, type InsecureWindowService } from '../../../src/services/insecure-window.js';
 import type { SettingsService } from '../../../src/services/settings.js';
 import { ForbiddenError, UnauthorizedError } from '../../../src/http/errors.js';
@@ -25,36 +27,27 @@ const CLIENT_IP6 = '2001:db8::5';
 
 const warnSpy = vi.fn();
 
-it('reuses only the current request admission row for a recent contact checkpoint', async () => {
+it('reads no table for a recent contact and refuses the old key once it is rotated', async () => {
   const h = harness({ rows: [hostRow({ ip4: CLIENT_IP, lastContactAt: new Date().toISOString() })] });
   const select = vi.spyOn(h.db, 'select');
   await h.svc.authenticate(makeReq({ key: KEY, ip: CLIENT_IP }));
-  expect(select).toHaveBeenCalledTimes(1);
-  h.db.tables.get(hosts)![0]!.apiKeyHash = hashApiKey('rotated');
+  await changeRow(h.db, 'hosts', 1, { apiKeyHash: hashApiKey('rotated') });
   await expect(h.svc.authenticate(makeReq({ key: KEY, ip: CLIENT_IP }))).rejects.toMatchObject({ code: 'invalid_api_key' });
-  expect(select.mock.calls.length).toBeGreaterThan(1);
-  select.mockRestore();
+  expect(select).not.toHaveBeenCalled();
 });
 
 function hostRow(overrides: Partial<Host> = {}): Host {
-  return {
+  return storedRow(hosts, {
     id: 1,
     fqdn: 'host.example.com',
     apiKey: 'legacy-plaintext',
     apiKeyHash: hashApiKey(KEY),
-    status: 'active',
     secure: 1,
-    allowRoamingIps: 0,
     // 0 = never enforce reverse DNS; the cases that care set their own mode.
     reverseDnsMode: 0,
-    ip4: null,
-    ip6: null,
-    insecureEnabledUntil: null,
     apiCalls: 1,
-    createdAt: '2026-01-01T00:00:00Z',
-    updatedAt: '2026-01-01T00:00:00Z',
     ...overrides,
-  } as Host;
+  });
 }
 
 /** Only `getFlag`/`getInt` are reachable from the service. */
@@ -132,7 +125,6 @@ function insecureStub(outcome: 'grant' | 'deny'): InsecureWindowService {
       if (outcome === 'deny') throw new ForbiddenError('closed', 'insecure_denied');
       return host;
     },
-    async openInitial() {},
   };
 }
 
@@ -267,7 +259,7 @@ describe('IP binding', () => {
   it.each([CLIENT_IP, CLIENT_IP6])('does not open an approval when a closed insecure host changes to %s', async (ip) => {
     const h = harness({ rows: [hostRow({ ip4: '198.51.100.9', secure: 0 })] });
     h.db.tables.set(insecureAuthRequests, []);
-    h.db.tables.set(versions, [{ name: 'insecure_approval_enabled', version: '1' }]);
+    h.db.tables.set(versions, [{ name: 'insecure_approval_enabled', version: '1', updatedAt: '2026-01-01T00:00:00Z' }]);
     const env = { INSECURE_GRACE_MINUTES: 60 } as Env;
     const insecure = createInsecureWindowService({ db: h.db as never, env });
     const auth = createHostAuthService({ db: h.db as never, env, insecure });
@@ -521,7 +513,7 @@ describe('reverse DNS', () => {
   });
 });
 
-describe('pruneInactiveHosts', () => {
+describe('pruneHosts', () => {
   const now = new Date('2026-07-28T12:00:00.000Z');
   // One second before the cutoff is stale; the boundary itself remains valid.
   const cutoff = (days: number) =>
@@ -532,13 +524,13 @@ describe('pruneInactiveHosts', () => {
       rows: [hostRow({ updatedAt: cutoff(30) })],
       settings: { inactivity_window_days: '0' },
     });
-    await expect(zero.svc.pruneInactiveHosts(now)).resolves.toBe(0);
+    await expect(pruneHosts(zero.db as never, zero.settings, now)).resolves.toBe(0);
 
     const negative = harness({
       rows: [hostRow({ updatedAt: cutoff(30) })],
       settings: { inactivity_window_days: '-5' },
     });
-    await expect(negative.svc.pruneInactiveHosts(now)).resolves.toBe(0);
+    await expect(pruneHosts(negative.db as never, negative.settings, now)).resolves.toBe(0);
 
     expect(zero.db.deletes).toHaveLength(0);
     expect(negative.db.deletes).toHaveLength(0);
@@ -551,7 +543,7 @@ describe('pruneInactiveHosts', () => {
       settings: { inactivity_window_days: '365' },
     });
 
-    await expect(h.svc.pruneInactiveHosts(now)).resolves.toBe(1);
+    await expect(pruneHosts(h.db as never, h.settings, now)).resolves.toBe(1);
   });
 
   it('deletes and publishes host.pruned for each stale row', async () => {
@@ -563,7 +555,7 @@ describe('pruneInactiveHosts', () => {
       ],
     });
 
-    await expect(h.svc.pruneInactiveHosts(now)).resolves.toBe(2);
+    await expect(pruneHosts(h.db as never, h.settings, now)).resolves.toBe(2);
     expect(h.db.deletes.filter((entry) => entry.table === hosts)).toHaveLength(2);
     expect(h.db.tables.get(hosts)).toEqual([expect.objectContaining({ id: 9 })]);
     expect(events).toEqual([

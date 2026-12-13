@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { createOwnedControlPlane } from '../../../src/control-plane/bootstrap.js';
 import * as schema from '../../../src/db/schema.js';
 import { getTestDb, readDbConfig } from '../../helpers/test-db.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 import { createRunnerValidationService } from '../../../src/services/runner-validation.js';
 import { createPooledAuthStoreService } from '../../../src/services/pooled-auth-store.js';
@@ -59,13 +60,14 @@ describe.skipIf(!handle)('live Claude account switching under the owner runtime'
         updatedAt: now,
       });
       hostId = Number(host.insertId);
-      // Seed two verified subscriptions through the real store (SQL path, before the owner starts).
+      // Seed two verified subscriptions through the real store, before the composed owner starts.
+      const seeding = await sqlOwner(seedDb);
       const runner: RunnerClient = {
         isConfigured: () => true,
         verify: async () => ({ ok: true, status: 'ok', reachable: true }),
         verifyClaude: async () => ({ ok: true, status: 'ok', reachable: true }),
       };
-      const store = createPooledAuthStoreService({ db: seedDb, keyring, runnerValidation: createRunnerValidationService({ db: seedDb, keyring }), runner });
+      const store = createPooledAuthStoreService({ db: seeding.db, keyring, runnerValidation: createRunnerValidationService({ db: seeding.db, keyring }), runner });
       for (const who of ['alpha', 'beta']) {
         const result = await store.storeCandidate({
           engine: 'claude',
@@ -80,6 +82,7 @@ describe.skipIf(!handle)('live Claude account switching under the owner runtime'
         expect(result.account_created).toBe(true);
         accountIds.push(result.account_id!);
       }
+      seeding.close();
       const [a, b] = accountIds as [number, number];
       await seedDb.insert(schema.agentSessions).values({
         id: agentSessionId,
@@ -266,11 +269,13 @@ describe.skipIf(!handle)('live Claude account switching under the owner runtime'
         fqdn: `email-${suffix}.test`, apiKey: `key-${suffix}`, apiKeyHash: `hash-${suffix}`, secure: 1, status: 'active', engines: 'claude', createdAt: now, updatedAt: now,
       });
       hostId = Number(host.insertId);
-      const sqlStore = createPooledAuthStoreService({ db: seedDb, keyring, runnerValidation: createRunnerValidationService({ db: seedDb, keyring }), runner });
+      const seeding = await sqlOwner(seedDb);
+      const seedStore = createPooledAuthStoreService({ db: seeding.db, keyring, runnerValidation: createRunnerValidationService({ db: seeding.db, keyring }), runner });
       for (const who of ['alpha', 'beta']) {
-        const result = await sqlStore.storeCandidate({ engine: 'claude', auth: auth('1', who), sourceHostId: hostId, requireLastRefresh: false, logAction: 'test.store' });
+        const result = await seedStore.storeCandidate({ engine: 'claude', auth: auth('1', who), sourceHostId: hostId, requireLastRefresh: false, logAction: 'test.store' });
         accountIds.push(result.account_id!);
       }
+      seeding.close();
       const [a] = accountIds as [number, number];
       // Enrolled before the e-mail was kept: identity known, e-mail empty, a custom label.
       await seedDb.update(schema.providerAccounts).set({ label: 'Private', providerEmail: null }).where(eq(schema.providerAccounts.id, a));

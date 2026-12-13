@@ -1,19 +1,6 @@
-import { stageEmulation, recordEmulation } from './quota-emulation.js';
+import { stageEmulation } from './quota-emulation.js';
 import { sameQuotaObservation, stageChatGptQuota } from '../control-plane/state/quota.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
-/**
- * ChatGPT usage service — pulls the usage snapshot from chatgpt.com's
- * `/backend-api/usage` endpoint, caches it in `chatgpt_usage_snapshots`, and
- * publishes a `chatgpt.usage.updated` WS event on refresh.
- *
- * The legacy PHP `ChatGptUsageService` is ~600 lines: full feature parity is
- * out of scope for this Phase 2.4 worktree. This implementation provides
- * read-side coverage that the dashboard relies on (latest snapshot, history,
- * 5-min throttled refresh) and surfaces a structured "unavailable" marker
- * until the host-runner pipeline owned by Phase 2.1 is wired.
- */
-
-import { and, asc, desc, eq, gte, lte, isNull, isNotNull, inArray, or } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { chatgptUsageSnapshots } from '../db/schema.js';
 import { wsPublisher } from '../ws/publisher.js';
@@ -53,30 +40,6 @@ interface ChatGptWindow {
   reset_after_seconds: number | null;
   reset_at: string | null;
   resets_at: string | null;
-}
-
-interface ChatGptHistoryPoint {
-  fetched_at: string;
-  primary_used_percent: number | null;
-  secondary_used_percent: number | null;
-  spark_primary_used_percent: number | null;
-  spark_secondary_used_percent: number | null;
-  // Optional so a caller holding older point rows still type-checks; a point
-  // that reports no window length is admitted to whichever series claims it.
-  primary_limit_seconds?: number | null;
-  secondary_limit_seconds?: number | null;
-  spark_primary_limit_seconds?: number | null;
-  spark_secondary_limit_seconds?: number | null;
-}
-
-interface ChatGptHistorySeries {
-  key: string;
-  label: string;
-  lane: 'normal' | 'spark';
-  window: 'primary' | 'secondary';
-  /** Window length this slot currently measures, from the newest point reporting one. */
-  limit_seconds: number | null;
-  points: Array<{ ts: string; value: number }>;
 }
 
 interface ChatGptUsageDeps {
@@ -194,126 +157,6 @@ export function normalizeChatGptUsageSnapshot(row: ChatGptSnapshotView): Record<
   };
 }
 
-export function buildChatGptHistorySeries(
-  points: ChatGptHistoryPoint[],
-  params: { lane?: 'normal' | 'spark' | 'both'; window?: 'primary' | 'secondary' | 'both' },
-): ChatGptHistorySeries[] {
-  const lane = params.lane ?? 'both';
-  const window = params.window ?? 'both';
-  const candidates: Array<{
-    key: string;
-    label: string;
-    lane: 'normal' | 'spark';
-    window: 'primary' | 'secondary';
-    field: keyof ChatGptHistoryPoint;
-    limitField: keyof ChatGptHistoryPoint;
-  }> = [
-    {
-      key: 'normal_primary',
-      label: 'Normal 5-hour',
-      lane: 'normal',
-      window: 'primary',
-      field: 'primary_used_percent',
-      limitField: 'primary_limit_seconds',
-    },
-    {
-      key: 'normal_secondary',
-      label: 'Normal weekly',
-      lane: 'normal',
-      window: 'secondary',
-      field: 'secondary_used_percent',
-      limitField: 'secondary_limit_seconds',
-    },
-    {
-      key: 'spark_primary',
-      label: 'Spark 5-hour',
-      lane: 'spark',
-      window: 'primary',
-      field: 'spark_primary_used_percent',
-      limitField: 'spark_primary_limit_seconds',
-    },
-    {
-      key: 'spark_secondary',
-      label: 'Spark weekly',
-      lane: 'spark',
-      window: 'secondary',
-      field: 'spark_secondary_used_percent',
-      limitField: 'spark_secondary_limit_seconds',
-    },
-  ];
-
-  const reference = latestReadingPoint(points);
-
-  return candidates
-    .filter(
-      (candidate) =>
-        (lane === 'both' || lane === candidate.lane) && (window === 'both' || window === candidate.window),
-    )
-    .map((candidate) => {
-      // A slot the provider has stopped filling is retired: it leaves the
-      // chart rather than lingering as a flat line labelled the same as the
-      // window that replaced it. chatgpt.com stopped sending the normal
-      // lane's secondary window on 2026-07-11, and its weekly quota now
-      // arrives in the primary slot — so both normal series would otherwise
-      // resolve to "weekly" and print the same legend entry twice.
-      if (reference !== null && typeof reference[candidate.field] !== 'number') {
-        return {
-          key: candidate.key,
-          label: candidate.label,
-          lane: candidate.lane,
-          window: candidate.window,
-          limit_seconds: null,
-          points: [],
-        };
-      }
-
-      // Which window a live slot measures is not fixed either, for the same
-      // reason: `primary_used_percent` holds 5-hour readings before that date
-      // and weekly readings after. Take the slot's window length from the
-      // reference reading and admit only the points measured against it —
-      // otherwise a range spanning the change draws two windows as one line.
-      const referenceLimit = reference?.[candidate.limitField];
-      const limitSeconds = typeof referenceLimit === 'number' && referenceLimit > 0 ? referenceLimit : null;
-      const seriesPoints: Array<{ ts: string; value: number }> = [];
-      for (const point of points) {
-        const value = point[candidate.field];
-        if (typeof value !== 'number') continue;
-        const limit = point[candidate.limitField];
-        if (limitSeconds !== null && typeof limit === 'number' && limit !== limitSeconds) continue;
-        seriesPoints.push({ ts: point.fetched_at, value });
-      }
-      return {
-        key: candidate.key,
-        label: candidate.label,
-        lane: candidate.lane,
-        window: candidate.window,
-        limit_seconds: limitSeconds,
-        points: seriesPoints,
-      };
-    });
-}
-
-const READING_FIELDS = [
-  'primary_used_percent',
-  'secondary_used_percent',
-  'spark_primary_used_percent',
-  'spark_secondary_used_percent',
-] as const;
-
-/**
- * The newest point that recorded any reading at all — the state of the world
- * a series is judged current against. Snapshots that recorded nothing are
- * skipped so a single unavailable fetch at the end of a range cannot retire
- * every series and blank the chart.
- */
-function latestReadingPoint(points: ChatGptHistoryPoint[]): ChatGptHistoryPoint | null {
-  for (let i = points.length - 1; i >= 0; i -= 1) {
-    const point = points[i];
-    if (point && READING_FIELDS.some((field) => typeof point[field] === 'number')) return point;
-  }
-  return null;
-}
-
 /** /wham/usage returns Unix seconds; retain compatibility with ISO-string fixtures. */
 function normalizeResetAt(value: unknown): string | null {
   if (typeof value === 'string') return value;
@@ -332,7 +175,6 @@ export function parseChatGptUsageJson(json: Record<string, unknown>): Partial<Ch
   const sparkRate = isRecord(spark['rate_limit']) ? spark['rate_limit'] : {};
   const sparkPrimary = isRecord(sparkRate['primary_window']) ? sparkRate['primary_window'] : {};
   const sparkSecondary = isRecord(sparkRate['secondary_window']) ? sparkRate['secondary_window'] : {};
-  const credits = isRecord(json['credits']) ? json['credits'] : {};
 
   return {
     planType: typeof json['plan_type'] === 'string' ? json['plan_type'] : null,
@@ -359,12 +201,6 @@ export function parseChatGptUsageJson(json: Record<string, unknown>): Partial<Ch
     sparkSecondaryLimitSeconds: normalizeInt(sparkSecondary['limit_window_seconds']),
     sparkSecondaryResetAfterSeconds: normalizeInt(sparkSecondary['reset_after_seconds']),
     sparkSecondaryResetAt: normalizeResetAt(sparkSecondary['reset_at']),
-    hasCredits: boolToTinyint(credits['has_credits']),
-    unlimited: boolToTinyint(credits['unlimited']),
-    creditBalance:
-      credits['balance'] === undefined || credits['balance'] === null ? null : String(credits['balance']),
-    approxLocalMessages: encodeJsonField(credits['approx_local_messages']),
-    approxCloudMessages: encodeJsonField(credits['approx_cloud_messages']),
   };
 }
 
@@ -403,35 +239,18 @@ export class ChatGptUsageService {
 
   private async latestAttempt(usableOnly = false, accountId = this.deps.accountId): Promise<ChatGptSnapshotRow | null> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      const snapshot = owner.state.snapshot();
-      const row = snapshot
-        .table('chatgptUsageSnapshots')
-        .by('accountId', accountId ?? null)
-        .filter((r) => !usableOnly || ['ok', 'rate_limited'].includes(r.status))
-        .sort((a, b) => b.fetchedAt.localeCompare(a.fetchedAt) || b.id - a.id)[0];
-      if (!row) return null;
-      return {
-        ...row,
-        raw: snapshot.content('chatgptUsageSnapshots', row.id, 'raw') ?? null,
-        error: snapshot.content('chatgptUsageSnapshots', row.id, 'error') ?? null,
-      };
-    }
-    const rows = await this.db
-      .select()
-      .from(chatgptUsageSnapshots)
-      .where(
-        and(
-          accountId === undefined
-            ? isNull(chatgptUsageSnapshots.accountId)
-            : eq(chatgptUsageSnapshots.accountId, accountId),
-          usableOnly ? inArray(chatgptUsageSnapshots.status, ['ok', 'rate_limited']) : undefined,
-        ),
-      )
-      .orderBy(desc(chatgptUsageSnapshots.fetchedAt), desc(chatgptUsageSnapshots.id))
-      .limit(1);
-    return rows[0] ?? null;
+    owner.assertOwner();
+    const snapshot = owner.state.snapshot();
+    const row = snapshot
+      .table('chatgptUsageSnapshots')
+      .by('accountId', accountId ?? null)
+      .filter((r) => !usableOnly || ['ok', 'rate_limited'].includes(r.status))
+      .sort((a, b) => b.fetchedAt.localeCompare(a.fetchedAt) || b.id - a.id)[0];
+    if (!row) return null;
+    return {
+      ...row,
+      error: snapshot.content('chatgptUsageSnapshots', row.id, 'error') ?? null,
+    };
   }
 
   async fetchLatest(force = false, signal?: AbortSignal): Promise<FetchResult> {
@@ -471,7 +290,7 @@ export class ChatGptUsageService {
   }
 
   async refresh(): Promise<FetchResult> {
-    const previous = ownerRuntimeFor(this.db) ? await this.latestAttempt() : null;
+    const previous = await this.latestAttempt();
     const result = await this.fetchLatest(true);
     if (!previous || result.snapshot?.['id'] !== previous.id) {
       wsPublisher.publish('chatgpt.usage.updated', {
@@ -479,81 +298,6 @@ export class ChatGptUsageService {
       });
     }
     return result;
-  }
-
-  async history(params: {
-    days?: number;
-    from?: string | null;
-    until?: string | null;
-    interval?: 'raw' | 'hour' | 'day';
-    lane?: 'normal' | 'spark' | 'both';
-    window?: 'primary' | 'secondary' | 'both';
-  }): Promise<{
-    days: number;
-    since: string;
-    from: string;
-    until: string;
-    interval: string;
-    bucket: string;
-    lane: string;
-    window: string;
-    points: ChatGptHistoryPoint[];
-    series: ChatGptHistorySeries[];
-  }> {
-    const days = Math.max(1, Math.min(365, params.days ?? 60));
-    const fromIso = params.from ?? this.daysAgo(days);
-    const untilIso = params.until ?? nowIso();
-    const rows = await this.db
-      .select({
-        fetchedAt: chatgptUsageSnapshots.fetchedAt,
-        primaryUsedPercent: chatgptUsageSnapshots.primaryUsedPercent,
-        secondaryUsedPercent: chatgptUsageSnapshots.secondaryUsedPercent,
-        sparkPrimaryUsedPercent: chatgptUsageSnapshots.sparkPrimaryUsedPercent,
-        sparkSecondaryUsedPercent: chatgptUsageSnapshots.sparkSecondaryUsedPercent,
-        primaryLimitSeconds: chatgptUsageSnapshots.primaryLimitSeconds,
-        secondaryLimitSeconds: chatgptUsageSnapshots.secondaryLimitSeconds,
-        sparkPrimaryLimitSeconds: chatgptUsageSnapshots.sparkPrimaryLimitSeconds,
-        sparkSecondaryLimitSeconds: chatgptUsageSnapshots.sparkSecondaryLimitSeconds,
-      })
-      .from(chatgptUsageSnapshots)
-      .where(
-        and(
-          gte(chatgptUsageSnapshots.fetchedAt, fromIso),
-          lte(chatgptUsageSnapshots.fetchedAt, untilIso),
-          this.deps.accountId === undefined
-            ? isNull(chatgptUsageSnapshots.accountId)
-            : eq(chatgptUsageSnapshots.accountId, this.deps.accountId),
-        ),
-      )
-      .orderBy(chatgptUsageSnapshots.fetchedAt);
-
-    const points = rows.map((r) => ({
-      fetched_at: r.fetchedAt,
-      primary_used_percent: r.primaryUsedPercent ?? null,
-      secondary_used_percent: r.secondaryUsedPercent ?? null,
-      spark_primary_used_percent: r.sparkPrimaryUsedPercent ?? null,
-      spark_secondary_used_percent: r.sparkSecondaryUsedPercent ?? null,
-      primary_limit_seconds: r.primaryLimitSeconds ?? null,
-      secondary_limit_seconds: r.secondaryLimitSeconds ?? null,
-      spark_primary_limit_seconds: r.sparkPrimaryLimitSeconds ?? null,
-      spark_secondary_limit_seconds: r.sparkSecondaryLimitSeconds ?? null,
-    }));
-
-    return {
-      days,
-      since: fromIso,
-      from: fromIso,
-      until: untilIso,
-      interval: params.interval ?? 'day',
-      bucket: params.interval ?? 'day',
-      lane: params.lane ?? 'both',
-      window: params.window ?? 'both',
-      points,
-      series: buildChatGptHistorySeries(points, {
-        lane: params.lane ?? 'both',
-        window: params.window ?? 'both',
-      }),
-    };
   }
 
   async dailyUsage(
@@ -590,8 +334,7 @@ export class ChatGptUsageService {
     // Restore the legacy UTC-day delta, using the actual weekly slot (providers
     // can move it between primary and secondary) and this account's observations.
     const owner = ownerRuntimeFor(this.db);
-    const baseline = owner
-      ? owner.state
+    const baseline = owner.state
           .snapshot()
           .table('chatgptUsageSnapshots')
           .all()
@@ -603,44 +346,13 @@ export class ChatGptUsageService {
               r.fetchedAt <= row.fetchedAt &&
               weeklyUsed(r) !== null,
           )
-          .sort((a, b) => a.fetchedAt.localeCompare(b.fetchedAt) || a.id - b.id)[0]
-      : (
-          await this.db
-            .select()
-            .from(chatgptUsageSnapshots)
-            .where(
-              and(
-                this.deps.accountId === undefined
-                  ? isNull(chatgptUsageSnapshots.accountId)
-                  : eq(chatgptUsageSnapshots.accountId, this.deps.accountId),
-                inArray(chatgptUsageSnapshots.status, ['ok', 'rate_limited']),
-                gte(chatgptUsageSnapshots.fetchedAt, midnight.toISOString()),
-                lte(chatgptUsageSnapshots.fetchedAt, row.fetchedAt),
-                or(
-                  and(
-                    eq(chatgptUsageSnapshots.primaryLimitSeconds, 604800),
-                    isNotNull(chatgptUsageSnapshots.primaryUsedPercent),
-                  ),
-                  and(
-                    eq(chatgptUsageSnapshots.secondaryLimitSeconds, 604800),
-                    isNotNull(chatgptUsageSnapshots.secondaryUsedPercent),
-                  ),
-                ),
-              ),
-            )
-            .orderBy(asc(chatgptUsageSnapshots.fetchedAt), asc(chatgptUsageSnapshots.id))
-            .limit(1)
-        )[0];
+          .sort((a, b) => a.fetchedAt.localeCompare(b.fetchedAt) || a.id - b.id)[0];
     const initial = baseline ? weeklyUsed(baseline) : null;
     if (!baseline || initial === null) return unavailable;
     return {
       daily_used_percent: Math.max(0, current - initial),
       daily_baseline_at: baseline.fetchedAt,
     };
-  }
-
-  private daysAgo(days: number): string {
-    return isoOffsetSeconds(-days * 86400);
   }
 
   private normalizeSnapshot(row: ChatGptSnapshotView): Record<string, unknown> {
@@ -676,7 +388,7 @@ export class ChatGptUsageService {
     // error when the body itself has no usable rate_limit data.
     const usablePayload = response.json !== null && isRecord(response.json['rate_limit']);
     if (response.error && !usablePayload) {
-      return this.storeError(response.error, response.error, response.body, response.status);
+      return this.storeError(response.error, response.error, response.status);
     }
 
     const parsed = parseChatGptUsageJson(response.json as Record<string, unknown>);
@@ -685,7 +397,6 @@ export class ChatGptUsageService {
     const row = await this.insertSnapshot({
       ...parsed,
       status,
-      raw: response.body,
       error: response.error ?? null,
       fetchedAt: now,
       nextEligibleAt: nextEligible,
@@ -760,14 +471,12 @@ export class ChatGptUsageService {
   private async storeError(
     reason: string,
     message: string,
-    raw: string | null = null,
     httpStatus: number | null = null,
   ): Promise<FetchResult> {
     const now = nowIso();
     const row = await this.insertSnapshot({
       status: 'error',
       error: message,
-      raw,
       fetchedAt: now,
       nextEligibleAt: isoOffsetSeconds(MIN_REFRESH_SECONDS),
       createdAt: now,
@@ -821,110 +530,82 @@ export class ChatGptUsageService {
 
   private async insertSnapshot(values: ChatGptSnapshotInsert): Promise<ChatGptSnapshotRow> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      let inserted: ChatGptSnapshotRow | undefined;
-      await mutateOwnerState(owner, {
-        kind: 'provider.chatgpt.usage',
-        payload: { accountId: this.deps.accountId ?? null, fetchedAt: values.fetchedAt },
-        prepare: (context) => {
-          const account =
-            this.deps.accountId === undefined ? null : context.snapshot.accounts.get(this.deps.accountId);
-          if (
-            this.deps.accountId !== undefined &&
-            (!account ||
-              account.engine !== 'codex' ||
-              account.state !== 'enabled' ||
-              account.mergedIntoAccountId)
-          )
-            throw new Error('Usage account is no longer eligible');
-          if (['1', 'true', 'yes', 'on'].includes(context.snapshot.setting('codex_engine_disabled') ?? ''))
-            throw new Error('Codex engine is disabled');
-          const row = {
-            hostId: null,
-            planType: null,
-            rateAllowed: null,
-            rateLimitReached: null,
-            primaryUsedPercent: null,
-            primaryLimitSeconds: null,
-            primaryResetAfterSeconds: null,
-            primaryResetAt: null,
-            secondaryUsedPercent: null,
-            secondaryLimitSeconds: null,
-            secondaryResetAfterSeconds: null,
-            secondaryResetAt: null,
-            sparkLimitName: null,
-            sparkMeteredFeature: null,
-            sparkRateAllowed: null,
-            sparkRateLimitReached: null,
-            sparkPrimaryUsedPercent: null,
-            sparkPrimaryLimitSeconds: null,
-            sparkPrimaryResetAfterSeconds: null,
-            sparkPrimaryResetAt: null,
-            sparkSecondaryUsedPercent: null,
-            sparkSecondaryLimitSeconds: null,
-            sparkSecondaryResetAfterSeconds: null,
-            sparkSecondaryResetAt: null,
-            hasCredits: null,
-            unlimited: null,
-            creditBalance: null,
-            approxLocalMessages: null,
-            approxCloudMessages: null,
-            raw: null,
-            error: null,
-            ...values,
-            accountId: this.deps.accountId ?? null,
-          };
-          stageEmulation(context, 'codex', row);
-          const prior = context.snapshot
-            .table('chatgptUsageSnapshots')
-            .by('accountId', row.accountId)
-            .slice()
-            .sort((a, b) => b.id - a.id)[0];
-          if (
-            prior &&
-            row.status === 'ok' &&
-            prior.status === 'ok' &&
-            prior.createdAt.slice(0, 10) === row.createdAt.slice(0, 10) &&
-            sameQuotaObservation(prior, row)
-          ) {
-            inserted = { ...row, id: prior.id, createdAt: prior.createdAt } as ChatGptSnapshotRow;
-            stageChatGptQuota(context.draft, inserted);
-            return null;
-          }
-          context.write(async (tx) => {
-            const result = await tx.insert(chatgptUsageSnapshots).values(row);
-            const id = (result as unknown as [{ insertId?: number }])[0]?.insertId;
-            if (!id) throw new Error('Missing usage snapshot insert ID');
-            inserted = { ...row, id } as ChatGptSnapshotRow;
-            // Bounded like hydration; without this every changed poll stayed in RAM until restart.
-            stageChatGptQuota(context.draft, inserted);
-          });
+    let inserted: ChatGptSnapshotRow | undefined;
+    await mutateOwnerState(owner, {
+      kind: 'provider.chatgpt.usage',
+      payload: { accountId: this.deps.accountId ?? null, fetchedAt: values.fetchedAt },
+      prepare: (context) => {
+        const account =
+          this.deps.accountId === undefined ? null : context.snapshot.accounts.get(this.deps.accountId);
+        if (
+          this.deps.accountId !== undefined &&
+          (!account ||
+            account.engine !== 'codex' ||
+            account.state !== 'enabled' ||
+            account.mergedIntoAccountId)
+        )
+          throw new Error('Usage account is no longer eligible');
+        if (['1', 'true', 'yes', 'on'].includes(context.snapshot.setting('codex_engine_disabled') ?? ''))
+          throw new Error('Codex engine is disabled');
+        const row = {
+          hostId: null,
+          planType: null,
+          rateAllowed: null,
+          rateLimitReached: null,
+          primaryUsedPercent: null,
+          primaryLimitSeconds: null,
+          primaryResetAfterSeconds: null,
+          primaryResetAt: null,
+          secondaryUsedPercent: null,
+          secondaryLimitSeconds: null,
+          secondaryResetAfterSeconds: null,
+          secondaryResetAt: null,
+          sparkLimitName: null,
+          sparkMeteredFeature: null,
+          sparkRateAllowed: null,
+          sparkRateLimitReached: null,
+          sparkPrimaryUsedPercent: null,
+          sparkPrimaryLimitSeconds: null,
+          sparkPrimaryResetAfterSeconds: null,
+          sparkPrimaryResetAt: null,
+          sparkSecondaryUsedPercent: null,
+          sparkSecondaryLimitSeconds: null,
+          sparkSecondaryResetAfterSeconds: null,
+          sparkSecondaryResetAt: null,
+          error: null,
+          ...values,
+          accountId: this.deps.accountId ?? null,
+        };
+        stageEmulation(context, 'codex', row);
+        const prior = context.snapshot
+          .table('chatgptUsageSnapshots')
+          .by('accountId', row.accountId)
+          .slice()
+          .sort((a, b) => b.id - a.id)[0];
+        if (
+          prior &&
+          row.status === 'ok' &&
+          prior.status === 'ok' &&
+          prior.createdAt.slice(0, 10) === row.createdAt.slice(0, 10) &&
+          sameQuotaObservation(prior, row)
+        ) {
+          inserted = { ...row, id: prior.id, createdAt: prior.createdAt } as ChatGptSnapshotRow;
+          stageChatGptQuota(context.draft, inserted);
           return null;
-        },
-      });
-      if (!inserted) throw new Error('Usage snapshot was not persisted');
-      return inserted;
-    }
-
-    const result = await this.db
-      .insert(chatgptUsageSnapshots)
-      .values({ ...values, accountId: this.deps.accountId });
-    // mysql2 returns [{ insertId, affectedRows }, fields]; select the row we just
-    // inserted by id instead of "latest by fetchedAt" so concurrent refreshes
-    // (e.g. a manual refresh racing a scheduled one) can't hand this call back
-    // a different request's row.
-    const insertId = (result as unknown as [{ insertId?: number }])[0]?.insertId;
-    if (typeof insertId === 'number' && insertId > 0) {
-      const rows = await this.db
-        .select()
-        .from(chatgptUsageSnapshots)
-        .where(eq(chatgptUsageSnapshots.id, insertId))
-        .limit(1);
-      if (rows[0]) { await recordEmulation(this.db, 'codex', rows[0]); return rows[0]; }
-    }
-    const row = await this.latestAttempt();
-    if (!row) throw new Error('Failed to persist ChatGPT usage snapshot');
-    return row;
+        }
+        context.write(async (tx) => {
+          const result = await tx.insert(chatgptUsageSnapshots).values(row);
+          const id = (result as unknown as [{ insertId?: number }])[0]?.insertId;
+          if (!id) throw new Error('Missing usage snapshot insert ID');
+          inserted = { ...row, id } as ChatGptSnapshotRow;
+          // Bounded like hydration; without this every changed poll stayed in RAM until restart.
+          stageChatGptQuota(context.draft, inserted);
+        });
+        return null;
+      },
+    });
+    if (!inserted) throw new Error('Usage snapshot was not persisted');
+    return inserted;
   }
 }
 
@@ -942,12 +623,6 @@ function normalizeInt(value: unknown): number | null {
   const n = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(n) || n < 0) return null;
   return Math.trunc(n);
-}
-
-function encodeJsonField(value: unknown): string | null {
-  if (value === null || value === undefined) return null;
-  if (Array.isArray(value) || isRecord(value)) return JSON.stringify(value);
-  return String(value);
 }
 
 function extractSparkRateLimit(limits: unknown): Record<string, unknown> {

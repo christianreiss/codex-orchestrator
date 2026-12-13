@@ -13,9 +13,9 @@ import { retryClientMessageId } from '../../../src/services/schedules/recovery.j
 import { SERVER_ADDRESS_ID } from '../../../src/services/agent-messaging/groups.js';
 import { daemonSettingsSchema } from '../../../src/services/host-daemon/policy.js';
 import { encrypt } from '../../../src/security/secret-box.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { readDbConfig } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const HOUR = 3_600_000;
 const config = readDbConfig();
@@ -41,7 +41,7 @@ describe.skipIf(!config)('capacity retry of a persistent wake on real MySQL (fee
     const [created] = await db.insert(schema.hosts).values({
       fqdn: `capacity-retry-${randomUUID()}.test`,
       apiKey: 'fixture-key',
-      apiKeyHash: sha256('fixture-key'),
+      apiKeyHash: sha256Hex('fixture-key'),
       secure: 1,
       status: 'active',
       engines: 'codex,claude,grok,kimi',

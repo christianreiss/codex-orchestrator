@@ -36,7 +36,7 @@ const ALLOWED: Record<string, string> = {};
 
 /**
  * A quoted literal that spells a path: `"../../../../api/src/security/capabilities.ts"`,
- * or a root-relative `"docs/API.md"`. A bare filename is not one, an endpoint
+ * or a root-relative `"docs/MCP.md"`. A bare filename is not one, an endpoint
  * is not one either — every route in this suite starts with `/` — and
  * excluding `$` keeps interpolated templates out.
  */

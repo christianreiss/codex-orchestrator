@@ -7,24 +7,13 @@ import { tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
-import { CommandExecutor } from '../../../src/control-plane/commands.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import {
-  OwnerStateSnapshot,
-  OwnerStateStore,
-  type PreparedOwnerState,
-} from '../../../src/control-plane/state/store.js';
-import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
-import type { Database } from '../../../src/db/client.js';
-import { createDbFake } from '../../helpers/db-fake.js';
 import { SettingsService } from '../../../src/services/settings.js';
 import { AgentTransfersService } from '../../../src/services/agent-transfers.js';
-const queues: DeadlineQueue[] = [],
+import { memoryOwner } from '../../helpers/memory-owner.js';
+const open: Array<() => void> = [],
   dirs: string[] = [];
 afterEach(async () => {
-  queues.splice(0).forEach((q) => q.close());
+  open.splice(0).forEach((close) => close());
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 function harness(rows: Record<string, Record<string, unknown>[]> = {}) {
@@ -45,57 +34,16 @@ function harness(rows: Record<string, Record<string, unknown>[]> = {}) {
     authPayloads: [{ id: 1, engine: 'codex', accountId: 1, verificationState: 'verified' }],
     ...rows,
   };
-  const db = createDbFake(
-    new Map(
-      Object.entries(seed).map(([name, values]) => [
-        (schema as unknown as Record<string, unknown>)[name],
-        structuredClone(values),
-      ]),
-    ),
-  );
-  const state = new OwnerStateStore(
-    new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed as unknown as StateSeed),
-  );
-  const deadlines = new DeadlineQueue((e) => {
-    throw e;
-  });
-  queues.push(deadlines);
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(e) {
-      throw e;
-    },
-    committed() {},
-    notificationError(e) {
-      throw e;
-    },
-    persistence: {
-      async receipt() {
-        return undefined;
-      },
-      async transaction(run) {
-        await run(db as unknown as PersistenceTransaction);
-      },
-      async record() {},
-    },
-  });
-  const owner: OwnerRuntime = {
-    state,
-    deadlines,
-    assertOwner() {},
-    execute: (command) => executor.execute(command),
-  };
-  const select = vi.spyOn(db, 'select');
-  bindOwnerRuntime(db, owner);
-  return { owner, state, db, select };
+  const memory = memoryOwner(seed);
+  open.push(memory.close);
+  return { ...memory, select: vi.spyOn(memory.fake, 'select') };
 }
 
 async function fixture() {
   const h = harness(),
     dir = await mkdtemp(join(tmpdir(), 'owned-transfer-'));
   dirs.push(dir);
-  const db = h.db as unknown as Database;
+  const db = h.db;
   return {
     ...h,
     dir,

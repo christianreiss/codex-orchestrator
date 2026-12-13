@@ -2,8 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import Fastify from 'fastify';
 import { registerHostDaemonRoutes } from '../../../src/routes/host-daemon.js';
-import { invalidateFleetEngineState } from '../../../src/services/engine-switch.js';
-import { beforeAll, afterAll, beforeEach, describe, it, expect, vi } from 'vitest';
+import type { OwnedTableName, Row } from '../../../src/control-plane/state/catalog.js';
+import { SettingsService } from '../../../src/services/settings.js';
+import { beforeAll, afterAll, afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import {
   hosts,
   hostDaemons,
@@ -12,18 +13,22 @@ import {
   agentSessions,
   agentPrompts,
   agentBusMessages,
-  versions,
 } from '../../../src/db/schema.js';
 import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
 import { InsecureWindowAdminService } from '../../../src/services/insecure-window-admin.js';
 import { makeAdminEventsWriter } from '../../../src/services/admin-events-writer.js';
 import { daemonSettingsSchema } from '../../../src/services/host-daemon/policy.js';
+import { addRow, bridgeSession, busMessage, changeRow, storedRow } from '../../helpers/owner-rows.js';
 import { getTestDb } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
 const handle = await getTestDb();
 describe.skipIf(!handle)('durable host daemon lifecycle', () => {
-  let id: number, service: HostDaemonService, generation: string;
+  let id: number, service: HostDaemonService, generation: string, owner: SqlOwner, settings: SettingsService;
+  let socket: ReturnType<SqlOwner['presence']['attach']>;
+  const change = <K extends OwnedTableName>(name: K, key: string | number, patch: Partial<Row<K>>) =>
+    changeRow(owner.db, name, key, patch);
   beforeAll(async () => {
     const fqdn = `daemon-${randomUUID()}.test`,
       now = new Date().toISOString();
@@ -46,16 +51,21 @@ describe.skipIf(!handle)('durable host daemon lifecycle', () => {
     await handle!.db.execute(
       sql`INSERT INTO versions (name,version,updated_at) VALUES ('agent_messaging_enabled','1',${now}) ON DUPLICATE KEY UPDATE version='1'`,
     );
-    service = new HostDaemonService({ db: handle!.db, env: loadTestEnv(), keyring: testKeyring() });
+    owner = await sqlOwner(handle!.db);
+    settings = new SettingsService(owner.db);
+    service = new HostDaemonService({ db: owner.db, env: loadTestEnv(), keyring: testKeyring() });
   });
   beforeEach(async () => {
-    await handle!.db.update(hosts).set({ secure: 1, insecureSessionRenewalBlocked: 0 }).where(eq(hosts.id, id));
+    await handle!.db.update(hosts).set({ secure: 1, insecureEnabledUntil: null, insecureSessionRenewalBlocked: 0 }).where(eq(hosts.id, id));
     await handle!.db.delete(hostDaemonSessions).where(eq(hostDaemonSessions.hostId, id));
     await handle!.db.delete(hostDaemons).where(eq(hostDaemons.hostId, id));
+    await owner.sync();
     await service.configure(id, daemonSettingsSchema.parse({ enabled: true }));
+    const instanceId = randomUUID();
+    socket = owner.presence.attach({ hostId: id, connectionId: randomUUID(), username: 'root', scope: { topic: 'daemon', native_instance_id: instanceId } });
     generation = (
       await service.connect(id, {
-        instance_id: randomUUID(),
+        instance_id: instanceId,
         username: 'root',
         version: 'test',
         engines: ['codex', 'claude', 'grok', 'kimi'],
@@ -63,7 +73,9 @@ describe.skipIf(!handle)('durable host daemon lifecycle', () => {
       })
     ).generation;
   });
+  afterEach(() => socket.detach());
   afterAll(async () => {
+    owner.close();
     await handle!.db.delete(hosts).where(eq(hosts.id, id));
     await handle!.pool.end();
   });
@@ -131,60 +143,16 @@ describe.skipIf(!handle)('durable host daemon lifecycle', () => {
     } finally { unsubscribe(); }
   });
 
-  it('revalidates a replacement generation arriving before the heartbeat write', async () => {
-    const query = handle!.pool.query.bind(handle!.pool);
-    const hook = vi.spyOn(handle!.pool, 'query');
-    const replacement = randomUUID();
-    let changed = false;
-    hook.mockImplementation(async (options, values) => {
-      const text = typeof options === 'string' ? options : options.sql;
-      if (text.startsWith('UPDATE `hosts`') && text.includes('JSON_SET')) {
-        hook.mockRestore();
-        changed = true;
-        const runtime = (await service.settings(id)).runtime!;
-        await handle!.db.update(hostDaemons).set({ runtime: { ...runtime, generation: replacement } })
-          .where(eq(hostDaemons.hostId, id));
-      }
-      return query(options, values);
-    });
-    try {
-      await expect(service.heartbeat(id, generation, ['codex', 'claude', 'grok', 'kimi'], null))
-        .rejects.toThrow('generation changed');
-      expect(changed).toBe(true);
-      expect((await service.settings(id)).runtime?.generation).toBe(replacement);
-    } finally { hook.mockRestore(); }
+  it('judges a heartbeat that waits behind a reconnect on the new generation', async () => {
+    const runtime = (await service.settings(id)).runtime!, replacement = randomUUID();
+    const [, beat] = await Promise.allSettled([
+      change('hostDaemons', id, { runtime: { ...runtime, generation: replacement } }),
+      service.heartbeat(id, generation, ['codex'], null),
+    ]);
+    expect(beat).toMatchObject({ status: 'rejected', reason: { message: 'Daemon generation changed' } });
+    expect((await service.settings(id)).runtime).toMatchObject({ generation: replacement, engines: runtime.engines });
   });
 
-  it.each([false, true])('takes the host lock before the daemon checkpoint and rechecks replacement=%s', async (replace) => {
-    const parent = await handle!.pool.getConnection();
-    const query = handle!.pool.query.bind(handle!.pool);
-    let issued!: () => void;
-    const writing = new Promise<void>(resolve => { issued = resolve; });
-    const hook = vi.spyOn(handle!.pool, 'query').mockImplementation((options, values) => {
-      const text = typeof options === 'string' ? options : options.sql;
-      if (/^update /i.test(text) && text.includes('JSON_SET')) issued();
-      return query(options, values);
-    });
-    let beat: Promise<unknown> | undefined;
-    try {
-      await parent.beginTransaction();
-      await parent.query('SELECT id FROM hosts WHERE id = ? FOR UPDATE', [id]);
-      beat = service.heartbeat(id, generation, ['codex', 'claude', 'grok', 'kimi'], null);
-      void beat.catch(() => {});
-      await writing;
-      await new Promise(resolve => setTimeout(resolve, 100));
-      // A child-first UPDATE with EXISTS(host) deadlocks this lock request.
-      await parent.query('SELECT host_id FROM host_daemons WHERE host_id = ? FOR UPDATE', [id]);
-      if (replace) {
-        await parent.query("UPDATE host_daemons SET runtime = JSON_SET(runtime, '$.generation', ?) WHERE host_id = ?", [randomUUID(), id]);
-        await parent.commit();
-        await expect(beat).rejects.toThrow('generation changed');
-      } else {
-        await parent.rollback();
-        await expect(beat).resolves.toMatchObject({ stop: [] });
-      }
-    } finally { hook.mockRestore(); await parent.rollback(); parent.release(); await beat?.catch(() => {}); }
-  });
   it('upserts enablement while preserving existing daemon settings', async () => {
     const custom = daemonSettingsSchema.parse({ enabled: true, username: 'worker', default_cwd: '/srv/work', max_parallel: 3, idle_minutes: 25, question_minutes: 120 });
     await service.configure(id, custom);
@@ -198,14 +166,14 @@ describe.skipIf(!handle)('durable host daemon lifecycle', () => {
     expect((await service.settings(id)).settings).toEqual({ ...custom, resident_enabled: false });
     expect((await service.settings(id)).enabledAt).not.toBeNull();
   });
-  it('serializes heartbeat renewal with daemon configuration without lock inversion', async () => {
-    await handle!.db.update(hosts).set({ secure: 0, insecureEnabledUntil: new Date(Date.now() + 60_000), insecureWindowMinutes: 10 }).where(eq(hosts.id, id));
+  it('keeps accepted work through heartbeats beside daemon configuration', async () => {
+    await change('hosts', id, { secure: 0, insecureEnabledUntil: new Date(Date.now() + 60_000), insecureWindowMinutes: 10 });
     const start = await service.start(input(), 'agent:owner');
     const op = (await service.offer(id, generation))!;
     await service.accept(id, op.operation_id, op.claim_id);
     for (let i = 0; i < 4; i++) {
       await Promise.all([
-        service.heartbeat(id, generation, ['codex', 'claude', 'grok', 'kimi'], null, [start.session_id]),
+        service.heartbeat(id, generation, ['codex', 'claude', 'grok', 'kimi'], null),
         service.configureEnabled(id, true),
       ]);
     }
@@ -261,10 +229,7 @@ describe.skipIf(!handle)('durable host daemon lifecycle', () => {
     const op = (await service.offer(id, generation))!;
     await service.accept(id, op.operation_id, op.claim_id);
     await service.complete(id, op.operation_id, op.claim_id, { status: 'completed', reply: 'ok' });
-    await handle!.db
-      .update(hostDaemonSessions)
-      .set({ lastActivityAt: new Date(Date.now() - 3600_001).toISOString() })
-      .where(eq(hostDaemonSessions.id, start.session_id));
+    await change('hostDaemonSessions', start.session_id, { lastActivityAt: new Date(Date.now() - 3600_001).toISOString() });
     await service.heartbeat(id, generation, ['codex'], null);
     // Heartbeats are transport liveness, not retention jobs. The route's
     // shared 60 s sweep owns idle deadlines and does not count beats as work.
@@ -288,10 +253,7 @@ describe.skipIf(!handle)('durable host daemon lifecycle', () => {
     const start = await service.start(request, 'agent:owner');
     const createdAt = new Date(Date.now() - 600_001).toISOString();
     const deadline = new Date(Date.parse(createdAt) + 600_000).toISOString();
-    await handle!.db
-      .update(hostDaemonOperations)
-      .set({ createdAt })
-      .where(eq(hostDaemonOperations.id, start.operation_id));
+    await change('hostDaemonOperations', start.operation_id, { createdAt });
     await service.disconnect(id, generation);
     expect((await service.session(start.session_id)).operations[0]).toMatchObject({
       status: 'queued', offer_expires_at: deadline, wait: { stage: 'offer_deadline_elapsed' },
@@ -323,56 +285,32 @@ describe.skipIf(!handle)('durable host daemon lifecycle', () => {
   });
   it('honors fleet messaging policy and expired insecure windows', async () => {
     await expect(service.start(input(), 'agent:owner')).resolves.toHaveProperty('session_id');
-    await handle!.db.update(versions).set({ version: '0' }).where(eq(versions.name, 'agent_messaging_enabled'));
+    await settings.set('agent_messaging_enabled', '0');
     await expect(service.start(input(), 'agent:owner')).rejects.toThrow('disabled');
-    await handle!.db.update(versions).set({ version: '1' }).where(eq(versions.name, 'agent_messaging_enabled'));
-    await handle!.db
-      .update(hosts)
-      .set({ secure: 0, insecureEnabledUntil: null })
-      .where(eq(hosts.id, id));
-    await expect(service.start(input(), 'agent:owner')).rejects.toThrow('window is closed');
-    await handle!.db.update(hosts).set({ secure: 1 }).where(eq(hosts.id, id));
+    await settings.set('agent_messaging_enabled', '1');
+    await change('hosts', id, { secure: 0, insecureEnabledUntil: null });
+    await expect(service.start(input(), 'agent:owner')).rejects.toThrow('work access is blocked');
+    await change('hosts', id, { secure: 1 });
   });
   it('preserves open questions for 24 hours and requests an actual stop at the deadline', async () => {
     const start = await service.start(input(), 'agent:owner'),
       op = (await service.offer(id, generation))!;
     await service.accept(id, op.operation_id, op.claim_id);
     const native = randomUUID(),
-      promptId = randomUUID(),
-      stamp = new Date().toISOString();
-    await handle!.db.insert(agentSessions).values({
-      id: native,
-      hostId: id,
-      engine: 'codex',
-      username: 'root',
-      cwd: '/tmp',
-      invocationKind: 'execute',
-      hostAuthFingerprint: 'a'.repeat(64),
-      bridgeTokenHash: 'b'.repeat(64),
-      bridgeExpiresAt: stamp,
-      startedAt: stamp,
-      heartbeatAt: stamp,
-      createdAt: stamp,
-      updatedAt: stamp,
-    });
+      promptId = randomUUID();
+    await addRow(owner.db, 'agentSessions', bridgeSession(native, 'question-token', { id, apiKey: 'd'.repeat(64) }, { username: 'root', cwd: '/tmp' }));
     try {
-      await handle!.db
-        .update(hostDaemonSessions)
-        .set({ sessionId: native })
-        .where(eq(hostDaemonSessions.id, start.session_id));
-      await handle!.db.insert(agentPrompts).values({
+      await change('hostDaemonSessions', start.session_id, { sessionId: native });
+      await addRow(owner.db, 'agentPrompts', storedRow(agentPrompts, {
         id: promptId,
         sessionId: native,
         questionEnc: 'test-question',
         status: 'open',
         createdAt: new Date(Date.now() - 2 * 3600_000).toISOString(),
-      });
+      }) as never);
       await service.sweep(id);
       expect((await service.session(start.session_id)).status).toBe('running');
-      await handle!.db
-        .update(agentPrompts)
-        .set({ createdAt: new Date(Date.now() - 86400_001).toISOString() })
-        .where(eq(agentPrompts.id, promptId));
+      await change('agentPrompts', promptId, { createdAt: new Date(Date.now() - 86400_001).toISOString() });
       await service.sweep(id);
       expect((await service.session(start.session_id)).status).toBe('stopping');
     } finally {
@@ -383,16 +321,11 @@ describe.skipIf(!handle)('durable host daemon lifecycle', () => {
   it('rejects all three suspended fleet engines before launching', async () => {
     for (const engine of ['codex', 'claude', 'grok', 'kimi'] as const) {
       const name = engine + '_engine_disabled';
-      await handle!.db
-        .insert(versions)
-        .values({ name, version: '1', updatedAt: new Date().toISOString() })
-        .onDuplicateKeyUpdate({ set: { version: '1' } });
-      invalidateFleetEngineState(handle!.db);
+      await settings.set(name, '1');
       try {
         await expect(service.start({ ...input(), engine }, 'agent:owner')).rejects.toThrow();
       } finally {
-        await handle!.db.delete(versions).where(eq(versions.name, name));
-        invalidateFleetEngineState(handle!.db);
+        await settings.delete(name);
       }
     }
   });
@@ -400,7 +333,7 @@ describe.skipIf(!handle)('durable host daemon lifecycle', () => {
     await service.disconnect(id, generation);
     const app = Fastify();
     app.decorate('requireAdmin', async () => {});
-    await registerHostDaemonRoutes(app, { db: handle!.db, env: loadTestEnv(), keyring: testKeyring() });
+    await registerHostDaemonRoutes(app, { db: owner.db, env: loadTestEnv(), keyring: testKeyring() });
     await app.ready();
     const frames: Array<{
       id?: string;
@@ -444,16 +377,13 @@ describe.skipIf(!handle)('durable host daemon lifecycle', () => {
         result: { status: 'completed', reply: 'hello' },
       });
       expect((await service.session(start.session_id)).status).toBe('idle');
-      await handle!.db
-        .insert(versions)
-        .values({ name: 'api_disabled', version: '1', updatedAt: new Date().toISOString() })
-        .onDuplicateKeyUpdate({ set: { version: '1' } });
+      await settings.set('api_disabled', '1');
       socket.send(JSON.stringify({ id: randomUUID(), type: 'heartbeat', payload: { engines: ['codex'] } }));
       await vi.waitFor(() => expect(socket!.readyState).toBe(3));
     } finally {
       socket?.terminate();
       await app.close();
-      await handle!.db.delete(versions).where(eq(versions.name, 'api_disabled'));
+      await settings.delete('api_disabled');
     }
   });
   it('does not let an old peer receipt release a newer running turn', async () => {
@@ -461,37 +391,13 @@ describe.skipIf(!handle)('durable host daemon lifecycle', () => {
       address = randomUUID(),
       message = randomUUID(),
       stamp = new Date().toISOString();
-    await handle!.db
-      .update(hostDaemonSessions)
-      .set({ status: 'running', addressId: address, activeMessageId: message })
-      .where(eq(hostDaemonSessions.id, start.session_id));
-    await handle!.db
-      .insert(agentBusMessages)
-      .values({
-        id: message,
-        conversationId: randomUUID(),
-        sequence: 1,
-        senderAddressId: randomUUID(),
-        targetAddressId: address,
-        sourceEngine: 'codex',
-        targetEngine: 'codex',
-        contentEnc: 'fixture',
-        contentBytes: 7,
-        clientMessageId: randomUUID(),
-        status: 'completed',
-        nextAttemptAt: stamp,
-        expiresAt: stamp,
-        createdAt: stamp,
-        updatedAt: stamp,
-      });
+    await change('hostDaemonSessions', start.session_id, { status: 'running', addressId: address, activeMessageId: message });
+    await addRow(owner.db, 'agentBusMessages', busMessage(message, address, { status: 'completed', createdAt: stamp, updatedAt: stamp }));
     try {
       await service.peerFinished(id, start.session_id, message);
       expect((await service.session(start.session_id)).status).toBe('idle');
       const newer = randomUUID();
-      await handle!.db
-        .update(hostDaemonSessions)
-        .set({ status: 'running', activeMessageId: newer })
-        .where(eq(hostDaemonSessions.id, start.session_id));
+      await change('hostDaemonSessions', start.session_id, { status: 'running', activeMessageId: newer });
       await service.peerFinished(id, start.session_id, message);
       const current = await service.session(start.session_id);
       expect(current.status).toBe('running');
@@ -500,28 +406,28 @@ describe.skipIf(!handle)('durable host daemon lifecycle', () => {
       await handle!.db.delete(agentBusMessages).where(eq(agentBusMessages.id, message));
     }
   });
-  it('serializes Disable against running-session renewal and reopens only by explicit grant', async () => {
+  it('keeps a disabled window closed under heartbeats and reopens it only by an explicit grant', async () => {
     const db = handle!.db;
-    await db.update(hosts).set({secure:0,insecureWindowMinutes:10,insecureEnabledUntil:new Date(Date.now()+60_000)}).where(eq(hosts.id,id));
-    const start = await service.start(input(),'owner'), op = (await service.offer(id,generation))!;
+    await change('hosts', id, {secure:0,insecureWindowMinutes:10,insecureEnabledUntil:new Date(Date.now()+60_000)});
+    await service.start(input(),'owner'); const op = (await service.offer(id,generation))!;
     await service.accept(id,op.operation_id,op.claim_id);
-    const admin = new InsecureWindowAdminService({db,env:loadTestEnv(),events:makeAdminEventsWriter(db)});
-    await Promise.all([service.heartbeat(id,generation,['codex'],null,[start.session_id]),admin.disable(id)]);
+    const admin = new InsecureWindowAdminService({db:owner.db,env:loadTestEnv(),events:makeAdminEventsWriter(owner.db)});
+    await Promise.all([service.heartbeat(id, generation, ['codex'], null),admin.disable(id)]);
     const [closed]=await db.select().from(hosts).where(eq(hosts.id,id));
     expect(closed).toMatchObject({insecureEnabledUntil:null,insecureSessionRenewalBlocked:1});
-    await service.heartbeat(id,generation,['codex'],null,[start.session_id]);
+    await service.heartbeat(id, generation, ['codex'], null);
     expect((await service.view(id)).access.allowed).toBe(false);
     await admin.enable(id,10);
-    await service.heartbeat(id,generation,['codex'],null,[start.session_id]);
+    await service.heartbeat(id, generation, ['codex'], null);
     expect((await service.view(id)).access.allowed).toBe(true);
     const [opened]=await db.select().from(hosts).where(eq(hosts.id,id));
     expect(new Date(opened!.insecureEnabledUntil!).getTime()).toBeGreaterThan(Date.now()+580_000);
   });
   it('rejects an offer accepted after the access deadline and keeps its claim unexecuted', async () => {
     const db=handle!.db;
-    await db.update(hosts).set({secure:0,insecureEnabledUntil:new Date(Date.now()+60_000)}).where(eq(hosts.id,id));
+    await change('hosts', id, {secure:0,insecureEnabledUntil:new Date(Date.now()+60_000)});
     await service.start(input(),'owner');const op=(await service.offer(id,generation))!;
-    await db.update(hosts).set({insecureEnabledUntil:new Date(Date.now()-1000)}).where(eq(hosts.id,id));
+    await change('hosts', id, {insecureEnabledUntil:new Date(Date.now()-1000)});
     await expect(service.accept(id,op.operation_id,op.claim_id)).rejects.toThrow('work access');
     const [retained]=await db.select().from(hostDaemonOperations).where(eq(hostDaemonOperations.id,op.operation_id));
     expect(retained!.status).toBe('offered');

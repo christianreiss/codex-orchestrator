@@ -8,7 +8,7 @@ import { collectRegisteredRoutes } from './registered-routes.js';
  * The Endpoints table in `docs/wrapper-v2-architecture.md` is what an operator
  * debugging a stalled rollout reads, and it drifted: it named
  * `/wrapper/v2/download` as the transition-launcher path that `/wrapper/download`
- * actually serves. The `docs/API.md` catalog scan does not read this doc, so
+ * actually serves. The `docs/interface-api.md` scan does not read this doc, so
  * nothing caught it.
  *
  * This scan reads the table's `METHOD | path` rows and fails when a documented
@@ -93,9 +93,9 @@ function resolves(row: DocRow): boolean {
 describe('docs/wrapper-v2-architecture.md endpoint table', () => {
   it('parses and resolves the rows it is meant to check', () => {
     // A scan that silently matched nothing would pass the assertion below.
-    expect(rows.length).toBeGreaterThanOrEqual(7);
+    expect(rows.length).toBeGreaterThanOrEqual(6);
     for (const text of [
-      `GET /wrapper/v2/download/${PARAM}/${PARAM}-${PARAM}/v${PARAM}/${PARAM}`,
+      `GET /wrapper/v2/download/cxx/${PARAM}-${PARAM}/v${PARAM}/cxx`,
       `POST /seed/v2/auth/${PARAM}`,
     ]) {
       const row = rows.find((candidate) => `${candidate.method} ${candidate.path}` === text);

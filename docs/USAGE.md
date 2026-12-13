@@ -11,7 +11,7 @@ This doc is the “day 2” guide: how to provision hosts and how to actually ru
 
 - **Installing the service stack** (Docker, TLS, `.env`, runner sidecars): see `docs/INSTALL.md`.
 - **Day 0** — a brand-new installation is walked by `bin/install.sh` and then by the first-run wizard at `/admin/setup`, which covers everything in the "Provision a host" section below in guided form. Use this guide when the wizard is already done, when you skipped a step, or when you are automating.
-- **API contracts** (source of truth): see `docs/API.md` and `docs/interface-cdx.md`.
+- **API contracts** (source of truth): see `docs/interface-api.md` and `docs/interface-cdx.md`.
 
 ## Roles (who does what)
 
@@ -344,9 +344,7 @@ other hosts have no maintenance crontab line
 15 minutes and failures retry after five. Codex upgrades are installed into private versioned prefixes under
 `~/.cxx/engines/codex` and activated atomically, so a running session keeps its
 files; a later tick sweeps the store back down to the one selected version. The registered versioned route is
-`/wrapper/v2/bin/{artifact}/{platform}/v{version}/{binary}`; new releases use
-`artifact=cxx` and `binary=cxx`. The compatible per-engine URL resolves to the
-same bytes for a new common release. Date-versioned shell wrappers are no
+`/wrapper/v2/bin/cxx/{platform}/v{version}/cxx`. Date-versioned shell wrappers are no
 longer supported: on their next interactive run they replace themselves with
 the plain `cxx` binary, which then fails without a signed config. Such a host
 needs a fresh install. You can force an update

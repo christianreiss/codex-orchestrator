@@ -1,44 +1,9 @@
-/**
- * Migration runner for the hand-written SQL in `migrations/`.
- *
- * Before this existed, every schema change had to be piped into the `mysql`
- * container by hand and the only thing standing between a missed migration and
- * a production 500 was a hand-maintained probe in `ops/boot-checks.ts`. The
- * runner replaces that with a ledger (`schema_migrations`) plus an advisory
- * lock, and is driven from two places: API boot (`ops/boot-migrations.ts`) and
- * the `migrate` CLI (`db/migrate-cli.ts`, `dist/migrate.js`).
- *
- * Three properties are load-bearing:
- *
- *  - **One connection for the whole run.** Migrations use session state — user
- *    variables (`SET @needs_ft := …` then `IF(@needs_ft, …)`) and `PREPARE` /
- *    `EXECUTE` handles. Spreading their statements across a pool would silently
- *    evaluate the guards against NULL and skip the DDL they protect.
- *  - **No DDL transaction.** MySQL DDL commits implicitly, so a `BEGIN`/`ROLLBACK`
- *    wrapper would be theatre: a half-applied migration cannot be rolled back.
- *    Statements run in order, the first failure aborts the run, and the ledger
- *    row is written only after the whole file succeeds. Do not add one.
- *  - **Migrations must be idempotent.** They are re-runnable by contract
- *    (`CREATE TABLE IF NOT EXISTS`, information_schema guards), which is what
- *    lets a fresh runner meet an already-migrated database without exploding.
- *    `test/integration/db-migrations/migrator.test.ts` enforces it by applying
- *    every file twice.
- *
- * There is no `0000_baseline.sql`, and there deliberately is not one: 0003 and
- * 0006 carry foreign keys to `coord_projects`/`hosts`, so the migrations evolve
- * an existing schema rather than creating one from nothing. The starting schema
- * comes from `baseline/schema.sql` instead, applied once by `--init-schema`
- * against an empty database. Its temporary recovery checkpoint uses a
- * reserved, non-numeric ledger key. Keeping it out of the sequence is what stops an existing deployment
- * seeing a new pending migration. See `db/README.md`.
- */
-
-import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { nowIso } from '../util/timestamp.js';
 import { splitSqlStatements } from './migration-sql.js';
+import { sha256Hex } from '../security/hash.js';
 
 export const LEDGER_TABLE = 'schema_migrations';
 const BASELINE_PROGRESS = '@init-schema';
@@ -55,7 +20,7 @@ const BASELINE_PROGRESS = '@init-schema';
 const LOCK_PREFIX = 'codex_orchestrator_schema_migrations';
 
 export function migrationLockName(database: string): string {
-  return `${LOCK_PREFIX}.${createHash('sha256').update(database).digest('hex').slice(0, 16)}`;
+  return `${LOCK_PREFIX}.${sha256Hex(database).slice(0, 16)}`;
 }
 
 export type MigrationPool = Pick<Pool, 'getConnection'>;
@@ -194,9 +159,6 @@ function preview(statement: string): string {
   return flat.length > 200 ? `${flat.slice(0, 200)}…` : flat;
 }
 
-function sha256(value: string): string {
-  return createHash('sha256').update(value, 'utf8').digest('hex');
-}
 
 /** Order and compare versions by number, so a 5-digit 10000 still sorts last. */
 function versionKey(version: string): string {
@@ -288,7 +250,7 @@ export async function loadMigrations(dir?: string): Promise<MigrationFile[]> {
       version,
       name: match[2]!,
       filename,
-      checksum: sha256(raw.replace(/\r\n/g, '\n')),
+      checksum: sha256Hex(raw.replace(/\r\n/g, '\n')),
       statements,
     });
   }
@@ -467,7 +429,7 @@ async function tableDefinition(conn: PoolConnection, table: string): Promise<str
 function definitionDigest(ddl: string): string {
   // Exclude the table name so a connection-private CREATE can verify the same
   // definition. A row insert changes AUTO_INCREMENT without changing the DDL.
-  return sha256(ddl.replace(/^CREATE (?:TEMPORARY )?TABLE `(?:``|[^`])+`/, 'CREATE TABLE')
+  return sha256Hex(ddl.replace(/^CREATE (?:TEMPORARY )?TABLE `(?:``|[^`])+`/, 'CREATE TABLE')
     .replace(/^(\) ENGINE=.*?) AUTO_INCREMENT=\d+(?= |$)/m, '$1'));
 }
 
@@ -478,7 +440,7 @@ async function schemaDigests(conn: PoolConnection, tables: string[]): Promise<Ma
 }
 
 function schemaDigest(digests: Map<string, string>): string {
-  return sha256(JSON.stringify([...digests].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)));
+  return sha256Hex(JSON.stringify([...digests].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)));
 }
 
 async function checkpointBaseline(conn: PoolConnection, checksum: string, schema: string, offset: number): Promise<void> {
@@ -583,7 +545,7 @@ async function applyBaseline(
 ): Promise<BaselineOutcome> {
   const started = Date.now();
   const existing = await applicationTables(conn);
-  const checksum = sha256(JSON.stringify(statements));
+  const checksum = sha256Hex(JSON.stringify(statements));
   const declared = statements.flatMap(statement => createTablePattern.exec(statement)?.[1] ?? []);
   if (!progress && !existing.length && hasLedgerHistory) {
     throw new Error('migration history exists but the application schema is empty; inspect the ledger before initialization');

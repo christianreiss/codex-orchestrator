@@ -2,12 +2,10 @@
  * The project board's pure decision logic, which is where a mistake would be
  * SILENT rather than loud.
  *
- * Everything that needs a real row lock — that two concurrent claims resolve to
- * one winner, that a reclaim fires on a dead address before its TTL, that card
+ * Everything that needs stored cards — who gets a claim, that two concurrent
+ * claims resolve to one winner, that an expired claim is taken back, that card
  * events reach `project_changes` — lives in
- * `test/integration/project-board/project-board.test.ts` instead. `db-fake` has
- * neither transactions nor `SELECT … FOR UPDATE`; asserting exclusivity against
- * it would pass for the fake's reasons and prove nothing about MySQL.
+ * `test/integration/project-board/project-board.test.ts` instead.
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -25,10 +23,7 @@ import {
   normalizeDependsOn,
   normalizeDueAt,
   normalizeResolution,
-  resolveClaim,
   resolveReleaseTarget,
-  type ClaimRequester,
-  type ClaimState,
 } from '../../../src/services/project-board.js';
 import {
   isProjectBoardRole,
@@ -36,92 +31,11 @@ import {
   PROJECT_BOARD_ROLES,
 } from '../../../src/services/project-board-roles.js';
 
-const NOW = '2026-08-27T12:00:00Z';
-
-const held = (over: Partial<ClaimState> = {}): ClaimState => ({
-  role: 'code',
-  hostId: 7,
-  username: 'chris',
-  worktreeHash: 'hash-a',
-  clientRequestId: 'req-1',
-  claimedAt: '2026-08-27T11:40:00Z',
-  expiresAt: '2026-08-27T12:10:00Z',
-  releasedAt: null,
-  ...over,
-});
-
-const asks = (over: Partial<ClaimRequester> = {}): ClaimRequester => ({
-  hostId: 9,
-  username: 'other',
-  worktreeHash: 'hash-b',
-  clientRequestId: null,
-  ...over,
-});
-
 describe('claimIsLive', () => {
-  it('is false for a card nobody ever claimed', () => {
-    expect(claimIsLive(null, NOW)).toBe(false);
-  });
-
-  it('is false once released, even with time left on the clock', () => {
-    expect(claimIsLive(held({ releasedAt: '2026-08-27T11:50:00Z' }), NOW)).toBe(false);
-  });
-
-  it('is false once expired', () => {
-    expect(claimIsLive(held({ expiresAt: '2026-08-27T11:59:59Z' }), NOW)).toBe(false);
-  });
-
-  it('is true while unreleased and unexpired', () => {
-    expect(claimIsLive(held(), NOW)).toBe(true);
-  });
-
-  // An unparseable stamp must not read as "still held forever": that would wedge
-  // the card against every other agent with no way to get it back.
-  it('is false when the expiry cannot be parsed', () => {
-    expect(claimIsLive(held({ expiresAt: 'soon' }), NOW)).toBe(false);
-  });
-});
-
-describe('resolveClaim', () => {
-  it('grants a free card', () => {
-    expect(resolveClaim(null, asks(), NOW)).toEqual({ outcome: 'granted' });
-  });
-
-  it('grants a card whose holder let the claim expire', () => {
-    expect(resolveClaim(held({ expiresAt: '2026-08-27T11:00:00Z' }), asks(), NOW)).toEqual({
-      outcome: 'granted',
-    });
-  });
-
-  it('refuses a card somebody else holds', () => {
-    expect(resolveClaim(held(), asks(), NOW)).toEqual({ outcome: 'held' });
-  });
-
-  it('renews rather than contending when the same actor asks again', () => {
-    const same = asks({ hostId: 7, username: 'chris', worktreeHash: 'hash-a' });
-    expect(resolveClaim(held(), same, NOW)).toEqual({ outcome: 'renewed' });
-  });
-
-  it('treats the same client_request_id as a retry of the original call', () => {
-    expect(resolveClaim(held(), asks({ clientRequestId: 'req-1' }), NOW)).toEqual({
-      outcome: 'retry',
-    });
-  });
-
-  // A retried id must not resurrect a claim that was released, or a model
-  // re-calling a tool minutes later would take a card back off whoever has it.
-  it('does not honour a client_request_id against a released claim', () => {
-    const released = held({ releasedAt: '2026-08-27T11:50:00Z' });
-    expect(resolveClaim(released, asks({ clientRequestId: 'req-1' }), NOW)).toEqual({
-      outcome: 'granted',
-    });
-  });
-
-  // Two agents on one host are two actors. Matching on host alone would let one
-  // silently take over the other's card.
-  it('does not treat a different worktree on the same host as the same actor', () => {
-    const other = asks({ hostId: 7, username: 'chris', worktreeHash: 'hash-z' });
-    expect(resolveClaim(held(), other, NOW)).toEqual({ outcome: 'held' });
+  it('holds from the claim until its release, whatever the clock says', () => {
+    expect(claimIsLive({ claimedAt: null, claimReleasedAt: null })).toBe(false);
+    expect(claimIsLive({ claimedAt: '2026-01-01T00:00:00Z', claimReleasedAt: null })).toBe(true);
+    expect(claimIsLive({ claimedAt: '2026-01-01T00:00:00Z', claimReleasedAt: '2026-01-01T00:10:00Z' })).toBe(false);
   });
 });
 

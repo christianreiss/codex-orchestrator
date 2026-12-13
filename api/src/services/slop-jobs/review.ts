@@ -1,11 +1,4 @@
-/**
- * Full-mode review contract between a slop run and the Fleet Advisor: the
- * question that accompanies the bundle transfer, and the parser that turns the
- * advisor's reply into slop's review envelope ({version:1, findings}). The
- * worker's `slop report --review` then validates locations and evidence; this
- * module only shapes the input, it never trusts the reply as a verdict.
- */
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../../security/hash.js';
 
 export const REVIEW_FENCE = 'slop-review';
 const MAX_FINDINGS = 60;
@@ -89,9 +82,7 @@ export function parseReviewReply(reply: string): ParsedReview | null {
       if (typeof f[key] === 'string' && (f[key] as string).trim()) clean[key] = (f[key] as string).trim().slice(0, 200);
     clean['id'] =
       'review:' +
-      createHash('sha256')
-        .update(`${clean['rule']}\n${clean['location']}\n${clean['evidence']}`)
-        .digest('hex')
+      sha256Hex(`${clean['rule']}\n${clean['location']}\n${clean['evidence']}`)
         .slice(0, 16);
     findings.push(clean);
   }

@@ -107,7 +107,6 @@ func TestHostPersistenceMatchesTheServer(t *testing.T) {
 		{daemonSettings{}, false},
 		{daemonSettings{ResidentEnabled: true}, true},
 		{daemonSettings{Enabled: true}, true},
-		{daemonSettings{ExecutionRequested: true}, true},
 	} {
 		if got := hostPersistent(tc.s); got != tc.want {
 			t.Fatalf("hostPersistent(%+v) = %v, want %v", tc.s, got, tc.want)

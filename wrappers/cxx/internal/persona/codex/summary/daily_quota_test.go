@@ -57,7 +57,7 @@ func TestDailyPartitionNeverInventsUsageOrOverridesOff(t *testing.T) {
 		{"explicit-off", &orchestrator.AuthRetrieveResponse{QuotaWeekPartition: &zero, ChatGPT: &orchestrator.ChatGPTQuota{DailyUsed: &used, WeekPart: &five}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rows, warn, block := buildQuota(tc.auth)
+			rows, warn, block := buildQuotaFor(tc.auth, false)
 			if block != "" {
 				t.Fatal(block)
 			}

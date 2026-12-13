@@ -1,9 +1,7 @@
-import { bindOwnerHostPrincipal, ownerRuntimeFor, resolveOwnerHost } from '../../control-plane/state/admission.js';
+import { bindOwnerHostPrincipal, resolveOwnerHost } from '../../control-plane/state/admission.js';
 import { assertHostNotExpired, recordHostContact } from '../../services/host-lifecycle.js';
 import fp from 'fastify-plugin';
 import type { FastifyInstance, FastifyRequest, preHandlerHookHandler } from 'fastify';
-import { eq } from 'drizzle-orm';
-import { hosts as hostsTable } from '../../db/schema.js';
 import type { Database } from '../../db/client.js';
 import type { Host } from '../../db/schema.js';
 import { UnauthorizedError } from '../errors.js';
@@ -39,20 +37,9 @@ export function makeAuthHostPlugin(db: Database, env: Env) {
         const key = extractApiKey(req.headers as Record<string, string | string[] | undefined>);
         if (!key) return null;
         const hash = hashApiKey(key);
-        if (ownerRuntimeFor(db)) {
-          const host = resolveOwnerHost(db, hash, key);
-          if (host) assertHostNotExpired(host);
-          return host;
-        }
-        const rows = await db.select().from(hostsTable).where(eq(hostsTable.apiKeyHash, hash)).limit(1);
-        if (rows[0]) {
-          assertHostNotExpired(rows[0]);
-          return rows[0];
-        }
-        // Fall back to legacy plaintext api_key column for hosts not yet hashed.
-        const legacy = await db.select().from(hostsTable).where(eq(hostsTable.apiKey, key)).limit(1);
-        if (legacy[0]) assertHostNotExpired(legacy[0]);
-        return legacy[0] ?? null;
+        const host = resolveOwnerHost(db, hash, key);
+        if (host) assertHostNotExpired(host);
+        return host;
       });
 
       app.decorate('admitHost', (req: FastifyRequest, host: Host) => hostAuth.admit(req, host));
@@ -66,8 +53,8 @@ export function makeAuthHostPlugin(db: Database, env: Env) {
           throw new UnauthorizedError(`Host ${host.status}`, `host_${host.status}`);
         }
         if (!req.routeOptions.url?.startsWith(SELF_UPDATE_PREFIX)) host = await app.admitHost(req, host);
-        req.authHost = req.method === 'DELETE' ? host : await recordHostContact(db, host, new Date(), true);
-        if (ownerRuntimeFor(db)) bindOwnerHostPrincipal(db, req.authHost);
+        req.authHost = req.method === 'DELETE' ? host : await recordHostContact(db, host, new Date());
+        bindOwnerHostPrincipal(db, req.authHost);
         observeRequestApiLevel(req.authHost.id, req.headers);
       });
     },

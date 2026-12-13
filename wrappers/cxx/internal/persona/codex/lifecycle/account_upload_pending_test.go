@@ -89,7 +89,7 @@ func TestCodexAccountAssignmentKeepsALoginTheServerHasNotStored(t *testing.T) {
 			if !scenario.bare {
 				// The wrapper installed account 1's head; Codex then rotated
 				// the pair on its own.
-				if err := codex.WriteAuth(heads[1]); err != nil {
+				if err := seedCodexAuth(heads[1]); err != nil {
 					t.Fatal(err)
 				}
 			}

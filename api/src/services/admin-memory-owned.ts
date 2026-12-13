@@ -5,7 +5,6 @@ import {
   mcpMemories,
   coordProjectMemories,
   sharedMemories,
-  sharedMemoryChunks,
   sharedMemoryRevisions,
 } from '../db/schema.js';
 import {
@@ -298,7 +297,6 @@ export class AdminMemoryOwned {
         if (action === 'deleted') {
           if (scope === 'shared') {
             ctx.write(async (tx) => {
-              await tx.delete(sharedMemoryChunks).where(eq(sharedMemoryChunks.memoryId, id));
               await tx.delete(sharedMemoryRevisions).where(eq(sharedMemoryRevisions.memoryId, id));
             });
             stageDelete(ctx, 'sharedMemories', id);
@@ -356,7 +354,7 @@ export class AdminMemoryOwned {
         if (scope === 'shared') {
           const shared = new SharedMemoriesService(this.db, { publishEvents: false, ownerContext: ctx });
           if (action === 'appended')
-            await shared.appendAlreadyLocked(
+            await shared.append(
               { slug: before.key, content: input.content },
               null,
               isEngine(engine) ? engine : null,

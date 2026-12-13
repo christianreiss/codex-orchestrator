@@ -3,7 +3,6 @@ import {
   ClaudeUsageService,
   normalizeClaudeUsageSnapshot,
 } from '../../../src/services/claude-usage.js';
-import { claudeUsageSnapshots } from '../../../src/db/schema.js';
 import { createDbFake } from '../../helpers/db-fake.js';
 
 describe('ClaudeUsageService.store', () => {
@@ -57,49 +56,6 @@ describe('ClaudeUsageService.store', () => {
       five_hour_used_percent: null,
       seven_day_used_percent: 12,
     });
-  });
-});
-
-describe('ClaudeUsageService.history', () => {
-  it('splits stored rows into five_hour and seven_day series, skipping nulls', async () => {
-    const db = createDbFake();
-    // fetchedAt is server-assigned, not caller-controllable (see
-    // ClaudeUsageService.store), so an ordered fixture is seeded directly
-    // into the fake table rather than round-tripped through store().
-    db.tables.set(claudeUsageSnapshots, [
-      {
-        id: 1,
-        fetchedAt: '2026-08-19T10:00:00Z',
-        fiveHourUsedPercent: 10,
-        sevenDayUsedPercent: 3,
-      },
-      {
-        id: 2,
-        fetchedAt: '2026-08-19T11:00:00Z',
-        fiveHourUsedPercent: 20,
-        sevenDayUsedPercent: null,
-      },
-    ]);
-    const svc = new ClaudeUsageService(db as never);
-
-    // db-fake's `.where(gte(...), lte(...))` support is a param-membership
-    // fallback, not a real range comparison (see db-fake.ts), so the bounds
-    // are set to exactly the two seeded fetchedAt values rather than a wider
-    // window that a real database would include correctly but the fake would
-    // silently return empty for.
-    const history = await svc.history({
-      days: 7,
-      from: '2026-08-19T10:00:00Z',
-      until: '2026-08-19T11:00:00Z',
-    });
-    const fiveHour = history.series.find((s) => s.key === 'five_hour');
-    const sevenDay = history.series.find((s) => s.key === 'seven_day');
-
-    expect(fiveHour?.points).toEqual([
-      { ts: '2026-08-19T10:00:00Z', value: 10 },
-      { ts: '2026-08-19T11:00:00Z', value: 20 },
-    ]);
-    expect(sevenDay?.points).toEqual([{ ts: '2026-08-19T10:00:00Z', value: 3 }]);
   });
 });
 

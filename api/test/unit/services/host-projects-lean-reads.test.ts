@@ -90,7 +90,7 @@ describe('project_files', () => {
       { id: 6, storedName: 'context/notes.md', content: 'y'.repeat(300) },
     ]);
     const service = new HostProjectsService(db as never);
-    const out = (await service.listFileSummaries('demo', host)) as {
+    const out = (await service.listFileSummaries('demo')) as {
       project: string;
       files: Record<string, unknown>[];
     };
@@ -115,14 +115,14 @@ describe('project_file_read windowing', () => {
 
   it('returns the whole body when no window is asked for, exactly as before', async () => {
     const service = new HostProjectsService(seed([{ id: 5, storedName: 'a.md', content: body }]) as never);
-    const { file } = await service.readFile('demo', { storedName: 'a.md' }, host);
+    const { file } = await service.readFile('demo', { storedName: 'a.md' });
     expect(file.content).toBe(body);
     expect(file).not.toHaveProperty('truncated');
   });
 
   it('windows on offset/limit and reports where to continue', async () => {
     const service = new HostProjectsService(seed([{ id: 5, storedName: 'a.md', content: body }]) as never);
-    const { file } = await service.readFile('demo', { storedName: 'a.md', offset: 0, limit: 4096 }, host);
+    const { file } = await service.readFile('demo', { storedName: 'a.md', offset: 0, limit: 4096 });
     expect(file.content).toHaveLength(4096);
     expect(file.offset).toBe(0);
     expect(file.next_offset).toBe(4096);
@@ -137,7 +137,7 @@ describe('project_file_read windowing', () => {
     let guard = 0;
     for (;;) {
       if (++guard > 50) throw new Error('window walk did not terminate');
-      const { file } = await service.readFile('demo', { storedName: 'a.md', offset, limit: 4096 }, host);
+      const { file } = await service.readFile('demo', { storedName: 'a.md', offset, limit: 4096 });
       assembled += file.content;
       if (!file.truncated) break;
       offset = file.next_offset!;
@@ -147,14 +147,14 @@ describe('project_file_read windowing', () => {
 
   it('caps an absurd limit rather than honouring it', async () => {
     const service = new HostProjectsService(seed([{ id: 5, storedName: 'a.md', content: body }]) as never);
-    const { file } = await service.readFile('demo', { storedName: 'a.md', offset: 0, limit: 99999999 }, host);
+    const { file } = await service.readFile('demo', { storedName: 'a.md', offset: 0, limit: 99999999 });
     expect(file.content).toBe(body);
     expect(file.truncated).toBe(false);
   });
 
   it('clamps an offset past the end to an empty final window', async () => {
     const service = new HostProjectsService(seed([{ id: 5, storedName: 'a.md', content: body }]) as never);
-    const { file } = await service.readFile('demo', { storedName: 'a.md', offset: 99999, limit: 100 }, host);
+    const { file } = await service.readFile('demo', { storedName: 'a.md', offset: 99999, limit: 100 });
     expect(file.content).toBe('');
     expect(file.truncated).toBe(false);
     expect(file.next_offset).toBe(10000);
@@ -192,7 +192,7 @@ describe('project_changes payload previews', () => {
 
   it('leaves payloads alone by default', async () => {
     const service = new HostProjectsService(withEvents(seed()) as never);
-    const out = (await service.listChanges('demo', 0, host)) as {
+    const out = (await service.listChanges('demo', 0)) as {
       changes: { payload: Record<string, unknown> }[];
     };
     expect(String(out.changes[0]!.payload['body'])).toHaveLength(30000);
@@ -200,7 +200,7 @@ describe('project_changes payload previews', () => {
 
   it('trims note bodies to a preview when asked, and leaves other payloads intact', async () => {
     const service = new HostProjectsService(withEvents(seed()) as never);
-    const out = (await service.listChanges('demo', 0, host, { payloads: 'preview' })) as {
+    const out = (await service.listChanges('demo', 0, { payloads: 'preview' })) as {
       changes: { payload: Record<string, unknown> }[];
     };
     expect(String(out.changes[0]!.payload['body'])).toHaveLength(280);
@@ -211,7 +211,7 @@ describe('project_changes payload previews', () => {
 
   it('resumes from a sequence beyond 2^31 instead of wrapping to zero', async () => {
     const service = new HostProjectsService(withEvents(seed()) as never);
-    const out = (await service.listChanges('demo', 4_000_000_000, host)) as { since: number };
+    const out = (await service.listChanges('demo', 4_000_000_000)) as { since: number };
     expect(out.since).toBe(4_000_000_000);
   });
 });
@@ -267,7 +267,7 @@ describe('project_list', () => {
 
   it('drops the about document and reports its size when include_about is false', async () => {
     const service = new HostProjectsService(seedBig() as never);
-    const out = await service.listProjects(host, { include_about: false });
+    const out = await service.listProjects({ include_about: false });
     const project = out.projects[0] as unknown as Record<string, unknown>;
     expect(project).not.toHaveProperty('about');
     expect(project).toMatchObject({ slug: 'demo', about_omitted: true });
@@ -277,9 +277,9 @@ describe('project_list', () => {
 
   it('keeps the embedded about by default, so GET /projects is unchanged', async () => {
     const service = new HostProjectsService(seedBig() as never);
-    const out = await service.listProjects(host);
+    const out = await service.listProjects();
     expect((out.projects[0] as unknown as Record<string, unknown>)['about']).toEqual(bigAbout);
-    const viaQuery = await service.listProjects(host, { include_about: 'true' });
+    const viaQuery = await service.listProjects({ include_about: 'true' });
     expect(viaQuery.projects[0]).toHaveProperty('about');
   });
 });

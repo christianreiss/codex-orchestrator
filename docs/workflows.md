@@ -84,9 +84,10 @@ group; later members join it automatically. Normal opt-in groups retain their
 existing rules. The run group is linked to the report and remains readable
 after completion.
 
-One valid claim owns each task. Claims last 30 minutes and must be renewed
-before further external changes, normally after 10 minutes. Claim generation,
-session binding and task revision fence stale writes. Different tasks have
+One valid claim owns each task. It belongs to the native process that took it
+and lasts until that process reports a result or releases it; no timer ends it,
+and `renew` only confirms it. Claim generation, session binding and task
+revision fence stale writes. Different tasks have
 independent revisions, so parallel progress does not overwrite another result.
 Every mutation carries a stable `client_request_id`; retry an uncertain HTTP
 response with the same request and body, not a new task execution.
@@ -101,8 +102,10 @@ remain complete. Identical mutation retries preserve the original claim token
 and outcome while returning the same compact acknowledgement.
 
 Pause or cancellation prevents new work but does not kill a remote process.
-An expired claim makes an unfinished task uncertain. Reconcile the old process
-and its target before marking success or authorizing a retry. Recovery does not
+Releasing a claim without a result makes its task uncertain, and so does removing
+a member or recovering coordination for an agent whose earlier process is gone.
+Reconcile the old process and its target before marking success or authorizing a
+retry. Recovery does not
 automatically start a fresh native transcript.
 
 ## Completion and improvement
@@ -140,8 +143,7 @@ workflow changes and history can be expanded; raw JSON remains available for
 exact values. Active task problems stay visible. Section links navigate long
 reports, and **Copy report** copies a readable handoff including outcome, open
 work, acceptance checks, handover, evaluation and the full report link.
-The live page becomes the final report at the same URL; completed reports no
-longer present the coordinator's historical lease as an active deadline.
+The live page becomes the final report at the same URL.
 
 `workflows.read` allows authenticated workflow/report reads.
 `workflows.manage` controls definitions and the module switch.

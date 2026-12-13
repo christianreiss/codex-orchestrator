@@ -137,27 +137,15 @@ func isWrapperSelf(path string) bool {
 	return nativeentry.IsWrapperOrShim(path, self)
 }
 
-// Run keeps the historical 2-return entry point for cmd/clx/main.go. New code
-// should use RunCapture which also returns the buffered stdout used for
-// token-usage extraction.
-func Run(ctx context.Context, cfg *config.Config, args []string) (int, error) {
-	exit, _, err := RunCapture(ctx, cfg, args)
-	return exit, err
-}
-
 func RunWithAuthSession(ctx context.Context, cfg *config.Config, args []string, session *AuthSession) (int, error) {
 	exit, _, err := RunCaptureWithAuthSession(ctx, cfg, args, session)
 	return exit, err
 }
 
-// RunCapture execs `claude` with the wrapper env. Behaviour mirrors
+// RunCaptureWithAuthSession execs `claude` with the wrapper env. Behaviour mirrors
 // codex.RunCapture: tee stdout to a 1 MiB ring buffer when stdout is not a
 // TTY, and set PROMPT_TOOLKIT_NO_CPR=1 when stdin or stdout is a pipe so the
 // upstream CLI doesn't hang on a cursor-position probe.
-func RunCapture(ctx context.Context, cfg *config.Config, args []string) (int, []byte, error) {
-	return runCaptureWithHeldAuthLease(ctx, cfg, args, nil, nil)
-}
-
 func RunCaptureWithAuthSession(ctx context.Context, cfg *config.Config, args []string, session *AuthSession) (int, []byte, error) {
 	return runCaptureWithHeldAuthLease(ctx, cfg, args, nil, session)
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractApiKey, generateApiKey, hashApiKey, parseBearer } from '../../../src/util/api-key-helpers.js';
+import { extractApiKey, parseBearer } from '../../../src/util/api-key-helpers.js';
 
 describe('parseBearer', () => {
   it.each(['Bearer tok', 'bearer tok', 'BEARER   tok  ', 'Bearer\ttok'])('extracts the token from %j', (header) => {
@@ -46,23 +46,5 @@ describe('extractApiKey', () => {
     expect(extractApiKey({ authorization: undefined, 'x-api-key': undefined })).toBeNull();
     expect(extractApiKey({ authorization: '   ', 'x-api-key': '   ' })).toBeNull();
     expect(extractApiKey({ 'x-api-key': [] })).toBeNull();
-  });
-});
-
-describe('generateApiKey', () => {
-  it('defaults to the sk-codex- prefix', () => {
-    const { key, hash, prefix } = generateApiKey();
-    expect(prefix).toBe('sk-codex-');
-    expect(key.startsWith('sk-codex-')).toBe(true);
-    expect(hash).toBe(hashApiKey(key));
-  });
-
-  it('produces a key with the given prefix hashed by hashApiKey', () => {
-    const { key, hash, prefix } = generateApiKey('sk-session-');
-    expect(prefix).toBe('sk-session-');
-    expect(key.startsWith('sk-session-')).toBe(true);
-    expect(key.length).toBeGreaterThan('sk-session-'.length);
-    expect(hash).toBe(hashApiKey(key));
-    expect(generateApiKey('sk-session-').key).not.toBe(key);
   });
 });

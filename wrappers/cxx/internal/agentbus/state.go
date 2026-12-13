@@ -98,18 +98,8 @@ func (c *relayClient) pollState(ctx context.Context, configs map[string]*config.
 			dirty = true
 		}
 		for dirty && active < slots {
-			finish := func() {}
-			if c.claimPermit != nil {
-				var allowed bool
-				finish, allowed = c.claimPermit()
-				if !allowed {
-					dirty = false
-					break
-				}
-			}
 			var claim relayClaim
 			if err := c.relayPost(ctx, "/deliveries/claim", map[string]any{"claim_id": newUUID(), "wait_seconds": 0}, &claim); err != nil {
-				finish()
 				state.Close()
 				state = nil
 				if relayRegistrationLost(err) {
@@ -118,15 +108,13 @@ func (c *relayClient) pollState(ctx context.Context, configs map[string]*config.
 				break
 			}
 			if claim.Delivery == nil {
-				finish()
 				dirty = false
 				break
 			}
 			active++
 			workers.Add(1)
-			go func(delivery *relayDelivery, release func()) {
+			go func(delivery *relayDelivery) {
 				defer workers.Done()
-				defer release()
 				if err := c.processDelivery(ctx, configs, delivery); err != nil {
 					fmt.Fprintln(stderr, "agent messaging delivery", opaqueID(delivery.MessageID)+":", sanitizedError(err))
 				}
@@ -134,7 +122,7 @@ func (c *relayClient) pollState(ctx context.Context, configs map[string]*config.
 				case completed <- struct{}{}:
 				case <-ctx.Done():
 				}
-			}(claim.Delivery, finish)
+			}(claim.Delivery)
 		}
 		if state == nil {
 			continue

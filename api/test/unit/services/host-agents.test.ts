@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   agentsDocuments,
   agentsDocumentState,
@@ -24,6 +24,9 @@ import { HostAgentsService } from '../../../src/services/host-agents.js';
 import { GIT_COMMIT_SETTINGS_KEY } from '../../../src/services/git-commit-settings.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI } from '../../../src/util/engine.js';
 import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
+import { addRow, changeRow, removeRow, storedRow } from '../../helpers/owner-rows.js';
+import { SecretsService } from '../../../src/services/secrets.js';
+import { SettingsService } from '../../../src/services/settings.js';
 
 // Trailing slash on purpose: the constructor strips it, so every managed MCP
 // url below must come out as `<base>/mcp` with a single slash.
@@ -78,10 +81,6 @@ function configRow(
   };
 }
 
-/**
- * The db-fake resolves `.orderBy(desc(id)).limit(1)` as "first matching row",
- * so every table below is seeded newest-first to stand in for `ORDER BY id DESC`.
- */
 function makeDb(rows: Array<[unknown, Record<string, unknown>[]]>): DbFake {
   const db = createDbFake();
   for (const [table, list] of rows) db.tables.set(table, list);
@@ -129,13 +128,13 @@ describe('HostAgentsService.retrieve', () => {
       const enabled = await service.retrieve(null, host, engine);
       expect(enabled['content']).toContain('## Orchestrator Feedback');
       expect(enabled['sections']).toMatchObject({ feedback: { present: true, transport: 'mcp' } });
-      db.tables.set(versions, [{ name: 'feedback_enabled', version: '0', updatedAt: '2026-10-12T01:00:00Z' }]);
+      await changeRow(db, 'versions', 'feedback_enabled', { version: '0', updatedAt: '2026-10-12T01:00:00Z' });
       const disabled = await service.retrieve(null, host, engine);
       expect(disabled['content']).not.toContain('## Orchestrator Feedback');
       expect(disabled['content']).toContain('Keep authored rules');
       expect(disabled['sha256']).not.toBe(enabled['sha256']);
-      db.tables.set(versions, [{ name: 'feedback_enabled', version: '1' }]);
-      db.tables.set(clientConfigDocuments, []);
+      await changeRow(db, 'versions', 'feedback_enabled', { version: '1' });
+      await removeRow(db, 'clientConfigDocuments', 1);
       const missingMcp = await service.retrieve(null, host, engine);
       if (engine === ENGINE_CLAUDE) {
         // Claude can render an empty settings partial with managed MCP defaults.
@@ -143,7 +142,7 @@ describe('HostAgentsService.retrieve', () => {
       } else {
         expect(missingMcp['sections']).toMatchObject({ feedback: { present: false, reason: 'config_missing' } });
       }
-      db.tables.set(clientConfigDocuments, [configRow(1, engine, { orchestrator_mcp_enabled: false })]);
+      await addRow(db, 'clientConfigDocuments', configRow(1, engine, { orchestrator_mcp_enabled: false }) as never);
       const disabledMcp = await service.retrieve(null, host, engine);
       expect(disabledMcp['sections']).toMatchObject({ feedback: { present: false } });
     });
@@ -379,7 +378,7 @@ describe('HostAgentsService commit preferences', () => {
     expect(first['content']).toContain(`AI-Assisted-By: ${{ codex: 'Codex', claude: 'Claude', grok: 'Grok', kimi: 'Kimi Code' }[engine]}`);
     expect(first['sections']).toMatchObject({ git_commit_messages: { present: true }, git_director: { present: false } });
     expect((await service.retrieve(String(first['sha256']), makeHost(), engine))['status']).toBe('unchanged');
-    db.tables.set(versions, [{ name: GIT_COMMIT_SETTINGS_KEY, version: JSON.stringify({ message_style: 'short', ai_attribution: false }) }]);
+    await changeRow(db, 'versions', GIT_COMMIT_SETTINGS_KEY, { version: JSON.stringify({ message_style: 'short', ai_attribution: false }) });
     const changed = await service.retrieve(String(first['sha256']), makeHost(), engine);
     expect(changed['status']).toBe('updated');
     expect(changed['sha256']).not.toBe(first['sha256']);
@@ -794,8 +793,8 @@ describe('HostAgentsService managed MCP token', () => {
   });
 
   it('issues a session token for an insecure host on both surfaces', async () => {
-    const db = makeDb([[clientConfigDocuments, [codexConfig]]]);
-    const host = makeHost({ secure: 0, insecureEnabledUntil: new Date(Date.now() + 60_000) });
+    const host = storedRow(hosts, makeHost({ secure: 0, insecureEnabledUntil: new Date(Date.now() + 60_000) }));
+    const db = makeDb([[hosts, [host]], [clientConfigDocuments, [codexConfig]]]);
     const service = makeService(db);
 
     const config = await service.retrieveConfig(null, host);
@@ -909,29 +908,19 @@ describe('HostAgentsService secrets guidance', () => {
     expect(out['sections']).toMatchObject({ secrets: { present: false, reason: 'mcp_disabled' } });
   });
 
-  it('still serves the document when the secrets table cannot be read', async () => {
-    // A box mid-deploy whose `secrets` table does not exist yet must not 500
-    // every host's bootstrap over a guidance paragraph.
-    const db = makeDb(rowsFor([ON], [liveSecret]));
-    const broken = {
-      ...db,
-      select: (...args: unknown[]) => {
-        const builder = (db.select as (...a: unknown[]) => Record<string, unknown>)(...args);
-        const from = builder['from'] as (table: unknown) => unknown;
-        builder['from'] = (table: unknown) => {
-          if (table === secrets) throw new Error("Table 'secrets' doesn't exist");
-          return from.call(builder, table);
-        };
-        return builder;
-      },
-    };
-
-    const out = await makeService(broken as unknown as DbFake).retrieve(null, makeHost());
-    expect(out['status']).toBe('updated');
-    expect(String(out['content'])).toContain('Canonical AGENTS body');
-    expect(out['sections']).toMatchObject({
-      secrets: { present: false, reason: 'service_unavailable' },
-    });
+  it('still serves the document when the secrets cannot be read', async () => {
+    // One failing store must not 500 every host's bootstrap over a guidance paragraph.
+    const read = vi.spyOn(SecretsService.prototype, 'availableCount').mockRejectedValue(new Error('unavailable'));
+    try {
+      const out = await makeService(makeDb(rowsFor([ON], [liveSecret]))).retrieve(null, makeHost());
+      expect(out['status']).toBe('updated');
+      expect(String(out['content'])).toContain('Canonical AGENTS body');
+      expect(out['sections']).toMatchObject({
+        secrets: { present: false, reason: 'service_unavailable' },
+      });
+    } finally {
+      read.mockRestore();
+    }
   });
 });
 
@@ -1019,23 +1008,14 @@ describe('HostAgentsService generation mode', () => {
   // The dangerous direction. One unreadable settings row must not strip the
   // canonical base from every host in the fleet at once.
   it('serves the full document when the settings lookup fails', async () => {
-    const db = makeDb(rowsWith([builderRow(4, 'house rules')], [MODE('off')]));
-    const broken = {
-      ...db,
-      select: (...args: unknown[]) => {
-        const builder = (db.select as (...a: unknown[]) => Record<string, unknown>)(...args);
-        const from = builder['from'] as (table: unknown) => unknown;
-        builder['from'] = (table: unknown) => {
-          if (table === versions) throw new Error("Table 'versions' doesn't exist");
-          return from.call(builder, table);
-        };
-        return builder;
-      },
-    };
-
-    const out = await makeService(broken as unknown as DbFake).retrieve(null, makeHost());
-
-    expect(String(out['content'])).toContain('## Operating Contract (FAST)');
+    const read = vi.spyOn(SettingsService.prototype, 'getRaw').mockRejectedValue(new Error('unavailable'));
+    try {
+      const db = makeDb(rowsWith([builderRow(4, 'house rules')], [MODE('off')]));
+      const out = await makeService(db).retrieve(null, makeHost());
+      expect(String(out['content'])).toContain('## Operating Contract (FAST)');
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it('renders the admin preview at the fleet mode, so it matches what the host gets', async () => {

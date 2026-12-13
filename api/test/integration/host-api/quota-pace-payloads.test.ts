@@ -52,7 +52,8 @@ function fixture() {
   const db = createDbFake();
   db.tables.set(hosts, [{ id: 1, fqdn: 'host.example', apiKey, apiKeyHash: hashApiKey(apiKey),
     status: 'active', secure: 1, engines: 'codex,claude,grok,kimi', apiCalls: 0,
-    autoUpdateOverride: null, reverseDnsMode: 0 }]);
+    autoUpdateOverride: null, allowRoamingIps: 0, reverseDnsMode: null, ip4: null, ip6: null,
+    insecureEnabledUntil: null, insecureGraceUntil: null }]);
   db.tables.set(versions, [
     { name: 'client_version_claude', version: '2.1.300' },
     { name: 'runner_state_claude', version: 'ok' },

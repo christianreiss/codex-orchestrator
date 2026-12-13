@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   coordProjectEvents,
   coordProjectFeedback,
@@ -69,7 +69,7 @@ describe('HostProjectsService project memories', () => {
       const db = makeDb([{ id: 1, memoryKey: 'deploy.crane', content: 'x'.repeat(500) }]);
       const service = new HostProjectsService(db as never);
 
-      const out = (await service.listMemories('demo', {}, host)) as {
+      const out = (await service.listMemories('demo', {})) as {
         count: number;
         memories: Array<Record<string, unknown>>;
       };
@@ -85,7 +85,7 @@ describe('HostProjectsService project memories', () => {
       const db = makeDb([{ id: 1, memoryKey: 'deploy.crane', content: 'full text' }]);
       const service = new HostProjectsService(db as never);
 
-      const out = (await service.listMemories('demo', { include_content: true }, host)) as {
+      const out = (await service.listMemories('demo', { include_content: true })) as {
         memories: Array<Record<string, unknown>>;
       };
 
@@ -96,7 +96,7 @@ describe('HostProjectsService project memories', () => {
       const db = makeDb([{ id: 1, memoryKey: 'deploy.crane', content: 'full text' }]);
       const service = new HostProjectsService(db as never);
 
-      const out = (await service.listMemories('demo', { include_content: 'true' }, host)) as {
+      const out = (await service.listMemories('demo', { include_content: 'true' })) as {
         memories: Array<Record<string, unknown>>;
       };
 
@@ -110,7 +110,7 @@ describe('HostProjectsService project memories', () => {
       ]);
       const service = new HostProjectsService(db as never);
 
-      const out = (await service.listMemories('demo', { limit: 1 }, host)) as {
+      const out = (await service.listMemories('demo', { limit: 1 })) as {
         count: number;
         truncated: boolean;
       };
@@ -124,7 +124,7 @@ describe('HostProjectsService project memories', () => {
       const db = makeDb([{ id: 1, memoryKey: 'deploy.crane', content: 'ship it', tags: ['ops'] }]);
       const service = new HostProjectsService(db as never);
 
-      const out = (await service.getMemory('demo', 'deploy.crane', host)) as {
+      const out = (await service.getMemory('demo', 'deploy.crane')) as {
         status: string;
         memory: Record<string, unknown> | null;
       };
@@ -137,7 +137,7 @@ describe('HostProjectsService project memories', () => {
       const db = makeDb();
       const service = new HostProjectsService(db as never);
 
-      const out = (await service.getMemory('demo', 'nope', host)) as { status: string; memory: unknown };
+      const out = (await service.getMemory('demo', 'nope')) as { status: string; memory: unknown };
 
       expect(out).toMatchObject({ status: 'missing', memory: null });
     });
@@ -280,50 +280,29 @@ describe('HostProjectsService project memories', () => {
       const db = makeDb([{ id: 1, memoryKey: 'a', content: 'one' }]);
       const service = new HostProjectsService(db as never);
 
-      const out = (await service.searchMemories('demo', {}, host)) as { count: number; matches: unknown[] };
+      const out = (await service.searchMemories('demo', {})) as { count: number; matches: unknown[] };
 
       expect(out.count).toBe(1);
       expect(out.matches).toHaveLength(1);
     });
 
-    // Regression: Drizzle wraps driver errors in a DrizzleQueryError whose own
-    // message is the failed SQL and whose errno lives on `.cause`. Checking only
-    // the top-level error meant the fallback never fired and search hard-failed
-    // on any DB missing the index — exactly what the fallback exists to prevent.
-    it('degrades to a substring scan when the fulltext index is missing', async () => {
-      const db = makeDb([{ id: 1, memoryKey: 'deploy.crane', content: 'crane deploys are manual' }]);
-      const wrapped = Object.assign(new Error('Failed query: SELECT ... MATCH(content, tags_text) ...'), {
-        cause: Object.assign(new Error("Can't find FULLTEXT index matching the column list"), {
-          errno: 1191,
-          code: 'ER_FT_MATCHING_KEY_NOT_FOUND',
-        }),
-      });
-      (db as unknown as { execute: () => Promise<never> }).execute = async () => {
-        throw wrapped;
-      };
+    it('matches the text in the owner state and never asks MySQL', async () => {
+      const db = makeDb([
+        { id: 1, memoryKey: 'deploy.crane', content: 'crane deploys are manual' },
+        { id: 2, memoryKey: 'other', content: 'nothing to see' },
+      ]);
+      const select = vi.spyOn(db, 'select');
       const service = new HostProjectsService(db as never);
 
-      const out = (await service.searchMemories('demo', { query: 'crane' }, host)) as {
-        degraded: boolean;
+      const out = (await service.searchMemories('demo', { query: 'crane' })) as {
         count: number;
         matches: Array<Record<string, unknown>>;
       };
 
-      expect(out.degraded).toBe(true);
       expect(out.count).toBe(1);
       expect(out.matches[0]!['key']).toBe('deploy.crane');
-    });
-
-    it('propagates unrelated query errors instead of mislabelling them degraded', async () => {
-      const db = makeDb([{ id: 1, memoryKey: 'k', content: 'body' }]);
-      (db as unknown as { execute: () => Promise<never> }).execute = async () => {
-        throw Object.assign(new Error('Failed query'), {
-          cause: Object.assign(new Error("Table 'x' doesn't exist"), { errno: 1146, code: 'ER_NO_SUCH_TABLE' }),
-        });
-      };
-      const service = new HostProjectsService(db as never);
-
-      await expect(service.searchMemories('demo', { query: 'body' }, host)).rejects.toThrow();
+      expect(out.matches[0]!['score']).toBeGreaterThan(0);
+      expect(select).not.toHaveBeenCalled();
     });
 
     it('AND-filters an empty-query listing by tags', async () => {
@@ -333,7 +312,7 @@ describe('HostProjectsService project memories', () => {
       ]);
       const service = new HostProjectsService(db as never);
 
-      const out = (await service.searchMemories('demo', { tags: ['ops', 'deploy'] }, host)) as {
+      const out = (await service.searchMemories('demo', { tags: ['ops', 'deploy'] })) as {
         matches: Array<Record<string, unknown>>;
       };
 
@@ -378,7 +357,7 @@ describe('HostProjectsService project memories', () => {
       );
       const service = new HostProjectsService(db as never);
 
-      const out = await service.bootstrap('demo', host);
+      const out = await service.bootstrap('demo');
 
       expect((out['counts'] as Record<string, number>)['memories']).toBe(12);
       const recent = out['recent_memories'] as Array<Record<string, unknown>>;

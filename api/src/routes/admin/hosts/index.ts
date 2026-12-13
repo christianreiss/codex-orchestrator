@@ -1,9 +1,6 @@
 /**
  * /admin/hosts/* + /admin/insecure-{approvals,domain-allows}/* routes.
  *
- * Phase 2.3 of BACKEND-redo (Node/Fastify replacement for the PHP
- * AdminHostController).
- *
  * Every route attaches `app.requireAdmin` as the preHandler. Mutation routes
  * write an `admin_events` row (audit-first) and then publish the matching WS
  * event via the in-process publisher. The service layer (`host-management`

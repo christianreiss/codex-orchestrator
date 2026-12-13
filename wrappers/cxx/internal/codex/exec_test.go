@@ -131,9 +131,9 @@ func TestRunCapturePreparedHoldsActiveChildLeaseThroughWait(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	wrote, err := WriteAuthIfCurrent([]byte(`{"last_refresh":"2026-07-17T10:00:00Z","tokens":{"access_token":"late-server"}}`), expected)
-	if err != nil || !wrote {
-		t.Fatalf("canonical write overlapped native child: wrote=%v err=%v", wrote, err)
+	written, err := WriteAuthIfCurrentDetailed([]byte(`{"last_refresh":"2026-07-17T10:00:00Z","tokens":{"access_token":"late-server"}}`), expected)
+	if err != nil || !written.Written {
+		t.Fatalf("canonical write overlapped native child: wrote=%v err=%v", written.Written, err)
 	}
 	got := <-done
 	if got.err != nil || got.exit != 0 {

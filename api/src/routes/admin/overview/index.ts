@@ -5,7 +5,6 @@ import { ownerRuntimeFor, mutateOwnerState } from '../../../control-plane/state/
 import { stageUpdate } from '../../../control-plane/state/rows.js';
 import { adminAudit } from '../../../control-plane/state/admin.js';
 import { hostPresenceViews } from '../../../services/host-presence.js';
-import { visibleHost } from '../../../services/internal-hosts.js';
 import { pruneHosts } from '../../../services/host-lifecycle.js';
 import { ProviderAccountsService } from '../../../services/provider-accounts.js';
 import { createPooledAuthStoreService as createCanonicalAuthStoreService } from '../../../services/pooled-auth-store.js';
@@ -20,11 +19,10 @@ import { createPooledAuthStoreService as createCanonicalAuthStoreService } from 
  */
 
 import type { FastifyInstance } from 'fastify';
-import { desc, eq } from 'drizzle-orm';
 import type { RouteContext } from '../../index.js';
 import { ok } from '../../../http/reply.js';
 import { ValidationError, NotFoundError } from '../../../http/errors.js';
-import { hosts, insecureDomainAllows, installTokens } from '../../../db/schema.js';
+import { hosts } from '../../../db/schema.js';
 import { SettingsService } from '../../../services/settings.js';
 import { makeAdminEventsWriter } from '../../../services/admin-events-writer.js';
 import { InsecureWindowAdminService } from '../../../services/insecure-window-admin.js';
@@ -63,23 +61,6 @@ function intQuery(value: unknown, fallback: number): number {
 function runRequest(body: unknown): RunnerRunRequest {
   assertNoRunRequestFields(body);
   return {};
-}
-
-async function recordLog(
-  ctx: RouteContext,
-  action: string,
-  details: Record<string, unknown>,
-): Promise<void> {
-  try {
-    await persistAuditLog(ctx.db, {
-      hostId: null,
-      action,
-      details: JSON.stringify(details),
-      createdAt: nowIso(),
-    });
-  } catch {
-    /* best-effort */
-  }
 }
 
 interface WsInfoEnv {
@@ -186,8 +167,8 @@ export async function registerAdminOverviewRoutes(
   app: FastifyInstance,
   ctx: RouteContext,
 ): Promise<void> {
-  const ownedSnapshot = () => { const owner=ownerRuntimeFor(ctx.db); owner?.assertOwner(); return owner?.state.snapshot(); };
-  const visibleHosts = async () => { const snapshot=ownedSnapshot(); return snapshot ? snapshot.hosts.all().filter(row=>row.internalRole===null) : ctx.db.select().from(hosts).where(visibleHost); };
+  const ownedSnapshot = () => { const owner=ownerRuntimeFor(ctx.db); owner.assertOwner(); return owner.state.snapshot(); };
+  const visibleHosts = async () => { const snapshot=ownedSnapshot(); return snapshot.hosts.all().filter(row=>row.internalRole===null); };
   const adminSpa = adminSpaHtmlPreHandler(ctx);
   const settings = new SettingsService(ctx.db);
   const insecureAdmin = new InsecureWindowAdminService({
@@ -199,8 +180,7 @@ export async function registerAdminOverviewRoutes(
   const runnerValidation = createRunnerValidationService({ db: ctx.db, keyring: ctx.keyring });
   const canonicalMetadata = async (engine:Engine) => {
     const snapshot=ownedSnapshot();
-    if(snapshot)return currentCanonicalMetadata(snapshot,engine);
-    return runnerValidation.resolveCanonicalPayload(engine);
+    return currentCanonicalMetadata(snapshot,engine);
   };
   const runnerClient = createRunnerClient({ env: ctx.env });
   const chatgpt = new ChatGptUsageService(ctx.db, app.log, {
@@ -422,14 +402,7 @@ kimi_version_stale: isClientVersionStale(kimiAvailable?.fetched_at),
       canonicalMetadata(ENGINE_CLAUDE),
       // One read for every host, not one per row. Minting deletes a host's
       // older tokens, so this table stays about one row per host.
-      ownedSnapshot()?.table('installTokens').all() ?? ctx.db
-        .select({
-          id: installTokens.id,
-          hostId: installTokens.hostId,
-          usedAt: installTokens.usedAt,
-          expiresAt: installTokens.expiresAt,
-        })
-        .from(installTokens),
+      ownedSnapshot().table('installTokens').all(),
       canonicalMetadata(ENGINE_GROK),
       canonicalMetadata(ENGINE_KIMI),
     ]);
@@ -548,17 +521,7 @@ kimi_recent_digests: [],
         settings.getInt('inactivity_window_days', 30),
         canonicalMetadata(ENGINE_CODEX),
         canonicalMetadata(ENGINE_CLAUDE),
-        ownedSnapshot()?.table('installTokens').by('hostId',id).toSorted((a,b)=>b.id-a.id).slice(0,1) ?? ctx.db
-          .select({
-            id: installTokens.id,
-            hostId: installTokens.hostId,
-            usedAt: installTokens.usedAt,
-            expiresAt: installTokens.expiresAt,
-          })
-          .from(installTokens)
-          .where(eq(installTokens.hostId, id))
-          .orderBy(desc(installTokens.id))
-          .limit(1),
+        ownedSnapshot().table('installTokens').by('hostId',id).toSorted((a,b)=>b.id-a.id).slice(0,1),
       ]);
     const [grokCanonical, kimiCanonical, grokVersions, grokAvailable, kimiVersions, kimiAvailable] = await Promise.all([
       canonicalMetadata(ENGINE_GROK),
@@ -696,7 +659,7 @@ kimi_version_stale: isClientVersionStale(kimiAvailable?.fetched_at),
     }
     items.sort((a, b) => a.fqdn.localeCompare(b.fqdn));
 
-    const domainRows = ownedSnapshot()?.table('insecureDomainAllows').all() ?? await ctx.db.select().from(insecureDomainAllows);
+    const domainRows = ownedSnapshot().table('insecureDomainAllows').all();
     const domains: Array<{
       id: number;
       domain: string;
@@ -738,57 +701,26 @@ kimi_version_stale: isClientVersionStale(kimiAvailable?.fetched_at),
 
   app.post('/admin/hosts/insecure/extend', { preHandler: app.requireAdmin }, async () => {
     const owner=ownerRuntimeFor(ctx.db);
-    if(owner){
-      const result=await mutateOwnerState(owner,{kind:'hosts.insecure.extend',payload:{},prepare(command){
-        const nowMs=Date.now(),at=new Date(nowMs).toISOString();
-        const floor=Date.parse(command.snapshot.setting('insecure_fleet_window_until')??'');
-        let extended=0;
-        for(const host of command.draft.table('hosts').all()){
-          if(host.internalRole||host.secure===1)continue;
-          const prior=host.insecureEnabledUntil?new Date(host.insecureEnabledUntil).getTime():0;
-          if(prior<=nowMs)continue;
-          const minutes=Math.max(5,Math.min(1440,host.insecureWindowMinutes??60));
-          // Extend never shortens an existing authorization deadline.
-          const until=new Date(Math.max(prior,nowMs+minutes*60000,Number.isFinite(floor)?floor:0));
-          if(until.getTime()===prior)continue;
-          stageUpdate(command,'hosts',host.id,{insecureEnabledUntil:until,updatedAt:at});
-          const details={fqdn:host.fqdn,enabled_until:until.toISOString(),window_minutes:minutes};
-          command.write(tx=>persistAuditLog(tx, {hostId:host.id,action:'admin.host.insecure_extend',details:JSON.stringify(details),createdAt:at}));
-          adminAudit(command,'host.updated',details,at,host.id);extended++;
-        }
-        return {extended};
-      }});
-      wsPublisher.publish('host.updated',{});return ok(result);
-    }
-    const allHosts = await visibleHosts();
-    const nowMs = Date.now();
-    // An open fleet window is a floor here. Without it, extending a fleet that
-    // is open until this evening would pull every host back to its own stored
-    // window -- ten minutes, for most -- which is a shortening dressed up as an
-    // extension.
-    const fleetWindow = await insecureAdmin.fleetWindowState();
-    const fleetFloorMs = fleetWindow.open && fleetWindow.until ? fleetWindow.until.getTime() : 0;
-    let extended = 0;
-    for (const h of allHosts) {
-      if (h.secure === 1) continue;
-      const enabledUntilMs = h.insecureEnabledUntil ? new Date(h.insecureEnabledUntil).getTime() : 0;
-      if (enabledUntilMs <= nowMs) continue;
-      const minutesRaw = h.insecureWindowMinutes ?? 60;
-      const minutes = Math.max(5, Math.min(1440, minutesRaw));
-      const newUntil = new Date(Math.max(nowMs + minutes * 60_000, fleetFloorMs));
-      await ctx.db
-        .update(hosts)
-        .set({ insecureEnabledUntil: newUntil, updatedAt: nowIso() })
-        .where(eq(hosts.id, h.id));
-      await recordLog(ctx, 'admin.host.insecure_extend', {
-        fqdn: h.fqdn,
-        enabled_until: newUntil.toISOString(),
-        window_minutes: minutes,
-      });
-      wsPublisher.publish('host.updated', { id: Number(h.id) });
-      extended += 1;
-    }
-    return ok({ extended });
+    const result=await mutateOwnerState(owner,{kind:'hosts.insecure.extend',payload:{},prepare(command){
+      const nowMs=Date.now(),at=new Date(nowMs).toISOString();
+      const floor=Date.parse(command.snapshot.setting('insecure_fleet_window_until')??'');
+      let extended=0;
+      for(const host of command.draft.table('hosts').all()){
+        if(host.internalRole||host.secure===1)continue;
+        const prior=host.insecureEnabledUntil?new Date(host.insecureEnabledUntil).getTime():0;
+        if(prior<=nowMs)continue;
+        const minutes=Math.max(5,Math.min(1440,host.insecureWindowMinutes??60));
+        // Extend never shortens an existing authorization deadline.
+        const until=new Date(Math.max(prior,nowMs+minutes*60000,Number.isFinite(floor)?floor:0));
+        if(until.getTime()===prior)continue;
+        stageUpdate(command,'hosts',host.id,{insecureEnabledUntil:until,updatedAt:at});
+        const details={fqdn:host.fqdn,enabled_until:until.toISOString(),window_minutes:minutes};
+        command.write(tx=>persistAuditLog(tx, {hostId:host.id,action:'admin.host.insecure_extend',details:JSON.stringify(details),createdAt:at}));
+        adminAudit(command,'host.updated',details,at,host.id);extended++;
+      }
+      return {extended};
+    }});
+    wsPublisher.publish('host.updated',{});return ok(result);
   });
 
   // The panic button. It goes through the fleet-window close because clearing

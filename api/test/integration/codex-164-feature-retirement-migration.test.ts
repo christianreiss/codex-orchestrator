@@ -6,6 +6,7 @@ import { ClientConfigService } from '../../src/services/client-config.js';
 import { inArray } from 'drizzle-orm';
 import { clientConfigDocuments } from '../../src/db/schema.js';
 import { getTestDb } from '../helpers/test-db.js';
+import { sqlOwner } from '../helpers/test-owner.js';
 
 const handle = await getTestDb();
 const table = 'codex_0164_retirement_test_documents';
@@ -66,7 +67,8 @@ describe.skipIf(!handle)('Codex 0.164 removed features data migration', () => {
           sha256: '0'.repeat(64), createdAt: '2026-10-15T00:00:00Z', updatedAt: '2026-10-15T00:00:00Z',
         });
         savedIds.push(inserted.insertId);
-        const service = new ClientConfigService(handle!.db);
+        const owner = await sqlOwner(handle!.db);
+        const service = new ClientConfigService(owner.db);
         const fetched = await service.adminFetch();
         expect(fetched.settings?.native_settings).toEqual(expected.native_settings);
         expect(fetched.content).toBe('historical body');
@@ -77,6 +79,7 @@ describe.skipIf(!handle)('Codex 0.164 removed features data migration', () => {
         expect(saved.content).toBe(rendered.content);
         expect(saved.sha256).toBe(rendered.sha256);
         await expect(service.store({ settings: fetched.settings, expected_revision: fetched.revision })).rejects.toThrow(/changed since/);
+        owner.close();
       }
     } finally { db.release(); }
   });

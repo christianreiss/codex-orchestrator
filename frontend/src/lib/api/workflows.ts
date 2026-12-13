@@ -11,7 +11,7 @@ export interface WorkflowVersion { version: number; sha256: string; document: Wo
 export interface WorkflowDefinition extends WorkflowVersion { enabled: boolean; workflow_id: string; slug: string; status: "active" | "archived"; control_version: number; updated_at: string }
 export interface WorkflowMember { address_id: string; agent_address?: string; name?: string; display_name?: string; engine?: string; host_id?: number; fqdn?: string; status: string; joined_at?: string; session_id?: string; binding_generation?: number }
 export interface WorkflowInvitation { invitation_id?: string; id?: string; target_address_id?: string; name?: string; status: string; reason?: string; expires_at?: string }
-export interface WorkflowTask { task_id: string; title: string; status: string; version: number; attempt_no: number; claim: { owner_address_id: string; generation: number; lease_until: string; recovery: boolean } | null; summary?: string; outputs?: Record<string, unknown>; evidence?: WorkflowEvidence[]; depends_on?: string[]; reason?: string; skip_reason?: string }
+export interface WorkflowTask { task_id: string; title: string; status: string; version: number; attempt_no: number; claim: { owner_address_id: string; generation: number; recovery: boolean } | null; summary?: string; outputs?: Record<string, unknown>; evidence?: WorkflowEvidence[]; depends_on?: string[]; reason?: string; skip_reason?: string }
 export interface WorkflowKnowledgeCheck {
   knowledge_id: string; title: string; uri: string; applicability: string; blocker: string | null;
   receipt: { event_id: string; recorded_at: string; actor: Record<string, unknown>; source: { read_at: string; digest?: string; revision?: string; applicability_reason?: string } } | null;
@@ -35,7 +35,7 @@ export interface WorkflowPreparation {
 export interface WorkflowRun {
   server_time?: string; enabled: boolean; run_id: string; workflow_id: string; workflow_slug?: string; workflow_version: number; version: number;
   next_cursor?: string | number | null; status: "pending" | "running" | "paused" | "blocked" | "evaluating" | "completed"; outcome: string | null;
-  title: string; inputs: Record<string, unknown>; coordinator: { address_id: string; generation: number; lease_until: string } | null;
+  title: string; inputs: Record<string, unknown>; coordinator: { address_id: string; generation: number } | null;
   report_url: string; communication: { group_id: string; room_id: string; group_topic: string; communication_url: string } | null;
   members: WorkflowMember[]; invitations: WorkflowInvitation[]; tasks: WorkflowTask[]; evaluation: WorkflowEvaluation | null;
   summary?: string; criteria?: { id: string; status: string; reason?: string; evidence_ids?: string[] }[]; open_items?: unknown[];

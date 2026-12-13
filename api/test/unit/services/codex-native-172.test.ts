@@ -179,6 +179,7 @@ describe('Codex 0.172 permission profile credentials', () => {
     const row = db.tables.get(clientConfigDocuments)!.at(-1)!;
     const authored = { native_settings: { permissions: { audit: { credentials: { x: 1 } } } } };
     row.settings = authored;
+    db.syncOwner();
     const fetched = await service.adminFetch();
     expect(fetched.settings).toEqual(authored);
     expect(fetched.revision).toBe(stored.revision);

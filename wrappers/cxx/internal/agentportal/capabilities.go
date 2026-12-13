@@ -31,11 +31,11 @@ func LaunchCapabilities() map[string]any {
 	return out
 }
 
-// BindCapabilities describes a session whose messages now arrive through plane,
-// "listen" or "channel".
-func BindCapabilities(plane string) map[string]any {
+// ListenCapabilities describes a session whose messages now arrive through
+// agent_listen.
+func ListenCapabilities() map[string]any {
 	out := maps.Clone(capabilityList.Session)
-	out[plane] = true
+	out["listen"] = true
 	return out
 }
 

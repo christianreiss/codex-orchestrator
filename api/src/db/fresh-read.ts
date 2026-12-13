@@ -36,10 +36,6 @@ export function authoritativeReads<T>(run: () => T): T {
   return fresh.run(true, run);
 }
 
-export function requiresAuthoritativeReads(): boolean {
-  return fresh.getStore() === true;
-}
-
 /** Existing services borrow the request's transaction without changing their APIs. */
 export function scopedDatabase<T extends object>(db: T): T {
   const proxy = new Proxy(db, {

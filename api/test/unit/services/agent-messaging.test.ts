@@ -1,17 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  AGENT_MESSAGING_DEFAULT_TTL_SECONDS,
-  AGENT_MESSAGING_MAX_BODY_BYTES,
-  AGENT_MESSAGING_MAX_TTL_SECONDS,
-  AGENT_MESSAGING_MIN_TTL_SECONDS,
-  deliveryBackoffSeconds,
-  dispatchGraceSeconds,
-  normalizeAgentAlias,
-  normalizeDispatchEta,
-  normalizeMessageBody,
-  normalizeMessageTtl,
-} from '../../../src/services/agent-messaging.js';
+import { AGENT_MESSAGING_DEFAULT_TTL_SECONDS } from '../../../src/services/agent-messaging/constants.js';
+import { AGENT_MESSAGING_MAX_BODY_BYTES } from '../../../src/services/agent-messaging/constants.js';
+import { AGENT_MESSAGING_MAX_TTL_SECONDS } from '../../../src/services/agent-messaging/constants.js';
+import { AGENT_MESSAGING_MIN_TTL_SECONDS } from '../../../src/services/agent-messaging/constants.js';
+import { deliveryBackoffSeconds } from '../../../src/services/agent-messaging/normalize.js';
+import { dispatchGraceSeconds } from '../../../src/services/agent-messaging/normalize.js';
+import { normalizeAgentAlias } from '../../../src/services/agent-messaging/normalize.js';
+import { normalizeDispatchEta } from '../../../src/services/agent-messaging/normalize.js';
+import { normalizeMessageBody } from '../../../src/services/agent-messaging/normalize.js';
+import { normalizeMessageTtl } from '../../../src/services/agent-messaging/normalize.js';
 
 describe('agent messaging public policy', () => {
   it('accepts one-to-one text up to 32 KiB without an argv-sized surrogate', () => {

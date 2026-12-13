@@ -207,7 +207,7 @@ func TestFilterEnvStripsProfileSelectorsAndKeepsOthers(t *testing.T) {
 // `claude auth status --text` prints "Login method: ..." when the stored
 // subscription login is the credential in use and a "Profile: ..." row when an
 // Anthropic profile / federation source wins. The test builds the real overlay
-// (prepareRuntimeAuthSettingsForCLI), and first proves with negative controls
+// (prepareRuntimeAuthSettingsFile), and first proves with negative controls
 // that each selector WOULD switch the source without the overlay.
 func TestNativeOracleProfileSelectorsLoseToFleetLogin(t *testing.T) {
 	oracle := os.Getenv("NATIVE_CLAUDE_ORACLE")
@@ -324,7 +324,7 @@ func TestNativeOracleProfileSelectorsLoseToFleetLogin(t *testing.T) {
 				if via == "process env" {
 					wrapped = filterEnv(procEnv, runtimeAuthOverrideEnv)
 				}
-				args, cleanup, err := prepareRuntimeAuthSettingsForCLI(statusArgs, "")
+				args, _, cleanup, err := prepareRuntimeAuthSettingsFile(statusArgs, "")
 				if err != nil {
 					t.Fatal(err)
 				}

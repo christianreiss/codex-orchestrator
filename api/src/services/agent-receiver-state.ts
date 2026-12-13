@@ -54,19 +54,6 @@ export function receiverState(raw: unknown): ReceiverState | null {
   return typeof s.generation === 'string' && s.probes && typeof s.heartbeat_at === 'string' ? s : null;
 }
 
-export function receiverReady(raw: unknown, source: ReceiverSource, now = Date.now()): boolean {
-  const s = receiverState(raw);
-  const beat = Date.parse(s?.heartbeat_at ?? '');
-  return Boolean(
-    s &&
-    !s.failure &&
-    !(source === 'portal' && s.portal_closed) &&
-    beat <= now &&
-    beat > now - RECEIVER_FRESH_MS &&
-    s.probes[source],
-  );
-}
-
 /** Readiness is transport health, never a synthetic model acknowledgment. */
 export function receiverView(raw: unknown, now = Date.now()) {
   const s = receiverState(raw);

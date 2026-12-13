@@ -15,18 +15,20 @@ import type { AdminContext } from '../../src/http/plugins/auth-admin.js';
 import { UnauthorizedError } from '../../src/http/errors.js';
 import { getTestDb } from '../helpers/test-db.js';
 import { testKeyring, loadTestEnv } from '../helpers/test-keyring.js';
+import { sqlOwner } from '../helpers/test-owner.js';
 import type { FeedbackActor } from '../../src/services/feedback-contract.js';
 import type { Host } from '../../src/db/schema.js';
 
 const handle = await getTestDb();
+const owner = handle && await sqlOwner(handle.db);
 const actor: FeedbackActor = { host_id: 700, engine: 'codex' };
 const other: FeedbackActor = { host_id: 701, engine: 'claude' };
 const admin: FeedbackActor = { host_id: null, engine: null, admin_user_id: 1 };
 
 describe.skipIf(!handle)('central feedback with real MySQL', () => {
-  if (!handle) return;
+  if (!handle || !owner) return;
   const db = handle!.db;
-  const service = new FeedbackService(db, testKeyring());
+  const service = new FeedbackService(owner.db, testKeyring());
   let ids: string[] = [];
   let oldFlag: typeof versions.$inferSelect | undefined;
   const report = () => ({ client_request_id: randomUUID(), type: 'bug', title: 'feedback test', description: 'Reproduce a wrapper error', component: 'wrapper' });
@@ -41,7 +43,7 @@ describe.skipIf(!handle)('central feedback with real MySQL', () => {
   beforeAll(async () => {
     [oldFlag] = await db.select().from(versions).where(eq(versions.name, 'feedback_enabled'));
   });
-  beforeEach(async () => { await service.setEnabled(true); });
+  beforeEach(async () => { await owner.sync(); await service.setEnabled(true); });
   afterEach(async () => {
     vi.restoreAllMocks();
     if (ids.length) {
@@ -53,6 +55,7 @@ describe.skipIf(!handle)('central feedback with real MySQL', () => {
   afterAll(async () => {
     await db.delete(versions).where(eq(versions.name, 'feedback_enabled'));
     if (oldFlag) await db.insert(versions).values(oldFlag);
+    owner.close();
     await handle!.pool.end();
   });
 
@@ -146,6 +149,7 @@ describe.skipIf(!handle)('central feedback with real MySQL', () => {
     const row = await submit();
     const claimed = await acquire(row.id);
     await db.update(feedbackItems).set({ claimExpiresAt: new Date(Date.now() - 1000).toISOString() }).where(eq(feedbackItems.id, row.id));
+    await owner.sync();
     expect((await service.list({ status: 'open' }, actor)).feedback.map((r) => r.id)).toContain(row.id);
     await expect(service.update({ id: row.id, expected_version: claimed.feedback.version + 1, claim_token: claimed.claim_token, note: 'old holder' }, actor)).rejects.toThrow('Claim expired');
     const read = await service.get(row.id, actor);
@@ -315,6 +319,7 @@ describe.skipIf(!handle)('central feedback with real MySQL', () => {
     await close(newResolved.id, 'resolved');
     await close(dismissed.id, 'dismissed');
     await db.update(feedbackItems).set({ updatedAt: '2001-01-01T00:00:00.000Z' }).where(eq(feedbackItems.id, oldResolved.id));
+    await owner.sync();
     await expect(service.purge({ statuses: ['open'] }, admin)).rejects.toMatchObject({ status: 422 });
     await expect(service.purge({ statuses: [] }, admin)).rejects.toMatchObject({ status: 422 });
     await expect(service.purge({ statuses: ['resolved'] }, actor)).rejects.toThrow('administrators');
@@ -324,6 +329,7 @@ describe.skipIf(!handle)('central feedback with real MySQL', () => {
     expect(await exists(newResolved.id)).toBe(true);
     // Keep the purge scoped to this test's rows: other closed fixtures may share the database.
     await db.update(feedbackItems).set({ updatedAt: '2001-06-01T00:00:00.000Z' }).where(inArray(feedbackItems.id, [newResolved.id, dismissed.id, stillOpen.id]));
+    await owner.sync();
     const rest = await service.purge({ statuses: ['resolved', 'dismissed'], older_than: '2001-12-31T00:00:00Z' }, admin);
     expect(rest.ids).not.toContain(stillOpen.id);
     expect(await exists(stillOpen.id)).toBe(true);
@@ -362,7 +368,7 @@ describe.skipIf(!handle)('central feedback with real MySQL', () => {
     app.setErrorHandler((err, _req, reply) => reply.code((err as { status?: number }).status ?? 500).send({ message: err instanceof Error ? err.message : String(err) }));
     await app.register(fp(async () => {}, { name: 'auth-admin' }));
     await app.register(makeCapabilitiesPlugin({ service: null }));
-    await registerAdminFeedbackRoutes(app, { db, env: loadTestEnv(), keyring: testKeyring() });
+    await registerAdminFeedbackRoutes(app, { db: owner.db, env: loadTestEnv(), keyring: testKeyring() });
     try {
       expect((await app.inject({ url: '/admin/feedback/state' })).statusCode).toBe(401);
       expect((await app.inject({ url: '/admin/feedback/state', headers: { 'x-role': 'viewer' } })).statusCode).toBe(200);

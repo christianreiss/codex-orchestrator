@@ -105,7 +105,8 @@ export interface BoardCardClaim {
   host?: string | null;
   worktree_path?: string | null;
   claimed_at?: string | null;
-  expires_at?: string | null;
+  /** `uncertain` once the process that took the claim is gone; the claim stays. */
+  ownership_state?: "active" | "uncertain";
   agent_address_bound?: boolean;
   /** True when the claim belongs to the caller. Always false in the console. */
   yours?: boolean;
@@ -153,21 +154,12 @@ export interface BoardColumn {
   truncated: boolean;
 }
 
-export interface BoardReclaimed {
-  id: string;
-  number: number;
-  title: string;
-  released_at: string | null;
-  reason: string | null;
-}
-
 export interface BoardResponse {
   project: string;
   board_slug: string;
   latest_seq: number;
   columns: BoardColumn[];
   your_claims: BoardCard[];
-  reclaimed_recently: BoardReclaimed[];
 }
 
 export interface ProjectBoardModuleState {
@@ -255,7 +247,8 @@ export interface ProjectAssistResponse {
   assistant_message: string;
   changed_fields: string[];
   latency_ms?: number | null;
-  codex_version?: string | null;
+  engine?: string;
+  engine_version?: string | null;
 }
 
 export interface ProjectChangesResponse {
@@ -443,7 +436,8 @@ export interface SkillGenerateResult {
   when?: string;
   steps?: string;
   latency_ms?: number | null;
-  codex_version?: string | null;
+  engine?: string;
+  engine_version?: string | null;
 }
 
 export interface SkillAssistMessage {

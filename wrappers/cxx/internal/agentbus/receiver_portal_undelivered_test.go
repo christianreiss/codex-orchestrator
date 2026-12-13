@@ -40,13 +40,13 @@ func TestPortalInstructionThatNeverReachedTheModelFreesTheSession(t *testing.T) 
 	var mu sync.Mutex
 	var acks []string
 	next := 1
-	client := &sessionClient{id: "session", http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	client := &sessionClient{id: "session", socket: receiverStateSocket(t, nil, "portal"), http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		status, body := 200, `{}`
 		switch {
 		case strings.HasSuffix(req.URL.Path, "/native"):
 			body = `{"native_session_id":"native"}`
 		case strings.HasSuffix(req.URL.Path, "/register"):
-			body = `{"sources":["portal"],"capabilities":{"queue_delivery_v1":true}}`
+			body = `{"sources":["portal"],"capabilities":{"control_state_protocol":1,"queue_delivery_v1":true}}`
 		case strings.HasSuffix(req.URL.Path, "/receiver/claim"):
 			mu.Lock()
 			if next == 1 || next == 2 {

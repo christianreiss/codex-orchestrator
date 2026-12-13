@@ -5,6 +5,7 @@ import { clientConfigDocuments } from '../../src/db/schema.js';
 import { ClientConfigService } from '../../src/services/client-config.js';
 import { runMigrations } from '../../src/db/migrator.js';
 import { getTestDb } from '../helpers/test-db.js';
+import { sqlOwner } from '../helpers/test-owner.js';
 
 const handle = await getTestDb();
 describe.skipIf(!handle)('correct invalid authored native settings on MySQL', () => {
@@ -17,12 +18,13 @@ describe.skipIf(!handle)('correct invalid authored native settings on MySQL', ()
     }
   }, 120_000);
   it.each(['codex', 'claude', 'grok', 'kimi'] as const)('%s preserves the invalid snapshot and enforces correction/revision checks', async engine => {
-    const service = new ClientConfigService(handle!.db);
     const settings = { native_settings: { unknown_saved_option: 'keep raw authored value' } };
     const body = `# historical ${engine} snapshot\n`, sha256 = createHash('sha256').update(body).digest('hex');
     const at = new Date().toISOString();
     const [inserted] = await handle!.db.insert(clientConfigDocuments).values({ engine, body, sha256, settings, createdAt: at, updatedAt: at });
     ids.push(inserted.insertId);
+    const owner = await sqlOwner(handle!.db);
+    const service = new ClientConfigService(owner.db);
     const current = await service.adminFetch(engine);
     expect(current).toMatchObject({ status: 'ok', revision: String(inserted.insertId), content: body, sha256, settings,
       validation_error: { code: 'validation_failed', param: expect.stringContaining('unknown_saved_option') } });
@@ -38,5 +40,6 @@ describe.skipIf(!handle)('correct invalid authored native settings on MySQL', ()
     await expect(service.store({ settings: corrected, expected_revision: current.revision }, null, engine)).rejects.toMatchObject({ status: 409, code: 'config_revision_conflict' });
     const [historical] = await handle!.db.select().from(clientConfigDocuments).where(eq(clientConfigDocuments.id, inserted.insertId));
     expect(historical).toMatchObject({ body, sha256, settings });
+    owner.close();
   });
 });

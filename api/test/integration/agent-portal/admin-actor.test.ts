@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { splitSqlStatements } from '../../../src/db/migration-sql.js';
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { agentMessages, hosts } from '../../../src/db/schema.js';
 import type { Env } from '../../../src/env.js';
 import {
@@ -11,7 +11,9 @@ import {
   type PortalActor,
 } from '../../../src/services/agent-portal.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { connectNative } from '../../helpers/native-session.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 import { ENGINES, type Engine } from '../../../src/util/engine.js';
 
 /**
@@ -30,10 +32,9 @@ import { ENGINES, type Engine } from '../../../src/util/engine.js';
  *     actor has to be refused as a conflict rather than resolved to the first
  *     row -- and comparing bare numeric ids would let admin #N satisfy portal
  *     user #N's retry.
- *  3. **Delivery re-reads the author.** Revoking an account has to cancel its
- *     undelivered instructions at the moment an agent reaches for one. That is
- *     a `SELECT ... FOR UPDATE` inside the claim transaction; the fake has
- *     neither row locks nor transactions.
+ *  3. **Delivery re-checks the author.** Revoking an account has to cancel its
+ *     undelivered instructions at the moment an agent reaches for one, and the
+ *     cancellation has to be stored.
  */
 
 const PREFIX = 'ztest-admin-actor';
@@ -43,6 +44,7 @@ const handle = await getTestDb();
 describe.skipIf(!handle)('a console session as message author', { timeout: 120_000 }, () => {
   let db: TestDb;
   let env: Env;
+  let owner: SqlOwner;
   let host: typeof hosts.$inferSelect;
   let service: AgentPortalService;
   let adminId = 0;
@@ -64,6 +66,7 @@ describe.skipIf(!handle)('a console session as message author', { timeout: 120_0
     if (!registered.enabled) throw new Error('portal unexpectedly disabled');
     // The relay has to be open or every cooperative write is refused.
     await service.heartbeatAgent(registered.session_id, registered.bridge_token, { relayAction: 'poll' }, host.id);
+    await connectNative(owner, registered.session_id);
     return { sessionId: registered.session_id, bridgeToken: registered.bridge_token };
   }
 
@@ -82,7 +85,6 @@ describe.skipIf(!handle)('a console session as message author', { timeout: 120_0
       AGENT_PORTAL_BRIDGE_TTL_SECONDS: 900,
       AGENT_PORTAL_RETENTION_HOURS: 24,
     } as Env;
-    service = new AgentPortalService(db, env, testKeyring());
   });
 
   beforeEach(async () => {
@@ -97,8 +99,11 @@ describe.skipIf(!handle)('a console session as message author', { timeout: 120_0
        VALUES ('Console Operator', '${PREFIX}-op', '${PREFIX}@example.test', 'x', 'owner', 1, '${now}', '${now}')`,
     );
     adminId = Number(rowsOf(await exec(`SELECT id FROM admin_users WHERE username = '${PREFIX}-op'`))[0]!.id);
+    owner = await sqlOwner(db);
+    service = new AgentPortalService(owner.db, env, testKeyring());
     await service.setEnabled(true);
   });
+  afterEach(() => owner.close());
 
   afterAll(async () => {
     await exec(`DELETE FROM agent_messages WHERE session_id IN (SELECT id FROM agent_sessions WHERE host_id = ${host.id})`);
@@ -153,6 +158,7 @@ describe.skipIf(!handle)('a console session as message author', { timeout: 120_0
     await exec('CREATE TABLE agent_portal_browser_sessions (id BIGINT PRIMARY KEY)');
     const statements = splitSqlStatements(readFileSync(new URL('../../../src/db/migrations/0051_remove_agent_portal_access.sql', import.meta.url), 'utf8'));
     for (let run = 0; run < 2; run++) for (const statement of statements) await exec(statement);
+    await owner.sync();
     expect(rowsOf(await exec("SHOW TABLES LIKE 'agent_portal_%'"))).toEqual([]);
     expect(rowsOf(await exec(`SELECT message_id FROM agent_messages WHERE message_id = '${removedId}'`))).toEqual([]);
     expect(rowsOf(await exec(`SELECT * FROM agent_events WHERE client_event_id = 'portal:${removedId}'`))).toEqual([]);
@@ -196,6 +202,7 @@ describe.skipIf(!handle)('a console session as message author', { timeout: 120_0
        VALUES ('Other Operator', '${PREFIX}-other', '${PREFIX}-other@example.test', 'x', 'owner', 1, '${now}', '${now}')`,
     );
     const otherId = Number(rowsOf(await exec(`SELECT id FROM admin_users WHERE username = '${PREFIX}-other'`))[0]!.id);
+    await owner.sync();
 
     await expect(
       service.enqueueMessage(
@@ -232,6 +239,7 @@ describe.skipIf(!handle)('a console session as message author', { timeout: 120_0
     // The revocation an operator actually performs: the account is switched off
     // while its instruction is still sitting in the queue.
     await exec(`UPDATE admin_users SET active = 0 WHERE id = ${adminId}`);
+    await owner.sync();
 
     const claimed = await service.claimMessage(sessionId, bridgeToken, randomUUID(), host.id);
     expect(claimed).toBeNull();
@@ -249,6 +257,7 @@ describe.skipIf(!handle)('a console session as message author', { timeout: 120_0
     // No foreign key holds this, so the row survives its author and the claim
     // path is the only thing standing between a deleted account and an agent.
     await exec(`DELETE FROM admin_users WHERE id = ${adminId}`);
+    await owner.sync();
 
     const claimed = await service.claimMessage(sessionId, bridgeToken, randomUUID(), host.id);
     expect(claimed).toBeNull();
@@ -259,6 +268,7 @@ describe.skipIf(!handle)('a console session as message author', { timeout: 120_0
   it('refuses to enqueue at all once the admin is deactivated', async () => {
     const { sessionId } = await liveSession();
     await exec(`UPDATE admin_users SET active = 0 WHERE id = ${adminId}`);
+    await owner.sync();
     await expect(
       service.enqueueMessage(adminActor(), { sessionId, clientMessageId: randomUUID(), content: 'nope' }),
     ).rejects.toMatchObject({ code: 'admin_disabled' });

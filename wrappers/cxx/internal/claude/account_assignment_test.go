@@ -12,7 +12,7 @@ import (
 func TestAccountAssignmentProtectsActiveChildAndNativeLogin(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	original := json.RawMessage(`{"last_refresh":"2026-09-30T10:00:00Z","claudeAiOauth":{"accessToken":"first-account","refreshToken":"first-refresh","expiresAt":4102444800000}}`)
-	if err := WriteAuth(original); err != nil {
+	if err := seedAuth(original, ""); err != nil {
 		t.Fatal(err)
 	}
 	before, err := ReadAuthForRetrieveSnapshot()
@@ -90,7 +90,7 @@ func TestAccountAssignmentRecognizesUnconfirmedNativeRotation(t *testing.T) {
 	if !errors.Is(err, os.ErrNotExist) || absent.HoldsUnconfirmedLoginOtherThan(head) {
 		t.Fatalf("first install blocks assignment: %v", err)
 	}
-	if err := WriteAuth(head); err != nil {
+	if err := seedAuth(head, ""); err != nil {
 		t.Fatal(err)
 	}
 	if materialized := read("materialized"); materialized.ServerDigest == "" || materialized.HoldsUnconfirmedLoginOtherThan(other) {

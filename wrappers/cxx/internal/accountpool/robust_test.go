@@ -308,4 +308,12 @@ func TestInitialProviderAttachRetriesThroughAnOwnerHandover(t *testing.T) {
 	}); err == nil || tries != 1 {
 		t.Fatalf("cancelled launch kept retrying: tries=%d err=%v", tries, err)
 	}
+
+	tries = 0
+	if _, err := dialWithin(context.Background(), 5*time.Second, func(context.Context) (*communicator.StateClient, error) {
+		tries++
+		return nil, communicator.ErrStateUnsupported
+	}); !errors.Is(err, communicator.ErrStateUnsupported) || tries != 1 {
+		t.Fatalf("server without the state protocol: tries=%d err=%v", tries, err)
+	}
 }

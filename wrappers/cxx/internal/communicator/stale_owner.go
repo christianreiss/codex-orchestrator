@@ -47,7 +47,7 @@ func staleOwner(status map[string]any, version string, now time.Time) (map[strin
 	mode, _ := status["mode"].(string)
 	pid, _ := status["pid"].(float64)
 	stale := map[string]any{"current_version": version, "remedy": Owner{Version: running, PID: int(pid), Mode: mode}.Remedy()}
-	if mode == "resident" || status["executable_replaced"] != true {
+	if status["executable_replaced"] != true {
 		return stale, ""
 	}
 	var since time.Time

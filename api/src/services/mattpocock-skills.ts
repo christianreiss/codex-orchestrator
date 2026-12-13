@@ -22,6 +22,7 @@ import {
   computeSkillBundleDigest,
   inspectStoredSkillBundle,
 } from './skill-provenance.js';
+import { sha256Hex } from '../security/hash.js';
 
 export const MATTPOCOCK_SOURCE_TYPE = 'github:mattpocock/skills';
 export const MATTPOCOCK_REPOSITORY = 'mattpocock/skills';
@@ -114,20 +115,9 @@ interface UpstreamSnapshot {
   fileCount: number;
 }
 
-interface SourceOperationResult {
-  state: MattPocockSkillsState;
-  skillsChanged: boolean;
-  publish: boolean;
-  error?: unknown;
-}
-
 interface CachedSourceSnapshot {
   rows: Array<typeof skills.$inferSelect>;
 }
-
-const SOURCE_TRANSACTION_CONFIG = {
-  isolationLevel: 'repeatable read' as const,
-};
 
 interface PluginManifest {
   version?: unknown;
@@ -213,9 +203,6 @@ function errorMessage(error: unknown): string {
   return message.slice(0, MAX_ERROR_LENGTH);
 }
 
-function sha256(content: Uint8Array | string): string {
-  return createHash('sha256').update(content).digest('hex');
-}
 
 function gitBlobSha(content: Uint8Array): string {
   return createHash('sha1').update(`blob ${content.byteLength}\0`).update(content).digest('hex');
@@ -370,7 +357,7 @@ export class MattPocockSkillsService {
   }
 
   async getState(): Promise<MattPocockSkillsState> {
-    return this.readState(this.db, false);
+    return this.readState(this.db);
   }
 
   async configure(input: MattPocockSkillsConfigureInput): Promise<MattPocockSkillsState> {
@@ -384,93 +371,18 @@ export class MattPocockSkillsService {
       throw new ValidationError('auto_update must be a boolean', { param: 'auto_update' });
     }
 
-    if (ownerRuntimeFor(this.db)) return sourceExclusive(() => this.ownerOperation(input, false));
-    const result = await sourceExclusive(() =>
-      this.db.transaction(async (rawTx) => {
-        const tx = rawTx as unknown as Database;
-        const current = await this.readState(tx, true);
-        const desiredEnabled = input.enabled ?? current.enabled;
-        const desiredAutoUpdate = input.auto_update ?? current.auto_update;
-
-        if (desiredEnabled && !current.enabled) {
-          const configuredCurrent = { ...current, auto_update: desiredAutoUpdate };
-          const cached = await this.validatedCachedSnapshot(tx, configuredCurrent, false);
-          if (cached) {
-            const now = this.nowIso();
-            const next: MattPocockSkillsState = {
-              ...configuredCurrent,
-              enabled: true,
-              status: 'ok',
-              last_error: null,
-            };
-            for (const row of cached.rows) {
-              await tx.update(skills).set({ deletedAt: null, updatedAt: now }).where(eq(skills.id, row.id));
-            }
-            await this.writeState(tx, next, now);
-            return { state: next, skillsChanged: true, publish: true } satisfies SourceOperationResult;
-          }
-
-          // Only the first enable (or a damaged cached snapshot) needs GitHub.
-          // enabled flips in the same transaction that promotes the snapshot.
-          return this.syncUpstreamLocked(tx, configuredCurrent, true, true);
-        }
-
-        if (!desiredEnabled && current.enabled) {
-          const now = this.nowIso();
-          const next: MattPocockSkillsState = {
-            ...current,
-            enabled: false,
-            auto_update: desiredAutoUpdate,
-            status: 'disabled',
-            last_error: null,
-          };
-          const owned = await tx.select().from(skills).where(eq(skills.sourceType, MATTPOCOCK_SOURCE_TYPE));
-          for (const row of owned) {
-            if (row.deletedAt === null) {
-              await tx.update(skills).set({ deletedAt: now, updatedAt: now }).where(eq(skills.id, row.id));
-            }
-          }
-          await this.writeState(tx, next, now);
-          return { state: next, skillsChanged: true, publish: true } satisfies SourceOperationResult;
-        }
-
-        if (desiredAutoUpdate !== current.auto_update) {
-          const next = { ...current, auto_update: desiredAutoUpdate };
-          await this.writeState(tx, next, this.nowIso());
-          return { state: next, skillsChanged: false, publish: true } satisfies SourceOperationResult;
-        }
-        return { state: current, skillsChanged: false, publish: false } satisfies SourceOperationResult;
-      }, SOURCE_TRANSACTION_CONFIG),
-    );
-    return this.completeOperation(result);
+    return sourceExclusive(() => this.ownerOperation(input, false));
   }
 
   async refresh(options: { force?: boolean } = {}): Promise<MattPocockSkillsState> {
     const force = options.force === true;
-    if (ownerRuntimeFor(this.db)) return sourceExclusive(() => this.ownerOperation(null, force));
-    const result = await sourceExclusive(() =>
-      this.db.transaction(async (rawTx) => {
-        const tx = rawTx as unknown as Database;
-        const current = await this.readState(tx, true);
-        // Disabled is a hard outbound boundary, including the manual/forced
-        // refresh endpoint. Enabling restores its cached LKG or performs the
-        // first network import.
-        if (!current.enabled) {
-          return { state: current, skillsChanged: false, publish: false } satisfies SourceOperationResult;
-        }
-        if (!force && !current.auto_update) {
-          return { state: current, skillsChanged: false, publish: false } satisfies SourceOperationResult;
-        }
-        return this.syncUpstreamLocked(tx, current, true, force);
-      }, SOURCE_TRANSACTION_CONFIG),
-    );
-    return this.completeOperation(result);
+    return sourceExclusive(() => this.ownerOperation(null, force));
   }
 
   /** Network and immutable bundle validation precede the short owner commit. */
   private async ownerOperation(input: MattPocockSkillsConfigureInput | null, force: boolean): Promise<MattPocockSkillsState> {
-    const owner = ownerRuntimeFor(this.db)!;
-    const base = owner.state.snapshot(), current = await this.readState(this.db, false);
+    const owner = ownerRuntimeFor(this.db);
+    const base = owner.state.snapshot(), current = await this.readState(this.db);
     const enabled = input?.enabled ?? current.enabled;
     const auto = input?.auto_update ?? current.auto_update;
     if (!input && (!current.enabled || !current.auto_update && !force)) return current;
@@ -529,77 +441,9 @@ export class MattPocockSkillsService {
     this.publish(changed, next); return next;
   }
 
-  private async syncUpstreamLocked(
-    tx: Database,
-    current: MattPocockSkillsState,
-    desiredEnabled: boolean,
-    force: boolean,
-  ): Promise<SourceOperationResult> {
-    const checkedAt = this.nowIso();
-    try {
-      const revision = await this.resolveRevision();
-      if (!force && revision === current.revision) {
-        const cached = await this.validatedCachedSnapshot(tx, current, desiredEnabled);
-        if (cached) {
-          const next: MattPocockSkillsState = {
-            ...current,
-            enabled: desiredEnabled,
-            status: desiredEnabled ? 'ok' : 'disabled',
-            last_checked_at: checkedAt,
-            last_error: null,
-          };
-          await this.writeState(tx, next, checkedAt);
-          return { state: next, skillsChanged: false, publish: true };
-        }
-        // A matching upstream revision is not enough: rebuild a locally damaged
-        // cache from the immutable commit instead of blessing stale digests.
-      }
-
-      const snapshot = await this.fetchSnapshot(revision);
-      const syncedAt = this.nowIso();
-      const next: MattPocockSkillsState = {
-        ...current,
-        enabled: desiredEnabled,
-        status: desiredEnabled ? 'ok' : 'disabled',
-        revision: snapshot.revision,
-        upstream_version: snapshot.upstreamVersion,
-        skill_count: snapshot.skills.length,
-        file_count: snapshot.fileCount,
-        last_checked_at: checkedAt,
-        last_synced_at: syncedAt,
-        last_error: null,
-      };
-
-      // A savepoint lets the outer source-lock transaction retain its durable
-      // lock and record the failed check while guaranteeing that a partially
-      // applied skill/file promotion is rolled back first.
-      await tx.transaction(async (rawPromotionTx) => {
-        const promotionTx = rawPromotionTx as unknown as Database;
-        await this.promoteSnapshot(promotionTx, snapshot, desiredEnabled, syncedAt);
-        await this.writeState(promotionTx, next, syncedAt);
-      });
-      return { state: next, skillsChanged: true, publish: true };
-    } catch (error) {
-      const failed: MattPocockSkillsState = {
-        ...current,
-        enabled: current.enabled,
-        status: 'error',
-        last_checked_at: checkedAt,
-        last_error: errorMessage(error),
-      };
-      await this.writeState(tx, failed, checkedAt);
-      return { state: failed, skillsChanged: false, publish: true, error };
-    }
-  }
-
-  private async readState(db: DbLike, lock: boolean): Promise<MattPocockSkillsState> {
+  private async readState(db: DbLike): Promise<MattPocockSkillsState> {
     const owner = ownerRuntimeFor(db);
-    const query = owner ? null : db
-      .select({ version: versions.version })
-      .from(versions)
-      .where(eq(versions.name, MATTPOCOCK_STATE_KEY));
-    const rows = query ? lock ? await query.for('update').limit(1) : await query.limit(1) : [];
-    const serialized = owner ? owner.state.snapshot().setting(MATTPOCOCK_STATE_KEY) : rows[0]?.version;
+    const serialized = owner.state.snapshot().setting(MATTPOCOCK_STATE_KEY);
     if (typeof serialized !== 'string' || serialized.trim() === '') return defaultState();
     try {
       return normalizeStoredState(JSON.parse(serialized));
@@ -648,20 +492,14 @@ export class MattPocockSkillsService {
     return { rows: currentRows };
   }
 
-  private completeOperation(result: SourceOperationResult): MattPocockSkillsState {
-    if (result.publish) this.publish(result.skillsChanged, result.state);
-    if (result.error !== undefined) throw result.error;
-    return result.state;
-  }
-
   private async promoteSnapshot(
     tx: DbLike,
     snapshot: UpstreamSnapshot,
     enabled: boolean,
     now: string,
-    context?: OwnerMutationContext,
+    context: OwnerMutationContext,
   ): Promise<void> {
-    const existingRows = context ? context.draft.table('skills').all() : await tx.select().from(skills);
+    const existingRows = context.draft.table('skills').all();
     const existingBySlug = new Map(existingRows.map((row) => [row.slug, row]));
     for (const incoming of snapshot.skills) {
       if (isManagedSkillSlug(incoming.slug)) {
@@ -681,7 +519,7 @@ export class MattPocockSkillsService {
         row.deletedAt === null
       ) {
         await tx.update(skills).set({ deletedAt: now, updatedAt: now }).where(eq(skills.id, row.id));
-        context?.draft.upsert('skills', { ...row, deletedAt: now, updatedAt: now });
+        context.draft.upsert('skills', { ...row, deletedAt: now, updatedAt: now });
       }
     }
 
@@ -720,29 +558,16 @@ export class MattPocockSkillsService {
         }
       }
 
-      context?.draft.upsert('skills', { ...(existing ?? { id: skillId, slug: incoming.slug, createdAt: now }), ...skillValues });
+      context.draft.upsert('skills', { ...(existing ?? { id: skillId, slug: incoming.slug, createdAt: now }), ...skillValues });
       await tx.delete(skillFiles).where(eq(skillFiles.skillId, skillId));
-      if (context) for (const file of context.draft.table('skillFiles').all()) if (file.skillId === skillId) context.draft.remove('skillFiles', file.id);
+      for (const file of context.draft.table('skillFiles').all()) if (file.skillId === skillId) context.draft.remove('skillFiles', file.id);
       const auxiliary = incoming.files.filter((file) => file.path !== 'SKILL.md');
-      if (context) {
-        for (const file of auxiliary) {
-          const row = { skillId, path: file.path, sha256: file.sha256, content: file.content, createdAt: now, updatedAt: now };
-          const [inserted] = await tx.insert(skillFiles).values(row);
-          const id = Number((inserted as { insertId?: number }).insertId);
-          if (!Number.isSafeInteger(id) || id < 1) throw new Error('Imported skill file ID missing');
-          context.draft.upsert('skillFiles', { id, ...row });
-        }
-      } else if (auxiliary.length > 0) {
-        await tx.insert(skillFiles).values(
-          auxiliary.map((file) => ({
-            skillId,
-            path: file.path,
-            sha256: file.sha256,
-            content: file.content,
-            createdAt: now,
-            updatedAt: now,
-          })),
-        );
+      for (const file of auxiliary) {
+        const row = { skillId, path: file.path, sha256: file.sha256, content: file.content, createdAt: now, updatedAt: now };
+        const [inserted] = await tx.insert(skillFiles).values(row);
+        const id = Number((inserted as { insertId?: number }).insertId);
+        if (!Number.isSafeInteger(id) || id < 1) throw new Error('Imported skill file ID missing');
+        context.draft.upsert('skillFiles', { id, ...row });
       }
     }
   }
@@ -873,13 +698,13 @@ export class MattPocockSkillsService {
         actualBytes += Buffer.byteLength(content, 'utf8');
         return {
           path: entry.path.slice(skill.directory.length + 1),
-          sha256: sha256(content),
+          sha256: sha256Hex(content),
           content,
         };
       });
       fetched.push({
         path: BUNDLED_LICENSE_PATH,
-        sha256: sha256(licenseContent),
+        sha256: sha256Hex(licenseContent),
         content: licenseContent,
       });
       fetched.sort((a, b) => compareUtf8Bytewise(a.path, b.path));
@@ -1006,23 +831,6 @@ export class MattPocockSkillsService {
     });
     await Promise.all(workers);
     return output;
-  }
-
-  private async writeState(db: DbLike, state: MattPocockSkillsState, updatedAt: string): Promise<void> {
-    const value = JSON.stringify(state);
-    const existing = await db
-      .select({ name: versions.name })
-      .from(versions)
-      .where(eq(versions.name, MATTPOCOCK_STATE_KEY))
-      .limit(1);
-    if (existing.length > 0) {
-      await db
-        .update(versions)
-        .set({ version: value, updatedAt })
-        .where(eq(versions.name, MATTPOCOCK_STATE_KEY));
-    } else {
-      await db.insert(versions).values({ name: MATTPOCOCK_STATE_KEY, version: value, updatedAt });
-    }
   }
 
   private nowIso(): string {

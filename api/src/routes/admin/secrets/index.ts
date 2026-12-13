@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RouteContext } from '../../index.js';
-import { ApiError, ValidationError } from '../../../http/errors.js';
+import { ApiError, ValidationError, badRequest } from '../../../http/errors.js';
 import { AdminEventsService } from '../../../services/admin-events.js';
 import { SecretsService, type SecretMetadata } from '../../../services/secrets.js';
 import { adminSpaHtmlPreHandler } from '../pages/static.js';
@@ -46,22 +46,6 @@ const updateSchema = createSchema.partial().omit({ slug: true }).strict();
 const stateSchema = z.object({
   enabled: z.union([z.boolean(), z.literal(0), z.literal(1), z.enum(['0', '1', 'true', 'false'])]),
 });
-
-function badRequest(issue: { message?: string; path?: PropertyKey[] } | undefined): ApiError {
-  const param = issue?.path?.length ? issue.path.join('.') : undefined;
-  const message = issue?.message ?? 'Invalid request body';
-  return new ApiError(param ? `${param}: ${message}` : message, {
-    status: 400,
-    code: 'invalid_request',
-    type: 'invalid_request_error',
-    param,
-    // The standard envelope renders `code`/`message` and merges `extra`, but
-    // drops `param` — that field only reaches the `/v1/*` OpenAI shape. Passing
-    // it through `extra` too is what lets an admin client point at the offending
-    // field instead of re-deriving it from the message.
-    ...(param ? { extra: { param } } : {}),
-  });
-}
 
 function idFrom(value: unknown): number {
   const id = typeof value === 'number' ? value : Number(value);

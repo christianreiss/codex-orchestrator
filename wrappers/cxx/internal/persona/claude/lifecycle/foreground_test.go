@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 )
 
@@ -51,7 +50,7 @@ func TestForegroundLifecycleNeverInstallsOrReexecsAdvertisedUpdates(t *testing.T
 			t.Setenv("CLX_CLAUDE_BIN", cli)
 			t.Setenv("PATH", bin)
 			payload := json.RawMessage(fmt.Sprintf(`{"last_refresh":%q,"claudeAiOauth":{"accessToken":"fixture","expiresAt":%d}}`, time.Now().UTC().Format(time.RFC3339Nano), time.Now().Add(time.Hour).UnixMilli()))
-			if err := claude.WriteAuth(payload); err != nil {
+			if err := seedClaudeAuth(payload); err != nil {
 				t.Fatal(err)
 			}
 			var maintenanceRequests atomic.Int32
@@ -147,7 +146,7 @@ func TestLoginExpiryWarningPreservesHeadlessStdoutAndExit(t *testing.T) {
 			writeTestScript(t, cli, "#!/bin/sh\ncase \"$1\" in --version|-V) echo 2.1.263;; *) printf '%s' '{\"result\":\"ok\"}';; esac\n")
 			t.Setenv("CLX_CLAUDE_BIN", cli)
 			payload := json.RawMessage(fmt.Sprintf(`{"last_refresh":%q,"claudeAiOauth":{"accessToken":"fixture","refreshToken":"fixture-refresh","expiresAt":%d,"refreshTokenExpiresAt":%d}}`, time.Now().UTC().Format(time.RFC3339Nano), time.Now().Add(time.Hour).UnixMilli(), time.Now().Add(remaining).UnixMilli()))
-			if err := claude.WriteAuth(payload); err != nil {
+			if err := seedClaudeAuth(payload); err != nil {
 				t.Fatal(err)
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

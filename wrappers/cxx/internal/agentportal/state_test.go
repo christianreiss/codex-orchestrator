@@ -3,6 +3,7 @@ package agentportal
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 	"net"
@@ -143,7 +144,7 @@ func TestPendingAdmissionRecoversBeforeRequiredStateAndKeepsIdentity(t *testing.
 		w.Write([]byte(`{}`))
 	}))
 	defer api.Close()
-	cfg := &config.Config{Orchestrator: config.Orchestrator{BaseURL: api.URL, APIKey: "fixture", CommunicatorStateProtocol: 1}, AgentMessaging: config.AgentMessaging{Enabled: true}}
+	cfg := &config.Config{Orchestrator: config.Orchestrator{BaseURL: api.URL, APIKey: "fixture", CommunicatorProtocol: communicator.Protocol}, AgentMessaging: config.AgentMessaging{Enabled: true}}
 	runtime, startErr := StartConnection(context.Background(), cfg, StartInput{Engine: "codex"})
 	if startErr == nil {
 		t.Fatal("expected pending admission")
@@ -157,6 +158,52 @@ func TestPendingAdmissionRecoversBeforeRequiredStateAndKeepsIdentity(t *testing.
 	}
 	if identity.Name != "Jutta" || identity.SessionID != sessionID || registrations.Load() != 3 {
 		t.Fatalf("identity=%+v registrations=%d", identity, registrations.Load())
+	}
+}
+
+// A server without the state protocol gets one clear error: no heartbeat lease
+// replaces the attachment, and a launch that waits for it ends at once.
+func TestServerWithoutStateProtocolRefusesTheLaunch(t *testing.T) {
+	old := dialPortalState
+	dialPortalState = func(context.Context, string, communicator.StateScope, communicator.StateAuth) (*communicator.StateClient, error) {
+		return nil, communicator.ErrStateUnsupported
+	}
+	defer func() { dialPortalState = old }()
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/heartbeat") {
+			t.Error("session fell back to heartbeat leases")
+		}
+		w.Write([]byte(`{}`))
+	}))
+	defer api.Close()
+	s := &Session{ID: "ours", Engine: "claude", BridgeToken: "fixture", BaseURL: api.URL, LaunchName: "Jutta", http: api.Client()}
+	stop := s.startHeartbeat(context.Background(), time.Millisecond)
+	defer stop()
+	runtime := &ConnectionRuntime{session: s, broker: &Broker{}}
+	cfg := &config.Config{Orchestrator: config.Orchestrator{CommunicatorProtocol: communicator.Protocol}, AgentMessaging: config.AgentMessaging{Enabled: true}}
+	began := time.Now()
+	if _, err := runtime.RequireIdentity(context.Background(), cfg); !errors.Is(err, communicator.ErrStateUnsupported) {
+		t.Fatalf("launch against an old server: %v", err)
+	}
+	if time.Since(began) > 5*time.Second {
+		t.Fatal("the definite refusal was waited out")
+	}
+	time.Sleep(20 * time.Millisecond)
+}
+
+// The receiver talks to the broker, not to the owner: the cause must survive
+// that second socket.
+func TestBrokerPassesTheMissingStateProtocolToTheReceiver(t *testing.T) {
+	old := dialReceiverState
+	dialReceiverState = func(communicator.StateSubscription, context.Context, string, communicator.StateScope, communicator.StateAuth) (*communicator.StateClient, error) {
+		return nil, communicator.ErrStateUnsupported
+	}
+	defer func() { dialReceiverState = old }()
+	b := &Broker{session: &Session{ID: "ours", Engine: "claude", receiverAllowed: true}}
+	socket := serveStateSocket(t, http.HandlerFunc(b.stateStream))
+	_, err := communicator.DialStateSocket(context.Background(), socket, "/_state", communicator.StateScope{Topic: "receiver"}, communicator.StateAuth{})
+	if !errors.Is(err, communicator.ErrStateUnsupported) {
+		t.Fatalf("receiver sees %v", err)
 	}
 }
 

@@ -8,7 +8,10 @@ import { registerCommunicatorRoutes } from '../../../src/routes/communicator.js'
 import { registerAdminTopologyRoutes } from '../../../src/routes/admin/topology/index.js';
 import { communicatorRegistry } from '../../../src/services/topology/communicator-registry.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
+import { adminEvents } from '../../../src/db/schema.js';
+import { hashApiKey } from '../../../src/util/api-key-helpers.js';
 import { registerCapabilityStack } from '../../helpers/capability-stack.js';
+import { memoryOwner, persisted, type MemoryOwner } from '../../helpers/memory-owner.js';
 
 // A role that may read hosts but not the agent portal. No shipped role is shaped
 // like this today; the route must still hold the line for the day one is.
@@ -34,9 +37,9 @@ vi.mock('../../../src/services/mcp-session.js', () => ({
 }));
 vi.mock('../../../src/services/host-auth.js', () => ({
   createHostAuthService: () => ({
-    authenticate: async (req: { headers: Record<string, string>; authHost?: { id: number; secure: number } }) => {
+    authenticate: async (req: { headers: Record<string, string>; authHost?: { id: number; secure: number; apiKey: string } }) => {
       if (req.headers['x-api-key'] !== 'host-one') throw new Error('denied');
-      req.authHost = { id: 1, secure: 1 };
+      req.authHost = { id: 1, secure: 1, apiKey: 'host-one' };
       return req.authHost;
     },
   }),
@@ -53,23 +56,9 @@ vi.mock('../../../src/services/agent-portal.js', () => ({
   }),
 }));
 
-const inserted = vi.hoisted(() => [] as Array<Record<string, unknown>>);
-function emptyChain(): unknown {
-  const chain: unknown = new Proxy(function () {}, {
-    get: (_target, prop) => (prop === 'then' ? (resolve: (rows: unknown[]) => void) => resolve([]) : chain),
-    apply: () => chain,
-  });
-  return chain;
-}
-const db = {
-  select: () => emptyChain(),
-  insert: () => ({
-    values: async (row: Record<string, unknown>) => {
-      inserted.push(row);
-      return [{ insertId: inserted.length }];
-    },
-  }),
-} as never;
+let memory: MemoryOwner;
+/** Audit rows the owner stored. */
+const audits = () => persisted(memory.fake, adminEvents) as Array<{ type: string; payload: Record<string, unknown> }>;
 
 const session = (id: string, overrides: Record<string, unknown> = {}) => ({
   id,
@@ -101,7 +90,7 @@ async function build(role: string | null, withCommunicator: boolean) {
   await registerCapabilityStack(app, { role, userId: 7 });
   app.decorateRequest('clientIp', '192.0.2.1');
   const ctx = {
-    db,
+    db: memory.db,
     env: { CXX_COMMUNICATOR_ENABLED: true, AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS: 45, PUBLIC_BASE_URL: 'https://orch.example' } as never,
     keyring: {} as never,
   };
@@ -148,7 +137,7 @@ const topology = async (app: FastifyInstance) => {
 
 beforeEach(() => {
   communicatorRegistry.reset();
-  inserted.length = 0;
+  memory = memoryOwner({ hosts: [{ id: 1, fqdn: 'web01.example', status: 'active', secure: 1, apiKeyHash: hashApiKey('host-one'), internalRole: null }] });
   portal.enabled = true;
   portal.sessions = [session(S1), session(S2), session(S3)];
 });
@@ -156,6 +145,7 @@ afterEach(async () => {
   vi.useRealTimers();
   await Promise.all(apps.map((app) => app.close()));
   apps = [];
+  memory.close();
   communicatorRegistry.reset();
 });
 
@@ -247,31 +237,11 @@ describe('owner control negotiation and POST /admin/communicators/:id/terminate'
   it('offers control in `ready` and shows what the owner says about its own process', async () => {
     const app = await build('owner', true);
     const { ws, frames } = await owner(app, 'acks-and-exits');
-    expect(frames[0]).toEqual({ type: 'ready', protocol: 1, api_version: 1, min_api: 1, control: ['terminate', 'owner_identity', 'resident_runtime'] });
+    expect(frames[0]).toEqual({ type: 'ready', protocol: 1, api_version: 1, min_api: 1, control: ['terminate', 'owner_identity', 'control_state_v1', 'communicator_state_liveness_v1'] });
     const { body } = await topology(app);
     expect(body.communicators[0]).toMatchObject({ can_terminate: true, process: { pid: 4242, started_at: '2026-10-13T17:00:00Z', runtime_id: null } });
     expect(body.communicators[0]!.process).toMatchObject({ instance_id: expect.stringMatching(/^proc-/) });
     ws.close();
-  });
-
-  it('projects a negotiated exact-instance runtime report into the admin snapshot', async () => {
-    const app = await build('owner', true);
-    const instance = randomUUID();
-    const { ws, id } = await owner(app, 'silent', { instance });
-    ws.send(JSON.stringify({
-      type: 'resident_status', sequence: 1, owner_instance_id: instance, runtime_protocol: 1,
-      mode: 'resident', managed: true, resident_enabled: true, execution_enabled: false,
-      binary_sha256: 'a'.repeat(64), draining: true, local_requests: 0, legacy_clients: 0,
-      execution: null,
-    }));
-    await vi.waitFor(() => expect(communicatorRegistry.get(id)?.resident?.owner_instance_id).toBe(instance));
-    const { status, body } = await topology(app);
-    expect(status).toBe(200);
-    expect(body.communicators[0]!.resident).toMatchObject({
-      owner_instance_id: instance, sequence: 1, mode: 'resident', execution_enabled: false,
-      draining: true, stale: false, age_s: 0, received_at: expect.any(String),
-    });
-    ws.terminate();
   });
 
   it('reports the owner\'s acknowledgement and its closed connection — and that the server cannot see the exit', async () => {
@@ -285,7 +255,7 @@ describe('owner control negotiation and POST /admin/communicators/:id/terminate'
     expect(frames.find((f) => f.type === 'terminate')).toMatchObject({ owner_instance_id: expect.stringMatching(/^proc-/) });
     expect(frames.find((f) => f.type === 'terminate')).toMatchObject({ reason: 'admin' });
     expect(communicatorRegistry.has(id)).toBe(false);
-    const audit = inserted.find((row) => row.type === 'communicator.terminated') as { payload: Record<string, unknown> } | undefined;
+    const audit = audits().find((row) => row.type === 'communicator.terminated');
     expect(audit!.payload).toMatchObject({ connection_id: id, outcome: 'acknowledged_closed', reported_pid: 4242, owner_instance_id: expect.stringMatching(/^proc-/), note: 'wedged', admin_user_id: 7 });
     expect((await topology(app)).body.recent_disconnects[0]).toMatchObject({ id, reason: 'admin_terminate', pid: 4242 });
     ws.close();
@@ -311,7 +281,7 @@ describe('owner control negotiation and POST /admin/communicators/:id/terminate'
     const results = [first, second].map((r) => r.json().data ?? r.json());
     expect(results.map((r) => r.replayed).sort()).toEqual([false, true]);
     expect(results[0].outcome).toBe(results[1].outcome);
-    expect(inserted.filter((row) => row.type === 'communicator.terminated')).toHaveLength(1);
+    expect(audits().filter((row) => row.type === 'communicator.terminated')).toHaveLength(1);
     ws.close();
   });
 
@@ -372,7 +342,7 @@ describe('owner control negotiation and POST /admin/communicators/:id/terminate'
     expect((await post(owned, id, { client_message_id: key })).statusCode).toBe(200);
     const again = await post(owned, id, { client_message_id: key });
     expect((again.json().data ?? again.json()).replayed).toBe(true);
-    expect(inserted.filter((row) => row.type === 'communicator.terminated')).toHaveLength(1);
+    expect(audits().filter((row) => row.type === 'communicator.terminated')).toHaveLength(1);
     ws.close();
   });
 
@@ -420,7 +390,7 @@ describe('POST /admin/communicators/:id/disconnect', () => {
     // The other connection is untouched.
     expect(communicatorRegistry.snapshot()).toHaveLength(1);
 
-    const audit = inserted.find((row) => row.type === 'communicator.disconnected') as { payload: Record<string, unknown> } | undefined;
+    const audit = audits().find((row) => row.type === 'communicator.disconnected');
     expect(audit).toBeTruthy();
     expect(audit!.payload).toMatchObject({
       connection_id: first.id,
@@ -447,7 +417,7 @@ describe('POST /admin/communicators/:id/disconnect', () => {
     const again = await post(app, first.id, { client_message_id: key });
     expect(again.statusCode).toBe(200);
     expect((again.json().data ?? again.json()).replayed).toBe(true);
-    expect(inserted.filter((row) => row.type === 'communicator.disconnected')).toHaveLength(1);
+    expect(audits().filter((row) => row.type === 'communicator.disconnected')).toHaveLength(1);
     const reused = await post(app, otherId, { client_message_id: key });
     expect(reused.statusCode).toBe(409);
     expect(communicatorRegistry.has(otherId)).toBe(true);
@@ -459,7 +429,7 @@ describe('POST /admin/communicators/:id/disconnect', () => {
     const gone = await post(app, randomUUID(), { client_message_id: randomUUID() });
     expect(gone.statusCode).toBe(404);
     expect((gone.json().error ?? gone.json()).code ?? gone.json().code).toBe('communicator_not_connected');
-    expect(inserted).toEqual([]);
+    expect(audits()).toEqual([]);
   });
 
   it('refuses when the selection no longer matches the connection', async () => {
@@ -489,7 +459,7 @@ describe('POST /admin/communicators/:id/disconnect', () => {
     const res = await post(app, id, { client_message_id: randomUUID() });
     expect(res.statusCode).toBe(403);
     expect(communicatorRegistry.has(id)).toBe(true);
-    expect(inserted).toEqual([]);
+    expect(audits()).toEqual([]);
     ws.close();
   });
 

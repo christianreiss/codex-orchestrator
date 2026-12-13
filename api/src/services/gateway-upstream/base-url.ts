@@ -31,8 +31,6 @@ export interface UpstreamNetworkPolicy {
   readonly ownHosts: ReadonlySet<string>;
 }
 
-export const DEFAULT_NETWORK_POLICY: UpstreamNetworkPolicy = { privateHosts: new Set(), ownHosts: new Set() };
-
 /** Refused before a socket exists: a private, reserved or otherwise blocked address. */
 export class UpstreamAddressBlockedError extends Error {
   readonly code = 'EGATEWAYBLOCKED';

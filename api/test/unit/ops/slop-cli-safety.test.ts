@@ -46,8 +46,8 @@ describe('safe CLI discovery and truthful readiness', () => {
     writeFileSync(join(dir, 'setup.sh'), readFileSync(join(root, 'bin/setup.sh'))); executable(join(dir, 'install.sh'), '#!/bin/sh\nprintf "%s\\n" "$@"\n');
     for (const flag of ['--help', '--dry-run', '--non-interactive', '--obsolete']) { const r = spawnSync('bash', [join(dir, 'setup.sh'), flag], { encoding: 'utf8' }); expect(r.status).toBe(0); expect(r.stdout.trim()).toBe(flag); }
   }));
-  it.each(['wrapper-v2-init-keys.sh', 'update-base-images.sh'])('%s validates arguments before any dependencies', script => {
-    for (const [flag, status] of [['--help', 0], ['--dry-run', 2], ['--unknown', 2]] as const) { const r = spawnSync('/bin/bash', [join(root, 'scripts', script), flag], { encoding: 'utf8', env: { PATH: '/missing' } }); expect(r.status, r.stderr).toBe(status); }
+  it('update-base-images.sh validates arguments before any dependencies', () => {
+    for (const [flag, status] of [['--help', 0], ['--dry-run', 2], ['--unknown', 2]] as const) { const r = spawnSync('/bin/bash', [join(root, 'scripts/update-base-images.sh'), flag], { encoding: 'utf8', env: { PATH: '/missing' } }); expect(r.status, r.stderr).toBe(status); }
   });
   it('missing scan input is incomplete rather than clean', () => scratch(dir => { const r = spawnSync('bash', [join(root, 'scripts/slop-grep.sh'), join(dir, 'missing')], { encoding: 'utf8' }); expect(r.status).toBe(3); expect(r.stderr).toContain('cannot inspect'); expect(r.stdout).not.toContain('no findings'); }));
   const installer = readFileSync(join(root, 'bin/install.sh'), 'utf8');

@@ -313,9 +313,3 @@ function trailFor(pathname: string): Breadcrumb[] {
   if (direct) return [{ label: direct }];
   return segments.map((segment) => ({ label: humanize(segment) }));
 }
-
-/** Human-readable current location for the compact top bar and document title. */
-export function getPageContext(pathname: string, detailLabel?: string): string {
-  return getBreadcrumbs(pathname, detailLabel).map((crumb) => crumb.label).join(" / ");
-}
-

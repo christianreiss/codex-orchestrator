@@ -5,9 +5,7 @@ import { HostClaudeArtifactsService } from '../../../src/services/host-claude-ar
 import { ARTIFACT_KINDS } from '../../../src/services/claude-frontmatter.js';
 import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
 import type { Database } from '../../../src/db/client.js';
-import type { Host } from '../../../src/db/schema.js';
 
-const host = { id: 7, fqdn: 'host.example' } as unknown as Host;
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
 const bodyReviewer = '---\nname: reviewer\ndescription: Reviews code\n---\n\nYou review.\n';
@@ -55,7 +53,7 @@ describe('HostClaudeArtifactsService.bundle', () => {
   it('returns a key for every artifact kind, even when a kind is empty', async () => {
     const { svc } = makeService([artifactRow({ id: 1, kind: 'subagent', slug: 'reviewer' })]);
 
-    const out = await svc.bundle(host, 'claude', {});
+    const out = await svc.bundle('claude', {});
 
     expect(Object.keys(out).sort()).toEqual([...ARTIFACT_KINDS].sort());
     expect(out.subagent.map((e) => e.slug)).toEqual(['reviewer']);
@@ -66,7 +64,7 @@ describe('HostClaudeArtifactsService.bundle', () => {
   it('marks unchanged only on a well-formed matching digest', async () => {
     const { svc } = seeded();
 
-    const out = await svc.bundle(host, 'claude', {
+    const out = await svc.bundle('claude', {
       subagent: { reviewer: sha(bodyReviewer) },
       // Truncated and non-hex on-disk digests are junk, not a match: the
       // wrapper must be sent the content rather than left with a bad file.
@@ -93,7 +91,7 @@ describe('HostClaudeArtifactsService.bundle', () => {
   it('sends content for every kind when the wrapper supplies no digests', async () => {
     const { svc } = seeded();
 
-    const out = await svc.bundle(host, 'claude');
+    const out = await svc.bundle('claude');
 
     for (const kind of ARTIFACT_KINDS) {
       expect(out[kind].map((e) => e.status)).toEqual(['updated']);
@@ -110,10 +108,10 @@ describe('HostClaudeArtifactsService.bundle', () => {
       artifactRow({ id: 5, kind: 'subagent', slug: 'empty-engine', engine: '' }),
     ]);
 
-    const forClaude = await svc.bundle(host, 'claude', {});
+    const forClaude = await svc.bundle('claude', {});
     expect(forClaude.subagent.map((e) => e.slug)).toEqual(['claude-only', 'empty-engine', 'reviewer']);
 
-    const forCodex = await svc.bundle(host, 'codex', {});
+    const forCodex = await svc.bundle('codex', {});
     expect(forCodex.subagent.map((e) => e.slug)).toEqual(['codex-only', 'empty-engine', 'reviewer']);
   });
 });

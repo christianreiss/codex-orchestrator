@@ -7,12 +7,13 @@ import { registerOpenAiCompatRoutes } from '../../../src/routes/v1/index.js';
 import type { OpenAiKeyService } from '../../../src/services/openai-keys.js';
 import type { OpenaiApiKey } from '../../../src/db/schema.js';
 import type { RunnerOpenAiAdapter } from '../../../src/services/adapters/runner-openai.js';
-import { sha256 } from '../../../src/security/hash.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 async function buildApp(): Promise<{ app: FastifyInstance; key: string }> {
   const app = Fastify({ logger: false });
   const key = 'sk-cdx-' + 'b'.repeat(64);
-  const keyHash = sha256(key);
+  const keyHash = sha256Hex(key);
   const record: OpenaiApiKey = {
     id: 2,
     name: 'completions-test',
@@ -61,7 +62,7 @@ async function buildApp(): Promise<{ app: FastifyInstance; key: string }> {
 
   await registerOpenAiCompatRoutes(
     app,
-    { db: {} as never, env: {} as never, keyring: {} as never },
+    { db: memoryOwner().db, env: {} as never, keyring: {} as never },
     {
       keys: {
         findActiveByBearer: async (token: string) => (token === key ? record : null),

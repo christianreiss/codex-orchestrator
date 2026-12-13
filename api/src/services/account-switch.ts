@@ -1,6 +1,6 @@
-import { and, eq, gt, inArray, isNull, or } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { agentSessions, authPayloads, hosts, providerAccounts, providerAccountSessions } from '../db/schema.js';
+import { providerAccounts, providerAccountSessions } from '../db/schema.js';
 import { ApiError, ConflictError, NotFoundError, ServiceUnavailableError } from '../http/errors.js';
 import type { Keyring } from '../security/keyring.js';
 import { nowIso } from '../util/timestamp.js';
@@ -19,7 +19,6 @@ import { AccountPauseRounds, type PauseReportState, type PauseScopeView } from '
 import {
   SWITCH_TARGET_RULES,
   accountCeiling,
-  liveSwitchEngines,
   policyCeiling,
   poolHeadroomTarget,
   poolRecommendation,
@@ -58,7 +57,7 @@ type Lease = typeof providerAccountSessions.$inferSelect;
 export type SwitchReason = 'policy' | 'drain' | 'unusable' | 'admin' | 'host' | 'agent';
 const derived = (reason: string | null | undefined) => reason === 'policy' || reason === 'drain' || reason === 'unusable';
 
-export { liveSwitchEngines, readLiveSwitch };
+export { readLiveSwitch };
 
 const UNSUPPORTED = 'account_switch_unsupported_engine';
 const unsupported = () =>
@@ -448,32 +447,18 @@ export class AccountSwitchService {
   private async leases(filter: { hostId?: number; engine: Engine; scopeId?: string }): Promise<Lease[]> {
     const now = nowIso();
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      return owner.state
-        .snapshot()
-        .table('providerAccountSessions')
-        .by(filter.hostId === undefined ? 'engine' : 'hostId', filter.hostId ?? filter.engine)
-        .filter(
-          (r) =>
-            r.engine === filter.engine &&
-            (filter.hostId === undefined || r.hostId === filter.hostId) &&
-            (filter.scopeId === undefined || r.scopeId === filter.scopeId) &&
-            liveLease(r, now),
-        );
-    }
-    const rows = await this.db
-      .select()
-      .from(providerAccountSessions)
-      .where(
-        and(
-          eq(providerAccountSessions.engine, filter.engine),
-          filter.hostId === undefined ? undefined : eq(providerAccountSessions.hostId, filter.hostId),
-          filter.scopeId === undefined ? undefined : eq(providerAccountSessions.scopeId, filter.scopeId),
-          or(eq(providerAccountSessions.ownershipMode, 'connection'), gt(providerAccountSessions.expiresAt, now)),
-        ),
+    owner.assertOwner();
+    return owner.state
+      .snapshot()
+      .table('providerAccountSessions')
+      .by(filter.hostId === undefined ? 'engine' : 'hostId', filter.hostId ?? filter.engine)
+      .filter(
+        (r) =>
+          r.engine === filter.engine &&
+          (filter.hostId === undefined || r.hostId === filter.hostId) &&
+          (filter.scopeId === undefined || r.scopeId === filter.scopeId) &&
+          liveLease(r, now),
       );
-    return rows;
   }
 
   /** Every account of the engine with its quota position (no credential reads). */
@@ -621,28 +606,18 @@ export class AccountSwitchService {
       return row;
     };
     const owner = ownerRuntimeFor(this.db);
-    let scopeId: string;
-    if (owner) {
-      scopeId = (await mutateOwnerState(owner, {
-        kind: 'provider.session.modes',
-        payload: { hostId, engine, sessionId, switchModes: stored },
-        prepare({ snapshot, draft, write }) {
-          const row = check(snapshot.table('providerAccountSessions').get(sessionId));
-          if ((row.switchModes ?? null) !== stored) {
-            draft.upsert('providerAccountSessions', { ...row, switchModes: stored });
-            write((tx) => tx.update(providerAccountSessions).set({ switchModes: stored }).where(eq(providerAccountSessions.id, sessionId)));
-          }
-          return row.scopeId as never;
-        },
-      })) as unknown as string;
-    } else {
-      scopeId = await this.db.transaction(async (tx) => {
-        const [row] = await tx.select().from(providerAccountSessions).where(eq(providerAccountSessions.id, sessionId)).for('update');
-        const lease = check(row);
-        if ((lease.switchModes ?? null) !== stored) await tx.update(providerAccountSessions).set({ switchModes: stored }).where(eq(providerAccountSessions.id, sessionId));
-        return lease.scopeId;
-      });
-    }
+    const scopeId = (await mutateOwnerState(owner, {
+      kind: 'provider.session.modes',
+      payload: { hostId, engine, sessionId, switchModes: stored },
+      prepare({ snapshot, draft, write }) {
+        const row = check(snapshot.table('providerAccountSessions').get(sessionId));
+        if ((row.switchModes ?? null) !== stored) {
+          draft.upsert('providerAccountSessions', { ...row, switchModes: stored });
+          write((tx) => tx.update(providerAccountSessions).set({ switchModes: stored }).where(eq(providerAccountSessions.id, sessionId)));
+        }
+        return row.scopeId as never;
+      },
+    })) as unknown as string;
     const withdrawn = await this.withdrawUnexecutable(hostId, engine, scopeId, sessionId);
     const rows = await this.leases({ hostId, engine, scopeId });
     return { session_id: sessionId, switch_modes: decodeSwitchModes(stored), scope_switch_modes: await this.scopeModes(engine, rows), withdrawn };
@@ -712,28 +687,18 @@ export class AccountSwitchService {
       return { row, bound, next, changed: next !== (row.adoptedGeneration ?? null) };
     };
     const owner = ownerRuntimeFor(this.db);
-    let result: { bound: number; next: number };
-    if (owner) {
-      result = (await mutateOwnerState(owner, {
-        kind: 'provider.session.adopted',
-        payload: { hostId, engine, sessionId, accountId, generation },
-        prepare({ snapshot, draft, write }) {
-          const { row, bound, next, changed } = check(snapshot.table('providerAccountSessions').get(sessionId));
-          if (changed) {
-            draft.upsert('providerAccountSessions', { ...row, adoptedGeneration: next, adoptedAt: now });
-            write((tx) => tx.update(providerAccountSessions).set({ adoptedGeneration: next, adoptedAt: now }).where(eq(providerAccountSessions.id, sessionId)));
-          }
-          return { bound, next } as never;
-        },
-      })) as unknown as { bound: number; next: number };
-    } else {
-      result = await this.db.transaction(async (tx) => {
-        const [row] = await tx.select().from(providerAccountSessions).where(eq(providerAccountSessions.id, sessionId)).for('update');
-        const { bound, next, changed } = check(row);
-        if (changed) await tx.update(providerAccountSessions).set({ adoptedGeneration: next, adoptedAt: now }).where(eq(providerAccountSessions.id, sessionId));
-        return { bound, next };
-      });
-    }
+    const result = (await mutateOwnerState(owner, {
+      kind: 'provider.session.adopted',
+      payload: { hostId, engine, sessionId, accountId, generation },
+      prepare({ snapshot, draft, write }) {
+        const { row, bound, next, changed } = check(snapshot.table('providerAccountSessions').get(sessionId));
+        if (changed) {
+          draft.upsert('providerAccountSessions', { ...row, adoptedGeneration: next, adoptedAt: now });
+          write((tx) => tx.update(providerAccountSessions).set({ adoptedGeneration: next, adoptedAt: now }).where(eq(providerAccountSessions.id, sessionId)));
+        }
+        return { bound, next } as never;
+      },
+    })) as unknown as { bound: number; next: number };
     return { adopted_generation: result.next, binding_generation: result.bound, current: result.next >= result.bound };
   }
 
@@ -860,62 +825,32 @@ export class AccountSwitchService {
     };
     const owner = ownerRuntimeFor(this.db);
     const now = nowIso();
-    if (owner) {
-      await mutateOwnerState(owner, {
-        kind: 'provider.scope.update',
-        payload: { hostId, engine, scopeId, changes } as never,
-        prepare({ snapshot, draft, write }) {
-          const rows = snapshot
-            .table('providerAccountSessions')
-            .all()
-            .filter((r) => r.hostId === hostId && r.engine === engine && r.scopeId === scopeId && liveLease(r, now));
-          matches(rows);
-          for (const row of rows) draft.upsert('providerAccountSessions', { ...row, ...changes });
-          write(async (tx) => {
-            await tx
-              .update(providerAccountSessions)
-              .set(changes)
-              .where(
-                and(
-                  eq(providerAccountSessions.hostId, hostId),
-                  eq(providerAccountSessions.engine, engine),
-                  eq(providerAccountSessions.scopeId, scopeId),
-                ),
-              );
-            if (audit) await persistAuditLog(tx, { hostId, action: audit.action, details: JSON.stringify(audit.details), createdAt: now });
-          });
-          return null;
-        },
-      });
-    } else {
-      await this.db.transaction(async (tx) => {
-        const rows = (
+    await mutateOwnerState(owner, {
+      kind: 'provider.scope.update',
+      payload: { hostId, engine, scopeId, changes } as never,
+      prepare({ snapshot, draft, write }) {
+        const rows = snapshot
+          .table('providerAccountSessions')
+          .all()
+          .filter((r) => r.hostId === hostId && r.engine === engine && r.scopeId === scopeId && liveLease(r, now));
+        matches(rows);
+        for (const row of rows) draft.upsert('providerAccountSessions', { ...row, ...changes });
+        write(async (tx) => {
           await tx
-            .select()
-            .from(providerAccountSessions)
+            .update(providerAccountSessions)
+            .set(changes)
             .where(
               and(
                 eq(providerAccountSessions.hostId, hostId),
                 eq(providerAccountSessions.engine, engine),
                 eq(providerAccountSessions.scopeId, scopeId),
               ),
-            )
-            .for('update')
-        ).filter((r) => liveLease(r, now));
-        matches(rows);
-        await tx
-          .update(providerAccountSessions)
-          .set(changes)
-          .where(
-            and(
-              eq(providerAccountSessions.hostId, hostId),
-              eq(providerAccountSessions.engine, engine),
-              eq(providerAccountSessions.scopeId, scopeId),
-            ),
-          );
-        if (audit) await persistAuditLog(tx, { hostId, action: audit.action, details: JSON.stringify(audit.details), createdAt: now });
-      });
-    }
+            );
+          if (audit) await persistAuditLog(tx, { hostId, action: audit.action, details: JSON.stringify(audit.details), createdAt: now });
+        });
+        return null;
+      },
+    });
     if (audit?.action === 'provider_account.switch_withdrawn') {
       if (recentWithdrawals.size > 2000) recentWithdrawals.clear();
       const d = audit.details;
@@ -1290,81 +1225,46 @@ export class AccountSwitchService {
       if (!targetUsable()) throw new ConflictError('The target account is not enabled and verified', 'account_switch_target_unavailable', { withdrawn: null });
       return { replayed: false, session };
     };
-    if (owner) {
-      const moved: string[] = [];
-      const outcome = (await mutateOwnerState(owner, {
-        kind: 'provider.scope.commit',
-        payload: { hostId, engine, scopeId, sessionId, target, generation, pauseRound: input.pauseRound ?? null, repair: input.audit === null } as never,
-        prepare(command) {
-          const { snapshot, draft, write } = command;
-          const all = snapshot.table('providerAccountSessions').all().filter((r) => r.hostId === hostId && r.engine === engine && liveLease(r, now));
-          const rows = all.filter((r) => r.scopeId === scopeId);
-          const { replayed, session } = decide(rows, () => {
-            const account = ownedAccount(snapshot, target, engine);
-            return !!account && account.id === target && ownedAccountUsable(snapshot, account);
-          });
-          const from = replayed ? (session.previousAccountId ?? null) : session.accountId;
-          const moves = agentRowFilter(all, scopeId, from, target, replayed);
-          moved.length = 0;
-          for (const row of draft.table('agentSessions').all()) {
-            if (row.hostId !== hostId || row.engine !== engine || row.endedAt || !moves(row)) continue;
-            stageUpdate(command, 'agentSessions', row.id, { providerAccountId: target });
-            if (row.agentBusAddressId) moved.push(row.agentBusAddressId);
-          }
-          if (replayed) return { replayed: true } as never;
-          const changes = { accountId: target, bindingGeneration: generation + 1, desiredAccountId: null, desiredReason: null, desiredAt: null, boundAt, boundReason: session.desiredReason ?? null, previousAccountId: session.accountId };
-          for (const row of rows) draft.upsert('providerAccountSessions', { ...row, ...changes });
-          const account = ownedAccount(snapshot, target, engine)!;
-          draft.upsert('providerAccounts', { ...account, lastSelectedAt: boundAt });
-          write(async (tx) => {
-            await tx
-              .update(providerAccountSessions)
-              .set(changes)
-              .where(and(eq(providerAccountSessions.hostId, hostId), eq(providerAccountSessions.engine, engine), eq(providerAccountSessions.scopeId, scopeId)));
-            await tx.update(providerAccounts).set({ lastSelectedAt: boundAt }).where(eq(providerAccounts.id, target));
-            await persistAuditLog(tx, { hostId, action: 'provider_account.switched', details: JSON.stringify(input.audit), createdAt: now });
-          });
-          return { replayed: false } as never;
-        },
-      })) as unknown as { replayed: boolean };
-      if (!outcome.replayed) {
-        wsPublisher.publish('accounts.updated', { host_id: hostId, scope_id: scopeId });
-      }
-      return { replayed: outcome.replayed, moved };
+    const moved: string[] = [];
+    const outcome = (await mutateOwnerState(owner, {
+      kind: 'provider.scope.commit',
+      payload: { hostId, engine, scopeId, sessionId, target, generation, pauseRound: input.pauseRound ?? null, repair: input.audit === null } as never,
+      prepare(command) {
+        const { snapshot, draft, write } = command;
+        const all = snapshot.table('providerAccountSessions').all().filter((r) => r.hostId === hostId && r.engine === engine && liveLease(r, now));
+        const rows = all.filter((r) => r.scopeId === scopeId);
+        const { replayed, session } = decide(rows, () => {
+          const account = ownedAccount(snapshot, target, engine);
+          return !!account && account.id === target && ownedAccountUsable(snapshot, account);
+        });
+        const from = replayed ? (session.previousAccountId ?? null) : session.accountId;
+        const moves = agentRowFilter(all, scopeId, from, target, replayed);
+        moved.length = 0;
+        for (const row of draft.table('agentSessions').all()) {
+          if (row.hostId !== hostId || row.engine !== engine || row.endedAt || !moves(row)) continue;
+          stageUpdate(command, 'agentSessions', row.id, { providerAccountId: target });
+          if (row.agentBusAddressId) moved.push(row.agentBusAddressId);
+        }
+        if (replayed) return { replayed: true } as never;
+        const changes = { accountId: target, bindingGeneration: generation + 1, desiredAccountId: null, desiredReason: null, desiredAt: null, boundAt, boundReason: session.desiredReason ?? null, previousAccountId: session.accountId };
+        for (const row of rows) draft.upsert('providerAccountSessions', { ...row, ...changes });
+        const account = ownedAccount(snapshot, target, engine)!;
+        draft.upsert('providerAccounts', { ...account, lastSelectedAt: boundAt });
+        write(async (tx) => {
+          await tx
+            .update(providerAccountSessions)
+            .set(changes)
+            .where(and(eq(providerAccountSessions.hostId, hostId), eq(providerAccountSessions.engine, engine), eq(providerAccountSessions.scopeId, scopeId)));
+          await tx.update(providerAccounts).set({ lastSelectedAt: boundAt }).where(eq(providerAccounts.id, target));
+          await persistAuditLog(tx, { hostId, action: 'provider_account.switched', details: JSON.stringify(input.audit), createdAt: now });
+        });
+        return { replayed: false } as never;
+      },
+    })) as unknown as { replayed: boolean };
+    if (!outcome.replayed) {
+      wsPublisher.publish('accounts.updated', { host_id: hostId, scope_id: scopeId });
     }
-    const result = await this.db.transaction(async (tx) => {
-      const all = (
-        await tx
-          .select()
-          .from(providerAccountSessions)
-          .where(and(eq(providerAccountSessions.hostId, hostId), eq(providerAccountSessions.engine, engine)))
-          .for('update')
-      ).filter((r) => liveLease(r, now));
-      const rows = all.filter((r) => r.scopeId === scopeId);
-      const [account] = await tx.select().from(providerAccounts).where(eq(providerAccounts.id, target)).for('update');
-      const [head] = account?.payloadId ? await tx.select({ verificationState: authPayloads.verificationState }).from(authPayloads).where(eq(authPayloads.id, account.payloadId)) : [];
-      const { replayed, session } = decide(rows, () => !!account && account.engine === engine && accountUsable({ state: account.state, verificationState: head?.verificationState ?? null, refreshState: null }));
-      const from = replayed ? (session.previousAccountId ?? null) : session.accountId;
-      const moves = agentRowFilter(all, scopeId, from, target, replayed);
-      const candidates = (
-        await tx
-          .select({ id: agentSessions.id, address: agentSessions.agentBusAddressId, providerSessionId: agentSessions.providerSessionId, providerAccountId: agentSessions.providerAccountId })
-          .from(agentSessions)
-          .where(and(eq(agentSessions.hostId, hostId), eq(agentSessions.engine, engine), isNull(agentSessions.endedAt)))
-      ).filter(moves);
-      if (candidates.length) await tx.update(agentSessions).set({ providerAccountId: target }).where(inArray(agentSessions.id, candidates.map((r) => r.id)));
-      const moved = candidates.map((r) => r.address).filter((a): a is string => !!a);
-      if (replayed) return { replayed: true, moved };
-      await tx
-        .update(providerAccountSessions)
-        .set({ accountId: target, bindingGeneration: generation + 1, desiredAccountId: null, desiredReason: null, desiredAt: null, boundAt, boundReason: session.desiredReason ?? null, previousAccountId: session.accountId })
-        .where(and(eq(providerAccountSessions.hostId, hostId), eq(providerAccountSessions.engine, engine), eq(providerAccountSessions.scopeId, scopeId)));
-      await tx.update(providerAccounts).set({ lastSelectedAt: boundAt }).where(eq(providerAccounts.id, target));
-      await persistAuditLog(tx, { hostId, action: 'provider_account.switched', details: JSON.stringify(input.audit), createdAt: now });
-      return { replayed: false, moved };
-    });
-    if (!result.replayed) wsPublisher.publish('accounts.updated', { host_id: hostId, scope_id: scopeId });
-    return result;
+    return { replayed: outcome.replayed, moved };
   }
 
   /**
@@ -1488,10 +1388,8 @@ export class AccountSwitchService {
     const live = await readLiveSwitch(this.db, engine);
     const hostIds = [...new Set(groups.map(([first]) => first!.hostId))];
     const owner = ownerRuntimeFor(this.db);
-    const hostsView = owner?.state.snapshot().hosts;
-    const fqdns = hostsView
-      ? new Map(hostIds.map((id) => [id, hostsView.get(id)?.fqdn]))
-      : new Map((await this.db.select({ id: hosts.id, fqdn: hosts.fqdn }).from(hosts).where(inArray(hosts.id, hostIds))).map((h) => [h.id, h.fqdn]));
+    const hostsView = owner.state.snapshot().hosts;
+    const fqdns = new Map(hostIds.map((id) => [id, hostsView.get(id)?.fqdn]));
     const labels = new Map<number, Promise<string>>();
     for (const [first] of groups) {
       if (first && !labels.has(first.accountId)) labels.set(first.accountId, this.label(engine, first.accountId));
@@ -1640,10 +1538,10 @@ export class AccountSwitchService {
     // Also under the manual policy: a request nobody can carry out must not
     // wait on its scope for ever.
     const owner = ownerRuntimeFor(this.db);
-    const leasesBefore = owner?.state.snapshot().table('providerAccountSessions');
+    const leasesBefore = owner.state.snapshot().table('providerAccountSessions');
     let scopes = await this.policyScopes(engine);
     const expired = await this.expireRequests(engine, pool, policy, scopes);
-    if (expired || !owner || leasesBefore !== owner.state.snapshot().table('providerAccountSessions')) {
+    if (expired || leasesBefore !== owner.state.snapshot().table('providerAccountSessions')) {
       scopes = await this.policyScopes(engine);
     }
     const requested = await this.rebalance(engine, policy, pool, scopes);

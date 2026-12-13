@@ -6,11 +6,14 @@ import { KimiUsageService, readKimiUsage } from '../../../src/services/kimi-usag
 import { ProviderAccountsService } from '../../../src/services/provider-accounts.js';
 import type { Database } from '../../../src/db/client.js';
 import { getTestDb } from '../../helpers/test-db.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 
 const handle = await getTestDb();
+const owner = handle && await sqlOwner(handle.db);
 describe.skipIf(!handle)('Kimi subscription usage observations', () => {
-  let db: Database;
+  const db = handle?.db as Database;
+  const owned = owner?.db as Database;
   const ids: number[] = [];
   const auth = {
     kimi_code: {
@@ -39,7 +42,6 @@ describe.skipIf(!handle)('Kimi subscription usage observations', () => {
       }),
     );
   beforeAll(async () => {
-    db = handle!.db;
     for (let i = 0; i < 2; i++) {
       const label = `kimi-usage-${randomUUID()}`;
       await db.insert(providerAccounts).values({
@@ -51,23 +53,26 @@ describe.skipIf(!handle)('Kimi subscription usage observations', () => {
       });
       ids.push((await db.select().from(providerAccounts).where(eq(providerAccounts.label, label)))[0]!.id);
     }
+    await owner!.sync();
   });
   beforeEach(async () => {
     ensureFresh.mockClear();
     request = vi.fn<typeof fetch>(async (url) =>
       String(url).endsWith('/me') ? new Response(JSON.stringify({ user_level_name: 'Vivace' })) : response(),
     );
-    service = new KimiUsageService({ db, authOwner: { ensureFresh }, fetchImpl: request });
+    service = new KimiUsageService({ db: owned, authOwner: { ensureFresh }, fetchImpl: request });
     await db.delete(kimiUsageSnapshots).where(inArray(kimiUsageSnapshots.accountId, ids));
     await db.update(providerAccounts).set({ state: 'enabled' }).where(inArray(providerAccounts.id, ids));
     await db
       .insert(versions)
       .values({ name: 'kimi_engine_disabled', version: '0', updatedAt: new Date().toISOString() })
       .onDuplicateKeyUpdate({ set: { version: '0' } });
+    await owner!.sync();
   });
   afterAll(async () => {
     await db.delete(kimiUsageSnapshots).where(inArray(kimiUsageSnapshots.accountId, ids));
     await db.delete(providerAccounts).where(inArray(providerAccounts.id, ids));
+    owner?.close();
     await handle?.pool.end();
   });
   const expireCheck = () =>
@@ -83,6 +88,7 @@ describe.skipIf(!handle)('Kimi subscription usage observations', () => {
     await expect(service.refreshAccount(ids[0]!, { force: true })).resolves.toEqual({ checked: true, errorCode: null });
     expect(ensureFresh).toHaveBeenCalledTimes(2);
     await db.update(providerAccounts).set({ state: 'paused' }).where(eq(providerAccounts.id, ids[0]!));
+    await owner!.sync();
     await expect(service.refreshAccount(ids[0]!, { force: true })).resolves.toEqual({ checked: false, errorCode: 'not_eligible' });
     expect(ensureFresh).toHaveBeenCalledTimes(2);
   });
@@ -97,7 +103,7 @@ describe.skipIf(!handle)('Kimi subscription usage observations', () => {
         redirect: 'error',
       }),
     );
-    const usage = await new ProviderAccountsService(db, testKeyring()).usage(ids[0]!, 'kimi');
+    const usage = await new ProviderAccountsService(owned, testKeyring()).usage(ids[0]!, 'kimi');
     expect(usage).toMatchObject({
       supported: true,
       plan_name: 'Vivace',
@@ -108,16 +114,17 @@ describe.skipIf(!handle)('Kimi subscription usage observations', () => {
       ],
     });
     expect(JSON.stringify(usage)).not.toContain('fixture-');
-    expect(await readKimiUsage(db, ids[1]!)).toMatchObject({ windows: [], fetched_at: null });
+    expect(await readKimiUsage(owned, ids[1]!)).toMatchObject({ windows: [], fetched_at: null });
     await service.refreshAccount(ids[0]!);
     expect(request).toHaveBeenCalledTimes(2);
   });
   it('retains a failed observation and its provenance instead of replacing it with zero', async () => {
     await service.refreshAccount(ids[0]!);
     await expireCheck();
+    await owner!.sync();
     request.mockImplementation(async () => new Response('', { status: 503 }));
     await service.refreshAccount(ids[0]!);
-    expect(await readKimiUsage(db, ids[0]!)).toMatchObject({
+    expect(await readKimiUsage(owned, ids[0]!)).toMatchObject({
       stale: true,
       error_code: 'provider_http_503',
       windows: [
@@ -129,11 +136,12 @@ describe.skipIf(!handle)('Kimi subscription usage observations', () => {
   it('clears an absent weekly limit rather than inventing a long window', async () => {
     await service.refreshAccount(ids[0]!);
     await expireCheck();
+    await owner!.sync();
     request.mockImplementation(async (url) =>
       String(url).endsWith('/me') ? new Response('{}') : response(false),
     );
     await service.refreshAccount(ids[0]!);
-    expect(await readKimiUsage(db, ids[0]!)).toMatchObject({
+    expect(await readKimiUsage(owned, ids[0]!)).toMatchObject({
       plan_name: null,
       windows: [{ kind: 'five_hour', used_percent: 42 }],
       weekly_used_percent: null,
@@ -141,10 +149,10 @@ describe.skipIf(!handle)('Kimi subscription usage observations', () => {
   });
   it('does not publish after the account is suspended during the provider request', async () => {
     request.mockImplementation(async () => {
-      await db.update(providerAccounts).set({ state: 'disabled' }).where(eq(providerAccounts.id, ids[0]!));
+      await new ProviderAccountsService(owned, testKeyring()).update(ids[0]!, { state: 'paused' });
       return response();
     });
     await service.refreshAccount(ids[0]!);
-    expect(await readKimiUsage(db, ids[0]!)).toMatchObject({ windows: [], fetched_at: null });
+    expect(await readKimiUsage(owned, ids[0]!)).toMatchObject({ windows: [], fetched_at: null });
   });
 });

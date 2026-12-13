@@ -1,27 +1,15 @@
 import { quotaSnapshot } from './quota-observation.js';
-import { emulationBlocks, emulationLimitError } from './quota-emulation.js';
 import {persistAuditLog} from './audit-log.js';
 import { ownerRuntimeFor, mutateOwnerState, type OwnerRuntime } from '../control-plane/state/runtime.js';
-import { ownedAccount, ownedAccountUsable, ownedProviderSession, acquireOwnedProvider, releaseOwnedProvider, drainOwnedProviders, freshBindingGeneration, noteProviderRenewal } from '../control-plane/streams/provider-leases.js';
+import { ownedAccount, ownedAccountUsable, ownedProviderSession, acquireOwnedProvider, releaseOwnedProvider, drainOwnedProviders, noteProviderRenewal } from '../control-plane/streams/provider-leases.js';
 import { readQuotaPolicy } from './quota-policy.js';
 import { readQuotaExhaustion } from './quota-exhaustion.js';
 import { readEarlyReset } from './quota-reset-early.js';
-import { createHash } from 'node:crypto';
-import { and, asc, desc, eq, getTableColumns, gt, inArray, isNotNull, lte } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import {
-  authCanonicalHeads,
-  authEntries,
-  authPayloads,
-  providerAccounts,
-  providerAccountSessions,
-  chatgptUsageSnapshots,
-  claudeUsageSnapshots,
-  grokAuthRefreshState,
-  kimiAuthRefreshState,
-} from '../db/schema.js';
+import { authCanonicalHeads, authPayloads, providerAccounts, providerAccountSessions } from '../db/schema.js';
 import type { Keyring } from '../security/keyring.js';
-import { ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError, ValidationError } from '../http/errors.js';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../http/errors.js';
 import { nowIso } from '../util/timestamp.js';
 import type { Engine } from '../util/engine.js';
 import { selectGrokCredential } from './grok-auth.js';
@@ -29,20 +17,16 @@ import { credentialMetadata, inspectCredential } from './auth-generation.js';
 import { credentialBodies, matchingCredentials } from './credential-history.js';
 import { HOST_LOGIN_REJECTION_REASON, hostLoginRejectionHost, isHostLoginRejection } from './host-login-rejection.js';
 import { loginHealth } from './account-login-health.js';
-import { accountScore, quotaWindowScore, reservePercentOf } from './account-selection.js';
-import { effectiveReserve, readStoredDrains } from './account-drain/store.js';
+import { reservePercentOf } from './account-selection.js';
 import { readClaudeUsageReadState } from './claude-usage-read.js';
 import { bankedResetViews, withBankedAdvice } from './banked-resets/view.js';
 import { readEnginePace } from './quota-pace/cache.js';
-import { encodeLeaseModes, readAccountPolicy, selectForLaunch, softPreference, type AcquireOptions } from './account-policy.js';
-import { accountProof, accountUsable, proofInput } from './account-proof.js';
+import { type AcquireOptions } from './account-policy.js';
+import { accountProof, proofInput } from './account-proof.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { decrypt } from '../security/secret-box.js';
 import { createRunnerValidationService } from './runner-validation.js';
-import { resolveProviderAccount } from './provider-account-reference.js';
-import { withGrokAccountLock } from './grok-auth-lock.js';
-import { withKimiAccountLock } from './kimi-auth-lock.js';
-import { grokPoolWindow, readGrokUsage } from './grok-usage.js';
+import { readGrokUsage } from './grok-usage.js';
 import { readKimiUsage } from './kimi-usage.js';
 import { chatGptPlanName, claudePlanName, providerPlan } from './provider-plan.js';
 import { claudeAccessToken, claudeIdentityValue, lookupClaudeIdentity, type ClaudeIdentityLookup } from './claude-identity.js';
@@ -50,6 +34,7 @@ import { kimiIdentityValue, lookupKimiIdentity, type KimiIdentityLookup } from '
 import { codexEmail, codexIdentityParts, codexIdentityValue, codexWorkspaceKey } from './codex-identity.js';
 import { ApiError } from '../http/errors.js';
 import { appendAuditLog } from './audit-log.js';
+import { sha256Hex } from '../security/hash.js';
 
 type Account = typeof providerAccounts.$inferSelect;
 /** One warning per engine and interval when launches fall back to unproven accounts. */
@@ -71,7 +56,7 @@ export function providerIdentity(auth: Record<string, unknown>, engine: Engine, 
   // their provider's profile lookup returned. Codex names workspace and seat.
   const value = resolved ?? (engine === 'codex' ? codexIdentityValue(auth) : engine === 'grok' ? selectGrokCredential(auth, true)?.native.user_id : auth.account_identity);
   return typeof value === 'string' && value.trim()
-    ? createHash('sha256').update(`${engine}:${value.trim()}`).digest('hex')
+    ? sha256Hex(`${engine}:${value.trim()}`)
     : null;
 }
 
@@ -124,30 +109,26 @@ function readListMetadata(body: string | null | undefined, keyring: Keyring, eng
 
 interface ListHeadCacheEntry { id: number; generation: number | null; sha256: string; read: Promise<ListHeadMetadata | null> }
 const listMetadata = new WeakMap<object, WeakMap<Keyring, Map<number, ListHeadCacheEntry>>>();
-const { body: _bodyColumn, ...listHeadColumns } = getTableColumns(authPayloads);
 
 // Only derived fields survive a read. Verification timestamps and other unrelated owner
 // publications do not change the body. Concurrent consumers share the head's pending SELECT.
 function listHeadMetadata(
-  owner: OwnerRuntime | null, db: Database, keyring: Keyring, accountId: number, engine: Engine,
+  owner: OwnerRuntime, db: Database, keyring: Keyring, accountId: number, engine: Engine,
   head: Pick<typeof authPayloads.$inferSelect, 'id' | 'generation' | 'sha256'>,
 ) {
-  const scope = owner ?? db;
-  let keyrings = listMetadata.get(scope);
-  if (!keyrings) listMetadata.set(scope, (keyrings = new WeakMap()));
+  let keyrings = listMetadata.get(owner);
+  if (!keyrings) listMetadata.set(owner, (keyrings = new WeakMap()));
   let cache = keyrings.get(keyring);
   if (!cache) keyrings.set(keyring, (cache = new Map()));
   const prior = cache.get(accountId);
   if (prior?.id === head.id && prior.generation === head.generation && prior.sha256 === head.sha256) return prior.read;
-  if (!prior && owner && cache.size >= owner.state.snapshot().accounts.size) {
+  if (!prior && cache.size >= owner.state.snapshot().accounts.size) {
     const accounts = owner.state.snapshot().accounts;
     for (const id of cache.keys()) {
       const account = accounts.get(id);
       if (!account || account.state === 'removed') cache.delete(id);
     }
   }
-  // A standalone SQL caller has no owner catalog to evict retired accounts from.
-  if (!prior && !owner && cache.size >= 1024) cache.delete(cache.keys().next().value!);
   const read = db.select({ body: authPayloads.body }).from(authPayloads).where(eq(authPayloads.id, head.id))
     .then(([row]) => readListMetadata(row?.body, keyring, engine));
   cache.set(accountId, { id: head.id, generation: head.generation, sha256: head.sha256, read });
@@ -163,37 +144,25 @@ export class ProviderAccountsService {
 
   async get(id: number, engine?: Engine): Promise<Account> {
     const owner = ownerRuntimeFor(this.db);
-    const account = owner ? (owner.assertOwner(), ownedAccount(owner.state.snapshot(), id, engine)) : await resolveProviderAccount(this.db, id, engine);
+    const account = (owner.assertOwner(), ownedAccount(owner.state.snapshot(), id, engine));
     if (!account) throw new NotFoundError('Provider account not found');
     return account;
   }
 
   async canonicalId(id: number, engine: Engine): Promise<number> {
     const owner = ownerRuntimeFor(this.db);
-    return (owner ? (owner.assertOwner(), ownedAccount(owner.state.snapshot(), id, engine)) : await resolveProviderAccount(this.db, id, engine))?.id ?? id;
+    return ((owner.assertOwner(), ownedAccount(owner.state.snapshot(), id, engine)))?.id ?? id;
   }
 
   /** The live account whose credential history contains this canonical digest. */
   async accountOfDigest(engine: Engine, digest: string): Promise<number | undefined> {
     const owner = ownerRuntimeFor(this.db);
-    let accountId: number | null | undefined;
-    if (owner) {
-      owner.assertOwner();
-      accountId = owner.state
-        .snapshot()
-        .table('authPayloads')
-        .all()
-        .find((row) => row.engine === engine && row.sha256 === digest && row.accountId != null)?.accountId;
-    } else {
-      accountId = (
-        await this.db
-          .select({ accountId: authPayloads.accountId })
-          .from(authPayloads)
-          .where(and(eq(authPayloads.engine, engine), eq(authPayloads.sha256, digest), isNotNull(authPayloads.accountId)))
-          .orderBy(desc(authPayloads.id))
-          .limit(1)
-      )[0]?.accountId;
-    }
+    owner.assertOwner();
+    const accountId = owner.state
+      .snapshot()
+      .table('authPayloads')
+      .all()
+      .find((row) => row.engine === engine && row.sha256 === digest && row.accountId != null)?.accountId;
     return accountId == null ? undefined : await this.canonicalId(accountId, engine);
   }
 
@@ -229,7 +198,7 @@ export class ProviderAccountsService {
     enrollAccount = false,
     autoEnroll = true,
   ): Promise<{ account: Account; created: boolean }> {
-    const owner=ownerRuntimeFor(this.db);owner?.assertOwner();
+    const owner=ownerRuntimeFor(this.db);owner.assertOwner();
     const identity = inspectCredential(auth, engine);
     if (!identity) throw new ValidationError('payload contains no usable auth tokens');
     const { lookup, value: lookedUp, email } = await lookupProviderIdentity(auth, engine);
@@ -241,7 +210,7 @@ export class ProviderAccountsService {
     const codexSeat = engine === 'codex' ? codexIdentityParts(auth) : null;
     const legacyCodexKey = engine === 'codex' && codexSeat?.user ? codexWorkspaceKey(auth) : null;
     let accounts = (
-      owner ? owner.state.snapshot().accounts.by('engine',engine) : await this.db.select().from(providerAccounts).where(eq(providerAccounts.engine, engine))
+      owner.state.snapshot().accounts.by('engine',engine)
     ).filter((a) => !a.mergedIntoAccountId);
     // A legacy head can be backfilled after schema migration on fresh installs.
     if (!accounts.length) {
@@ -250,34 +219,8 @@ export class ProviderAccountsService {
         keyring: this.keyring,
       }).resolveCanonicalPayload(engine);
       if (legacy && !legacy.accountId) {
-        const now = nowIso();
-        if(owner){
-          await this.createOwnedAccount(engine,null,legacy.id,legacy.generation??null,`${PROVIDER_LABELS[engine]} 1`);
-          accounts=owner.state.snapshot().accounts.by('engine',engine).filter(a=>!a.mergedIntoAccountId);
-        } else {
-        await this.db.insert(providerAccounts).values({
-          engine,
-          state: 'enabled',
-          label: `${PROVIDER_LABELS[engine]} 1`,
-          payloadId: legacy.id,
-          generation: legacy.generation,
-          createdAt: now,
-          updatedAt: now,
-        });
-        accounts = await this.db.select().from(providerAccounts).where(eq(providerAccounts.engine, engine));
-        await this.db
-          .update(authPayloads)
-          .set({ accountId: accounts[0]!.id })
-          .where(eq(authPayloads.id, legacy.id));
-        const heads = await this.db
-          .select()
-          .from(authCanonicalHeads)
-          .where(eq(authCanonicalHeads.engine, engine));
-        if (!heads.length)
-          await this.db
-            .insert(authCanonicalHeads)
-            .values({ engine, payloadId: legacy.id, generation: legacy.generation ?? 0, updatedAt: now });
-        }
+        await this.createOwnedAccount(engine,null,legacy.id,legacy.generation??null,`${PROVIDER_LABELS[engine]} 1`);
+        accounts=owner.state.snapshot().accounts.by('engine',engine).filter(a=>!a.mergedIntoAccountId);
       }
     }
     // The account heads and the rows that hold this very credential, never the whole ledger.
@@ -423,7 +366,7 @@ export class ProviderAccountsService {
           throw await this.identityUnavailable(identity, { status: 'unavailable', reason: 'account_head' }, refusal);
       }
       // Explicit enrollment: the tombstone gives its identity back before it is claimed again.
-      if (retired) await this.releaseRetiredIdentity(engine, identityKey, accounts);
+      if (retired) await this.releaseRetiredIdentity(identityKey, accounts);
       // Same login family whose identity was never recorded.
       const lineage = accounts.find((a) => a.id === matched?.accountId || a.payloadId === matched?.id);
       if (!account && lineage && !accountIdentity(lineage)) account = lineage;
@@ -467,10 +410,9 @@ export class ProviderAccountsService {
         };
       if (engine !== 'claude' && matched?.supersededAt)
         throw new ConflictError('Historical credentials cannot enroll a new account', 'account_history_unassigned');
-      await this.releaseRetiredIdentity(engine, identityKey, accounts);
+      await this.releaseRetiredIdentity(identityKey, accounts);
       const providerEmail = profile?.email?.slice(0, 254) ?? null;
-      if (owner) return { account: await this.createOwnedAccount(engine, identityKey, null, null, profile?.email ?? `${PROVIDER_LABELS[engine]} account`, providerEmail), created: true };
-      return { account: await this.insertAccount(engine, identityKey, profile?.email ?? `${PROVIDER_LABELS[engine]} account`, providerEmail), created: true };
+      return { account: await this.createOwnedAccount(engine, identityKey, null, null, profile?.email ?? `${PROVIDER_LABELS[engine]} account`, providerEmail), created: true };
     }
     account ??= accounts.find((a) => a.id === matched?.accountId || a.payloadId === matched?.id);
     account ??= accounts.find((a) => a.identityKey === key);
@@ -526,8 +468,7 @@ export class ProviderAccountsService {
         'account_history_unassigned',
       );
     if (account) return { account: await this.claimIdentity(account, identityKey, null, sourceHostId), created: false };
-    if(owner)return { account: await this.createOwnedAccount(engine,key,null,null,`${PROVIDER_LABELS[engine]} account`), created: true };
-    return { account: await this.insertAccount(engine, key, `${PROVIDER_LABELS[engine]} account`), created: true };
+    return { account: await this.createOwnedAccount(engine,key,null,null,`${PROVIDER_LABELS[engine]} account`), created: true };
   }
 
   /**
@@ -595,16 +536,7 @@ export class ProviderAccountsService {
       const live =
         sourceHostId == null
           ? []
-          : owner ? owner.state.snapshot().table('providerAccountSessions').by('accountId',account.id).filter(r=>r.hostId===sourceHostId&&(r.ownershipMode==='connection'||r.expiresAt>nowIso())) : await this.db
-              .select()
-              .from(providerAccountSessions)
-              .where(
-                and(
-                  eq(providerAccountSessions.accountId, account.id),
-                  eq(providerAccountSessions.hostId, sourceHostId),
-                  gt(providerAccountSessions.expiresAt, nowIso()),
-                ),
-              );
+          : owner.state.snapshot().table('providerAccountSessions').by('accountId',account.id).filter(r=>r.hostId===sourceHostId&&(r.ownershipMode==='connection'||r.expiresAt>nowIso()));
       if (!live.length) throw new ConflictError('Account is retired', 'account_removed');
     }
     const replaceable = (key: string | null | undefined) => !key || key.startsWith('credential:') || (!!replaces && key === replaces);
@@ -613,65 +545,37 @@ export class ProviderAccountsService {
     if (identityKey && account.identityKey !== identityKey && replaceable(account.identityKey)) {
       // Default labels become the account's e-mail once the identity is known.
       const label = profile?.email && isDefaultLabel(account.label) ? profile.email : account.label;
-      if(owner){const id=account.id;await mutateOwnerState(owner,{kind:'provider.account.identify',payload:{id,identityKey,label},prepare({snapshot,draft,write}){
-        const current=snapshot.accounts.get(id);if(!current||current.state==='removed')throw new ConflictError('Account is retired','account_removed');
-        if(current.identityKey!==identityKey&&!replaceable(current.identityKey))throw new ConflictError('Account identity changed','account_identity_mismatch');
-        const updatedAt=nowIso();draft.upsert('providerAccounts',{...current,identityKey,label,providerEmail,updatedAt});write(tx=>tx.update(providerAccounts).set({identityKey,label,providerEmail,updatedAt}).where(eq(providerAccounts.id,id)));return null;
-      }});}else await this.db.update(providerAccounts).set({identityKey,label,providerEmail,updatedAt:nowIso()}).where(eq(providerAccounts.id,account.id));
+      const id=account.id;await mutateOwnerState(owner,{kind:'provider.account.identify',payload:{id,identityKey,label},prepare({snapshot,draft,write}){
+              const current=snapshot.accounts.get(id);if(!current||current.state==='removed')throw new ConflictError('Account is retired','account_removed');
+              if(current.identityKey!==identityKey&&!replaceable(current.identityKey))throw new ConflictError('Account identity changed','account_identity_mismatch');
+              const updatedAt=nowIso();draft.upsert('providerAccounts',{...current,identityKey,label,providerEmail,updatedAt});write(tx=>tx.update(providerAccounts).set({identityKey,label,providerEmail,updatedAt}).where(eq(providerAccounts.id,id)));return null;
+            }});
       return { ...account, identityKey, label, providerEmail };
     }
     // Same identity, but the e-mail is new to this account (enrolled before it was kept, or changed at the provider).
     if (identityKey && account.identityKey === identityKey && providerEmail !== (account.providerEmail ?? null)) {
-      if(owner){const id=account.id;await mutateOwnerState(owner,{kind:'provider.account.identify',payload:{id,providerEmail},prepare({snapshot,draft,write}){
-        const current=snapshot.accounts.get(id);if(!current||current.state==='removed'||current.identityKey!==identityKey)return null;
-        draft.upsert('providerAccounts',{...current,providerEmail});write(tx=>tx.update(providerAccounts).set({providerEmail}).where(eq(providerAccounts.id,id)));return null;
-      }});}else await this.db.update(providerAccounts).set({providerEmail}).where(eq(providerAccounts.id,account.id));
+      const id=account.id;await mutateOwnerState(owner,{kind:'provider.account.identify',payload:{id,providerEmail},prepare({snapshot,draft,write}){
+              const current=snapshot.accounts.get(id);if(!current||current.state==='removed'||current.identityKey!==identityKey)return null;
+              draft.upsert('providerAccounts',{...current,providerEmail});write(tx=>tx.update(providerAccounts).set({providerEmail}).where(eq(providerAccounts.id,id)));return null;
+            }});
       return { ...account, providerEmail };
     }
     return account;
   }
 
   /** A retired account must not block re-enrolling the same subscription. */
-  private async releaseRetiredIdentity(engine: Engine, identityKey: string, accounts: Account[]) {
+  private async releaseRetiredIdentity(identityKey: string, accounts: Account[]) {
     const retired = accounts.find((a) => a.state === 'removed' && a.identityKey === identityKey);
     if (!retired) return;
     const owner=ownerRuntimeFor(this.db);
-    if(owner){await mutateOwnerState(owner,{kind:'provider.account.identify',payload:{id:retired.id,identityKey:null},prepare({snapshot,draft,write}){
-      const current=snapshot.accounts.get(retired.id);if(!current||current.state!=='removed')return null;
-      const updatedAt=nowIso();draft.upsert('providerAccounts',{...current,identityKey:null,updatedAt});write(tx=>tx.update(providerAccounts).set({identityKey:null,updatedAt}).where(eq(providerAccounts.id,retired.id)));return null;
-    }});return;}
-    await this.db.update(providerAccounts).set({ identityKey: null, updatedAt: nowIso() }).where(and(eq(providerAccounts.engine, engine), eq(providerAccounts.id, retired.id)));
-  }
-
-  private async insertAccount(engine: Engine, key: string, label: string, providerEmail: string | null = null): Promise<Account> {
-    const now = nowIso();
-    await this.db
-      .insert(providerAccounts)
-      .values({
-        engine,
-        state: 'enabled',
-        payloadId: null,
-        generation: null,
-        lastSelectedAt: null,
-        label,
-        identityKey: key,
-        providerEmail,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .onDuplicateKeyUpdate({ set: { identityKey: key } });
-    const rows = await this.db
-      .select()
-      .from(providerAccounts)
-      .where(and(eq(providerAccounts.engine, engine), eq(providerAccounts.identityKey, key)));
-    const created = rows[0]!;
-    if (created.state === 'removed' || created.state === 'removing')
-      throw new ConflictError('Account is retired', 'account_removed');
-    return created;
+    await mutateOwnerState(owner,{kind:'provider.account.identify',payload:{id:retired.id,identityKey:null},prepare({snapshot,draft,write}){
+          const current=snapshot.accounts.get(retired.id);if(!current||current.state!=='removed')return null;
+          const updatedAt=nowIso();draft.upsert('providerAccounts',{...current,identityKey:null,updatedAt});write(tx=>tx.update(providerAccounts).set({identityKey:null,updatedAt}).where(eq(providerAccounts.id,retired.id)));return null;
+        }});return;
   }
 
   private async createOwnedAccount(engine:Engine,identityKey:string|null,payloadId:number|null,generation:number|null,label:string,providerEmail:string|null=null):Promise<Account>{
-    const owner=ownerRuntimeFor(this.db)!;
+    const owner=ownerRuntimeFor(this.db);
     const result=await mutateOwnerState(owner,{kind:'provider.account.enroll',payload:{engine,identityKey,payloadId,generation,label},prepare({snapshot,draft,write}){
       const duplicate=snapshot.accounts.by('engine',engine).find(a=>identityKey?a.identityKey===identityKey:!a.mergedIntoAccountId);
       if(duplicate){if(['removed','removing'].includes(duplicate.state))throw new ConflictError('Account is retired','account_removed');return {id:duplicate.id};}
@@ -704,22 +608,14 @@ export class ProviderAccountsService {
    */
   async list(engine?: Engine, options: { loginCheckMaxAgeMs?: number; maintenance?: boolean; decryptBodies?: boolean; includeLoginEmail?: boolean } = {}) {
     const decryptBodies = options.decryptBodies !== false;
-    const columns = listHeadColumns;
     if (options.maintenance !== false) await this.drainRemoved();
     const nowMs = Date.now();
-    const owner=ownerRuntimeFor(this.db); owner?.assertOwner();
-    const accountTable = owner?.state.snapshot().accounts;
-    const accounts = accountTable ? [...(engine ? accountTable.by('engine', engine) : accountTable.all())].sort((a,b)=>a.id-b.id) : await this.db
-      .select()
-      .from(providerAccounts)
-      .where(engine ? eq(providerAccounts.engine, engine) : undefined)
-      .orderBy(asc(providerAccounts.id));
+    const owner=ownerRuntimeFor(this.db); owner.assertOwner();
+    const accountTable = owner.state.snapshot().accounts;
+    const accounts = [...(engine ? accountTable.by('engine', engine) : accountTable.all())].sort((a,b)=>a.id-b.id);
     const now = nowIso();
-    const sessionTable = owner?.state.snapshot().table('providerAccountSessions');
-    const sessions = sessionTable ? (engine ? sessionTable.by('engine', engine) : sessionTable.all()).filter(r=>r.ownershipMode==='connection'||r.expiresAt>now) : await this.db
-      .select()
-      .from(providerAccountSessions)
-      .where(gt(providerAccountSessions.expiresAt, now));
+    const sessionTable = owner.state.snapshot().table('providerAccountSessions');
+    const sessions = (engine ? sessionTable.by('engine', engine) : sessionTable.all()).filter(r=>r.ownershipMode==='connection'||r.expiresAt>now);
     const sessionsByAccount = new Map<number, (typeof sessions)[number][]>();
     for (const session of sessions) {
       const group = sessionsByAccount.get(session.accountId);
@@ -735,16 +631,7 @@ export class ProviderAccountsService {
       accounts
         .filter((a) => a.state !== 'removed')
         .map(async (a) => {
-          const payload = owner ? (a.payloadId ? owner.state.snapshot().table('authPayloads').get(a.payloadId) : [...owner.state.snapshot().table('authPayloads').by('accountId',a.id)].sort((a,b)=>b.id-a.id)[0]) : a.payloadId
-            ? (await this.db.select(columns).from(authPayloads).where(eq(authPayloads.id, a.payloadId)))[0]
-            : (
-                await this.db
-                  .select(columns)
-                  .from(authPayloads)
-                  .where(eq(authPayloads.accountId, a.id))
-                  .orderBy(desc(authPayloads.id))
-                  .limit(1)
-              )[0];
+          const payload = (a.payloadId ? owner.state.snapshot().table('authPayloads').get(a.payloadId) : [...owner.state.snapshot().table('authPayloads').by('accountId',a.id)].sort((a,b)=>b.id-a.id)[0]);
           const usage = await this.usage(a.id, a.engine as Engine);
           let plan = 'plan' in usage ? usage.plan : providerPlan(null, 'claude_login', null);
           // Credential metadata columns first; the body only where they cannot answer
@@ -758,7 +645,7 @@ export class ProviderAccountsService {
             || a.engine === 'codex' && options.includeLoginEmail !== false && !a.providerEmail;
           const needsBody = decryptBodies && (needsCredential || needsDisplay);
           if (needsBody && payload) {
-            const meta = await listHeadMetadata(owner ?? null, this.db, this.keyring, a.id, a.engine as Engine, payload);
+            const meta = await listHeadMetadata(owner, this.db, this.keyring, a.id, a.engine as Engine, payload);
             if (meta) {
               if (a.engine === 'claude' && payload.verificationState === 'verified') plan = providerPlan(meta.plan, 'claude_login', payload.createdAt);
               accessExpiresAt ??= meta.accessExpiresAt;
@@ -772,7 +659,7 @@ export class ProviderAccountsService {
           // only a new login repairs it, which is what `login_required` says.
           const loginRejected =
             a.engine === 'claude' && payload?.verificationState === 'failed' && isHostLoginRejection(payload.verificationReason);
-          const refresh = a.engine === 'kimi' ? owner ? owner.state.snapshot().table('kimiAuthRefreshState').get(a.id) : (await this.db.select().from(kimiAuthRefreshState).where(eq(kimiAuthRefreshState.accountId, a.id)))[0] : a.engine === 'grok' ? owner ? owner.state.snapshot().table('grokAuthRefreshState').get(a.id) : (await this.db.select().from(grokAuthRefreshState).where(eq(grokAuthRefreshState.accountId, a.id)))[0] : null;
+          const refresh = a.engine === 'kimi' ? owner.state.snapshot().table('kimiAuthRefreshState').get(a.id) : a.engine === 'grok' ? owner.state.snapshot().table('grokAuthRefreshState').get(a.id) : null;
           const refreshState = loginRejected ? 'login_required' : ['grok','kimi'].includes(a.engine) ? refresh?.state ?? 'idle' : null;
           const verificationState = payload?.verificationState ?? 'pending';
           const verificationCheckedAt = payload?.verificationCheckedAt ?? null;
@@ -839,16 +726,11 @@ export class ProviderAccountsService {
 
   async usage(accountId: number, engine: Engine, reader: Pick<Database, 'select'> = this.db) {
     const now = Date.now();
-    const owner = ownerRuntimeFor(reader); owner?.assertOwner();
+    const owner = ownerRuntimeFor(reader); owner.assertOwner();
     if (engine === 'grok') return readGrokUsage(reader, accountId);
     if (engine === 'kimi') return readKimiUsage(reader, accountId);
     if (engine === 'claude') {
-      const rows = owner ? [...owner.state.snapshot().table('claudeUsageSnapshots').by('accountId',accountId)].sort((a,b)=>b.id-a.id).slice(0,1) : await reader
-        .select()
-        .from(claudeUsageSnapshots)
-        .where(eq(claudeUsageSnapshots.accountId, accountId))
-        .orderBy(desc(claudeUsageSnapshots.id))
-        .limit(1);
+      const rows = [...owner.state.snapshot().table('claudeUsageSnapshots').by('accountId',accountId)].sort((a,b)=>b.id-a.id).slice(0,1);
       const r = rows[0];
       const read = await readClaudeUsageReadState(reader, accountId);
       return {
@@ -866,12 +748,7 @@ export class ProviderAccountsService {
         weekly_limit_seconds: r?.sevenDayUsedPercent != null ? 604800 : null,
       };
     }
-    const rows = owner ? [...owner.state.snapshot().table('chatgptUsageSnapshots').by('accountId',accountId)].filter(r=>r.status==='ok').sort((a,b)=>b.id-a.id).slice(0,1) : await reader
-      .select()
-      .from(chatgptUsageSnapshots)
-      .where(and(eq(chatgptUsageSnapshots.accountId, accountId), eq(chatgptUsageSnapshots.status, 'ok')))
-      .orderBy(desc(chatgptUsageSnapshots.id))
-      .limit(1);
+    const rows = [...owner.state.snapshot().table('chatgptUsageSnapshots').by('accountId',accountId)].filter(r=>r.status==='ok').sort((a,b)=>b.id-a.id).slice(0,1);
     const r = rows[0];
     // Provider slots can swap meaning or disappear. Keep each reading with
     // its own duration; a second weekly window must never become "short".
@@ -901,29 +778,7 @@ export class ProviderAccountsService {
    */
   async countLeasable(engine: Engine): Promise<number> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) { owner.assertOwner(); const s=owner.state.snapshot(); return s.accounts.by('engine',engine).filter(a=>ownedAccountUsable(s,a)).length; }
-    const rows = await this.db
-      .select({ id: providerAccounts.id })
-      .from(providerAccounts)
-      .innerJoin(authPayloads, eq(authPayloads.id, providerAccounts.payloadId))
-      .where(
-        and(
-          eq(providerAccounts.engine, engine),
-          eq(providerAccounts.state, 'enabled'),
-          eq(authPayloads.verificationState, 'verified'),
-        ),
-      );
-    // A Grok/Kimi login whose refresh grant was refused is not leasable either.
-    let leasable = 0;
-    for (const row of rows) if ((await this.refreshState(this.db, engine, row.id)) !== 'login_required') leasable += 1;
-    return leasable;
-  }
-
-  /** The Grok/Kimi central refresh state of an account (SQL path; null for Claude and Codex). */
-  private async refreshState(reader: Pick<Database, 'select'>, engine: Engine, accountId: number): Promise<string | null> {
-    if (engine === 'grok') return (await reader.select().from(grokAuthRefreshState).where(eq(grokAuthRefreshState.accountId, accountId)))[0]?.state ?? null;
-    if (engine === 'kimi') return (await reader.select().from(kimiAuthRefreshState).where(eq(kimiAuthRefreshState.accountId, accountId)))[0]?.state ?? null;
-    return null;
+    owner.assertOwner(); const s=owner.state.snapshot(); return s.accounts.by('engine',engine).filter(a=>ownedAccountUsable(s,a)).length;
   }
 
   async acquire(
@@ -937,152 +792,14 @@ export class ProviderAccountsService {
     options: AcquireOptions = {},
   ) {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      await drainOwnedProviders(owner);
-      const lease = await acquireOwnedProvider(owner,hostId,engine,scopeId,sessionId,threshold,preferred,ownershipMode,options);
-      if (lease.proof_fallback) warnProofFallback(engine);
-      return lease;
-    }
-    if (preferred !== undefined) preferred = await this.canonicalId(preferred, engine);
-    const soft = options.prefer === undefined ? undefined : await this.canonicalId(options.prefer, engine);
-    const switchModes = encodeLeaseModes(options.switchModes, options.switchModesPending);
-    await this.drainRemoved();
-    const policy = await readAccountPolicy(this.db, engine);
-    const drains = await readStoredDrains(this.db, engine);
-    return this.db.transaction(async (tx) => {
-      // Lock a stable row for this host/engine/scope. Account rows serialize
-      // selection and reservation across API processes, not just one instance.
-      const accounts = await tx
-        .select()
-        .from(providerAccounts)
-        .where(eq(providerAccounts.engine, engine))
-        .orderBy(asc(providerAccounts.id))
-        .for('update');
-      const now = nowIso();
-      const sessions = await tx
-        .select()
-        .from(providerAccountSessions)
-        .where(gt(providerAccountSessions.expiresAt, now));
-      const previous = sessions.find((s) => s.id === sessionId);
-      if (
-        previous &&
-        (previous.hostId !== hostId || previous.engine !== engine || previous.scopeId !== scopeId)
-      )
-        throw new ConflictError('Session ID already in use');
-      const pinned =
-        previous ?? sessions.find((s) => s.hostId === hostId && s.engine === engine && s.scopeId === scopeId);
-      let account = pinned ? accounts.find((a) => a.id === pinned.accountId) : undefined;
-      if (account?.state === 'removed') throw new ConflictError('Account has been removed');
-      if (!account) {
-        const candidates = [];
-        const proven = new Set<number>();
-        const excluded = new Set(options.exclude ?? []);
-        for (const a of accounts.filter((r) => r.state === 'enabled' && !excluded.has(r.id))) {
-          if (!a.payloadId) continue;
-          const row = (await tx.select().from(authPayloads).where(eq(authPayloads.id, a.payloadId)))[0];
-          const refresh = await this.refreshState(tx, engine, a.id);
-          if (!accountUsable({ state: a.state, verificationState: row?.verificationState ?? null, refreshState: refresh })) continue;
-          if (accountProof(proofInput(a.state, row, refresh)).proven) proven.add(a.id);
-          const usage = await this.usage(a.id, engine, tx);
-          const unlimited = (await readQuotaPolicy(tx, engine, a.id)).effective.unlimited;
-          // The provider's own refusal outranks the readings: nothing new lands there.
-          const exhausted = !unlimited && !!(await readQuotaExhaustion(tx, a.id));
-          // Grok scores its billing window as the long window (operator decision 6).
-          const billing = 'current_window' in usage ? grokPoolWindow(usage.current_window, Date.now()) : null;
-          // The same rule as `poolPosition`, the quota reserve included (`accountScore`).
-          const { score } = accountScore({
-            windows: [
-              quotaWindowScore(usage.short_used_percent, usage.short_resets_at, Date.now()),
-              billing ? billing.score : quotaWindowScore(usage.weekly_used_percent, usage.weekly_resets_at, Date.now()),
-            ],
-            unlimited,
-            full: exhausted,
-            // An active overdrive drain suspends the reserve (`effectiveReserve`).
-            reserve: effectiveReserve(a.reservePercent, drains.find((d) => d.account_id === a.id)),
-          });
-          candidates.push({
-            id: a.id,
-            score,
-            reserve: effectiveReserve(a.reservePercent, drains.find((d) => d.account_id === a.id)),
-            weekly: unlimited ? null : quotaWindowScore(usage.weekly_used_percent, usage.weekly_resets_at, Date.now()),
-            active: sessions.filter((s) => s.accountId === a.id).length,
-            lastSelectedAt: a.lastSelectedAt,
-            // Unlimited quota never expires, so it has no reset to race.
-            weeklyResetsAt: unlimited ? null : billing ? billing.weekly_resets_at : usage.weekly_resets_at,
-            fiveHour: !unlimited && !billing && usage.short_used_percent != null,
-          });
-        }
-        const admitted = [];
-        for (const candidate of candidates) {
-          const snapshot = await quotaSnapshot(tx, candidate.id, engine);
-          if (snapshot?.unlimited || !emulationBlocks(snapshot?.short)) admitted.push(candidate);
-        }
-        // A soft preference (`prefer_account_id`, an account chosen for the
-        // next launch) wins when that account can take the launch at all;
-        // otherwise the policy chooses as if nothing had been asked.
-        const admissible = admitted.length ? admitted : candidates;
-        // Prefer proven accounts; with none proven keep the stored rule (logged).
-        const provenPool = admissible.filter((a) => proven.has(a.id));
-        const pool = provenPool.length ? provenPool : admissible;
-        if (preferred === undefined && !provenPool.length && admissible.length) warnProofFallback(engine);
-        const chosen =
-          preferred !== undefined
-            ? candidates.find((a) => a.id === preferred)
-            : (soft !== undefined ? softPreference(policy, pool, soft, threshold) : undefined) ?? selectForLaunch(policy, pool, threshold, Date.now());
-        account = accounts.find((a) => a.id === chosen?.id);
-      }
-      if (!account)
-        throw new ServiceUnavailableError(
-          `No verified ${PROVIDER_LABELS[engine]} account available`,
-          'account_unavailable',
-        );
-      const quota = await quotaSnapshot(tx, account.id, engine);
-      if (!quota?.unlimited && emulationBlocks(quota?.short)) throw emulationLimitError(quota!.short!.resets_at!);
-      const expiresAt = new Date(Date.now() + 300_000).toISOString();
-      await tx
-        .insert(providerAccountSessions)
-        .values({
-          id: sessionId,
-          hostId,
-          engine,
-          scopeId,
-          accountId: account.id,
-          expiresAt,
-          createdAt: now,
-          bindingGeneration: pinned?.bindingGeneration ?? freshBindingGeneration(),
-          desiredAccountId: pinned?.desiredAccountId ?? null,
-          desiredReason: pinned?.desiredReason ?? null,
-          desiredAt: pinned?.desiredAt ?? null,
-          boundAt: pinned?.boundAt ?? now,
-          boundReason: pinned?.boundReason ?? null,
-          previousAccountId: pinned?.previousAccountId ?? null,
-          switchModes,
-        })
-        .onDuplicateKeyUpdate({ set: { expiresAt, switchModes } });
-      await tx
-        .update(providerAccounts)
-        .set({ lastSelectedAt: now })
-        .where(eq(providerAccounts.id, account.id));
-      return { account, session_id: sessionId, expires_at: expiresAt, joined: !!pinned };
-    });
+    await drainOwnedProviders(owner);
+    const lease = await acquireOwnedProvider(owner,hostId,engine,scopeId,sessionId,threshold,preferred,ownershipMode,options);
+    if (lease.proof_fallback) warnProofFallback(engine);
+    return lease;
   }
 
   async session(hostId: number, engine: Engine, id: string) {
-    const owner = ownerRuntimeFor(this.db); if(owner)return ownedProviderSession(owner,hostId,engine,id);
-    const row = (
-      await this.db
-        .select()
-        .from(providerAccountSessions)
-        .where(
-          and(
-            eq(providerAccountSessions.id, id),
-            eq(providerAccountSessions.hostId, hostId),
-            eq(providerAccountSessions.engine, engine),
-          ),
-        )
-    )[0];
-    if (!row || row.expiresAt <= nowIso()) throw new NotFoundError('Account session not found');
-    return row;
+    const owner = ownerRuntimeFor(this.db); return ownedProviderSession(owner,hostId,engine,id);
   }
 
   async heartbeat(hostId: number, engine: Engine, id: string) {
@@ -1090,35 +807,17 @@ export class ProviderAccountsService {
     const account = await this.get(session.accountId, engine);
     if (account.state === 'removed') throw new ConflictError('Account removed');
     const owner = ownerRuntimeFor(this.db);
-    if(owner && session.ownershipMode==='connection'){noteProviderRenewal(owner,id);return {account_id:session.accountId,expires_at:session.expiresAt};}
+    if(session.ownershipMode==='connection'){noteProviderRenewal(owner,id);return {account_id:session.accountId,expires_at:session.expiresAt};}
     const expiresAt = new Date(Date.now() + 300_000).toISOString();
-    if(owner){
-      await mutateOwnerState(owner,{kind:'provider.session.renew',payload:{hostId,engine,id},prepare({snapshot,draft,write}){
-        const current=snapshot.table('providerAccountSessions').get(id);
-        if(!current||current.hostId!==hostId||current.engine!==engine||Date.parse(current.expiresAt)<=Date.now())throw new NotFoundError('Account session not found');
-        draft.upsert('providerAccountSessions',{...current,expiresAt});write(tx=>tx.update(providerAccountSessions).set({expiresAt}).where(eq(providerAccountSessions.id,id)));return null;
-      }});return {account_id:session.accountId,expires_at:expiresAt};
-    }
-    await this.db
-      .update(providerAccountSessions)
-      .set({ expiresAt })
-      .where(and(eq(providerAccountSessions.id, id), eq(providerAccountSessions.hostId, hostId), eq(providerAccountSessions.engine, engine), gt(providerAccountSessions.expiresAt, nowIso())));
-    if (engine === 'grok' || engine === 'kimi') await this.session(hostId, engine, id);
-    return { account_id: session.accountId, expires_at: expiresAt };
+    await mutateOwnerState(owner,{kind:'provider.session.renew',payload:{hostId,engine,id},prepare({snapshot,draft,write}){
+      const current=snapshot.table('providerAccountSessions').get(id);
+      if(!current||current.hostId!==hostId||current.engine!==engine||Date.parse(current.expiresAt)<=Date.now())throw new NotFoundError('Account session not found');
+      draft.upsert('providerAccountSessions',{...current,expiresAt});write(tx=>tx.update(providerAccountSessions).set({expiresAt}).where(eq(providerAccountSessions.id,id)));return null;
+    }});return {account_id:session.accountId,expires_at:expiresAt};
   }
 
   async release(hostId: number, engine: Engine, id: string) {
-    const owner=ownerRuntimeFor(this.db);if(owner){await releaseOwnedProvider(owner,hostId,engine,id);await drainOwnedProviders(owner);return;}
-    await this.db
-      .delete(providerAccountSessions)
-      .where(
-        and(
-          eq(providerAccountSessions.id, id),
-          eq(providerAccountSessions.hostId, hostId),
-          eq(providerAccountSessions.engine, engine),
-        ),
-      );
-    await this.drainRemoved();
+    const owner=ownerRuntimeFor(this.db);await releaseOwnedProvider(owner,hostId,engine,id);await drainOwnedProviders(owner);return;
   }
 
   /**
@@ -1150,108 +849,18 @@ export class ProviderAccountsService {
         : null;
     type Outcome = { engine: Engine; from: string; to: string; state_changed: boolean; reserve_changed: boolean; reserve_percent: number };
     const owner=ownerRuntimeFor(this.db);
-    if(owner){
-      const outcome = (await mutateOwnerState(owner,{kind:'provider.account.update',payload:{id,...audited,actor},prepare({snapshot,draft,write}){
-        const account=ownedAccount(snapshot,id);if(!account)throw new NotFoundError('Provider account not found');
-        if(account.state==='removed'||account.state==='removing')throw new ConflictError('Account is being removed');
-        const now=nowIso();draft.upsert('providerAccounts',{...account,...columns,updatedAt:now});
-        const changed=stateAudit(account,now);const reserved=reserveAudit(account,now);
-        write(async tx=>{await tx.update(providerAccounts).set({...columns,updatedAt:now}).where(eq(providerAccounts.id,account.id));await persistAuditLog(tx, {action:'account.updated',details:JSON.stringify({account_id:account.id,...audited,actor}),createdAt:now});if(changed)await persistAuditLog(tx,changed);if(reserved)await persistAuditLog(tx,reserved);});
-        return {engine:account.engine,from:account.state,to:changes.state??account.state,state_changed:!!changed,reserve_changed:!!reserved,reserve_percent:reserve??reservePercentOf(account.reservePercent)} as never;
-      }})) as unknown as Outcome;
-      await this.drainRemoved();wsPublisher.publish('accounts.updated',{account_id:id,...(outcome.state_changed?{state:outcome.to}:{}),...(outcome.reserve_changed?{reserve_percent:outcome.reserve_percent}:{})});return outcome;
-    }
-    const account = await this.get(id);
-    if (account.state === 'removed' || account.state === 'removing')
-      throw new ConflictError('Account is being removed');
-    const now = nowIso();
-    const changed = stateAudit(account, now);
-    const reserved = reserveAudit(account, now);
-    await this.db.transaction(async (tx) => {
-      await tx
-        .update(providerAccounts)
-        .set({ ...columns, updatedAt: now })
-        .where(eq(providerAccounts.id, id));
-      await persistAuditLog(tx, {
-        action: 'account.updated',
-        details: JSON.stringify({ account_id: id, ...audited, actor }),
-        createdAt: now,
-      });
-      if (changed) await persistAuditLog(tx, changed);
-      if (reserved) await persistAuditLog(tx, reserved);
-    });
-    await this.drainRemoved();
-    wsPublisher.publish('accounts.updated', { account_id: id, ...(changed ? { state: changes.state } : {}), ...(reserved ? { reserve_percent: reserve } : {}) });
-    return {
-      engine: account.engine as Engine,
-      from: account.state,
-      to: changes.state ?? account.state,
-      state_changed: !!changed,
-      reserve_changed: !!reserved,
-      reserve_percent: reserve ?? reservePercentOf(account.reservePercent),
-    };
+    const outcome = (await mutateOwnerState(owner,{kind:'provider.account.update',payload:{id,...audited,actor},prepare({snapshot,draft,write}){
+      const account=ownedAccount(snapshot,id);if(!account)throw new NotFoundError('Provider account not found');
+      if(account.state==='removed'||account.state==='removing')throw new ConflictError('Account is being removed');
+      const now=nowIso();draft.upsert('providerAccounts',{...account,...columns,updatedAt:now});
+      const changed=stateAudit(account,now);const reserved=reserveAudit(account,now);
+      write(async tx=>{await tx.update(providerAccounts).set({...columns,updatedAt:now}).where(eq(providerAccounts.id,account.id));await persistAuditLog(tx, {action:'account.updated',details:JSON.stringify({account_id:account.id,...audited,actor}),createdAt:now});if(changed)await persistAuditLog(tx,changed);if(reserved)await persistAuditLog(tx,reserved);});
+      return {engine:account.engine,from:account.state,to:changes.state??account.state,state_changed:!!changed,reserve_changed:!!reserved,reserve_percent:reserve??reservePercentOf(account.reservePercent)} as never;
+    }})) as unknown as Outcome;
+    await this.drainRemoved();wsPublisher.publish('accounts.updated',{account_id:id,...(outcome.state_changed?{state:outcome.to}:{}),...(outcome.reserve_changed?{reserve_percent:outcome.reserve_percent}:{})});return outcome;
   }
 
   async drainRemoved() {
-    const owner=ownerRuntimeFor(this.db);if(owner)return drainOwnedProviders(owner);
-    // Expiration cleanup must finish before taking any account row lock. The
-    // reverse order deadlocks with concurrent account->session reservations.
-    await this.db.delete(providerAccountSessions).where(and(eq(providerAccountSessions.ownershipMode, 'timed'), lte(providerAccountSessions.expiresAt, nowIso())));
-    const candidates = await this.db
-      .select()
-      .from(providerAccounts)
-      .where(eq(providerAccounts.state, 'removing'));
-    if (!candidates.length) return;
-    const drain = async (db: Database, candidates: Account[]) => db.transaction(async (tx) => {
-      const removing = await tx
-        .select()
-        .from(providerAccounts)
-        .where(
-          inArray(
-            providerAccounts.id,
-            candidates.map((a) => a.id),
-          ),
-        )
-        .orderBy(asc(providerAccounts.id))
-        .for('update');
-      for (const a of removing) {
-        if (a.state !== 'removing') continue;
-        const sessions = await tx
-          .select()
-          .from(providerAccountSessions)
-          .where(eq(providerAccountSessions.accountId, a.id));
-        if (sessions.length) continue;
-        const payloads = await tx
-          .select({ id: authPayloads.id })
-          .from(authPayloads)
-          .where(eq(authPayloads.accountId, a.id));
-        if (payloads.length)
-          await tx.delete(authEntries).where(
-            inArray(
-              authEntries.payloadId,
-              payloads.map((p) => p.id),
-            ),
-          );
-        await tx
-          .update(authPayloads)
-          .set({ body: null, verificationState: 'failed', verificationReason: 'account removed' })
-          .where(eq(authPayloads.accountId, a.id));
-        await tx
-          .update(providerAccounts)
-          .set({ state: 'removed', payloadId: null, updatedAt: nowIso() })
-          .where(eq(providerAccounts.id, a.id));
-        if (a.engine === 'grok') await tx.delete(grokAuthRefreshState).where(eq(grokAuthRefreshState.accountId, a.id));
-        if (a.engine === 'kimi') await tx.delete(kimiAuthRefreshState).where(eq(kimiAuthRefreshState.accountId, a.id));
-        // Leave the legacy pointer as a tombstone, never resurrect old history.
-      }
-    });
-    for (const account of candidates.filter(a => a.engine === 'grok')) {
-      await withGrokAccountLock(this.db, account.id, owner => drain(owner.db, [account]));
-    }
-    for (const account of candidates.filter(a => a.engine === 'kimi')) {
-      await withKimiAccountLock(this.db, account.id, owner => drain(owner.db, [account]));
-    }
-    const otherAccounts = candidates.filter(a => a.engine !== 'grok' && a.engine !== 'kimi');
-    if (otherAccounts.length) await drain(this.db, otherAccounts);
+    const owner=ownerRuntimeFor(this.db);return drainOwnedProviders(owner);
   }
 }

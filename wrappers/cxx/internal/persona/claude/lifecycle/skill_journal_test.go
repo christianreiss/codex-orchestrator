@@ -3,7 +3,6 @@
 package lifecycle
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"os"
@@ -30,7 +29,7 @@ func TestClaudeSkillPublicationSurvivesKilledWriter(t *testing.T) {
 			_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
 			select {}
 		}
-		_, err := applyClaudeSkillsResult(context.Background(), []orchestrator.CollectionItem{skill}, slog.Default())
+		_, err := applyClaudeSkillsResult([]orchestrator.CollectionItem{skill}, slog.Default())
 		t.Fatalf("writer was not killed: %v", err)
 	}
 	for _, phase := range []string{"published", "strip", "replacement", "prepared"} {
@@ -39,7 +38,7 @@ func TestClaudeSkillPublicationSurvivesKilledWriter(t *testing.T) {
 			t.Setenv("HOME", home)
 			if phase == "replacement" {
 				old := item("sample", collectionFileDigest("old skill"), "old skill")
-				if _, err := applyClaudeSkillsResult(context.Background(), []orchestrator.CollectionItem{old}, slog.Default()); err != nil {
+				if _, err := applyClaudeSkillsResult([]orchestrator.CollectionItem{old}, slog.Default()); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -66,7 +65,7 @@ func TestClaudeSkillPublicationSurvivesKilledWriter(t *testing.T) {
 					t.Fatalf("orphan escaped trust-loss cleanup: %v", err)
 				}
 			} else {
-				if _, err := applyClaudeSkillsResult(context.Background(), []orchestrator.CollectionItem{skill}, slog.Default()); err != nil {
+				if _, err := applyClaudeSkillsResult([]orchestrator.CollectionItem{skill}, slog.Default()); err != nil {
 					t.Fatal("orphan not recovered:", err)
 				}
 				raw, err := os.ReadFile(target)
@@ -102,11 +101,11 @@ func TestClaudeSkillJournalNeverAdoptsSameContentUserDirectory(t *testing.T) {
 		}
 		return atomicdir.Publish(stage, target, replace)
 	}
-	if _, err := applyClaudeSkillsResult(context.Background(), []orchestrator.CollectionItem{skill}, slog.Default()); err == nil {
+	if _, err := applyClaudeSkillsResult([]orchestrator.CollectionItem{skill}, slog.Default()); err == nil {
 		t.Fatal("foreign directory replaced")
 	}
 	publishSkillBundle = originalPublish
-	if _, err := applyClaudeSkillsResult(context.Background(), []orchestrator.CollectionItem{skill}, slog.Default()); err == nil {
+	if _, err := applyClaudeSkillsResult([]orchestrator.CollectionItem{skill}, slog.Default()); err == nil {
 		t.Fatal("same-content user directory adopted")
 	}
 	if len(loadManifest(collectionManifestPath("skills")).Items) != 0 {
@@ -125,7 +124,7 @@ func TestClaudeSkillJournalNeverAdoptsSameContentUserDirectory(t *testing.T) {
 func TestClaudeSkillPublicationSerializesSyncAndTrustLoss(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	skill := item("sample", collectionFileDigest("fleet"), "fleet")
-	if _, err := applyClaudeSkillsResult(context.Background(), []orchestrator.CollectionItem{skill}, slog.Default()); err != nil {
+	if _, err := applyClaudeSkillsResult([]orchestrator.CollectionItem{skill}, slog.Default()); err != nil {
 		t.Fatal(err)
 	}
 	lease, err := ipc.TryAcquireExclusivePath(collectionManifestPath("skills") + ".lock")
@@ -133,7 +132,7 @@ func TestClaudeSkillPublicationSerializesSyncAndTrustLoss(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lease.Release()
-	if _, err = applyClaudeSkillsResult(context.Background(), []orchestrator.CollectionItem{}, slog.Default()); !errors.Is(err, ipc.ErrHeld) {
+	if _, err = applyClaudeSkillsResult([]orchestrator.CollectionItem{}, slog.Default()); !errors.Is(err, ipc.ErrHeld) {
 		t.Fatalf("competing sync was not rejected: %v", err)
 	}
 	if err = stripClaudeSkills(slog.Default()); !errors.Is(err, ipc.ErrHeld) {

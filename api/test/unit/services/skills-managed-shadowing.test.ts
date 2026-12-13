@@ -80,7 +80,6 @@ describe('SkillsService managed shadowing', () => {
       manifest: afk.manifest,
       managed: true,
     });
-    await expect(service.requireBySlug('afk')).resolves.toMatchObject({ managed: true });
   });
 
   it('lists a managed skill that has no row at all', async () => {
@@ -131,23 +130,6 @@ describe('SkillsService managed shadowing', () => {
     const all = await service.list({ includeDeleted: true });
     expect(all.map((s) => s.slug)).toEqual(['account-switch', 'afk', 'agentic', 'conference', 'reboot-safe', 'retired', 'skill-manager', 'wake-cron', 'watchdog']);
     expect(all.find((skill) => skill.slug === 'retired')).toMatchObject({ slug: 'retired', deleted_at: '2026-02-02T00:00:00Z', managed: false });
-  });
-
-  // The retirement hazard, pinned. `context` is still code-owned (so the admin
-  // store/delete paths keep refusing it) but is no longer served, and shadowing
-  // is computed from the served list. A live row at that slug is therefore what
-  // hosts would get -- which is why retire-context-skill.ts tombstones it in the
-  // same release. If this ever starts returning the row's manifest to the fleet,
-  // the boot hook did not run.
-  it('no longer serves context, but keeps the slug code-owned', async () => {
-    const { service } = makeService([staleRow('context', 1)]);
-
-    const listed = await service.list();
-    expect(listed.map((s) => s.slug)).toEqual(['account-switch', 'afk', 'conference', 'context', 'reboot-safe', 'skill-manager', 'wake-cron', 'watchdog']);
-
-    const row = listed.find((skill) => skill.slug === 'context');
-    // Served from the row, not from code: nothing generates a context manifest now.
-    expect(row).toMatchObject({ id: 1, sha256: 'a'.repeat(64), managed: true });
   });
 
   it('shadows coco only while the Projects module is on', async () => {

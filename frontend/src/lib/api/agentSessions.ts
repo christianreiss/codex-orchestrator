@@ -62,13 +62,6 @@ export interface SessionEventsResponse {
   deliveries?: MessageDelivery[];
 }
 
-/** `POST /admin/agent-sessions/:id/messages`: the enqueued message and its S6 delivery. */
-export interface EnqueueResult {
-  message_id: string;
-  client_message_id?: string | null;
-  delivery?: DeliveryView;
-}
-
 export interface ForceCloseResult {
   forced: boolean;
   already_ended: boolean;

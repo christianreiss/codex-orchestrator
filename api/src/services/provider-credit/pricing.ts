@@ -23,8 +23,6 @@
  */
 import type { ProviderId } from '../gateway-upstream/providers.js';
 
-export const PRICE_TABLE_DATE = '2026-12-04';
-
 export interface Rates {
   input: number;
   output: number;

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FLAT_24H_RATE,
   HOUR_MS,
   buildEnginePace,
   paceBand,
@@ -11,6 +10,7 @@ import {
   type SimAccount,
   type UsageRow,
 } from '../../../src/services/quota-pace.js';
+import { FLAT_24H_RATE } from '../../helpers/quota-pace-scenarios.js';
 
 const NOW = Date.parse('2026-11-28T12:00:00Z');
 const L = 168 * HOUR_MS;

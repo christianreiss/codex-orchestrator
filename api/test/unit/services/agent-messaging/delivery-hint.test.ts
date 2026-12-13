@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import * as schema from '../../../../src/db/schema.js';
-import type { Env } from '../../../../src/env.js';
-import { createDbFake } from '../../../helpers/db-fake.js';
 import {
   deliveryHint,
   deliveryReceiptFields,
-  recipientSnapshot,
   stuckClaimGate,
   STUCK_CLAIM_GATE_SECONDS,
 } from '../../../../src/services/agent-messaging/presence-feedback.js';
@@ -96,28 +92,5 @@ describe('send receipt delivery hint', () => {
     expect(heldWorkEvidence(rows, { ...request, status: 'accepted' }, now)).toBeUndefined();
     expect(heldWorkEvidence([row('new')], request, now)).toBeUndefined();
     expect(heldWorkEvidence(rows, undefined, now)).toBeUndefined();
-  });
-
-  it('adds held work to a legacy (non-owner) send receipt too', async () => {
-    const now = new Date();
-    const address = { id: 't', currentSessionId: 's', enabled: 1, readiness: 'ready', archivedAt: null,
-      receiveHeartbeatAt: now.toISOString(), lastUpstreamSessionId: null } as unknown as schema.AgentBusAddress;
-    const held = { id: 'held', targetAddressId: 't', senderAddressId: 'a', kind: 'request', workKind: 'request',
-      status: 'accepted', acceptedAt: new Date(now.getTime() - 60_000).toISOString(), presentedAt: null,
-      updatedAt: now.toISOString() };
-    const db = createDbFake(new Map<unknown, Record<string, unknown>[]>([
-      [schema.agentSessions, [{ id: 's', heartbeatAt: now.toISOString(), endedAt: null, receiver: null }]],
-      [schema.agentBusMessages, [held]],
-    ]));
-    const env = { AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS: 60 } as Env;
-    const request = { ...held, id: 'new', status: 'queued', acceptedAt: null } as unknown as schema.AgentBusMessage;
-    const receipt = await recipientSnapshot(db as never, address, env, now, 'after_turn', request);
-    expect(receipt).toMatchObject({ recipient_presence: 'listening',
-      recipient_held_work: { held_seconds: 60, same_sender: true, message_id: 'held' } });
-    expect(receipt.delivery_hint).toContain('holds work from you (held)');
-    const information = await recipientSnapshot(db as never, address, env, now, 'after_turn',
-      { ...request, kind: 'message', workKind: null } as schema.AgentBusMessage);
-    expect(information).not.toHaveProperty('recipient_held_work');
-    expect(information.delivery_hint).toBe(deliveryHint('listening'));
   });
 });

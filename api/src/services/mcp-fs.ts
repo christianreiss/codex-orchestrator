@@ -13,9 +13,9 @@
  * the registry omits both their definitions and handlers.
  */
 import { promises as fsp, realpathSync, type Dirent, type Stats } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { resolve as resolvePath, relative as relativePath, join as joinPath, sep, basename } from 'node:path';
 import { NotFoundError, ValidationError } from '../http/errors.js';
+import { sha256Hex } from '../security/hash.js';
 
 export interface McpFsConfig {
   root: string;
@@ -103,7 +103,7 @@ export class McpFsTools {
     try {
       const buf = Buffer.alloc(toRead);
       if (toRead > 0) await fh.read(buf, 0, toRead, 0);
-      const sha256 = createHash('sha256').update(buf).digest('hex');
+      const sha256 = sha256Hex(buf);
       return {
         path: this.relPath(safe),
         content: buf.toString('utf8'),

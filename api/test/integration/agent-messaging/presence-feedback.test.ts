@@ -1,16 +1,15 @@
-import { drizzle } from 'drizzle-orm/mysql2';
-import * as schema from '../../../src/db/schema.js';
-import { discardPresenceNotices } from '../../../src/services/agent-messaging/presence-feedback.js';
+import { maintainOwnedMessaging } from '../../../src/services/agent-messaging/owned-maintenance.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { agentBusMessages, agentSessions, hosts } from '../../../src/db/schema.js';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { agentBusMessages, hosts } from '../../../src/db/schema.js';
 import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
 import { AgentReceiverService } from '../../../src/services/agent-receiver.js';
 import { getTestDb } from '../../helpers/test-db.js';
+import { messagingOwner, type MessagingOwner } from '../../helpers/messaging-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 import type { Engine } from '../../../src/util/engine.js';
-import { markPersistentHost, persistRelayUsers } from '../../helpers/persistent-host.js';
+import { markPersistentHost } from '../../helpers/persistent-host.js';
 
 const handle = await getTestDb();
 const protocols = { codex: 'codex-queue-v1', claude: 'claude-channel-v1', grok: 'grok-acp-v1', kimi: 'kimi-hooks-v1' } as const;
@@ -20,6 +19,7 @@ describe.skipIf(!handle)('presence receipts and session-bound return notices', (
   let host: typeof hosts.$inferSelect;
   let service: AgentMessagingService;
   let receiver: AgentReceiverService;
+  let owner: MessagingOwner;
   beforeAll(async () => {
     const db = handle!.db, now = new Date().toISOString();
     const fqdn = `presence-${randomUUID()}.test`;
@@ -27,10 +27,14 @@ describe.skipIf(!handle)('presence receipts and session-bound return notices', (
     host = (await db.select().from(hosts).where(eq(hosts.fqdn, fqdn)))[0]!;
     await markPersistentHost(db, host.id);
     await db.execute(sql`INSERT INTO versions (name,version,updated_at) VALUES ('agent_messaging_enabled','1',${now}), ('agent_portal_enabled','0',${now}) ON DUPLICATE KEY UPDATE version=VALUES(version)`);
-    service = persistRelayUsers(db, new AgentMessagingService(db, loadTestEnv(), testKeyring()));
-    receiver = new AgentReceiverService(db, loadTestEnv(), testKeyring());
+  });
+  beforeEach(async () => {
+    owner = await messagingOwner(handle!.db);
+    service = owner.connect(new AgentMessagingService(owner.db, loadTestEnv(), testKeyring()), { persistRelayUsers: true });
+    receiver = owner.connect(new AgentReceiverService(owner.db, loadTestEnv(), testKeyring()));
   });
   afterEach(async () => {
+    owner.close();
     const db = handle!.db;
     await db.execute(sql`DELETE FROM agent_bus_messages WHERE sender_address_id IN (SELECT id FROM agent_bus_addresses WHERE host_id=${host.id}) OR target_address_id IN (SELECT id FROM agent_bus_addresses WHERE host_id=${host.id})`);
     await db.execute(sql`DELETE FROM agent_bus_conversations WHERE address_a_id IN (SELECT id FROM agent_bus_addresses WHERE host_id=${host.id}) OR address_b_id IN (SELECT id FROM agent_bus_addresses WHERE host_id=${host.id})`);
@@ -95,7 +99,7 @@ describe.skipIf(!handle)('presence receipts and session-bound return notices', (
     });
   }
 
-  it('locks addresses before session rows while retiring notices beside claim renewal', async () => {
+  it('retires the notice of a sender whose session ended without its cleanup', async () => {
     let a = await peer();
     const b = await peer('codex', undefined, true);
     await service.finishSession(a.id, a.token, 'completed');
@@ -103,28 +107,9 @@ describe.skipIf(!handle)('presence receipts and session-bound return notices', (
     a = await peer('codex', a);
     await ready(a);
     expect(await notices(b)).toHaveLength(1);
-    // A terminal row without running its cleanup supplies a stale notice.
-    await handle!.db.update(agentSessions).set({ endedAt: new Date().toISOString() }).where(eq(agentSessions.id, b.id));
-    const owner = await handle!.pool.getConnection();
-    const retireConnection = await handle!.pool.getConnection();
-    let retire: Promise<void> | undefined;
-    try {
-      await owner.beginTransaction();
-      await owner.query('SELECT id FROM agent_bus_addresses WHERE id=? FOR UPDATE', [b.addressId]);
-      const retiring = drizzle(retireConnection, { schema, mode: 'default' });
-      retire = retiring.transaction(async (tx) => { await discardPresenceNotices(tx, new Date().toISOString(), [b.addressId]); });
-      // Retirement must wait on the address without first locking its session.
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      await owner.query('SET SESSION innodb_lock_wait_timeout=2');
-      await owner.query('SELECT id FROM agent_sessions WHERE id=? FOR UPDATE', [b.id]);
-      await owner.commit();
-      await retire;
-      expect((await notices(b))[0]!.status).toBe('canceled');
-    } finally {
-      await owner.rollback();
-      if (retire) await retire.catch(() => {});
-      owner.release(); retireConnection.release();
-    }
+    await owner.patch('agentSessions', b.id, { endedAt: new Date().toISOString() });
+    await maintainOwnedMessaging(owner.runtime);
+    expect((await notices(b))[0]!.status).toBe('canceled');
   });
 
   it('drops a queued notice when B ends and does not block later mail or wake a new B', async () => {
@@ -162,9 +147,9 @@ describe.skipIf(!handle)('presence receipts and session-bound return notices', (
     const b = await peer();
     await service.finishSession(a.id, a.token, 'completed');
     const expired = await send(b, a), canceled = await send(b, a), accepted = await send(b, a);
-    await handle!.db.update(agentBusMessages).set({ expiresAt: new Date(Date.now() - 1000).toISOString() }).where(eq(agentBusMessages.id, expired.message.id));
-    await handle!.db.update(agentBusMessages).set({ status: 'canceled' }).where(eq(agentBusMessages.id, canceled.message.id));
-    await handle!.db.update(agentBusMessages).set({ status: 'accepted' }).where(eq(agentBusMessages.id, accepted.message.id));
+    await owner.patch('agentBusMessages', expired.message.id, { expiresAt: new Date(Date.now() - 1000).toISOString() });
+    await owner.patch('agentBusMessages', canceled.message.id, { status: 'canceled' });
+    await owner.patch('agentBusMessages', accepted.message.id, { status: 'accepted' });
     a = await peer('codex', a);
     await ready(a);
     expect(await notices(b)).toHaveLength(0);
@@ -176,25 +161,23 @@ describe.skipIf(!handle)('presence receipts and session-bound return notices', (
     await service.finishSession(a.id, a.token, 'completed');
     const leased = await send(b, a), accepted = await send(b, a);
     a = await peer('codex', a);
-    await handle!.db.update(agentBusMessages).set({ status: 'leased' }).where(eq(agentBusMessages.id, leased.message.id));
-    await handle!.db.update(agentBusMessages).set({ status: 'accepted', deliverySessionId: a.id, leaseOwner: `relay:${randomUUID()}:1` }).where(eq(agentBusMessages.id, accepted.message.id));
+    await owner.patch('agentBusMessages', leased.message.id, { status: 'leased' });
+    await owner.patch('agentBusMessages', accepted.message.id, { status: 'accepted', deliverySessionId: a.id, leaseOwner: `relay:${randomUUID()}:1` });
     await ready(a);
-    const delivery = await service.claimForSession(b.id, b.token, randomUUID()).catch(() => null);
-    // B is online without a receiver: its notice still remains queued.
-    expect(delivery).toBeNull();
     const [notice] = await notices(b);
-    expect(notice).toBeDefined();
+    expect(notice).toMatchObject({ status: 'queued' });
+    expect(await service.claimForSession(b.id, b.token, randomUUID())).toMatchObject({ message_id: notice!.id });
     const out: any = await service.getMessage(b.id, b.token, notice!.id);
     expect(JSON.stringify(out)).toContain(leased.message.id);
     expect(JSON.stringify(out)).toContain(accepted.message.id);
   });
 
-  it('notifies multiple live senders but not one with a stale heartbeat', async () => {
+  it('notifies multiple live senders but not one that lost its connection', async () => {
     let a = await peer();
     const b = await peer(), c = await peer('grok'), stale = await peer('claude');
     await service.finishSession(a.id, a.token, 'completed');
     await send(b, a); await send(c, a); await send(stale, a);
-    await handle!.db.update(agentSessions).set({ heartbeatAt: new Date(Date.now() - 120_000).toISOString() }).where(eq(agentSessions.id, stale.id));
+    owner.detach(stale.id);
     a = await peer('codex', a); await ready(a);
     expect(await notices(b)).toHaveLength(1);
     expect(await notices(c)).toHaveLength(1);

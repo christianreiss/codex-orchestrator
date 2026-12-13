@@ -29,11 +29,11 @@ import { upstreamConfigFromEnv, type UpstreamConfig } from '../../../src/service
 import type { ProviderId } from '../../../src/services/gateway-upstream/providers.js';
 import { OPENAI_DEFAULT_MODEL } from '../../../src/services/openai-models.js';
 import { CLAUDE_DEFAULT_MODEL } from '../../../src/services/claude-models.js';
-import { sha256 } from '../../../src/security/hash.js';
 import type { Engine } from '../../../src/util/engine.js';
 import { memoryOwner, type MemoryOwner } from '../../helpers/memory-owner.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { runnerWebSearchFixture } from '../../helpers/web-search-fixtures.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const GW = `sk-cdx-${'1'.repeat(64)}`; // unpinned: follows the surface defaults
 const GW_UPF = `sk-cdx-${'2'.repeat(64)}`; // pinned upstream, fallback emulated
@@ -51,7 +51,7 @@ function gatewayKey(id: number, key: string, engine: string, source: string | nu
     id,
     name: `key-${id}`,
     keyPrefix: `${key.slice(0, 16)}...`,
-    keyHash: sha256(key),
+    keyHash: sha256Hex(key),
     adminUserId: null,
     isActive: 1,
     useCount: 0,
@@ -192,7 +192,7 @@ async function harness(
     app,
     upstream,
     runner,
-    gatewayKeys: new OpenAiKeyService({ db: owner.db, keyring }),
+    gatewayKeys: new OpenAiKeyService({ db: owner.db }),
     dispatched: () => JSON.parse(String(runner.mock.calls.at(-1)?.[1]?.body)) as Record<string, unknown>,
     async addKey(provider, key, baseUrl) {
       return (await upstream.keys.create({ provider, label: `${provider} key`, key, base_url: baseUrl })).id;

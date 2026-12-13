@@ -240,7 +240,7 @@ func cacheCandidate(f frame) bool {
 		return false
 	}
 	switch u.Path {
-	case "/sync/bootstrap", "/auth/sessions", "/agents/retrieve", "/config/retrieve", "/skills/retrieve":
+	case "/sync/bootstrap", "/auth/sessions":
 		return true
 	case "/auth":
 		var command string
@@ -388,10 +388,6 @@ func localContentScope(f frame) string {
 	switch path {
 	case "/sync/bootstrap":
 		return "bundle"
-	case "/config/retrieve":
-		return "config"
-	case "/agents/retrieve":
-		return "agents"
 	case "/mcp":
 		var request struct {
 			Params struct {

@@ -15,9 +15,9 @@ import (
 
 func TestBackfillLastRefreshMissingField(t *testing.T) {
 	in := []byte(`{"tokens":{"access_token":"abc"}}`)
-	out, modified, err := BackfillLastRefresh(in)
+	out, modified, err := backfillLastRefreshAt(in, time.Now().UTC())
 	if err != nil {
-		t.Fatalf("BackfillLastRefresh: %v", err)
+		t.Fatalf("backfillLastRefreshAt: %v", err)
 	}
 	if !modified {
 		t.Fatalf("expected modified=true for missing last_refresh")
@@ -49,9 +49,9 @@ func TestUnsupportedDirectorySyncErrorsArePortableNoOps(t *testing.T) {
 
 func TestBackfillLastRefreshEmptyField(t *testing.T) {
 	in := []byte(`{"last_refresh":"   ","tokens":{}}`)
-	out, modified, err := BackfillLastRefresh(in)
+	out, modified, err := backfillLastRefreshAt(in, time.Now().UTC())
 	if err != nil {
-		t.Fatalf("BackfillLastRefresh: %v", err)
+		t.Fatalf("backfillLastRefreshAt: %v", err)
 	}
 	if !modified {
 		t.Fatalf("expected modified=true for whitespace-only last_refresh")
@@ -65,9 +65,9 @@ func TestBackfillLastRefreshEmptyField(t *testing.T) {
 
 func TestBackfillLastRefreshAlreadyPresentNoOp(t *testing.T) {
 	in := []byte(`{"last_refresh":"2026-01-02T03:04:05Z","tokens":{}}`)
-	out, modified, err := BackfillLastRefresh(in)
+	out, modified, err := backfillLastRefreshAt(in, time.Now().UTC())
 	if err != nil {
-		t.Fatalf("BackfillLastRefresh: %v", err)
+		t.Fatalf("backfillLastRefreshAt: %v", err)
 	}
 	if modified {
 		t.Fatalf("expected modified=false when last_refresh already set")
@@ -79,9 +79,9 @@ func TestBackfillLastRefreshAlreadyPresentNoOp(t *testing.T) {
 
 func TestBackfillLastRefreshInvalidJSONPassthrough(t *testing.T) {
 	in := []byte(`not json at all`)
-	out, modified, err := BackfillLastRefresh(in)
+	out, modified, err := backfillLastRefreshAt(in, time.Now().UTC())
 	if err != nil {
-		t.Fatalf("BackfillLastRefresh on invalid JSON should not error: %v", err)
+		t.Fatalf("backfillLastRefreshAt on invalid JSON should not error: %v", err)
 	}
 	if modified {
 		t.Fatalf("invalid JSON must not be reported as modified")
@@ -92,7 +92,7 @@ func TestBackfillLastRefreshInvalidJSONPassthrough(t *testing.T) {
 }
 
 func TestBackfillLastRefreshEmptyInput(t *testing.T) {
-	out, modified, err := BackfillLastRefresh(nil)
+	out, modified, err := backfillLastRefreshAt(nil, time.Now().UTC())
 	if err != nil || modified || len(out) != 0 {
 		t.Fatalf("nil input should produce no-op: out=%q modified=%v err=%v", out, modified, err)
 	}
@@ -427,9 +427,9 @@ func TestWriteAuthIfCurrentDoesNotClobberNewerNativeLogin(t *testing.T) {
 	if err := os.WriteFile(path, newLogin, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	wrote, err := WriteAuthIfCurrent(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","tokens":{"access_token":"server"}}`), expected)
-	if err != nil || wrote {
-		t.Fatalf("WriteAuthIfCurrent = %v, %v; want skipped", wrote, err)
+	result, err := WriteAuthIfCurrentDetailed(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","tokens":{"access_token":"server"}}`), expected)
+	if err != nil || result.Written {
+		t.Fatalf("WriteAuthIfCurrentDetailed = %v, %v; want skipped", result.Written, err)
 	}
 	raw, _ := os.ReadFile(path)
 	if string(raw) != string(newLogin) {
@@ -453,8 +453,8 @@ func TestWriteAuthIfCurrentOnlyOneConcurrentResponseWins(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			payload := json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","tokens":{"access_token":"server-` + fmt.Sprint(i) + `"}}`)
-			wrote, err := WriteAuthIfCurrent(payload, expected)
-			results <- wrote
+			result, err := WriteAuthIfCurrentDetailed(payload, expected)
+			results <- result.Written
 			errs <- err
 		}(i)
 	}
@@ -492,11 +492,8 @@ func TestLogoutIntentBlocksCanonicalAndSurvivesUnacknowledgedNewFile(t *testing.
 	if active, err := LogoutIntentActive(); err != nil || !active {
 		t.Fatalf("LogoutIntentActive = %v, %v", active, err)
 	}
-	if wrote, err := WriteAuthIfCurrent(json.RawMessage(`{"tokens":{"access_token":"late-server-response"}}`), generation); err != nil || wrote {
-		t.Fatalf("active logout marker allowed in-flight server write: wrote=%v err=%v", wrote, err)
-	}
-	if err := WriteAuth(json.RawMessage(`{"tokens":{"access_token":"unconditional-server-response"}}`)); !errors.Is(err, ErrLogoutIntentActive) {
-		t.Fatalf("active logout marker allowed unconditional server write: %v", err)
+	if result, err := WriteAuthIfCurrentDetailed(json.RawMessage(`{"tokens":{"access_token":"late-server-response"}}`), generation); err != nil || result.Written {
+		t.Fatalf("active logout marker allowed in-flight server write: wrote=%v err=%v", result.Written, err)
 	}
 	if err := os.WriteFile(path, []byte(`{"tokens":{"access_token":"new"}}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -506,7 +503,7 @@ func TestLogoutIntentBlocksCanonicalAndSurvivesUnacknowledgedNewFile(t *testing.
 	}
 }
 
-func TestLogoutIntentCASDoesNotClearNewerSameGenerationLogout(t *testing.T) {
+func TestRepeatedLogoutGetsItsOwnMarkerGeneration(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CODEX_HOME", dir)
 	path := filepath.Join(dir, "auth.json")
@@ -530,9 +527,6 @@ func TestLogoutIntentCASDoesNotClearNewerSameGenerationLogout(t *testing.T) {
 	}
 	if first == second {
 		t.Fatalf("same-generation logout markers reused CAS identity: %+v", first)
-	}
-	if cleared, err := ClearLogoutIntentIfUnchanged(expected, first); err != nil || cleared {
-		t.Fatalf("old upload cleared newer logout: cleared=%v err=%v", cleared, err)
 	}
 	if active, err := LogoutIntentActive(); err != nil || !active {
 		t.Fatalf("newer logout intent not preserved: active=%v err=%v", active, err)

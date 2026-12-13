@@ -19,15 +19,6 @@ The canonical new-release route serves the common artifact directly:
 GET /wrapper/v2/bin/cxx/<os>-<arch>/v<version>/cxx
 ```
 
-The compatible historical shape still serves an exact old Claude artifact when
-one exists and otherwise projects the matching common bytes:
-
-```
-GET /wrapper/v2/bin/claude/<os>-<arch>/v<version>/clx
-```
-
-An engine token of `clx` is rejected with `404 unknown_engine`.
-
 Supported platforms (sent as the `X-Wrapper-Platform` header): `linux-amd64`,
 `linux-arm64`, `darwin-amd64`, `darwin-arm64`.
 

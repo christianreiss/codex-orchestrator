@@ -131,18 +131,10 @@ function scopeMemory(memory: OwnerMemory, key: string): ScopeMemory {
 export class AccountPauseRounds {
   constructor(private readonly db: Database) {}
 
-  private owner(): OwnerRuntime | null {
+  private owner(): OwnerRuntime {
     const owner = ownerRuntimeFor(this.db);
-    owner?.assertOwner();
-    return owner ?? null;
-  }
-
-  private rows(owner: OwnerRuntime, hostId: number, engine: Engine, scopeId: string, now = new Date().toISOString()): Lease[] {
-    return owner.state
-      .snapshot()
-      .table('providerAccountSessions')
-      .all()
-      .filter((r) => r.hostId === hostId && r.engine === engine && r.scopeId === scopeId && liveLease(r, now));
+    owner.assertOwner();
+    return owner;
   }
 
   /** Why a lease cannot be paused, or null when it can. */
@@ -258,7 +250,6 @@ export class AccountPauseRounds {
    */
   capable(hostId: number, engine: Engine, sessionId: string): boolean | null {
     const owner = this.owner();
-    if (!owner) return null;
     const row = owner.state.snapshot().table('providerAccountSessions').get(sessionId);
     if (!row || row.hostId !== hostId || row.engine !== engine || row.ownershipMode !== 'connection') return null;
     return !!row.pauseCapable;
@@ -289,7 +280,6 @@ export class AccountPauseRounds {
     if (!(await readLiveSwitch(this.db, engine)))
       throw new ConflictError('Live account switching is not available for this engine or this launch; the next launch uses the pool policy', 'account_switch_unsupported_engine');
     const owner = this.owner();
-    if (!owner) return {};
     const session = owner.state.snapshot().table('providerAccountSessions').get(sessionId);
     if (!session || session.hostId !== hostId || session.engine !== engine || !liveLease(session, new Date(now).toISOString()))
       throw new NotFoundError('Account session not found');
@@ -394,14 +384,13 @@ export class AccountPauseRounds {
   commitDetails(row: Lease, round: string | undefined, now = Date.now()): Record<string, unknown> | null {
     if (round === undefined || row.pauseRound !== round) return null;
     const owner = this.owner();
-    const known = owner ? memoryOf(owner).rounds.get(round) : undefined;
+    const known = memoryOf(owner).rounds.get(round);
     return { round, asked: known?.asked ?? null, paused_after_ms: known?.readyAt ? known.readyAt - known.startedAt : null, committed_after_ms: known ? now - known.startedAt : null };
   }
 
   /** A wrapper says the credentials of the scope's current binding are still not on disk. */
   noteUnfinishedWrite(hostId: number, engine: Engine, scopeId: string, generation: number, now = Date.now()): void {
     const owner = this.owner();
-    if (!owner) return;
     const pending = memoryOf(owner).writePending;
     if (pending.size > 5000) pending.clear();
     pending.set(`${scopeKey(hostId, engine, scopeId)}\u0000${generation}`, now);
@@ -410,7 +399,7 @@ export class AccountPauseRounds {
   /** When the worker should look at this engine's rounds again (0: nothing is waiting). */
   nextAt(engine: Engine): number {
     const owner = this.owner();
-    return owner ? (memoryOf(owner).nextAt.get(engine) ?? 0) : 0;
+    return (memoryOf(owner).nextAt.get(engine) ?? 0);
   }
 
   /**
@@ -420,7 +409,7 @@ export class AccountPauseRounds {
    */
   async tick(engine: Engine, input: PauseTickInput, now = Date.now()): Promise<{ started: number; aborted: number }> {
     const owner = this.owner();
-    if (!owner || !(await readLiveSwitch(this.db, engine))) return { started: 0, aborted: 0 };
+    if (!(await readLiveSwitch(this.db, engine))) return { started: 0, aborted: 0 };
     const memory = memoryOf(owner);
     const iso = new Date(now).toISOString();
     const groups = new Map<string, Lease[]>();
@@ -515,7 +504,7 @@ export class AccountPauseRounds {
   view(rows: Lease[]): PauseScopeView | null {
     const owner = this.owner();
     const first = rows[0];
-    if (!owner || !first) return null;
+    if (!first) return null;
     const memory = memoryOf(owner);
     const state = memory.scopes.get(`${scopeKey(first.hostId, first.engine, first.scopeId)}\u0000${generationOf(first)}`);
     const blocked = rows.flatMap((r) => {

@@ -1,7 +1,5 @@
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
-import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { versions } from '../db/schema.js';
 import { ApiError } from '../http/errors.js';
 import { isTruthyFlagValue } from './settings.js';
 
@@ -27,22 +25,8 @@ export function makeOpenAiKillSwitch(db: Database, flagName = FLAG_NAME, label =
   return {
     async isDisabled() {
       const owner = ownerRuntimeFor(db);
-      if (owner) {
-        owner.assertOwner();
-        return isTruthyFlagValue(owner.state.snapshot().table('versions').get(flagName)?.version ?? (disabledByDefault ? '1' : undefined));
-      }
-      try {
-        const rows = await db
-          .select({ value: versions.version })
-          .from(versions)
-          .where(eq(versions.name, flagName))
-          .limit(1);
-        return isTruthyFlagValue(rows[0]?.value ?? (disabledByDefault ? '1' : undefined));
-      } catch {
-        // Preserve legacy availability on failed reads. Opt-in surfaces
-        // (Kimi) stay disabled when their switch cannot be verified.
-        return disabledByDefault;
-      }
+      owner.assertOwner();
+      return isTruthyFlagValue(owner.state.snapshot().table('versions').get(flagName)?.version ?? (disabledByDefault ? '1' : undefined));
     },
     async throwIfDisabled() {
       if (await this.isDisabled()) {

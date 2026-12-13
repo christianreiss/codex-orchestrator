@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { beforeAll, beforeEach, afterAll, describe, expect, it, vi } from 'vitest';
 import { getTestDb } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
+import { hostTool, setVip } from './host-tool.js';
 import {
   adminUsers,
   adminSessions,
   chattyRuns,
   chattyActions,
   chattyEvents,
-  versions,
   skills,
   clientConfigDocuments,
   hosts,
@@ -29,8 +30,11 @@ import type { ChattyActor } from '../../../src/services/chatty/contracts.js';
 
 const handle = await getTestDb();
 describe.skipIf(!handle)('Chatty durable lifecycle (isolated MySQL)', () => {
+  // The test's own handle, for seeding and for stored rows. Services get `owner.db`.
   const db = handle ? handle.db : (undefined as never);
-  const store = new ChattyStore(db, testKeyring());
+  let owner: SqlOwner;
+  let store: ChattyStore;
+  let hostId: number;
   let actor: ChattyActor;
   let other: ChattyActor;
   const created: number[] = [];
@@ -61,11 +65,34 @@ describe.skipIf(!handle)('Chatty durable lifecycle (isolated MySQL)', () => {
         expiresAt: later(3600000),
       })
       .$returningId();
+    await owner.sync();
     await store.session(u!.id);
     return { userId: u!.id, sessionId: s!.id };
   }
+  const runStatus = async (id: string) =>
+    (await db.select().from(chattyRuns).where(eq(chattyRuns.id, id)))[0]!.status;
+  /** The server restarted: a new owner over the same rows, without the claims of the first. */
+  async function withNextOwner(check: (next: ChattyStore) => Promise<void>) {
+    const replacement = await sqlOwner(db);
+    try {
+      await check(new ChattyStore(replacement.db, testKeyring()));
+    } finally {
+      replacement.close();
+      await owner.sync();
+    }
+  }
   const input = (text = 'Bitte prüfen') => ({ client_message_id: randomUUID(), generation: 1, text });
+  const insertHost = async (fqdn: string, internalRole: string | null = null) => {
+    const [row] = await db
+      .insert(hosts)
+      .values({ fqdn, internalRole, apiKey: randomBytes(32).toString('hex'), engines: 'codex', status: 'active', secure: 1, createdAt: now(), updatedAt: now() })
+      .$returningId();
+    return row!.id;
+  };
   beforeAll(async () => {
+    hostId = await insertHost(`${prefix}-target.example.com`);
+    owner = await sqlOwner(db);
+    store = new ChattyStore(owner.db, testKeyring());
     actor = await account();
     other = await account();
   });
@@ -75,13 +102,16 @@ describe.skipIf(!handle)('Chatty durable lifecycle (isolated MySQL)', () => {
       await db.delete(chattyActions).where(eq(chattyActions.userId, userId));
       await db.delete(chattyRuns).where(eq(chattyRuns.userId, userId));
     }
+    await db.update(hosts).set({ vip: 0 }).where(eq(hosts.id, hostId));
+    await owner.sync();
   });
   afterAll(async () => {
+    owner?.close();
+    await db.delete(hosts).where(eq(hosts.id, hostId));
     for (const id of created) {
       await db.delete(adminSessions).where(eq(adminSessions.userId, id));
       await db.delete(adminUsers).where(eq(adminUsers.id, id));
     }
-    await db.delete(versions).where(eq(versions.name, prefix));
     await handle!.pool.end();
   });
   it('encrypts conversation content, isolates users, and deduplicates concurrent delivery', async () => {
@@ -101,18 +131,15 @@ describe.skipIf(!handle)('Chatty durable lifecycle (isolated MySQL)', () => {
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
   });
-  it('limits simultaneous claims and never replays an expired claim', async () => {
+  it('limits simultaneous claims and never replays a claim of an earlier owner', async () => {
     const request = await store.submit(actor, input());
     const claims = await Promise.all([store.claim(), store.claim()]);
     expect(claims.filter(Boolean)).toHaveLength(1);
-    await db
-      .update(chattyRuns)
-      .set({ leaseUntil: '2000-01-01T00:00:00.000Z' })
-      .where(eq(chattyRuns.id, request.id));
-    expect(await store.claim()).toBeNull();
-    expect((await db.select().from(chattyRuns).where(eq(chattyRuns.id, request.id)))[0]!.status).toBe(
-      'unknown',
-    );
+    await withNextOwner(async (next) => {
+      expect(await next.claim()).toBeNull();
+      expect(await runStatus(request.id)).toBe('unknown');
+      expect((await next.events(actor.userId, 1)).at(-1)!.body).toMatchObject({ status: 'unknown' });
+    });
   });
   it('rejects viewer access and session revocation, including compatible authorization mode', async () => {
     const viewer = await account('viewer');
@@ -121,32 +148,17 @@ describe.skipIf(!handle)('Chatty durable lifecycle (isolated MySQL)', () => {
     await store.submit(user, input());
     const run = await store.claim();
     await db.delete(adminSessions).where(eq(adminSessions.id, user.sessionId));
+    await owner.sync();
     await expect(store.current(run!)).rejects.toThrow('revoked');
   });
-  it('does not overwrite a concurrent cancellation when sweeping expired claims', async () => {
+  it('does not overwrite a concurrent cancellation when sweeping interrupted claims', async () => {
     const request = await store.submit(actor, input());
     await store.claim();
-    await db
-      .update(chattyRuns)
-      .set({ leaseUntil: '2000-01-01T00:00:00.000Z' })
-      .where(eq(chattyRuns.id, request.id));
-    let sweep: Promise<unknown>;
-    await db.transaction(async (tx) => {
-      await tx
-        .update(chattyRuns)
-        .set({ status: 'cancelled', claimId: null })
-        .where(eq(chattyRuns.id, request.id));
-      sweep = store.claim();
-      // Let the second connection reach its read while this cancellation is uncommitted.
-      await new Promise((resolve) => setTimeout(resolve, 50));
+    await withNextOwner(async (next) => {
+      await Promise.all([next.cancel(actor.userId, request.id), next.claim()]);
+      expect(await runStatus(request.id)).toBe('cancelled');
+      expect((await next.events(actor.userId, 1)).some((event) => event.body.status === 'unknown')).toBe(false);
     });
-    await sweep!;
-    expect((await db.select().from(chattyRuns).where(eq(chattyRuns.id, request.id)))[0]!.status).toBe(
-      'cancelled',
-    );
-    expect((await store.events(actor.userId, 1)).some((event) => event.body.status === 'unknown')).toBe(
-      false,
-    );
   });
   it('fences cleared generations and deletes encrypted payloads while retaining retry tombstones', async () => {
     const user = await account();
@@ -179,7 +191,7 @@ describe.skipIf(!handle)('Chatty durable lifecycle (isolated MySQL)', () => {
       })),
     };
     return new ChattyCoordinator(
-      { db, keyring: testKeyring(), env: loadTestEnv() },
+      { db: owner.db, keyring: testKeyring(), env: loadTestEnv() },
       {
         inference: inference as never,
         tools: Array.isArray(tool) ? tool : [tool],
@@ -188,44 +200,27 @@ describe.skipIf(!handle)('Chatty durable lifecycle (isolated MySQL)', () => {
       },
     );
   }
-  const tool: ChattyTool = {
-    name: 'test_update',
-    description: 'Change a test setting',
-    capability: 'settings.manage',
-    write: true,
-    confirm: true,
-    parameters: {},
-    parse: (args) => args as Record<string, unknown>,
-    snapshot: async (c) =>
-      (await c.db.select().from(versions).where(eq(versions.name, prefix)).for('update'))[0]?.version ?? null,
-    run: async (c) => {
-      await c.db
-        .insert(versions)
-        .values({ name: prefix, version: 'after', updatedAt: now() })
-        .onDuplicateKeyUpdate({ set: { version: 'after' } });
-      return { value: 'after' };
-    },
-  };
+  const tool = hostTool(() => owner, 'host_test_update', true);
+  const change = () => ({ kind: 'tool_call', name: tool.name, arguments: { id: hostId } });
+  const vip = async () => (await db.select().from(hosts).where(eq(hosts.id, hostId)))[0]!.vip;
+  const actionOf = async (runId: string) =>
+    (await db.select().from(chattyActions).where(eq(chattyActions.runId, runId)))[0]!;
   async function waitFor(id: string, status: string) {
     await vi.waitFor(
-      async () =>
-        expect((await db.select().from(chattyRuns).where(eq(chattyRuns.id, id)))[0]!.status).toBe(status),
+      async () => expect(await runStatus(id)).toBe(status),
       { timeout: 5000, interval: 20 },
     );
   }
-  it('ticks with one plain read and no scheduler transaction while nothing is queued, running or waiting', async () => {
+  it('ticks without a command or a database read while nothing is queued, running or waiting', async () => {
     const co = coordinator(tool, []);
-    const others = await db
-      .select({ id: chattyRuns.id })
-      .from(chattyRuns)
-      .where(inArray(chattyRuns.status, ['queued', 'running', 'waiting_input', 'waiting_confirmation']));
-    if (others.length) return; // another user's live run in this shared database: the peek correctly falls through
     const claim = vi.spyOn(co.store, 'claim');
     const transaction = vi.spyOn(db, 'transaction');
+    const select = vi.spyOn(db, 'select');
     try {
       await co.tick();
       expect(claim).not.toHaveBeenCalled();
       expect(transaction).not.toHaveBeenCalled();
+      expect(select).not.toHaveBeenCalled();
       // Submitting through the coordinator's store wakes the idle scheduler at once.
       const request = await co.store.submit(actor, input('Hallo'));
       await co.tick();
@@ -234,6 +229,7 @@ describe.skipIf(!handle)('Chatty durable lifecycle (isolated MySQL)', () => {
     } finally {
       claim.mockRestore();
       transaction.mockRestore();
+      select.mockRestore();
     }
   });
   it('stores only verified answer elements and gives an unverifiable reference one correction turn', async () => {
@@ -328,13 +324,11 @@ describe.skipIf(!handle)('Chatty durable lifecycle (isolated MySQL)', () => {
   it('resolves host buttons from real rows and never for internal or unknown hosts', async () => {
     const visible = `${prefix}.example.com`;
     const internal = `${prefix}-runner.internal`;
-    const insert = (fqdn: string, internalRole: string | null) =>
-      db.insert(hosts).values({ fqdn, internalRole, apiKey: randomBytes(32).toString('hex'), engines: 'codex', status: 'active', secure: 1, createdAt: now(), updatedAt: now() });
-    await insert(visible, null);
-    await insert(internal, 'chatty');
+    const id = await insertHost(visible);
+    await insertHost(internal, 'chatty');
+    await owner.sync();
     try {
-      const id = (await db.select({ id: hosts.id }).from(hosts).where(eq(hosts.fqdn, visible)))[0]!.id;
-      const lookups = databaseLookups({ db, keyring: testKeyring(), env: loadTestEnv(), actor } as ToolContext);
+      const lookups = databaseLookups({ db: owner.db, keyring: testKeyring(), env: loadTestEnv(), actor } as ToolContext);
       const { elements, rejected } = await resolveElements(
         [
           { type: 'link', kind: 'host', ref: visible.toUpperCase() },
@@ -356,63 +350,49 @@ describe.skipIf(!handle)('Chatty durable lifecycle (isolated MySQL)', () => {
     }
   });
   it('requires a concrete confirmation and records the domain change with its receipt atomically', async () => {
-    await db.delete(versions).where(eq(versions.name, prefix));
-    const co = coordinator(tool, [{ kind: 'tool_call', name: tool.name, arguments: {} }]);
+    const co = coordinator(tool, [change()]);
     const request = await store.submit(actor, input('Ändern'));
     await co.tick();
     await waitFor(request.id, 'waiting_confirmation');
-    const action = (await db.select().from(chattyActions).where(eq(chattyActions.runId, request.id)))[0]!;
-    expect(await db.select().from(versions).where(eq(versions.name, prefix))).toEqual([]);
+    const action = await actionOf(request.id);
+    expect(await vip()).toBe(0);
     await expect(co.decide(other, action.id, true, 1)).rejects.toThrow();
     await co.decide(actor, action.id, true, 1);
     await co.tick();
     await waitFor(request.id, 'succeeded');
-    expect((await db.select().from(versions).where(eq(versions.name, prefix)))[0]!.version).toBe('after');
-    expect((await db.select().from(chattyActions).where(eq(chattyActions.id, action.id)))[0]!.status).toBe(
-      'succeeded',
-    );
+    expect(await vip()).toBe(1);
+    expect((await actionOf(request.id)).status).toBe('succeeded');
     await expect(co.decide(actor, action.id, true, 1)).rejects.toThrow();
   });
   it('rejects a confirmed mutation when its target changed after preparation', async () => {
-    await db.delete(versions).where(eq(versions.name, prefix));
-    const co = coordinator(tool, [{ kind: 'tool_call', name: tool.name, arguments: {} }]);
+    const run = vi.spyOn(tool, 'run');
+    const co = coordinator(tool, [change()]);
     const request = await store.submit(actor, input('Ändern'));
     await co.tick();
     await waitFor(request.id, 'waiting_confirmation');
-    await db.insert(versions).values({ name: prefix, version: 'concurrent', updatedAt: now() });
-    const action = (await db.select().from(chattyActions).where(eq(chattyActions.runId, request.id)))[0]!;
-    await co.decide(actor, action.id, true, 1);
+    await setVip(owner, hostId, 2);
+    await co.decide(actor, (await actionOf(request.id)).id, true, 1);
     await co.tick();
     await waitFor(request.id, 'failed');
-    expect((await db.select().from(versions).where(eq(versions.name, prefix)))[0]!.version).toBe(
-      'concurrent',
-    );
-    expect((await db.select().from(chattyActions).where(eq(chattyActions.id, action.id)))[0]!.status).toBe(
-      'failed',
-    );
+    expect(run).not.toHaveBeenCalled();
+    run.mockRestore();
+    expect(await vip()).toBe(2);
+    expect((await actionOf(request.id)).status).toBe('failed');
   });
-  it('rolls back a failed mutation and keeps its receipt separate from success', async () => {
-    const broken = {
-      ...tool,
-      confirm: false,
-      run: async (c: Parameters<ChattyTool['run']>[0]) => {
-        await c.db.update(versions).set({ version: 'rolled-back' }).where(eq(versions.name, prefix));
-        throw new Error('failure after write');
-      },
-    };
-    const co = coordinator(broken, [{ kind: 'tool_call', name: tool.name, arguments: {} }]);
+  it('rolls back a failed mutation and never records a success for it', async () => {
+    const broken = hostTool(() => owner, tool.name, false, async () => {
+      throw new Error('failure after write');
+    });
+    const co = coordinator(broken, [change()]);
     const request = await store.submit(actor, input('Ändern'));
     await co.tick();
     await waitFor(request.id, 'failed');
-    expect((await db.select().from(versions).where(eq(versions.name, prefix)))[0]!.version).toBe(
-      'concurrent',
-    );
-    expect(
-      await db
-        .select()
-        .from(chattyActions)
-        .where(and(eq(chattyActions.runId, request.id), eq(chattyActions.status, 'succeeded'))),
-    ).toEqual([]);
+    expect(await vip()).toBe(0);
+    expect(owner.runtime.state.snapshot().table('hosts').get(hostId)!.vip).toBe(0);
+    // The tool had started, so the receipt does not claim to know that nothing happened.
+    expect((await actionOf(request.id)).status).toBe('unknown');
+    const receipts = (await store.events(actor.userId, 1)).filter((e) => e.kind === 'result');
+    expect(receipts.map((e) => e.body.outcome)).toEqual(['unknown']);
   });
   it('persists seen-available across subsequent access loss', async () => {
     const user = await account();
@@ -424,7 +404,7 @@ describe.skipIf(!handle)('Chatty durable lifecycle (isolated MySQL)', () => {
     expect(await co.status(user.userId)).toMatchObject({ visible: true, ready: false });
   });
   it('authors a real fleet skill after a complete manager read, and fences partial replacements', async () => {
-    const manager = (await new SkillsService(db).find('skill-manager'))!;
+    const manager = (await new SkillsService(owner.db).find('skill-manager'))!;
     const manifest = '# Test\n' + 'Complete original section.\n'.repeat(400);
     const call = (name: string, args: Record<string, unknown>) => ({
       kind: 'tool_call',
@@ -440,7 +420,7 @@ describe.skipIf(!handle)('Chatty durable lifecycle (isolated MySQL)', () => {
     try {
       await co.tick();
       await waitFor(first.id, 'succeeded');
-      const saved = (await new SkillsService(db).find(prefix))!;
+      const saved = (await new SkillsService(owner.db).find(prefix))!;
       expect(saved.manifest).toBe(manifest);
       // A later replacement reads only the first window of this long skill.
       responses.push(call('skills_search', { query: prefix }));
@@ -457,7 +437,7 @@ describe.skipIf(!handle)('Chatty durable lifecycle (isolated MySQL)', () => {
       const second = await store.submit(actor, input('Ändere den Skill'));
       await co.tick();
       await waitFor(second.id, 'succeeded');
-      expect((await new SkillsService(db).find(prefix))!.manifest).toBe(manifest);
+      expect((await new SkillsService(owner.db).find(prefix))!.manifest).toBe(manifest);
       expect(
         (await store.events(actor.userId, 1)).some((e) =>
           String(e.body.text).includes('complete current document'),
@@ -469,8 +449,8 @@ describe.skipIf(!handle)('Chatty durable lifecycle (isolated MySQL)', () => {
     }
   });
   it('keeps hidden MCP credentials when patching public configuration fields', async () => {
-    const service = new ClientConfigService(db);
-    const ctx = { db, keyring: testKeyring(), env: loadTestEnv(), actor } as ToolContext;
+    const service = new ClientConfigService(owner.db);
+    const ctx = { db: owner.db, keyring: testKeyring(), env: loadTestEnv(), actor } as ToolContext;
     const tools = administrationTools();
     try {
       await service.store(

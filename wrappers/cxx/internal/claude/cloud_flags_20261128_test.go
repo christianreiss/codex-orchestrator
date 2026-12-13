@@ -44,7 +44,7 @@ func TestCloudSessionFlagsAreRefused(t *testing.T) {
 }
 
 func TestCloudSessionFlagRefusalMessage(t *testing.T) {
-	_, _, err := prepareRuntimeAuthSettingsForCLI([]string{"--cloud", "x"}, "claude")
+	_, _, _, err := prepareRuntimeAuthSettingsFile([]string{"--cloud", "x"}, "claude")
 	if err == nil || !strings.Contains(err.Error(), "--cloud") || !strings.Contains(err.Error(), "Anthropic infrastructure") {
 		t.Fatalf("unexpected error: %v", err)
 	}

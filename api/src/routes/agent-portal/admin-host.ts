@@ -1,8 +1,5 @@
 import { stageUpdate } from '../../control-plane/state/rows.js';
 import {ownerRuntimeFor,mutateOwnerState,withOwnerBackgroundScope} from '../../control-plane/state/runtime.js';
-import {legacyDrainFor} from '../../control-plane/legacy-drain.js';
-import { and, eq, gt } from 'drizzle-orm';
-import { agentSessions, providerAccountSessions } from '../../db/schema.js';
 import { AgentCoordination } from '../../services/agent-coordination/index.js';
 import { NativeStopService } from '../../services/native-stop.js';
 import { activityInputSchema } from '../../services/agent-activity.js';
@@ -165,10 +162,7 @@ export async function registerAgentPortalAdminHostRoutes(
     const engine = parseEngine(body.engine);
     assertHostEngineEnabled(host, engine, await readFleetEngineState(ctx.db));
     const owner = ownerRuntimeFor(ctx.db);
-    const [providerLease] = body.provider_session_id ? owner ? owner.state.snapshot().table('providerAccountSessions').by('hostId',host.id).filter(row=>row.id===body.provider_session_id&&row.engine===engine&&(row.ownershipMode==='connection'||Date.parse(row.expiresAt)>Date.now())) : await ctx.db.select().from(providerAccountSessions).where(and(
-      eq(providerAccountSessions.id, body.provider_session_id), eq(providerAccountSessions.hostId, host.id),
-      eq(providerAccountSessions.engine, engine), gt(providerAccountSessions.expiresAt, new Date().toISOString()),
-    )) : [];
+    const [providerLease] = body.provider_session_id ? owner.state.snapshot().table('providerAccountSessions').by('hostId',host.id).filter(row=>row.id===body.provider_session_id&&row.engine===engine&&(row.ownershipMode==='connection'||Date.parse(row.expiresAt)>Date.now())) : [];
     if (body.provider_session_id && !providerLease) throw new ForbiddenError('Provider account lease is unavailable');
     const sessionId = body.session_id ?? randomUUID();
     const bridgeToken = body.bridge_token ?? randomBytes(32).toString('base64url');
@@ -236,7 +230,7 @@ export async function registerAgentPortalAdminHostRoutes(
     }
     if (providerLease) {
       // Serialize registration retries before attaching the immutable account binding.
-      if(owner)await mutateOwnerState(owner,{kind:'session.provider.bind',payload:{sessionId,providerSessionId:providerLease.id},prepare(command){
+      await mutateOwnerState(owner,{kind:'session.provider.bind',payload:{sessionId,providerSessionId:providerLease.id},prepare(command){
         const registered=command.draft.table('agentSessions').get(sessionId),lease=command.draft.table('providerAccountSessions').get(providerLease.id);
         // A live account switch (binding generation > 1) legitimately moves the session's account.
         const moved=(lease?.bindingGeneration??1)>1;
@@ -244,14 +238,6 @@ export async function registerAgentPortalAdminHostRoutes(
         if(registered.providerAccountId!==lease.accountId||registered.providerSessionId!==lease.id)stageUpdate(command,'agentSessions',sessionId,{providerAccountId:lease.accountId,providerSessionId:lease.id});
         return null;
       }});
-      else await ctx.db.transaction(async tx => {
-        const [registered] = await tx.select().from(agentSessions).where(and(
-          eq(agentSessions.id, sessionId), eq(agentSessions.hostId, host.id), eq(agentSessions.engine, engine),
-        )).for('update');
-        if (!registered || (registered.providerAccountId && registered.providerAccountId !== providerLease.accountId && (providerLease.bindingGeneration ?? 1) <= 1))
-          throw new ForbiddenError('Provider account binding changed');
-        await tx.update(agentSessions).set({ providerAccountId: providerLease.accountId, providerSessionId: providerLease.id }).where(eq(agentSessions.id, sessionId));
-      });
     }
     const coordination = new AgentCoordination(ctx.db, ctx.env, ctx.keyring, messaging);
     let scopeContext: Record<string, unknown> | null = null;
@@ -305,8 +291,6 @@ export async function registerAgentPortalAdminHostRoutes(
     const id = stringParam(req.params, 'id');
     const body = z.object({ protocol: z.literal(1), instance_id: z.guid(), report: z.object({ request_id: z.guid(), status: z.enum(['accepted', 'exited', 'refused']) }).strict().optional() }).strict().parse(req.body);
     const token = requireBridgeToken(req);
-    const owner = ownerRuntimeFor(ctx.db);
-    if (owner && !body.report) legacyDrainFor(owner)?.renew('session', id, token, {instanceId: body.instance_id});
     const controls = new NativeStopService(ctx.db);
     if (!body.report && !(await portal.isEnabled()) && await messaging.isEnabled()) {
       // Messaging delivery also needs the native instance. Stop orders belong to the portal.
@@ -424,8 +408,7 @@ export async function registerAgentPortalAdminHostRoutes(
         // Commit claim/presence reconciliation before acknowledging exit. The
         // owner worker dispatches persisted scope events; an unrelated backlog
         // must not consume the terminal request's bounded cleanup budget.
-        if (ownerRuntimeFor(ctx.db)) await withOwnerBackgroundScope(() => coordination.reconcileOwned());
-        else await coordination.tick();
+        await withOwnerBackgroundScope(() => coordination.reconcileOwned());
       }
     }
     return {

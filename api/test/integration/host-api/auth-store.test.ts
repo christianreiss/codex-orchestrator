@@ -438,7 +438,12 @@ describe('POST /auth command=retrieve quota lane shaping', () => {
         verificationCheckedAt: canonicalStamp,
         verificationReason: null,
         engine: 'codex',
+        accountId: null,
+        generation: 1,
       },
+    ]);
+    db.tables.set(authCanonicalHeads, [
+      { engine: 'codex', payloadId: 41, generation: 1, updatedAt: canonicalStamp },
     ]);
     const envWithRunner = {
       ...baseEnv,
@@ -712,6 +717,7 @@ describe('POST /auth command=retrieve quota lane shaping', () => {
         verificationCheckedAt: stamp,
         verificationReason: 'provider rejected token',
         engine: 'claude',
+        accountId: null,
         generation: 4,
       },
     ]);

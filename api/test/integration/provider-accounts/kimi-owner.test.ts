@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import mysql from 'mysql2/promise';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { eq } from 'drizzle-orm';
@@ -14,6 +15,8 @@ import {
 } from '../../../src/db/schema.js';
 import type { Database } from '../../../src/db/client.js';
 import { getTestDb, readDbConfig } from '../../helpers/test-db.js';
+import { removeHosts, seedHosts } from '../../helpers/host-rows.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { createRunnerValidationService } from '../../../src/services/runner-validation.js';
 import { createPooledAuthStoreService } from '../../../src/services/pooled-auth-store.js';
@@ -24,11 +27,13 @@ import { decrypt, encrypt } from '../../../src/security/secret-box.js';
 import type { RunnerClient, RunnerVerifyResult } from '../../../src/services/runner-client.js';
 
 const handle = await getTestDb();
+const bound = handle && await sqlOwner(handle.db);
 describe.skipIf(!handle)('Kimi fenced OAuth owner on MySQL', () => {
   const db = handle?.db as Database;
+  const owned = bound?.db as typeof db;
   const keyring = testKeyring();
-  const validation = createRunnerValidationService({ db, keyring });
-  const accounts = new ProviderAccountsService(db, keyring);
+  const validation = createRunnerValidationService({ db: owned, keyring });
+  const accounts = new ProviderAccountsService(owned, keyring);
   const otherPools: mysql.Pool[] = [];
   let verdict: RunnerVerifyResult;
   let spendCount = 0;
@@ -47,7 +52,7 @@ describe.skipIf(!handle)('Kimi fenced OAuth owner on MySQL', () => {
       return verdict;
     },
   };
-  const store = createPooledAuthStoreService({ db, keyring, runnerValidation: validation, runner });
+  const store = createPooledAuthStoreService({ db: owned, keyring, runnerValidation: validation, runner });
   const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
     new Response(JSON.stringify(body), {
       status,
@@ -73,7 +78,7 @@ describe.skipIf(!handle)('Kimi fenced OAuth owner on MySQL', () => {
     spendCount++;
     return renewal();
   };
-  const owner = (connection: Database = db) =>
+  const owner = (connection: Database = owned) =>
     createKimiAuthOwner({ db: connection, keyring, runner, fetchImpl: request });
   const auth = (tag = 'original', lifetime = 500) => ({
     kimi_code: {
@@ -101,14 +106,21 @@ describe.skipIf(!handle)('Kimi fenced OAuth owner on MySQL', () => {
     expect(JSON.stringify(result.auth)).not.toContain('fixture-original-refresh-token');
     return result.account_id!;
   };
-  const lease = async (accountId: number) => {
-    await accounts.acquire(1, 'kimi', 'fixture-scope', 'fixture-session', 95, accountId);
+  /** A running launch: its lease and the wrapper's stream that keeps the lease live. */
+  const attached: Array<() => void> = [];
+  const lease = async (accountId: number, mode: 'connection' | 'timed' = 'connection') => {
+    await accounts.acquire(1, 'kimi', 'fixture-scope', 'fixture-session', 95, accountId, mode);
+    if (mode === 'connection')
+      attached.push(bound!.presence.attach({
+        connectionId: randomUUID(), hostId: 1, username: 'root', scope: { topic: 'provider', provider_session_id: 'fixture-session' },
+      }).detach);
     return { accountId, sourceHostId: 1, sessionId: 'fixture-session' };
   };
   const refreshState = async (accountId: number) =>
     (await db.select().from(kimiAuthRefreshState).where(eq(kimiAuthRefreshState.accountId, accountId)))[0]!;
   const head = (accountId: number) => validation.resolveCanonicalPayload('kimi', accountId);
   const cleanup = async () => {
+    for (const detach of attached.splice(0)) detach();
     await db.delete(kimiAuthRefreshState);
     await db.delete(providerAccountSessions);
     await db.delete(authCanonicalHeads);
@@ -118,6 +130,8 @@ describe.skipIf(!handle)('Kimi fenced OAuth owner on MySQL', () => {
     await db.delete(authPayloads);
     await db.delete(providerAccounts);
     await db.delete(logs);
+    await seedHosts(db, 1, 2);
+    await bound!.sync();
   };
   beforeEach(async () => {
     await cleanup();
@@ -129,23 +143,22 @@ describe.skipIf(!handle)('Kimi fenced OAuth owner on MySQL', () => {
   afterAll(async () => {
     await cleanup();
     await Promise.all(otherPools.map((pool) => pool.end()));
+    await removeHosts(db, 1, 2);
+    bound!.close();
     await handle!.pool.end();
   });
 
-  it('serializes two API pools and returns one successor for the same observed generation', async () => {
+  it('serializes two concurrent renewals and returns one successor for the same observed generation', async () => {
     const accountId = await enroll();
     const input = await lease(accountId);
     const base = (await head(accountId))!;
-    const pool = mysql.createPool(readDbConfig()!);
-    otherPools.push(pool);
-    const secondDb = drizzle(pool, { schema, mode: 'default' }) as Database;
     renewal = async () => {
       await new Promise((resolve) => setTimeout(resolve, 80));
       return json(replacement());
     };
     const results = await Promise.all([
       owner().ensureFresh({ ...input, refreshIfGeneration: base.generation! }),
-      owner(secondDb).ensureFresh({ ...input, refreshIfGeneration: base.generation! }),
+      owner().ensureFresh({ ...input, refreshIfGeneration: base.generation! }),
     ]);
     expect(spendCount).toBe(1);
     expect(results[0].canonical_generation).toBe(base.generation! + 1);
@@ -205,6 +218,7 @@ describe.skipIf(!handle)('Kimi fenced OAuth owner on MySQL', () => {
         updatedAt: new Date(0).toISOString(),
       })
       .onDuplicateKeyUpdate({ set: { state: 'refreshing', attemptId: 'lost-owner', responseEnc: null } });
+    await bound!.sync();
     for (let attempt = 0; attempt < 2; attempt++)
       await expect(owner().ensureFresh({ accountId })).rejects.toMatchObject({
         code: 'kimi_refresh_uncertain',
@@ -233,6 +247,7 @@ describe.skipIf(!handle)('Kimi fenced OAuth owner on MySQL', () => {
         ),
       })
       .where(eq(kimiAuthRefreshState.accountId, accountId));
+    await bound!.sync();
     const result = await owner().ensureFresh({ accountId });
     expect(result.canonical_generation).toBe(base.generation! + 1);
     expect(selectKimiCredential(result.auth, true)?.access).toBe(replacement('captured').access_token);
@@ -301,9 +316,9 @@ describe.skipIf(!handle)('Kimi fenced OAuth owner on MySQL', () => {
     expect((await refreshState(accountId)).responseEnc).toMatch(/^sbox:v1/);
   });
 
-  it('rejects expired or foreign sessions before reactive renewal and never revives an expired lease', async () => {
+  it('rejects expired or foreign sessions before reactive renewal and never revives an expired or abandoned lease', async () => {
     const accountId = await enroll();
-    const input = await lease(accountId);
+    const input = await lease(accountId, 'timed');
     const generation = (await head(accountId))!.generation!;
     await expect(
       owner().ensureFresh({ ...input, sourceHostId: 2, refreshIfGeneration: generation }),
@@ -312,10 +327,17 @@ describe.skipIf(!handle)('Kimi fenced OAuth owner on MySQL', () => {
       .update(providerAccountSessions)
       .set({ expiresAt: new Date(Date.now() - 1).toISOString() })
       .where(eq(providerAccountSessions.id, input.sessionId));
+    await bound!.sync();
     await expect(owner().ensureFresh({ ...input, refreshIfGeneration: generation })).rejects.toMatchObject({
       status: 404,
     });
     await expect(accounts.heartbeat(1, 'kimi', input.sessionId)).rejects.toMatchObject({ status: 404 });
+    expect(spendCount).toBe(0);
+    // A connection-owned lease is live while the wrapper's stream is, not until a time.
+    await accounts.release(1, 'kimi', input.sessionId);
+    const connected = await lease(accountId);
+    attached.pop()!();
+    await expect(owner().ensureFresh({ ...connected, refreshIfGeneration: generation })).rejects.toMatchObject({ status: 404 });
     expect(spendCount).toBe(0);
   });
 
@@ -348,6 +370,7 @@ describe.skipIf(!handle)('Kimi fenced OAuth owner on MySQL', () => {
       .update(kimiAuthRefreshState)
       .set({ state: 'uncertain', errorCode: 'transport_outcome_unknown' })
       .where(eq(kimiAuthRefreshState.accountId, accountId));
+    await bound!.sync();
     await expect(
       store.storeCandidate({
         engine: 'kimi',
@@ -402,6 +425,7 @@ describe.skipIf(!handle)('Kimi fenced OAuth owner on MySQL', () => {
       .update(kimiAuthRefreshState)
       .set({ responseEnc: encrypt('fixture-captured-response', keyring) })
       .where(eq(kimiAuthRefreshState.accountId, accountId));
+    await bound!.sync();
     await accounts.release(1, 'kimi', input.sessionId);
     expect((await accounts.get(accountId)).state).toBe('removed');
     expect(
@@ -418,11 +442,12 @@ describe.skipIf(!handle)('Kimi fenced OAuth owner on MySQL', () => {
     const accountId = await enroll();
     const pool = mysql.createPool({ ...readDbConfig()!, connectionLimit: 1 });
     otherPools.push(pool);
-    const limited = drizzle(pool, { schema, mode: 'default' }) as Database;
+    const limited = await sqlOwner(drizzle(pool, { schema, mode: 'default' }) as Database);
     expect(
-      (await owner(limited).ensureFresh({ accountId, deadlineMs: 1500 })).canonical_generation,
+      (await owner(limited.db).ensureFresh({ accountId, deadlineMs: 1500 })).canonical_generation,
     ).toBeGreaterThan(1);
     expect(spendCount).toBe(1);
+    limited.close();
   });
 
   it('requires the runner lifetime buffer without repeatedly spending a short-lived successor', async () => {

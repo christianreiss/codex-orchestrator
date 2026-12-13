@@ -37,7 +37,6 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/maintenance"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/managedfile"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/memoryrouting"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/observability/tracing"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/orchestrator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/summary"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/ui"
@@ -168,29 +167,6 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 		logger = slog.Default()
 	}
 
-	// Optional tracing, off unless CXX_OTEL_TRACES_ENABLED is set. Scoped to a
-	// lifecycle so `clx cron`, `clx update` and friends pay nothing. Registered
-	// first so its defers unwind last: the run span closes after the auth
-	// session, and the flush happens after that. Neither defer touches exitCode
-	// or retErr — they only read the settled values.
-	stopTracing := tracing.Init(ctx, tracing.Options{
-		Engine:  "claude",
-		Version: currentWrapperVersion(opts, cfg),
-		Logger:  logger,
-	})
-	defer stopTracing()
-	ctx, runSpan := tracing.Start(ctx, "cxx.lifecycle.run",
-		tracing.String("wrapper.engine", "claude"),
-		tracing.Bool("wrapper.headless", opts.Headless),
-		tracing.Bool("wrapper.minimal", opts.Minimal),
-		tracing.Bool("wrapper.resumed", opts.Resumed),
-	)
-	defer func() {
-		runSpan.SetInt("wrapper.exit_code", exitCode)
-		runSpan.Fail(retErr)
-		runSpan.End()
-	}()
-
 	// Refuse a cloned or mis-deployed host before acquiring a run lock or
 	// making any orchestrator request. PreExec repeats this immediately before
 	// spawning Claude as defense-in-depth.
@@ -247,7 +223,6 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 	} else {
 		defer lock.Release()
 	}
-	runSpan.SetBool("wrapper.concurrent", concurrent)
 
 	client, err := orchestrator.New(orchestrator.Options{
 		BaseURL:       cfg.Orchestrator.BaseURL,
@@ -944,16 +919,9 @@ func startProgress(ctx context.Context, opts Options, logger *slog.Logger, topic
 // candidate, no digest, and no auth block applied. The auth response comes back
 // nil and the error return carries only the bundle/content outcome, so a caller
 // that never asked about credentials cannot be told anything about them.
-func bootstrap(
-	ctx context.Context, client *orchestrator.Client, logger *slog.Logger,
-	concurrent bool, authPath string, includeAuth bool,
-) (*orchestrator.AuthRetrieveResponse, error, bool, summary.ResourceSync, summary.ResourceSync, summary.ResourceSync, *orchestrator.FleetSessions) {
-	return bootstrapWithProgress(ctx, client, logger, concurrent, authPath, includeAuth, nil)
-}
-
-// bootstrapWithProgress is bootstrap with an in-flight progress line that is
-// cleared as soon as the network exchange returns, before any apply step can
-// print its own notice.
+//
+// progress is an in-flight progress line that is cleared as soon as the network
+// exchange returns, before any apply step can print its own notice.
 func bootstrapWithProgress(
 	ctx context.Context, client *orchestrator.Client, logger *slog.Logger,
 	concurrent bool, authPath string, includeAuth bool, progress *ui.Progress, launchArgs ...[]string,
@@ -1010,12 +978,6 @@ func bootstrapWithProgress(
 		unresolved := errors.New(orchestrator.UnresolvedUploadMessage)
 		return &orchestrator.AuthRetrieveResponse{Status: "offline", Message: unresolved.Error()}, unresolved, false, summary.ResourceSync{}, summary.ResourceSync{}, summary.ResourceSync{}, nil
 	}
-
-	ctx, bootSpan := tracing.Start(ctx, "cxx.lifecycle.bootstrap",
-		tracing.String("wrapper.engine", "claude"),
-		tracing.Bool("wrapper.concurrent", concurrent),
-	)
-	defer bootSpan.End()
 
 	authSnapshot := claude.AuthSnapshot{Path: authPath}
 	digest := ""
@@ -1123,13 +1085,6 @@ func bootstrapWithProgress(
 			}
 		}
 
-		// The live sync path. Attributes stay at the shape of the exchange —
-		// whether a candidate was offered, what status came back — because the
-		// request body and the response both carry credentials.
-		bctx, syncSpan := tracing.Start(bctx, "cxx.sync.bootstrap",
-			tracing.String("wrapper.engine", "claude"),
-			tracing.Bool("wrapper.auth_candidate_offered", bundleCandidateSent),
-		)
 		var includeContent *bool
 		if skipContent {
 			includeContent = new(bool)
@@ -1154,12 +1109,6 @@ func bootstrapWithProgress(
 		if berr == nil && resp != nil && resp.Auth != nil {
 			settleRejectedCanonical(ctx, logger, rejectedCanonicalWithout(candidate, rejectedCanonical), resp.Auth)
 		}
-		if berr != nil {
-			syncSpan.Fail(berr)
-		} else if resp != nil && resp.Auth != nil {
-			syncSpan.SetString("wrapper.auth_status", resp.Auth.Status)
-		}
-		syncSpan.End()
 		releaseBundleUpload()
 
 		// A failed head may differ from the still-runnable local login. Only
@@ -1318,7 +1267,7 @@ func bootstrapWithProgress(
 		// Claude-native collections (subagents / commands / output-styles).
 		// Folded into configSync for the boot-screen "config" dot; writes are
 		// manifest-tracked and never touch user-authored files in those dirs.
-		updated, err := applyClaudeArtifactsResult(ctx, resp.ClaudeArtifacts, logger)
+		updated, err := applyClaudeArtifactsResult(resp.ClaudeArtifacts, logger)
 		configSync.Updated = configSync.Updated || updated
 		configSync.Err = errors.Join(configSync.Err, err)
 		// Native skills remain the fallback for older servers and configurations
@@ -1409,7 +1358,7 @@ func applyBundleClaudeSkills(ctx context.Context, items []orchestrator.Collectio
 	if items == nil {
 		return summary.ResourceSync{}
 	}
-	updated, err := applyClaudeSkillsResult(ctx, items, logger)
+	updated, err := applyClaudeSkillsResult(items, logger)
 	return summary.ResourceSync{Checked: true, Updated: updated, Err: err}
 }
 
@@ -1902,11 +1851,6 @@ func maybePostRunAuthUpload(client *orchestrator.Client, logger *slog.Logger, be
 	}
 	logger.Warn("Claude credential sync incomplete; final insecure-session cleanup still applies", "status", status)
 	return status, ui.ToneFail
-}
-
-func postRunAuthUploadAttempt(ctx context.Context, client *orchestrator.Client, logger *slog.Logger, before claude.AuthGeneration, session *claude.AuthSession) (string, ui.Tone) {
-	status, tone, _ := postRunAuthUploadAttemptWithError(ctx, client, logger, before, session)
-	return status, tone
 }
 
 func postRunAuthUploadAttemptWithError(ctx context.Context, client *orchestrator.Client, logger *slog.Logger, before claude.AuthGeneration, session *claude.AuthSession) (string, ui.Tone, error) {

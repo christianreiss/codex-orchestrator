@@ -1,15 +1,13 @@
 /**
  * Smoke tests for the admin-content route registration. We build a thin
- * Fastify app, register the routes against a stubbed Drizzle db, and
+ * Fastify app, register the routes against an in-memory database, and
  * exercise each endpoint via `app.inject()` to verify:
  *
  *   - the route exists at the expected URL + method
  *   - it is gated by `requireAdmin` (401 without an admin context)
  *   - successful responses are wrapped by the envelope plugin
  *
- * The stubbed db only needs to honor the calls the service classes make on
- * the happy paths exercised here. We do not test full DB semantics; the
- * service-level unit tests do that.
+ * We do not test full DB semantics; the service-level unit tests do that.
  */
 import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
@@ -19,55 +17,10 @@ import { requestIdPlugin } from '../../../src/http/plugins/request-id.js';
 import { registerAdminContentRoutes } from '../../../src/routes/admin-content/index.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { ApiError } from '../../../src/http/errors.js';
+import { coordProjects } from '../../../src/db/schema.js';
+import { createDbFake } from '../../helpers/db-fake.js';
 
-interface ChainShape {
-  select?: unknown;
-  insert?: unknown;
-  update?: unknown;
-  delete?: unknown;
-}
-
-/**
- * Build a Drizzle stub. Every builder method returns a thenable that
- * resolves to []. Test cases override via `partial`.
- */
-function emptyResultBuilder(rows: unknown[] = []) {
-  const chain: Record<string, unknown> = {
-    where: () => chain,
-    for: () => chain,
-    orderBy: () => chain,
-    limit: () => chain,
-    innerJoin: () => chain,
-    then: (resolve: (v: unknown[]) => unknown) => Promise.resolve(resolve(rows)),
-  };
-  return chain;
-}
-
-function makeDbStub(partial: Partial<ChainShape> = {}): unknown {
-  const stub = {
-    select: partial.select ?? (() => ({
-      from: () => emptyResultBuilder([]),
-    })),
-    insert: partial.insert ?? (() => ({
-      values: () => ({
-        $returningId: () => Promise.resolve([{ id: 1 }]),
-        then: (r: (v: void) => unknown) => Promise.resolve(r(undefined as unknown as void)),
-      }),
-    })),
-    update: partial.update ?? (() => ({
-      set: () => ({
-        where: () => Promise.resolve(undefined),
-      }),
-    })),
-    delete: partial.delete ?? (() => ({
-      where: () => Promise.resolve(undefined),
-    })),
-    transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback(stub),
-  };
-  return stub;
-}
-
-async function buildApp(overrides: Partial<ChainShape> = {}, options: { withAdmin?: boolean } = {}) {
+async function buildApp(options: { withAdmin?: boolean; tables?: Map<unknown, Record<string, unknown>[]> } = {}) {
   const app = Fastify({ logger: false });
   await app.register(cookie);
   await app.register(requestIdPlugin);
@@ -88,7 +41,7 @@ async function buildApp(overrides: Partial<ChainShape> = {}, options: { withAdmi
   app.decorate('resolveAdmin', vi.fn(async () => null));
 
   const ctx = {
-    db: makeDbStub(overrides) as unknown,
+    db: createDbFake(options.tables) as unknown,
     env: {} as unknown,
     keyring: {} as unknown,
   } as unknown as RouteContext;
@@ -99,7 +52,7 @@ async function buildApp(overrides: Partial<ChainShape> = {}, options: { withAdmi
 
 describe('admin-content routes registration', () => {
   it('gates GET /admin/config behind requireAdmin', async () => {
-    const app = await buildApp({}, { withAdmin: false });
+    const app = await buildApp({ withAdmin: false });
     const r = await app.inject({ method: 'GET', url: '/admin/config' });
     expect(r.statusCode).toBe(401);
     expect(JSON.parse(r.payload)).toMatchObject({ status: 'error', code: 'admin_required' });
@@ -107,7 +60,7 @@ describe('admin-content routes registration', () => {
   });
 
   it('returns "missing" envelope for GET /admin/config when no doc exists', async () => {
-    const app = await buildApp({}, { withAdmin: true });
+    const app = await buildApp({ withAdmin: true });
     const r = await app.inject({ method: 'GET', url: '/admin/config' });
     expect(r.statusCode).toBe(200);
     // The standard formatter spreads object data into root. The handler
@@ -117,7 +70,7 @@ describe('admin-content routes registration', () => {
   });
 
   it('renders TOML from POST /admin/config/render', async () => {
-    const app = await buildApp({}, { withAdmin: true });
+    const app = await buildApp({ withAdmin: true });
     const r = await app.inject({
       method: 'POST',
       url: '/admin/config/render',
@@ -133,7 +86,7 @@ describe('admin-content routes registration', () => {
   });
 
   it('returns a "missing" agents state when no documents exist', async () => {
-    const app = await buildApp({}, { withAdmin: true });
+    const app = await buildApp({ withAdmin: true });
     const r = await app.inject({ method: 'GET', url: '/admin/agents' });
     expect(r.statusCode).toBe(200);
     const body = JSON.parse(r.payload);
@@ -147,24 +100,24 @@ describe('admin-content routes registration', () => {
   });
 
   it('gates rendered AGENTS.md preview behind requireAdmin', async () => {
-    const app = await buildApp({}, { withAdmin: false });
+    const app = await buildApp({ withAdmin: false });
     const r = await app.inject({ method: 'GET', url: '/admin/agents/render?host_id=1' });
     expect(r.statusCode).toBe(401);
     await app.close();
   });
 
   it('returns 401 on /admin/skills without admin', async () => {
-    const app = await buildApp({}, { withAdmin: false });
+    const app = await buildApp({ withAdmin: false });
     const r = await app.inject({ method: 'GET', url: '/admin/skills' });
     expect(r.statusCode).toBe(401);
     await app.close();
   });
 
   it('returns the skills list (managed only, no rows) when admin', async () => {
-    const app = await buildApp({}, { withAdmin: true });
+    const app = await buildApp({ withAdmin: true });
     const r = await app.inject({ method: 'GET', url: '/admin/skills' });
     expect(r.statusCode).toBe(200);
-    // No `skills` rows in the stub, but the unconditional code-derived Skills
+    // No `skills` rows are stored, but the unconditional code-derived Skills
     // are still listed so the admin surface shows what hosts actually receive.
     expect(JSON.parse(r.payload)).toMatchObject({
       status: 'ok',
@@ -182,7 +135,7 @@ describe('admin-content routes registration', () => {
   });
 
   it('lists projects (empty) when admin', async () => {
-    const app = await buildApp({}, { withAdmin: true });
+    const app = await buildApp({ withAdmin: true });
     const r = await app.inject({ method: 'GET', url: '/admin/projects' });
     expect(r.statusCode).toBe(200);
     expect(JSON.parse(r.payload)).toMatchObject({ status: 'ok', projects: [] });
@@ -190,7 +143,7 @@ describe('admin-content routes registration', () => {
   });
 
   it('returns the projects state with default enabled=false', async () => {
-    const app = await buildApp({}, { withAdmin: true });
+    const app = await buildApp({ withAdmin: true });
     const r = await app.inject({ method: 'GET', url: '/admin/projects/state' });
     expect(r.statusCode).toBe(200);
     const body = JSON.parse(r.payload);
@@ -201,7 +154,7 @@ describe('admin-content routes registration', () => {
   });
 
   it('rejects projects/state when enabled flag is missing', async () => {
-    const app = await buildApp({}, { withAdmin: true });
+    const app = await buildApp({ withAdmin: true });
     const r = await app.inject({
       method: 'POST',
       url: '/admin/projects/state',
@@ -214,7 +167,7 @@ describe('admin-content routes registration', () => {
   });
 
   it('returns 503 for /admin/skills/assist (runner unavailable)', async () => {
-    const app = await buildApp({}, { withAdmin: true });
+    const app = await buildApp({ withAdmin: true });
     const r = await app.inject({
       method: 'POST',
       url: '/admin/skills/assist',
@@ -229,7 +182,7 @@ describe('admin-content routes registration', () => {
   });
 
   it('returns 503 for /admin/projects/:slug/assist (runner unavailable)', async () => {
-    const app = await buildApp({}, { withAdmin: true });
+    const app = await buildApp({ withAdmin: true });
     const r = await app.inject({
       method: 'POST',
       url: '/admin/projects/myproj/assist',
@@ -242,7 +195,7 @@ describe('admin-content routes registration', () => {
   });
 
   it('returns 422 when projects/:slug/notes is missing header', async () => {
-    // The handler resolves the project first; we make findBySlug return a row.
+    // The handler resolves the project first.
     const projectRow = {
       id: 1,
       slug: 'myproj',
@@ -253,21 +206,7 @@ describe('admin-content routes registration', () => {
       updatedAt: 'now',
       archivedAt: null,
     };
-    const dbStub = makeDbStub({
-      select: () => ({
-        from: () => emptyResultBuilder([projectRow]),
-      }),
-    });
-    const app = Fastify({ logger: false });
-    await app.register(cookie);
-    await app.register(requestIdPlugin);
-    await app.register(envelopePlugin);
-    app.decorate('requireAdmin', async (req: import('fastify').FastifyRequest) => {
-      req.admin = { user: { id: 1 } as never, session: { id: 1 } as never };
-    });
-    app.decorate('resolveAdmin', vi.fn(async () => null));
-    await registerAdminContentRoutes(app, { db: dbStub as unknown, env: {} as unknown, keyring: {} as unknown } as unknown as RouteContext);
-
+    const app = await buildApp({ withAdmin: true, tables: new Map([[coordProjects, [projectRow]]]) });
     const r = await app.inject({
       method: 'POST',
       url: '/admin/projects/myproj/notes',
@@ -280,7 +219,7 @@ describe('admin-content routes registration', () => {
   });
 
   it('rejects DELETE /admin/skills/managed-skill if reserved', async () => {
-    const app = await buildApp({}, { withAdmin: true });
+    const app = await buildApp({ withAdmin: true });
     const r = await app.inject({ method: 'DELETE', url: '/admin/skills/codex-project-coordination' });
     expect(r.statusCode).toBe(409);
     expect(JSON.parse(r.payload)).toMatchObject({ status: 'error', code: 'managed_skill' });
@@ -288,7 +227,7 @@ describe('admin-content routes registration', () => {
   });
 
   it('returns 404 when DELETE /admin/skills/:slug misses', async () => {
-    const app = await buildApp({}, { withAdmin: true });
+    const app = await buildApp({ withAdmin: true });
     const r = await app.inject({ method: 'DELETE', url: '/admin/skills/no-such-skill' });
     expect(r.statusCode).toBe(404);
     expect(JSON.parse(r.payload)).toMatchObject({ status: 'error', code: 'skill_not_found' });

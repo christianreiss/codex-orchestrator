@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 /**
  * The `/admin/overview` handler returns one `ok({...})` literal, and the spec
  * (`docs/interface-api.md`) plus the dashboard's `OverviewResponse` describe it
- * by hand. `docs/API.md` is a route catalogue and carries no payload keys. All three drifted
+ * by hand. All drifted
  * onto keys the literal never produced (`has_canonical_auth`, `seed_required`,
  * `seed_reasons`, `tokens_day`/`tokens_week`/`tokens_month`), so the client type
  * invited reads that are always `undefined`. The route's path is covered

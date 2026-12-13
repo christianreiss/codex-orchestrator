@@ -48,7 +48,6 @@ describe('owned API metadata', () => {
       expect((await versions.summary(engine)).engine).toBe(engine);
       expect(await makeOpenAiKillSwitch(f.db, `${engine}_api_disabled`, engine, engine === 'kimi').isDisabled()).toBe(engine === 'kimi');
     }
-    expect(await versions.setting('missing')).toBeNull();
     expect(await versions.flag('missing', true)).toBe(true);
     expect((await listApiSurfaces(f.db)).map((row) => row.key_count)).toEqual([0, 0, 0, 0]);
     expect(f.select).not.toHaveBeenCalled();
@@ -60,7 +59,7 @@ describe('owned API metadata', () => {
       openaiApiKeys: [{ id: 1, engine: 'codex', isActive: 1 }],
     } as unknown as StateSeed);
     const versions = createVersionSnapshotService({ db: f.db, installationId: null });
-    const routing = createSurfaceRouting(f.db, 3_600_000);
+    const routing = createSurfaceRouting(f.db);
     const kill = makeOpenAiKillSwitch(f.db);
     expect((await versions.summary()).client_version).toBe('1.2.3');
     expect(await routing.backendFor('openai')).toBe('codex');
@@ -77,7 +76,6 @@ describe('owned API metadata', () => {
     draft.upsert('openaiApiKeys', { ...draft.table('openaiApiKeys').get(1)!, isActive: 0 });
     f.state.publish(draft.seal({ epoch: f.epoch, sequence: 1n }));
     expect((await versions.summary()).client_version).toBe('2.3.4');
-    expect(await versions.setting('api_surface_backend_openai')).toBe('grok');
     expect(await versions.flag('openai_api_disabled')).toBe(true);
     expect(await routing.backendFor('openai')).toBe('grok');
     expect(await kill.isDisabled()).toBe(true);
@@ -140,7 +138,6 @@ describe('owned API metadata', () => {
     await expect(kill.isDisabled()).rejects.toThrow('owner lost');
     await expect(versions.summary()).rejects.toThrow('owner lost');
     await expect(versions.flag('x')).rejects.toThrow('owner lost');
-    await expect(versions.setting('x')).rejects.toThrow('owner lost');
     await expect(listApiSurfaces(f.db)).rejects.toThrow('owner lost');
     expect(f.select).not.toHaveBeenCalled();
   });

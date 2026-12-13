@@ -1,7 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { eq } from 'drizzle-orm';
 import type { RouteContext } from './index.js';
-import { hosts } from '../db/schema.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { ENGINES, isEngine, type Engine } from '../util/engine.js';
 import { NotFoundError, ValidationError } from '../http/errors.js';
@@ -41,9 +39,7 @@ export async function registerRtkRoutes(app: FastifyInstance, ctx: RouteContext)
     const id = Number(value);
     if (!Number.isSafeInteger(id) || id <= 0) throw new ValidationError('invalid host id');
     const owner = ownerRuntimeFor(ctx.db);
-    const host = owner
-      ? owner.state.snapshot().hosts.get(id)
-      : (await ctx.db.select().from(hosts).where(eq(hosts.id, id)).limit(1))[0];
+    const host = owner.state.snapshot().hosts.get(id);
     if (!host) throw new NotFoundError('Host not found');
     return host;
   };

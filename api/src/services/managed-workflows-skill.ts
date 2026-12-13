@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
 import type { Database } from '../db/client.js';
 import type { ManagedSkillManifest } from './managed-skills.js';
 import { SettingsService } from './settings.js';
+import { sha256Hex } from '../security/hash.js';
 
 export const WORKFLOWS_MIN_CXX_VERSION = '0.9.111';
 const DESCRIPTION = 'Use workflows to create or execute reusable instructions, join an invited run, resume workflow work, or evaluate and improve a completed work pass.';
@@ -35,7 +35,7 @@ The server records and fences work; the agents execute it within their existing 
    agent_workflow_run_control action coordinator_acquire if no coordinator exists.
    Do not start tasks or perform their external changes before explicit confirmation.
 3. After resume/compaction call agent_self, then agent_workflow_run_current. Reconcile
-   open invitations, membership bindings, coordinator lease and task claims before writes.
+   open invitations, membership bindings, coordination and task claims before writes.
    Several open runs are possible: every write explicitly names run_id.
 4. Keep a stable client_request_id for retries of the same mutation. If its response was
    lost, retry the identical body and UUID before deciding whether the action occurred.
@@ -49,9 +49,9 @@ use POST /admin/workflow-runs/<run_id>/control with action coordinator_recover,
 target_address_id set to your canonical UUID, expected_run_version, an explicit reason
 and a stable client_request_id. This renews membership and coordinator fencing for the
 current authenticated binding; it does not restart tasks or a native session.
-Recovery refuses while that address owns an unexpired claim. Preserve external-effect
-uncertainty: wait for expiry, or have the current coordinator explicitly remove a stale
-non-coordinator member and reconcile the resulting uncertain task. After operator recovery,
+Recovery refuses only while the earlier process is still connected and holds a claim.
+Once it is gone, its unfinished tasks become uncertain: what they started may still run.
+The current coordinator can also remove a stale member. After operator recovery,
 read run_current/run_get again and reconcile uncertain tasks before new execution.
 Successful tasks remain successful. If another member must retain coordination, arrange
 an explicit transfer after recovery. Never substitute a fresh native session.
@@ -139,12 +139,12 @@ never start the task's external changes to discover whether its required source 
 ## Execute tasks
 
 Acquire one executable task with agent_workflow_task_claim action acquire and its
-expected_task_version. The result supplies your claim token/generation and lease. Keep
+expected_task_version. The result supplies your claim token and generation. Keep
 those private; record only sanitized evidence in notes/chat. Independent tasks may run
 in parallel, while a task has one accountable claim owner.
 
-Renew a 30-minute claim within ten minutes and before further external changes. Each
-write carries the current task revision and claim credentials. Claims do not replace
+A claim belongs to your running process and has no timer; action renew only confirms
+that you still hold it, which is worth a call before external changes. Each write carries the current task revision and claim credentials. Claims do not replace
 external-system idempotency, resource claims or the task's authorization. Validate the
 actual execution host; a path on another host is not a shared artifact.
 
@@ -153,7 +153,7 @@ evidence and execution_host. Dependencies consume tasks.<task_id>.outputs.<key> 
 A chat discussion alone changes no task state. A not-applicable task uses action skip
 with its reason. Failed work can retry only through an explicit justified retry.
 
-When a claim expires or external effects are unclear, the task is uncertain. Use claim
+When a claim ends without a result, its task is uncertain. Use claim
 reconcile stage begin, inspect the old process, target state and existing outputs, then
 stage resolve with the recovery claim and evidence. verified_success adopts proven work;
 safe_to_retry requires proof the old execution stopped; still_uncertain preserves doubt.
@@ -161,10 +161,10 @@ Never start a second attempt solely because an agent disappeared or an ACK was l
 
 ## Finish and improve
 
-The coordinator keeps its separate 30-minute lease current. Pause/cancel requests stop
+Coordination belongs to one running process as well. Pause/cancel requests stop
 new claims; they do not terminate an already running external process. Settle attempts
 or document uncertainty before finishing. Transfer coordination to an active member
-explicitly; an expired coordinator may be replaced without restarting its tasks.
+explicitly; an operator replaces a coordinator that is gone, without restarting its tasks.
 
 1. agent_workflow_run_finish records outcome, summary, all goal-criterion assessments,
    structured results and open_items. Success needs all criteria met and supported;
@@ -204,7 +204,7 @@ export function isManagedWorkflowSlug(slug: string) { return ['workflows', 'invi
 export function buildManagedWorkflowSkills(updatedAt: string): ManagedSkillManifest[] {
   return [['workflows', 'Workflows', DESCRIPTION, MANIFEST], ['invite', 'Invite Workflow Collaborators', INVITE_DESCRIPTION, INVITE]].map(([slug, display_name, description, manifest]) => ({
     slug: slug!, display_name: display_name!, description: description!, manifest: manifest!,
-    sha256: createHash('sha256').update(manifest!).digest('hex'), updated_at: updatedAt,
+    sha256: sha256Hex(manifest!), updated_at: updatedAt,
     deleted_at: null, engine: null, uri: `skill://${slug}`, canonical_uri: `skill://${slug}`, managed: true,
   }));
 }

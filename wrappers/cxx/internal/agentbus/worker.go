@@ -71,10 +71,10 @@ type relayDelivery struct {
 }
 
 type relayClient struct {
-	connectionOwned      atomic.Bool
-	stateProtocol        int
+	connectionOwned atomic.Bool
+	// communicator: the signed config routes this host through a communicator.
+	communicator         bool
 	daemon               bool
-	claimPermit          func() (func(), bool)
 	beforeDelivery       func(context.Context, *relayDelivery) (context.Context, func())
 	baseURL              string
 	apiKey               string
@@ -295,8 +295,8 @@ func newRelayClient(cfg *config.Config) (*relayClient, error) {
 	transport := &http.Transport{DialContext: ipv4.PreferDialContext(), TLSClientConfig: tlsConfig, MaxIdleConns: 4, IdleConnTimeout: 45 * time.Second, ResponseHeaderTimeout: 35 * time.Second}
 	return &relayClient{
 		baseURL: strings.TrimRight(cfg.Orchestrator.BaseURL, "/"), apiKey: cfg.Orchestrator.APIKey,
-		stateProtocol: cfg.Orchestrator.CommunicatorStateProtocol,
-		http:          &http.Client{Transport: communicator.Wrap(transport), Timeout: 40 * time.Second, CheckRedirect: httpguard.Redirect},
+		communicator: cfg.Orchestrator.CommunicatorProtocol == communicator.Protocol,
+		http:         &http.Client{Transport: communicator.Wrap(transport), Timeout: 40 * time.Second, CheckRedirect: httpguard.Redirect},
 	}, nil
 }
 
@@ -304,7 +304,7 @@ func (c *relayClient) register(ctx context.Context, username, instanceID, versio
 	var out relayRegistration
 	capabilities := agentportal.RelayCapabilities()
 	capabilities["host_daemon"] = c.daemon
-	if c.stateProtocol == 1 {
+	if c.communicator {
 		capabilities["control_state_protocol"] = 1
 	}
 	err := doJSON(ctx, c.http, c.baseURL, http.MethodPost, "/host/agent-relays/register", map[string]any{
@@ -341,9 +341,10 @@ func (c *relayClient) pollParallel(ctx context.Context, configs map[string]*conf
 		c.connectionOwned.Store(true)
 		return c.pollState(ctx, configs, stderr, loops, state)
 	}
-	if c.connectionOwned.Load() || c.stateProtocol == 1 || communicator.StateRequired(c.baseURL) {
+	if c.communicator || communicator.StateRequired(c.baseURL) {
 		return stateErr
 	}
+	// Without a communicator this relay polls.
 	pollCtx, cancel := context.WithCancel(ctx)
 	heartbeatErr := make(chan error, 1)
 	heartbeatDone := make(chan struct{})
@@ -431,28 +432,12 @@ func (c *relayClient) pollParallel(ctx context.Context, configs map[string]*conf
 // its first empty claim; burst opens another slot before a delivery runs.
 func (c *relayClient) claimLoop(pollCtx context.Context, configs map[string]*config.Config, stderr io.Writer, keep bool, burst func()) error {
 	for pollCtx.Err() == nil {
-		finish := func() {}
-		if c.claimPermit != nil {
-			var allowed bool
-			finish, allowed = c.claimPermit()
-			if !allowed {
-				if !keep {
-					return nil
-				}
-				if !waitContext(pollCtx, time.Second) {
-					return pollCtx.Err()
-				}
-				continue
-			}
-		}
 		claimID := newUUID()
 		var claim relayClaim
 		if err := c.relayPost(pollCtx, "/deliveries/claim", map[string]any{"claim_id": claimID, "wait_seconds": 25}, &claim); err != nil {
-			finish()
 			return err
 		}
 		if claim.Delivery == nil {
-			finish()
 			if !keep {
 				return nil
 			}
@@ -464,7 +449,6 @@ func (c *relayClient) claimLoop(pollCtx context.Context, configs map[string]*con
 		if err := c.processDelivery(pollCtx, configs, claim.Delivery); err != nil {
 			fmt.Fprintln(stderr, "agent messaging delivery", opaqueID(claim.Delivery.MessageID)+":", sanitizedError(err))
 		}
-		finish()
 	}
 	return pollCtx.Err()
 }

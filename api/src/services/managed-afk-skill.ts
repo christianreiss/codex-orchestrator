@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import type { ManagedSkillManifest } from './managed-skills.js';
+import { sha256Hex } from '../security/hash.js';
 
 export const MANAGED_AFK_SKILL_SLUG = 'afk';
 
@@ -83,7 +83,7 @@ export function isManagedAfkSlug(slug: string): boolean {
 export function buildManagedAfkSkill(updatedAt: string): ManagedSkillManifest {
   return {
     slug: MANAGED_AFK_SKILL_SLUG,
-    sha256: createHash('sha256').update(MANIFEST).digest('hex'),
+    sha256: sha256Hex(MANIFEST),
     display_name: 'AFK Portal Relay',
     description: DESCRIPTION,
     manifest: MANIFEST,

@@ -8,9 +8,9 @@ import { createOwnedControlPlane } from '../../../src/control-plane/bootstrap.js
 import { ownerRuntimeFor } from '../../../src/control-plane/state/runtime.js';
 import { ProviderApiKeyService } from '../../../src/services/provider-api-keys.js';
 import { flushProviderKeyTelemetry, recordProviderKeyError } from '../../../src/services/gateway-upstream/telemetry.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { readDbConfig } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 /**
  * Provider API keys through the real owner and MySQL. The unit tier runs the
@@ -59,7 +59,7 @@ describe.skipIf(!config)('provider API keys on real MySQL', () => {
       const [rawA] = await db.select().from(schema.providerApiKeys).where(inArray(schema.providerApiKeys.id, [a.id]));
       expect(rawA!.keyEnc).toMatch(/^sbox:v1/);
       expect(rawA!.keyEnc).not.toContain(keyA);
-      expect(rawA!.keyHash).toBe(sha256(keyA));
+      expect(rawA!.keyHash).toBe(sha256Hex(keyA));
 
       service = await restart();
       const mine = <T extends { id: number }>(rows: T[]) => rows.filter((row) => ids.includes(row.id));
@@ -103,7 +103,7 @@ describe.skipIf(!config)('provider API keys on real MySQL', () => {
         .from(schema.controlPlaneCommandReceipts)
         .where(inArray(schema.controlPlaneCommandReceipts.ownerEpoch, epochs));
       const onDisk = JSON.stringify([ours, receipts], (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
-      for (const secret of [keyA, keyB, keyA2, sha256(keyA), sha256(keyB), sha256(keyA2)]) expect(onDisk).not.toContain(secret);
+      for (const secret of [keyA, keyB, keyA2, sha256Hex(keyA), sha256Hex(keyB), sha256Hex(keyA2)]) expect(onDisk).not.toContain(secret);
       expect(errors).toEqual([]);
     } finally {
       await owner?.close();

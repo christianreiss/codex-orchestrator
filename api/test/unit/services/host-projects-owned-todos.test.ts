@@ -1,47 +1,24 @@
-import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
-import { CommandExecutor } from '../../../src/control-plane/commands.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import { OwnerStateSnapshot, OwnerStateStore, type PreparedOwnerState } from '../../../src/control-plane/state/store.js';
-import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
-import { scopedDatabase } from '../../../src/db/fresh-read.js';
 import { HostProjectsService } from '../../../src/services/host-projects.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
-import { createDbFake } from '../../helpers/db-fake.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
 function fixture(failAudit = false) {
   const now = new Date().toISOString();
-  const seed = { coordProjects: [{ id: 1, slug: 'audit-todos', aboutJson: {}, rosterMarkdown: '',
-    latestEventSeq: 0, recentEvents: [], archivedAt: null, createdAt: now, updatedAt: now }] } as unknown as StateSeed;
-  const raw = createDbFake(new Map([[schema.coordProjects, structuredClone(seed.coordProjects!) as unknown as Record<string, unknown>[]]]));
-  const db = scopedDatabase(raw);
-  const insert = raw.insert.bind(raw);
-  db.insert = (table) => {
+  const project = (id: number, slug: string) => ({ id, slug, aboutJson: {}, rosterMarkdown: '',
+    latestEventSeq: 0, recentEvents: [], archivedAt: null, createdAt: now, updatedAt: now });
+  const memory = memoryOwner({ coordProjects: [project(1, 'audit-todos'), project(2, 'other')] });
+  const insert = memory.fake.insert.bind(memory.fake);
+  memory.fake.insert = (table) => {
     if (failAudit && table === schema.logs) throw new Error('audit persistence failed');
     return insert(table);
   };
-  const state = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed));
-  const deadlines = new DeadlineQueue((error) => { throw error; });
-  let commits = 0;
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state, assertOwner() {}, loseOwner(error) { throw error; }, notificationError(error) { throw error; },
-    committed() { commits++; },
-    persistence: {
-      async receipt() { return undefined; },
-      async record() {},
-      async transaction(run) { await run(raw as unknown as PersistenceTransaction); },
-    },
-  });
-  const owner: OwnerRuntime = { state, deadlines, assertOwner() {}, execute: (command) => executor.execute(command) };
-  bindOwnerRuntime(db, owner);
-  return { db, state, service: new HostProjectsService(db as never), commits: () => commits, close: () => deadlines.close() };
+  return { ...memory, service: new HostProjectsService(memory.db), commits: () => Number(memory.state.revision().sequence) };
 }
 
 describe('host todo facade under the exclusive owner', () => {
-  it('creates, updates, completes, reopens and deletes todos with one audit per command', async () => {
+  it('creates, updates, completes and reopens todos with one audit per command', async () => {
     const h = fixture();
     try {
       const host = { id: 7 } as schema.Host;
@@ -50,12 +27,37 @@ describe('host todo facade under the exclusive owner', () => {
       await h.service.updateTodo('audit-todos', id, { title: 'updated' }, host);
       await h.service.setTodoDone('audit-todos', id, true, host);
       await h.service.setTodoDone('audit-todos', id, false, host);
-      await h.service.deleteTodo('audit-todos', id, host);
-      expect(h.commits()).toBe(5);
-      expect((h.db.tables.get(schema.logs) ?? []).map(row => row.action)).toEqual([
-        'project.todo.create', 'project.todo.update', 'project.todo.done', 'project.todo.done', 'project.todo.delete',
+      expect(h.commits()).toBe(4);
+      expect((h.fake.tables.get(schema.logs) ?? []).map(row => row.action)).toEqual([
+        'project.todo.create', 'project.todo.update', 'project.todo.done', 'project.todo.done',
       ]);
-      expect(h.state.snapshot().table('coordProjectCards').all()[0]?.archivedAt).toBeTruthy();
+      const { todos } = await h.service.projectDetail('audit-todos');
+      expect(todos).toMatchObject([{ id, title: 'updated', done: false }]);
+    } finally { h.close(); }
+  });
+
+  it('rejects a todo without a title and names the field', async () => {
+    const h = fixture();
+    try {
+      const host = { id: 7 } as schema.Host;
+      for (const call of [
+        h.service.createTodo('audit-todos', { detail: 'd' }, host),
+        h.service.updateTodo('audit-todos', 1, { title: '  ' }, host),
+      ]) await expect(call).rejects.toMatchObject({ status: 422, extra: { errors: { title: ['title is required'] } } });
+      expect(h.commits()).toBe(0);
+    } finally { h.close(); }
+  });
+
+  it('reports todo_not_found for a todo of another project', async () => {
+    const h = fixture();
+    try {
+      const host = { id: 7 } as schema.Host;
+      const { todo: { id } } = await h.service.createTodo('audit-todos', { title: 'probe' }, host) as { todo: { id: number } };
+      for (const call of [
+        h.service.updateTodo('other', id, { title: 'stolen' }, host),
+        h.service.setTodoDone('other', id, true, host),
+      ]) await expect(call).rejects.toMatchObject({ status: 404, code: 'todo_not_found' });
+      expect((await h.service.projectDetail('audit-todos')).todos).toMatchObject([{ id, title: 'probe', done: false }]);
     } finally { h.close(); }
   });
 

@@ -12,20 +12,24 @@ import { createOwnedControlPlane } from '../../../src/control-plane/bootstrap.js
 import { ClaudeUsageService } from '../../../src/services/claude-usage.js';
 import { invalidatePaceHistory } from '../../../src/services/quota-pace/history-cache.js';
 import { getTestDb, readDbConfig } from '../../helpers/test-db.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 import { collectPaceInput } from '../../../src/services/quota-pace/inputs.js';
-import { FLAT_24H_RATE, HOUR_MS, buildEnginePace } from '../../../src/services/quota-pace.js';
+import { HOUR_MS, buildEnginePace } from '../../../src/services/quota-pace.js';
+import { FLAT_24H_RATE } from '../../helpers/quota-pace-scenarios.js';
 
 const handle = await getTestDb();
+const owner = handle && await sqlOwner(handle.db);
 describe.skipIf(!handle)('quota pace inputs on MySQL', () => {
   const db = handle?.db as NonNullable<typeof handle>['db'];
+  const owned = owner?.db as typeof db;
   const keyring = testKeyring();
   const ids: number[] = [];
   const now = Date.now();
   const at = (hours: number) => new Date(now + hours * HOUR_MS).toISOString();
   // The design's worked examples are the flat 24 h rate; production reads 72 h weighted by default.
   const flatPace = async (engine: 'claude' | 'codex') =>
-    buildEnginePace({ ...(await collectPaceInput(db, keyring, engine, now)), rate_basis: FLAT_24H_RATE }, null);
+    buildEnginePace({ ...(await collectPaceInput(owned, keyring, engine, now)), rate_basis: FLAT_24H_RATE }, null);
 
   const cleanup = async () => {
     if (!ids.length) return;
@@ -33,10 +37,12 @@ describe.skipIf(!handle)('quota pace inputs on MySQL', () => {
     await db.delete(chatgptUsageSnapshots).where(inArray(chatgptUsageSnapshots.accountId, ids));
     await db.delete(authPayloads).where(inArray(authPayloads.accountId, ids));
     await db.delete(providerAccounts).where(inArray(providerAccounts.id, ids.splice(0)));
+    await owner!.sync();
   };
   beforeEach(cleanup);
   afterAll(async () => {
     await cleanup();
+    owner!.close();
     await handle!.pool.end();
   });
 
@@ -49,12 +55,16 @@ describe.skipIf(!handle)('quota pace inputs on MySQL', () => {
       accountId: id, engine, lastRefresh: created, sha256: 'a'.repeat(64), createdAt: created, body: null, verificationState: 'verified',
     });
     await db.update(providerAccounts).set({ payloadId: Number(payload.insertId) }).where(inArray(providerAccounts.id, [id]));
+    await owner!.sync();
     return id;
   };
-  const claude = (accountId: number, hours: number, weekly: number, resetIn: number) =>
-    db.insert(claudeUsageSnapshots).values({
+  const claude = async (accountId: number, hours: number, weekly: number, resetIn: number) => {
+    const inserted = await db.insert(claudeUsageSnapshots).values({
       accountId, source: 'statusline', sevenDayUsedPercent: weekly, sevenDayResetsAt: at(resetIn), fetchedAt: at(hours), createdAt: at(hours),
     });
+    await owner!.sync();
+    return inserted;
+  };
 
   it('reproduces the worked example from stored change points', async () => {
     const privateId = await enroll('claude', 'Private');
@@ -66,7 +76,7 @@ describe.skipIf(!handle)('quota pace inputs on MySQL', () => {
     await claude(ics, -2, 52, 72);
     await claude(dls, -30, 15, 120);
 
-    const input = await collectPaceInput(db, keyring, 'claude', now);
+    const input = await collectPaceInput(owned, keyring, 'claude', now);
     const byLabel = Object.fromEntries(input.accounts.map((a) => [a.label, a]));
     // The anchor before the lookback is read: DLS is fully covered with a gain of 0.
     expect(byLabel.DLS!.long!.history!.map((r) => r.used)).toEqual([15]);
@@ -84,15 +94,17 @@ describe.skipIf(!handle)('quota pace inputs on MySQL', () => {
 
   it('reads only usable Codex polls and the weekly slot by its length', async () => {
     const id = await enroll('codex', 'Codex');
-    const poll = (hours: number, status: string, weekly: number) =>
-      db.insert(chatgptUsageSnapshots).values({
+    const poll = async (hours: number, status: string, weekly: number) => {
+      await db.insert(chatgptUsageSnapshots).values({
         accountId: id, status, primaryUsedPercent: 5, primaryLimitSeconds: 18000, primaryResetAt: at(2),
         secondaryUsedPercent: weekly, secondaryLimitSeconds: 604800, secondaryResetAt: at(100), fetchedAt: at(hours), nextEligibleAt: at(hours), createdAt: at(hours),
       });
+      await owner!.sync();
+    };
     await poll(-26, 'ok', 30);
     await poll(-5, 'error', 99);
     await poll(-1, 'ok', 42);
-    const input = await collectPaceInput(db, keyring, 'codex', now);
+    const input = await collectPaceInput(owned, keyring, 'codex', now);
     expect(input.accounts[0]!.long!.history!.map((r) => r.used)).toEqual([30, 42]);
     const pace = await flatPace('codex');
     expect(pace.accounts[0]!.long.rate_per_hour).toBeCloseTo(12 / 24, 6);

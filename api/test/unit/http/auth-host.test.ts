@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { makeAuthHostPlugin } from '../../../src/http/plugins/auth-host.js';
 import { createDbFake } from '../../helpers/db-fake.js';
+import { storedRow } from '../../helpers/owner-rows.js';
 import { loadTestEnv } from '../../helpers/test-keyring.js';
 import { hosts as hostsTable, type Host } from '../../../src/db/schema.js';
 import type { Database } from '../../../src/db/client.js';
@@ -12,22 +13,18 @@ import { hashApiKey } from '../../../src/util/api-key-helpers.js';
  * `requireHost` is the trust boundary in front of every wrapper-facing route:
  * which row a presented key resolves to, and whether a resolved host is allowed
  * through, decides who can read and write another machine's auth material. Both
- * halves are pinned here -- including the legacy plaintext `api_key` fallback,
- * whose column host-registration now fills with the *hash*, so the digest itself
- * is a working credential today.
+ * halves are pinned here -- including hosts from before the hash column, whose
+ * plaintext `api_key` the owner keeps only as a digest.
  */
 
 function hostRow(overrides: Partial<Host> = {}): Host {
-  return {
+  return storedRow(hostsTable, {
     id: 7,
     fqdn: 'worker.example.com',
     apiKey: 'sk-codex-some-other-host',
-    apiKeyHash: null,
-    apiKeyEnc: null,
-    status: 'active',
     secure: 1,
     ...overrides,
-  } as Host;
+  });
 }
 
 interface Probe {
@@ -80,12 +77,13 @@ async function probe(
 const KEY = 'sk-codex-live-key';
 
 describe('auth-host key resolution', () => {
-  it('does not reread a recent admission row or scan the fleet after a successful request', async () => {
+  it('reads no table to admit a host with a recent contact', async () => {
     const { app, db } = await buildProbe([hostRow({ apiKeyHash: hashApiKey(KEY), lastContactAt: new Date().toISOString() })]);
     const select = vi.spyOn(db, 'select');
     try {
       expect((await probe(app, { 'x-api-key': KEY })).statusCode).toBe(200);
-      expect(select).toHaveBeenCalledTimes(1);
+      expect(select).not.toHaveBeenCalled();
+      expect(db.updates).toEqual([]);
     } finally { select.mockRestore(); await app.close(); }
   });
   it('resolves a host by api_key_hash and populates req.authHost', async () => {
@@ -138,15 +136,15 @@ describe('auth-host legacy plaintext fallback', () => {
     await app.close();
   });
 
-  it('authenticates a hash presented as the key, because api_key now stores the hash', async () => {
-    // host-registration writes `apiKey: apiKeyHash` alongside `apiKeyHash`, so the
-    // fallback compares the presented key against a digest. Anyone holding the
-    // digest -- which is not a secret in the way the key is -- passes as the host.
+  it('refuses a stored digest presented as the key', async () => {
+    // host-registration writes the digest into `api_key` too. Comparing a
+    // presented key with that column would turn the digest into a credential.
     const hash = hashApiKey(KEY);
     const { app } = await buildProbe([hostRow({ apiKey: hash, apiKeyHash: hash })]);
 
     expect((await probe(app, { 'x-api-key': KEY })).body).toEqual({ id: 7 });
-    expect((await probe(app, { 'x-api-key': hash })).body).toEqual({ id: 7 });
+    expect(await resolvedId(app, { 'x-api-key': hash })).toBeNull();
+    expect((await probe(app, { 'x-api-key': hash })).body).toEqual({ code: 'invalid_api_key' });
     await app.close();
   });
 });
@@ -180,14 +178,14 @@ describe('auth-host status gate', () => {
     await app.close();
   });
 
-  it('admits an active host and one whose status is empty', async () => {
+  it('admits an active host and refuses one with an empty status', async () => {
     const { app } = await buildProbe([
       hostRow({ apiKeyHash: hashApiKey(KEY), status: 'active' }),
       hostRow({ id: 8, apiKeyHash: hashApiKey('sk-codex-blank'), status: '' }),
     ]);
 
     expect((await probe(app, { 'x-api-key': KEY })).body).toEqual({ id: 7 });
-    expect((await probe(app, { 'x-api-key': 'sk-codex-blank' })).body).toEqual({ id: 8 });
+    expect((await probe(app, { 'x-api-key': 'sk-codex-blank' })).body).toEqual({ code: 'invalid_api_key' });
     await app.close();
   });
 });

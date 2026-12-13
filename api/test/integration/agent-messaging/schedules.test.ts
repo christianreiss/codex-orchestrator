@@ -1,6 +1,6 @@
 import { randomUUID, randomBytes } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
-import { beforeAll, afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import {
   agentTaskResults,
   agentFreshStartGrants,
@@ -17,9 +17,9 @@ import {
 } from '../../../src/db/schema.js';
 import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
 import { SchedulesService } from '../../../src/services/schedules.js';
-import { invalidateFleetEngineState } from '../../../src/services/engine-switch.js';
 import { decrypt } from '../../../src/security/secret-box.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { messagingOwner, type MessagingOwner } from '../../helpers/messaging-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 import type { Engine } from '../../../src/util/engine.js';
 import { markPersistentHost } from '../../helpers/persistent-host.js';
@@ -27,7 +27,7 @@ const handle = await getTestDb();
 describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 120000 }, () => {
   const db = handle?.db as TestDb,
     keyring = testKeyring();
-  let service: SchedulesService, bus: AgentMessagingService, host: typeof hosts.$inferSelect;
+  let owner: MessagingOwner, service: SchedulesService, bus: AgentMessagingService, host: typeof hosts.$inferSelect;
   const addressIds: string[] = [],
     sessionIds: string[] = [],
     scheduleIds: string[] = [];
@@ -50,7 +50,6 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
           updatedAt: new Date().toISOString(),
         })
         .onDuplicateKeyUpdate({ set: { version: name === 'agent_messaging_enabled' ? '1' : '0' } });
-    invalidateFleetEngineState(db);
     await db.insert(hosts).values({
       fqdn: 'ztest-schedules.example',
       apiKey: 'e'.repeat(64),
@@ -61,11 +60,15 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
       updatedAt: new Date().toISOString(),
     });
     host = (await db.select().from(hosts).where(eq(hosts.fqdn, 'ztest-schedules.example')))[0]!;
+  });
+  beforeEach(async () => {
     await markPersistentHost(db, host.id, 'ztest-schedules');
-    bus = new AgentMessagingService(db, loadTestEnv(), keyring);
-    service = new SchedulesService(db, keyring);
+    owner = await messagingOwner(db);
+    bus = owner.connect(new AgentMessagingService(owner.db, loadTestEnv(), keyring));
+    service = new SchedulesService(owner.db, keyring);
   });
   afterEach(async () => {
+    owner.close();
     if (scheduleIds.length) {
       await db.delete(agentScheduleRuns).where(inArray(agentScheduleRuns.scheduleId, scheduleIds));
       await db.delete(agentSchedules).where(inArray(agentSchedules.id, scheduleIds));
@@ -85,13 +88,11 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
         .update(versions)
         .set({ version: name === 'agent_messaging_enabled' ? '1' : '0' })
         .where(eq(versions.name, name));
-    invalidateFleetEngineState(db);
   });
   afterAll(async () => {
     if (host) await db.delete(hosts).where(eq(hosts.id, host.id));
     await db.delete(versions).where(inArray(versions.name, flags));
     for (const row of savedFlags) await db.insert(versions).values(row);
-    invalidateFleetEngineState(db);
     await handle!.pool.end();
   });
   async function agent(engine: Engine) {
@@ -114,6 +115,10 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
     addressIds.push(address.id);
     return { id, token, address };
   }
+  const withoutDaemon = () => owner.change((context) => {
+    context.draft.remove('hostDaemons', host.id);
+    context.write((tx) => tx.delete(hostDaemons).where(eq(hostDaemons.hostId, host.id)));
+  });
   async function create(target: string, persistent = true) {
     const value = await service.create(
       {
@@ -174,10 +179,7 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
         .from(agentBusAddresses)
         .where(eq(agentBusAddresses.id, target.address.id));
       expect(row!.lastUpstreamSessionId).toBeTruthy();
-      await db
-        .update(agentBusMessages)
-        .set({ nextAttemptAt: new Date().toISOString() })
-        .where(eq(agentBusMessages.id, message!.id));
+      await owner.patch('agentBusMessages', message!.id, { nextAttemptAt: new Date().toISOString() });
       const relay = await bus.registerRelay(host, {
         username: 'ztest-schedules',
         instanceId: randomUUID(),
@@ -207,7 +209,7 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
   it('refuses user relays and persistent schedules on a normal host, then admits them once the host is persistent', async () => {
     const target = await agent('codex');
     const relay = await bus.registerRelay(host, { username: 'ztest-schedules', instanceId: randomUUID(), wrapperVersion: 'test', capabilities: { execution_contract_version: 2 } });
-    await db.delete(hostDaemons).where(eq(hostDaemons.hostId, host.id));
+    await withoutDaemon();
     try {
       await expect(bus.registerRelay(host, { username: 'ztest-schedules', instanceId: randomUUID(), wrapperVersion: 'test', capabilities: { execution_contract_version: 2 } }))
         .rejects.toMatchObject({ code: 'agent_messaging_relay_not_persistent', status: 503 });
@@ -219,17 +221,18 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
       await create(target.address.address, false);
       // Persistence belongs to the daemon's account: another user on that persistent host is a normal user
       // (feedback d69d6e38).
-      await markPersistentHost(db, host.id, 'someone-else');
+      await owner.persistentUser(host.id, 'someone-else');
       await expect(bus.registerRelay(host, { username: 'ztest-schedules', instanceId: randomUUID(), wrapperVersion: 'test', capabilities: { execution_contract_version: 2 } }))
         .rejects.toMatchObject({ code: 'agent_messaging_relay_not_persistent' });
       await expect(bus.heartbeatRelay(String(relay.relay_id), String(relay.relay_token))).rejects.toMatchObject({ code: 'agent_messaging_relay_not_persistent' });
       await expect(create(target.address.address)).rejects.toMatchObject({ code: 'schedule_host_not_persistent' });
-      await db.delete(hostDaemons).where(eq(hostDaemons.hostId, host.id));
+      await withoutDaemon();
       // A persistent host whose remote starts expired is not persistent either.
-      await db.insert(hostDaemons).values({ hostId: host.id, settings: { enabled: true, expires_at: '2020-01-01T00:00:00.000Z', username: 'root', default_cwd: '', max_parallel: 8, idle_minutes: 60, question_minutes: 1440 }, updatedAt: new Date().toISOString() });
+      await owner.persistentUser(host.id, 'root');
+      await owner.patch('hostDaemons', host.id, { settings: { enabled: true, expires_at: '2020-01-01T00:00:00.000Z', username: 'root', default_cwd: '', max_parallel: 8, idle_minutes: 60, question_minutes: 1440 } });
       await expect(create(target.address.address)).rejects.toMatchObject({ code: 'schedule_host_not_persistent' });
     } finally {
-      await markPersistentHost(db, host.id, 'ztest-schedules');
+      await owner.persistentUser(host.id, 'ztest-schedules');
     }
     await expect(bus.heartbeatRelay(String(relay.relay_id), String(relay.relay_token))).resolves.toMatchObject({ enabled: true });
     await create(target.address.address);
@@ -238,14 +241,14 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
     const target = await agent('claude'),
       schedule = await create(target.address.address);
     await bus.finishSession(target.id, target.token, 'completed');
-    await db.delete(hostDaemons).where(eq(hostDaemons.hostId, host.id));
+    await withoutDaemon();
     try {
       await service.tick(due());
       const [run] = await runs(schedule.id);
       expect(run).toMatchObject({ status: 'blocked', lastError: 'schedule_host_not_persistent', messageId: null });
       expect(await db.select().from(agentBusMessages).where(eq(agentBusMessages.targetAddressId, target.address.id))).toHaveLength(0);
     } finally {
-      await markPersistentHost(db, host.id, 'ztest-schedules');
+      await owner.persistentUser(host.id, 'ztest-schedules');
     }
   });
   it('regular schedules wait instead of resuming an ended session', async () => {
@@ -262,20 +265,14 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
     const now = due();
     await service.tick(now);
     const [run] = await runs(schedule.id);
-    await db
-      .update(agentBusMessages)
-      .set({ status: 'ambiguous', lastErrorCode: 'native_outcome_ambiguous' })
-      .where(eq(agentBusMessages.id, run!.messageId!));
+    await owner.patch('agentBusMessages', run!.messageId!, { status: 'ambiguous', lastErrorCode: 'native_outcome_ambiguous' });
     await service.tick(now);
     expect((await runs(schedule.id))[0]!.status).toBe('recovering');
     await service.tick(new Date(now.getTime() + 59000));
     expect((await runs(schedule.id))[0]!.recoveryCount).toBe(0);
     await service.tick(new Date(now.getTime() + 72000));
     expect((await runs(schedule.id))[0]!.recoveryCount).toBe(1);
-    await db
-      .update(agentBusMessages)
-      .set({ status: 'dead', lastErrorCode: 'schedule_transcript_missing' })
-      .where(eq(agentBusMessages.id, run!.messageId!));
+    await owner.patch('agentBusMessages', run!.messageId!, { status: 'dead', lastErrorCode: 'schedule_transcript_missing' });
     await service.tick(now);
     expect((await runs(schedule.id))[0]!.status).toBe('blocked');
   });
@@ -285,7 +282,7 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
     await bus.finishSession(target.id, target.token, 'completed');
     await service.tick(due());
     const [run] = await runs(schedule.id);
-    await db.update(agentBusMessages).set({ status }).where(eq(agentBusMessages.id, run!.messageId!));
+    await owner.patch('agentBusMessages', run!.messageId!, { status });
     await service.update({ id: schedule.id, version: 1, enabled: false }, 'admin:1');
     const [message] = await db
       .select()
@@ -294,14 +291,14 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
     expect(message!.status).toBe('canceled');
     expect((await runs(schedule.id))[0]!.status).toBe('canceled');
   });
-  it('answers the polled session policy in a single statement', async () => {
+  it('answers the polled session policy from memory', async () => {
     const target = await agent('codex');
     await create(target.address.address);
     const query = vi.spyOn(handle!.pool, 'query');
     const execute = vi.spyOn(handle!.pool, 'execute');
     try {
       expect(await service.sessionPolicy(target.id, target.token)).toMatchObject({ progress_timeout_seconds: null });
-      expect(query.mock.calls.length + execute.mock.calls.length).toBe(1);
+      expect(query.mock.calls.length + execute.mock.calls.length).toBe(0);
     } finally {
       query.mockRestore();
       execute.mockRestore();
@@ -317,10 +314,7 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
       progress_timeout_seconds: null,
     });
     const [run] = await runs(schedule.id);
-    await db
-      .update(agentBusMessages)
-      .set({ status: 'accepted' })
-      .where(eq(agentBusMessages.id, run!.messageId!));
+    await owner.patch('agentBusMessages', run!.messageId!, { status: 'accepted' });
     await service.update(
       { id: schedule.id, version: 1, persistent: false, progress_timeout_seconds: null },
       'admin:1',
@@ -337,22 +331,18 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
       .from(agentBusMessages)
       .where(eq(agentBusMessages.id, run!.messageId!));
     expect(message!.status).toBe('accepted');
-    await db
-      .update(agentBusMessages)
-      .set({ status: 'ambiguous' })
-      .where(eq(agentBusMessages.id, run!.messageId!));
+    await owner.patch('agentBusMessages', run!.messageId!, { status: 'ambiguous' });
     await service.tick(new Date(now.getTime() + 600000));
     expect((await runs(schedule.id))[0]).toMatchObject({ status: 'canceled', recoveryCount: 0 });
   });
   it('kill switch and engine suspension retain waiting work', async () => {
     const target = await agent('codex'),
       schedule = await create(target.address.address);
-    await db.update(versions).set({ version: '1' }).where(eq(versions.name, 'api_disabled'));
+    await owner.setting('api_disabled', '1');
     await service.tick(due());
     expect(await runs(schedule.id)).toHaveLength(0);
-    await db.update(versions).set({ version: '0' }).where(eq(versions.name, 'api_disabled'));
-    await db.update(versions).set({ version: '1' }).where(eq(versions.name, 'codex_engine_disabled'));
-    invalidateFleetEngineState(db);
+    await owner.setting('api_disabled', '0');
+    await owner.setting('codex_engine_disabled', '1');
     await service.tick(due());
     expect((await runs(schedule.id))[0]).toMatchObject({ status: 'waiting', messageId: null });
   });
@@ -362,7 +352,7 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
     expect(await service.sessionPolicy(target.id, target.token)).toMatchObject({
       progress_timeout_seconds: null,
     });
-    await db.update(agentSessions).set({ activeTurnId: 'working' }).where(eq(agentSessions.id, target.id));
+    await owner.patch('agentSessions', target.id, { activeTurnId: 'working' });
     expect(await service.sessionPolicy(target.id, target.token)).toMatchObject({
       progress_timeout_seconds: 60,
     });
@@ -386,7 +376,7 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
     const input={claimId,taskResult:report,content:'Fixture checked',clientMessageId:randomUUID()};
     await bus.replyMessage(target.id,target.token,messageId,input);
     const completedAt = '2026-01-01T00:00:00.000Z';
-    await db.update(agentBusMessages).set({ completedAt }).where(eq(agentBusMessages.id, messageId));
+    await owner.patch('agentBusMessages', messageId, { completedAt });
     await bus.replyMessage(target.id,target.token,messageId,input);
     const [message]=await db.select().from(agentBusMessages).where(eq(agentBusMessages.id,messageId));
     expect(message).toMatchObject({status:'completed',taskResultStatus:'succeeded'});
@@ -412,7 +402,7 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
     await bus.claimForSession(target.id,target.token,claimId);
     await bus.acknowledgeSessionDelivery(target.id,target.token,messageId,{claimId,outcome:'dead',errorCode:'native_transcript_missing'});
     // The operator can approve recovery after the original queue TTL elapsed.
-    await db.update(agentBusMessages).set({ expiresAt: '2026-01-01T00:00:00.000Z', attempts: 12 }).where(eq(agentBusMessages.id, messageId));
+    await owner.patch('agentBusMessages', messageId, { expiresAt: '2026-01-01T00:00:00.000Z', attempts: 12 });
     await expect(bus.approveMessageFreshStart(messageId,2,'Operator requests replacement','host:fixture')).rejects.toMatchObject({code:'agent_execution_version_conflict'});
     await bus.approveMessageFreshStart(messageId,1,'Operator requests replacement','host:fixture');
     await bus.approveMessageFreshStart(messageId,1,'Operator requests replacement','host:fixture');
@@ -435,8 +425,8 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
     const target=await agent('codex'),schedule=await create(target.address.address);
     await service.update({id:schedule.id,version:1,max_recovery_attempts:1},'host:fixture');
     await service.tick(due()); const [run]=await runs(schedule.id);
-    await db.update(agentScheduleRuns).set({recoveryCount:1}).where(eq(agentScheduleRuns.id,run!.id));
-    await db.update(agentBusMessages).set({status:'ambiguous',lastErrorCode:'schedule_capacity'}).where(eq(agentBusMessages.id,run!.messageId!));
+    await owner.patch('agentScheduleRuns', run!.id, {recoveryCount:1});
+    await owner.patch('agentBusMessages', run!.messageId!, {status:'ambiguous',lastErrorCode:'schedule_capacity'});
     await service.tick(due());
     const paused=await service.get(schedule.id); expect(paused.schedule).toMatchObject({enabled:false,pause_reason:'recovery_limit_reached'});
     await service.tick(new Date(Date.now()+86400000)); expect(await runs(schedule.id)).toHaveLength(1);
@@ -478,7 +468,7 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
   expect(replies).toHaveLength(1);expect(replies[0]).toMatchObject({kind:'reply',status:'queued',targetAddressId:sender.address.id});
   expect(decrypt(replies[0]!.contentEnc,keyring)).toBe(report.summary);
   const schedule=await create(target.address.address);await service.tick(due());const [run]=await runs(schedule.id);
-  await db.update(agentBusMessages).set({nextAttemptAt:new Date().toISOString()}).where(eq(agentBusMessages.id,run!.messageId!));
+  await owner.patch('agentBusMessages', run!.messageId!, {nextAttemptAt:new Date().toISOString()});
   const wakeClaim=randomUUID();await bus.claimForSession(target.id,target.token,wakeClaim);
   await bus.acknowledgeSessionDelivery(target.id,target.token,run!.messageId!,{claimId:wakeClaim,outcome:'accepted'});
   await bus.acknowledgeSessionDelivery(target.id,target.token,run!.messageId!,{claimId:wakeClaim,outcome:'completed',taskResult:{status:'failed',summary:'Fixture domain failure'}});
@@ -490,8 +480,8 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
  describe('stale wake-up sweep (24 h rule)', () => {
   const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
   async function gone(target: { id: string; address: { id: string } }, hours: number) {
-    await db.update(agentSessions).set({ endedAt: ago(hours), bridgeExpiresAt: ago(hours) }).where(eq(agentSessions.id, target.id));
-    await db.update(agentBusAddresses).set({ lastSeenAt: ago(hours) }).where(eq(agentBusAddresses.id, target.address.id));
+    await owner.patch('agentSessions', target.id, { endedAt: ago(hours), bridgeExpiresAt: ago(hours) });
+    await owner.patch('agentBusAddresses', target.address.id, { lastSeenAt: ago(hours) });
   }
   const row = async (id: string) => (await db.select().from(agentSchedules).where(eq(agentSchedules.id, id)))[0]!;
   async function once(target: string) {
@@ -516,7 +506,7 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
     const target = await agent('claude'), schedule = await create(target.address.address, true);
     await gone(target, 30);
     expect(await service.sweepStale()).toEqual([]);
-    await db.update(agentBusAddresses).set({ archivedAt: ago(30) }).where(eq(agentBusAddresses.id, target.address.id));
+    await owner.patch('agentBusAddresses', target.address.id, { archivedAt: ago(30) });
     expect(await service.sweepStale()).toEqual([{ id: schedule.id, action: 'paused_agent_gone' }]);
     expect((await row(schedule.id)).pauseReason).toBe('agent_gone');
   });
@@ -533,8 +523,8 @@ describe.skipIf(!handle)('durable Wake/Cron schedules on MySQL', { timeout: 1200
   });
   it('deletes a fired one-shot after 24 h, keeps a fresh one, and never touches an unfired one with a live agent', async () => {
     const target = await agent('grok'), fired = await once(target.address.address), fresh = await once(target.address.address), waiting = await once(target.address.address);
-    await db.update(agentSchedules).set({ nextDueAt: null, updatedAt: ago(26) }).where(eq(agentSchedules.id, fired.id));
-    await db.update(agentSchedules).set({ nextDueAt: null, updatedAt: ago(1) }).where(eq(agentSchedules.id, fresh.id));
+    await owner.patch('agentSchedules', fired.id, { nextDueAt: null, updatedAt: ago(26) });
+    await owner.patch('agentSchedules', fresh.id, { nextDueAt: null, updatedAt: ago(1) });
     expect(await service.sweepStale()).toEqual([{ id: fired.id, action: 'expired' }]);
     await expect(service.get(fired.id)).rejects.toMatchObject({ code: 'schedule_not_found' });
     expect((await row(fresh.id)).deletedAt).toBeNull();

@@ -1,68 +1,36 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OutboxDispatcher, type EffectHandler } from '../../../src/control-plane/outbox.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import { CommandExecutor } from '../../../src/control-plane/commands.js';
-import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
-import type { OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
 afterEach(() => vi.useRealTimers());
 function fixture(status = 'pending', at = 0, replaySafe = false) {
-  const id = randomUUID(),
-    errors = vi.fn(),
-    writes = vi.fn(async () => {});
-  const state = new OwnerStateStore(
-    new OwnerStateSnapshot(
-      { epoch: randomUUID(), sequence: 0n },
+  const id = randomUUID();
+  const { fake, state, owner } = memoryOwner({
+    controlPlaneOutbox: [
       {
-        controlPlaneOutbox: [
-          {
-            id,
-            principal: 'fixture',
-            requestId: randomUUID(),
-            kind: 'email',
-            target: 'fixture',
-            status,
-            attempts: 0,
-            availableAt: new Date(at).toISOString(),
-            createdAt: new Date(0).toISOString(),
-            completedAt: null,
-          },
-        ],
+        id,
+        principal: 'fixture',
+        requestId: randomUUID(),
+        kind: 'email',
+        target: 'fixture',
+        status,
+        attempts: 0,
+        availableAt: new Date(at).toISOString(),
+        createdAt: new Date(0).toISOString(),
+        completedAt: null,
       },
-    ),
-  );
-  const deadlines = new DeadlineQueue(errors);
-  const tx = { update: () => ({ set: () => ({ where: writes }) }) } as unknown as PersistenceTransaction;
-  const executor = new CommandExecutor({
-    state,
-    persistence: {
-      receipt: async () => undefined,
-      transaction: async (run) => {
-        await run(tx);
-      },
-      record: async () => {},
-    },
-    assertOwner: () => {},
-    loseOwner: errors,
-    notificationError: errors,
-    committed: () => {},
+    ],
   });
-  const runtime: OwnerRuntime = {
-    state,
-    deadlines,
-    assertOwner: () => {},
-    execute: (command) => executor.execute(command),
-  };
+  const writes = vi.spyOn(fake, 'update');
   const handler = vi.fn<EffectHandler>(async () => ({ status: 'delivered' }));
-  const dispatcher = new OutboxDispatcher(runtime, {
+  const dispatcher = new OutboxDispatcher(owner, {
     handlers: new Map([['email', handler]]),
     replaySafeKinds: new Set(replaySafe ? ['email'] : []),
     readPayload: async () => ({ body: 'fixture' }),
-    error: errors,
+    error: vi.fn(),
   });
-  return { id, state, deadlines, executor, handler, dispatcher, errors, writes };
+  return { id, state, handler, dispatcher, writes };
 }
 
 describe('durable effect dispatch', () => {

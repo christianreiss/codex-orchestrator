@@ -4,12 +4,11 @@ import type { ProviderAccount } from "../../api/accounts";
 
 const mod: string = "./account-state.ts";
 const {
-  accountStatus, isNearQuota, needsAttention, sortAccounts, matchesSearch, sessionHosts, enginePools, nearQuotaCounted, poolCoveredIds, scoreText,
-  poolState, poolUsageText, accountEntries, entryKey, parseOpen, toggleOpen, displayName, poolDrainText, drainUnavailable, drainEndedNote, entryRank, drainMovesRunning,
-  loginHealthOf, drainBadge, configuredReserve, reservePercent, usageCells, sessionSummary, signInName, poolDetailText,
+  accountStatus, isNearQuota, needsAttention, sortAccounts, matchesSearch, sessionHosts, enginePools, nearQuotaCounted, poolCoveredIds, scoreText, displayName, drainUnavailable, drainEndedNote, drainMovesRunning,
+  loginHealthOf, drainBadge, configuredReserve, reservePercent, usageCells, signInName, poolDetailText,
   runningDrainElsewhere, loginOkUnproven, loginUnchecked, proofLine, proofGapText, unprovenMoveMessage, verifyOutcome,
   rowStatus, usageState, sessionsText, readingAge, serverReadNote, loginInUse,
-  poolResets, poolNextResetText, poolResetOrderText, untilPrecise, drainFacts,
+  poolResets, poolResetOrderText, untilPrecise, drainFacts,
 } = (await import(mod)) as typeof import("./account-state");
 
 function account(patch: Partial<ProviderAccount> & { id: number }): ProviderAccount {
@@ -93,12 +92,6 @@ describe("account row cells", () => {
     assert.equal(usageCells(account({ id: 3, engine: "grok", usage: { fetched_at: null, stale: false, short_used_percent: null, short_resets_at: null, weekly_used_percent: null, weekly_resets_at: null, checked_at: "x", current_window: null } })).note, "Usage unavailable");
     assert.equal(usageCells(account({ id: 4, engine: "codex", usage: { ...account({ id: 4 }).usage, supported: false } })).note, "Quota not reported by this provider");
   });
-  it("names up to two hosts, else counts them", () => {
-    const names = new Map([[1, "a.test"], [2, "b.test"], [3, "c.test"]]);
-    const s = (ids: number[]) => ids.map((host_id, i) => ({ id: `s${i}`, host_id, expires_at: "" }));
-    assert.deepEqual(sessionSummary(account({ id: 1, sessions: s([1, 1, 1, 1]) }), names), { count: 4, runner: false, hosts: [{ id: 1, name: "a.test" }], more: 0 });
-    assert.deepEqual(sessionSummary(account({ id: 1, sessions: s([1, 2, 3, 0]) }), names), { count: 4, runner: true, hosts: [], more: 3 });
-  });
 });
 
 describe("account pools", () => {
@@ -165,12 +158,9 @@ describe("account groups", () => {
   it("leads the header with the pool state, the weekly average and the least-used account", () => {
     // Production shape: one busy account, one without a reading. One busy account is not the pool.
     const [pool] = enginePools([row(1, 10, 87), row(8, null, null)]);
-    assert.deepEqual(poolState(pool), { tone: "success", label: "OK" });
     assert.equal(pool.avgShort, 10);
     assert.equal(pool.avgWeekly, 87);
-    assert.equal(poolUsageText(pool), "Weekly 87% avg (1 of 2) · Account 8: no reading yet");
     const [both] = enginePools([row(1, 10, 87), row(2, 30, 20)]);
-    assert.equal(poolUsageText(both), "Weekly 54% avg · Least used Account 2 30%");
     assert.equal(poolDetailText(both), "5-hour average 20% over 2 of 2 usable accounts. Weekly average 54% over 2 of 2 usable accounts.");
   });
 
@@ -179,7 +169,6 @@ describe("account groups", () => {
     const [pool] = enginePools([row(1, 40, 60), passed]);
     assert.equal(pool.avgWeekly, 60);
     assert.equal(pool.avgShort, 30);
-    assert.equal(poolUsageText(pool), "Weekly 60% avg (1 of 2) · Least used Account 2 20%");
   });
 
   it("incident 2026-11-29: an account whose reset passed is unknown, never the least used", () => {
@@ -192,12 +181,10 @@ describe("account groups", () => {
     const [pool] = enginePools([privateAccount, ics]);
     assert.equal(pool.best?.label, "ICS");
     assert.deepEqual(pool.unread.map((a) => a.label), ["Private"]);
-    assert.equal(poolUsageText(pool, now), "Weekly 40% avg (1 of 2) · Private: not read since its reset");
     assert.match(poolDetailText(pool), /No current reading for Private: unknown until one arrives/);
     const dls = account({ id: 3, label: "DLS", login_health: "ok", usage: usage(3, 10, 20), pool: { score: 20, short: 10, weekly: 20, usable: true, emulation_blocked: false } });
     const fresh = account({ id: 4, label: "New", login_health: "ok", usage: usage(4, null, null), pool: { score: null, usable: true, emulation_blocked: false } });
     const [three] = enginePools([privateAccount, ics, dls, fresh]);
-    assert.equal(poolUsageText(three, now), "Weekly 30% avg (2 of 4) · Least used DLS 20% · Private: not read since its reset · New: no reading yet");
   });
 
   it("incident 2026-11-29: an unchecked login turns the header from OK to a warning and is never least used", () => {
@@ -209,45 +196,9 @@ describe("account groups", () => {
       row(3, 3, 79, { label: "ICS", login_health: "ok" }),
     ];
     const [pool] = enginePools(accounts);
-    assert.deepEqual(poolState(pool), { tone: "warning", label: "1 login not checked" });
     assert.equal(pool.best?.label, "DLS");
-    assert.equal(poolUsageText(pool), "Weekly 60% avg · Least used DLS 15%");
     assert.match(poolDetailText(pool), /Least used leaves out Private: login not OK\./);
-    // Ranked with the problems, below a login that needs attention.
-    assert.equal(entryRank({ kind: "group", pool, rows: accounts }), 1);
     const [broken] = enginePools([...accounts, row(4, 10, 10, { label: "Old", login_health: "rejected" })]);
-    assert.deepEqual(poolState(broken), { tone: "danger", label: "1 login needs attention" });
-  });
-
-  it("states problems before quota and near quota only for a whole pool", () => {
-    assert.deepEqual(poolState(enginePools([row(1, 90, 90), row(2, 85, 10)])[0]), { tone: "warning", label: "Pool near quota" });
-    assert.deepEqual(poolState(enginePools([row(1, 90, 90), row(2, 10, 10, { verification_state: "failed" })])[0]), { tone: "danger", label: "1 login needs attention" });
-    const paused = { state: "paused" as const, pool: { score: 10, usable: false, emulation_blocked: false } };
-    const [none] = enginePools([row(1, 10, 10, paused), row(2, 10, 10, paused)]);
-    assert.deepEqual(poolState(none), { tone: "warning", label: "No usable account" });
-    assert.equal(poolUsageText(none), "");
-  });
-
-  it("groups engines with several accounts and keeps single accounts as rows", () => {
-    const broken = row(5, 10, 10, { engine: "codex", refresh_state: "login_required" });
-    const accounts = [row(1, 10, 10), row(2, 90, 10), broken, row(6, 10, 10, { engine: "grok" })];
-    const problems = accountEntries(accounts);
-    assert.deepEqual(problems.map(entryKey), ["account:5", "engine:claude", "account:6"]);
-    const group = problems[1];
-    assert.equal(group.kind, "group");
-    // Group rows go by their next reset, not by problems; neither has one here, so by name.
-    if (group.kind === "group") assert.deepEqual(group.rows.map((a) => a.id), [1, 2]);
-    const listed = accountEntries([row(6, 10, 10, { engine: "grok" }), row(1, 10, 10), row(2, 90, 10)], "listed");
-    assert.deepEqual(listed.map(entryKey), ["account:6", "engine:claude"]);
-    if (listed[1].kind === "group") assert.deepEqual(listed[1].rows.map((a) => a.id), [1, 2]);
-  });
-
-  it("keeps the expanded engines in one URL value", () => {
-    assert.equal(toggleOpen("", "claude"), "claude");
-    assert.equal(toggleOpen("claude", "codex"), "codex,claude");
-    assert.equal(toggleOpen("codex,claude", "claude"), "codex");
-    assert.deepEqual([...parseOpen(" claude, ,kimi")], ["claude", "kimi"]);
-    assert.equal(parseOpen(null).size, 0);
   });
 
   it("never shows a default label that reads like the provider", () => {
@@ -296,14 +247,11 @@ describe("account drains and usage-limit refusals", () => {
   it("never reads a draining account as near quota, alone or in a pool", () => {
     const draining = account({ id: 1, usage: high, drain: drain(), drain_max_percent: 95 });
     assert.equal(isNearQuota(draining), false);
-    assert.equal(entryRank({ kind: "account", account: draining }), 2);
     assert.equal(accountStatus(draining, true).label, "Login OK");
     assert.deepEqual(drainBadge(draining), { label: "Draining", detail: "Draining to 95% weekly · now 71%.", times: [{ label: "Ends", at: "2026-11-30T00:00:00Z" }] });
     const pool = enginePools([draining, account({ id: 2, usage: high })])[0]!;
     assert.deepEqual(pool.high.map((a) => a.id), [2]);
     assert.deepEqual(nearQuotaCounted([draining]).map((a) => a.id), []);
-    assert.equal(poolState(enginePools([draining, account({ id: 2 })])[0]!).label, "OK");
-    assert.equal(poolDrainText(pool), "Draining: Account 1");
   });
 
   it("names an overdrive drain and keeps the reserve editor on the configured reserve", () => {
@@ -590,10 +538,8 @@ describe("Login in use (operator report 2026-11-30)", () => {
     const dls = account({ id: 2, label: "DLS", login_health: "ok", proven: true });
     const [pool] = enginePools([priv, dls]);
     assert.equal(pool.unchecked.length, 0);
-    assert.deepEqual(poolState(pool), { tone: "success", label: "OK" });
     assert.equal(pool.best?.label, "DLS");
     assert.match(poolDetailText(pool), /Least used leaves out Private: login in use, not proven right now\./);
-    assert.equal(entryRank({ kind: "group", pool, rows: [priv, dls] }), 2);
   });
 
   it("(b) expired 10 min ago with sessions on one host: in use, says so", () => {
@@ -611,7 +557,6 @@ describe("Login in use (operator report 2026-11-30)", () => {
     assert.match(status.detail, /^Its access token expired 3 days ago, so it is not used as a switch target until a check proves it\. A host that uses it renews it; if the provider refuses, it shows Sign-in needed\.$/);
     assert.equal(loginUnchecked(a, now), true);
     const [pool] = enginePools([a, account({ id: 2, label: "DLS", login_health: "ok" })]);
-    assert.deepEqual(poolState(pool), { tone: "warning", label: "1 login not checked" });
   });
 
   it("(d) expired 30 min ago, with sessions: past the 20-minute grace, a warning", () => {
@@ -625,8 +570,6 @@ describe("Login in use (operator report 2026-11-30)", () => {
     const status = accountStatus(codex, true, false, now);
     assert.deepEqual([status.tone, status.label], ["neutral", "Login in use"]);
     assert.equal(status.detail, "Checked 40 min ago and in use. It is re-checked before anything is moved onto it.");
-    const [only] = accountEntries([codex]);
-    assert.equal(entryRank(only), 2);
   });
 
   it("(f) check_stale without sessions: a warning whose words match the check age", () => {
@@ -699,7 +642,6 @@ describe("pool resets", () => {
       ["Private", "weekly", "5 days"],
       ["ICS", "weekly", "7 days"],
     ]);
-    assert.equal(poolNextResetText(pool, now), "Next weekly reset: DLS in 3 days");
     assert.equal(poolResetOrderText(pool, now), "Weekly resets: DLS in 3 days, Private in 5 days, ICS in 7 days.");
   });
 
@@ -711,13 +653,10 @@ describe("pool resets", () => {
       account({ id: 10, label: "Paused", state: "paused", usage: { fetched_at: null, stale: false, short_used_percent: null, short_resets_at: null, weekly_used_percent: 5, weekly_resets_at: "2026-12-02T00:00:00Z" } }),
     ])[0]!;
     assert.deepEqual(poolResets(pool, now).map((r) => [r.account.label, r.window]), [["Private", "short"], ["Private", "weekly"], ["ICS", "weekly"]]);
-    assert.equal(poolNextResetText(pool, now), "Next weekly reset: Private in 5 days · next 5-hour reset: Private in 1 hour 30 minutes");
   });
 
   it("says nothing without a known reset, and lists no order for a single one", () => {
     const pool = enginePools([weekly(1, "Private", null), weekly(2, "Other", "2026-12-03T07:30:00Z")])[0]!;
-    assert.equal(poolNextResetText(pool, now), "Next weekly reset: Other in 2 days");
     assert.equal(poolResetOrderText(pool, now), "");
-    assert.equal(poolNextResetText(enginePools([weekly(1, "Private", null), weekly(2, "Other", null)])[0]!, now), "");
   });
 });

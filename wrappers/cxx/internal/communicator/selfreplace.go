@@ -79,12 +79,10 @@ var (
 // replaced. Lease holders (native launches, the agent worker, the host
 // daemon) redial and start the installed binary, as they do after any owner
 // exit; a request refused while draining is a definitive "not sent" that
-// callers retry. Residents are replaced by the root handoff instead. It
-// returns true when the owner was told to stop.
+// callers retry. It returns true when the owner was told to stop.
 //
 // The owner first waits for a quiet moment of its own work: no request,
-// shared call, sync worker, scope pass or accepted remote execution in
-// flight. Native sessions of the user no longer hold it: an owner that serves
+// shared call, sync worker or scope pass in flight. Native sessions of the user no longer hold it: an owner that serves
 // account-switch-critical work (auth sync, provider leases and their state
 // streams, switch routes) from old code for hours is the worse failure
 // (biest.eulie.de, 2026-11-29: 0.9.215 owner logic under 0.9.220 installed).
@@ -99,7 +97,7 @@ var (
 // take effect cannot repeat. Without a record it cannot write, the owner
 // keeps that gate too.
 func (s *server) retireIfReplaced(cancel func()) bool {
-	if s.image == nil || s.resident.Load() || s.draining.Load() || s.terminating.Load() {
+	if s.image == nil || s.draining.Load() || s.terminating.Load() {
 		return false
 	}
 	if !s.exeReplaced.Load() {

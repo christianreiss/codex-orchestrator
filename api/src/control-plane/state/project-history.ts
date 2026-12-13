@@ -34,12 +34,5 @@ export function projectEventMetadata(event: ProjectEventMetadata): ProjectEventM
   };
 }
 export function boundedProjectEvents(events: readonly ProjectEventMetadata[]): ProjectEventMetadata[] {
-  const sorted = [...events].sort((a, b) => b.seq - a.seq),
-    keep = new Set(
-      [
-        ...sorted.slice(0, 20),
-        ...sorted.filter((e) => e.entityType === 'card' && e.action === 'claim_expired').slice(0, 10),
-      ].map((e) => e.id),
-    );
-  return sorted.filter((e) => keep.has(e.id)).map(projectEventMetadata);
+  return [...events].sort((a, b) => b.seq - a.seq).slice(0, 20).map(projectEventMetadata);
 }

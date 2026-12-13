@@ -36,7 +36,7 @@ func TestInactiveAuthSyncSkipsConfigAndCreatesNoState(t *testing.T) {
 func TestAuthSyncAdapterUsesCustomCABundle(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CODEX_HOME", t.TempDir())
-	if err := codex.WriteAuth(json.RawMessage(`{"last_refresh":"2026-08-08T10:00:00Z","tokens":{"access_token":"old"}}`)); err != nil {
+	if err := seedCodexAuth(json.RawMessage(`{"last_refresh":"2026-08-08T10:00:00Z","tokens":{"access_token":"old"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	child, err := codex.AcquireActiveChild()
@@ -74,7 +74,7 @@ func TestAuthSyncAdapterRequiresChildAndPreservesFinalInsecurePurge(t *testing.T
 			t.Setenv("HOME", home)
 			t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 			old := json.RawMessage(`{"last_refresh":"2026-08-08T10:00:00Z","tokens":{"access_token":"old"}}`)
-			if err := codex.WriteAuth(old); err != nil {
+			if err := seedCodexAuth(old); err != nil {
 				t.Fatal(err)
 			}
 			var requests atomic.Int32

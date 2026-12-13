@@ -10,9 +10,9 @@ import {
   authEntries,
 } from '../../../src/db/schema.js';
 import { Keyring } from '../../../src/security/keyring.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { encrypt } from '../../../src/security/secret-box.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const env = {
   INSTALLATION_ID: 'inst',
@@ -241,6 +241,7 @@ describe('GET + POST /install/:token', () => {
         id: 10,
         fqdn: 'both.example',
         engines: 'codex,claude',
+        status: 'active',
         curlInsecure: 0,
         apiKeyEnc: null,
       },
@@ -284,7 +285,7 @@ describe('GET + POST /install/:token', () => {
       {
         id: 9,
         fqdn: 'install.example',
-        apiKey: sha256(apiKey),
+        apiKey: sha256Hex(apiKey),
         apiKeyEnc: encrypt(apiKey, keyring),
         status: 'active',
         secure: 1,
@@ -299,7 +300,7 @@ describe('GET + POST /install/:token', () => {
         browserosMcpEnabled: 0,
         configVersion: 0,
         wrapperCanary: 0, internalRole: null,
-        apiKeyHash: sha256(apiKey),
+        apiKeyHash: sha256Hex(apiKey),
         lastRefresh: null,
         authDigest: null,
         ip4: null,
@@ -329,11 +330,11 @@ describe('GET + POST /install/:token', () => {
     db.tables.set(installTokens, [
       {
         id: 1,
-        token: sha256(token),
+        token: sha256Hex(token),
         tokenEnc: encrypt(token, keyring),
         hostId: 9,
         fqdn: 'install.example',
-        apiKey: sha256(apiKey),
+        apiKey: sha256Hex(apiKey),
         apiKeyEnc: encrypt(apiKey, keyring),
         baseUrl: 'https://o.example',
         expiresAt: futureExpiry,

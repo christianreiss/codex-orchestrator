@@ -1,16 +1,11 @@
-import { visibleHost } from '../internal-hosts.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { ownedControlView } from '../../control-plane/streams/native-control.js';
-import { controlView } from '../native-stop.js';
-import { and, eq, inArray } from 'drizzle-orm';
 import type { RouteContext } from '../../routes/index.js';
-import { agentNativeControls, agentBusAddresses, hostDaemonPortalBindings, hostDaemonSessions, hosts } from '../../db/schema.js';
 import { createAgentPortalService } from '../agent-portal.js';
 import { communicatorRegistry, type CommunicatorRegistry } from './communicator-registry.js';
 import { buildTopology, type DaemonBindingInput, type PortalSessionInput } from './build.js';
 import type { TopologySnapshot } from './types.js';
 
-const SNAPSHOT_TTL_MS = 1000;
 const PROCESS_STARTED_MS = Date.now() - Math.round(process.uptime() * 1000);
 
 const text = (value: unknown, fallback = ''): string => (typeof value === 'string' ? value : fallback);
@@ -48,8 +43,6 @@ function narrowSession(row: Record<string, unknown>): PortalSessionInput {
  */
 export class TopologyService {
   private readonly portal;
-  private cached: { at: number; value: TopologySnapshot } | null = null;
-  private inflight: Promise<TopologySnapshot> | null = null;
 
   constructor(
     private readonly ctx: RouteContext,
@@ -58,29 +51,12 @@ export class TopologyService {
     this.portal = createAgentPortalService(ctx.db, ctx.env, ctx.keyring);
   }
 
-  /** Drop the coalescing cache, so the next read reflects an action just taken. */
-  invalidate(): void {
-    this.cached = null;
-  }
-
   async snapshot(): Promise<TopologySnapshot> {
     const owner = ownerRuntimeFor(this.ctx.db);
-    if (owner) {
-      owner.assertOwner();
-      // Current metadata and socket evidence are already local. A TTL would
-      // conceal committed changes and disconnects without saving any SQL.
-      return this.build();
-    }
-    const now = Date.now();
-    if (this.cached && now - this.cached.at < SNAPSHOT_TTL_MS) return this.cached.value;
-    // Concurrent readers (every WebSocket-driven refetch lands together) share
-    // one build rather than each running the session projection.
-    if (!this.inflight) {
-      this.inflight = this.build().finally(() => {
-        this.inflight = null;
-      });
-    }
-    return this.inflight;
+    owner.assertOwner();
+    // Current metadata and socket evidence are already local. A TTL would
+    // conceal committed changes and disconnects without saving any SQL.
+    return this.build();
   }
 
   private async build(): Promise<TopologySnapshot> {
@@ -97,40 +73,18 @@ export class TopologyService {
 
     const wantedHosts = new Set(hostIds), wantedSessions = new Set(sessionIds);
     const owner = ownerRuntimeFor(db);
-    owner?.assertOwner();
-    const state = owner?.state.snapshot();
+    owner.assertOwner();
+    const state = owner.state.snapshot();
 
     const [hostRows, addressRows, daemonRows] = await Promise.all([
-      state ? state.hosts.all().filter(row => wantedHosts.has(row.id) && row.internalRole === null) : hostIds.length
-        ? db.select({ id: hosts.id, fqdn: hosts.fqdn }).from(hosts).where(and(inArray(hosts.id, hostIds), visibleHost))
-        : Promise.resolve([]),
-      state ? state.addresses.all().filter(row => row.currentSessionId && wantedSessions.has(row.currentSessionId))
-        .map(row => ({ sessionId: row.currentSessionId, address: row.address, alias: row.displayAlias, generation: row.bindingGeneration })) : sessionIds.length
-        ? db
-            .select({
-              sessionId: agentBusAddresses.currentSessionId,
-              address: agentBusAddresses.address,
-              alias: agentBusAddresses.displayAlias,
-              generation: agentBusAddresses.bindingGeneration,
-            })
-            .from(agentBusAddresses)
-            .where(inArray(agentBusAddresses.currentSessionId, sessionIds))
-        : Promise.resolve([]),
-      state ? state.table('hostDaemonPortalBindings').all().flatMap(row => {
+      state.hosts.all().filter(row => wantedHosts.has(row.id) && row.internalRole === null),
+      state.addresses.all().filter(row => row.currentSessionId && wantedSessions.has(row.currentSessionId))
+        .map(row => ({ sessionId: row.currentSessionId, address: row.address, alias: row.displayAlias, generation: row.bindingGeneration })),
+      state.table('hostDaemonPortalBindings').all().flatMap(row => {
         if (!wantedSessions.has(row.portalSessionId)) return [];
         const daemon = state.table('hostDaemonSessions').get(row.daemonSessionId);
         return daemon ? [{ portalSessionId: row.portalSessionId, daemonSessionId: daemon.id, status: daemon.status }] : [];
-      }) : sessionIds.length
-        ? db
-            .select({
-              portalSessionId: hostDaemonPortalBindings.portalSessionId,
-              daemonSessionId: hostDaemonSessions.id,
-              status: hostDaemonSessions.status,
-            })
-            .from(hostDaemonPortalBindings)
-            .innerJoin(hostDaemonSessions, eq(hostDaemonSessions.id, hostDaemonPortalBindings.daemonSessionId))
-            .where(and(inArray(hostDaemonPortalBindings.portalSessionId, sessionIds)))
-        : Promise.resolve([]),
+      }),
     ]);
 
     const addresses = new Map(
@@ -151,7 +105,7 @@ export class TopologyService {
       /* An unparsable base URL keeps the generic label. */
     }
 
-    const nativeControls = state ? state.table('agentNativeControls').all().filter(row => wantedSessions.has(row.sessionId)) : sessionIds.length ? await db.select().from(agentNativeControls).where(inArray(agentNativeControls.sessionId, sessionIds)) : [];
+    const nativeControls = state.table('agentNativeControls').all().filter(row => wantedSessions.has(row.sessionId));
     const value = buildTopology({
       now,
       serverLabel: label,
@@ -166,9 +120,8 @@ export class TopologyService {
       daemonBySession,
       tombstones: this.registry.tombstones(now),
     });
-    const nativeBySession = new Map(nativeControls.map(row => [row.sessionId, owner ? ownedControlView(owner, row) : controlView(row)]));
+    const nativeBySession = new Map(nativeControls.map(row => [row.sessionId, ownedControlView(owner, row)]));
     for (const agent of value.agents) agent.native_control = agent.daemon ? null : nativeBySession.get(agent.id) ?? null;
-    this.cached = { at: Date.now(), value };
     return value;
   }
 }

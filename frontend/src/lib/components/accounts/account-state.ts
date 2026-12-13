@@ -262,50 +262,7 @@ export function enginePools(accounts: readonly ProviderAccount[]): EnginePool[] 
   });
 }
 
-export type PoolState = { tone: "danger" | "warning" | "success"; label: string };
-
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-/**
- * The group header's one badge: logins first (a login the server cannot vouch for is never OK),
- * then the pool rule (never near quota while a usable account has headroom).
- */
-export function poolState(pool: EnginePool): PoolState {
-  if (pool.attention.length) return { tone: "danger", label: `${plural(pool.attention.length, "login", "logins")} ${pool.attention.length === 1 ? "needs" : "need"} attention` };
-  if (!pool.usable.length) return { tone: "warning", label: "No usable account" };
-  if (pool.unchecked.length) return { tone: "warning", label: `${plural(pool.unchecked.length, "login", "logins")} not checked` };
-  if (pool.nearQuota) return { tone: "warning", label: pool.pooled ? "Pool near quota" : "Near quota" };
-  return { tone: "success", label: "OK" };
-}
-
-/** The group header's drain line ("Draining: alpha@example.test"), or "" without a running drain. */
-export function poolDrainText(pool: Pick<EnginePool, "draining">): string {
-  return pool.draining.length ? `Draining: ${pool.draining.map(displayName).join(", ")}` : "";
-}
-
-/**
- * The group header's muted summary: "Weekly 60% avg · Least used DLS 15%". The average names its
- * coverage when an account does not report (an unmeasured account is not zero); the least-used
- * account is chosen only among accounts whose login is OK and that have a current reading, and it is
- * named only when there is a choice (two read accounts, or nothing unknown beside it). Accounts
- * without a current reading are named with the reason: "Private: not read since its reset".
- */
-export function poolUsageText(pool: EnginePool, now = Date.now()): string {
-  if (!pool.usable.length) return "";
-  // Grok and Kimi Code report other windows (period, monthly); their rows show them, the pool score does not.
-  if (!pool.reporting && pool.usable.some((account) => peakUsage(account) !== null)) return "";
-  const parts: string[] = [];
-  if (pool.avgWeekly !== null) parts.push(`Weekly ${pool.avgWeekly}% avg${pool.weeklyReporting < pool.usable.length ? ` (${pool.weeklyReporting} of ${pool.usable.length})` : ""}`);
-  else if (pool.avgShort !== null) parts.push(`5-hour ${pool.avgShort}% avg${pool.shortReporting < pool.usable.length ? ` (${pool.shortReporting} of ${pool.usable.length})` : ""}`);
-  else parts.push("No usage reported yet");
-  const read = pool.usable.filter((account) => loginHealthOf(account) === "ok" && poolScore(account) !== null).length;
-  if (pool.best && (read > 1 || !pool.unread.length)) parts.push(`Least used ${displayName(pool.best)} ${scoreText(pool.best)}`);
-  for (const reason of ["not read since its reset", "no reading yet"]) {
-    const names = pool.unread.filter((account) => unreadText(account, now) === reason).map(displayName);
-    if (names.length) parts.push(`${names.join(", ")}: ${reason}`);
-  }
-  return parts.join(" · ");
-}
 
 /** The header tooltip: both averages with their coverage, and which accounts least-used leaves out. */
 export function poolDetailText(pool: EnginePool): string {
@@ -382,70 +339,11 @@ export function poolResets(pool: Pick<EnginePool, "usable">, now = Date.now()): 
   return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.account.id - b.account.id);
 }
 
-const RESET_WORDS: Record<PoolReset["window"], string> = { short: "5-hour", weekly: "weekly", period: "billing period" };
-
-/**
- * The group header's next-reset line: "Next weekly reset: DLS in 2 d 4 h", plus the next 5-hour
- * reset when an account still has that window. "" when no reset is known.
- */
-export function poolNextResetText(pool: Pick<EnginePool, "usable">, now = Date.now()): string {
-  const resets = poolResets(pool, now);
-  const long = resets.find((reset) => reset.window !== "short");
-  const short = resets.find((reset) => reset.window === "short");
-  const parts: string[] = [];
-  if (long) parts.push(`Next ${RESET_WORDS[long.window]} reset: ${displayName(long.account)} in ${long.in}`);
-  if (short) parts.push(`next 5-hour reset: ${displayName(short.account)} in ${short.in}`);
-  const text = parts.join(" · ");
-  return text ? text[0]!.toUpperCase() + text.slice(1) : "";
-}
-
 /** The order of the long resets for the header tooltip: "Weekly resets: DLS in 2 d 4 h, Private in 5 d 8 h." */
 export function poolResetOrderText(pool: Pick<EnginePool, "usable">, now = Date.now()): string {
   const long = poolResets(pool, now).filter((reset) => reset.window !== "short");
   if (long.length < 2) return "";
   return `${long[0]!.window === "period" ? "Billing periods reset" : "Weekly resets"}: ${long.map((reset) => `${displayName(reset.account)} in ${reset.in}`).join(", ")}.`;
-}
-
-/** A table entry: a single-account engine stays one row; an engine with several accounts becomes a group. */
-export type AccountEntry =
-  | { kind: "account"; account: ProviderAccount }
-  | { kind: "group"; pool: EnginePool; rows: ProviderAccount[] };
-
-/**
- * One entry per engine. `problems` (Accounts) leads with the engine that needs attention, then engine
- * order, and sorts group rows by their next reset (`sortAccounts`); `listed` (Overview) keeps the server order.
- */
-export function accountEntries(accounts: readonly ProviderAccount[], order: "problems" | "listed" = "problems"): AccountEntry[] {
-  const entries = enginePools(accounts).map((pool): AccountEntry =>
-    pool.accounts.length > 1 ? { kind: "group", pool, rows: order === "problems" ? sortAccounts(pool.accounts) : pool.accounts } : { kind: "account", account: pool.accounts[0]! },
-  );
-  if (order === "listed") {
-    const first = (entry: AccountEntry) => accounts.findIndex((account) => account.engine === entryEngine(entry));
-    return entries.sort((a, b) => first(a) - first(b));
-  }
-  return entries.sort((a, b) => entryRank(a) - entryRank(b) || ENGINE_ORDER.indexOf(entryEngine(a)) - ENGINE_ORDER.indexOf(entryEngine(b)));
-}
-
-export const entryEngine = (entry: AccountEntry): ProviderAccount["engine"] => (entry.kind === "group" ? entry.pool.engine : entry.account.engine);
-
-/** Problems first, as in `sortAccounts`: attention 0, login not checked, near quota or paused 1, the rest 2. */
-export function entryRank(entry: AccountEntry): number {
-  if (entry.kind === "account") return accountRank(entry.account);
-  return entry.pool.attention.length ? 0 : entry.pool.nearQuota || !entry.pool.usable.length || entry.pool.unchecked.length ? 1 : 2;
-}
-
-export const entryKey = (entry: AccountEntry): string => (entry.kind === "group" ? `engine:${entry.pool.engine}` : `account:${entry.account.id}`);
-
-/** Expanded groups as stored in the `open` URL parameter: a comma-separated engine list. */
-export function parseOpen(value: string | null | undefined): Set<string> {
-  return new Set((value ?? "").split(",").map((part) => part.trim()).filter(Boolean));
-}
-
-export function toggleOpen(value: string | null | undefined, engine: string): string {
-  const open = parseOpen(value);
-  if (open.has(engine)) open.delete(engine);
-  else open.add(engine);
-  return [...open].sort((a, b) => ENGINE_ORDER.indexOf(a) - ENGINE_ORDER.indexOf(b)).join(",");
 }
 
 /** The server's untouched default label ("Claude", "Claude account", "Claude 1"), which reads like the provider. */
@@ -980,17 +878,7 @@ function providerCells(account: ProviderAccount): { short: UsageCell | null; lon
   };
 }
 
-/** The Sessions cell: up to two host names, else "N hosts". */
-export function sessionSummary(account: ProviderAccount, hostNames: ReadonlyMap<number, string>): { count: number; runner: boolean; hosts: Array<{ id: number; name: string }>; more: number } {
-  const ids = sessionHosts(account);
-  const hosts = ids.map((id) => ({ id, name: hostNames.get(id) ?? "Unknown host" }));
-  return { count: account.sessions.length, runner: account.sessions.some((session) => session.host_id === 0), hosts: hosts.length <= 2 ? hosts : [], more: hosts.length > 2 ? hosts.length : 0 };
-}
-
 const ENGINE_ORDER = ["codex", "claude", "grok", "kimi"];
-
-const accountRank = (account: ProviderAccount): number =>
-  needsAttention(account) ? 0 : account.state === "paused" || loginUnchecked(account) || isNearQuota(account) ? 1 : 2;
 
 /**
  * By engine, then by the next long reset, soonest first (2026-12-10, operator choice: by reset
@@ -1056,7 +944,6 @@ export function kindCount(kind: BankedResetKind, count: number): string {
   return `${count} ${KIND_WORDS[kind]}${count === 1 ? "" : "s"}`;
 }
 export const kindDetail = (kind: BankedResetKind) => KIND_DETAIL[kind];
-export const stateWords = (state: BankedResetGrant["state"]) => STATE_WORDS[state];
 
 /** Grants with resets left that have not lapsed, soonest end first (the server sorts them). */
 export function liveGrants(banked: BankedResets | null | undefined): BankedResetGrant[] {
@@ -1126,50 +1013,6 @@ export function bankedCell(
   const end = badge.expiresAt ? Date.parse(badge.expiresAt) : NaN;
   const caption = Number.isFinite(end) && end - now <= BANKED_EXPIRY_SHOW_MS ? `first expires in ${untilPrecise(end, now)}` : "";
   return { text: `${count} ${count === 1 ? "reset" : "resets"}`, caption, tone: badge.tone === "warning" ? "warning" : "default", detail: badge.detail, expiresAt: badge.expiresAt };
-}
-
-/** The detail row's summary line for the account. */
-export function bankedSummary(account: Pick<ProviderAccount, "banked_resets">): string {
-  const banked = account.banked_resets;
-  if (!banked || !banked.checked_at) return "Not checked yet: read when a session runs on this account.";
-  if (banked.eligible === false && banked.ineligible_reason === "no_grant" && !liveGrants(banked).length)
-    return "No reset offered: Anthropic lists none for this account.";
-  if (banked.eligible === false && !banked.eligible_at)
-    return `Not readable yet (${banked.ineligible_reason ?? "unknown reason"}).`;
-  const live = liveGrants(banked);
-  const parts = [live.length ? `Holds ${heldText(live)}` : "No reset to use"];
-  if (banked.used) parts.push(`${banked.used} used`);
-  return `${parts.join("; ")}.`;
-}
-
-/** The pool line over all accounts of an engine: "3 banked resets on 2 accounts · first expires: DLS in 2 d 4 h". */
-export function poolBankedText(
-  accounts: readonly ProviderAccount[],
-  now = Date.now(),
-): { text: string; head: string; soon: boolean; at: string | null; in: string | null; account: ProviderAccount | null } | null {
-  let total = 0;
-  let holders = 0;
-  let first: { at: number; account: ProviderAccount } | null = null;
-  for (const account of accounts) {
-    const live = liveGrants(account.banked_resets);
-    if (!live.length) continue;
-    holders += 1;
-    total += live.reduce((n, g) => n + g.resets_left, 0);
-    const end = account.banked_resets?.next_expiry_at ? Date.parse(account.banked_resets.next_expiry_at) : NaN;
-    if (Number.isFinite(end) && (!first || end < first.at)) first = { at: end, account };
-  }
-  if (!total) return null;
-  const head = `${total} banked ${total === 1 ? "reset" : "resets"}${holders > 1 ? ` on ${holders} accounts` : ""}`;
-  if (!first) return { text: head, head, soon: false, at: null, in: null, account: null };
-  const until = untilPrecise(first.at, now);
-  return {
-    text: `${head} · first expires: ${displayName(first.account)} in ${until}`,
-    head,
-    soon: first.at - now <= BANKED_EXPIRY_WARN_MS,
-    at: new Date(first.at).toISOString(),
-    in: until,
-    account: first.account,
-  };
 }
 
 // ── The expanded detail of an account row ────────────────────────────────────

@@ -9,7 +9,7 @@ import { ownerPresence } from '../presence.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../http/errors.js';
 import { daemonAccess } from '../../services/host-daemon/access.js';
 import {
-  daemonAccepting,
+  daemonExecutionEnabled,
   daemonExpired,
   daemonSettingsSchema,
   type DaemonSettings,
@@ -57,7 +57,7 @@ export class DaemonState {
       config = this.settings(id, s);
     if (s.setting('api_disabled') === '1' || s.setting('agent_messaging_enabled') !== '1')
       throw new ForbiddenError('Agent messaging or API disabled');
-    if ((!daemonAccepting(config.settings) && !drain) || host.status !== 'active')
+    if ((!daemonExecutionEnabled(config.settings) && !drain) || host.status !== 'active')
       throw new ForbiddenError('Host daemon is not available', 'daemon_disabled');
     if (!drain && !daemonAccess(host).allowed)
       throw new ForbiddenError('Insecure host window is closed', 'daemon_insecure_window_closed');
@@ -97,13 +97,16 @@ export class DaemonState {
       prepare: (c) => {
         this.host(id, c.snapshot);
         const old = c.snapshot.daemons.get(id);
-        const settings = {
-          ...requested,
-          migration: old?.settings.migration,
-          resident_enabled: requested.resident_enabled ?? old?.settings.resident_enabled ?? false,
-          lifetime_minutes: requested.lifetime_minutes ?? old?.settings.lifetime_minutes,
-          expires_at: old?.settings.expires_at ?? requested.expires_at,
-        };
+        // As the JSON column stores it: a key left undefined would make every
+        // later command that carries these settings fail, the daemon's connect first.
+        const settings = JSON.parse(
+          JSON.stringify({
+            ...requested,
+            resident_enabled: requested.resident_enabled ?? old?.settings.resident_enabled ?? false,
+            lifetime_minutes: requested.lifetime_minutes ?? old?.settings.lifetime_minutes,
+            expires_at: old?.settings.expires_at ?? requested.expires_at,
+          }),
+        ) as DaemonSettings;
         if (
           c.snapshot
             .table('hostDaemonSessions')
@@ -130,45 +133,6 @@ export class DaemonState {
     });
     this.changed(id, true);
   }
-  async migration(id: number, requestId: string, command: 'fence' | 'status' | 'release') {
-    if (command !== 'status')
-      await mutateOwnerState(this.owner, {
-        kind: 'daemon.migration',
-        payload: { id, requestId, command },
-        prepare: (c) => {
-          this.host(id, c.snapshot);
-          const row = c.snapshot.daemons.get(id);
-          if (!row) throw new ConflictError('Resident settings are missing');
-          if (row.settings.migration && row.settings.migration.request_id !== requestId)
-            throw new ConflictError('Another migration holds admission', 'daemon_migration_conflict');
-          const settings = { ...row.settings };
-          if (command === 'fence') settings.migration = { request_id: requestId, fenced: true };
-          else delete settings.migration;
-          stageUpdate(c, 'hostDaemons', id, { settings, updatedAt: now() });
-          return null;
-        },
-      });
-    const s = this.owner.state.snapshot(),
-      row = this.settings(id, s),
-      work = s.table('hostDaemonSessions').by('hostId', id);
-    const running = work.filter((w) => ['running', 'stopping'].includes(w.status)).length;
-    const accepted = s
-      .table('hostDaemonOperations')
-      .by('hostId', id)
-      .filter((o) => o.status === 'accepted').length;
-    const claims = work
-      .flatMap((w) => (w.addressId ? s.messages.by('targetAddressId', w.addressId) : []))
-      .filter((m) => ['leased', 'accepted'].includes(m.status)).length;
-    if (command !== 'status') this.changed(id, true);
-    return {
-      request_id: requestId,
-      fenced: row.settings.migration?.request_id === requestId,
-      ready: row.settings.migration?.request_id === requestId && !running && !accepted && !claims,
-      running,
-      accepted,
-      peer_claims: claims,
-    };
-  }
   async connect(id: number, input: Omit<DaemonRuntime, 'generation' | 'heartbeat_at' | 'connected'>) {
     const previous = this.settings(id);
     const startsLifetime = !!previous.settings.lifetime_minutes && !previous.settings.expires_at;
@@ -194,7 +158,7 @@ export class DaemonState {
         stageUpdate(c, 'hostDaemons', id, { runtime, settings, updatedAt: now() });
         return {
           generation: runtime.generation,
-          settings: { ...settings, enabled: daemonAccepting(settings) },
+          settings: { ...settings, enabled: daemonExecutionEnabled(settings) },
         } as unknown as Json;
       },
     });
@@ -229,7 +193,7 @@ export class DaemonState {
     }
     const row = this.settings(id);
     return {
-      settings: { ...row.settings, enabled: daemonAccepting(row.settings) },
+      settings: { ...row.settings, enabled: daemonExecutionEnabled(row.settings) },
       stop: this.owner.state
         .snapshot()
         .table('hostDaemonSessions')

@@ -19,7 +19,7 @@ import { ownedAddress } from '../../control-plane/state/messaging.js';
 import { stageUpdate } from '../../control-plane/state/rows.js';
 import { receiverState } from '../agent-receiver-state.js';
 import { ownedReceiverReady } from '../../control-plane/streams/receiver.js';
-import { daemonAccepting } from '../host-daemon/policy.js';
+import { daemonExecutionEnabled } from '../host-daemon/policy.js';
 import { jsonRecord, normalizeUuid } from './normalize.js';
 import { deliveryView, forwardedView } from './views.js';
 import type { MessageDelivery } from './types.js';
@@ -57,6 +57,12 @@ export interface OwnedClaimOptions {
 }
 const isWork = isWorkMessage;
 const inFlight = isInFlightMessage;
+/**
+ * Compared as times: a stored second (`…41Z`) sorts after the same second with
+ * milliseconds (`…41.300Z`), so as text a message just sent was not due yet.
+ * The relay claims once per work signal and then waits for the next one.
+ */
+const retryLater = (row: OwnedMessage, now: string) => Date.parse(row.nextAttemptAt) > Date.parse(now);
 function presentationOrder(snapshot: OwnerStateSnapshot, row: OwnedMessage): number {
   if (row.kind !== 'digest') return row.dispatchOrder;
   const members = snapshot.messages
@@ -94,7 +100,7 @@ export function ownedClaimCandidates(
         row.status !== 'queued' ||
         row.expiresAt <= now ||
         !ownedConferenceAdmissionOpen(snapshot, row, now) ||
-        (row.nextAttemptAt > now && (!sessionId || row.deliverySessionId === sessionId))
+        (retryLater(row, now) && (!sessionId || row.deliverySessionId === sessionId))
       )
         return false;
       if (options.explicitMessageId && (row.id !== options.explicitMessageId ||
@@ -222,7 +228,7 @@ export function explicitClaimBlocker(
   if (!['request', 'task'].includes(row.kind)) return { code: 'ineligible_kind', kind: row.kind };
   const quota = row.quotaEmulationWait;
   if (quota && Date.parse(quota.reset_at) > Date.parse(now)) return { code: 'quota_wait', until: quota.reset_at };
-  if (row.nextAttemptAt > now && (!sessionId || row.deliverySessionId === sessionId))
+  if (retryLater(row, now) && (!sessionId || row.deliverySessionId === sessionId))
     return { code: 'retry_backoff', until: row.nextAttemptAt };
   if (row.deliveryTiming === 'immediate' && options.deliveryTimingEnabled !== true)
     return { code: 'delivery_timing_unsupported' };
@@ -539,7 +545,7 @@ export async function claimOwnedDelivery(
                 .filter((row) => ['running', 'stopping'].includes(row.status));
             if (
               !daemon ||
-              !daemonAccepting(daemon.settings) ||
+              !daemonExecutionEnabled(daemon.settings) ||
               !ownedDaemonTakes(snapshot, candidate) ||
               working.length >= daemon.settings.max_parallel
             )

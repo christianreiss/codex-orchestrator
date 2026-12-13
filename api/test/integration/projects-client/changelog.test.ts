@@ -7,12 +7,12 @@ import { HostProjectsService } from '../../../src/services/host-projects.js';
 import { ProjectChangelogService } from '../../../src/services/project-changelog.js';
 import { ProjectsService } from '../../../src/services/projects.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 import type { Host } from '../../../src/db/schema.js';
 
 /**
- * The project changelog against real MySQL: the FULLTEXT search, its degraded
- * fallback, the migration's idempotence, the event/seq SQL and the FK cascade —
- * none of which `db-fake` can exercise. Skips without TEST_USE_DB=1 (see
+ * The project changelog against real MySQL: the migration's idempotence, the stored
+ * events and the removal with the project — none of which `db-fake` can exercise. Skips without TEST_USE_DB=1 (see
  * memories.test.ts for how to run it).
  */
 
@@ -43,6 +43,7 @@ const handle = await getTestDb();
 
 describe.skipIf(!handle)('project changelog against a real database', () => {
   let db: TestDb;
+  let owner: SqlOwner;
   let svc: ProjectChangelogService;
   let hostA: Host;
   let hostB: Host;
@@ -70,28 +71,17 @@ describe.skipIf(!handle)('project changelog against a real database', () => {
     const hostRows = rowsOf(await exec(`SELECT id, fqdn FROM hosts WHERE fqdn IN ('${FQDN_A}', '${FQDN_B}')`));
     hostA = hostRows.find((r) => r['fqdn'] === FQDN_A) as unknown as Host;
     hostB = hostRows.find((r) => r['fqdn'] === FQDN_B) as unknown as Host;
-    const projects = new HostProjectsService(db);
+    owner = await sqlOwner(db);
+    const projects = new HostProjectsService(owner.db);
     await projects.createProject({ slug: SLUG }, hostA);
     await projects.createProject({ slug: OTHER_SLUG }, hostA);
-    svc = new ProjectChangelogService(db, new ProjectsService(db));
+    svc = new ProjectChangelogService(owner.db, new ProjectsService(owner.db));
   });
 
   afterAll(async () => {
     await cleanup();
+    owner?.close();
     await handle?.pool.end();
-  });
-
-  it('creates the FULLTEXT index and re-runs idempotently', async () => {
-    for (const stmt of sqlStatements(readFileSync(MIGRATION, 'utf8'))) await exec(stmt);
-    const idx = rowsOf(
-      await exec(
-        `SELECT INDEX_TYPE FROM information_schema.STATISTICS
-          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'coord_project_changelog'
-            AND INDEX_NAME = 'idx_coord_project_changelog_search'`,
-      ),
-    );
-    expect(idx).toHaveLength(3);
-    expect(idx[0]!['INDEX_TYPE']).toBe('FULLTEXT');
   });
 
   it('appends, searches, enforces ownership and records events', async () => {
@@ -103,7 +93,6 @@ describe.skipIf(!handle)('project changelog against a real database', () => {
     await svc.append(OTHER_SLUG, { title: 'Unrelated rename', kind: 'change' }, { hostId: hostB.id });
 
     const found = await svc.search({ query: 'credentials', slug: SLUG });
-    expect(found.degraded).toBeUndefined();
     expect(found.entries.map((e) => e.id)).toEqual([a.entry.id]);
     expect((await svc.search({ query: 'credentials', slug: OTHER_SLUG })).entries).toEqual([]);
     expect((await svc.search({ tag: 'security' })).entries.map((e) => e.id)).toContain(a.entry.id);
@@ -126,21 +115,9 @@ describe.skipIf(!handle)('project changelog against a real database', () => {
     expect(payload).toMatchObject({ title: 'Rotated gateway credentials', body: 'Old keys leaked into a debug log.' });
   });
 
-  it('degrades to a substring scan when the FULLTEXT index is missing', async () => {
-    const { entry } = await svc.append(SLUG, { title: 'Pinned the toolchain' }, { hostId: hostA.id });
-    await exec('ALTER TABLE coord_project_changelog DROP INDEX idx_coord_project_changelog_search');
-    try {
-      const found = await svc.search({ query: 'toolchain', slug: SLUG });
-      expect(found.degraded).toBe(true);
-      expect(found.entries.map((e) => e.id)).toEqual([entry.id]);
-    } finally {
-      for (const stmt of sqlStatements(readFileSync(MIGRATION, 'utf8'))) await exec(stmt);
-    }
-  });
-
   it('cascades with the project', async () => {
     await svc.append(OTHER_SLUG, { title: 'doomed' }, { hostId: hostA.id });
-    await new ProjectsService(db).deleteBySlug(OTHER_SLUG);
+    await new ProjectsService(owner.db).deleteBySlug(OTHER_SLUG);
     const left = rowsOf(
       await exec(
         `SELECT COUNT(*) AS n FROM coord_project_changelog c

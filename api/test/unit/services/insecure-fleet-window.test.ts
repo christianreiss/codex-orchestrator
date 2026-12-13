@@ -16,30 +16,11 @@ import {
   MAX_FLEET_WINDOW_MINUTES,
   MIN_FLEET_WINDOW_MINUTES,
 } from '../../../src/services/insecure-fleet-window.js';
-import type {
-  AdminEventRecord,
-  AdminEventsWriter,
-} from '../../../src/services/admin-events-writer.js';
+import { makeAdminEventsWriter } from '../../../src/services/admin-events-writer.js';
 import { nowIso } from '../../../src/util/timestamp.js';
 import type { Env } from '../../../src/env.js';
 
 type Row = Record<string, unknown>;
-
-interface RecordedEvent {
-  type: string;
-  payload: Record<string, unknown>;
-}
-
-function recordingEvents(recorded: RecordedEvent[]): AdminEventsWriter {
-  const push = (type: string, payload: Record<string, unknown>): AdminEventRecord => {
-    recorded.push({ type, payload });
-    return { id: recorded.length, type, hostId: null, payload, createdAt: nowIso() };
-  };
-  return {
-    append: async (type, payload) => push(type, payload),
-    appendAndPublish: async (type, payload) => push(type, payload),
-  };
-}
 
 function env(): Env {
   return { INSECURE_GRACE_MINUTES: 60 } as Env;
@@ -63,13 +44,12 @@ function build(tables: Map<unknown, Row[]>) {
   tables.set(insecureAuthRequests, tables.get(insecureAuthRequests) ?? []);
   tables.set(insecureDomainAllows, tables.get(insecureDomainAllows) ?? []);
   const db = createDbFake(tables);
-  const recorded: RecordedEvent[] = [];
   const svc = new InsecureWindowAdminService({
     db: db as never,
     env: env(),
-    events: recordingEvents(recorded),
+    events: makeAdminEventsWriter(db as never),
   });
-  return { db, svc, recorded };
+  return { db, svc };
 }
 
 function storedDeadline(db: ReturnType<typeof createDbFake>): string | null {
@@ -204,10 +184,11 @@ describe('closeFleetWindow', () => {
   });
 
   it('records why it closed', async () => {
+    const past = new Date(Date.now() - 60_000).toISOString();
     const tables = new Map<unknown, Row[]>();
     tables.set(hosts, [host()]);
+    tables.set(versions, [{ name: INSECURE_FLEET_WINDOW_KEY, version: past, updatedAt: past }]);
     const { db, svc } = build(tables);
-    await svc.openFleetWindow(60);
 
     await svc.closeFleetWindow('expired');
 
@@ -216,6 +197,15 @@ describe('closeFleetWindow', () => {
     );
     expect(closeLog).toBeTruthy();
     expect(JSON.parse(closeLog?.details as string)).toMatchObject({ reason: 'expired' });
+  });
+
+  it('does not let a queued expiry close a window that is open again', async () => {
+    const { db, svc } = build(new Map<unknown, Row[]>([[hosts, [host()]]]));
+    await svc.openFleetWindow(60);
+
+    expect(await svc.closeFleetWindow('expired')).toMatchObject({ closed: false, hosts: 0 });
+    expect(storedDeadline(db)).not.toBeNull();
+    expect(db.tables.get(hosts)?.[0]?.insecureEnabledUntil).toBeInstanceOf(Date);
   });
 });
 
@@ -234,6 +224,19 @@ describe('sweepIfLapsed', () => {
     expect(storedDeadline(db)).toBeNull();
     // Nothing owed the second time round.
     expect(await svc.sweepIfLapsed()).toBe(false);
+  });
+
+  it('lets one of two concurrent sweeps close the lapsed window', async () => {
+    const past = new Date(Date.now() - 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const tables = new Map<unknown, Row[]>();
+    tables.set(hosts, [host()]);
+    tables.set(versions, [{ name: INSECURE_FLEET_WINDOW_KEY, version: past, updatedAt: past }]);
+    const { db, svc } = build(tables);
+
+    const sweeps = await Promise.all([svc.sweepIfLapsed(), svc.sweepIfLapsed()]);
+
+    expect(sweeps.sort()).toEqual([false, true]);
+    expect((db.tables.get(logs) ?? []).filter((row) => row.action === 'admin.insecure.fleet_window_close')).toHaveLength(1);
   });
 
   it('leaves an open window alone', async () => {

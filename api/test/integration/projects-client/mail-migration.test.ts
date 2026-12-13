@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { HostProjectsService } from '../../../src/services/host-projects.js';
 import { ProjectBoardService } from '../../../src/services/project-board.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { connectNativeAgent } from '../../helpers/native-agent.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 import type { Host } from '../../../src/db/schema.js';
 
 /**
@@ -23,6 +25,7 @@ const handle = await getTestDb();
 
 describe.skipIf(!handle)('a mail server migration, end to end', () => {
   let db: TestDb;
+  let owner: SqlOwner;
   let svc: HostProjectsService;
   let board: ProjectBoardService;
   let host: Host;
@@ -46,17 +49,19 @@ describe.skipIf(!handle)('a mail server migration, end to end', () => {
        VALUES ('${FQDN}', SHA2('${FQDN}', 256), 'active', '${now}', '${now}')`,
     );
     host = rowsOf(await exec(`SELECT id, fqdn FROM hosts WHERE fqdn = '${FQDN}'`))[0] as unknown as Host;
-    svc = new HostProjectsService(db);
-    board = new ProjectBoardService({ db, projects: svc });
     await exec(
       `INSERT INTO versions (name, version, updated_at)
-       VALUES ('project_board_enabled', '1', '${now}')
+       VALUES ('project_board_enabled', '1', '${now}'), ('agent_messaging_enabled', '1', '${now}')
        ON DUPLICATE KEY UPDATE version = '1'`,
     );
+    owner = await sqlOwner(db);
+    svc = new HostProjectsService(owner.db);
+    board = new ProjectBoardService({ db: owner.db, projects: svc });
   });
 
   afterAll(async () => {
     await cleanup();
+    owner?.close();
     await handle?.pool.end();
   });
 
@@ -115,7 +120,7 @@ describe.skipIf(!handle)('a mail server migration, end to end', () => {
       host,
     );
 
-    const listing = (await svc.listFileSummaries(SLUG, host)) as { files: Record<string, unknown>[] };
+    const listing = (await svc.listFileSummaries(SLUG)) as { files: Record<string, unknown>[] };
     const byName = new Map(listing.files.map((f) => [String(f['stored_name']), f]));
     expect(byName.get('context/vendor-contract.pdf')).toMatchObject({
       size_bytes: pdf.length,
@@ -152,28 +157,22 @@ describe.skipIf(!handle)('a mail server migration, end to end', () => {
 
     // Ordering is advice, like every other board verdict: the claim is granted
     // and says what is still open.
-    const early = (await board.claimCard(
-      { slug: SLUG, card: 3, role: 'ops', username: 'chris', worktree_path: '/srv/mail' },
-      host,
-    )) as { claimed: boolean; advisories: { code: string }[] };
+    const agent = await connectNativeAgent(db, owner, { hostId: host.id, engine: 'codex', username: 'chris', worktree: '/srv/mail' });
+    const early = (await agent.as(() => board.claimCard({ slug: SLUG, card: 3, role: 'ops', ...agent.args }, host))) as { claimed: boolean; advisories: { code: string }[] };
     expect(early.claimed).toBe(true);
     expect(early.advisories.map((a) => a.code)).toContain('depends_unmet');
-    await board.releaseCard({ slug: SLUG, card: 3, resolution: 'handoff' }, host);
+    await agent.as(() => board.releaseCard({ slug: SLUG, card: 3, resolution: 'handoff' }, host));
 
     await expect(
       board.updateCard({ slug: SLUG, card: 1, depends_on: [3] }, host),
     ).rejects.toThrow(/cycle: #1 → #3 → #1/);
 
-    const claim = (await board.claimCard(
-      { slug: SLUG, card: 2, role: 'ops', username: 'chris', worktree_path: '/srv/mail' },
-      host,
-    )) as Record<string, unknown>;
+    const claim = (await agent.as(() => board.claimCard({ slug: SLUG, card: 2, role: 'ops', ...agent.args }, host))) as Record<string, unknown>;
     expect(claim['claimed']).toBe(true);
 
-    await board.moveCard({ slug: SLUG, card: 2, column: 'cutover', role: 'ops' }, host);
-    const released = (await board.releaseCard(
-      { slug: SLUG, card: 2, resolution: 'handoff', note: 'First pass synced; delta pass pending.' },
-      host,
+    await agent.as(() => board.moveCard({ slug: SLUG, card: 2, column: 'cutover', role: 'ops' }, host));
+    const released = (await agent.as(() =>
+      board.releaseCard({ slug: SLUG, card: 2, resolution: 'handoff', note: 'First pass synced; delta pass pending.' }, host),
     )) as Record<string, unknown>;
     expect(released['released']).toBe(true);
 
@@ -201,11 +200,11 @@ describe.skipIf(!handle)('a mail server migration, end to end', () => {
       { type: 'issue', title: 'SPF still lists mx1', body: 'Update the TXT record before the TTL freeze.' },
       host,
     );
-    const filed = (await svc.listFeedback(SLUG, host)) as { feedback: Record<string, unknown>[] };
+    const filed = (await svc.listFeedback(SLUG)) as { feedback: Record<string, unknown>[] };
     expect(filed.feedback[0]!['status']).toBe('open');
 
     await svc.updateFeedback(SLUG, Number(filed.feedback[0]!['id']), { status: 'resolved' }, host);
-    const closed = (await svc.listFeedback(SLUG, host)) as { feedback: Record<string, unknown>[] };
+    const closed = (await svc.listFeedback(SLUG)) as { feedback: Record<string, unknown>[] };
     expect(closed.feedback[0]!['status']).toBe('resolved');
   });
 
@@ -222,10 +221,10 @@ describe.skipIf(!handle)('a mail server migration, end to end', () => {
 
     await svc.archiveProject(SLUG, { reason: 'Cutover complete, mx1 decommissioned.' }, host);
 
-    const visible = (await svc.listProjects(host)) as { projects: { slug: string }[] };
+    const visible = (await svc.listProjects()) as { projects: { slug: string }[] };
     expect(visible.projects.map((p) => p.slug)).not.toContain(SLUG);
 
-    const all = (await svc.listProjects(host, { include_archived: true })) as { projects: { slug: string }[] };
+    const all = (await svc.listProjects({ include_archived: true })) as { projects: { slug: string }[] };
     expect(all.projects.map((p) => p.slug)).toContain(SLUG);
 
     // Closed, not gone: still readable by slug, with its evidence intact.
@@ -241,7 +240,7 @@ describe.skipIf(!handle)('a mail server migration, end to end', () => {
     const seq = Number((await svc.summary(SLUG, {}, host))['latest_seq']);
     await svc.upsertNote(SLUG, null, { header: 'Handoff', body: 'x'.repeat(20_000) }, host);
 
-    const caughtUp = (await svc.listChanges(SLUG, seq, host, { payloads: 'preview' })) as {
+    const caughtUp = (await svc.listChanges(SLUG, seq, { payloads: 'preview' })) as {
       since: number;
       changes: { payload: Record<string, unknown> }[];
     };

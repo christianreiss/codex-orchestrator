@@ -186,9 +186,8 @@ describe('manual article endpoint spans', () => {
   it('extracts the fenced spans too', () => {
     // A fence scan that silently matched nothing would be free to pass.
     expect(fencedSpans.length).toBeGreaterThan(0);
-    // clx.md's download path is keyed by the engine token, not by `clx`.
     expect(fencedSpans.map((span) => `${span.method} ${span.path}`)).toContain(
-      'GET /wrapper/v2/bin/claude/:param/:param/clx',
+      'GET /wrapper/v2/bin/cxx/:param/:param/cxx',
     );
     // Only fenced lines count, and the `METHOD /path` has to open the line.
     const fenced = collectFencedSpans(

@@ -45,8 +45,15 @@ func TestInstallVerifiedBinaryIsConcurrentSafe(t *testing.T) {
 		}
 	}
 	want := sha256.Sum256([]byte("new common bytes"))
-	if err := VerifyChecksum(dest, hex.EncodeToString(want[:])); err != nil {
-		t.Fatal(err)
+	digest := hex.EncodeToString(want[:])
+	for _, expected := range []string{digest, strings.ToUpper(digest)} {
+		if err := VerifyChecksum(dest, expected); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := sha256.Sum256([]byte("other bytes"))
+	if err := VerifyChecksum(dest, hex.EncodeToString(other[:])); err == nil {
+		t.Fatal("mismatched digest accepted")
 	}
 }
 

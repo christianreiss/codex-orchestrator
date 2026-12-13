@@ -97,7 +97,7 @@ func TestOnlyIdenticalReadScopesCoalesce(t *testing.T) {
 		websocket.JSON.Send(ws, frame{ID: f.ID, Status: 200, Body: f.Body})
 	})
 	s := &server{calls: map[string]*sharedCall{}}
-	f := frame{Method: "POST", Path: "/config/retrieve", Headers: map[string]string{"x-engine": "codex"}, Body: []byte(`{"home":"/first"}`)}
+	f := frame{Method: "POST", Path: "/sync/bootstrap", Headers: map[string]string{"x-engine": "codex"}, Body: []byte(`{"include_auth":false,"home":"/first"}`)}
 	start := make(chan struct{})
 	var wg sync.WaitGroup
 	for i := 0; i < 12; i++ {

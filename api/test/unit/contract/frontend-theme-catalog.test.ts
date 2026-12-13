@@ -53,7 +53,6 @@ const page = read(PAGE_FILE);
 const serverThemes = literals(arrayBody(settings, SETTINGS_FILE, 'ADMIN_THEMES'));
 const accountThemes = unionMembers(account, ACCOUNT_FILE, 'AccountTheme');
 const localThemes = unionMembers(store, STORE_FILE, 'ThemeChoice');
-const legacyThemes = unionMembers(store, STORE_FILE, 'LegacyThemeChoice');
 const pickerThemes = [...page.matchAll(/value:\s*"([^"]+)"/g)].map((match) => match[1]!);
 
 describe('frontend theme catalog', () => {
@@ -70,7 +69,6 @@ describe('frontend theme catalog', () => {
   });
 
   it('migrates historic values instead of re-offering them', () => {
-    expect(legacyThemes).toEqual(['auto-pink', 'bright-pink', 'dark-pink']);
     expect(store).toContain('if (value === "auto" || value === "auto-pink") return "system";');
     expect(store).toContain('if (value === "bright-pink") return "light";');
     expect(store).toContain('if (value === "dark-pink") return "dark";');

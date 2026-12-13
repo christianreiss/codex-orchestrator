@@ -61,11 +61,6 @@ export class ManualStore {
     return Array.from(articles.values());
   }
 
-  /** Force a reload on the next read. Exposed for tests. */
-  invalidate(): void {
-    this.cache = null;
-  }
-
   private refreshIfStale(): NonNullable<ManualStore['cache']> {
     const dir = this.articlesDir();
     if (!existsSync(dir)) {

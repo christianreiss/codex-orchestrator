@@ -1,18 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
-import { CommandExecutor } from '../../../src/control-plane/commands.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import { OwnerStateSnapshot, OwnerStateStore, type PreparedOwnerState } from '../../../src/control-plane/state/store.js';
-import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
-import { scopedDatabase } from '../../../src/db/fresh-read.js';
 import { ForbiddenError } from '../../../src/http/errors.js';
 import { ProjectChangelogService, CHANGELOG_BODY_MAX } from '../../../src/services/project-changelog.js';
 import { McpToolsRegistry, type ToolDeps } from '../../../src/services/mcp-tools.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
-import { createDbFake } from '../../helpers/db-fake.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
 const CARD_A = '11111111-1111-4111-8111-111111111111';
 const CARD_OTHER = '22222222-2222-4222-8222-222222222222';
@@ -45,39 +38,10 @@ function fixture() {
   const seed = {
     coordProjects: [project(1, 'alpha'), project(2, 'beta')],
     coordProjectCards: [card(CARD_A, 1), card(CARD_OTHER, 2)],
-  } as unknown as StateSeed;
-  const raw = createDbFake(
-    new Map([[schema.coordProjects, structuredClone(seed.coordProjects!) as unknown as Record<string, unknown>[]]]),
-  );
-  const db = scopedDatabase(raw);
-  const state = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed));
-  const deadlines = new DeadlineQueue((error) => {
-    throw error;
-  });
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(error) {
-      throw error;
-    },
-    notificationError(error) {
-      throw error;
-    },
-    committed() {},
-    persistence: {
-      async receipt() {
-        return undefined;
-      },
-      async record() {},
-      async transaction(run) {
-        await run(raw as unknown as PersistenceTransaction);
-      },
-    },
-  });
-  const owner: OwnerRuntime = { state, deadlines, assertOwner() {}, execute: (command) => executor.execute(command) };
-  bindOwnerRuntime(db, owner);
+  };
+  const { db, fake, state, close } = memoryOwner(seed);
   const events = () =>
-    (raw.tables.get(schema.coordProjectEvents) ?? []).map((row) => ({
+    (fake.tables.get(schema.coordProjectEvents) ?? []).map((row) => ({
       action: row.action,
       entityType: row.entityType,
       payload: typeof row.payloadJson === 'string' ? JSON.parse(row.payloadJson) : row.payloadJson,
@@ -86,8 +50,8 @@ function fixture() {
     db,
     state,
     events,
-    service: new ProjectChangelogService(db as never),
-    close: () => deadlines.close(),
+    service: new ProjectChangelogService(db),
+    close,
   };
 }
 

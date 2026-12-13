@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { clientConfigDocuments } from '../../src/db/schema.js';
 import { ClientConfigService } from '../../src/services/client-config.js';
 import { runMigrations } from '../../src/db/migrator.js';
 import { getTestDb } from '../helpers/test-db.js';
+import { sqlOwner } from '../helpers/test-owner.js';
 
 const handle = await getTestDb();
 describe.skipIf(!handle)('Grok custom model contexts on MySQL', () => {
@@ -16,7 +17,9 @@ describe.skipIf(!handle)('Grok custom model contexts on MySQL', () => {
     }
   });
   it('keeps custom tokens and siblings through create/edit/remove while enforcing revisions', async () => {
-    const service = new ClientConfigService(handle!.db);
+    const owner = await sqlOwner(handle!.db);
+    onTestFinished(() => owner.close());
+    const service = new ClientConfigService(owner.db);
     const first = await service.store({ settings: { native_settings: { model: { 'local.with.dot': { context_window: 128000, temperature: 0.2 } } } } }, null, 'grok');
     ids.push(Number(first.revision));
     const fetched = await service.adminFetch('grok');

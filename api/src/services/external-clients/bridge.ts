@@ -16,7 +16,7 @@ import { eq, inArray } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { externalClients, hosts, type ExternalClient, type Host } from '../../db/schema.js';
 import type { Env } from '../../env.js';
-import { ApiError, ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError, ValidationError } from '../../http/errors.js';
+import { ApiError, ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from '../../http/errors.js';
 import type { Keyring } from '../../security/keyring.js';
 import { ownerPresence } from '../../control-plane/presence.js';
 import { pollOwnedControl, realignOwnedControl } from '../../control-plane/streams/native-control.js';
@@ -626,7 +626,7 @@ export class ExternalBridge {
   async releaseName(client: Pick<ExternalClient, 'id' | 'addressId'>): Promise<void> {
     this.cache.delete(client.id);
     const runtime = ownerRuntimeFor(this.db);
-    if (!runtime || !client.addressId) return;
+    if (!client.addressId) return;
     const addressId = client.addressId;
     await mutateOwnerState(runtime, {
       kind: 'external_client.release_name',
@@ -689,5 +689,3 @@ export function stripExternalHeader(content: string): string {
   const end = content.indexOf(']\n\n');
   return end === -1 ? content : content.slice(end + 3);
 }
-
-export { ForbiddenError, ValidationError };

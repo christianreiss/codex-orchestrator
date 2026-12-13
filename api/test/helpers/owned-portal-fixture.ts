@@ -1,21 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import * as schema from '../../src/db/schema.js';
-import { OwnerStateSnapshot, OwnerStateStore, type PreparedOwnerState } from '../../src/control-plane/state/store.js';
-import { CommandExecutor } from '../../src/control-plane/commands.js';
-import { DeadlineQueue } from '../../src/control-plane/deadlines.js';
-import { ConnectionPresence, bindOwnerPresence } from '../../src/control-plane/presence.js';
-import type { OwnerRuntime } from '../../src/control-plane/state/runtime.js';
-import type { PersistenceTransaction } from '../../src/control-plane/persistence.js';
-import type { OwnedTableName, StateSeed } from '../../src/control-plane/state/catalog.js';
+import type { OwnedTableName } from '../../src/control-plane/state/catalog.js';
 import { OwnedPortal } from '../../src/services/agent-portal/owned.js';
 import { recordMessagingRowChange } from '../../src/control-plane/state/messaging-totals.js';
 import type { PortalActor } from '../../src/services/agent-portal.js';
-import { sha256 } from '../../src/security/hash.js';
 import { decrypt, encrypt } from '../../src/security/secret-box.js';
-import type { Database } from '../../src/db/client.js';
 import type { Env } from '../../src/env.js';
-import { createDbFake } from './db-fake.js';
+import { memoryOwner } from './memory-owner.js';
 import { testKeyring } from './test-keyring.js';
+import { sha256Hex } from '../../src/security/hash.js';
 
 /**
  * An in-memory owner runtime with one connected Codex Portal session, for unit
@@ -64,45 +57,15 @@ export function fixture(options: { receiver?: Record<string, unknown> | null; re
         activeTurnId: null,
         bindingGeneration: 1,
         relayEnabled: receiver ? 1 : 0,
-        bridgeTokenHash: sha256(token),
-        hostAuthFingerprint: sha256('fixture-host'),
+        bridgeTokenHash: sha256Hex(token),
+        hostAuthFingerprint: sha256Hex('fixture-host'),
         bridgeExpiresAt: new Date(Date.now() + 3600_000).toISOString(),
         receiver,
       },
     ],
     agentNativeControls: [{ sessionId: id, instanceId: instance, bindingGeneration: 1, status: 'ready' }],
-  } as unknown as StateSeed;
-  const state = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed));
-  const db = createDbFake(new Map());
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(error) {
-      throw error;
-    },
-    notificationError(error) {
-      throw error;
-    },
-    committed() {},
-    persistence: {
-      async receipt() {
-        return undefined;
-      },
-      async reserve() {},
-      async record() {},
-      async transaction(run) {
-        await run(db as unknown as PersistenceTransaction);
-      },
-    },
-  });
-  const deadlines = new DeadlineQueue((error) => {
-    throw error;
-  });
-  const runtime = { state, deadlines, assertOwner() {}, execute: (c) => executor.execute(c) } as OwnerRuntime;
-  const presence = new ConnectionPresence((error) => {
-    throw error;
-  });
-  bindOwnerPresence(runtime, presence);
+  };
+  const { db: handle, fake: db, owner: runtime, state, presence, close } = memoryOwner(seed);
   const sessionAttachment = presence.attach({
     connectionId: randomUUID(),
     hostId: 1,
@@ -117,12 +80,8 @@ export function fixture(options: { receiver?: Record<string, unknown> | null; re
       scope: { topic: 'receiver', session_id: id, binding_generation: 1, receiver_generation: generation },
     });
   if (options.receiverAttached) attachReceiver();
-  cleanup.push(async () => {
-    await executor.drain();
-    deadlines.close();
-    presence.close();
-  });
-  const portal = new OwnedPortal(runtime, db as unknown as Database, {} as Env, keyring);
+  cleanup.push(close);
+  const portal = new OwnedPortal(runtime, handle, {} as Env, keyring);
   const send = (content = 'hello', kind: 'message' | 'answer' | 'close' = 'message', extra = {}) =>
     portal.enqueue(operator, { sessionId: id, clientMessageId: randomUUID(), content, ...extra }, kind) as Promise<
       Record<string, unknown>

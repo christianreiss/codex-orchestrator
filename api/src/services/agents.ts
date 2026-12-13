@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { versions } from '../db/schema.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { stageDelete } from '../control-plane/state/rows.js';
@@ -7,25 +8,11 @@ import {
   pruneAgentDocuments,
 } from '../control-plane/state/agent-documents.js';
 import { adminAudit } from '../control-plane/state/admin.js';
-/**
- * Agents (AGENTS.md / CLAUDE.md) document store. Multi-version: every store
- * appends a new row to `agents_documents`; the served version is selected by
- * `agents_document_state.active_document_id`. State is per-engine (codex
- * uses state row id=1, claude uses id=2 to mirror the legacy convention).
- *
- * Modes:
- *   - "latest"  → serve the newest row matching the engine (active_document_id ignored)
- *   - "locked"  → serve the row pinned by active_document_id
- *
- * Revert: store an exact copy of an older version as a new row, set state
- * back to "latest", emit `agents.stored`.
- */
-import { createHash } from 'node:crypto';
-import { and, desc, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { agentsDocuments, agentsDocumentState, hosts } from '../db/schema.js';
+import { agentsDocuments } from '../db/schema.js';
 import { NotFoundError, ValidationError } from '../http/errors.js';
-import { ENGINE_CODEX, type Engine, parseEngine } from '../util/engine.js';
+import { ENGINES, ENGINE_CODEX, type Engine, parseEngine } from '../util/engine.js';
 import { nowIso } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 import {
@@ -33,6 +20,7 @@ import {
   renderAgentPolicyBase,
   type AgentPolicyComposition,
 } from './agent-policy-composer.js';
+import { sha256Hex } from '../security/hash.js';
 
 export const AGENTS_MODE_LATEST = 'latest';
 export const AGENTS_MODE_LOCKED = 'locked';
@@ -42,9 +30,6 @@ function stateRowId(engine: Engine): number {
   return { codex: 1, claude: 2, grok: 3, kimi: 4 }[engine];
 }
 
-function sha256Hex(s: string): string {
-  return createHash('sha256').update(s).digest('hex');
-}
 
 export interface AgentsVersionPayload {
   id: number;
@@ -113,34 +98,12 @@ export class AgentsService {
     engine: Engine = ENGINE_CODEX,
   ): Promise<typeof agentsDocuments.$inferSelect | null> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      const metadata = servedAgentDocument(owner.state.snapshot(), engine);
-      if (!metadata) return null;
-      const body = owner.state.snapshot().content('agentsDocuments', metadata.id, 'body');
-      if (typeof body !== 'string') throw new Error('Current agent document missing from owner state');
-      return { ...metadata, body };
-    }
-    const state = await this.readState(engine);
-    if (state.mode === AGENTS_MODE_LOCKED && state.activeDocumentId !== null) {
-      const rows = await this.db
-        .select()
-        .from(agentsDocuments)
-        .where(eq(agentsDocuments.id, state.activeDocumentId))
-        .limit(1);
-      if (rows[0]?.engine === engine) return rows[0];
-      // Fallback: state pointed at a deleted or foreign-engine row; reset to latest.
-      await this.writeState(AGENTS_MODE_LATEST, null, engine);
-    }
-    const latestEngine = await this.db
-      .select()
-      .from(agentsDocuments)
-      .where(eq(agentsDocuments.engine, engine))
-      .orderBy(desc(agentsDocuments.id))
-      .limit(1);
-    if (latestEngine[0]) return latestEngine[0];
-    const latestAny = await this.db.select().from(agentsDocuments).orderBy(desc(agentsDocuments.id)).limit(1);
-    return latestAny[0] ?? null;
+    owner.assertOwner();
+    const metadata = servedAgentDocument(owner.state.snapshot(), engine);
+    if (!metadata) return null;
+    const body = owner.state.snapshot().content('agentsDocuments', metadata.id, 'body');
+    if (typeof body !== 'string') throw new Error('Current agent document missing from owner state');
+    return { ...metadata, body };
   }
 
   private async readState(engine: Engine = ENGINE_CODEX): Promise<{
@@ -151,35 +114,9 @@ export class AgentsService {
   }> {
     const id = stateRowId(engine);
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      const row = owner.state.snapshot().table('agentsDocumentState').get(id);
-      return row ?? { id, mode: AGENTS_MODE_LATEST, activeDocumentId: null, engine };
-    }
-    const rows = await this.db
-      .select()
-      .from(agentsDocumentState)
-      .where(eq(agentsDocumentState.id, id))
-      .limit(1);
-    if (rows[0]) {
-      return {
-        id: rows[0].id,
-        mode: rows[0].mode,
-        activeDocumentId: rows[0].activeDocumentId,
-        engine: rows[0].engine,
-      };
-    }
-    // Row missing: insert default.
-    const nowTs = nowIso();
-    await this.db.insert(agentsDocumentState).values({
-      id,
-      mode: AGENTS_MODE_LATEST,
-      activeDocumentId: null,
-      engine,
-      createdAt: nowTs,
-      updatedAt: nowTs,
-    });
-    return { id, mode: AGENTS_MODE_LATEST, activeDocumentId: null, engine };
+    owner.assertOwner();
+    const row = owner.state.snapshot().table('agentsDocumentState').get(id);
+    return row ?? { id, mode: AGENTS_MODE_LATEST, activeDocumentId: null, engine };
   }
 
   private async writeState(
@@ -187,49 +124,34 @@ export class AgentsService {
     activeId: number | null,
     engine: Engine = ENGINE_CODEX,
   ): Promise<void> {
-    const id = stateRowId(engine);
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      await mutateOwnerState(owner, {
-        kind: 'agents.mode',
-        payload: { mode, activeId, engine },
-        prepare: (ctx) => {
-          stageAgentDocumentMode(ctx, engine, mode, activeId);
-          adminAudit(ctx, 'agents.mode', { engine, mode, active_id: activeId });
-          return null;
-        },
-      });
-      return;
-    }
-    await this.readState(engine); // ensure exists
-    await this.db
-      .update(agentsDocumentState)
-      .set({ mode, activeDocumentId: activeId, updatedAt: nowIso() })
-      .where(eq(agentsDocumentState.id, id));
+    await mutateOwnerState(owner, {
+      kind: 'agents.mode',
+      payload: { mode, activeId, engine },
+      prepare: (ctx) => {
+        stageAgentDocumentMode(ctx, engine, mode, activeId);
+        adminAudit(ctx, 'agents.mode', { engine, mode, active_id: activeId });
+        return null;
+      },
+    });
+    return;
   }
 
   private async listVersions(limit = 50): Promise<(typeof agentsDocuments.$inferSelect)[]> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      const state = owner.state.snapshot();
-      return state
-        .table('agentsDocuments')
-        .all()
-        .slice()
-        .sort((a, b) => b.id - a.id)
-        .slice(0, Math.max(1, Math.min(limit, 200)))
-        .map((row) => {
-          const body = state.content('agentsDocuments', row.id, 'body');
-          if (typeof body !== 'string') throw new Error('Agent version missing from owner state');
-          return { ...row, body };
-        });
-    }
-    return await this.db
-      .select()
-      .from(agentsDocuments)
-      .orderBy(desc(agentsDocuments.id))
-      .limit(Math.max(1, Math.min(limit, 200)));
+    owner.assertOwner();
+    const state = owner.state.snapshot();
+    return state
+      .table('agentsDocuments')
+      .all()
+      .slice()
+      .sort((a, b) => b.id - a.id)
+      .slice(0, Math.max(1, Math.min(limit, 200)))
+      .map((row) => {
+        const body = state.content('agentsDocuments', row.id, 'body');
+        if (typeof body !== 'string') throw new Error('Agent version missing from owner state');
+        return { ...row, body };
+      });
   }
 
   async adminFetch(engine: Engine = ENGINE_CODEX): Promise<AgentsAdminView> {
@@ -373,114 +295,59 @@ export class AgentsService {
     builderState: AgentPolicyComposition | null,
   ): Promise<AgentsStoreResult> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      const limit = await this.backupLimitGetter();
-      let id = 0,
-        pruned = 0;
-      const result = (await mutateOwnerState(owner, {
-        kind: 'agents.store',
-        payload: { sha, engine, sourceHostId },
-        prepare: (ctx) => {
-          const existing = [...ctx.snapshot.table('agentsDocuments').by('engine', engine)].sort(
-            (a, b) => b.id - a.id,
-          )[0];
-          if (
-            existing &&
-            existing.sha256 === sha &&
-            JSON.stringify(existing.builderState ?? null) === JSON.stringify(builderState)
-          )
-            return {
-              status: 'unchanged',
-              version_id: existing.id,
-              sha256: sha,
-              updated_at: existing.updatedAt,
-              size_bytes: Buffer.byteLength(body),
-              pruned_count: 0,
-            };
-          const now = nowIso(),
-            row = {
-              sha256: sha,
-              body,
-              builderState: builderState as Record<string, unknown> | null,
-              sourceHostId,
-              engine,
-              createdAt: now,
-              updatedAt: now,
-            };
-          ctx.write(async (tx) => {
-            const inserted = await tx.insert(agentsDocuments).values(row);
-            id = Number(inserted[0].insertId);
-            ctx.draft.upsert('agentsDocuments', { id, ...row });
-            if (limit && limit > 0) pruned = pruneAgentDocuments(ctx, limit, id);
-          });
-          adminAudit(ctx, 'agents.stored', () => ({ engine, version_id: id, sha256: sha }));
-          return () => ({
-            status: 'created',
-            version_id: id,
-            sha256: sha,
-            updated_at: now,
-            size_bytes: Buffer.byteLength(body),
-            pruned_count: pruned,
-          });
-        },
-      })) as unknown as AgentsStoreResult;
-      if (result.status !== 'unchanged')
-        wsPublisher.publish('agents.stored', { engine, version_id: result.version_id, sha256: sha });
-      return result;
-    }
-
-    // Dedup: if the most recent row for this engine is identical content, treat as unchanged.
-    const latest = await this.db
-      .select()
-      .from(agentsDocuments)
-      .where(eq(agentsDocuments.engine, engine))
-      .orderBy(desc(agentsDocuments.id))
-      .limit(1);
-    const existing = latest[0];
-    const sameBuilderState = JSON.stringify(existing?.builderState ?? null) === JSON.stringify(builderState);
-    if (existing && existing.sha256 === sha && sameBuilderState) {
-      return {
-        status: 'unchanged',
-        version_id: existing.id,
-        sha256: existing.sha256,
-        updated_at: existing.updatedAt,
-        size_bytes: Buffer.byteLength(existing.body, 'utf8'),
-        pruned_count: 0,
-      };
-    }
-
-    const nowTs = nowIso();
-    const inserted = await this.db
-      .insert(agentsDocuments)
-      .values({
-        sha256: sha,
-        body,
-        builderState: builderState as Record<string, unknown> | null,
-        sourceHostId,
-        engine,
-        createdAt: nowTs,
-        updatedAt: nowTs,
-      })
-      .$returningId();
-    const newId = inserted[0]?.id ?? null;
-
-    // Prune historical versions if backup limit configured.
-    let prunedCount = 0;
     const limit = await this.backupLimitGetter();
-    if (limit !== null && limit > 0) {
-      prunedCount = await this.pruneHistorical(limit, newId);
-    }
-
-    wsPublisher.publish('agents.stored', { engine, version_id: newId, sha256: sha });
-
-    return {
-      status: 'created',
-      version_id: newId ?? 0,
-      sha256: sha,
-      updated_at: nowTs,
-      size_bytes: Buffer.byteLength(body, 'utf8'),
-      pruned_count: prunedCount,
-    };
+    let id = 0,
+      pruned = 0;
+    const result = (await mutateOwnerState(owner, {
+      kind: 'agents.store',
+      payload: { sha, engine, sourceHostId },
+      prepare: (ctx) => {
+        const existing = [...ctx.snapshot.table('agentsDocuments').by('engine', engine)].sort(
+          (a, b) => b.id - a.id,
+        )[0];
+        if (
+          existing &&
+          existing.sha256 === sha &&
+          isDeepStrictEqual(existing.builderState ?? null, builderState)
+        )
+          return {
+            status: 'unchanged',
+            version_id: existing.id,
+            sha256: sha,
+            updated_at: existing.updatedAt,
+            size_bytes: Buffer.byteLength(body),
+            pruned_count: 0,
+          };
+        const now = nowIso(),
+          row = {
+            sha256: sha,
+            body,
+            builderState: builderState as Record<string, unknown> | null,
+            sourceHostId,
+            engine,
+            createdAt: now,
+            updatedAt: now,
+          };
+        ctx.write(async (tx) => {
+          const inserted = await tx.insert(agentsDocuments).values(row);
+          id = Number(inserted[0].insertId);
+          ctx.draft.upsert('agentsDocuments', { id, ...row });
+          if (limit && limit > 0) pruned = pruneAgentDocuments(ctx, limit, id);
+        });
+        adminAudit(ctx, 'agents.stored', () => ({ engine, version_id: id, sha256: sha }));
+        return () => ({
+          status: 'created',
+          version_id: id,
+          sha256: sha,
+          updated_at: now,
+          size_bytes: Buffer.byteLength(body),
+          pruned_count: pruned,
+        });
+      },
+    })) as unknown as AgentsStoreResult;
+    if (result.status !== 'unchanged')
+      wsPublisher.publish('agents.stored', { engine, version_id: result.version_id, sha256: sha });
+    return result;
   }
 
   async setServeMode(
@@ -536,73 +403,47 @@ export class AgentsService {
     const sha = source.sha256 ?? sha256Hex(body);
     const nowTs = nowIso();
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      let newId = 0;
-      await mutateOwnerState(owner, {
-        kind: 'agents.revert',
-        payload: { versionId, engine },
-        prepare: (ctx) => {
-          if (!ctx.snapshot.table('agentsDocuments').get(source.id))
-            throw new ValidationError('version_id not found', { param: 'version_id' });
-          const row = {
-            sha256: sha,
-            body,
-            builderState: source.builderState ?? null,
-            sourceHostId: null,
-            engine,
-            createdAt: nowTs,
-            updatedAt: nowTs,
-          };
-          ctx.write(async (tx) => {
-            const inserted = await tx.insert(agentsDocuments).values(row);
-            newId = Number(inserted[0].insertId);
-            ctx.draft.upsert('agentsDocuments', { id: newId, ...row });
-          });
-          stageAgentDocumentMode(ctx, engine, AGENTS_MODE_LATEST, null);
-          adminAudit(ctx, 'agents.reverted', () => ({ engine, version_id: newId, reverted_from: versionId }));
-          return () => ({ id: newId });
-        },
-      });
-      wsPublisher.publish('agents.stored', {
-        engine,
-        version_id: newId,
-        sha256: sha,
-        reverted_from: versionId,
-      });
-      return this.adminFetch(engine);
-    }
-
-    const inserted = await this.db
-      .insert(agentsDocuments)
-      .values({
-        sha256: sha,
-        body,
-        builderState: source.builderState ?? null,
-        sourceHostId: null,
-        engine,
-        createdAt: nowTs,
-        updatedAt: nowTs,
-      })
-      .$returningId();
-    const newId = inserted[0]?.id ?? null;
-    await this.writeState(AGENTS_MODE_LATEST, null, engine);
+    let newId = 0;
+    await mutateOwnerState(owner, {
+      kind: 'agents.revert',
+      payload: { versionId, engine },
+      prepare: (ctx) => {
+        if (!ctx.snapshot.table('agentsDocuments').get(source.id))
+          throw new ValidationError('version_id not found', { param: 'version_id' });
+        const row = {
+          sha256: sha,
+          body,
+          builderState: source.builderState ?? null,
+          sourceHostId: null,
+          engine,
+          createdAt: nowTs,
+          updatedAt: nowTs,
+        };
+        ctx.write(async (tx) => {
+          const inserted = await tx.insert(agentsDocuments).values(row);
+          newId = Number(inserted[0].insertId);
+          ctx.draft.upsert('agentsDocuments', { id: newId, ...row });
+        });
+        stageAgentDocumentMode(ctx, engine, AGENTS_MODE_LATEST, null);
+        adminAudit(ctx, 'agents.reverted', () => ({ engine, version_id: newId, reverted_from: versionId }));
+        return () => ({ id: newId });
+      },
+    });
     wsPublisher.publish('agents.stored', {
       engine,
       version_id: newId,
       sha256: sha,
       reverted_from: versionId,
     });
-    return await this.adminFetch(engine);
+    return this.adminFetch(engine);
   }
 
   async updateBackupRetention(
     rawLimit: unknown,
-    setter: (value: number | null) => Promise<void>,
   ): Promise<{ backup_limit: number | null; pruned_count: number }> {
     const limit = this.normalizeBackupLimitInput(rawLimit);
     const owner = ownerRuntimeFor(this.db);
-    if (owner)
-      return (await mutateOwnerState(owner, {
+    return (await mutateOwnerState(owner, {
         kind: 'agents.retention',
         payload: { limit },
         prepare(ctx) {
@@ -624,12 +465,6 @@ export class AgentsService {
           return { backup_limit: limit, pruned_count: pruned };
         },
       })) as { backup_limit: number | null; pruned_count: number };
-    await setter(limit);
-    let prunedCount = 0;
-    if (limit !== null && limit > 0) {
-      prunedCount = await this.pruneHistorical(limit, null);
-    }
-    return { backup_limit: limit, pruned_count: prunedCount };
   }
 
   private normalizeBackupLimitInput(raw: unknown): number | null {
@@ -652,87 +487,21 @@ export class AgentsService {
     }
     const engine: Engine = parseEngine(rawEngine, ENGINE_CODEX);
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      await mutateOwnerState(owner, {
-        kind: 'agents.delete',
-        payload: { versionId, engine },
-        prepare: (ctx) => {
-          if (servedAgentDocument(ctx.snapshot, engine)?.id === versionId)
-            throw new ValidationError('cannot delete the served version', { param: 'version_id' });
-          if (!stageDelete(ctx, 'agentsDocuments', versionId))
-            throw new NotFoundError('version_id not found', 'version_not_found');
-          adminAudit(ctx, 'agents.deleted', { engine, version_id: versionId });
-          return null;
-        },
-      });
-      wsPublisher.publish('agents.stored', { engine, deleted_version_id: versionId });
-      return this.adminFetch(engine);
-    }
-    const served = await this.resolveServed(engine);
-    if (served !== null && served.id === versionId) {
-      throw new ValidationError('cannot delete the served version', { param: 'version_id' });
-    }
-    const rows = await this.db
-      .select()
-      .from(agentsDocuments)
-      .where(eq(agentsDocuments.id, versionId))
-      .limit(1);
-    if (!rows[0]) throw new NotFoundError('version_id not found', 'version_not_found');
-    await this.db.delete(agentsDocuments).where(eq(agentsDocuments.id, versionId));
+    await mutateOwnerState(owner, {
+      kind: 'agents.delete',
+      payload: { versionId, engine },
+      prepare: (ctx) => {
+        // The history is shared, so a version any engine serves must stay.
+        if (ENGINES.some((each) => servedAgentDocument(ctx.snapshot, each)?.id === versionId))
+          throw new ValidationError('cannot delete the served version', { param: 'version_id' });
+        if (!stageDelete(ctx, 'agentsDocuments', versionId))
+          throw new NotFoundError('version_id not found', 'version_not_found');
+        adminAudit(ctx, 'agents.deleted', { engine, version_id: versionId });
+        return null;
+      },
+    });
     wsPublisher.publish('agents.stored', { engine, deleted_version_id: versionId });
-    return await this.adminFetch(engine);
+    return this.adminFetch(engine);
   }
 
-  /**
-   * Prune the oldest rows so that no more than `limit` historical (non-served,
-   * non-latest) rows survive. Returns the number of rows deleted.
-   */
-  private async pruneHistorical(limit: number, protectId: number | null): Promise<number> {
-    const owner = ownerRuntimeFor(this.db);
-    if (owner)
-      return Number(
-        await mutateOwnerState(owner, {
-          kind: 'agents.prune',
-          payload: { limit, protectId },
-          prepare: (ctx) => pruneAgentDocuments(ctx, limit, protectId),
-        }),
-      );
-    const all = await this.db
-      .select({ id: agentsDocuments.id })
-      .from(agentsDocuments)
-      .orderBy(desc(agentsDocuments.id));
-    const protectedIds = new Set<number>();
-    if (protectId !== null) protectedIds.add(protectId);
-    // Never prune a version that is actively locked/pinned for any engine,
-    // regardless of which engine's store() triggered this prune.
-    const stateRows = await this.db.select().from(agentsDocumentState);
-    for (const s of stateRows) {
-      if (s.mode === AGENTS_MODE_LOCKED && s.activeDocumentId !== null) {
-        protectedIds.add(s.activeDocumentId);
-      }
-    }
-    // Per-host pins count too. Only the fleet-wide `locked` state used to be
-    // protected, so with a backup limit set, enough stores could delete the
-    // exact row a host pinned via `hosts.agents_document_id_override`.
-    // `resolveServedDocument` then logs `agents.host_override_missing` and
-    // silently serves latest — a host moved onto a different policy by a
-    // retention sweep, which is the one thing a pin exists to prevent.
-    // Full rows rather than a projection: prune runs only on store and on a
-    // retention change, the hosts table is fleet-sized, and reading the column
-    // by name keeps this correct under the db fake, which ignores projections.
-    const hostRows = await this.db.select().from(hosts);
-    for (const row of hostRows) {
-      const pinned = row.agentsDocumentIdOverride;
-      if (typeof pinned === 'number') protectedIds.add(pinned);
-    }
-    const eligible = all.filter((r) => !protectedIds.has(r.id));
-    if (eligible.length <= limit) return 0;
-    const toDelete = eligible.slice(limit).map((r) => r.id);
-    let count = 0;
-    for (const id of toDelete) {
-      await this.db.delete(agentsDocuments).where(and(eq(agentsDocuments.id, id)));
-      count += 1;
-    }
-    return count;
-  }
 }

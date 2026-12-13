@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { advisorSessions, agentBusAddresses, agentBusMessages, hostDaemonSessions, hostDaemonOperations, hosts, versions } from '../../../src/db/schema.js';
+import { advisorSessions, agentBusAddresses, agentBusMessages, hostDaemons, hostDaemonSessions, hostDaemonOperations, hosts, versions } from '../../../src/db/schema.js';
 import { decrypt, encrypt } from '../../../src/security/secret-box.js';
 import { AdvisorService } from '../../../src/services/advisor.js';
-import { advisorTurnCompleted, parseAdvisorVerdict } from '../../../src/services/advisor-delivery.js';
+import { parseAdvisorVerdict, stageAdvisorTurnCompleted } from '../../../src/services/advisor-delivery.js';
 import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
 import { buildModelPolicy } from '../../../src/services/model-policy.js';
+import { daemonSettingsSchema } from '../../../src/services/host-daemon/policy.js';
+import { mutateOwnerState, requireOwnerRuntime } from '../../../src/control-plane/state/runtime.js';
 import { createDbFake } from '../../helpers/db-fake.js';
+import { busAddress, storedRow } from '../../helpers/owner-rows.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
 const keyring = testKeyring();
@@ -17,13 +20,16 @@ describe('Advisor role prompt', () => {
     ['codex', 'gpt-6-astra'], ['claude', 'claude-opus-5-5'], ['grok', 'grok-4.7'], ['kimi', 'k3.1-pro'],
   ] as const)('%s demonstrates evidence objects accepted by the verdict parser', async (engine, model) => {
     const callerId = randomUUID();
-    const db = createDbFake(new Map([[agentBusAddresses, [{ id: callerId, launchName: 'Caller', engine }]]]));
+    const db = createDbFake(new Map<unknown, Record<string, unknown>[]>([
+      [hosts, [storedRow(hosts, { id: 264, fqdn: 'advisor.internal', apiKey: 'advisor-host-key', internalRole: 'advisor', status: 'active', secure: 1, engines: 'codex,claude,grok,kimi' })]],
+      [hostDaemons, [storedRow(hostDaemons, { hostId: 264, settings: daemonSettingsSchema.parse({ enabled: true }) })]],
+      [versions, [{ name: 'agent_messaging_enabled', version: '1' }]],
+      [agentBusAddresses, [busAddress(callerId, 264, { launchName: 'Caller', engine })]],
+    ]));
     const service = new AdvisorService({ db, env: loadTestEnv(), keyring } as never);
     vi.spyOn(service, 'availability').mockResolvedValue({ enabled: true, reason: 'ok', host_id: 264, engines: [engine], models: [{ engine, model, tier: 4 }], default: { engine, model } });
-    vi.spyOn(HostDaemonService.prototype, 'settings').mockResolvedValue({ settings: { max_parallel: 8 } } as never);
-    const start = vi.spyOn(HostDaemonService.prototype, 'start').mockResolvedValue({ session_id: randomUUID(), operation_id: randomUUID() });
     await service.ask({ session: { agentBusAddressId: callerId }, host: { fqdn: 'caller.test' } } as never, { question: 'Review the supplied task', kind: 'tier_check', client_message_id: randomUUID() });
-    const prompt = start.mock.calls[0]![0].prompt;
+    const prompt = decrypt(String(db.tables.get(hostDaemonOperations)![0]!.promptEnc), keyring);
     expect(prompt).toContain(`Your concrete session model: ${engine}/${model}`);
     expect(parseAdvisorVerdict(prompt)?.evidence?.[0]).toMatchObject({ description: expect.any(String), reference: expect.any(String) });
     expect(prompt).toContain('never a bare string');
@@ -69,21 +75,28 @@ describe('Advisor turn delivery', () => {
     const db = createDbFake(new Map<unknown, Record<string, unknown>[]>([
       [advisorSessions, [row]],
       [agentBusAddresses, [
-        { id: caller, enabled: 1, archivedAt: null },
-        { id: sender, enabled: 1, currentSessionId: null },
+        busAddress(caller, 1),
+        busAddress(sender, 1),
       ]],
     ]));
     const complete = (result: { status: string; reply: string }, nextStatus = 'idle') =>
-      advisorTurnCompleted(db as never, keyring, { id: session, addressId: sender } as never, result, nextStatus, 60);
+      mutateOwnerState(requireOwnerRuntime(db), {
+        kind: 'test.advisor.turn', payload: null,
+        prepare(context) {
+          stageAdvisorTurnCompleted(context, keyring, { id: session, addressId: sender } as never, result, nextStatus, 60);
+          return null;
+        },
+      });
+    const stored = () => db.tables.get(advisorSessions)![0]!;
     const message = () => decrypt(String(db.tables.get(agentBusMessages)![0]!.contentEnc), keyring);
-    return { row, complete, message };
+    return { stored, complete, message };
   }
 
   it('clears the old verdict when the latest answer has no valid verdict', async () => {
     const f = fixture();
     await f.complete({ status: 'completed', reply: 'More information required, but no JSON verdict.' });
-    expect(f.row.verdictEnc).toBeNull();
-    expect(f.row.turns).toBe(2);
+    expect(f.stored().verdictEnc).toBeNull();
+    expect(f.stored().turns).toBe(2);
     expect(f.message()).toContain('More information required');
     expect(f.message()).toContain('client_message_id');
   });
@@ -93,8 +106,8 @@ describe('Advisor turn delivery', () => {
     await f.complete({ status: 'failed', reply: 'Provider rejected the configured model.' }, 'failed');
     expect(f.message()).toContain('Provider rejected the configured model.');
     expect(f.message()).toContain('status "failed"');
-    expect(f.row.verdictEnc).toBeNull();
-    expect(f.row.status).toBe('failed');
+    expect(f.stored().verdictEnc).toBeNull();
+    expect(f.stored().status).toBe('failed');
   });
 });
 
@@ -168,6 +181,7 @@ describe('Advisor terminal diagnostics', () => {
     expect(result).toMatchObject({ status: 'starting', diagnostic: { code: 'advisor_startup_pending', phase: 'queued' } });
     expect(JSON.stringify(result)).not.toContain('private stderr');
     Object.assign(f.db.tables.get(hostDaemonSessions)![0]!, { status: 'running', addressId: randomUUID() });
+    f.db.syncOwner();
     expect(await f.status()).toMatchObject({ status: 'open', busy: true, turns: 0, diagnostic: null });
   });
   it('does not retain an older failure while the latest operation has no result', async () => {

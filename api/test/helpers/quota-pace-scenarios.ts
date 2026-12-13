@@ -3,8 +3,14 @@
  * (`frontend/e2e/quota-pace-chart-examples.json`): the operator's Claude pool
  * of Monday 2026-11-30 09:00 UTC and variations of it.
  */
-import { FLAT_24H_RATE, HOUR_MS, type PaceAccountInput, type PaceInput, type UsageRow } from '../../src/services/quota-pace.js';
+import { HOUR_MS, type PaceAccountInput, type PaceInput, type RateBasis, type UsageRow } from '../../src/services/quota-pace.js';
 import type { Engine } from '../../src/util/engine.js';
+
+/**
+ * The flat 24 h rate of the worked examples in docs/reports/quota-pace-design.md.
+ * Production always measures on the weighted basis; the examples pin this one.
+ */
+export const FLAT_24H_RATE: RateBasis = { lookback_ms: 24 * HOUR_MS, half_life_ms: null };
 
 export const SCENARIO_NOW = Date.parse('2026-11-30T09:00:00Z');
 const iso = (ms: number) => new Date(ms).toISOString();

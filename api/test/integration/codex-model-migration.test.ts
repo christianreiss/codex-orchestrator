@@ -3,6 +3,7 @@ import { inArray } from 'drizzle-orm';
 import { clientConfigDocuments } from '../../src/db/schema.js';
 import { ClientConfigService } from '../../src/services/client-config.js';
 import { getTestDb } from '../helpers/test-db.js';
+import { sqlOwner } from '../helpers/test-owner.js';
 
 const handle = await getTestDb();
 const savedIds: number[] = [];
@@ -21,7 +22,8 @@ describe.skipIf(!handle)('Codex legacy model roundtrip on MySQL', () => {
     const [inserted] = await handle!.db.insert(clientConfigDocuments).values({ engine: 'codex', settings: legacy,
       body: 'historical model config', sha256: '0'.repeat(64), createdAt: '2026-10-26T00:00:00Z', updatedAt: '2026-10-26T00:00:00Z' });
     savedIds.push(inserted.insertId);
-    const service = new ClientConfigService(handle!.db);
+    const owner = await sqlOwner(handle!.db);
+    const service = new ClientConfigService(owner.db);
     const first = await service.adminFetch('codex');
     expect(first.content).toBe('historical model config');
     expect(first.sha256).toBe('0'.repeat(64));
@@ -42,5 +44,6 @@ describe.skipIf(!handle)('Codex legacy model roundtrip on MySQL', () => {
     expect(removed.content).not.toContain('default_subagent_model');
     expect(removed.settings.profiles).toEqual([]);
     expect(removed.settings).toMatchObject({ model: 'gpt-6-sol', model_reasoning_effort: 'low' });
+    owner.close();
   });
 });

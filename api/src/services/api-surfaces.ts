@@ -1,4 +1,3 @@
-import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 /**
  * Exposed API surfaces and which backend engine serves each one.
  *
@@ -37,9 +36,8 @@ import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
  * a lost connection never falls back, and `emulated` never falls back to
  * `upstream`.
  */
-import { eq, inArray } from 'drizzle-orm';
+import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import type { Database } from '../db/client.js';
-import { openaiApiKeys, providerApiKeys, versions } from '../db/schema.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, isEngine, type Engine } from '../util/engine.js';
 import { isTruthyFlagValue } from './settings.js';
 import { PROVIDERS, type ProviderId } from './gateway-upstream/providers.js';
@@ -47,7 +45,6 @@ import { PROVIDERS, type ProviderId } from './gateway-upstream/providers.js';
 export type ApiSurfaceId = 'openai' | 'anthropic' | 'grok' | 'kimi';
 export type ApiWire = 'openai' | 'anthropic';
 export type ApiSource = 'emulated' | 'upstream';
-export const API_SOURCES: readonly ApiSource[] = ['emulated', 'upstream'];
 
 export function isApiSource(value: unknown): value is ApiSource {
   return value === 'emulated' || value === 'upstream';
@@ -55,10 +52,6 @@ export function isApiSource(value: unknown): value is ApiSource {
 
 /** The only fallback source in this version; null means none. */
 export type ApiFallback = 'emulated' | null;
-
-export function isApiFallback(value: unknown): value is ApiFallback {
-  return value === 'emulated' || value === null;
-}
 
 export interface ApiSurface {
   id: ApiSurfaceId;
@@ -219,101 +212,30 @@ export const identityRouting: SurfaceRouting = {
  * last value seen, or the identity backend if there is none — refusing traffic
  * because the metadata table glitched is worse than serving it.
  */
-export function createSurfaceRouting(db: Database, ttlMs = 1_000): SurfaceRouting {
-  const cache = new Map<ApiSurfaceId, { value: Engine; ts: number }>();
-  const sources = new Map<ApiSurfaceId, { value: ApiSource; ts: number }>();
-  const fallbacks = new Map<ApiSurfaceId, { value: ApiFallback; ts: number }>();
-  const pins = new Map<ApiSurfaceId, { value: number | null; ts: number }>();
+export function createSurfaceRouting(db: Database): SurfaceRouting {
   return {
     async providerKeyFor(surface) {
       const owner = ownerRuntimeFor(db);
-      if (owner) {
-        owner.assertOwner();
-        return storedProviderKey(owner.state.snapshot().table('versions').get(API_SURFACES[surface].providerKeyFlag)?.version);
-      }
-      const hit = pins.get(surface);
-      if (hit && Date.now() - hit.ts < ttlMs) return hit.value;
-      try {
-        const rows = await db
-          .select({ version: versions.version })
-          .from(versions)
-          .where(eq(versions.name, API_SURFACES[surface].providerKeyFlag))
-          .limit(1);
-        const value = storedProviderKey(rows[0]?.version);
-        pins.set(surface, { value, ts: Date.now() });
-        return value;
-      } catch {
-        // A pin only reorders keys; a failed read serves the last value, else none.
-        return hit?.value ?? null;
-      }
+      owner.assertOwner();
+      return storedProviderKey(owner.state.snapshot().table('versions').get(API_SURFACES[surface].providerKeyFlag)?.version);
     },
     async fallbackFor(surface) {
       const owner = ownerRuntimeFor(db);
-      if (owner) {
-        owner.assertOwner();
-        return storedFallback(owner.state.snapshot().table('versions').get(API_SURFACES[surface].fallbackFlag)?.version);
-      }
-      const hit = fallbacks.get(surface);
-      if (hit && Date.now() - hit.ts < ttlMs) return hit.value;
-      try {
-        const rows = await db
-          .select({ version: versions.version })
-          .from(versions)
-          .where(eq(versions.name, API_SURFACES[surface].fallbackFlag))
-          .limit(1);
-        const value = storedFallback(rows[0]?.version);
-        fallbacks.set(surface, { value, ts: Date.now() });
-        return value;
-      } catch {
-        // A failed read never adds a fallback that was not seen before.
-        return hit?.value ?? null;
-      }
+      owner.assertOwner();
+      return storedFallback(owner.state.snapshot().table('versions').get(API_SURFACES[surface].fallbackFlag)?.version);
     },
     async sourceFor(surface) {
       const owner = ownerRuntimeFor(db);
-      if (owner) {
-        owner.assertOwner();
-        return storedSource(owner.state.snapshot().table('versions').get(API_SURFACES[surface].sourceFlag)?.version);
-      }
-      const hit = sources.get(surface);
-      if (hit && Date.now() - hit.ts < ttlMs) return hit.value;
-      try {
-        const rows = await db
-          .select({ version: versions.version })
-          .from(versions)
-          .where(eq(versions.name, API_SURFACES[surface].sourceFlag))
-          .limit(1);
-        const value = storedSource(rows[0]?.version);
-        sources.set(surface, { value, ts: Date.now() });
-        return value;
-      } catch {
-        // Same reasoning as the backend: serve the last value, else emulation.
-        return hit?.value ?? 'emulated';
-      }
+      owner.assertOwner();
+      return storedSource(owner.state.snapshot().table('versions').get(API_SURFACES[surface].sourceFlag)?.version);
     },
     async backendFor(surface) {
       const owner = ownerRuntimeFor(db);
-      if (owner) {
-        owner.assertOwner();
-        return storedBackend(
-          owner.state.snapshot().table('versions').get(API_SURFACES[surface].backendFlag)?.version,
-          surface,
-        );
-      }
-      const hit = cache.get(surface);
-      if (hit && Date.now() - hit.ts < ttlMs) return hit.value;
-      try {
-        const rows = await db
-          .select({ version: versions.version })
-          .from(versions)
-          .where(eq(versions.name, API_SURFACES[surface].backendFlag))
-          .limit(1);
-        const value = storedBackend(rows[0]?.version, surface);
-        cache.set(surface, { value, ts: Date.now() });
-        return value;
-      } catch {
-        return hit?.value ?? API_SURFACES[surface].identityBackend;
-      }
+      owner.assertOwner();
+      return storedBackend(
+        owner.state.snapshot().table('versions').get(API_SURFACES[surface].backendFlag)?.version,
+        surface,
+      );
     },
   };
 }
@@ -346,30 +268,12 @@ export interface ApiSurfaceRow {
 
 export async function listApiSurfaces(db: Database): Promise<ApiSurfaceRow[]> {
   const surfaces = API_SURFACE_IDS.map((id) => API_SURFACES[id]);
-  const flagNames = surfaces.flatMap((s) => [s.backendFlag, s.disabledFlag, s.sourceFlag, s.fallbackFlag, s.providerKeyFlag]);
   const owner = ownerRuntimeFor(db);
-  owner?.assertOwner();
-  const snapshot = owner?.state.snapshot();
-  const [flagRows, keyRows, providerRows] = snapshot
-    ? ([
-        snapshot.table('versions').all(),
-        snapshot
-          .table('openaiApiKeys')
-          .all()
-          .filter((row) => row.isActive === 1),
-        snapshot.table('providerApiKeys').all(),
-      ] as const)
-    : await Promise.all([
-        db
-          .select({ name: versions.name, version: versions.version })
-          .from(versions)
-          .where(inArray(versions.name, flagNames)),
-        db.select({ engine: openaiApiKeys.engine }).from(openaiApiKeys).where(eq(openaiApiKeys.isActive, 1)),
-        db
-          .select({ provider: providerApiKeys.provider, state: providerApiKeys.state, verificationState: providerApiKeys.verificationState })
-          .from(providerApiKeys),
-      ]);
-  const flags = new Map(flagRows.map((r) => [r.name, r.version]));
+  owner.assertOwner();
+  const snapshot = owner.state.snapshot();
+  const flags = { get: (name: string) => snapshot.setting(name) };
+  const keyRows = snapshot.table('openaiApiKeys').all().filter((row) => row.isActive === 1);
+  const providerRows = snapshot.table('providerApiKeys').all();
   const keys = new Map<string, number>();
   for (const { engine } of keyRows) keys.set(engine, (keys.get(engine) ?? 0) + 1);
   const providerKeys = new Map<string, { active: number; usable: number }>();

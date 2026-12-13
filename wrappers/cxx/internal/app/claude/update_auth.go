@@ -13,6 +13,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/selfupdate"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/layout"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/lifecycle"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/orchestrator"
 )
@@ -112,7 +113,7 @@ func cmdWrapperUpdate(ctx context.Context, cfg *config.Config, f flags, logger *
 		ui.Say(stderr, "clx", ui.ToneFail, "update", "finalize auth session before restart: "+fmt.Sprint(err))
 		return 1
 	}
-	if err := update.ReExecAfterUpdateAs(exe, postUpdateSyncEngine(), postUpdateSyncArgv(f)); err != nil {
+	if err := update.ReExecAfterUpdateAs(exe, layout.EngineClaude, postUpdateSyncArgv(f)); err != nil {
 		fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "clx", "wrapper", offer.Version, err))
 		ui.Say(stderr, "clx", ui.ToneWarn, "update", "the new wrapper is installed but managed content was not synced; run `clx sync`")
 		return 1

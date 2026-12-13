@@ -104,7 +104,7 @@ async function mountOpenAiCompatRoutes(
   const runGeneration = createGatewayLifecycle(app);
   const surface = API_SURFACES[overrides.surface ?? 'openai'];
   const gateway = overrides.gateway ?? defaultGatewayWiring(ctx, app.log);
-  const keys = overrides.keys ?? new OpenAiKeyService({ db: ctx.db, keyring: ctx.keyring });
+  const keys = overrides.keys ?? new OpenAiKeyService({ db: ctx.db });
   const killSwitch = overrides.killSwitch ?? makeOpenAiKillSwitch(ctx.db, surface.disabledFlag, surface.id === 'grok' ? 'Grok' : surface.id === 'kimi' ? 'Kimi Code' : 'OpenAI', surface.id === 'kimi');
   const keyResolver = makeOpenAiKeyResolver({ keys, engine: surface.keyEngine });
   const killSwitchHook = makeKillSwitchPreHandler(killSwitch);

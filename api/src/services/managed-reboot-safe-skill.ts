@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import type { ManagedSkillManifest } from './managed-skills.js';
+import { sha256Hex } from '../security/hash.js';
 
 const description =
   'Prepare an operator-authorized Linux reboot and continue the exact native task once; inspect or recover a planned reboot handoff.';
@@ -73,7 +73,7 @@ export function buildManagedRebootSafeSkill(updatedAt: string): ManagedSkillMani
     display_name: 'Planned Reboot',
     description,
     manifest,
-    sha256: createHash('sha256').update(manifest).digest('hex'),
+    sha256: sha256Hex(manifest),
     updated_at: updatedAt,
     deleted_at: null,
     engine: null,

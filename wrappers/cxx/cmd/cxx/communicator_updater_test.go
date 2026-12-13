@@ -15,10 +15,9 @@ import (
 )
 
 type fakeUpdaterEnv struct {
-	trigger  chan struct{}
-	resident bool
-	reports  []communicator.UpdateStatus
-	retired  int
+	trigger chan struct{}
+	reports []communicator.UpdateStatus
+	retired int
 
 	// API floor fakes: the declared levels, the published backoffs and the
 	// forced (below-minimum) retirements.
@@ -32,7 +31,6 @@ func (f *fakeUpdaterEnv) Trigger() <-chan struct{}            { return f.trigger
 func (f *fakeUpdaterEnv) ConfigPath() string                  { return "/cfg/cdx.json" }
 func (f *fakeUpdaterEnv) Version() string                     { return "0.9.81" }
 func (f *fakeUpdaterEnv) Busy() int                           { return 0 }
-func (f *fakeUpdaterEnv) Resident() bool                      { return f.resident }
 func (f *fakeUpdaterEnv) Report(st communicator.UpdateStatus) { f.reports = append(f.reports, st) }
 func (f *fakeUpdaterEnv) Retire()                             { f.retired++ }
 func (f *fakeUpdaterEnv) API() communicator.APILevels {
@@ -81,7 +79,6 @@ func fixtureUpdater(env *fakeUpdaterEnv, signedVersion, signedSHA string, offer 
 		target:   func() (string, error) { return "/home/u/.local/bin/cxx", nil },
 		writable: func(string) bool { return true },
 		apply:    func(context.Context, string) error { applied++; return nil },
-		handoff:  func(updateTarget, string) error { return nil },
 	}
 	return u, &applied
 }
@@ -131,26 +128,13 @@ func TestUpdaterAppliesOnlyWhenNoAgentRuns(t *testing.T) {
 	}
 }
 
-func TestUpdaterLeavesSharedInstallsToRootAndHandsOffResidents(t *testing.T) {
+func TestUpdaterLeavesSharedInstallsToRoot(t *testing.T) {
 	env := &fakeUpdaterEnv{}
 	u, applied := fixtureUpdater(env, "0.9.82", testSHA, nil)
 	u.writable = func(string) bool { return false }
 	u.tryApply(context.Background(), &updateTarget{Version: "0.9.82", SHA256: testSHA})
 	if *applied != 0 || env.reports[len(env.reports)-1].State != "requires_root" {
 		t.Fatalf("a non-writable install must not be applied: %+v", env.reports)
-	}
-	resident := &fakeUpdaterEnv{resident: true}
-	u, applied = fixtureUpdater(resident, "0.9.82", testSHA, nil)
-	handed := 0
-	u.handoff = func(updateTarget, string) error { handed++; return nil }
-	u.tryApply(context.Background(), &updateTarget{Version: "0.9.82", SHA256: testSHA})
-	if *applied != 1 || handed != 1 || resident.retired != 0 || resident.reports[len(resident.reports)-1].State != "handoff_requested" {
-		t.Fatalf("resident: applied=%d handed=%d retired=%d reports=%+v", *applied, handed, resident.retired, resident.reports)
-	}
-	u.handoff = func(updateTarget, string) error { return errors.New("not installed") }
-	u.tryApply(context.Background(), &updateTarget{Version: "0.9.82", SHA256: testSHA})
-	if resident.reports[len(resident.reports)-1].Reason != "handoff_request_failed" {
-		t.Fatal("a failed handoff request must be reported")
 	}
 }
 

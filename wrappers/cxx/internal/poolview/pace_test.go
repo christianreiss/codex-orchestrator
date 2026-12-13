@@ -34,7 +34,7 @@ func TestPaceDecodesFromQuotaPoolAndAccounts(t *testing.T) {
 		t.Fatalf("account paces = %q, %q", q.Accounts[1].Pace, q.Accounts[2].Pace)
 	}
 	s := FromQuotaPool(q, 1, nil, nil)
-	if got := s.PaceLine(); got != "Pace: Room to spare: 52 points expire unused at 0.67/h; 1.1-2.7/h uses them" {
+	if got := s.PaceNote().Line; got != "Room to spare: 52 points expire unused at 0.67/h; 1.1-2.7/h uses them" {
 		t.Fatalf("pace line = %q", got)
 	}
 	var view View
@@ -46,12 +46,12 @@ func TestPaceDecodesFromQuotaPoolAndAccounts(t *testing.T) {
 	}
 }
 
-func TestPaceLineFallsBackToHeadlineAndIsEmptyWithoutPace(t *testing.T) {
-	if got := (&State{Pace: &Pace{Headline: "On course"}}).PaceLine(); got != "Pace: On course" {
+func TestPaceNoteFallsBackToHeadlineAndIsEmptyWithoutPace(t *testing.T) {
+	if got := (&Pace{Headline: "On course"}).Note().Line; got != "On course" {
 		t.Fatalf("headline fallback = %q", got)
 	}
-	for _, s := range []*State{nil, {}, {Pace: &Pace{}}} {
-		if got := s.PaceLine(); got != "" {
+	for _, p := range []*Pace{nil, {}} {
+		if got := p.Note().Line; got != "" {
 			t.Fatalf("empty pace line = %q", got)
 		}
 	}

@@ -1,9 +1,6 @@
 import { hashApiKey } from '../../../src/util/api-key-helpers.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
-import { bindOwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
 import { ControlStateStreams } from '../../../src/control-plane/protocol.js';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -14,9 +11,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { registerCommunicatorRoutes, communicatorPathAllowed, communicatorResponseMayRepeat, legacyBinaryRedirect } from '../../../src/routes/communicator.js';
 import { buildRouteApp } from '../../helpers/build-route-app.js';
-import { createMockDb } from '../../helpers/in-memory-db.js';
+import { memoryOwner, type MemoryOwner } from '../../helpers/memory-owner.js';
 
-const auth = vi.hoisted(() => ({ allowed: true, policies: [] as unknown[] }));
+const auth = vi.hoisted(() => ({ policies: [] as unknown[] }));
 const transferHits = vi.hoisted(() => ({ count: 0 }));
 vi.mock('../../../src/services/mcp-session.js', () => ({
   McpSessionService: class {
@@ -33,33 +30,43 @@ vi.mock('../../../src/services/host-auth.js', () => ({
     }, policy?: unknown) => {
       auth.policies.push(policy);
       const key = req.headers['x-api-key'];
-      if (!auth.allowed || (key !== 'host-one' && key !== 'host-two')) throw new Error('denied');
+      if (key !== 'host-one' && key !== 'host-two') throw new Error('denied');
       req.authHost = { id: key === 'host-two' ? 2 : 1, secure: 1, apiKey: key };
       return req.authHost;
     },
   }),
 }));
 let app: FastifyInstance;
+let memory: MemoryOwner;
+let echoHits = 0;
 afterEach(async () => {
-  auth.allowed = true;
   auth.policies.length = 0;
   await app?.close();
 });
-async function setup(enabled = true, update = false, owned = false, ownerHost: Record<string, unknown> = {}) {
+type Draft = ReturnType<MemoryOwner['state']['begin']>;
+/** Another command of the owner, such as an admin action, while a connection is open. */
+function commit(change: (draft: Draft) => void) {
+  const draft = memory.state.begin();
+  change(draft);
+  memory.state.publish(draft.seal({ ...memory.state.revision(), sequence: memory.state.revision().sequence + 1n }));
+}
+const revokeHost = () => commit((draft) => draft.upsert('hosts', { ...draft.table('hosts').get(1)!, status: 'inactive' }));
+async function setup(enabled = true, update = false, host: Record<string, unknown> = {}) {
   app = await buildRouteApp();
   app.decorateRequest('clientIp', '192.0.2.1');
-  const { db } = createMockDb();
-  if (owned) {
-    const deadlines = new DeadlineQueue(() => {});
-    app.addHook('onClose', async () => deadlines.close());
-    bindOwnerRuntime(db, { state: new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, { hosts: [{ id: 1, status: 'active', secure: 1, apiKeyHash: hashApiKey('host-one'), ...ownerHost } as never] })), deadlines, assertOwner() {}, async execute() { return null; } });
-  }
+  const row = (id: number, key: string) => ({ id, fqdn: `${key}.example.test`, status: 'active', secure: 1, apiKeyHash: hashApiKey(key) });
+  memory = memoryOwner({ hosts: [{ ...row(1, 'host-one'), ...host }, row(2, 'host-two')] });
+  const owner = memory;
+  app.addHook('onClose', async () => owner.close());
   await registerCommunicatorRoutes(app, {
-    db,
+    db: memory.db,
     env: { CXX_COMMUNICATOR_ENABLED: enabled, CXX_COMMUNICATOR_UPDATE_ENABLED: update, DATA_ROOT: update ? '/nonexistent-cxx-test-root' : undefined } as never,
     keyring: {} as never,
   });
-  app.post('/host/echo', (req) => ({ headers: req.headers, body: req.body, ip: req.socket.remoteAddress }));
+  app.post('/host/echo', (req) => {
+    echoHits++;
+    return { headers: req.headers, body: req.body, ip: req.socket.remoteAddress };
+  });
   app.post('/mcp', () => ({ accepted: true }));
   for (const path of ['/auth/sessions', '/auth/sessions/heartbeat', '/auth/sessions/release']) {
     app.post(path, (req) => ({ body: req.body, hostKey: req.headers['x-api-key'] }));
@@ -90,7 +97,8 @@ async function openTcpSocket() {
   await new Promise<void>((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
   return ws;
 }
-async function open(realSocket = false, control = ['terminate', 'owner_identity', 'resident_runtime']) {
+const CONTROL = ['terminate', 'owner_identity', 'control_state_v1', 'communicator_state_liveness_v1'];
+async function open(realSocket = false, control = CONTROL) {
   const ws = realSocket ? await openTcpSocket() : await app.injectWS('/host/communicator/connect', { headers: { 'x-api-key': 'host-one' } });
   const ready = new Promise<string>((resolve) =>
     ws.once('message', (data: unknown) => resolve(String(data))),
@@ -101,13 +109,13 @@ async function open(realSocket = false, control = ['terminate', 'owner_identity'
 }
 describe('communicator transport', () => {
   it('keeps an insecure host transport open past its data access window', async () => {
-    await setup(true, false, true, { secure: 0, insecureEnabledUntil: '2000-01-01T00:00:00Z' });
-    const ws = await open(false, ['terminate', 'owner_identity', 'resident_runtime', 'control_state_v1', 'communicator_state_liveness_v1']);
+    await setup(true, false, { secure: 0, insecureEnabledUntil: '2000-01-01T00:00:00Z' });
+    const ws = await open();
     ws.close();
   });
 
   it('refuses a stale hello before opening a transport for a rotated credential', async () => {
-    await setup(true, false, true, { apiKeyHash: hashApiKey('replacement') });
+    await setup(true, false, { apiKeyHash: hashApiKey('replacement') });
     const ws = await app.injectWS('/host/communicator/connect', { headers: { 'x-api-key': 'host-one' } });
     const gone = new Promise<number>(resolve => ws.once('close', resolve));
     ws.send(JSON.stringify({ type: 'hello', protocol: 1, username: 'test', version: 'test' }));
@@ -115,10 +123,10 @@ describe('communicator transport', () => {
   });
 
   it('delegates local state liveness only after authenticated capability acceptance', async () => {
-    await setup(true, false, true);
+    await setup();
     const delegated = vi.spyOn(ControlStateStreams.prototype, 'delegateTransportLiveness');
     try {
-      const ws = await open(false, ['terminate', 'owner_identity', 'resident_runtime', 'control_state_v1', 'communicator_state_liveness_v1']);
+      const ws = await open();
       expect(delegated).not.toHaveBeenCalled();
       const accepted = new Promise<string>(resolve => ws.once('message', (data: unknown) => resolve(String(data))));
       ws.send(JSON.stringify({ type: 'capabilities', terminate: false, pid: 1234, started_at: '2026-10-24T00:00:00Z', state_liveness: 'communicator' }));
@@ -127,18 +135,25 @@ describe('communicator transport', () => {
     } finally { delegated.mockRestore(); }
   });
 
-  it('requires fresh combined kill-switch admission for every request frame', async () => {
+  it('admits with the kill switch and cuts the open transport when it is turned on', async () => {
     await setup();
+    echoHits = 0;
     const ws = await open();
-    const before = auth.policies.length;
+    // The handshake and the hello each ask for the combined host and kill-switch check.
+    expect(auth.policies.length).toBeGreaterThan(0);
+    expect(auth.policies.every(policy => JSON.stringify(policy) === '{"checkApiDisabled":true}')).toBe(true);
+    const request = () => ws.send(JSON.stringify({ id: randomUUID(), type: 'request', method: 'POST', path: '/host/echo', headers: {}, body: '' }));
     for (let i = 0; i < 2; i++) {
       const reply = new Promise<string>(resolve => ws.once('message', (data: unknown) => resolve(String(data))));
-      ws.send(JSON.stringify({ id: randomUUID(), type: 'request', method: 'POST', path: '/host/echo', headers: {}, body: '' }));
+      request();
       expect(JSON.parse(await reply).status).toBe(200);
     }
-    expect(auth.policies).toHaveLength(before + 2);
-    expect(auth.policies.every(policy => JSON.stringify(policy) === '{"checkApiDisabled":true}')).toBe(true);
-    ws.close();
+    expect(echoHits).toBe(2);
+    const closed = new Promise<number>(resolve => ws.once('close', resolve));
+    commit(draft => draft.upsert('versions', { name: 'api_disabled', version: '1', updatedAt: new Date().toISOString() }));
+    request();
+    expect(await closed).toBe(1008);
+    expect(echoHits).toBe(2);
   });
   it('accepts the empty state field from cxx 0.9.125 without accepting arbitrary stream IDs', async () => {
     await setup();
@@ -153,8 +168,6 @@ describe('communicator transport', () => {
   it('restricts oversized reply retries to known content reads', () => {
     const request = (path: string, body: string) => ({method:'POST', path, body:Buffer.from(body).toString('base64')});
     expect(communicatorResponseMayRepeat(request('/sync/bootstrap/', '{"include_auth":false}'))).toBe(true);
-    expect(communicatorResponseMayRepeat(request('/agents/retrieve', '{}'))).toBe(true);
-    expect(communicatorResponseMayRepeat(request('/config/retrieve', '{}'))).toBe(true);
     expect(communicatorResponseMayRepeat({method:'GET',path:'/skills',body:''})).toBe(true);
     for (const body of ['{}', '{"include_auth":true}', '{"include_auth":false,"auth_candidate":{}}', '{"include_auth":false,"session_id":"session"}', '{"include_auth":false,"auth_candidate":null}', 'invalid JSON']) {
       expect(communicatorResponseMayRepeat(request('/sync/bootstrap',body))).toBe(false);
@@ -333,18 +346,8 @@ describe('communicator transport', () => {
     );
     expect(await reply).toMatchObject({ id, status: 200 });
     expect(closed).toBe(false);
-    auth.allowed = false;
     const revoked = new Promise<number>((resolve) => ws.once('close', resolve));
-    ws.send(
-      JSON.stringify({
-        id: randomUUID(),
-        type: 'request',
-        method: 'POST',
-        path: '/host/echo',
-        headers: {},
-        body: '',
-      }),
-    );
+    revokeHost();
     expect(await revoked).toBe(1008);
   });
   it('pushes content invalidations without admin payloads or sync feedback', async () => {
@@ -367,7 +370,7 @@ describe('communicator transport', () => {
   });
   it('offers payload-free update triggers only with the update capability', async () => {
     await setup(true, true);
-    const ws = await open(false, ['terminate', 'owner_identity', 'resident_runtime', 'wrapper_update']);
+    const ws = await open(false, [...CONTROL.slice(0, 2), 'wrapper_update', ...CONTROL.slice(2)]);
     const frames: Record<string, unknown>[] = [];
     ws.on('message', (data: unknown) => frames.push(JSON.parse(String(data))));
     wsPublisher.publish('skill.updated', { slug: 'x' });
@@ -436,12 +439,14 @@ describe('communicator transport', () => {
     expect(closed).not.toHaveBeenCalled();
     ws.close();
   });
-  it('rechecks revoked credentials on an established connection', async () => {
+  it.each(['status', 'key', 'address'] as const)('closes an established connection at once when the host %s changes', async (change) => {
     await setup();
     const ws = await open();
-    auth.allowed = false;
     const closed = new Promise<number>((resolve) => ws.once('close', resolve));
-    ws.send(JSON.stringify({ type: 'heartbeat', sessions: 1, synced_at: null }));
+    commit((draft) => draft.upsert('hosts', {
+      ...draft.table('hosts').get(1)!,
+      ...(change === 'status' ? { status: 'inactive' } : change === 'key' ? { apiKeyHash: hashApiKey('replacement'), credentialLookupHash: hashApiKey('replacement') } : { ip4: '198.51.100.9' }),
+    }));
     expect(await closed).toBe(1008);
   });
   // 2026-10-24 to 2026-11-04 every refusal closed the socket with no log line.
@@ -457,13 +462,12 @@ describe('communicator transport', () => {
       'Communicator connection closed (1008): Invalid or unauthorized communicator request',
     );
     const revoked = await open();
-    auth.allowed = false;
     const gone = new Promise<number>((resolve) => revoked.once('close', resolve));
-    revoked.send(JSON.stringify({ type: 'heartbeat', sessions: 1, synced_at: null }));
+    revokeHost();
     expect(await gone).toBe(1008);
     expect(warn).toHaveBeenLastCalledWith(
-      expect.objectContaining({ host_id: 1, greeted: true }),
-      expect.stringContaining('Communicator connection closed (1008)'),
+      expect.objectContaining({ code: 'state_host_revoked', host_id: 1, greeted: true }),
+      'Communicator connection closed (1008): Authorization changed',
     );
     expect(JSON.stringify(warn.mock.calls)).not.toContain('host-one');
   });
@@ -815,102 +819,18 @@ describe('legacy owner self-update redirect', () => {
   it('requires the connection to stay authorized', async () => {
     await setup();
     const ws = await open();
-    const closed = new Promise<void>((resolve) => ws.once('close', () => resolve()));
-    auth.allowed = false;
+    const replies: string[] = [];
+    ws.on('message', (data: unknown) => replies.push(String(data)));
+    const closed = new Promise<number>((resolve) => ws.once('close', resolve));
+    revokeHost();
     ws.send(JSON.stringify({ id: randomUUID(), type: 'request', method: 'GET', path: bin, headers: {}, body: '' }));
-    const reply = await Promise.race([
-      new Promise<string>((resolve) => ws.once('message', (data: unknown) => resolve(String(data)))),
-      closed.then(() => 'closed'),
-    ]);
-    if (reply !== 'closed') expect(JSON.parse(reply).status).not.toBe(307);
+    expect(await closed).toBe(1008);
+    expect(replies).toEqual([]);
     ws.close();
   });
 });
 
-const ownerReport = (owner: string) => ({
-  type: 'resident_status', sequence: 1, owner_instance_id: owner, runtime_protocol: 1,
-  mode: 'resident', managed: true, resident_enabled: true, execution_enabled: false,
-  binary_sha256: 'a'.repeat(64), draining: true, local_requests: 2, legacy_clients: 1,
-  execution: { running: true, fenced: true, verified: false, workload: {
-    accepted: 1, peer_claims: 2, children: 3, receipts: 4, writes: 5, requests: 6, legacy_clients: 7,
-  } },
-});
-
-describe('negotiated resident owner reports', () => {
-  it('stores exact-instance reports, updates them and forgets them on reconnect', async () => {
-    await setup();
-    const before = new Set(communicatorRegistry.snapshot().map(c => c.view.id));
-    const ws = await open(true);
-    const id = communicatorRegistry.snapshot().find(c => !before.has(c.view.id))!.view.id;
-    const owner = randomUUID();
-    ws.send(JSON.stringify({ type: 'capabilities', terminate: true, pid: 1234, started_at: '2026-10-14T00:00:00Z', instance_id: owner, runtime_id: 'fixture-runtime' }));
-    ws.send(JSON.stringify(ownerReport(owner)));
-    await vi.waitFor(() => expect(communicatorRegistry.get(id)?.resident).toMatchObject({ owner_instance_id: owner, mode: 'resident', draining: true, execution: { verified: false } }));
-    ws.send(JSON.stringify({ ...ownerReport(owner), sequence: 2, mode: 'on_demand', draining: false }));
-    await vi.waitFor(() => expect(communicatorRegistry.get(id)?.resident?.mode).toBe('on_demand'));
-    // A future diagnostic cannot erase a previously accepted report or publish
-    // misleading freshness. A request reply supplies a wire-processing barrier.
-    const published = vi.spyOn(wsPublisher, 'publish');
-    const requestID = randomUUID();
-    const barrier = new Promise<Record<string, unknown>>(resolve => ws.once('message', (data: unknown) => resolve(JSON.parse(String(data)))));
-    ws.send(JSON.stringify({ ...ownerReport(owner), sequence: 3, mode: 'future' }));
-    ws.send(JSON.stringify({ type: 'request', id: requestID, method: 'POST', path: '/host/echo', headers: {}, body: '' }));
-    expect(await barrier).toMatchObject({ id: requestID, status: 200 });
-    expect(communicatorRegistry.get(id)?.resident).toMatchObject({ sequence: 2, mode: 'on_demand' });
-    expect(published).not.toHaveBeenCalled();
-    published.mockRestore();
-    const closed = new Promise(resolve => ws.once('close', resolve));
-    ws.close(); await closed;
-    await vi.waitFor(() => expect(communicatorRegistry.get(id)).toBeNull());
-    const again = await open(true);
-    const replacement = communicatorRegistry.snapshot().find(c => c.view.host_id === 1)!;
-    expect(replacement.resident).toBeNull();
-    again.close();
-  });
-
-  it.each(['no_identity', 'wrong_owner', 'bad_count', 'bad_hash', 'future_protocol', 'future_mode'])(
-    'ignores %s while preserving capabilities, heartbeat, request relay and targeted control', async (fault) => {
-      await setup();
-      const before = new Set(communicatorRegistry.snapshot().map(c => c.view.id));
-      const ws = await open(true);
-      const id = communicatorRegistry.snapshot().find(c => !before.has(c.view.id))!.view.id;
-      const owner = randomUUID();
-      const caps = { type: 'capabilities', terminate: true, pid: 1234, started_at: '2026-10-14T00:00:00Z', instance_id: owner, runtime_id: 'fixture-runtime' };
-      if (fault !== 'no_identity') {
-        ws.send(JSON.stringify(caps));
-        await vi.waitFor(() => expect(communicatorRegistry.get(id)?.capabilities.instance_id).toBe(owner));
-      }
-      const report: Record<string, unknown> = ownerReport(owner);
-      if (fault === 'wrong_owner') report.owner_instance_id = randomUUID();
-      if (fault === 'bad_count') report.local_requests = -1;
-      if (fault === 'bad_hash') report.binary_sha256 = 'arbitrary';
-      if (fault === 'future_protocol') report.runtime_protocol = 2;
-      if (fault === 'future_mode') report.mode = 'future';
-      let closed = false;
-      ws.on('close', () => { closed = true; });
-      const next = () => new Promise<Record<string, unknown>>((resolve) => ws.once('message', (data: unknown) => resolve(JSON.parse(String(data)))));
-      ws.send(JSON.stringify(report));
-      if (fault === 'no_identity') ws.send(JSON.stringify(caps));
-      let response = next();
-      ws.send(JSON.stringify({ type: 'heartbeat', sessions: 0 }));
-      expect(await response).toEqual({ type: 'heartbeat', api_version: 1, min_api: 1 });
-      expect(communicatorRegistry.get(id)?.resident).toBeNull();
-      expect(communicatorRegistry.get(id)?.capabilities.instance_id).toBe(owner);
-      response = next();
-      const requestID = randomUUID();
-      ws.send(JSON.stringify({ type: 'request', id: requestID, method: 'POST', path: '/host/echo', headers: {}, body: '' }));
-      expect(await response).toMatchObject({ id: requestID, status: 200 });
-      response = next();
-      const terminate = communicatorRegistry.terminate(id, 'diagnostic-regression', { ackMs: 1000, closeMs: 0 });
-      const command = await response;
-      expect(command).toMatchObject({ type: 'terminate', owner_instance_id: owner });
-      ws.send(JSON.stringify({ type: 'terminate_ack', request_id: command.request_id, instance_id: owner, accepted: false, reason: 'busy' }));
-      expect((await terminate).outcome).toBe('refused');
-      expect(closed).toBe(false);
-      ws.close();
-    },
-  );
-
+describe('owner frames of different wrapper versions', () => {
   // Regression (2026-10-14): a 0.9.81 owner's heartbeat carries `primed` for every
   // scope. The strict schema rejected it and closed the socket with 1008 after the
   // first heartbeat, so every such owner redialled about every 17 s.
@@ -970,8 +890,6 @@ describe('negotiated resident owner reports', () => {
     const owner = randomUUID();
     ws.send(JSON.stringify({ type: 'capabilities', terminate: true, pid: 1234, started_at: '2026-12-12T00:00:00Z', instance_id: owner, runtime_id: 'r', future: true }));
     ws.send(JSON.stringify({ type: 'terminate_ack', request_id: randomUUID(), accepted: false, future: 1 }));
-    const resident = ownerReport(owner);
-    ws.send(JSON.stringify({ ...resident, future: 1, execution: { ...resident.execution, future: 1, workload: { ...resident.execution.workload, future: 1 } } }));
     const scope = 'c'.repeat(64);
     const auth = { type: 'auth_state', scope, engine: 'codex', state: 'checked', native_adoption: 'unknown', future: 'x' };
     const heartbeat = { type: 'heartbeat', sessions: 1, synced_at: null, future: [1], sync_scopes: [{ scope, running: false, content_error: '', auth, future: {} }] };
@@ -985,9 +903,6 @@ describe('negotiated resident owner reports', () => {
     expect(view?.sync_scopes).toHaveLength(1);
     // Dropped, not stored: console readers never see a field the server does not know.
     expect(JSON.stringify(view)).not.toContain('future');
-    const reported = communicatorRegistry.snapshot().find((c) => c.capabilities.instance_id === owner)?.resident;
-    expect(reported?.owner_instance_id).toBe(owner);
-    expect(JSON.stringify(reported)).not.toContain('future');
     expect(closed).toBe(false);
     // Known fields keep their checks.
     const gone = new Promise<number>((done) => ws.once('close', done));
@@ -995,21 +910,18 @@ describe('negotiated resident owner reports', () => {
     expect(await gone).toBe(1008);
   });
 
-  it('uses the existing heartbeat authorization after diagnostic reports', async () => {
+  it('ends the connection and its registry entry when the host is revoked', async () => {
     await setup();
     const ws = await open(true);
     const owner = randomUUID();
     ws.send(JSON.stringify({ type: 'capabilities', terminate: true, pid: 1234, started_at: '2026-10-14T00:00:00Z', instance_id: owner, runtime_id: 'fixture-runtime' }));
-    await vi.waitFor(() => expect(communicatorRegistry.snapshot().some(c => c.capabilities.instance_id === owner)).toBe(true));
-    auth.allowed = false;
-    let closed = false;
-    ws.on('close', () => { closed = true; });
-    ws.send(JSON.stringify(ownerReport(owner)));
-    await vi.waitFor(() => expect(communicatorRegistry.snapshot().some(c => c.resident?.owner_instance_id === owner)).toBe(true));
-    expect(closed).toBe(false);
+    const reported = () => communicatorRegistry.snapshot().some(c => c.capabilities.instance_id === owner);
+    await vi.waitFor(() => expect(reported()).toBe(true));
     const revoked = new Promise<number>(resolve => ws.once('close', resolve));
+    revokeHost();
     ws.send(JSON.stringify({ type: 'heartbeat', sessions: 0 }));
     expect(await revoked).toBe(1008);
+    await vi.waitFor(() => expect(reported()).toBe(false));
   });
 });
 

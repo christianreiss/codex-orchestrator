@@ -438,7 +438,7 @@ func runListen(args []string, stdout, stderr io.Writer) error {
 	ctx := context.Background()
 	var ignored map[string]any
 	if err := client.post(ctx, "bind", map[string]any{
-		"receive_capable": true, "adapter_protocol": "cxx-agent-listen-v1", "adapter_capabilities": agentportal.BindCapabilities("listen"),
+		"receive_capable": true, "adapter_protocol": "cxx-agent-listen-v1", "adapter_capabilities": agentportal.ListenCapabilities(),
 	}, &ignored); err != nil {
 		var apiErr *APIError
 		if errors.As(err, &apiErr) && apiErr.Code == "receiver_owned" {
@@ -550,5 +550,5 @@ func printHelp(w io.Writer) {
 	fmt.Fprintln(w, "  cxx agent status")
 	fmt.Fprintln(w, "  cxx agent service install|remove|start|stop|restart|status")
 	fmt.Fprintln(w, "  cxx agent worker --foreground")
-	fmt.Fprintln(w, "  cxx agent mcp [--channel]")
+	fmt.Fprintln(w, "  cxx agent mcp [--auto]")
 }

@@ -68,7 +68,6 @@ remains readable until the configured retention period expires.
 - **Overview** — `GET /admin/overview` (registered in `api/src/routes/admin/overview/index.ts`, alongside `/admin/logs`, `/admin/runner/*`, and `/admin/toasts` — other admin route groups such as hosts, settings, config, auth, and users are registered from sibling files under `api/src/routes/admin/`) returns host totals, versions, quota settings, and the cached ChatGPT summary.
 - **Quota by engine** — reads `GET /admin/accounts` (grouped per engine in the browser) and `GET /admin/accounts/pace`. The fleet band reads `GET /admin/hosts`, `GET /admin/insecure-approvals/pending`, `GET /admin/agent-sessions`, `GET /admin/accounts` and `GET /admin/runner`, the same queries their owning pages run. `ChatGptUsageService` (`api/src/services/chatgpt-usage.ts`) reads canonical Codex auth and stores the ChatGPT quota snapshots behind those windows.
 - **Claude usage** — Claude Code's statusline supplies new usage while the client runs. Hosts push it through `POST /claude/usage/report`, and no admin endpoint exposes the raw snapshot; the Overview no longer renders a separate Claude usage card.
-- **Graph stats** — `dashboard_graph_quota_snapshots` is a compact quota-history table, kept separate from the verbose raw `logs` table. `ChatGptUsageService` writes a row to it on every quota fetch (`recordGraphSnapshot()`). `DashboardStatsService` (`api/src/services/dashboard-stats.ts`) exposes a `quotaSnapshots()` reader over the same table, but nothing in the current API or frontend calls it. No admin endpoint serves the ChatGPT history any more (`ChatGptUsageService.history()` has no route caller); the Overview page no longer draws a history chart.
 
 ## Overview endpoint
 
@@ -125,10 +124,10 @@ Failed first loads show an error and a retry control rather than a successful ze
 ## Source references
 
 - api/src/routes/admin/overview/index.ts (`/admin/overview`, `/admin/logs`, `/admin/runner/*`, `/admin/toasts`)
-- api/src/services/chatgpt-usage.ts (quota fetch/cache/history, graph-snapshot write)
-- api/src/services/dashboard-stats.ts (recent/latest `logs` rows; unused `dashboard_graph_quota_snapshots` reader)
+- api/src/services/chatgpt-usage.ts (quota fetch and cache)
+- api/src/services/dashboard-stats.ts (recent/latest `logs` rows)
 - api/src/services/runner-proxy.ts, api/src/services/runner-validation.ts (`/admin/runner*` over the account pool: `resolvePooledCanonicalPayload`)
-- api/src/db/schema.ts (`dashboard_graph_quota_snapshots`, `chatgpt_usage_snapshots`, `logs`)
+- api/src/db/schema.ts (`chatgpt_usage_snapshots`, `logs`)
 - frontend/src/routes/dashboard/+page.svelte (Overview layout and legacy `?tab=` links)
 - frontend/src/lib/components/dashboard/NeedsYou.svelte, frontend/src/lib/components/dashboard/needs-you.ts (Needs you list and its rules)
 - frontend/src/lib/components/dashboard/OnboardingNotice.svelte (setup resume notice)

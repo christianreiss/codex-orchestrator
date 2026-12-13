@@ -22,7 +22,7 @@ func TestClaudeOrphanKeepsHousekeepingGuard(t *testing.T) {
 		if mode == "help" {
 			_, err = RunHelpPassthrough(context.Background(), os.Getenv("CLX_CLAUDE_BIN"), []string{"claude", "--help"}, os.Environ(), nil, io.Discard, io.Discard, nil)
 		} else {
-			_, _, err = RunCapture(context.Background(), &config.Config{}, []string{"--version"})
+			_, _, err = RunCaptureWithAuthSession(context.Background(), &config.Config{}, []string{"--version"}, nil)
 		}
 		if err != nil {
 			t.Fatal(err)

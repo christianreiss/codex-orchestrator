@@ -3,7 +3,7 @@
 // Claude Code does NOT read `mcpServers` from ~/.claude/settings.json — user-scope
 // MCP servers live at the TOP LEVEL of ~/.claude.json (the same file `claude mcp
 // add --scope user` writes). The server still ships the managed servers inside the
-// claude_settings partial as `mcpServers.<name>` owned paths; applyManagedSettings
+// claude_settings partial as `mcpServers.<name>` owned paths; applyManagedSettingsResult
 // splits those out before the settings.json merge and routes them here. Because
 // the split removes `mcpServers.*` from the owned set, the settings.json merge
 // self-cleans any block a previous wrapper version put there.
@@ -145,13 +145,6 @@ func MergeUserMcpServers(userRaw []byte, servers map[string]any, prevNames []str
 	return out, names, nil
 }
 
-// applyUserMcpServers merges the managed MCP servers into ~/.claude.json, persists
-// the managed-mcp sidecar, and returns whether the on-disk file changed.
-func applyUserMcpServers(servers map[string]any, logger *slog.Logger) bool {
-	changed, _ := applyUserMcpServersResult(servers, logger)
-	return changed
-}
-
 // ErrUserConfigLocked reports a ~/.claude.json update deferred because Claude
 // Code held its config lock for the whole retry budget. Nothing was written and
 // the managed-mcp sidecar is unchanged, so the next sync retries the update.
@@ -183,6 +176,8 @@ func withUserConfigLock(path, op string, logger *slog.Logger, fn func(check func
 	return fn(lock.Check)
 }
 
+// applyUserMcpServersResult merges the managed MCP servers into ~/.claude.json,
+// persists the managed-mcp sidecar, and returns whether the on-disk file changed.
 func applyUserMcpServersResult(servers map[string]any, logger *slog.Logger) (bool, error) {
 	prev := loadManagedMcpState()
 	if len(servers) == 0 && len(prev.Names) == 0 {
@@ -237,12 +232,8 @@ func mergeUserMcpServersLocked(path string, servers map[string]any, prevNames []
 	return changed, names, nil
 }
 
-// stripUserMcpServers removes every fleet-managed MCP server from ~/.claude.json
+// stripUserMcpServersWith removes every fleet-managed MCP server from ~/.claude.json
 // (trust-loss counterpart of stripManagedSettings); user servers survive.
-func stripUserMcpServers(logger *slog.Logger) error {
-	return stripUserMcpServersWith(logger, atomicWrite)
-}
-
 func stripUserMcpServersWith(logger *slog.Logger, write func(string, []byte, os.FileMode) error) error {
 	prev := loadManagedMcpState()
 	if len(prev.Names) == 0 {

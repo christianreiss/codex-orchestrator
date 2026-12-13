@@ -10,18 +10,15 @@ import { canonicalTransaction, canonicalContext, canonicalState, insertCanonical
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
 import { wsPublisher } from '../ws/publisher.js';
-import { and, eq, gt } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import {
   authCanonicalHeads,
   providerAccounts,
-  providerAccountSessions,
   authEntries,
   authPayloads,
   hostAuthDigests,
   hostAuthStates,
   hosts as hostsTable,
-  grokAuthRefreshState,
-  kimiAuthRefreshState,
 } from '../db/schema.js';
 import type { Database } from '../db/client.js';
 import type { Keyring } from '../security/keyring.js';
@@ -299,7 +296,7 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
       if (head && input.sourceHostId !== null && input.baseCanonicalGeneration !== head.generation && identity?.access !== existing?.access) {
         throw new ConflictError('Grok canonical generation changed; retrieve before retrying the login upload', 'grok_generation_conflict', { account_id: accountId, canonical_generation: head.generation });
       }
-      const state = canonicalState(db) ? canonicalState(db)!.table('grokAuthRefreshState').get(accountId!) : (await db.select().from(grokAuthRefreshState).where(eq(grokAuthRefreshState.accountId, accountId!)))[0];
+      const state = canonicalState(db).table('grokAuthRefreshState').get(accountId!);
       if (state && state.state !== 'idle' && identity?.refresh === existing?.refresh) {
         throw new ConflictError('This Grok refresh credential is fenced; a distinct subscription login is required', 'grok_login_required');
       }
@@ -319,7 +316,7 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
       if (head && input.sourceHostId !== null && input.baseCanonicalGeneration !== head.generation && identity?.access !== existing?.access) {
         throw new ConflictError('Kimi canonical generation changed; retrieve before retrying the login upload', 'kimi_generation_conflict', { account_id: accountId, canonical_generation: head.generation });
       }
-      const state = canonicalState(db) ? canonicalState(db)!.table('kimiAuthRefreshState').get(accountId!) : (await db.select().from(kimiAuthRefreshState).where(eq(kimiAuthRefreshState.accountId, accountId!)))[0];
+      const state = canonicalState(db).table('kimiAuthRefreshState').get(accountId!);
       if (state && state.state !== 'idle' && identity?.refresh === existing?.refresh) {
         throw new ConflictError('This Kimi refresh credential is fenced; a distinct subscription login is required', 'kimi_login_required');
       }
@@ -715,9 +712,9 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
     const promotesCanonical = verificationState === 'verified';
     let payloadId = 0;
     await canonicalTransaction(db, 'auth.canonical.write', async (tx) => {
-      await lockAccount(tx, engine, accountId, input.sourceHostId);
+      await lockAccount(engine, accountId, input.sourceHostId);
       if(canonicalContext()){
-        const head=(await readHeads(tx,engine,accountId))[0];
+        const head=(await readHeads(engine,accountId))[0];
         if((head?.payloadId??null)!==(parentRow?.id??null))throw new ConflictError('Canonical changed during verification','canonical_generation_conflict');
         nextGeneration=(await highestGeneration(db,engine,parentRow?.generation??0))+1;
       }
@@ -746,7 +743,7 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
         // non-OK verdict. Its predecessor may have been consumed; atomically
         // fail the selected head while retaining the replacement in quarantine
         // so no retrieve can fleet stale pre-refresh bytes.
-        const heads = await readHeads(tx, engine, accountId);
+        const heads = await readHeads(engine, accountId);
         if (heads[0]?.payloadId === currentRow.id) {
           await patchCanonicalPayload(tx, currentRow.id, {
               verificationState: 'failed',
@@ -843,7 +840,7 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
     const responseCandidateResult = distributable ? options.candidateResult : undefined;
     const generation = options.generation ?? storedRow?.generation ?? undefined;
     await canonicalTransaction(db, 'auth.canonical.write', async (tx) => {
-      if(canonicalContext()){await lockAccount(tx,input.engine,input.accountId,input.sourceHostId);if(distributable&&(await readHeads(tx,input.engine,input.accountId))[0]?.payloadId!==payloadId)throw new ConflictError('Canonical changed before response','canonical_generation_conflict');}
+      if(canonicalContext()){await lockAccount(input.engine,input.accountId,input.sourceHostId);if(distributable&&(await readHeads(input.engine,input.accountId))[0]?.payloadId!==payloadId)throw new ConflictError('Canonical changed before response','canonical_generation_conflict');}
 
       if (distributable && input.sourceHostId !== null) {
         await recordHostCanonical(
@@ -1345,11 +1342,11 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
     let promoted = false;
     let promotedGeneration = 0;
     await canonicalTransaction(db, 'auth.canonical.write', async (tx) => {
-      await lockAccount(tx, engine, accountId);
-      const pending = canonicalState(db) ? canonicalState(db)!.table('authPayloads').get(payloadId) : (await tx.select().from(authPayloads).where(eq(authPayloads.id,payloadId)))[0];
+      await lockAccount(engine, accountId);
+      const pending = canonicalState(db).table('authPayloads').get(payloadId);
       if (!pending || pending.engine !== engine || pending.verificationState !== 'pending') return;
 
-      const heads = await readHeads(tx, engine, accountId);
+      const heads = await readHeads(engine, accountId);
       const head = heads[0];
       if (
         head &&
@@ -1380,54 +1377,18 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
     return promoted;
   }
 
-  async function lockAccount(tx: DbLike, engine: Engine, accountId?: number, sourceHostId: number | null | undefined = ownerSourceHostId) {
+  async function lockAccount(engine: Engine, accountId?: number, sourceHostId: number | null | undefined = ownerSourceHostId) {
     if (accountId === undefined) return;
     const owned=canonicalState(db);
-    if(owned){
-      const account=owned.table('providerAccounts').get(accountId);
-      if(!account||account.engine!==engine||account.state==='removed'||account.mergedIntoAccountId)throw new ConflictError('Account is retired','account_removed');
-      if(account.state==='removing'&&!owned.table('providerAccountSessions').all().some(lease=>lease.accountId===accountId&&lease.hostId===sourceHostId&&(lease.ownershipMode==='connection'||Date.parse(lease.expiresAt)>Date.now())))throw new ConflictError('Account is retired','account_removed');
-      return;
-    }
-    const rows = await tx
-      .select()
-      .from(providerAccounts)
-      .where(and(eq(providerAccounts.id, accountId), eq(providerAccounts.engine, engine)))
-      .for('update');
-    if (!rows[0] || rows[0].state === 'removed') {
-      throw new ConflictError('Account is retired', 'account_removed');
-    }
-    if (rows[0].state === 'removing') {
-      const sessions =
-        sourceHostId == null
-          ? []
-          : await tx
-              .select()
-              .from(providerAccountSessions)
-              .where(
-                and(
-                  eq(providerAccountSessions.accountId, accountId),
-                  eq(providerAccountSessions.hostId, sourceHostId),
-                  gt(providerAccountSessions.expiresAt, nowIso()),
-                ),
-              );
-      if (!sessions.length) throw new ConflictError('Account is retired', 'account_removed');
-    }
+    const account=owned.table('providerAccounts').get(accountId);
+    if(!account||account.engine!==engine||account.state==='removed'||account.mergedIntoAccountId)throw new ConflictError('Account is retired','account_removed');
+    if(account.state==='removing'&&!owned.table('providerAccountSessions').all().some(lease=>lease.accountId===accountId&&lease.hostId===sourceHostId&&(lease.ownershipMode==='connection'||Date.parse(lease.expiresAt)>Date.now())))throw new ConflictError('Account is retired','account_removed');
+    return;
   }
 
-  async function readHeads(tx: DbLike, engine: Engine, accountId?: number) {
+  async function readHeads(engine: Engine, accountId?: number) {
     const owned=canonicalState(db);
-    if(owned){const row=accountId===undefined?owned.table('authCanonicalHeads').get(engine):owned.table('providerAccounts').get(accountId);return row&&row.engine===engine&&row.payloadId!=null?[{payloadId:row.payloadId,generation:row.generation??0}]:[];}
-    if (accountId !== undefined) {
-      const rows = await tx
-        .select()
-        .from(providerAccounts)
-        .where(and(eq(providerAccounts.id, accountId), eq(providerAccounts.engine, engine)));
-      return rows
-        .filter((r) => r.payloadId !== null)
-        .map((r) => ({ payloadId: r.payloadId!, generation: r.generation ?? 0 }));
-    }
-    return tx.select().from(authCanonicalHeads).where(eq(authCanonicalHeads.engine, engine));
+    const row=accountId===undefined?owned.table('authCanonicalHeads').get(engine):owned.table('providerAccounts').get(accountId);return row&&row.engine===engine&&row.payloadId!=null?[{payloadId:row.payloadId,generation:row.generation??0}]:[];
   }
 
   async function writeHead(
@@ -1474,8 +1435,8 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
     const now = nowIso();
     let payloadId = 0;
     await canonicalTransaction(db, 'auth.grok.candidate', async tx => {
-      await lockAccount(tx, ENGINE_GROK, base.accountId!);
-      const heads = await readHeads(tx, ENGINE_GROK, base.accountId!);
+      await lockAccount(ENGINE_GROK, base.accountId!);
+      const heads = await readHeads(ENGINE_GROK, base.accountId!);
       if (heads[0]?.payloadId !== base.id || heads[0]?.generation !== base.generation) throw new ConflictError('Grok generation changed during refresh', 'grok_generation_conflict');
       const generation = (await highestGeneration(tx, ENGINE_GROK, base.generation ?? 0, base.accountId!)) + 1;
       payloadId = await insertCanonicalPayload(tx, { accountId: base.accountId, engine: ENGINE_GROK, lastRefresh: String(canonical.last_refresh), sha256: runnerValidation.calculateDigest(encoded), body: encrypt(encoded, keyring), sourceHostId: null, createdAt: now, generation, parentPayloadId: base.id, sourceKind: 'grok_refresh', verificationState: 'pending', ...credentialMetadata(identity, keyring.active()) }, keyring);
@@ -1499,8 +1460,8 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
     const now = nowIso();
     let payloadId = 0;
     await canonicalTransaction(db, 'auth.kimi.candidate', async tx => {
-      await lockAccount(tx, ENGINE_KIMI, base.accountId!);
-      const heads = await readHeads(tx, ENGINE_KIMI, base.accountId!);
+      await lockAccount(ENGINE_KIMI, base.accountId!);
+      const heads = await readHeads(ENGINE_KIMI, base.accountId!);
       if (heads[0]?.payloadId !== base.id || heads[0]?.generation !== base.generation) throw new ConflictError('Kimi generation changed during refresh', 'kimi_generation_conflict');
       const generation = (await highestGeneration(tx, ENGINE_KIMI, base.generation ?? 0, base.accountId!)) + 1;
       payloadId = await insertCanonicalPayload(tx, { accountId: base.accountId, engine: ENGINE_KIMI, lastRefresh: String(canonical.last_refresh), sha256: runnerValidation.calculateDigest(encoded), body: encrypt(encoded, keyring), sourceHostId: null, createdAt: now, generation, parentPayloadId: base.id, sourceKind: 'kimi_refresh', verificationState: 'pending', ...credentialMetadata(identity, keyring.active()) }, keyring);
@@ -1604,18 +1565,12 @@ export async function touchHostAuthFields(
   const now = nowIso();
   const patch={ [ENGINE_HOST_FIELDS[engine].lastRefresh]:lastRefresh,[ENGINE_HOST_FIELDS[engine].authDigest]:digest,updatedAt:now };
   const c=canonicalContext(), owner=ownerRuntimeFor(db);
-  owner?.assertOwner();
-  const previous = c?.draft.table('hosts').get(hostId) ?? owner?.state.snapshot().hosts.get(hostId);
+  owner.assertOwner();
+  const previous = c?.draft.table('hosts').get(hostId) ?? owner.state.snapshot().hosts.get(hostId);
   const fields = ENGINE_HOST_FIELDS[engine];
   if (previous?.[fields.lastRefresh] === lastRefresh && previous[fields.authDigest] === digest) return;
   if(c){const host=c.draft.table('hosts').get(hostId);if(!host)throw new ConflictError('Host removed');await db.update(hostsTable).set(patch).where(eq(hostsTable.id,hostId));c.draft.upsert('hosts',{...host,...patch});return;}
-  if(owner){await mutateOwnerState(owner,{kind:'auth.host.canonical-fields',payload:{hostId,engine,digest,lastRefresh},prepare(c){const current=c.draft.table('hosts').get(hostId);if(current?.[fields.lastRefresh]===lastRefresh&&current[fields.authDigest]===digest)return null;stageUpdate(c,'hosts',hostId,patch);return null;}});return;}
-  await db
-    .update(hostsTable)
-    .set(
-      { [ENGINE_HOST_FIELDS[engine].lastRefresh]: lastRefresh, [ENGINE_HOST_FIELDS[engine].authDigest]: digest, updatedAt: now },
-    )
-    .where(eq(hostsTable.id, hostId));
+  await mutateOwnerState(owner,{kind:'auth.host.canonical-fields',payload:{hostId,engine,digest,lastRefresh},prepare(c){const current=c.draft.table('hosts').get(hostId);if(current?.[fields.lastRefresh]===lastRefresh&&current[fields.authDigest]===digest)return null;stageUpdate(c,'hosts',hostId,patch);return null;}});return;
 }
 
 export async function touchHostAuthState(
@@ -1628,15 +1583,11 @@ export async function touchHostAuthState(
   const now = nowIso();
   const value={hostId,payloadId,seenDigest:digest,seenAt:now,engine};
   const c=canonicalContext(),owner=ownerRuntimeFor(db);
-  owner?.assertOwner();
-  const previous = c?.draft.table('hostAuthStates').get([hostId, engine]) ?? owner?.state.snapshot().table('hostAuthStates').get([hostId, engine]);
+  owner.assertOwner();
+  const previous = c?.draft.table('hostAuthStates').get([hostId, engine]) ?? owner.state.snapshot().table('hostAuthStates').get([hostId, engine]);
   if (previous?.payloadId === payloadId && previous.seenDigest === digest) return;
   if(c){await db.insert(hostAuthStates).values(value).onDuplicateKeyUpdate({set:{payloadId,seenDigest:digest,seenAt:now}});c.draft.upsert('hostAuthStates',value);return;}
-  if(owner){await mutateOwnerState(owner,{kind:'auth.host.canonical-state',payload:{hostId,payloadId,digest,engine},prepare(c){const current=c.draft.table('hostAuthStates').get([hostId,engine]);if(current?.payloadId===payloadId&&current.seenDigest===digest)return null;c.draft.upsert('hostAuthStates',value);c.write(tx=>tx.insert(hostAuthStates).values(value).onDuplicateKeyUpdate({set:{payloadId,seenDigest:digest,seenAt:now}}));return null;}});return;}
-  await db
-    .insert(hostAuthStates)
-    .values({ hostId, payloadId, seenDigest: digest, seenAt: now, engine })
-    .onDuplicateKeyUpdate({ set: { payloadId, seenDigest: digest, seenAt: now } });
+  await mutateOwnerState(owner,{kind:'auth.host.canonical-state',payload:{hostId,payloadId,digest,engine},prepare(c){const current=c.draft.table('hostAuthStates').get([hostId,engine]);if(current?.payloadId===payloadId&&current.seenDigest===digest)return null;c.draft.upsert('hostAuthStates',value);c.write(tx=>tx.insert(hostAuthStates).values(value).onDuplicateKeyUpdate({set:{payloadId,seenDigest:digest,seenAt:now}}));return null;}});return;
 }
 
 export function assertReasonableLastRefresh(value: string, field: string): void {

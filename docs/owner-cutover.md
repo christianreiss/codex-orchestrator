@@ -12,11 +12,10 @@ runtime user (10001:10001 by default), preserving an existing inode and lock.
 It does not widen the store directory's permissions. A custom Compose user must
 be numeric; insufficient permission to prepare the file fails before writer stop.
 
-This release has one active database owner. Deploy with `scripts/deploy.sh` after
-acceptance and the communicator drain manifest have been reviewed. Preserve exact
-native instances, offered/accepted work, claims and result identities throughout
-the drain. A disconnected process is uncertain, not dead; never manufacture a
-fresh execution to make the drain finish.
+The API is the one active owner of the database. Deploy with `scripts/deploy.sh`.
+Native instances, offered and accepted work, claims and result identities survive
+the restart: a disconnected process is uncertain, not dead, and reattaches. Never
+manufacture a fresh execution to replace it.
 
 The deploy script builds images and stages wrapper artifacts while the old API
 runs. It then records the currently running API, retired quota-cron and media
@@ -26,18 +25,8 @@ storage archive, credential copy or rollback image tag is created: Bareos backs
 up the host and git is the rollback. The replacement starts once; provider quota jobs now belong to the API.
 An API-only deployment also resumes a previously running media worker.
 
-For older clients, the cutover holds database READ locks on coordination,
-native identity, host and policy tables before capturing the database time.
-It retains only then-active, unexpired resource/Git grants, keeps that admission
-barrier until the previous writers stop, and publishes a private bounded
-`.control-plane-legacy-drain.json` eligibility list. Later starts reuse this list;
-they never enlarge it. Current release, revocation, binding and security state
-still prevail. A fresh heartbeat from the exact original native instance and an
-explicit renewal are required before a captured grant can resume. Repeated
-healthy renewals stay in RAM, and the original security deadline cannot extend.
-The file contains identity hashes and scope metadata, not credential values.
-Failed pre-change cutovers remove their new eligibility file before restarting
-the old writers.
+Sessions and relays from wrappers without the control-state protocol (before cxx
+0.9.125) are not carried across the restart; update the wrapper.
 
 ## Recovery metadata
 

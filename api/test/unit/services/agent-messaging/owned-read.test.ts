@@ -7,7 +7,6 @@ import type { Database } from '../../../../src/db/client.js';
 import type { Env } from '../../../../src/env.js';
 import { Keyring } from '../../../../src/security/keyring.js';
 import { encrypt } from '../../../../src/security/secret-box.js';
-import { sha256 } from '../../../../src/security/hash.js';
 import { OwnerStateSnapshot, OwnerStateStore } from '../../../../src/control-plane/state/store.js';
 import type { StateSeed } from '../../../../src/control-plane/state/catalog.js';
 import {
@@ -19,7 +18,8 @@ import { installOwnerResponseBoundary } from '../../../../src/http/plugins/owner
 import { AgentMessagingService } from '../../../../src/services/agent-messaging.js';
 import { readDigestPage } from '../../../../src/services/agent-messaging/read-page.js';
 import { newQueuedMessage } from '../../../../src/services/agent-messaging/views.js';
-import { createDbFake } from '../../../helpers/db-fake.js';
+import { createBareDbFake } from '../../../helpers/db-fake.js';
+import { sha256Hex } from '../../../../src/security/hash.js';
 
 const keyring = Keyring.fromEnv({ ENCRYPTION_ACTIVE_KEY: Buffer.alloc(32, 17).toString('base64') } as Env);
 const engines = ['codex', 'claude', 'grok', 'kimi'] as const;
@@ -27,7 +27,6 @@ function fixture(
   engine: (typeof engines)[number] = 'codex',
   count = 1,
   content = 'fixture-private-message',
-  owned = true,
 ) {
   const sessionId = randomUUID(),
     senderId = randomUUID(),
@@ -101,8 +100,8 @@ function fixture(
         cwd: '/fixture',
         agentBusAddressId: targetId,
         bindingGeneration: 1,
-        bridgeTokenHash: sha256(token),
-        hostAuthFingerprint: sha256(hostKey),
+        bridgeTokenHash: sha256Hex(token),
+        hostAuthFingerprint: sha256Hex(hostKey),
         bridgeExpiresAt: '2099-01-01T00:00:00.000Z',
         expiresAt: null,
         endedAt: null,
@@ -125,7 +124,7 @@ function fixture(
     ],
     agentBusMessages: rows,
   } as unknown as StateSeed;
-  const db = createDbFake(
+  const db = createBareDbFake(
     new Map(
       Object.entries(seed).map(([table, values]) => [
         (schema as unknown as Record<string, unknown>)[table],
@@ -141,14 +140,8 @@ function fixture(
       throw new Error('Read must not mutate');
     },
   } as unknown as OwnerRuntime;
-  if (owned) bindOwnerRuntime(db, runtime);
+  bindOwnerRuntime(db, runtime);
   const service = new AgentMessagingService(db, {} as Env, keyring);
-  if (!owned)
-    Object.assign(service, {
-      authenticateBridge: async () => ({ session: seed.agentSessions![0], host: seed.hosts![0] }),
-      requireEnabledLocked: async () => {},
-      assertSessionAddressLocked: async () => {},
-    });
   const read = (operation: 'message' | 'wait') =>
     operation === 'message'
       ? service.getMessage(sessionId, token, rows[0]!.id!)
@@ -162,7 +155,7 @@ function fixture(
         ...(kind === 'finish'
           ? { endedAt: now }
           : kind === 'token'
-            ? { bridgeTokenHash: sha256('rotated') }
+            ? { bridgeTokenHash: sha256Hex('rotated') }
             : { bindingGeneration: 2 }),
       });
     state.publish(draft.seal({ ...state.revision(), sequence: state.revision().sequence + 1n }));
@@ -180,7 +173,7 @@ function fixture(
     db,
     historyAfter(after: number, order: 'sequence' | 'dispatchOrder' = 'sequence') {
       // The common DB fake implements equality, but not SQL's gt predicate.
-      (db as unknown as ReturnType<typeof createDbFake>).tables.set(
+      (db as unknown as ReturnType<typeof createBareDbFake>).tables.set(
         schema.agentBusMessages,
         structuredClone(rows.filter((row) => row[order]! > after)),
       );
@@ -269,17 +262,15 @@ describe('owned wait byte pagination', () => {
   );
 });
 
-// Authentication is fixture-provided here; these exercise the real legacy read
-// and shared digest projection/pagination rather than an alternate paging model.
-describe.each(engines.flatMap((engine) => [true, false].map((owned) => ({ engine, owned }))))(
-  '$engine owned=$owned byte pagination',
-  ({ engine, owned }) => {
+describe.each(engines)(
+  '%s byte pagination',
+  (engine) => {
     for (const operation of ['wait', 'digest'] as const)
       it.each(['plain', 'json-escaped'])(
         '%s ' + operation + ' accounts for every original within its page budget',
         async (representation) => {
           const content = (representation === 'plain' ? 'x' : '\u0001').repeat(32 * 1024);
-          const h = fixture(engine, 100, content, owned);
+          const h = fixture(engine, 100, content);
           if (operation === 'digest')
             Object.assign(h.service, {
               getMessage: async () => ({ message: { kind: 'digest' } }),

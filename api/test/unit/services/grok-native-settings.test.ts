@@ -1,8 +1,8 @@
+import { presetLevels } from '../../helpers/security-presets.js';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ClientConfigService, normalizeGrokSettings, renderGrokSettings, renderTomlForHost } from '../../../src/services/client-config.js';
 import { normalizeGrokNativeSettings, renderGrokNativeToml } from '../../../src/services/grok-native-settings.js';
-import { presetLevels } from '../../../src/services/agent-security-levels.js';
 import { createDbFake } from '../../helpers/db-fake.js';
 import { clientConfigDocuments } from '../../../src/db/schema.js';
 import { ModelDefaultsService } from '../../../src/services/model-defaults.js';

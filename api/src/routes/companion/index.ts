@@ -4,7 +4,6 @@ import { registerCompanionAccounts } from './accounts.js';
 import { registerCompanionAccountActions } from './account-actions.js';
 import { companionAccounts } from '../../services/companion/accounts.js';
 import { CompanionChanges } from '../../services/companion/changes.js';
-import { subscribeActivityObservations } from '../../services/agent-activity.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { ownerPresence } from '../../control-plane/presence.js';
 import { attachCompanion } from '../../services/companion/presence.js';
@@ -15,15 +14,9 @@ import { registerCompanionSearch } from './search.js';
 import { companionToolsDeps } from '../../services/companion/tools.js';
 import { AgentRoomChat } from '../../services/agent-room-chat/index.js';
 import { createAgentMessagingService } from '../../services/agent-messaging.js';
-import { eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RouteContext } from '../index.js';
-import {
-  companionFollows,
-  companionDaemonFollows,
-  hostDaemonSessions,
-} from '../../db/schema.js';
 import { CompanionDevices } from '../../services/companion/devices.js';
 import { startCompanionPush } from '../../services/companion/push.js';
 import { companionReadCursors } from '../../services/companion/reads.js';
@@ -112,7 +105,7 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
       return { capabilities: capabilitiesForRole(user.accessLevel), expiresAt: device.expiresAt };
     },
     subscribe: listener => {
-      const owner = ownerRuntimeFor(ctx.db); if (!owner) return subscribeActivityObservations(ctx.db, () => listener());
+      const owner = ownerRuntimeFor(ctx.db);
       let previous = owner.state.snapshot();
       const state = owner.state.subscribe((next, _persistence, changes) => {
         const scopes = ownedScopeChanges(previous, next, changes);
@@ -128,7 +121,7 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
     // A remote (daemon) conversation is listed under its daemon session id.
     sessionAliases: (ids) => {
       const owner = ownerRuntimeFor(ctx.db);
-      return owner ? daemonSessionAliases(owner.state.snapshot(), ids) : [];
+      return daemonSessionAliases(owner.state.snapshot(), ids);
     },
     // Room typing/working indicator: room members whose agent activity is `working`.
     roomActivity: async () => {
@@ -137,44 +130,7 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
     },
     revisions: async () => {
       const owner = ownerRuntimeFor(ctx.db);
-      if (owner) { const { epoch } = owner.state.revision(); return { agents: scopeRevisions.value(epoch, 'agents'), approvals: scopeRevisions.value(epoch, 'approvals'), hosts: scopeRevisions.value(epoch, 'hosts'), quotas: scopeRevisions.value(epoch, 'quotas') }; }
-      const enabled = await portal.isEnabled();
-      const snapshot = enabled ? await portal.listAgentsSnapshot() : null;
-      const cursor = enabled ? await portal.latestEventCursor() : 0;
-      // Native observation deadlines must reach phones even while the state
-      // stays Working/Idle; ordinary transport heartbeats remain excluded.
-      const sessions = snapshot?.sessions.map((s) => ({
-        id: s.id,
-        host: s.host,
-        cwd: s.cwd,
-        engine: s.engine,
-        presence: s.presence,
-        ready: s.relay_ready,
-        activity: s.activity,
-        prompt: s.pending_prompt,
-        attention: s.attention,
-        close: s.close,
-      }));
-      const approvals = (await insecure.listPending()).map((r) => ({
-        id: r.id,
-        live: r.live,
-        expires_at: r.expires_at,
-        fqdn: r.fqdn,
-        request_ip: r.request_ip,
-      }));
-      const remoteSessions = (await ctx.db.select().from(hostDaemonSessions)).map((s) => ({
-        id: s.id,
-        status: s.status,
-        sessionId: s.sessionId,
-      }));
-      const hostCards = (await remote.hosts()).map(
-        ({ health: { heartbeat_at: _beat, evaluated_at: _at, ...health }, ...card }) => ({ ...card, health }),
-      );
-      return {
-        agents: JSON.stringify({ enabled, cursor, sessions, remoteSessions }),
-        approvals: JSON.stringify({ requests: approvals, ...await insecure.accessWindows() }),
-        hosts: JSON.stringify(hostCards),
-      };
+      const { epoch } = owner.state.revision(); return { agents: scopeRevisions.value(epoch, 'agents'), approvals: scopeRevisions.value(epoch, 'approvals'), hosts: scopeRevisions.value(epoch, 'hosts'), quotas: scopeRevisions.value(epoch, 'quotas') };
     },
   });
   app.addHook('preClose', () => live.stop());
@@ -227,7 +183,7 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
       },
       (socket, req) => {
         const owner = ownerRuntimeFor(ctx.db), deviceId = authenticatedDevices.get(req);
-        if (owner && deviceId) { const detach = attachCompanion(owner, deviceId); socket.on('close', detach); socket.on('error', detach); }
+        if (deviceId) { const detach = attachCompanion(owner, deviceId); socket.on('close', detach); socket.on('error', detach); }
         live.attach(socket, req.headers.authorization);
       },
     );
@@ -284,13 +240,10 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
         notifications: !!device.notifications,
         follows: [
           ...(
-            ownerRuntimeFor(ctx.db) ? ownerRuntimeFor(ctx.db)!.state.snapshot().table('companionFollows').by('deviceId', device.id) : await ctx.db.select().from(companionFollows).where(eq(companionFollows.deviceId, device.id))
+            ownerRuntimeFor(ctx.db).state.snapshot().table('companionFollows').by('deviceId', device.id)
           ).map((f) => f.sessionId),
           ...(
-            ownerRuntimeFor(ctx.db) ? ownerRuntimeFor(ctx.db)!.state.snapshot().table('companionDaemonFollows').by('deviceId', device.id) : await ctx.db
-              .select()
-              .from(companionDaemonFollows)
-              .where(eq(companionDaemonFollows.deviceId, device.id))
+            ownerRuntimeFor(ctx.db).state.snapshot().table('companionDaemonFollows').by('deviceId', device.id)
           ).map((f) => f.daemonSessionId),
         ],
       };

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { Keyring } from '../../security/keyring.js';
 import type { Database } from '../../db/client.js';
 import type { CanonicalPayloadRow } from '../../services/runner-validation.js';
@@ -9,6 +8,7 @@ import {
 import { parseRfc3339Millis } from '../../util/timestamp.js';
 import type { Engine } from '../../util/engine.js';
 import type { OwnerStateSnapshot } from './store.js';
+import { sha256Hex } from '../../security/hash.js';
 export interface CanonicalBodyProof {
   sha256: string;
   lastRefresh: string;
@@ -29,7 +29,7 @@ export function deriveCanonicalBodyProof(
     sha256: row.sha256,
     lastRefresh: row.lastRefresh,
     engine: row.engine,
-    bodyDigest: createHash('sha256').update(row.body).digest('hex'),
+    bodyDigest: sha256Hex(row.body),
   };
 }
 export function currentCanonicalMetadata(snapshot: OwnerStateSnapshot, engine: Engine, now = Date.now()) {

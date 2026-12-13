@@ -15,11 +15,13 @@ import { ChattyCoordinator } from '../../../src/services/chatty/coordinator.js';
 import { buildAppWithDb } from '../../helpers/build-app.js';
 import { getTestDb } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 
 const handle = await getTestDb();
 
 // Real rows, real admin sessions and the real verify route. Nothing here may change a host.
 describe.skipIf(!handle)('Chatty action proposals (isolated MySQL)', () => {
+  // The test's own handle, for seeding and for stored rows. Services get `owner.db`.
   const db = handle ? handle.db : (undefined as never);
   const keyring = testKeyring();
   const env = loadTestEnv();
@@ -27,6 +29,7 @@ describe.skipIf(!handle)('Chatty action proposals (isolated MySQL)', () => {
   const visible = `${prefix}.example.com`;
   const internal = `${prefix}-runner.internal`;
   let app: FastifyInstance;
+  let owner: SqlOwner;
   let userId = 0;
   let hostId = 0;
   const sessions: Array<{ id: number; cookie: string }> = [];
@@ -45,7 +48,8 @@ describe.skipIf(!handle)('Chatty action proposals (isolated MySQL)', () => {
     });
     userId = (await db.select().from(adminUsers).where(eq(adminUsers.username, prefix)))[0]!.id;
     const user = (await db.select().from(adminUsers).where(eq(adminUsers.id, userId)))[0]!;
-    const auth = new AdminAuthService(db, env);
+    owner = await sqlOwner(db);
+    const auth = new AdminAuthService(owner.db, env);
     for (const label of ['a', 'b']) {
       const session = await auth.createSession(user, '127.0.0.1', `chatty-actions-${label}`, `test.chatty.${label}`);
       const row = (await db.select().from(adminSessions).where(eq(adminSessions.userId, userId))).find(
@@ -67,15 +71,17 @@ describe.skipIf(!handle)('Chatty action proposals (isolated MySQL)', () => {
     await insert(visible, null);
     await insert(internal, 'chatty');
     hostId = (await db.select({ id: hosts.id }).from(hosts).where(eq(hosts.fqdn, visible)))[0]!.id;
+    await owner.sync();
     // The route module starts the Chatty worker; here it must not claim runs other suites queue in this database.
     vi.spyOn(ChattyCoordinator.prototype, 'tick').mockResolvedValue(undefined);
-    app = await buildAppWithDb(db, { env, keyring });
-    await registerAdminChattyRoutes(app, { db, env, keyring } as never);
+    app = await buildAppWithDb(owner.db, { env, keyring });
+    await registerAdminChattyRoutes(app, { db: owner.db, env, keyring } as never);
     await app.ready();
   });
 
   afterAll(async () => {
     await app?.close();
+    owner?.close();
     await db.delete(hosts).where(inArray(hosts.fqdn, [visible, internal]));
     await db.delete(chattySessions).where(eq(chattySessions.userId, userId));
     await db.delete(adminSessions).where(eq(adminSessions.userId, userId));
@@ -83,12 +89,12 @@ describe.skipIf(!handle)('Chatty action proposals (isolated MySQL)', () => {
   });
 
   const mint = async (sessionIndex: number, request: { action: string; params: Record<string, unknown> }) => {
-    const generation = (await new ChattyStore(db, keyring).session(userId)).generation;
+    const generation = (await new ChattyStore(owner.db, keyring).session(userId)).generation;
     const resolver = actionElementResolver(
       keyring,
       { userId, sessionId: sessions[sessionIndex]!.id, generation },
       () => true,
-      databaseActionLookups({ db, keyring }),
+      databaseActionLookups({ db: owner.db, keyring }),
     );
     const out = await resolver(request);
     if (!out.ok) throw new Error(out.detail);
@@ -106,7 +112,7 @@ describe.skipIf(!handle)('Chatty action proposals (isolated MySQL)', () => {
   };
 
   it('resolves real rows and never internal or unknown hosts', async () => {
-    const lookups = databaseActionLookups({ db, keyring });
+    const lookups = databaseActionLookups({ db: owner.db, keyring });
     expect(await resolveAction({ action: 'host.engine.enable', params: { host: visible.toUpperCase(), engine: 'claude' } }, () => true, lookups)).toMatchObject({
       ok: true,
       params: { host: hostId, engine: 'claude' },
@@ -138,8 +144,10 @@ describe.skipIf(!handle)('Chatty action proposals (isolated MySQL)', () => {
 
     // The target changed: the old button no longer describes a real change.
     await db.update(hosts).set({ engines: 'codex,claude' }).where(eq(hosts.id, hostId));
+    await owner.sync();
     expect(await verify(0, element.proposal)).toMatchObject({ available: false, reason: 'no_change' });
     await db.update(hosts).set({ engines: 'codex' }).where(eq(hosts.id, hostId));
+    await owner.sync();
 
     // Clear advances the conversation generation and retires every outstanding proposal.
     const cleared = await app.inject({ method: 'DELETE', url: '/admin/chatty/session', headers: { cookie: sessions[0]!.cookie } });

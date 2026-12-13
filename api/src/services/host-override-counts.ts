@@ -6,10 +6,8 @@
  * exist are not counted. No credentials or per-host detail leave this module.
  */
 
-import { like, or } from 'drizzle-orm';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import type { Database } from '../db/client.js';
-import { hosts, versions } from '../db/schema.js';
 import { ENGINES, type Engine } from '../util/engine.js';
 
 export interface HostOverrideCounts {
@@ -51,20 +49,10 @@ export function countHostOverrides(
 
 export async function readHostOverrideCounts(db: Database): Promise<HostOverrideCounts> {
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    owner.assertOwner();
-    const snapshot = owner.state.snapshot();
-    return countHostOverrides(
-      snapshot.hosts.all(),
-      snapshot.settings.all().map((row) => ({ name: row.name, version: row.version })),
-    );
-  }
-  const hostRows = await db
-    .select({ id: hosts.id, autoUpdateOverride: hosts.autoUpdateOverride, reverseDnsMode: hosts.reverseDnsMode })
-    .from(hosts);
-  const settingRows = await db
-    .select({ name: versions.name, version: versions.version })
-    .from(versions)
-    .where(or(like(versions.name, 'rtk\\_%\\_host\\_%'), like(versions.name, 'session\\_housekeeping\\_%\\_host\\_%')));
-  return countHostOverrides(hostRows, settingRows);
+  owner.assertOwner();
+  const snapshot = owner.state.snapshot();
+  return countHostOverrides(
+    snapshot.hosts.all(),
+    snapshot.settings.all().map((row) => ({ name: row.name, version: row.version })),
+  );
 }

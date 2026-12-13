@@ -181,6 +181,12 @@ export async function replyOwnedMessage(
         target = snapshot.addresses.get(parent.senderAddressId);
       if (!target)
         throw new NotFoundError('Message participant not found', 'agent_messaging_address_not_found');
+      // The server sends these too, and an operator conversation would not help.
+      if (parent.kind === 'presence_notice')
+        throw new ConflictError(
+          'Presence notices are informational and cannot be replied to',
+          'agent_messaging_presence_notice_reply',
+        );
       if (target.id === SERVER_ADDRESS_ID)
         throw new ConflictError(
           'Server publications are informational; use the operator portal conversation to respond',
@@ -208,11 +214,6 @@ export async function replyOwnedMessage(
         (!input.queue && parent.deliveryClass === 'coordination')
       )
         policy = { ...policy, deliveryClass: 'coordination' };
-      if (parent.kind === 'presence_notice')
-        throw new ConflictError(
-          'Presence notices are informational and cannot be replied to',
-          'agent_messaging_presence_notice_reply',
-        );
       if (input.taskResult && !parent.workKind) throw new ValidationError(TASK_RESULT_NOT_WORK);
       if (parent.workKind && !claimId)
         throw workReplyClaimMissing(

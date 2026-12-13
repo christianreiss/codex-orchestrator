@@ -20,7 +20,6 @@ import { stageRoomReadSync } from '../companion/room-reads.js';
 import { stageUpdate, stageDelete } from '../../control-plane/state/rows.js';
 import { stageServerAddress } from '../../control-plane/state/messages.js';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../http/errors.js';
-import { sha256 } from '../../security/hash.js';
 import { encrypt, decrypt } from '../../security/secret-box.js';
 import { nowIso } from '../../util/timestamp.js';
 import { ownedWorkflowRunGroup } from '../workflow-run-group.js';
@@ -58,6 +57,7 @@ import {
 import { isLiveRoom } from './live-view.js';
 import { externalProjectMembers, externalProjectScopeKey } from '../external-clients/room-index.js';
 import { EXTERNAL_ROLE } from '../internal-hosts.js';
+import { sha256Hex } from '../../security/hash.js';
 /** Only an address on the server-owned external host can hold an external-client seat. */
 function isExternalAddress(snapshot: OwnerStateSnapshot, addressId: string): boolean {
   const address = snapshot.addresses.get(addressId);
@@ -531,7 +531,7 @@ export class OwnedRoomChat {
   ) {
     if (!actor.adminId) throw new ForbiddenError('Operator permission required');
     return this.command(actor, 'room.operation', body as unknown as Json, async (ctx) => {
-      const payloadHash = sha256(JSON.stringify(body)),
+      const payloadHash = sha256Hex(JSON.stringify(body)),
         key = 'admin:' + actor.adminId,
         old = ctx.draft.table('agentRoomOperations').get(body.client_request_id);
       if (old) {
@@ -706,7 +706,7 @@ export class OwnedRoomChat {
         roomId: room.id,
         actor: 'admin:' + actor.adminId,
         requestId: body.client_request_id,
-        payloadHash: sha256(JSON.stringify(body)),
+        payloadHash: sha256Hex(JSON.stringify(body)),
         bodyEnc: encrypt(
           JSON.stringify({
             name: actor.name ?? 'Operator',
@@ -729,7 +729,7 @@ export class OwnedRoomChat {
     return this.command(actor, 'room.send', body as unknown as Json, async (ctx, session) => {
       const room = this.room(ctx.draft.view(), body.room_id, session, true),
         author = authorKey(actor, session),
-        digest = sha256(JSON.stringify(roomSendDigestBody(body)));
+        digest = sha256Hex(JSON.stringify(roomSendDigestBody(body)));
       const [existing] = await this.core.db
         .select()
         .from(schema.agentRoomEvents)

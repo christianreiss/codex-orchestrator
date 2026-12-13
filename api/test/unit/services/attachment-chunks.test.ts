@@ -1,17 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { CHAT_LIMITS, decodeAttachmentChunk } from '../../../src/services/agent-chat/contracts.js';
 import { ChatAttachments } from '../../../src/services/agent-chat/attachments.js';
-import type { Database } from '../../../src/db/client.js';
-import type { Keyring } from '../../../src/security/keyring.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
+import { testKeyring } from '../../helpers/test-keyring.js';
 
-vi.mock('../../../src/services/workflow-run-group.js', async (original) => ({
-  ...await original<typeof import('../../../src/services/workflow-run-group.js')>(),
-  assertWorkflowAttachmentWrite: vi.fn(),
-}));
+const at = '2026-07-28T00:00:00Z';
+const agentSession = (id: string) => ({
+  id, hostId: 1, engine: 'codex', username: 'root', cwd: '/repo', invocationKind: 'interactive', status: 'idle',
+  relayEnabled: 0, bindingGeneration: 1, hostAuthFingerprint: 'a'.repeat(64), bridgeTokenHash: 'b'.repeat(64),
+  bridgeExpiresAt: '2099-01-01T00:00:00Z', startedAt: at, heartbeatAt: at, endedAt: null, createdAt: at, updatedAt: at,
+});
 
 describe('attachment chunk decoding', () => {
   it('accepts and reassembles a 9,586,521-byte binary file in uploader-sized chunks', () => {
@@ -40,33 +42,24 @@ describe('attachment chunk decoding', () => {
 
   it('writes all uploader-sized chunks and accepts exact retries without duplicating bytes', async () => {
     const root = await mkdtemp(join(tmpdir(), 'attachment-chunks-'));
-    const session = randomUUID(), id = randomUUID(), owner = `agent:${session}`;
-    const row = { owner, sizeBytes: 9_586_521, uploadedBytes: 0, status: 'uploading' };
-    const tx = {
-      select: () => ({ from: () => ({ where: () => ({ for: async () => [row] }) }) }),
-      update: () => ({ set: (value: object) => ({ where: async () => Object.assign(row, value) }) }),
-    };
-    const db = { transaction: async (fn: (handle: typeof tx) => unknown) => fn(tx) } as unknown as Database;
-    const files = new ChatAttachments(db, {} as Keyring, root);
-    vi.spyOn(files, 'conversationKey').mockResolvedValue(session);
-    vi.spyOn(files, 'info').mockImplementation(async () => ({
-      id, name: 'synthetic.zip', mime_type: 'application/zip', size_bytes: row.sizeBytes,
-      uploaded_bytes: row.uploadedBytes, sha256: null, status: row.status, processing: null,
-    }));
-    const source = Buffer.alloc(row.sizeBytes, 0xa5);
+    const session = randomUUID(), id = randomUUID(), owner = `agent:${session}`, size = 9_586_521;
+    const memory = memoryOwner({ agentSessions: [agentSession(session)] });
+    const files = new ChatAttachments(memory.db, testKeyring(), root);
+    const stored = () => memory.state.snapshot().table('agentChatAttachments').get(id);
+    const source = Buffer.alloc(size, 0xa5);
     try {
-      await mkdir(files.directory(id), { recursive: true });
+      await files.create(session, owner, { id, name: 'synthetic.zip', mime_type: 'application/zip', size_bytes: size });
       for (let offset = 0; offset < source.length; offset += CHAT_LIMITS.max_chunk_bytes) {
         const encoded = source.subarray(offset, offset + CHAT_LIMITS.max_chunk_bytes).toString('base64');
         await files.put(session, owner, id, offset, encoded);
         await files.put(session, owner, id, offset, encoded);
       }
-      expect(row.uploadedBytes).toBe(source.length);
+      expect(stored()).toMatchObject({ uploadedBytes: size, status: 'uploading' });
       expect((await readFile(files.path(id))).equals(source)).toBe(true);
       await expect(files.put(session, owner, id, 0, Buffer.from('wrong').toString('base64')))
         .rejects.toThrow('Upload retry bytes differ');
     } finally {
-      vi.restoreAllMocks();
+      memory.close();
       await rm(root, { recursive: true, force: true });
     }
   });

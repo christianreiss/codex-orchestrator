@@ -16,10 +16,6 @@ export async function writeExternalClients(
   operation: (tx: PersistenceTransaction) => Promise<unknown>,
 ): Promise<void> {
   const runtime = ownerRuntimeFor(db);
-  if (!runtime) {
-    await operation(db as unknown as PersistenceTransaction);
-    return;
-  }
   await mutateOwnerState(runtime, {
     kind,
     payload,

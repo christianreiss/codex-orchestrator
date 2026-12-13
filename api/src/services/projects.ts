@@ -156,24 +156,13 @@ export class ProjectsService {
   /**
    * Read the projects_module_enabled flag from the `versions` table.
    */
-  private snapshot(){const owner=ownerRuntimeFor(this.db);owner?.assertOwner();return owner?.state.snapshot();}
+  private snapshot(){const owner=ownerRuntimeFor(this.db);owner.assertOwner();return owner.state.snapshot();}
 
   async getEnabled(): Promise<boolean> {
-    const state=this.snapshot();if(state)return state.setting(PROJECTS_ENABLED_FLAG)==='1';
-    const rows = this.snapshot()?.settings.all().filter(row=>row.name===PROJECTS_ENABLED_FLAG) ?? await this.db
-      .select()
-      .from(versions)
-      .where(eq(versions.name, PROJECTS_ENABLED_FLAG))
-      .limit(1);
-    return rows[0]?.version === '1';
-  }
+    const state=this.snapshot();return state.setting(PROJECTS_ENABLED_FLAG)==='1';  }
 
   async adminState(): Promise<{ enabled: boolean; updated_at: string | null; managed_skill: { slug: string; uri: string } }> {
-    const rows = this.snapshot()?.settings.all().filter(row=>row.name===PROJECTS_ENABLED_FLAG) ?? await this.db
-      .select()
-      .from(versions)
-      .where(eq(versions.name, PROJECTS_ENABLED_FLAG))
-      .limit(1);
+    const rows = this.snapshot().settings.all().filter(row=>row.name===PROJECTS_ENABLED_FLAG);
     return {
       enabled: rows[0]?.version === '1',
       updated_at: rows[0]?.updatedAt ?? null,
@@ -185,169 +174,34 @@ export class ProjectsService {
   }
 
   async setEnabled(enabled: boolean): Promise<{ enabled: boolean; updated_at: string | null; managed_skill: { slug: string; uri: string } }> {
-    const owner=ownerRuntimeFor(this.db);if(owner){await mutateOwnerState(owner,{kind:'projects.enabled',payload:{enabled},prepare:ctx=>{const row={name:PROJECTS_ENABLED_FLAG,version:enabled?'1':'0',updatedAt:nowIso()};ctx.draft.upsert('versions',row);ctx.write(async tx=>tx.insert(versions).values(row).onDuplicateKeyUpdate({set:{version:row.version,updatedAt:row.updatedAt}}));adminAudit(ctx,'projects.enabled',{enabled});return null;}});wsPublisher.publish('settings.changed',{kind:'projects_module',enabled});return this.adminState();}
-    const nowTs = nowIso();
-    const existing = await this.db
-      .select()
-      .from(versions)
-      .where(eq(versions.name, PROJECTS_ENABLED_FLAG))
-      .limit(1);
-    if (existing[0]) {
-      await this.db
-        .update(versions)
-        .set({ version: enabled ? '1' : '0', updatedAt: nowTs })
-        .where(eq(versions.name, PROJECTS_ENABLED_FLAG));
-    } else {
-      await this.db
-        .insert(versions)
-        .values({ name: PROJECTS_ENABLED_FLAG, version: enabled ? '1' : '0', updatedAt: nowTs });
-    }
-    wsPublisher.publish('settings.changed', { kind: 'projects_module', enabled });
-    return await this.adminState();
+    const owner=ownerRuntimeFor(this.db);await mutateOwnerState(owner,{kind:'projects.enabled',payload:{enabled},prepare:ctx=>{const row={name:PROJECTS_ENABLED_FLAG,version:enabled?'1':'0',updatedAt:nowIso()};ctx.draft.upsert('versions',row);ctx.write(async tx=>tx.insert(versions).values(row).onDuplicateKeyUpdate({set:{version:row.version,updatedAt:row.updatedAt}}));adminAudit(ctx,'projects.enabled',{enabled});return null;}});wsPublisher.publish('settings.changed',{kind:'projects_module',enabled});return this.adminState();
   }
 
   async list(): Promise<{ projects: ProjectSummary[] }> {
-    const state=this.snapshot();if(state)return {projects:[...state.table('coordProjects').all()].sort((a,b)=>a.slug.localeCompare(b.slug)).map(buildSummary)};
-    const rows = await this.db
-      .select()
-      .from(coordProjects)
-      .orderBy(asc(coordProjects.slug));
-    return { projects: rows.map(buildSummary) };
+    const state=this.snapshot();return {projects:[...state.table('coordProjects').all()].sort((a,b)=>a.slug.localeCompare(b.slug)).map(buildSummary)};
   }
 
   private async requireProject(rawSlug: string): Promise<typeof coordProjects.$inferSelect> {
     const slug = normalizeSlug(rawSlug);
-    const state=this.snapshot();if(state){const row=state.table('coordProjects').by('slug',slug)[0];if(!row)throw new NotFoundError('Project not found','project_not_found');return row;}
-    const rows = await this.db
-      .select()
-      .from(coordProjects)
-      .where(eq(coordProjects.slug, slug))
-      .limit(1);
-    const row = rows[0];
-    if (!row) throw new NotFoundError('Project not found', 'project_not_found');
-    return row;
-  }
-
-  /**
-   * Atomically allocate the next event sequence and write the audit row,
-   * keeping `coord_projects.latest_event_seq` aligned with the row.
-   */
-  private async recordEvent(
-    projectId: number,
-    eventType: string,
-    action: string,
-    entityType: string | null,
-    entityId: number | string | null,
-    payload: Record<string, unknown> | null,
-    sourceHostId: number | null,
-  ): Promise<{ seq: number; id: number }> {
-    if (projectId <= 0) {
-      throw new Error('recordEvent requires a stored project');
-    }
-    const nowTs = nowIso();
-    // Increment latest_event_seq and read back the new value atomically:
-    // lock the project row for the duration of the transaction so concurrent
-    // mutations on the same project can't allocate the same seq.
-    return await this.db.transaction(async (tx) => {
-      const lockedRows = await tx
-        .select({ seq: coordProjects.latestEventSeq })
-        .from(coordProjects)
-        .where(eq(coordProjects.id, projectId))
-        .for('update');
-      const seq = (lockedRows[0]?.seq ?? 0) + 1;
-
-      await tx
-        .update(coordProjects)
-        .set({ latestEventSeq: seq, updatedAt: nowTs })
-        .where(eq(coordProjects.id, projectId));
-
-      const inserted = await tx.insert(coordProjectEvents).values({
-        projectId,
-        seq,
-        eventType,
-        action,
-        entityType,
-        entityId: entityId === null ? null : String(entityId),
-        payloadJson: payload as unknown as Record<string, unknown> | null,
-        sourceHostId,
-        createdAt: nowTs,
-      }).$returningId();
-
-      return { seq, id: inserted[0]?.id ?? 0 };
-    });
+    const state=this.snapshot();const row=state.table('coordProjects').by('slug',slug)[0];if(!row)throw new NotFoundError('Project not found','project_not_found');return row;
   }
 
   async create(payload: { slug?: unknown; about?: unknown; roster_markdown?: unknown; agents_markdown?: unknown }, sourceHostId: number | null = null): Promise<ProjectDetail> {
     const slug = normalizeSlug(payload.slug);
     const about = normalizeAbout(payload.about);
     const roster = normalizeRoster(payload.roster_markdown ?? payload.agents_markdown);
-    const owner=ownerRuntimeFor(this.db);if(owner){let id=0;await mutateOwnerState(owner,{kind:'project.create',payload:{slug},prepare:ctx=>{
-      if(ctx.snapshot.table('coordProjects').by('slug',slug).length)throw new ConflictError('slug already exists','project_slug_taken');const now=nowIso(),row={slug,aboutJson:about,rosterMarkdown:roster,latestEventSeq:0,createdAt:now,updatedAt:now,archivedAt:null};
-      ctx.write(async tx=>{const result=await tx.insert(coordProjects).values(row);id=Number(result[0].insertId);ctx.draft.upsert('coordProjects',{id,...row});stageProjectEvent(ctx,id,'project','create','project',id,{slug,about},sourceHostId);});return ()=>({id});
-    }});wsPublisher.publish('project.created',{slug,id});wsPublisher.publish('project.changed',{slug});return this.detail(slug);}
-
-    const existing = await this.db
-      .select({ id: coordProjects.id })
-      .from(coordProjects)
-      .where(eq(coordProjects.slug, slug))
-      .limit(1);
-    if (existing[0]) {
-      throw new ConflictError('slug already exists', 'project_slug_taken');
-    }
-
-    const nowTs = nowIso();
-    const inserted = await this.db.insert(coordProjects).values({
-      slug,
-      aboutJson: about as unknown as Record<string, unknown> | null,
-      rosterMarkdown: roster,
-      latestEventSeq: 0,
-      createdAt: nowTs,
-      updatedAt: nowTs,
-    }).$returningId();
-    const newId = inserted[0]?.id ?? 0;
-
-    await this.recordEvent(newId, 'project', 'create', 'project', newId, {
-      slug,
-      about,
-    }, sourceHostId);
-
-    wsPublisher.publish('project.created', { slug, id: newId });
-    wsPublisher.publish('project.changed', { slug });
-
-    return await this.detail(slug);
+    const owner=ownerRuntimeFor(this.db);let id=0;await mutateOwnerState(owner,{kind:'project.create',payload:{slug},prepare:ctx=>{
+          if(ctx.snapshot.table('coordProjects').by('slug',slug).length)throw new ConflictError('slug already exists','project_slug_taken');const now=nowIso(),row={slug,aboutJson:about,rosterMarkdown:roster,latestEventSeq:0,createdAt:now,updatedAt:now,archivedAt:null};
+          ctx.write(async tx=>{const result=await tx.insert(coordProjects).values(row);id=Number(result[0].insertId);ctx.draft.upsert('coordProjects',{id,...row});stageProjectEvent(ctx,id,'project','create','project',id,{slug,about},sourceHostId);});return ()=>({id});
+        }});wsPublisher.publish('project.created',{slug,id});wsPublisher.publish('project.changed',{slug});return this.detail(slug);
   }
 
   async deleteBySlug(rawSlug: string, _sourceHostId: number | null = null): Promise<{ deleted: string }> {
-    const owner=ownerRuntimeFor(this.db);if(owner){const slug=normalizeSlug(rawSlug);await mutateOwnerState(owner,{kind:'project.delete',payload:{slug},prepare:ctx=>{
-      const project=ctx.snapshot.table('coordProjects').by('slug',slug)[0];if(!project)throw new NotFoundError('Project not found','project_not_found');
-      for(const table of ['coordProjectCardDeps','coordProjectCards','coordProjectBoardColumns','coordProjectBoards','coordProjectNotes','coordProjectTodos','coordProjectFiles','coordProjectFeedback','coordProjectMemories','coordProjectChangelog'] as const)for(const row of ctx.draft.table(table).by('projectId',project.id)){ctx.draft.removeRow(table,row);}
-      ctx.write(async tx=>{await tx.delete(coordProjectCardDeps).where(eq(coordProjectCardDeps.projectId,project.id));await tx.delete(coordProjectCards).where(eq(coordProjectCards.projectId,project.id));await tx.delete(coordProjectBoardColumns).where(eq(coordProjectBoardColumns.projectId,project.id));await tx.delete(coordProjectBoards).where(eq(coordProjectBoards.projectId,project.id));await tx.delete(coordProjectNotes).where(eq(coordProjectNotes.projectId,project.id));await tx.delete(coordProjectTodos).where(eq(coordProjectTodos.projectId,project.id));await tx.delete(coordProjectFiles).where(eq(coordProjectFiles.projectId,project.id));await tx.delete(coordProjectFeedback).where(eq(coordProjectFeedback.projectId,project.id));await tx.delete(coordProjectMemories).where(eq(coordProjectMemories.projectId,project.id));await tx.delete(coordProjectChangelog).where(eq(coordProjectChangelog.projectId,project.id));await tx.delete(coordProjectEvents).where(eq(coordProjectEvents.projectId,project.id));});stageDelete(ctx,'coordProjects',project.id);adminAudit(ctx,'project.deleted',{slug,project_id:project.id});return null;
-    }});wsPublisher.publish('project.deleted',{slug});wsPublisher.publish('project.changed',{slug});return {deleted:slug};}
-    const project = await this.requireProject(rawSlug);
-    // Cascades: notes, todos, files, feedback, memories, events are FK-attached;
-    // delete in dependency order, all-or-nothing. The board tables declare no
-    // foreign keys — like the agent-bus and git-director tables, integrity lives
-    // here — so they must be named explicitly or a deleted project silently
-    // leaves its cards behind, still counted by `adminState` and reachable by
-    // nothing.
-    await this.db.transaction(async (tx) => {
-      await tx.delete(coordProjectCardDeps).where(eq(coordProjectCardDeps.projectId, project.id));
-      await tx.delete(coordProjectCards).where(eq(coordProjectCards.projectId, project.id));
-      await tx.delete(coordProjectBoardColumns).where(eq(coordProjectBoardColumns.projectId, project.id));
-      await tx.delete(coordProjectBoards).where(eq(coordProjectBoards.projectId, project.id));
-      await tx.delete(coordProjectNotes).where(eq(coordProjectNotes.projectId, project.id));
-      await tx.delete(coordProjectTodos).where(eq(coordProjectTodos.projectId, project.id));
-      await tx.delete(coordProjectFiles).where(eq(coordProjectFiles.projectId, project.id));
-      await tx.delete(coordProjectFeedback).where(eq(coordProjectFeedback.projectId, project.id));
-      await tx.delete(coordProjectMemories).where(eq(coordProjectMemories.projectId, project.id));
-      await tx.delete(coordProjectChangelog).where(eq(coordProjectChangelog.projectId, project.id));
-      await tx.delete(coordProjectEvents).where(eq(coordProjectEvents.projectId, project.id));
-      await tx.delete(coordProjects).where(eq(coordProjects.id, project.id));
-    });
-
-    wsPublisher.publish('project.deleted', { slug: project.slug, id: project.id });
-    wsPublisher.publish('project.changed', { slug: project.slug });
-    return { deleted: project.slug };
+    const owner=ownerRuntimeFor(this.db);const slug=normalizeSlug(rawSlug);await mutateOwnerState(owner,{kind:'project.delete',payload:{slug},prepare:ctx=>{
+          const project=ctx.snapshot.table('coordProjects').by('slug',slug)[0];if(!project)throw new NotFoundError('Project not found','project_not_found');
+          for(const table of ['coordProjectCardDeps','coordProjectCards','coordProjectBoardColumns','coordProjectBoards','coordProjectNotes','coordProjectTodos','coordProjectFiles','coordProjectFeedback','coordProjectMemories','coordProjectChangelog'] as const)for(const row of ctx.draft.table(table).by('projectId',project.id)){ctx.draft.removeRow(table,row);}
+          ctx.write(async tx=>{await tx.delete(coordProjectCardDeps).where(eq(coordProjectCardDeps.projectId,project.id));await tx.delete(coordProjectCards).where(eq(coordProjectCards.projectId,project.id));await tx.delete(coordProjectBoardColumns).where(eq(coordProjectBoardColumns.projectId,project.id));await tx.delete(coordProjectBoards).where(eq(coordProjectBoards.projectId,project.id));await tx.delete(coordProjectNotes).where(eq(coordProjectNotes.projectId,project.id));await tx.delete(coordProjectTodos).where(eq(coordProjectTodos.projectId,project.id));await tx.delete(coordProjectFiles).where(eq(coordProjectFiles.projectId,project.id));await tx.delete(coordProjectFeedback).where(eq(coordProjectFeedback.projectId,project.id));await tx.delete(coordProjectMemories).where(eq(coordProjectMemories.projectId,project.id));await tx.delete(coordProjectChangelog).where(eq(coordProjectChangelog.projectId,project.id));await tx.delete(coordProjectEvents).where(eq(coordProjectEvents.projectId,project.id));});stageDelete(ctx,'coordProjects',project.id);adminAudit(ctx,'project.deleted',{slug,project_id:project.id});return null;
+        }});wsPublisher.publish('project.deleted',{slug});wsPublisher.publish('project.changed',{slug});return {deleted:slug};
   }
 
   async detail(rawSlug: string): Promise<ProjectDetail> {
@@ -466,14 +320,7 @@ export class ProjectsService {
   async updateAbout(rawSlug: string, payload: { about?: unknown } | Record<string, unknown>, sourceHostId: number | null = null): Promise<{ project: ProjectSummary; about: Record<string, unknown> | null }> {
     const project = await this.requireProject(rawSlug);
     const about = normalizeAbout('about' in payload && payload.about !== undefined ? (payload as { about: unknown }).about : payload);
-    const nowTs = nowIso();
-    const owner=ownerRuntimeFor(this.db);if(owner){await mutateOwnerState(owner,{kind:'project.updateAbout',payload:{slug:project.slug},prepare:ctx=>{stageUpdate(ctx,'coordProjects',project.id,{aboutJson:about});stageProjectEvent(ctx,project.id,'about','update','project',project.id,{about},sourceHostId);return null;}});}else{
-    await this.db
-      .update(coordProjects)
-      .set({ aboutJson: about as unknown as Record<string, unknown> | null, updatedAt: nowTs })
-      .where(eq(coordProjects.id, project.id));
-    await this.recordEvent(project.id, 'about', 'update', 'project', project.id, { about }, sourceHostId);
-    }
+    const owner=ownerRuntimeFor(this.db);await mutateOwnerState(owner,{kind:'project.updateAbout',payload:{slug:project.slug},prepare:ctx=>{stageUpdate(ctx,'coordProjects',project.id,{aboutJson:about});stageProjectEvent(ctx,project.id,'about','update','project',project.id,{about},sourceHostId);return null;}});
 
     wsPublisher.publish('project.updated', { slug: project.slug, id: project.id });
     wsPublisher.publish('project.changed', { slug: project.slug });
@@ -495,13 +342,7 @@ export class ProjectsService {
     }
     const nowTs = nowIso();
     const archivedAt = archived ? nowTs : null;
-    const owner=ownerRuntimeFor(this.db);if(owner){await mutateOwnerState(owner,{kind:'project.setArchived',payload:{slug:project.slug},prepare:ctx=>{stageUpdate(ctx,'coordProjects',project.id,{archivedAt});stageProjectEvent(ctx,project.id,'project',archived?'archive':'unarchive','project',project.id,{archived_at:archivedAt},sourceHostId);return null;}});}else{
-    await this.db
-      .update(coordProjects)
-      .set({ archivedAt, updatedAt: nowTs })
-      .where(eq(coordProjects.id, project.id));
-    await this.recordEvent(project.id, 'project', archived ? 'archive' : 'unarchive', 'project', project.id, { archived_at: archivedAt }, sourceHostId);
-    }
+    const owner=ownerRuntimeFor(this.db);await mutateOwnerState(owner,{kind:'project.setArchived',payload:{slug:project.slug},prepare:ctx=>{stageUpdate(ctx,'coordProjects',project.id,{archivedAt});stageProjectEvent(ctx,project.id,'project',archived?'archive':'unarchive','project',project.id,{archived_at:archivedAt},sourceHostId);return null;}});
 
     wsPublisher.publish(archived ? 'project.archived' : 'project.unarchived', { slug: project.slug, id: project.id });
     wsPublisher.publish('project.updated', { slug: project.slug, id: project.id });
@@ -514,14 +355,7 @@ export class ProjectsService {
   async updateRoster(rawSlug: string, payload: { roster_markdown?: unknown; markdown?: unknown }, sourceHostId: number | null = null): Promise<{ project: ProjectSummary; roster_markdown: string }> {
     const project = await this.requireProject(rawSlug);
     const roster = normalizeRoster(payload.roster_markdown ?? payload.markdown ?? '');
-    const nowTs = nowIso();
-    const owner=ownerRuntimeFor(this.db);if(owner){await mutateOwnerState(owner,{kind:'project.updateRoster',payload:{slug:project.slug},prepare:ctx=>{stageUpdate(ctx,'coordProjects',project.id,{rosterMarkdown:roster});stageProjectEvent(ctx,project.id,'roster','update','project',project.id,{roster_markdown:roster},sourceHostId);return null;}});}else{
-    await this.db
-      .update(coordProjects)
-      .set({ rosterMarkdown: roster, updatedAt: nowTs })
-      .where(eq(coordProjects.id, project.id));
-    await this.recordEvent(project.id, 'roster', 'update', 'project', project.id, { roster_markdown: roster }, sourceHostId);
-    }
+    const owner=ownerRuntimeFor(this.db);await mutateOwnerState(owner,{kind:'project.updateRoster',payload:{slug:project.slug},prepare:ctx=>{stageUpdate(ctx,'coordProjects',project.id,{rosterMarkdown:roster});stageProjectEvent(ctx,project.id,'roster','update','project',project.id,{roster_markdown:roster},sourceHostId);return null;}});
 
     wsPublisher.publish('project.updated', { slug: project.slug, id: project.id });
     wsPublisher.publish('project.changed', { slug: project.slug });
@@ -533,7 +367,7 @@ export class ProjectsService {
   async listChanges(rawSlug: string, since = 0): Promise<{ project: string; since: number; latest_seq: number; changes: typeof coordProjectEvents.$inferSelect[] }> {
     const project = await this.requireProject(rawSlug);
     const safeSince = Math.max(0, since);
-    if(this.snapshot()&&safeSince>=project.latestEventSeq)return {project:project.slug,since:safeSince,latest_seq:project.latestEventSeq,changes:[]};
+    if(safeSince>=project.latestEventSeq)return {project:project.slug,since:safeSince,latest_seq:project.latestEventSeq,changes:[]};
     const rows = safeSince === 0
       ? await this.db
           .select()
@@ -560,21 +394,6 @@ export class ProjectsService {
    */
   async _resolveProject(rawSlug: string): Promise<typeof coordProjects.$inferSelect> {
     return await this.requireProject(rawSlug);
-  }
-
-  /**
-   * Helper exposed to sub-resource services to record events + publish WS.
-   */
-  async _recordEvent(
-    projectId: number,
-    eventType: string,
-    action: string,
-    entityType: string | null,
-    entityId: number | string | null,
-    payload: Record<string, unknown> | null,
-    sourceHostId: number | null,
-  ): Promise<{ seq: number; id: number }> {
-    return await this.recordEvent(projectId, eventType, action, entityType, entityId, payload, sourceHostId);
   }
 }
 

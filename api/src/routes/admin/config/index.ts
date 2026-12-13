@@ -44,8 +44,8 @@ import type { Database } from '../../../db/client.js';
 import { SettingsService } from '../../../services/settings.js';
 import type { FastifyInstance } from 'fastify';
 import { ProviderAccountsService } from '../../../services/provider-accounts.js';
-import { eq, sql } from 'drizzle-orm';
-import { hosts, versions } from '../../../db/schema.js';
+import { eq } from 'drizzle-orm';
+import { hosts } from '../../../db/schema.js';
 import { NotFoundError, ValidationError } from '../../../http/errors.js';
 import { ENGINE_CODEX, ENGINE_CLAUDE, isEngine } from '../../../util/engine.js';
 import type { RouteContext } from '../../index.js';
@@ -63,7 +63,6 @@ import { createRunnerClient } from '../../../services/runner-client.js';
 import { createRunnerValidationService } from '../../../services/runner-validation.js';
 import { ClaudeArtifactsService } from '../../../services/claude-artifacts.js';
 import { normalizeKind } from '../../../services/claude-frontmatter.js';
-import { nowIso } from '../../../util/timestamp.js';
 import { adminSpaHtmlPreHandler } from '../pages/static.js';
 
 const AGENTS_BACKUP_LIMIT_KEY = 'agents_backup_limit';
@@ -77,7 +76,6 @@ function parseInteger(value: unknown): number | null {
 /** Explicit preview content needs credential recoverability, never a full host reload. */
 export async function loadAdminAgentPreviewHost(db: Database, hostId: number) {
   const owner = ownerRuntimeFor(db);
-  if (!owner) return (await db.select().from(hosts).where(eq(hosts.id, hostId)).limit(1))[0];
   owner.assertOwner();
   const host = owner.state.snapshot().table('hosts').get(hostId);
   if (!host) return undefined;
@@ -300,19 +298,7 @@ export async function registerAdminConfigRoutes(app: FastifyInstance, ctx: Route
     { preHandler: app.requireAdmin },
     async (req) => {
       const body = (req.body && typeof req.body === 'object') ? req.body : {};
-      return await agents.updateBackupRetention(body.backup_limit ?? null, async (value) => {
-        const nowTs = nowIso();
-        const existing = await db.select().from(versions).where(sql`name = ${AGENTS_BACKUP_LIMIT_KEY}`).limit(1);
-        if (value === null) {
-          if (existing[0]) {
-            await db.delete(versions).where(sql`name = ${AGENTS_BACKUP_LIMIT_KEY}`);
-          }
-        } else if (existing[0]) {
-          await db.update(versions).set({ version: String(value), updatedAt: nowTs }).where(sql`name = ${AGENTS_BACKUP_LIMIT_KEY}`);
-        } else {
-          await db.insert(versions).values({ name: AGENTS_BACKUP_LIMIT_KEY, version: String(value), updatedAt: nowTs });
-        }
-      });
+      return await agents.updateBackupRetention(body.backup_limit ?? null);
     },
   );
 

@@ -118,7 +118,7 @@ describe.skipIf(!handle)('owner content atomicity against real MySQL', () => {
       const select = vi.spyOn(handle!.db, 'select');
       const summary = await projects.summary(slug, {}, hostRow);
       expect(summary.counts).toMatchObject({ notes: 1, files: 1, memories: 1, open_todos: 1 });
-      await projects.listMemories(slug, {}, hostRow);
+      await projects.listMemories(slug, {});
       await board.todoRowsFor(projectId);
       expect(select).not.toHaveBeenCalled();
       select.mockRestore();
@@ -181,9 +181,6 @@ describe.skipIf(!handle)('owner content atomicity against real MySQL', () => {
       if (shared.length) {
         const ids = shared.map((r) => r.id);
         await handle!.db
-          .delete(schema.sharedMemoryChunks)
-          .where(inArray(schema.sharedMemoryChunks.memoryId, ids));
-        await handle!.db
           .delete(schema.sharedMemoryRevisions)
           .where(inArray(schema.sharedMemoryRevisions.memoryId, ids));
         await handle!.db.delete(schema.sharedMemories).where(inArray(schema.sharedMemories.id, ids));
@@ -215,6 +212,35 @@ describe.skipIf(!handle)('owner content atomicity against real MySQL', () => {
       await owner.close();
       await handle!.db.delete(schema.coordProjectFiles).where(eq(schema.coordProjectFiles.projectId, project!.id));
       await handle!.db.delete(schema.coordProjects).where(eq(schema.coordProjects.id, project!.id));
+    }
+  });
+  it('reads each host registration and each unread count from its own rows', async () => {
+    const now = new Date().toISOString(), before = '2026-12-01T00:00:00.000Z', after = '2026-12-02T00:00:00.000Z';
+    const db = handle!.db, rooms = [randomUUID(), randomUUID()];
+    const hostRow = () => ({ fqdn: `registered-${randomUUID()}.example.test`, apiKey: randomUUID(), apiKeyHash: randomUUID(), createdAt: now, updatedAt: now });
+    const [first] = await db.insert(schema.hosts).values(hostRow()).$returningId();
+    const [second] = await db.insert(schema.hosts).values(hostRow()).$returningId();
+    const event = (roomId: string, createdAt: string) => ({ id: randomUUID(), roomId, actor: 'server', requestId: randomUUID(), payloadHash: '0'.repeat(64), bodyEnc: 'x', createdAt });
+    const owner = new ControlPlaneOwnership(handle!.pool, testDatabaseName());
+    try {
+      await db.insert(schema.logs).values([
+        { hostId: first!.id, action: 'host.created', createdAt: before },
+        { hostId: second!.id, action: 'host.rotated', createdAt: after },
+      ]);
+      await db.insert(schema.agentRoomEvents).values([event(rooms[0]!, before), event(rooms[0]!, after), event(rooms[1]!, after), event(rooms[1]!, after)]);
+      await db.insert(schema.agentRoomReads).values([{ roomId: rooms[0]!, adminId: 7, readAt: before }]);
+      await owner.acquire();
+      const { store } = await owner.hydrate((connection, epoch) =>
+        hydrateOwnerState(drizzle(connection, { schema, mode: 'default' }), { epoch, sequence: 0n }));
+      const state = store.snapshot();
+      expect([first, second].map((host) => state.hosts.get(host!.id)?.registrationAt)).toEqual([before, after]);
+      expect(state.table('agentRoomReads').get([rooms[0]!, 7])?.unreadCount).toBe(1);
+    } finally {
+      await owner.close();
+      await db.delete(schema.agentRoomReads).where(inArray(schema.agentRoomReads.roomId, rooms));
+      await db.delete(schema.agentRoomEvents).where(inArray(schema.agentRoomEvents.roomId, rooms));
+      await db.delete(schema.logs).where(inArray(schema.logs.hostId, [first!.id, second!.id]));
+      await db.delete(schema.hosts).where(inArray(schema.hosts.id, [first!.id, second!.id]));
     }
   });
 });

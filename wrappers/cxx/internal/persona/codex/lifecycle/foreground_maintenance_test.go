@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 )
 
@@ -46,7 +45,7 @@ func TestForegroundLaunchLeavesAllBinaryMaintenanceToBackground(t *testing.T) {
 			t.Setenv("PATH", bin)
 			t.Setenv("CDX_CODEX_BIN", cli)
 			payload, _ := json.Marshal(map[string]any{"last_refresh": time.Now().UTC().Format(time.RFC3339Nano), "tokens": map[string]string{"access_token": "fixture"}})
-			if err := codex.WriteAuth(payload); err != nil {
+			if err := seedCodexAuth(payload); err != nil {
 				t.Fatal(err)
 			}
 			var maintenanceRequests atomic.Int32

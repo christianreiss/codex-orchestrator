@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { agentBusMessages, type AgentBusMessage } from '../../../../src/db/schema.js';
 import { replyOwnedMessage } from '../../../../src/services/agent-messaging/owned-reply.js';
-import { sha256 } from '../../../../src/security/hash.js';
 import { memoryOwner } from '../../../helpers/memory-owner.js';
 import { testKeyring } from '../../../helpers/test-keyring.js';
+import { sha256Hex } from '../../../../src/security/hash.js';
 
 // Feedback 1d137cb5 (2026-12-08): busy Claude peers that answered an
 // agent_request without its delivery claim were told only "Task result requires
@@ -41,7 +41,7 @@ function fixture(engine: string, message: Partial<AgentBusMessage> | ((sessionId
     })),
     agentSessions: [{
       id: sessionId, hostId: 1, engine, agentBusAddressId: targetId, bindingGeneration: 1,
-      bridgeTokenHash: sha256(token), hostAuthFingerprint: sha256(hostKey),
+      bridgeTokenHash: sha256Hex(token), hostAuthFingerprint: sha256Hex(hostKey),
       bridgeExpiresAt: '2099-01-01T00:00:00.000Z', endedAt: null,
     }],
   };

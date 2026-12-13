@@ -200,7 +200,7 @@ func workerDecisionFor(settings daemonSettings, user string) workerDecision {
 // remote starts enabled and not expired (daemonConfig already clears an expired
 // `enabled`).
 func hostPersistent(settings daemonSettings) bool {
-	return settings.ResidentEnabled || settings.Enabled || settings.ExecutionRequested
+	return settings.ResidentEnabled || settings.Enabled
 }
 
 // RemoveService removes the managed per-user worker during a confirmed

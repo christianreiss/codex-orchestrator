@@ -7,6 +7,7 @@ import { McpToolsRegistry } from '../../../src/services/mcp-tools.js';
 import { MANAGED_COCO_SKILL_SLUG, PROJECTS_ENABLED_FLAG } from '../../../src/services/managed-coco-skill.js';
 import { computeSkillBundleDigest } from '../../../src/services/skill-provenance.js';
 import { createDbFake } from '../../helpers/db-fake.js';
+import { addRow } from '../../helpers/owner-rows.js';
 import { buildManagedRebootSafeSkill } from '../../../src/services/managed-reboot-safe-skill.js';
 import type { Host } from '../../../src/db/schema.js';
 
@@ -21,9 +22,9 @@ describe('HostSkillsService reboot-safe delivery', () => {
     expect(listed.skills.filter((skill) => skill.slug === 'reboot-safe')).toMatchObject([
       { managed: true, sha256: expected.sha256, engine: null },
     ]);
-    const fetched = await service.retrieve('reboot-safe', null, host);
+    const fetched = await service.retrieve('reboot-safe', null);
     expect(fetched).toMatchObject({ status: 'updated', manifest: expected.manifest, sha256: expected.sha256 });
-    expect(await service.retrieve('reboot-safe', expected.sha256, host)).toMatchObject({ status: 'unchanged' });
+    expect(await service.retrieve('reboot-safe', expected.sha256)).toMatchObject({ status: 'unchanged' });
     await expect(service.store({ slug: 'reboot-safe', manifest: 'replacement' }, host)).rejects.toMatchObject({ code: 'managed_skill' });
     await expect(service.deleteSkill('reboot-safe', host)).rejects.toMatchObject({ code: 'managed_skill' });
   });
@@ -78,8 +79,8 @@ function makeDb(
 describe('HostSkillsService retired roles skill', () => {
   it('answers missing for the retired roles slug and never lists it', async () => {
     const service = new HostSkillsService(makeDb(false, []) as never);
-    expect((await service.retrieve('roles', null, host))['status']).toBe('missing');
-    expect((await service.retrieve(' ROLES ', null, host))['status']).toBe('missing');
+    expect((await service.retrieve('roles', null))['status']).toBe('missing');
+    expect((await service.retrieve(' ROLES ', null))['status']).toBe('missing');
     expect((await service.listSkills(host, 'codex')).skills.map((s) => s['slug'])).not.toContain('roles');
   });
 });
@@ -106,7 +107,7 @@ describe('HostSkillsService managed CoCo skill', () => {
   it('retrieves managed coco over the skill surface with cache sha support', async () => {
     const service = makeService(true);
 
-    const first = await service.retrieve(MANAGED_COCO_SKILL_SLUG, null, host);
+    const first = await service.retrieve(MANAGED_COCO_SKILL_SLUG, null);
     expect(first).toMatchObject({
       status: 'updated',
       slug: MANAGED_COCO_SKILL_SLUG,
@@ -120,7 +121,7 @@ describe('HostSkillsService managed CoCo skill', () => {
     expect(String(first['manifest'])).toContain('shared_memory_list');
     expect(String(first['manifest'])).toContain('project_memory_*');
 
-    const unchanged = await service.retrieve(MANAGED_COCO_SKILL_SLUG, String(first['sha256']), host);
+    const unchanged = await service.retrieve(MANAGED_COCO_SKILL_SLUG, String(first['sha256']));
     expect(unchanged).toMatchObject({ status: 'unchanged', managed: true });
     expect(unchanged).not.toHaveProperty('manifest');
   });
@@ -128,7 +129,7 @@ describe('HostSkillsService managed CoCo skill', () => {
   it('returns missing for coco when Projects is disabled and no stored row exists', async () => {
     const service = makeService(false);
 
-    await expect(service.retrieve(MANAGED_COCO_SKILL_SLUG, null, host)).resolves.toMatchObject({
+    await expect(service.retrieve(MANAGED_COCO_SKILL_SLUG, null)).resolves.toMatchObject({
       status: 'missing',
       slug: MANAGED_COCO_SKILL_SLUG,
     });
@@ -158,20 +159,20 @@ describe('HostSkillsService managed CoCo skill', () => {
 
   it('emits managed coco as an on-disk SKILL.md in the claude bundle (name = slug)', async () => {
     const service = makeService(true, [skillRow({ id: 1, slug: 'agentic' })]);
-    const out = await service.bundle(host, 'claude', {});
+    const out = await service.bundle('claude', {});
     const coco = out.find((s) => s.slug === MANAGED_COCO_SKILL_SLUG);
     expect(coco).toBeDefined();
     expect(coco?.status).toBe('updated');
     expect(coco?.content).toContain('name: coco');
     expect(coco?.content).toContain('CoCo Project Coordination');
     // If-None-Match: re-bundling with the rendered sha omits content.
-    const again = await service.bundle(host, 'claude', { [MANAGED_COCO_SKILL_SLUG]: coco!.sha256 });
+    const again = await service.bundle('claude', { [MANAGED_COCO_SKILL_SLUG]: coco!.sha256 });
     expect(again.find((s) => s.slug === MANAGED_COCO_SKILL_SLUG)?.status).toBe('unchanged');
   });
 
   it('omits managed coco from the bundle when Projects is disabled', async () => {
     const service = makeService(false, [skillRow({ id: 1, slug: 'agentic' })]);
-    const out = await service.bundle(host, 'claude', {});
+    const out = await service.bundle('claude', {});
     expect(out.find((s) => s.slug === MANAGED_COCO_SKILL_SLUG)).toBeUndefined();
   });
 });
@@ -188,7 +189,7 @@ describe('HostSkillsService managed skill manager', () => {
       uri: 'skill://skill-manager',
     });
 
-    const retrieved = await service.retrieve('skill-manager', null, host);
+    const retrieved = await service.retrieve('skill-manager', null);
     expect(retrieved).toMatchObject({
       status: 'updated',
       slug: 'skill-manager',
@@ -205,7 +206,7 @@ describe('HostSkillsService managed skill manager', () => {
     );
   });
 
-  it.each(['afk', 'context', 'skill-manager'])(
+  it.each(['afk', 'conference', 'skill-manager'])(
     'does not let host mutations overwrite or delete the managed %s Skill',
     async (slug) => {
       const service = makeService(false);
@@ -249,7 +250,7 @@ describe('HostSkillsService authored skill lifecycle', () => {
       status: 'deleted',
       slug: 'deploy-check',
     });
-    await expect(service.retrieve('deploy-check', null, host)).resolves.toMatchObject({
+    await expect(service.retrieve('deploy-check', null)).resolves.toMatchObject({
       status: 'deleted',
       slug: 'deploy-check',
     });
@@ -259,7 +260,7 @@ describe('HostSkillsService authored skill lifecycle', () => {
     await expect(
       service.store({ slug: 'deploy-check', manifest: secondManifest, description: 'Second' }, host),
     ).resolves.toMatchObject({ status: 'updated' });
-    await expect(service.retrieve('deploy-check', null, host)).resolves.toMatchObject({
+    await expect(service.retrieve('deploy-check', null)).resolves.toMatchObject({
       status: 'updated',
       slug: 'deploy-check',
       manifest: secondManifest,
@@ -311,7 +312,7 @@ describe('HostSkillsService authored skill lifecycle', () => {
       engine: null,
       sourceHostId: host.id,
     });
-    await expect(service.retrieve('legacy-skill', null, host, 'claude')).resolves.toMatchObject({
+    await expect(service.retrieve('legacy-skill', null, 'claude')).resolves.toMatchObject({
       status: 'updated',
       slug: 'legacy-skill',
       manifest,
@@ -343,7 +344,7 @@ describe('HostSkillsService authored skill lifecycle', () => {
       engine: null,
       deletedAt,
     });
-    await expect(service.retrieve('legacy-deleted', null, host, 'claude')).resolves.toMatchObject({
+    await expect(service.retrieve('legacy-deleted', null, 'claude')).resolves.toMatchObject({
       status: 'deleted',
       slug: 'legacy-deleted',
       deleted_at: deletedAt,
@@ -402,8 +403,8 @@ describe('HostSkillsService authored support files', () => {
       manifest_sha256: sha(manifest),
       managed: false,
     });
-    expect(await service.retrieve('switch-backup', bundleSha, host)).toMatchObject({ status: 'unchanged' });
-    await expect(service.retrieveFile('switch-backup', 'scripts/bridge.py', host)).resolves.toMatchObject({
+    expect(await service.retrieve('switch-backup', bundleSha)).toMatchObject({ status: 'unchanged' });
+    await expect(service.retrieveFile('switch-backup', 'scripts/bridge.py')).resolves.toMatchObject({
       content: bridge,
       sha256: sha(bridge),
     });
@@ -441,7 +442,7 @@ describe('HostSkillsService authored support files', () => {
     const db = makeDb(false);
     const service = new HostSkillsService(db as never);
     await service.store({ slug: 'switch-backup', manifest, files: { 'scripts/bridge.py': bridge } }, host);
-    const item = (await service.bundle(host, 'grok', {})).find((entry) => entry.slug === 'switch-backup')!;
+    const item = (await service.bundle('grok', {})).find((entry) => entry.slug === 'switch-backup')!;
     expect(item.content).toContain('name: switch-backup');
     // The wrapper's checks: SKILL.md against manifest_sha256, the envelope
     // sha256 against the bundle digest over what it writes.
@@ -453,7 +454,7 @@ describe('HostSkillsService authored support files', () => {
         { path: 'scripts/bridge.py', sha256: sha(bridge) },
       ]),
     );
-    expect((await service.bundle(host, 'grok', { 'switch-backup': item.sha256 }))[0]).toMatchObject({
+    expect((await service.bundle('grok', { 'switch-backup': item.sha256 }))[0]).toMatchObject({
       status: 'unchanged',
     });
   });
@@ -482,7 +483,7 @@ describe('HostSkillsService authored support files', () => {
     expect(cleared).toMatchObject({ status: 'updated', files: 0, sha256: sha(manifest + 'More.\n') });
     expect(db.tables.get(skillFilesTable)).toHaveLength(0);
     expect(db.tables.get(skillsTable)?.[0]).toMatchObject({ bundleSha256: null });
-    const item = (await service.bundle(host, 'grok', {}))[0]!;
+    const item = (await service.bundle('grok', {}))[0]!;
     expect(item).not.toHaveProperty('files');
     expect(item.sha256).toBe(sha(item.content!));
   });
@@ -599,7 +600,7 @@ describe('HostSkillsService source-owned skills', () => {
       managed: true,
     });
 
-    const unchanged = await service.retrieve('agentic', bundleSha, host);
+    const unchanged = await service.retrieve('agentic', bundleSha);
     expect(unchanged).toMatchObject({
       status: 'unchanged',
       sha256: bundleSha,
@@ -609,7 +610,7 @@ describe('HostSkillsService source-owned skills', () => {
     });
     expect(unchanged).not.toHaveProperty('manifest');
 
-    const bundled = await service.bundle(host, 'claude', {});
+    const bundled = await service.bundle('claude', {});
     expect(bundled.find((item) => item.slug === 'agentic')).toMatchObject({
       sha256: bundleSha,
       status: 'updated',
@@ -622,7 +623,7 @@ describe('HostSkillsService source-owned skills', () => {
         },
       ],
     });
-    const cached = await service.bundle(host, 'claude', { agentic: bundleSha });
+    const cached = await service.bundle('claude', { agentic: bundleSha });
     expect(cached.find((item) => item.slug === 'agentic')).toEqual({
       slug: 'agentic',
       sha256: bundleSha,
@@ -657,7 +658,7 @@ describe('HostSkillsService source-owned skills', () => {
     expect(listed.skills.find((item) => item['slug'] === 'explicit')).toMatchObject({
       allow_implicit_invocation: false,
     });
-    await expect(service.retrieve('explicit', null, host)).resolves.toMatchObject({
+    await expect(service.retrieve('explicit', null)).resolves.toMatchObject({
       allow_implicit_invocation: false,
     });
   });
@@ -687,56 +688,32 @@ describe('HostSkillsService source-owned skills', () => {
       ],
     );
 
-    await expect(service.listFiles('agentic', host)).resolves.toEqual([
+    await expect(service.listFiles('agentic')).resolves.toEqual([
       { path: 'references/guide.md', sha256: supportSha },
     ]);
-    await expect(service.retrieveFile('agentic', 'references/guide.md', host)).resolves.toEqual({
+    await expect(service.retrieveFile('agentic', 'references/guide.md')).resolves.toEqual({
       path: 'references/guide.md',
       sha256: supportSha,
       content: supportContent,
     });
-    await expect(service.retrieveFile('agentic', '../secret', host)).rejects.toMatchObject({
+    await expect(service.retrieveFile('agentic', '../secret')).rejects.toMatchObject({
       param: 'path',
     });
   });
 
-  it('takes a repeatable-read consistent snapshot before bundling rows and files', async () => {
-    const db = makeDb(false, [skillRow({ id: 1, slug: 'agentic' })]);
-    const service = new HostSkillsService(db as never);
-
-    await service.bundle(host, 'claude');
-
-    expect(db.transactions).toContainEqual({
-      isolationLevel: 'repeatable read',
-      withConsistentSnapshot: true,
-    });
-  });
-
-  it('rechecks source ownership under a row-or-gap lock before writing', async () => {
+  it('judges source ownership on the newest state when a store waits behind another change', async () => {
     const manifest = 'Skill body';
-    const sourceRow = skillRow({
-      id: 9,
-      slug: 'arrived-during-store',
-      manifest,
-      ...sourceFor(manifest),
-    });
     const db = makeDb(false);
-    const originalTransaction = db.transaction.bind(db);
-    let injected = false;
-    db.transaction = async (callback, config) => {
-      if (!injected) {
-        injected = true;
-        db.tables.set(skillsTable, [sourceRow]);
-      }
-      return originalTransaction(callback, config);
-    };
     const service = new HostSkillsService(db as never);
 
-    await expect(service.store({ slug: 'arrived-during-store', manifest: 'replacement' }, host)).rejects.toMatchObject({
-      code: 'managed_skill',
-    });
-    expect(db.locks.some((lock) => lock.table === skillsTable && lock.strength === 'update')).toBe(true);
-    expect(db.inserts.some((insert) => insert.table === skillsTable)).toBe(false);
+    const [added, stored] = await Promise.allSettled([
+      addRow(db, 'skills', skillRow({ id: 9, slug: 'arrived-during-store', manifest, ...sourceFor(manifest) }) as never),
+      service.store({ slug: 'arrived-during-store', manifest: 'replacement' }, host),
+    ]);
+
+    expect(added.status).toBe('fulfilled');
+    expect(stored).toMatchObject({ status: 'rejected', reason: { code: 'managed_skill' } });
+    expect(db.tables.get(skillsTable)).toMatchObject([{ id: 9, manifest }]);
   });
 
   it('fails closed when stored source content no longer matches its bundle digest', async () => {
@@ -760,9 +737,9 @@ describe('HostSkillsService source-owned skills', () => {
     };
     const service = makeService(false, [row], [corruptFile]);
 
-    await expect(service.bundle(host, 'claude')).rejects.toMatchObject({ code: 'skill_bundle_invalid' });
-    await expect(service.retrieve('agentic', null, host)).rejects.toMatchObject({ code: 'skill_bundle_invalid' });
-    await expect(service.listFiles('agentic', host)).rejects.toMatchObject({ code: 'skill_bundle_invalid' });
+    await expect(service.bundle('claude')).rejects.toMatchObject({ code: 'skill_bundle_invalid' });
+    await expect(service.retrieve('agentic', null)).rejects.toMatchObject({ code: 'skill_bundle_invalid' });
+    await expect(service.listFiles('agentic')).rejects.toMatchObject({ code: 'skill_bundle_invalid' });
   });
 
   it('makes cross-engine direct reads indistinguishable from a missing skill', async () => {
@@ -776,11 +753,11 @@ describe('HostSkillsService source-owned skills', () => {
     });
     const service = makeService(false, [row]);
 
-    await expect(service.retrieve('claude-only', null, host)).resolves.toMatchObject({ status: 'missing' });
-    await expect(service.listFiles('claude-only', host)).rejects.toMatchObject({ code: 'skill_not_found' });
-    await expect(service.retrieveFile('claude-only', 'guide.md', host)).rejects.toMatchObject({ code: 'skill_not_found' });
-    await expect(service.retrieve('claude-only', null, host, 'claude')).resolves.toMatchObject({ status: 'updated' });
-    await expect(service.listFiles('claude-only', host, 'claude')).resolves.toEqual([]);
+    await expect(service.retrieve('claude-only', null)).resolves.toMatchObject({ status: 'missing' });
+    await expect(service.listFiles('claude-only')).rejects.toMatchObject({ code: 'skill_not_found' });
+    await expect(service.retrieveFile('claude-only', 'guide.md')).rejects.toMatchObject({ code: 'skill_not_found' });
+    await expect(service.retrieve('claude-only', null, 'claude')).resolves.toMatchObject({ status: 'updated' });
+    await expect(service.listFiles('claude-only', 'claude')).resolves.toEqual([]);
   });
 });
 
@@ -790,7 +767,7 @@ describe('root skill manifest file alias', () => {
     const manifest = '---\nname: backlink\ndescription: fixture\n---\n\nCanonical manifest\n';
     const service = makeService(false, [skillRow({ slug: 'backlink', manifest, engine, sourceType: 'github:mattpocock/skills',
       bundleSha256: computeSkillBundleDigest([{ path: 'SKILL.md', sha256: createHash('sha256').update(manifest).digest('hex') }]) })]);
-    expect(await service.retrieveFile('backlink', 'SKILL.md', host, engine)).toEqual({
+    expect(await service.retrieveFile('backlink', 'SKILL.md', engine)).toEqual({
       path: 'SKILL.md', content: manifest, sha256: createHash('sha256').update(manifest).digest('hex'),
     });
     const resources = new McpResourcesService({ skills: service, memories: {} as never, projects: {} as never });
@@ -801,16 +778,16 @@ describe('root skill manifest file alias', () => {
 
   it('also resolves managed root manifests while retaining engine visibility for stored skills', async () => {
     const service = makeService(false, [skillRow({ slug: 'private-skill', engine: 'claude' })]);
-    const root = await service.retrieve('reboot-safe', null, host, 'codex');
-    const file = await service.retrieveFile('reboot-safe', 'SKILL.md', host, 'codex');
+    const root = await service.retrieve('reboot-safe', null, 'codex');
+    const file = await service.retrieveFile('reboot-safe', 'SKILL.md', 'codex');
     expect(file.content).toBe(root.manifest);
     expect(file.sha256).toBe(root.manifest_sha256);
-    await expect(service.retrieveFile('private-skill', 'SKILL.md', host, 'grok')).rejects.toMatchObject({ status: 404 });
+    await expect(service.retrieveFile('private-skill', 'SKILL.md', 'grok')).rejects.toMatchObject({ status: 404 });
   });
 
   it('does not expose missing/deleted root manifests or accept traversal', async () => {
     const service = makeService(false, [skillRow({ slug: 'removed', deletedAt: '2026-10-25T00:00:00Z' })]);
-    for (const slug of ['absent', 'removed']) await expect(service.retrieveFile(slug, 'SKILL.md', host)).rejects.toMatchObject({ status: 404 });
-    await expect(service.retrieveFile('removed', '../SKILL.md', host)).rejects.toMatchObject({ status: 422 });
+    for (const slug of ['absent', 'removed']) await expect(service.retrieveFile(slug, 'SKILL.md')).rejects.toMatchObject({ status: 404 });
+    await expect(service.retrieveFile('removed', '../SKILL.md')).rejects.toMatchObject({ status: 422 });
   });
 });

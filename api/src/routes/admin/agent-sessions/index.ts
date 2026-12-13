@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RouteContext } from '../../index.js';
-import { ApiError, ServiceUnavailableError, UnauthorizedError } from '../../../http/errors.js';
+import { ApiError, ServiceUnavailableError, UnauthorizedError, badRequest } from '../../../http/errors.js';
 import { AdminAuthService } from '../../../services/admin-auth.js';
 import { AdminEventsService } from '../../../services/admin-events.js';
 import { createAgentPortalService, type PortalActor } from '../../../services/agent-portal.js';
@@ -34,18 +34,6 @@ import { roleHasCapability } from '../../../security/capabilities.js';
 
 /** Portal retention keeps ended sessions readable, so the feed is never empty by design. */
 const EVENT_PAGE_MAX = 500;
-
-function badRequest(issue: { message?: string; path?: PropertyKey[] } | undefined): ApiError {
-  const param = issue?.path?.length ? issue.path.join('.') : undefined;
-  const message = issue?.message ?? 'Invalid request body';
-  return new ApiError(param ? `${param}: ${message}` : message, {
-    status: 400,
-    code: 'invalid_request',
-    type: 'invalid_request_error',
-    param,
-    extra: param ? { param } : undefined,
-  });
-}
 
 function stringParam(params: unknown, key: string): string {
   return String((params as Record<string, unknown> | undefined)?.[key] ?? '').trim();
@@ -136,8 +124,7 @@ export async function registerAdminAgentSessionsRoutes(
     })) satisfies SessionWorkInput[];
     const work = await loadSessionWork(ctx.db, inputs);
     const runtime = ownerRuntimeFor(ctx.db);
-    if (runtime) ownerReadResponseGuard(runtime)();
-    else await auth.assertSameSessionUser(req.cookies?.[ctx.env.ADMIN_SESSION_COOKIE], req.admin!.user);
+    ownerReadResponseGuard(runtime)();
     return {
       enabled,
       generated_at: snapshot.generated_at,
@@ -164,7 +151,7 @@ export async function registerAdminAgentSessionsRoutes(
         (rawHeaderCursor !== undefined && Number.isFinite(headerCursor)
           ? Math.max(0, Math.trunc(headerCursor))
           : await portal.latestEventCursor());
-      const runtime=ownerRuntimeFor(ctx.db),checkRead=runtime?ownerReadResponseGuard(runtime):()=>{};checkRead();
+      const runtime=ownerRuntimeFor(ctx.db),checkRead=ownerReadResponseGuard(runtime);checkRead();
       reply.hijack();
       reply.raw.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',

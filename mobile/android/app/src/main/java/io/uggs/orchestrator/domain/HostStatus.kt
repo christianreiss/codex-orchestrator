@@ -20,7 +20,6 @@ enum class HostReason(val wire: String) {
     MessagingDisabled("messaging_or_api_disabled"),
     AccessBlocked("host_access_blocked"),
     Installing("installation_pending"),
-    Migrating("migration_pending"),
     HeartbeatExpired("heartbeat_expired"),
     Reconnecting("reconnecting"),
     UserMismatch("service_user_mismatch"),
@@ -43,7 +42,7 @@ fun hostReasons(host: Host): List<HostReason> =
 /** The one reason a host row shows, by the 0.x precedence; [HostReason.NoEngine] also when no engine is assigned. */
 fun primaryHostReason(host: Host): HostReason? {
     val reasons = hostReasons(host)
-    val order = listOf(HostReason.MessagingDisabled, HostReason.AccessBlocked, HostReason.Installing, HostReason.Migrating,
+    val order = listOf(HostReason.MessagingDisabled, HostReason.AccessBlocked, HostReason.Installing,
         HostReason.HeartbeatExpired, HostReason.Reconnecting, HostReason.UserMismatch, HostReason.DaemonError, HostReason.NoEngine)
     order.firstOrNull { it in reasons }?.let { return it }
     if (defaultHostEngine(host) == null) return HostReason.NoEngine
@@ -62,7 +61,7 @@ fun hostStatus(host: Host): HostStatusCode {
     return when {
         reasons.any { it == HostReason.AccessBlocked || it == HostReason.MessagingDisabled || it == HostReason.UserMismatch } -> HostStatusCode.Problem
         reasons.any { it == HostReason.Reconnecting || it == HostReason.HeartbeatExpired } -> HostStatusCode.Offline
-        reasons.any { it == HostReason.Installing || it == HostReason.Migrating } -> HostStatusCode.SettingUp
+        reasons.any { it == HostReason.Installing } -> HostStatusCode.SettingUp
         reasons.any { it == HostReason.DaemonError || it == HostReason.NoEngine } -> HostStatusCode.Problem
         HostReason.WindowClosed in reasons -> HostStatusCode.NoRemoteStart
         HostReason.Busy in reasons || host.freeSlots == 0 -> HostStatusCode.Busy
@@ -96,7 +95,7 @@ fun hostsWithProblems(hosts: List<Host>): Int = hosts.count(::needsAttention)
 fun detailReasons(host: Host): List<HostReason> {
     val reasons = hostReasons(host)
     val order = listOf(HostReason.AccessBlocked, HostReason.MessagingDisabled, HostReason.UserMismatch, HostReason.HeartbeatExpired,
-        HostReason.Reconnecting, HostReason.DaemonError, HostReason.Installing, HostReason.Migrating, HostReason.NoEngine,
+        HostReason.Reconnecting, HostReason.DaemonError, HostReason.Installing, HostReason.NoEngine,
         HostReason.EnginesPartial, HostReason.WindowClosed, HostReason.Busy)
     val known = order.filter { it in reasons }.toMutableList()
     if (host.daemon != null && host.engines.isEmpty() && HostReason.NoEngine !in known) known += HostReason.NoEngine

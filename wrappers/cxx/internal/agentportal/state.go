@@ -14,7 +14,7 @@ import (
 
 var dialPortalState = communicator.DialState
 var dialReceiverState = (communicator.StateSubscription).Dial
-var portalStateAvailable = communicator.StateAvailable
+var portalStateRequired = communicator.StateRequired
 
 type sessionState struct {
 	observedServerTime time.Time
@@ -131,6 +131,9 @@ func (b *Broker) stateStream(w http.ResponseWriter, r *http.Request) {
 		sub := communicator.StateSubscription{AuthorizationRefresh: open.RequestsAuthorizationRefresh(), Forward: send}
 		upstream, err := dialReceiverState(sub, ctx, b.session.BaseURL, scope, communicator.StateAuth{BridgeToken: b.session.BridgeToken})
 		if err != nil {
+			if refusal, definite := communicator.StateRefusal(open.StreamID, err); definite {
+				_ = send(refusal)
+			}
 			return
 		}
 		defer upstream.Close()
@@ -186,4 +189,26 @@ func (s *Session) stateNegotiated() <-chan struct{} {
 	return s.stateReady
 }
 
-func (s *Session) connectionStateUsed() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.stateUsed }
+// refuseState records that the server has no state protocol and wakes a launch
+// that waits for the attachment.
+func (s *Session) refuseState() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stateRefused == nil {
+		s.stateRefused = make(chan struct{})
+	}
+	select {
+	case <-s.stateRefused:
+	default:
+		close(s.stateRefused)
+	}
+}
+
+func (s *Session) stateUnsupported() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stateRefused == nil {
+		s.stateRefused = make(chan struct{})
+	}
+	return s.stateRefused
+}

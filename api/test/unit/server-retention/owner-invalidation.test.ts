@@ -5,6 +5,7 @@ import type { StateSeed, StateRow } from '../../../src/control-plane/state/catal
 import type { OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
 import { bindOwnerRetention } from '../../../src/services/server-retention/owner.js';
 import { RetentionDeadlineIndex, RETENTION_FAMILIES } from '../../../src/services/server-retention/deadlines.js';
+import { ConnectionPresence } from '../../../src/control-plane/presence.js';
 import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
 import { portalObligations, PORTAL_MAINTENANCE_TABLES } from '../../../src/ops/portal-obligations.js';
 import { createOwnerWorker } from '../../../src/ops/owner-worker.js';
@@ -24,7 +25,8 @@ describe('retention lifecycle invalidation',()=>{
     for(const family of RETENTION_FAMILIES) index.publishSweep(family,{past:true,next:null},0);
     const errors=vi.fn(), deadlines=new DeadlineQueue(errors);
     const runtime={state,deadlines,assertOwner:vi.fn()} as unknown as OwnerRuntime;
-    bindOwnerRetention(runtime,index);
+    const presence=new ConnectionPresence(errors);
+    bindOwnerRetention(runtime,index,undefined,presence);
     const run=vi.fn(async()=>({observed:true as const}));
     const facts={revision:()=>String(state.revision().sequence),relayConnected:()=>false,heldWorkGoneAt:()=>null,sessionConnected:()=>false,receiverConnected:()=>false,conferenceHasPendingDeliveries:()=>false};
     const worker=createOwnerWorker(runtime,{name:'history-proof',tables:PORTAL_MAINTENANCE_TABLES,select:snapshot=>[...portalObligations(snapshot,facts,0),...index.obligations()],subscribe:cb=>index.subscribe(cb),run,error:errors});
@@ -60,6 +62,7 @@ describe('retention lifecycle invalidation',()=>{
     expect(index.obligations().find(work=>work.key==='history:portal')?.dueAt).toBe(futureExpiry);
     expect(portalObligations(state.snapshot(),facts,0).some(work=>work.key.startsWith('session:'))).toBe(false);
     await worker.close();
+    presence.close();
   });
   it('does not wake for repeated equal or later staged deadlines',async()=>{
     const index=new RetentionDeadlineIndex();await index.hydrate(async()=>({past:false,next:null}),1000);

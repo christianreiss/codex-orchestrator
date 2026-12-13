@@ -157,12 +157,6 @@ export const CAPABILITIES = [
 
 export type Capability = (typeof CAPABILITIES)[number];
 
-const CAPABILITY_SET: ReadonlySet<string> = new Set(CAPABILITIES);
-
-export function isCapability(value: string): value is Capability {
-  return CAPABILITY_SET.has(value);
-}
-
 /**
  * What every authenticated role may read, plus the self-service actions on
  * one's own account. `viewer` and the legacy `user` role hold exactly this and

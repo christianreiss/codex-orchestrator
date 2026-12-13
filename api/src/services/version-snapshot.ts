@@ -1,6 +1,4 @@
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
-import { eq } from 'drizzle-orm';
-import { versions as versionsTable } from '../db/schema.js';
 import type { Database } from '../db/client.js';
 import type { Engine } from '../util/engine.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, ENGINES } from '../util/engine.js';
@@ -65,7 +63,6 @@ export interface VersionSnapshot {
 export interface VersionSnapshotService {
   summary(engine?: Engine): Promise<VersionSnapshot>;
   flag(key: string, defaultValue?: boolean): Promise<boolean>;
-  setting(key: string): Promise<string | null>;
 }
 
 export interface VersionSnapshotDeps {
@@ -156,10 +153,8 @@ export function createVersionSnapshotService(deps: VersionSnapshotDeps): Version
 
   async function readMap(): Promise<Map<string, string>> {
     const owner = ownerRuntimeFor(db);
-    owner?.assertOwner();
-    const rows = owner
-      ? owner.state.snapshot().table('versions').all()
-      : await db.select().from(versionsTable);
+    owner.assertOwner();
+    const rows = owner.state.snapshot().table('versions').all();
     const out = new Map<string, string>();
     for (const r of rows) out.set(r.name, r.version);
     return out;
@@ -263,22 +258,8 @@ export function createVersionSnapshotService(deps: VersionSnapshotDeps): Version
 
     async flag(key, defaultValue = false) {
       const owner = ownerRuntimeFor(db);
-      if (owner) {
-        owner.assertOwner();
-        return flagValue(owner.state.snapshot().table('versions').get(key)?.version, defaultValue);
-      }
-      const rows = await db.select().from(versionsTable).where(eq(versionsTable.name, key)).limit(1);
-      return flagValue(rows[0]?.version, defaultValue);
-    },
-
-    async setting(key) {
-      const owner = ownerRuntimeFor(db);
-      if (owner) {
-        owner.assertOwner();
-        return owner.state.snapshot().table('versions').get(key)?.version ?? null;
-      }
-      const rows = await db.select().from(versionsTable).where(eq(versionsTable.name, key)).limit(1);
-      return rows[0]?.version ?? null;
+      owner.assertOwner();
+      return flagValue(owner.state.snapshot().table('versions').get(key)?.version, defaultValue);
     },
   };
 }

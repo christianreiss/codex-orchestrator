@@ -66,12 +66,6 @@
       <option value="all">All hosts</option>
       {#each hosts as [id, host] (id)}<option value={String(id)}>{host}</option>{/each}
     </select>
-    <select aria-label="Filter runtime" bind:value={agents.mode} class={selectClass}>
-      <option value="all">All runtimes</option>
-      <option value="resident">Persistent</option>
-      <option value="on_demand">On demand</option>
-      <option value="unknown">Unknown</option>
-    </select>
     <SegmentedControl
       label="View"
       value={agents.layout}

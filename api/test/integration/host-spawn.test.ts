@@ -4,31 +4,34 @@ import { registerInstallRoutes } from '../../src/routes/install/index.js';
 import { McpToolsRegistry, type ToolDeps } from '../../src/services/mcp-tools.js';
 import { eq, inArray } from 'drizzle-orm';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { changeRow } from '../helpers/owner-rows.js';
 import { getTestDb } from '../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../helpers/test-keyring.js';
+import { sqlOwner, type SqlOwner } from '../helpers/test-owner.js';
 import { HostSpawnService, HOST_SPAWN_ENABLED_KEY } from '../../src/services/host-spawn.js';
 import { SettingsService } from '../../src/services/settings.js';
 import { HostDaemonService } from '../../src/services/host-daemon/service.js';
-import { invalidateFleetEngineState } from '../../src/services/engine-switch.js';
-import { hosts, hostSpawns, installTokens, hostDaemons, hostDaemonOperations, hostDaemonSessions, adminEvents } from '../../src/db/schema.js';
+import { hosts, hostSpawns, installTokens, hostDaemonOperations, hostDaemonSessions, adminEvents } from '../../src/db/schema.js';
 const handle = await getTestDb();
 describe.skipIf(!handle)('durable system provisioning', () => {
   let source: number, service: HostSpawnService, daemon: HostDaemonService, settings: SettingsService;
+  let owner: SqlOwner;
   const created: number[] = [];
   const request = (engine = 'codex') => ({ fqdn: `spawn-${randomUUID()}.test`, engines: [engine], client_message_id: randomUUID() });
   beforeAll(async () => {
-    const ctx = { db: handle!.db, env: loadTestEnv(), keyring: testKeyring() };
+    const result = await handle!.db.insert(hosts).values({ fqdn: `source-${randomUUID()}.test`,
+      apiKey: randomUUID(), status: 'active', vip: 1, secure: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    source = Number(result[0].insertId);
+    owner = await sqlOwner(handle!.db);
+    const ctx = { db: owner.db, env: loadTestEnv(), keyring: testKeyring() };
     ctx.env.PUBLIC_BASE_URL = 'https://spawn.example.test';
     service = new HostSpawnService(ctx); daemon = new HostDaemonService(ctx); settings = new SettingsService(ctx.db);
     await settings.setFlag(HOST_SPAWN_ENABLED_KEY, true);
     await settings.setFlag('agent_messaging_enabled', true);
     for (const engine of ['codex', 'claude', 'grok', 'kimi']) await settings.setFlag(`${engine}_engine_disabled`, false);
-    invalidateFleetEngineState(ctx.db);
-    const result = await ctx.db.insert(hosts).values({ fqdn: `source-${randomUUID()}.test`,
-      apiKey: randomUUID(), status: 'active', vip: 1, secure: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
-    source = Number(result[0].insertId);
   });
   afterAll(async () => {
+    owner.close();
     await handle!.db.delete(adminEvents).where(inArray(adminEvents.hostId, [source, ...created]));
     await handle!.db.delete(installTokens).where(inArray(installTokens.hostId, created.length ? created : [0]));
     await handle!.db.delete(hosts).where(inArray(hosts.id, [source, ...created]));
@@ -61,7 +64,7 @@ describe.skipIf(!handle)('durable system provisioning', () => {
     expect(open.secret_scope).toEqual(['tower.*']);
     const [scopedTarget] = await handle!.db.select().from(hosts).where(eq(hosts.id, open.host_id));
     expect(scopedTarget!.secretScope).toEqual(['tower.*']);
-    await handle!.db.update(hosts).set({ secretScope: ['tower.*'] }).where(eq(hosts.id, source));
+    await changeRow(owner.db, 'hosts', source, { secretScope: ['tower.*'] });
     try {
       const inherited = await service.prepare(request(), source); created.push(inherited.host_id);
       const [child] = await handle!.db.select().from(hosts).where(eq(hosts.id, inherited.host_id));
@@ -72,21 +75,21 @@ describe.skipIf(!handle)('durable system provisioning', () => {
         expect(await handle!.db.select().from(hosts).where(eq(hosts.fqdn, input.fqdn))).toHaveLength(0);
       }
     } finally {
-      await handle!.db.update(hosts).set({ secretScope: null }).where(eq(hosts.id, source));
+      await changeRow(owner.db, 'hosts', source, { secretScope: null });
     }
   });
   it('blocks disabled engines without registering a partial host', async () => {
     const input = request('grok');
-    await settings.setFlag('grok_engine_disabled', true); invalidateFleetEngineState(handle!.db);
+    await settings.setFlag('grok_engine_disabled', true);
     try { await expect(service.prepare(input, source)).rejects.toThrow(/disabled/); }
-    finally { await settings.setFlag('grok_engine_disabled', false); invalidateFleetEngineState(handle!.db); }
+    finally { await settings.setFlag('grok_engine_disabled', false); }
     expect(await handle!.db.select().from(hosts).where(eq(hosts.fqdn, input.fqdn))).toHaveLength(0);
   });
   it('installer GET/POST check the global switch before consuming a token and embed completion before success exit', async () => {
     const result = await service.prepare(request(), source); created.push(result.host_id);
     const app = Fastify();
     const env = loadTestEnv(); env.PUBLIC_BASE_URL = 'https://spawn.example.test';
-    await registerInstallRoutes(app, { db: handle!.db, env, keyring: testKeyring() });
+    await registerInstallRoutes(app, { db: owner.db, env, keyring: testKeyring() });
     try {
       await settings.setFlag(HOST_SPAWN_ENABLED_KEY, false);
       const refused = await app.inject({ url: new URL(result.installer.url).pathname });
@@ -125,19 +128,20 @@ describe.skipIf(!handle)('durable system provisioning', () => {
     await expect(service.prepare(request(), source)).rejects.toThrow(/disabled/);
     await expect(service.status({ operation_id: result.operation_id }, source)).rejects.toThrow(/disabled/);
     await settings.setFlag(HOST_SPAWN_ENABLED_KEY, true);
-    await handle!.db.update(hosts).set({ vip: 0 }).where(eq(hosts.id, source));
+    await changeRow(owner.db, 'hosts', source, { vip: 0 });
     await expect(service.prepare(request(), source)).rejects.toThrow(/VIP/);
     await expect(service.status({ operation_id: result.operation_id }, source)).rejects.toThrow(/VIP/);
-    await handle!.db.update(hosts).set({ vip: 1, status: 'suspended' }).where(eq(hosts.id, source));
+    await changeRow(owner.db, 'hosts', source, { vip: 1, status: 'suspended' });
     await expect(service.prepare(request(), source)).rejects.toThrow(/VIP/);
-    await handle!.db.update(hosts).set({ status: 'active' }).where(eq(hosts.id, source));
+    await changeRow(owner.db, 'hosts', source, { status: 'active' });
   });
   it('distinguishes download from installation and renews once per UUID without changing host keys', async () => {
     const result = await service.prepare(request(), source); created.push(result.host_id);
     const [before] = await handle!.db.select().from(hosts).where(eq(hosts.id, result.host_id));
     const renewal = { operation_id: result.operation_id, renew_installer: true, client_message_id: randomUUID() };
     await expect(service.status(renewal, source)).rejects.toThrow(/still available/);
-    await handle!.db.update(installTokens).set({ usedAt: new Date().toISOString() }).where(eq(installTokens.hostId, result.host_id));
+    const [token] = await handle!.db.select().from(installTokens).where(eq(installTokens.hostId, result.host_id));
+    await changeRow(owner.db, 'installTokens', token!.id, { usedAt: new Date().toISOString() });
     expect((await service.status({ operation_id: result.operation_id }, source)).state).toBe('installer_downloaded');
     const renewed = await service.status(renewal, source);
     expect(renewed.installer.token).not.toBe(result.installer.token);
@@ -160,7 +164,7 @@ describe.skipIf(!handle)('durable system provisioning', () => {
     await daemon.accept(result.host_id, start.operation_id, offered!.claim_id);
     const queued = await daemon.start({ host_id: result.host_id, engine: 'codex', prompt: 'queued', title: 'queued', client_message_id: randomUUID() }, 'test');
     const settings = (await daemon.settings(result.host_id)).settings;
-    await handle!.db.update(hostDaemons).set({ settings: { ...settings, expires_at: new Date(Date.now() - 1).toISOString() } }).where(eq(hostDaemons.hostId, result.host_id));
+    await changeRow(owner.db, 'hostDaemons', result.host_id, { settings: { ...settings, expires_at: new Date(Date.now() - 1).toISOString() } });
     const expired = await service.status({ operation_id: result.operation_id }, source);
     expect(expired.daemon_deadline_expired).toBe(true);
     expect(expired.setup_script).not.toContain('daemon install');

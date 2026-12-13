@@ -3,13 +3,11 @@
  * the fleet-wide lock in /admin/settings does — an admin pinning one host below
  * the floor would hand its CLI a config.toml it refuses. The only other
  * coverage of `setCodexVersionOverride` lives in the DB-gated integration
- * suite, so the floor is asserted here over a stubbed db.
+ * suite, so the floor is asserted here as well.
  */
 import { describe, expect, it } from 'vitest';
-import {
-  HostManagementService,
-  isSemanticVersion as hostManagementIsSemanticVersion,
-} from '../../../src/services/host-management.js';
+import { HostManagementService } from '../../../src/services/host-management.js';
+import { isSemanticVersion as hostManagementIsSemanticVersion } from '../../../src/services/client-versions.js';
 import {
   coerceCodexVersionToMinimum,
   isSemanticVersion,
@@ -17,71 +15,32 @@ import {
 import { applyHostClientVersionPin } from '../../../src/services/version-snapshot.js';
 import { ValidationError } from '../../../src/http/errors.js';
 import type { Database } from '../../../src/db/client.js';
-import type { Host } from '../../../src/db/schema.js';
+import { hosts } from '../../../src/db/schema.js';
 import type { Env } from '../../../src/env.js';
 import type { Keyring } from '../../../src/security/keyring.js';
-import type { AdminEventsWriter } from '../../../src/services/admin-events-writer.js';
+import { makeAdminEventsWriter } from '../../../src/services/admin-events-writer.js';
+import { createDbFake } from '../../helpers/db-fake.js';
+import { changeRow, storedRow } from '../../helpers/owner-rows.js';
 
-interface Harness {
-  service: HostManagementService;
-  /** Column values written by every `update(hosts)` in call order. */
-  updates: Array<Record<string, unknown>>;
-}
-
-/**
- * Minimal drizzle chain for the override path: the `hosts` read behind
- * `requireById`/`publishUpdate`, the `hosts` update and the `logs` insert.
- */
-function createHarness(): Harness {
-  const host = { id: 7, fqdn: 'host.example.com', clientVersionOverride: null } as unknown as Host;
-  const updates: Array<Record<string, unknown>> = [];
-
-  const db = {
-    select() {
-      return {
-        from: (_table: unknown) => ({
-          where: (_condition: unknown) => ({
-            limit: async (_n: number) => [host],
-          }),
-        }),
-      };
-    },
-    insert(_table: unknown) {
-      return {
-        values: async (_values: Record<string, unknown>) => {},
-      };
-    },
-    update(_table: unknown) {
-      return {
-        set: (values: Record<string, unknown>) => ({
-          where: async (_condition: unknown) => {
-            updates.push(values);
-          },
-        }),
-      };
-    },
-  };
-
-  const events = {
-    append: async () => ({}),
-    appendAndPublish: async () => ({}),
-  } as unknown as AdminEventsWriter;
-
-  return {
-    service: new HostManagementService({
-      db: db as unknown as Database,
-      env: {} as Env,
-      keyring: {} as Keyring,
-      events,
-    }),
-    updates,
-  };
+function createHarness() {
+  const fake = createDbFake(
+    new Map([[hosts, [storedRow(hosts, { id: 7, fqdn: 'host.example.com', apiKey: 'pinned-host-key' })]]]),
+  );
+  const db = fake as unknown as Database;
+  const service = new HostManagementService({
+    db,
+    env: {} as Env,
+    keyring: {} as Keyring,
+    events: makeAdminEventsWriter(db),
+  });
+  return { service, fake };
 }
 
 async function storedOverride(selection: string | null): Promise<unknown> {
-  const { service, updates } = createHarness();
+  const { service, fake } = createHarness();
+  await changeRow(fake, 'hosts', 7, { clientVersionOverride: '9.9.9' });
   await service.setCodexVersionOverride(7, selection);
-  return updates[0]?.clientVersionOverride;
+  return fake.tables.get(hosts)?.[0]?.clientVersionOverride;
 }
 
 describe('setCodexVersionOverride floor', () => {
@@ -100,11 +59,11 @@ describe('setCodexVersionOverride floor', () => {
   });
 
   it('rejects a non-semver selection before any write', async () => {
-    const { service, updates } = createHarness();
+    const { service, fake } = createHarness();
     await expect(service.setCodexVersionOverride(7, 'latest')).rejects.toBeInstanceOf(
       ValidationError,
     );
-    expect(updates).toHaveLength(0);
+    expect(fake.updates).toHaveLength(0);
   });
 
   it('validates through the one shared semver validator', () => {

@@ -49,7 +49,7 @@ func TestBuildEnvOAuthStripsAmbientCredentialAndProviderOverrides(t *testing.T) 
 		t.Setenv(name, "hostile-"+name)
 	}
 
-	env := BuildEnv(testRuntimeConfig())
+	env := buildEnv(testRuntimeConfig(), nil)
 	for _, name := range runtimeAuthOverrideEnv {
 		if name == "CLAUDE_CONFIG_DIR" {
 			if values := envValues(env, name); len(values) != 0 {
@@ -69,7 +69,7 @@ func TestBuildEnvManagedAPIKeyReplacesAmbientKey(t *testing.T) {
 	t.Setenv("ANTHROPIC_AUTH_TOKEN", "ambient-bearer")
 	t.Setenv("CLAUDE_CODE_USE_BEDROCK", "1")
 
-	env := BuildEnv(testRuntimeConfig())
+	env := buildEnv(testRuntimeConfig(), nil)
 	if values := envValues(env, "ANTHROPIC_API_KEY"); len(values) != 1 || values[0] != "sk-ant-api03-managed" {
 		t.Fatalf("managed API key did not replace ambient key: %q", values)
 	}

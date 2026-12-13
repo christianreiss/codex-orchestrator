@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { Database } from '../db/client.js';
 import { versions } from '../db/schema.js';
 import { NotFoundError, ValidationError } from '../http/errors.js';
@@ -9,6 +8,7 @@ import { persistAuditLog } from './audit-log.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { adminAudit } from '../control-plane/state/admin.js';
 import { wsPublisher } from '../ws/publisher.js';
+import { sha256Hex } from '../security/hash.js';
 
 export const RTK_VERSION = '1.2.0';
 export const rtkPolicyKey = (engine: Engine, hostId?: number) =>
@@ -43,9 +43,7 @@ export function resolveRtkPolicy(
     source: override === null ? ('fleet' as const) : ('host' as const),
     override,
     fleet,
-    policy_revision: createHash('sha256')
-      .update(JSON.stringify([fleetRaw, overrideRaw, fleetAt, overrideAt]))
-      .digest('hex'),
+    policy_revision: sha256Hex(JSON.stringify([fleetRaw, overrideRaw, fleetAt, overrideAt])),
   };
 }
 export async function rtkPolicy(db: Database, engine: Engine, hostId?: number) {
@@ -66,45 +64,35 @@ export async function storeRtkPolicy(db: Database, engine: Engine, enabled: bool
   const owner = ownerRuntimeFor(db);
   const at = new Date().toISOString();
   const details = { engine, enabled, host_id: hostId ?? null };
-  if (owner) {
-    await mutateOwnerState(owner, {
-      kind: 'rtk.policy',
-      payload: details,
-      prepare(ctx) {
-        if (hostId !== undefined) {
-          const host = ctx.snapshot.hosts.get(hostId);
-          if (!host) throw new NotFoundError('Host not found');
-          assertHostEngineAssigned(host, engine);
-        }
-        const row = { name: key, version: value, updatedAt: at };
-        ctx.draft.upsert('versions', row);
-        ctx.write((tx) =>
-          tx
-            .insert(versions)
-            .values(row)
-            .onDuplicateKeyUpdate({ set: { version: value, updatedAt: at } }),
-        );
-        ctx.write((tx) =>
-          persistAuditLog(tx, {
-            hostId: hostId ?? null,
-            action: 'admin.rtk',
-            details: JSON.stringify(details),
-            createdAt: at,
-          }),
-        );
-        adminAudit(ctx, 'settings.changed', details, at, hostId ?? null);
-        return null;
-      },
-    });
-  } else {
-    await new SettingsService(db).set(key, value, { publish: false });
-    await persistAuditLog(db, {
-      hostId: hostId ?? null,
-      action: 'admin.rtk',
-      details: JSON.stringify(details),
-      createdAt: at,
-    });
-  }
+  await mutateOwnerState(owner, {
+    kind: 'rtk.policy',
+    payload: details,
+    prepare(ctx) {
+      if (hostId !== undefined) {
+        const host = ctx.snapshot.hosts.get(hostId);
+        if (!host) throw new NotFoundError('Host not found');
+        assertHostEngineAssigned(host, engine);
+      }
+      const row = { name: key, version: value, updatedAt: at };
+      ctx.draft.upsert('versions', row);
+      ctx.write((tx) =>
+        tx
+          .insert(versions)
+          .values(row)
+          .onDuplicateKeyUpdate({ set: { version: value, updatedAt: at } }),
+      );
+      ctx.write((tx) =>
+        persistAuditLog(tx, {
+          hostId: hostId ?? null,
+          action: 'admin.rtk',
+          details: JSON.stringify(details),
+          createdAt: at,
+        }),
+      );
+      adminAudit(ctx, 'settings.changed', details, at, hostId ?? null);
+      return null;
+    },
+  });
   wsPublisher.publish('settings.changed', { key });
   if (hostId !== undefined) wsPublisher.publish('host.updated', { id: hostId });
   return rtkPolicy(db, engine, hostId);

@@ -1,36 +1,23 @@
-import { eq } from 'drizzle-orm';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { requireOwnerRuntime } from '../../../src/control-plane/state/runtime.js';
+import { memoryOwner, type MemoryOwner } from '../../helpers/memory-owner.js';
+import { changeRow } from '../../helpers/owner-rows.js';
 import {
   applyHostClientVersionPin,
   applyHostVersionPolicy,
   createVersionSnapshotService,
 } from '../../../src/services/version-snapshot.js';
 
-/**
- * Tests use a tiny in-memory db fake that mimics enough of Drizzle's select()
- * to satisfy version-snapshot. The service only ever does plain reads on the
- * `versions` table, so a fixed array of rows is enough.
- */
+const owners: MemoryOwner[] = [];
+afterEach(() => {
+  for (const owner of owners.splice(0)) owner.close();
+});
+
+/** A database whose owner holds these `versions` rows. */
 function makeDb(rows: Array<{ name: string; version: string }>) {
-  return {
-    select: () => ({
-      from: (_t: unknown) => {
-        const builder = {
-          where: (w: ReturnType<typeof eq>) => ({
-            limit: (_n: number) => {
-              const sql = w as unknown as { queryChunks?: Array<{ value?: unknown[] }> };
-              const value = sql.queryChunks?.find((chunk) => Array.isArray(chunk.value))?.value?.[0];
-              return Promise.resolve(rows.filter((row) => row.name === value).slice(0, _n));
-            },
-          }),
-          then(resolve: (rows: Array<{ name: string; version: string }>) => void) {
-            resolve(rows);
-          },
-        };
-        return builder;
-      },
-    }),
-  } as unknown as Parameters<typeof createVersionSnapshotService>[0]['db'];
+  const owner = memoryOwner({ versions: rows.map((row) => ({ ...row, updatedAt: '2026-08-06T09:00:00Z' })) });
+  owners.push(owner);
+  return owner.db;
 }
 
 describe('version-snapshot', () => {
@@ -122,7 +109,7 @@ describe('version-snapshot', () => {
       installationId: null,
       refreshLatestClientVersion: async (engine) => {
         expect(engine).toBe('codex');
-        rows[1] = { name: 'github_release_codex-cli', version: '{"tag_name":"rust-v0.140.0"}' };
+        await changeRow(db, 'versions', 'github_release_codex-cli', { version: '{"tag_name":"rust-v0.140.0"}' });
       },
     });
     const s = await svc.summary('codex');
@@ -330,15 +317,17 @@ describe('Grok snapshot isolation', () => {
         { name: 'client_version_grok', version: '1.0.46' },
         { name: overrideKey, version: '1.0.47' },
       ];
-      const snapshot = await createVersionSnapshotService({ db: makeDb(rows), installationId: null }).summary('grok');
+      const db = makeDb(rows);
+      const snapshot = await createVersionSnapshotService({ db, installationId: null }).summary('grok');
       expect(snapshot).toMatchObject({ client_version: '1.0.50', client_version_override: '1.0.50' });
       const host = { grokClientVersionOverride: '1.0.49', clientVersionOverride: '0.137.0' };
       expect(applyHostClientVersionPin(snapshot, host, 'grok')).toMatchObject({
         client_version_override: '1.0.50', client_version_enforce_exact: true,
       });
       expect(host.grokClientVersionOverride).toBe('1.0.49');
-      expect(rows[0]!.version).toBe('1.0.46');
-      expect(rows[1]!.version).toBe('1.0.47');
+      const stored = requireOwnerRuntime(db).state.snapshot();
+      expect(stored.setting('client_version_grok')).toBe('1.0.46');
+      expect(stored.setting(overrideKey)).toBe('1.0.47');
     },
   );
   it('raises an outdated latest cache to the baseline and retains its freshness timestamp', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FLAT_24H_RATE, HOUR_MS, buildEnginePace, simulatePool, type PaceAccountInput, type PaceInput, type UsageRow } from '../../../src/services/quota-pace.js';
+import { HOUR_MS, buildEnginePace, simulatePool, type PaceAccountInput, type PaceInput, type UsageRow } from '../../../src/services/quota-pace.js';
 import {
   CHART_SPAN_MS,
   averageSeries,
@@ -9,7 +9,7 @@ import {
   type ChartPoint,
   type PaceChart,
 } from '../../../src/services/quota-pace/chart.js';
-import { productionPool } from '../../helpers/quota-pace-scenarios.js';
+import { FLAT_24H_RATE, productionPool } from '../../helpers/quota-pace-scenarios.js';
 
 // Monday 2026-11-30 09:00 UTC, the operator's production pool of that morning.
 const NOW = Date.parse('2026-11-30T09:00:00Z');

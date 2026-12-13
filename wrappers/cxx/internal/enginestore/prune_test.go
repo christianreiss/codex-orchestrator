@@ -20,6 +20,11 @@ func seed(t *testing.T, root string, versions ...string) {
 	}
 }
 
+// prune runs the maintenance sweep for a published CLI path.
+func prune(root, cli string) ([]string, error) {
+	return PruneEngineResolved(root, testLock, nil, func() (string, error) { return cli, nil }, false)
+}
+
 func TestPruneKeepsOnlyThePublishedVersion(t *testing.T) {
 	root := t.TempDir()
 	seed(t, root, "1.0.0-aaa", "1.0.1-bbb", "1.0.2-ccc")
@@ -27,7 +32,7 @@ func TestPruneKeepsOnlyThePublishedVersion(t *testing.T) {
 	if err := os.WriteFile(cli, []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	removed, err := Prune(root, KeepFor(root, cli), testLock, nil)
+	removed, err := prune(root, cli)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +62,7 @@ func TestPruneRemovesAbandonedInstallStages(t *testing.T) {
 	if err := os.WriteFile(cli, []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	removed, err := Prune(root, KeepFor(root, cli), testLock, nil)
+	removed, err := prune(root, cli)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +76,7 @@ func TestPruneWithoutAResolvedPointerIsANoOp(t *testing.T) {
 	root := t.TempDir()
 	seed(t, root, "3.0.0-aaa", "3.0.1-bbb")
 	for _, cli := range []string{"", filepath.Join(t.TempDir(), "elsewhere", "claude")} {
-		removed, err := Prune(root, KeepFor(root, cli), testLock, nil)
+		removed, err := prune(root, cli)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -79,8 +84,10 @@ func TestPruneWithoutAResolvedPointerIsANoOp(t *testing.T) {
 			t.Fatalf("swept the store without a usable pointer: %v", removed)
 		}
 	}
-	if entries, err := os.ReadDir(root); err != nil || len(entries) != 2 {
-		t.Fatalf("expected both prefixes intact, got %v (%v)", entries, err)
+	for _, version := range []string{"3.0.0-aaa", "3.0.1-bbb"} {
+		if _, err := os.Stat(filepath.Join(root, version)); err != nil {
+			t.Fatalf("prefix removed without a usable pointer: %v", err)
+		}
 	}
 }
 
@@ -99,7 +106,7 @@ func TestPruneSkipsWhileAnInstallerHoldsTheLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held.Release()
-	removed, err := Prune(root, KeepFor(root, cli), testLock, nil)
+	removed, err := prune(root, cli)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +130,7 @@ func TestPruneLeavesPlainFilesAlone(t *testing.T) {
 	if err := os.WriteFile(cli, []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Prune(root, KeepFor(root, cli), testLock, nil); err != nil {
+	if _, err := prune(root, cli); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(lock); err != nil {
@@ -133,7 +140,7 @@ func TestPruneLeavesPlainFilesAlone(t *testing.T) {
 
 func TestPruneOnAMissingRootIsANoOp(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "absent")
-	removed, err := Prune(root, "1.0.0-aaa", testLock, nil)
+	removed, err := prune(root, filepath.Join(root, "1.0.0-aaa", "claude"))
 	if err != nil {
 		t.Fatal(err)
 	}

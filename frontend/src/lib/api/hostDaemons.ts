@@ -42,7 +42,6 @@ export interface RemoteSession {
   }[];
 }
 export interface DaemonHost extends DaemonSettings {
-  residence?: { requested: boolean; runtime_enabled: boolean };
   spawn?: { sourceHostId: number; operationId: string } | null;
   deadline_expired?: boolean;
   host_id: number;

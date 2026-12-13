@@ -110,10 +110,10 @@ async function claudeHistory(db: Database, accountId: number, since: string): Pr
     sevenDayResetsAt: claudeUsageSnapshots.sevenDayResetsAt,
   };
   const owner = ownerRuntimeFor(db);
-  const ram = owner?.state.snapshot().table('claudeUsageSnapshots').by('accountId', accountId) ?? [];
+  const ram = owner.state.snapshot().table('claudeUsageSnapshots').by('accountId', accountId) ?? [];
   const maxId = Math.max(0, ...ram.map((r) => r.id));
   const table = claudeUsageSnapshots;
-  const match = and(eq(table.accountId, accountId), owner ? lte(table.id, maxId) : undefined);
+  const match = and(eq(table.accountId, accountId), lte(table.id, maxId));
   const cold = await paceHistory<ClaudeRow>(db, `claude:${accountId}`, since, maxId, (r) => r.sevenDayUsedPercent != null, async (afterId) => {
     if (afterId !== undefined) return db.select(columns).from(table).where(and(match, gt(table.id, afterId)));
     const [inside, anchor] = await Promise.all([
@@ -139,10 +139,10 @@ async function codexHistory(db: Database, accountId: number, since: string): Pro
     secondaryLimitSeconds: chatgptUsageSnapshots.secondaryLimitSeconds,
   };
   const owner = ownerRuntimeFor(db);
-  const ram = owner?.state.snapshot().table('chatgptUsageSnapshots').by('accountId', accountId) ?? [];
+  const ram = owner.state.snapshot().table('chatgptUsageSnapshots').by('accountId', accountId) ?? [];
   const maxId = Math.max(0, ...ram.map((r) => r.id));
   const table = chatgptUsageSnapshots;
-  const match = and(eq(table.accountId, accountId), inArray(table.status, USABLE_CODEX), owner ? lte(table.id, maxId) : undefined);
+  const match = and(eq(table.accountId, accountId), inArray(table.status, USABLE_CODEX), lte(table.id, maxId));
   const cold = await paceHistory<CodexRow>(db, `codex:${accountId}`, since, maxId,
     (r) => r.primaryUsedPercent != null || r.secondaryUsedPercent != null, async (afterId) => {
       if (afterId !== undefined) return db.select(columns).from(table).where(and(match, gt(table.id, afterId)));

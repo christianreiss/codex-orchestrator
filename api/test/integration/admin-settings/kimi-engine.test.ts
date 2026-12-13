@@ -174,10 +174,10 @@ describe('Kimi engine administration', () => {
     expect(
       (await app.inject({ method: 'POST', url: '/admin/kimi/models/k3/toggle', payload: {} })).statusCode,
     ).toBe(422);
-    // The in-memory fake does not enforce MySQL upsert uniqueness; inspect the
-    // real enabled path's write and retain a single persisted setting row.
     await service.setEnabled('kimi-for-coding', true);
-    expect(db.inserts.at(-1)?.values).toMatchObject({ name: 'kimi_models_disabled', version: '' });
+    expect(await service.resolveRequestedModel('kimi-for-coding')).toBe('kimi-for-coding');
+    // The fake appends where MySQL upserts: the last row is the stored setting.
+    expect(db.tables.get(versions)?.filter((row) => row.name === 'kimi_models_disabled').at(-1)).toMatchObject({ version: '' });
   });
 
   it('heals the retired K3 and K3 256K (2026-12-18) to K3.1 Pro without toggling the successor by their name', async () => {

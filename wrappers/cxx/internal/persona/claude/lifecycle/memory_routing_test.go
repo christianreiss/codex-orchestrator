@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/memoryrouting"
@@ -42,7 +41,7 @@ func TestClaudeLaunchWritesMemoryPointerBeforeNativeAndIgnoresPromptSelectors(t 
 			if err := os.WriteFile(path, []byte(notes), 0o640); err != nil {
 				t.Fatal(err)
 			}
-			if err := claude.WriteAuth(json.RawMessage(fmt.Sprintf(`{"last_refresh":%q,"claudeAiOauth":{"accessToken":"fixture","expiresAt":%d}}`, time.Now().UTC().Format(time.RFC3339Nano), time.Now().Add(time.Hour).UnixMilli()))); err != nil {
+			if err := seedClaudeAuth(json.RawMessage(fmt.Sprintf(`{"last_refresh":%q,"claudeAiOauth":{"accessToken":"fixture","expiresAt":%d}}`, time.Now().UTC().Format(time.RFC3339Nano), time.Now().Add(time.Hour).UnixMilli()))); err != nil {
 				t.Fatal(err)
 			}
 			settings, _ := json.Marshal(map[string]string{"autoMemoryDirectory": selected})

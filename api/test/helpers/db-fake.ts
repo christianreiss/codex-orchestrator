@@ -10,7 +10,9 @@
  * both styles.
  */
 
+import { getTableColumns, type Table } from 'drizzle-orm';
 import { hosts, versions as versionsTable } from '../../src/db/schema.js';
+import { bindFakeOwner } from './test-owner.js';
 
 type Row = Record<string, unknown>;
 type TableMap = Map<unknown, Row[]>;
@@ -22,6 +24,8 @@ export interface DbFake {
   deletes: Array<{ table: unknown; where: unknown }>;
   locks: Array<{ table: unknown; where: unknown; strength: unknown }>;
   transactions: unknown[];
+  /** Lets the bound owner read the tables again after a test changed them. */
+  syncOwner(): void;
   // Drizzle-compatible verbs (loose typing)
   select(_fields?: unknown): unknown;
   insert(table: unknown): unknown;
@@ -31,7 +35,23 @@ export interface DbFake {
   execute(query: unknown): Promise<unknown>;
 }
 
+/** A fake with an owner bound to it, like every database handle in production. */
 export function createDbFake(initial: Map<unknown, Row[]> = new Map()): DbFake {
+  const fake = createBareDbFake(initial);
+  const { handle, owner } = bindFakeOwner(fake);
+  fake.syncOwner = owner.reset;
+  return handle;
+}
+
+/** The AUTO_INCREMENT column of a table whose counter is not its `id`. */
+function autoIncrementKey(table: unknown): string | undefined {
+  return Object.entries(getTableColumns(table as Table)).find(
+    ([name, column]) => name !== 'id' && (column as { autoIncrement?: boolean }).autoIncrement,
+  )?.[0];
+}
+
+/** The tables alone, for tests that bind an owner of their own. */
+export function createBareDbFake(initial: Map<unknown, Row[]> = new Map()): DbFake {
   const tables: TableMap = initial;
   // Per-table AUTO_INCREMENT counters. Deriving ids from the current row count
   // instead would hand every row of a batch insert the same id and would
@@ -56,6 +76,7 @@ export function createDbFake(initial: Map<unknown, Row[]> = new Map()): DbFake {
     deletes: [],
     locks: [],
     transactions: [],
+    syncOwner: () => {},
 
     // This fake is single-threaded/in-memory, so a "transaction" is just
     // running the callback against the same fake -- there's no real
@@ -136,10 +157,15 @@ export function createDbFake(initial: Map<unknown, Row[]> = new Map()): DbFake {
           const existing = tables.get(table) ?? [];
           const list = Array.isArray(vals) ? vals : [vals];
           let insertId: unknown;
+          const ids: unknown[] = [];
           for (const v of list) {
             const id = v.id ?? nextId(table, existing);
-            if (insertId === undefined) insertId = id;
-            existing.push({ id, ...v });
+            ids.push(id);
+            const counter = autoIncrementKey(table);
+            const counted = counter ? { [counter]: v[counter] ?? existing.length + 1 } : {};
+            // MySQL reports the counter column, which is not always the key.
+            if (insertId === undefined) insertId = counter ? counted[counter] : id;
+            existing.push({ id, ...v, ...counted });
           }
           tables.set(table, existing);
           // Drizzle returns [{ insertId, affectedRows }, ...]; like MySQL, the
@@ -149,6 +175,7 @@ export function createDbFake(initial: Map<unknown, Row[]> = new Map()): DbFake {
           // UPDATE` just resolves like a plain insert -- good enough for
           // tests that only care about the call succeeding/returning.
           (result as any).onDuplicateKeyUpdate = (_opts: unknown) => result;
+          Object.assign(result, { $returningId: () => Promise.resolve(ids.map((id) => ({ id }))) });
           return result;
         },
       };

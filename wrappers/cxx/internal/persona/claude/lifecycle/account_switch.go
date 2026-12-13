@@ -10,8 +10,7 @@
 // (account_step.go), and a turn boundary is only the fallback.
 //
 // This file is Claude's adapter: accountSwitchDeps holds the Claude steps as
-// functions (replaceable in tests), and the names below are thin wrappers
-// over the shared core so the Claude behaviour stays exactly what it was.
+// functions (replaceable in tests).
 package lifecycle
 
 import (
@@ -28,25 +27,11 @@ const (
 	accountSwitchPollEvery  = accountpool.DefaultSwitchPollEvery
 	accountSwitchGateEvery  = accountpool.DefaultSwitchGateEvery
 	accountSwitchRetryEvery = accountpool.DefaultSwitchRetryEvery
-	accountSwitchMinBeat    = accountpool.SwitchMinBeat
-	accountSwitchWrites     = accountpool.SwitchWriteAttempts
-	// accountSwitchFinishTries bounds retries of a committed but unwritten
-	// switch (about five minutes at the retry interval).
-	accountSwitchFinishTries = accountpool.SwitchFinishTries
-	accountAdoptSettle       = 10 * time.Second
+	accountAdoptSettle      = 10 * time.Second
 )
 
 // errTurnBusy matches accountpool.ErrTurnBusy under errors.Is.
 var errTurnBusy = accountpool.TurnBusyError("a Claude turn started; credentials not written")
-
-type switchOutcome = accountpool.SwitchOutcome
-
-const (
-	switchRetry      = accountpool.SwitchRetry
-	switchDone       = accountpool.SwitchDone
-	switchDropped    = accountpool.SwitchDropped
-	switchIncomplete = accountpool.SwitchIncomplete
-)
 
 // flushResult is what the server confirmed about the local credentials.
 type flushResult = accountpool.FlushResult[claude.AuthGeneration]
@@ -55,8 +40,8 @@ type flushResult = accountpool.FlushResult[claude.AuthGeneration]
 type switchPool = accountpool.SwitchPool
 
 // accountSwitchDeps isolates every step of a live switch, both for tests and
-// so a transcript-resume fallback can replace performAccountSwitch without
-// touching discovery or fencing.
+// so a transcript-resume fallback can replace a step without touching
+// discovery or fencing.
 type accountSwitchDeps struct {
 	pool switchPool
 	// force is the forced boundary of the scope (account_force.go); nil in
@@ -190,76 +175,6 @@ func (d *accountSwitchDeps) supervisor() *accountpool.Supervisor[claude.AuthGene
 		BusyWait:          d.busyWait,
 		RepairReportAfter: d.repairReportAfter,
 	}
-}
-
-// committedSwitch is accountpool.CommittedSwitch with the field names the
-// Claude tests use.
-type committedSwitch struct {
-	res           *accountpool.LeaseResponse
-	directive     accountpool.SwitchDirective
-	expected      claude.AuthGeneration
-	applied       bool
-	previousID    int64
-	previousLabel string
-	attempts      int
-	// repair: found by a sync, not committed by this supervisor. There is no
-	// directive, and a later flush that finds no mismatch means it is done.
-	repair bool
-}
-
-func (c *committedSwitch) core() *accountpool.CommittedSwitch[claude.AuthGeneration] {
-	return &accountpool.CommittedSwitch[claude.AuthGeneration]{
-		Res: c.res, Directive: c.directive, Expected: c.expected, Applied: c.applied,
-		PreviousID: c.previousID, PreviousLabel: c.previousLabel, Attempts: c.attempts, Repair: c.repair,
-	}
-}
-
-func (c *committedSwitch) set(s *accountpool.CommittedSwitch[claude.AuthGeneration]) {
-	c.res, c.directive, c.expected, c.applied = s.Res, s.Directive, s.Expected, s.Applied
-	c.previousID, c.previousLabel, c.attempts, c.repair = s.PreviousID, s.PreviousLabel, s.Attempts, s.Repair
-}
-
-func fromCore(s *accountpool.CommittedSwitch[claude.AuthGeneration]) *committedSwitch {
-	if s == nil {
-		return nil
-	}
-	c := &committedSwitch{}
-	c.set(s)
-	return c
-}
-
-// performAccountSwitch is the one place that performs a pending directive
-// (accountpool.Supervisor.Perform).
-func performAccountSwitch(ctx context.Context, d *accountSwitchDeps, directive accountpool.SwitchDirective) (switchOutcome, *committedSwitch, error) {
-	outcome, next, err := d.supervisor().Perform(ctx, directive)
-	return outcome, fromCore(next), err
-}
-
-// finishAccountSwitch writes committed credentials, then records the binding
-// and notifies (accountpool.Supervisor.Finish).
-func finishAccountSwitch(ctx context.Context, d *accountSwitchDeps, c *committedSwitch) (switchOutcome, *committedSwitch, error) {
-	state := c.core()
-	outcome, next, err := d.supervisor().Finish(ctx, state)
-	c.set(state)
-	if next == nil {
-		return outcome, nil, err
-	}
-	return outcome, c, err
-}
-
-// reflushed takes over a later flush and reports whether the write is already
-// done (accountpool.CommittedSwitch.Reflushed).
-func (c *committedSwitch) reflushed(flushed flushResult) bool {
-	state := c.core()
-	done := state.Reflushed(flushed)
-	c.set(state)
-	return done
-}
-
-// repairOverdue reports that the repair flag is old enough to mean a write
-// that is really outstanding.
-func (d *accountSwitchDeps) repairOverdue() bool {
-	return d.supervisor().RepairOverdue()
 }
 
 func sleepContext(ctx context.Context, d time.Duration) bool {

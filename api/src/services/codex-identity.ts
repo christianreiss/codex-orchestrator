@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../security/hash.js';
 
 /**
  * ChatGPT logins name their workspace (`tokens.account_id`), not the person:
@@ -61,7 +61,7 @@ export function codexIdentityValue(auth: Record<string, unknown>): string | null
  */
 export function codexWorkspaceKey(auth: Record<string, unknown>): string | null {
   const { workspace } = codexIdentityParts(auth);
-  return workspace ? createHash('sha256').update(`codex:${workspace}`).digest('hex') : null;
+  return workspace ? sha256Hex(`codex:${workspace}`) : null;
 }
 
 /**

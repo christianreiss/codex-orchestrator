@@ -48,21 +48,11 @@ export class DeadlineQueue {
     this.remove(key);
     this.arm();
   }
-  size(): number {
-    return this.heap.length;
-  }
-  next(): number | undefined {
-    return this.heap[0]?.at;
-  }
   close(): void {
     this.closed = true;
     this.disarm();
     this.heap = [];
     this.positions.clear();
-  }
-  /** Called on a known clock correction; admission also checks absolute expiry. */
-  clockChanged(): void {
-    this.arm();
   }
   private before(a: Entry, b: Entry): boolean {
     return a.at < b.at || (a.at === b.at && a.order < b.order);
@@ -137,5 +127,13 @@ export class DeadlineQueue {
         this.onError(error, entry.key);
       }
     }
+  }
+
+  next(): number | undefined {
+    return this.heap[0]?.at;
+  }
+
+  size(): number {
+    return this.heap.length;
   }
 }

@@ -6,43 +6,6 @@ import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtim
 import { persistAuditLog } from './audit-log.js';
 import type { logs } from '../db/schema.js';
 import type { Json } from '../control-plane/commands.js';
-/**
- * Client config (codex/claude wrapper config.toml) admin service.
- *
- * - adminFetch() returns the latest stored config document.
- * - render(settings) normalizes + renders settings → TOML body, returning
- *   the sha and size_bytes.
- * - store(payload, sourceHostId) renders + upserts a new row into
- *   `client_config_documents`. The legacy PHP stores the latest doc and
- *   serves it back to hosts via /config/retrieve (a separate route).
- *
- * TOML structure intentionally mirrors src/Services/TomlRenderer.php:
- *
- *   <root scalars: model, model_provider, …>
- *   notify = […]
- *
- *   [features]
- *   …
- *   [notice]
- *   …
- *   [security]
- *   …
- *   [sandbox_workspace_write]
- *   …
- *   [shell_environment_policy]
- *   inherit = "…"
- *   set = { … }
- *   …
- *
- *   [[profiles]]
- *   name = "…"
- *   …
- *
- *   [[mcp_servers]]
- *   name = "…"
- *   …
- */
-import { createHash } from 'node:crypto';
 import { claudeSettingsFastModeDeprecated } from './claude-fast-mode.js';
 import {
   codexMcpServers,
@@ -51,7 +14,6 @@ import {
   validateCodexConfigDocument,
   validateCodexFeatureDocument,
 } from './codex-native-settings.js';
-import { desc, eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { clientConfigDocuments } from '../db/schema.js';
 import { ConflictError, ValidationError } from '../http/errors.js';
@@ -114,12 +76,12 @@ import {
   type ResponseVerbosityLevel,
 } from './agent-response-style.js';
 import type { Host } from '../db/schema.js';
-import { withClientConfigWriteLock, type ConfigWriteContext } from './client-config-lock.js';
 import {
   grokNativeOwnedPaths,
   normalizeGrokNativeSettings,
   renderGrokNativeToml,
 } from './grok-native-settings.js';
+import { sha256Hex } from '../security/hash.js';
 
 const SCALAR_KEYS: Array<keyof NormalizedSettings> = [
   'model',
@@ -799,7 +761,7 @@ export function renderTomlForHost(opts: HostRenderOptions): RenderResult {
         } else {
           body = renderProfileToml(profile);
         }
-        return [{ name, sha256: createHash('sha256').update(body).digest('hex'), content: body }];
+        return [{ name, sha256: sha256Hex(body), content: body }];
       })
     : undefined;
   if (engine === ENGINE_CODEX) {
@@ -821,7 +783,7 @@ export function renderTomlForHost(opts: HostRenderOptions): RenderResult {
   }
   return {
     content,
-    sha256: createHash('sha256').update(content).digest('hex'),
+    sha256: sha256Hex(content),
     size_bytes: Buffer.byteLength(content, 'utf8'),
     settings: engine === ENGINE_KIMI ? withManaged : normalized,
     ...(profiles !== undefined && { profiles }),
@@ -1639,7 +1601,7 @@ export function renderClaudeSettingsPartialForHost(opts: HostRenderOptions): {
   return {
     partial,
     owned_paths,
-    sha256: createHash('sha256').update(json).digest('hex'),
+    sha256: sha256Hex(json),
     clamped,
     ...(omitted && { omitted }),
   };
@@ -1709,56 +1671,29 @@ export interface StoreResult extends AdminFetchResult {
 }
 
 export class ClientConfigService {
-  constructor(
-    private readonly db: Database,
-    private readonly configWrite?: ConfigWriteContext,
-  ) {}
+  constructor(private readonly db: Database) {}
 
   async adminFetch(engine: Engine = ENGINE_CODEX): Promise<AdminFetchResult> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      const row = [...owner.state.snapshot().table('clientConfigDocuments').by('engine', engine)].sort(
-        (a, b) => b.id - a.id,
-      )[0];
-      if (!row) return { status: 'missing', revision: null };
-      const inspected = this.inspectAdminSettings(row.settings, engine);
-      const rendered = inspected.rendered;
-      // Legacy authored bodies may differ from today's renderer; load only the
-      // exact immutable revision requested, never discover its head through SQL.
-      let body = rendered?.content ?? '';
-      if (!rendered || rendered.sha256 !== row.sha256) {
-        const content = owner.state.snapshot().content('clientConfigDocuments', row.id, 'body');
-        if (typeof content !== 'string') throw new Error('Owned configuration revision is missing content');
-        body = content;
-      }
-      return {
-        status: 'ok',
-        revision: String(row.id),
-        sha256: row.sha256,
-        updated_at: row.updatedAt,
-        size_bytes: Buffer.byteLength(body, 'utf8'),
-        content: body,
-        settings: inspected.settings,
-        ...(inspected.validation_error && { validation_error: inspected.validation_error }),
-      };
-    }
-    const rows = await this.db
-      .select()
-      .from(clientConfigDocuments)
-      .where(eq(clientConfigDocuments.engine, engine))
-      .orderBy(desc(clientConfigDocuments.id))
-      .limit(1);
-    const row = rows.find((r) => r.engine === engine) ?? rows[0];
+    owner.assertOwner();
+    const row = [...owner.state.snapshot().table('clientConfigDocuments').by('engine', engine)].sort(
+      (a, b) => b.id - a.id,
+    )[0];
     if (!row) return { status: 'missing', revision: null };
-    const body = row.body;
-    const sha = row.sha256 ?? createHash('sha256').update(body).digest('hex');
-    const inspected = row.settings && typeof row.settings === 'object'
-      ? this.inspectAdminSettings(row.settings, engine) : { settings: null };
+    const inspected = this.inspectAdminSettings(row.settings, engine);
+    const rendered = inspected.rendered;
+    // Legacy authored bodies may differ from today's renderer; load only the
+    // exact immutable revision requested, never discover its head through SQL.
+    let body = rendered?.content ?? '';
+    if (!rendered || rendered.sha256 !== row.sha256) {
+      const content = owner.state.snapshot().content('clientConfigDocuments', row.id, 'body');
+      if (typeof content !== 'string') throw new Error('Owned configuration revision is missing content');
+      body = content;
+    }
     return {
       status: 'ok',
       revision: String(row.id),
-      sha256: sha,
+      sha256: row.sha256,
       updated_at: row.updatedAt,
       size_bytes: Buffer.byteLength(body, 'utf8'),
       content: body,
@@ -1810,7 +1745,7 @@ export class ClientConfigService {
           : renderToml(normalized);
     return {
       content,
-      sha256: createHash('sha256').update(content).digest('hex'),
+      sha256: sha256Hex(content),
       size_bytes: Buffer.byteLength(content, 'utf8'),
       settings: normalized,
       ...(engine === ENGINE_KIMI && { owned_paths: kimiNativeOwnedPaths(kimiSettingsDocument(normalized)) }),
@@ -1819,7 +1754,7 @@ export class ClientConfigService {
           const name = normalizeName(profile.name);
           if (!name || !PROFILE_FILE_NAME.test(name)) return [];
           const body = renderProfileToml(profile);
-          return [{ name, content: body, sha256: createHash('sha256').update(body).digest('hex') }];
+          return [{ name, content: body, sha256: sha256Hex(body) }];
         }),
       }),
     };
@@ -1832,197 +1767,93 @@ export class ClientConfigService {
     audit?: typeof logs.$inferInsert,
   ): Promise<StoreResult> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      const rendered = this.render(payload.settings, engine);
-      if (!rendered.content) throw new ValidationError('config cannot be empty', { param: 'settings' });
-      let result!: StoreResult;
-      await mutateOwnerState(owner, {
-        kind: 'config.store',
-        payload: {
-          engine,
-          sourceHostId,
-          audit: (audit as unknown as Json) ?? null,
-          settings: rendered.settings as unknown as Json,
-          expectedRevision: (payload.expected_revision as Json) ?? null,
-          sha256: typeof payload.sha256 === 'string' ? payload.sha256 : null,
-        },
-        prepare(ctx) {
-          const existing = [...ctx.draft.table('clientConfigDocuments').by('engine', engine)].sort(
-            (a, b) => b.id - a.id,
-          )[0];
-          if (payload.expected_revision !== undefined) {
-            const expected = payload.expected_revision;
-            if (expected !== null && (typeof expected !== 'string' || !/^[1-9]\d*$/.test(expected)))
-              throw new ValidationError(
-                'expected_revision must be a saved revision string or null for a missing config',
-                { param: 'expected_revision' },
-              );
-            const current = existing ? String(existing.id) : null;
-            if (expected !== current)
-              throw new ConflictError(
-                'Configuration changed since it was loaded; reload and review your changes before saving',
-                'config_revision_conflict',
-                { expected_revision: expected, current_revision: current },
-              );
-          }
-          if (payload.sha256 !== undefined && payload.sha256 !== null && payload.sha256 !== '') {
-            if (
-              typeof payload.sha256 !== 'string' ||
-              !/^[a-f0-9]{64}$/.test(payload.sha256.trim().toLowerCase())
-            )
-              throw new ValidationError('sha256 must be 64 hex characters when provided', {
-                param: 'sha256',
-              });
-            if (existing && existing.sha256.toLowerCase() !== payload.sha256.trim().toLowerCase())
-              throw new ValidationError(
-                'sha256 does not match current saved config.toml (reload before saving)',
-                { param: 'sha256' },
-              );
-          }
-          const unchanged =
-            existing &&
-            existing.sha256 === rendered.sha256 &&
-            settingsHash(existing.settings ?? {}) === settingsHash(rendered.settings);
-          const change = unchanged ? 'unchanged' : existing ? 'updated' : 'created';
-          const at = unchanged ? existing.updatedAt : nowIso();
-          result = {
-            status: 'ok',
-            revision: unchanged ? String(existing.id) : '',
-            sha256: rendered.sha256,
-            updated_at: at,
-            size_bytes: rendered.size_bytes,
-            content: rendered.content,
-            settings: rendered.settings,
-            change,
-          };
-          if (!unchanged) {
-            const values = {
-              sha256: rendered.sha256,
-              body: rendered.content,
-              settings: rendered.settings as unknown as Record<string, unknown>,
-              sourceHostId,
-              engine,
-              createdAt: at,
-              updatedAt: at,
-            };
-            ctx.write(async (tx) => {
-              const [inserted] = await tx.insert(clientConfigDocuments).values(values);
-              const id = Number(inserted.insertId);
-              for (const prior of ctx.draft.table('clientConfigDocuments').by('engine', engine))
-                ctx.draft.removeRow('clientConfigDocuments', prior);
-              ctx.draft.upsert('clientConfigDocuments', { ...values, id });
-              result.revision = String(id);
-            });
-          }
-          if (audit) ctx.write(tx => persistAuditLog(tx, audit).then(() => undefined));
-          return () => result as unknown as Json;
-        },
-      });
-      if (result.change !== 'unchanged')
-        wsPublisher.publish('settings.changed', { kind: 'client_config', change: result.change, engine });
-      return result;
-    }
-    if (!this.configWrite) {
-      return withClientConfigWriteLock(this.db, engine, (tx, _existing, context) =>
-        new ClientConfigService(tx, context).store(payload, sourceHostId, engine, audit),
-      );
-    }
     const rendered = this.render(payload.settings, engine);
-
-    const existingRows = await this.db
-      .select()
-      .from(clientConfigDocuments)
-      .where(eq(clientConfigDocuments.engine, engine))
-      .orderBy(desc(clientConfigDocuments.id))
-      .limit(1);
-    const existing = existingRows.find((r) => r.engine === engine) ?? existingRows[0];
-
-    if (payload.expected_revision !== undefined) {
-      const expected = payload.expected_revision;
-      if (expected !== null && (typeof expected !== 'string' || !/^[1-9]\d*$/.test(expected))) {
-        throw new ValidationError(
-          'expected_revision must be a saved revision string or null for a missing config',
-          {
-            param: 'expected_revision',
-          },
-        );
-      }
-      const current = existing ? String(existing.id) : null;
-      if (expected !== current) {
-        throw new ConflictError(
-          'Configuration changed since it was loaded; reload and review your changes before saving',
-          'config_revision_conflict',
-          { expected_revision: expected, current_revision: current },
-        );
-      }
-    }
-
-    if (payload.sha256 !== undefined && payload.sha256 !== null && payload.sha256 !== '') {
-      if (typeof payload.sha256 !== 'string') {
-        throw new ValidationError('sha256 must be a string', { param: 'sha256' });
-      }
-      const provided = payload.sha256.trim().toLowerCase();
-      if (provided === '' || !/^[a-f0-9]{64}$/.test(provided)) {
-        throw new ValidationError('sha256 must be 64 hex characters when provided', { param: 'sha256' });
-      }
-      if (existing && existing.sha256.toLowerCase() !== provided) {
-        throw new ValidationError('sha256 does not match current saved config.toml (reload before saving)', {
-          param: 'sha256',
-        });
-      }
-    }
-
-    if (rendered.content === '') {
-      throw new ValidationError('config cannot be empty', { param: 'settings' });
-    }
-
-    let change: 'created' | 'updated' | 'unchanged' = 'created';
-    if (existing) {
-      const contentUnchanged = existing.sha256 === rendered.sha256;
-      const settingsUnchanged = settingsHash(existing.settings ?? {}) === settingsHash(rendered.settings);
-      change = contentUnchanged && settingsUnchanged ? 'unchanged' : 'updated';
-    }
-
-    let savedSha: string;
-    let savedBody: string;
-    let savedUpdatedAt: string;
-    let savedRevision: string;
-
-    if (change === 'unchanged' && existing) {
-      savedSha = existing.sha256;
-      savedBody = existing.body;
-      savedUpdatedAt = existing.updatedAt;
-      savedRevision = String(existing.id);
-    } else {
-      const nowTs = nowIso();
-      const [inserted] = await this.db.insert(clientConfigDocuments).values({
-        sha256: rendered.sha256,
-        body: rendered.content,
-        settings: rendered.settings as unknown as Record<string, unknown>,
-        sourceHostId,
+    if (!rendered.content) throw new ValidationError('config cannot be empty', { param: 'settings' });
+    let result!: StoreResult;
+    await mutateOwnerState(owner, {
+      kind: 'config.store',
+      payload: {
         engine,
-        createdAt: nowTs,
-        updatedAt: nowTs,
-      });
-      savedSha = rendered.sha256;
-      savedBody = rendered.content;
-      savedUpdatedAt = nowTs;
-      savedRevision = String(inserted.insertId);
-      this.configWrite.afterCommit(() =>
-        wsPublisher.publish('settings.changed', { kind: 'client_config', change, engine }),
-      );
-    }
-
-    if (audit) await persistAuditLog(this.db, audit);
-    return {
-      status: 'ok',
-      revision: savedRevision,
-      sha256: savedSha,
-      updated_at: savedUpdatedAt,
-      size_bytes: Buffer.byteLength(savedBody, 'utf8'),
-      content: savedBody,
-      settings: rendered.settings,
-      change,
-    };
+        sourceHostId,
+        audit: (audit as unknown as Json) ?? null,
+        settings: rendered.settings as unknown as Json,
+        expectedRevision: (payload.expected_revision as Json) ?? null,
+        sha256: typeof payload.sha256 === 'string' ? payload.sha256 : null,
+      },
+      prepare(ctx) {
+        const existing = [...ctx.draft.table('clientConfigDocuments').by('engine', engine)].sort(
+          (a, b) => b.id - a.id,
+        )[0];
+        if (payload.expected_revision !== undefined) {
+          const expected = payload.expected_revision;
+          if (expected !== null && (typeof expected !== 'string' || !/^[1-9]\d*$/.test(expected)))
+            throw new ValidationError(
+              'expected_revision must be a saved revision string or null for a missing config',
+              { param: 'expected_revision' },
+            );
+          const current = existing ? String(existing.id) : null;
+          if (expected !== current)
+            throw new ConflictError(
+              'Configuration changed since it was loaded; reload and review your changes before saving',
+              'config_revision_conflict',
+              { expected_revision: expected, current_revision: current },
+            );
+        }
+        if (payload.sha256 !== undefined && payload.sha256 !== null && payload.sha256 !== '') {
+          if (
+            typeof payload.sha256 !== 'string' ||
+            !/^[a-f0-9]{64}$/.test(payload.sha256.trim().toLowerCase())
+          )
+            throw new ValidationError('sha256 must be 64 hex characters when provided', {
+              param: 'sha256',
+            });
+          if (existing && existing.sha256.toLowerCase() !== payload.sha256.trim().toLowerCase())
+            throw new ValidationError(
+              'sha256 does not match current saved config.toml (reload before saving)',
+              { param: 'sha256' },
+            );
+        }
+        const unchanged =
+          existing &&
+          existing.sha256 === rendered.sha256 &&
+          settingsHash(existing.settings ?? {}) === settingsHash(rendered.settings);
+        const change = unchanged ? 'unchanged' : existing ? 'updated' : 'created';
+        const at = unchanged ? existing.updatedAt : nowIso();
+        result = {
+          status: 'ok',
+          revision: unchanged ? String(existing.id) : '',
+          sha256: rendered.sha256,
+          updated_at: at,
+          size_bytes: rendered.size_bytes,
+          content: rendered.content,
+          settings: rendered.settings,
+          change,
+        };
+        if (!unchanged) {
+          const values = {
+            sha256: rendered.sha256,
+            body: rendered.content,
+            settings: rendered.settings as unknown as Record<string, unknown>,
+            sourceHostId,
+            engine,
+            createdAt: at,
+            updatedAt: at,
+          };
+          ctx.write(async (tx) => {
+            const [inserted] = await tx.insert(clientConfigDocuments).values(values);
+            const id = Number(inserted.insertId);
+            for (const prior of ctx.draft.table('clientConfigDocuments').by('engine', engine))
+              ctx.draft.removeRow('clientConfigDocuments', prior);
+            ctx.draft.upsert('clientConfigDocuments', { ...values, id });
+            result.revision = String(id);
+          });
+        }
+        if (audit) ctx.write(tx => persistAuditLog(tx, audit).then(() => undefined));
+        return () => result as unknown as Json;
+      },
+    });
+    if (result.change !== 'unchanged')
+      wsPublisher.publish('settings.changed', { kind: 'client_config', change: result.change, engine });
+    return result;
   }
 }

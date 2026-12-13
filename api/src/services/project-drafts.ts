@@ -1,19 +1,18 @@
 import {persistAuditLog} from './audit-log.js';
 import { ownerRuntimeFor, mutateOwnerState, withOwnerBackgroundScope } from '../control-plane/state/runtime.js';
 /**
- * AI-assisted project drafting. Port of `App\Services\ProjectDraftService`.
- * Calls the runner's `/projects/assist` endpoint with the project's current
+ * AI-assisted project drafting. Calls the runner's `/projects/assist` endpoint with the project's current
  * detail snapshot and returns sanitized about / roster suggestions plus a
  * changed-fields diff. Without runner+db deps it returns the legacy 503
  * `runner_unavailable` shape.
  */
-import { withAccountTask } from './account-task.js';
+import { draftEngine, withAccountTask } from './account-task.js';
 import type { ProviderAccountsService } from './provider-accounts.js';
 import { ApiError } from '../http/errors.js';
 import type { Database } from '../db/client.js';
 
 import { nowIso } from '../util/timestamp.js';
-import { ENGINE_CODEX, type Engine } from '../util/engine.js';
+import type { Engine } from '../util/engine.js';
 import type { ProjectDetail, ProjectsService } from './projects.js';
 import type { RunnerClient } from './runner-client.js';
 import type { RunnerValidationService } from './runner-validation.js';
@@ -50,7 +49,7 @@ export class ProjectDraftsService {
     }
 
     const validation = this.deps.runnerValidation;
-    const engine = this.deps.engine ?? ENGINE_CODEX;
+    const engine = this.deps.engine ?? (await draftEngine(this.deps.accounts, this.deps.db, validation));
     const fallback = async () => {
       const row = await validation.resolveCanonicalPayload(engine);
       const auth = row ? validation.canonicalAuthFromPayload(row) : null;
@@ -140,7 +139,8 @@ export class ProjectDraftsService {
       assistant_message: assistantMessage,
       changed_fields: draft.changed_fields,
       latency_ms: result.latency_ms ?? null,
-      codex_version: result.codex_version ?? null,
+      engine,
+      engine_version: result[`${engine}_version`] ?? null,
     };
   }
 
@@ -155,8 +155,7 @@ export class ProjectDraftsService {
         createdAt: nowIso(),
         engine: this.deps.engine ?? null,
       };
-      if(owner)await withOwnerBackgroundScope(()=>mutateOwnerState(owner,{kind:'draft.audit',payload:{action},prepare(ctx){ctx.write(tx=>persistAuditLog(tx, values));return null;}}));
-      else await persistAuditLog(this.deps.db, values);
+      await withOwnerBackgroundScope(()=>mutateOwnerState(owner,{kind:'draft.audit',payload:{action},prepare(ctx){ctx.write(tx=>persistAuditLog(tx, values));return null;}}));
     } catch {
       /* non-fatal */
     }

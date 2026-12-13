@@ -1,18 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import {
-  parseEnginesInput,
-  serializeEngines,
-  installerModeForEngines,
-  installerModeLabel,
-  installerCommand,
-  isSemanticVersion,
-  normalizeSemver,
-  clampInsecureMinutes,
-  computeGraceUntil,
-  MIN_INSECURE_WINDOW_MINUTES,
-  MAX_INSECURE_WINDOW_MINUTES,
-  DEFAULT_INSECURE_WINDOW_MINUTES,
-} from '../../../src/services/host-management.js';
+import { parseEnginesInput, serializeEngines, installerModeForEngines, installerModeLabel, installerCommand, normalizeSemver, clampInsecureMinutes, computeGraceUntil, MIN_INSECURE_WINDOW_MINUTES, MAX_INSECURE_WINDOW_MINUTES, DEFAULT_INSECURE_WINDOW_MINUTES } from '../../../src/services/host-management.js';
+import { isSemanticVersion } from '../../../src/services/client-versions.js';
 import { ENGINE_CODEX, ENGINE_CLAUDE } from '../../../src/util/engine.js';
 import {
   parseReverseDnsModeInput,

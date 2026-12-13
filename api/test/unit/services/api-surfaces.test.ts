@@ -16,11 +16,16 @@ import {
   type GatewayBackend,
 } from '../../../src/services/gateway-backends.js';
 import { ApiError } from '../../../src/http/errors.js';
+import { OwnerUnavailableError } from '../../../src/control-plane/commands.js';
+import { SettingsService } from '../../../src/services/settings.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
-function fakeDb(read: () => Promise<Array<{ version: string | null }>>) {
-  const limit = vi.fn(read);
-  const db = { select: () => ({ from: () => ({ where: () => ({ limit }) }) }) };
-  return { db: db as never, limit };
+/** Routing over an owner's settings, and the admin write that changes one. */
+function routingOver(values: Record<string, string> = {}) {
+  const updatedAt = '2026-07-28T00:00:00Z';
+  const memory = memoryOwner({ versions: Object.entries(values).map(([name, version]) => ({ name, version, updatedAt })) });
+  const settings = new SettingsService(memory.db);
+  return { memory, routing: createSurfaceRouting(memory.db), set: (name: string, value: string) => settings.set(name, value) };
 }
 
 describe('api surfaces', () => {
@@ -42,30 +47,35 @@ describe('api surfaces', () => {
     return expect(identityRouting.backendFor('anthropic')).resolves.toBe('claude');
   });
 
-  it('routes per request from the versions row, cached for the TTL', async () => {
-    let value = 'claude';
-    const { db, limit } = fakeDb(async () => [{ version: value }]);
-    const routing = createSurfaceRouting(db, 60_000);
+  it('routes every request by the stored value, so an admin change applies at once', async () => {
+    const { routing, set } = routingOver({ api_surface_backend_openai: 'claude' });
     expect(await routing.backendFor('openai')).toBe('claude');
-    value = 'grok';
-    expect(await routing.backendFor('openai')).toBe('claude');
-    expect(limit).toHaveBeenCalledTimes(1);
-
-    const fresh = createSurfaceRouting(db, 0);
-    expect(await fresh.backendFor('openai')).toBe('grok');
+    expect(await routing.backendFor('anthropic')).toBe('claude');
+    expect(await routing.backendFor('grok')).toBe('grok');
+    await set('api_surface_backend_openai', 'grok');
+    await set('api_surface_backend_anthropic', 'gemini');
+    expect(await routing.backendFor('openai')).toBe('grok');
+    expect(await routing.backendFor('anthropic')).toBe('claude');
   });
 
-  it('serves the last known backend, then identity, when the read fails', async () => {
-    let fail = false;
-    const { db } = fakeDb(async () => {
-      if (fail) throw new Error('db down');
-      return [{ version: 'grok' }];
+  it('reads source and provider key pin per request too', async () => {
+    const { routing, set } = routingOver();
+    expect(await routing.sourceFor!('openai')).toBe('emulated');
+    expect(await routing.providerKeyFor!('openai')).toBeNull();
+    await set(API_SURFACES.openai.sourceFlag, 'upstream');
+    await set(API_SURFACES.openai.providerKeyFlag, '7');
+    expect(await routing.sourceFor!('openai')).toBe('upstream');
+    expect(await routing.providerKeyFor!('openai')).toBe(7);
+    expect(await routing.sourceFor!('anthropic')).toBe('emulated');
+  });
+
+  it('never routes from a lost owner', async () => {
+    const { memory, routing } = routingOver({ api_surface_backend_anthropic: 'grok' });
+    vi.spyOn(memory.owner, 'assertOwner').mockImplementation(() => {
+      throw new OwnerUnavailableError('Control-plane owner lost');
     });
-    const routing = createSurfaceRouting(db, 0);
-    expect(await routing.backendFor('anthropic')).toBe('grok');
-    fail = true;
-    expect(await routing.backendFor('anthropic')).toBe('grok');
-    expect(await createSurfaceRouting(db, 0).backendFor('anthropic')).toBe('claude');
+    for (const read of [routing.backendFor, routing.sourceFor!, routing.fallbackFor!, routing.providerKeyFor!])
+      await expect(read('anthropic')).rejects.toThrow('Control-plane owner lost');
   });
 
   it('reads only an exact emulated fallback, and only beside an upstream default', async () => {
@@ -85,21 +95,12 @@ describe('api surfaces', () => {
     expect(await identityRouting.fallbackFor!('openai')).toBeNull();
   });
 
-  it('reads the default fallback per request, cached, and never invents one on a failed read', async () => {
-    let value: string | null = 'emulated';
-    let fail = false;
-    const { db, limit } = fakeDb(async () => {
-      if (fail) throw new Error('db down');
-      return [{ version: value }];
-    });
-    const routing = createSurfaceRouting(db, 60_000);
+  it('reads the default fallback per request and has none without a stored one', async () => {
+    const { routing, set } = routingOver({ api_surface_fallback_anthropic: 'emulated' });
     expect(await routing.fallbackFor!('anthropic')).toBe('emulated');
-    value = 'none';
-    expect(await routing.fallbackFor!('anthropic')).toBe('emulated');
-    expect(limit).toHaveBeenCalledTimes(1);
-    expect(await createSurfaceRouting(db, 0).fallbackFor!('anthropic')).toBeNull();
-    fail = true;
-    expect(await createSurfaceRouting(db, 0).fallbackFor!('anthropic')).toBeNull();
+    expect(await routing.fallbackFor!('openai')).toBeNull();
+    await set('api_surface_fallback_anthropic', 'none');
+    expect(await routing.fallbackFor!('anthropic')).toBeNull();
   });
 });
 

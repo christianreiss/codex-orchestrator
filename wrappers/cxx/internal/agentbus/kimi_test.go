@@ -17,7 +17,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"testing/synctest"
 	"time"
 )
 
@@ -31,7 +30,7 @@ func TestKimiNativeOutput(t *testing.T) {
 		{"tool only", `{"role":"assistant","content":"working","tool_calls":[{}]}`, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			reply, id := parseNativeOutput("kimi", []byte(tc.raw))
+			reply, id := headlessEngines["kimi"].parse([]byte(tc.raw))
 			if reply != tc.reply || id != tc.id {
 				t.Fatalf("%q %q", reply, id)
 			}
@@ -170,53 +169,57 @@ func TestKimiReceiverHonorsActivityCapability(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
 			t.Setenv("CXX_AGENT_PORTAL_ENGINE", "kimi")
-			synctest.Test(t, func(t *testing.T) {
-				activityReports := 0
-				api := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-					res := httptest.NewRecorder()
-					switch filepath.Base(req.URL.Path) {
-					case "native":
-						_ = json.NewEncoder(res).Encode(map[string]string{"native_session_id": testKimiID})
-					case "register":
-						_ = json.NewEncoder(res).Encode(map[string]any{"sources": []string{"peer"}, "capabilities": map[string]bool{"activity_v1": tc.activity}})
-					case "activity-hook", "stop":
+			var activityReports atomic.Int32
+			api := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				res := httptest.NewRecorder()
+				switch filepath.Base(req.URL.Path) {
+				case "native":
+					_ = json.NewEncoder(res).Encode(map[string]string{"native_session_id": testKimiID})
+				case "register":
+					_ = json.NewEncoder(res).Encode(map[string]any{"sources": []string{"peer"}, "capabilities": map[string]any{"activity_v1": tc.activity, "control_state_protocol": 1}})
+				case "activity-hook", "stop":
+					_, _ = io.WriteString(res, "{}")
+				case "activity":
+					activityReports.Add(1)
+					if !tc.activity {
+						res.WriteHeader(http.StatusServiceUnavailable)
+						_, _ = io.WriteString(res, `{"code":"agent_portal_disabled"}`)
+					} else {
 						_, _ = io.WriteString(res, "{}")
-					case "activity":
-						activityReports++
-						if !tc.activity {
-							res.WriteHeader(http.StatusServiceUnavailable)
-							_, _ = io.WriteString(res, `{"code":"agent_portal_disabled"}`)
-						} else {
-							_, _ = io.WriteString(res, "{}")
-						}
-					case "mailbox":
-						_, _ = io.WriteString(res, `{"pending":[{"message_id":"peer-work","kind":"request"}]}`)
-					default:
-						t.Errorf("unexpected idle receiver operation %s", req.URL.Path)
 					}
-					return res.Result(), nil
-				})
-				c := &sessionClient{id: "launch", http: &http.Client{Transport: api}}
-				r := &autoReceiver{client: c, tracker: newChannelTracker(c)}
-				ctx, cancel := context.WithCancel(context.Background())
-				done := make(chan error, 1)
-				go func() { done <- r.connection(ctx) }()
-				synctest.Wait()
-				if ready := r.health()["state"]; ready != "ready" {
-					t.Errorf("peer receiver state %v", ready)
+				case "mailbox":
+					_, _ = io.WriteString(res, `{"pending":[{"message_id":"peer-work","kind":"request"}]}`)
+				default:
+					t.Errorf("unexpected idle receiver operation %s", req.URL.Path)
 				}
-				if (activityReports > 0) != tc.activity {
-					t.Errorf("activity_v1=%v, observed %d portal activity reports", tc.activity, activityReports)
-				}
-				var box mailbox
-				if err := c.post(ctx, "mailbox", map[string]any{}, &box); err != nil || len(box.Pending) != 1 || box.Pending[0].MessageID != "peer-work" {
-					t.Errorf("peek after registration: %#v, %v", box.Pending, err)
-				}
-				cancel()
-				if err := <-done; !errors.Is(err, context.Canceled) {
-					t.Error(err)
-				}
+				return res.Result(), nil
 			})
+			c := &sessionClient{id: "launch", socket: receiverStateSocket(t, nil, "peer"), http: &http.Client{Transport: api}}
+			r := &autoReceiver{client: c, tracker: newChannelTracker(c)}
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan error, 1)
+			go func() { done <- r.connection(ctx) }()
+			if ready := r.awaitReady(ctx, 5*time.Second)["state"]; ready != "ready" {
+				t.Errorf("peer receiver state %v", ready)
+			}
+			// The first report follows the attachment at once, or never.
+			for wait := time.Now().Add(5 * time.Second); tc.activity && activityReports.Load() == 0 && time.Now().Before(wait); {
+				time.Sleep(time.Millisecond)
+			}
+			if !tc.activity {
+				time.Sleep(200 * time.Millisecond)
+			}
+			if (activityReports.Load() > 0) != tc.activity {
+				t.Errorf("activity_v1=%v, observed %d portal activity reports", tc.activity, activityReports.Load())
+			}
+			var box mailbox
+			if err := c.post(ctx, "mailbox", map[string]any{}, &box); err != nil || len(box.Pending) != 1 || box.Pending[0].MessageID != "peer-work" {
+				t.Errorf("peek after registration: %#v, %v", box.Pending, err)
+			}
+			cancel()
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Error(err)
+			}
 		})
 	}
 }

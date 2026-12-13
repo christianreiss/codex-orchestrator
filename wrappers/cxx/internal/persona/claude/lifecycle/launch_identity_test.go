@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 )
 
@@ -53,7 +52,7 @@ printf '%s\000' "$@" > "$CXX_TEST_IDENTITY_ARGV"
 			t.Setenv("CLX_CLAUDE_BIN", cli)
 			t.Setenv("PATH", bin)
 			payload := json.RawMessage(fmt.Sprintf(`{"last_refresh":%q,"claudeAiOauth":{"accessToken":"fixture","expiresAt":%d}}`, time.Now().UTC().Format(time.RFC3339Nano), time.Now().Add(time.Hour).UnixMilli()))
-			if err := claude.WriteAuth(payload); err != nil {
+			if err := seedClaudeAuth(payload); err != nil {
 				t.Fatal(err)
 			}
 

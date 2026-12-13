@@ -1,5 +1,38 @@
 # 2026-12-13
 
+**Later the same day: server and cxx 0.9.249**
+
+- With Agent Messaging switched off, a running session keeps its MCP access (Skills, memory, projects, secrets), its portal stream, the stop button and the Git Director. Before, all of its MCP calls answered 503.
+- A session whose host is inactive or expired stops asking; it used to retry for good.
+- Support for carrying over sessions, claims and Git registrations from servers older than 2026-10-24 is gone. Migration 0196 ends such rows.
+- A host daemon session no longer stays busy for good when its process ended and the result never arrived. After five minutes the delivery counts as uncertain; a late result is still stored.
+- An operator instruction whose hand-over got lost on the way to the agent is offered again after 30 seconds. Before, it blocked the portal queue until the session ended.
+- Project board: card claims have no timer any more. A claim stays with its session until it or an operator releases it; the board shows "not connected" when the process is gone. The "Recently reclaimed" list and the `expires_at` and `reclaimed_recently` fields are gone.
+- Workflows: task claims and coordination have no 30-minute lease any more. An operator can recover a run after the agent's process is gone; its unfinished tasks become uncertain.
+- Search in shared memory, project memory and the project changelog no longer returns `degraded`: it is answered from memory and has no slower fallback. Five MySQL full-text indexes nobody read are gone, which makes every knowledge write cheaper.
+- The server serves one wrapper file, `/wrapper/v2/bin/cxx/<platform>/v<version>/cxx`. The separate `cdx` and `clx` files from before cxx and their URLs are gone; a host that old needs a fresh install.
+- AI assist drafts for skills and projects run on Claude when Codex is switched off or has no login, instead of failing.
+- Mail to an agent no longer stalls behind a wake-up whose watchdog was stopped, and a large backlog arrives as one batch again.
+- The message worker on a host that is not persistent ends instead of retrying forever.
+- A persistent run that was already accepted keeps its progress timeout when its schedule changes.
+- A host daemon connects again after its settings were saved twice. Until now it was refused until the server restarted.
+- The phone app can message a resting remote conversation again, and that message appears once.
+- Registering a host announces it to the console as new, and a host whose pinned instructions document was deleted is logged again.
+- Renaming or switching an agent address is logged once, with the admin who did it.
+- A shared memory whose stored revisions ran ahead of its document can be written again after a server restart.
+- A card that the board took back from an expired claim shows its title again. A file past its deadline is reported as expired, not as live.
+- Unread counts in host and project rooms and the pruning grace of a newly registered host are right again after a server restart.
+- An instructions version that any engine still serves cannot be deleted from the history.
+- A second agent can join a shared workflow run again.
+- An agent whose merge lease runs out is told so, and the history names the reason.
+- A conference an operator ends closes once the last outstanding answer is in.
+- Agents are no longer announced as updated in their rooms after every server restart.
+- The project board counts expired claims as free, and its tools no longer promise that a forgotten claim expires.
+- Removed `docs/API.md` (the `docs/interface-*.md` files are the reference) and the one-off scripts `consolidate-provider-accounts.mjs`, `quiet-check.py`, `wrapper-v2-init-keys.sh` and `owner-drain-cutover.py`.
+- cxx: removed the resident communicator runtime (`cxx communicator run|install|start|stop|uninstall|rollback|migration`, `cxx daemon apply-update`), the tracing build `cxx-traced` and `cxx agent mcp --channel`. The per-user communicator, the host daemon and self-update work as before.
+- cxx: with the communicator enabled, sessions, receivers, relays, the daemon and account leases need a server with the control-state protocol. An older server gets one clear error; requests and self-update still work there.
+- cxx: the communicator no longer tunnels `/agents/retrieve` and `/config/retrieve`.
+
 **Action needed for some installations**
 
 - **The only active admin becomes the owner if an installation has none.** With several active admins and no owner, choose one on the People page.

@@ -4,6 +4,7 @@ import { isTable, SQL } from 'drizzle-orm';
 import { getTableConfig, type MySqlColumn, type MySqlTable } from 'drizzle-orm/mysql-core';
 import * as schema from '../../../src/db/schema.js';
 import { loadMigrations } from '../../../src/db/migrator.js';
+import { COLUMNS_AWAITING_DROP, TABLES_AWAITING_DROP } from '../../helpers/retired-columns.js';
 import { getTestDb } from '../../helpers/test-db.js';
 
 /**
@@ -13,22 +14,6 @@ import { getTestDb } from '../../helpers/test-db.js';
  */
 const handle = await getTestDb();
 type Shape = { tables: Set<string>; columns: Set<string>; indexes: Map<string, string> };
-
-/** In the database only. Each entry needs a reason; nothing else may differ. */
-const PENDING_DROP_TABLES = new Set(['cli_auth_requests', 'dashboard_graph_claude_quota_snapshots', 'wrapper_v2_binaries']);
-const DATABASE_ONLY = new Set([
-  // Unmapped, waiting for their drop migration (docs/interface-db.md).
-  'hosts.agent_messaging_enabled tinyint',
-  'hosts.scaling_exempt tinyint',
-  'hosts.wrapper_track varchar(16)',
-  'hosts.idx_hosts_wrapper_track (wrapper_track)',
-  // Drizzle cannot declare a FULLTEXT index.
-  'coord_project_changelog.idx_coord_project_changelog_search fulltext (title, body, tags_text)',
-  'coord_project_memories.idx_coord_project_memories_search fulltext (content, tags_text)',
-  'mcp_memories.idx_memories_search fulltext (content, tags_text)',
-  'shared_memories.idx_shared_memories_search fulltext (title, summary, tags_text)',
-  'shared_memory_chunks.idx_shared_memory_chunks_search fulltext (content, heading, tags_text)',
-]);
 
 /** MySQL 8 keeps a display width only on `tinyint(1)`. */
 const columnType = (type: string) => type.toLowerCase().replace('tinyint(1)', 'tinyint');
@@ -76,20 +61,21 @@ async function installed(): Promise<Shape> {
      ORDER BY s.TABLE_NAME, s.INDEX_NAME, s.SEQ_IN_INDEX`,
   );
   const grouped = new Map<string, { prefix: string; columns: string[] }>();
-  for (const part of parts.filter((row) => !PENDING_DROP_TABLES.has(row.t))) {
+  for (const part of parts) {
     const key = `${part.t}.${part.i}`;
     const entry = grouped.get(key) ?? { prefix: part.k === 'FULLTEXT' ? 'fulltext ' : Number(part.n) === 0 ? 'unique ' : '', columns: [] };
     entry.columns.push(String(part.c));
     grouped.set(key, entry);
   }
-  const mapped = columns.filter((row) => !PENDING_DROP_TABLES.has(row.t));
   return {
-    tables: new Set(mapped.map((row) => row.t as string)),
-    columns: new Set(mapped.map((row) => `${row.t}.${row.c} ${columnType(String(row.k))}${row.n === 'YES' ? ' null' : ''}`)),
+    tables: new Set(columns.map((row) => row.t as string)),
+    columns: new Set(columns.map((row) => `${row.t}.${row.c} ${columnType(String(row.k))}${row.n === 'YES' ? ' null' : ''}`)),
     indexes: new Map([...grouped].map(([key, entry]) => [key, `${entry.prefix}(${entry.columns.join(', ')})`])),
   };
 }
 
+/** Waiting for the migration of the next release. */
+const retired = (name: string) => TABLES_AWAITING_DROP.has(name.split('.')[0]!) || COLUMNS_AWAITING_DROP.has(name.split(' ')[0]!);
 const without = (left: Iterable<string>, right: Set<string>) => [...left].filter((name) => !right.has(name)).sort();
 const lines = (indexes: Map<string, string>) => [...indexes].map(([name, text]) => `${name} ${text}`);
 
@@ -104,11 +90,11 @@ describe.skipIf(!handle)('schema.ts against the migrated database', () => {
     expect(mirror.indexes.size).toBeGreaterThan(200);
     expect({
       tables_missing_in_database: without(mirror.tables, database.tables),
-      tables_missing_in_schema: without(database.tables, mirror.tables),
+      tables_missing_in_schema: without(database.tables, mirror.tables).filter((name) => !retired(name)),
       columns_missing_in_database: without(mirror.columns, database.columns),
-      columns_missing_in_schema: without(database.columns, new Set([...mirror.columns, ...DATABASE_ONLY])),
+      columns_missing_in_schema: without(database.columns, mirror.columns).filter((name) => !retired(name)),
       indexes_missing_in_database: without(lines(mirror.indexes), new Set(lines(database.indexes))),
-      indexes_missing_in_schema: without(lines(database.indexes), new Set([...lines(mirror.indexes), ...DATABASE_ONLY])),
+      indexes_missing_in_schema: without(lines(database.indexes), new Set(lines(mirror.indexes))).filter((name) => !retired(name)),
     }).toEqual({
       tables_missing_in_database: [],
       tables_missing_in_schema: [],

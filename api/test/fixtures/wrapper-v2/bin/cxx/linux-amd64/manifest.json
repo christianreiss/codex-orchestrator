@@ -5,6 +5,13 @@
   "current": "1.0.1",
   "builds": [
     {
+      "version": "1.0.0",
+      "sha256": "eaba95cddb7c1c20915d160eac4f2a096293b22f2ced269d5816f9fa82b37c1f",
+      "size_bytes": 33,
+      "signature": "sig-cxx-v100",
+      "published_at": "2026-07-28T00:00:00Z"
+    },
+    {
       "version": "1.0.1",
       "sha256": "9fffd05c3633248e9442c56817d5bd9b6861e1ebcb63d856d42774277d5f0a66",
       "size_bytes": 33,

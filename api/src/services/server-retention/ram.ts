@@ -41,7 +41,7 @@ function take<T>(rows: readonly T[], match: (row: T) => boolean, limit: number):
 const tablesBySqlName = new Map(OWNED_TABLE_NAMES.map((name) => [stateTableName(name), name]));
 
 /** A derived decision from current owner facts, not a second source of truth. */
-export function retentionFacts(state: OwnerStateSnapshot, cutoff: string, presence?: ConnectionPresence) {
+export function retentionFacts(state: OwnerStateSnapshot, cutoff: string, presence: ConnectionPresence) {
   // protectedAddresses keeps an address and its conversations; only a live
   // hold (sessionPinningAddresses) also keeps every session on that address.
   const protectedAddresses = new Set<string>(),
@@ -82,12 +82,12 @@ export function retentionFacts(state: OwnerStateSnapshot, cutoff: string, presen
       session.agentBusAddressId &&
       (!session.endedAt ||
         session.heartbeatAt > cutoff ||
-        presence?.hasSession(session.id, session.bindingGeneration))
+        presence.hasSession(session.id, session.bindingGeneration))
     )
       activeAddresses.add(session.agentBusAddressId);
     if (session.agentBusAddressId && sessionPinningAddresses.has(session.agentBusAddressId))
       protectedSessions.add(session.id);
-    if (presence?.hasSession(session.id, session.bindingGeneration)) protectedSessions.add(session.id);
+    if (presence.hasSession(session.id, session.bindingGeneration)) protectedSessions.add(session.id);
   }
   for (const row of state.table('agentMessages').all())
     if (portalPending.has(row.status)) protectedSessions.add(row.sessionId);
@@ -155,7 +155,7 @@ export function ownerHistoryCandidates(
   state: OwnerStateSnapshot,
   cutoff: string,
   now: string,
-  presence?: ConnectionPresence,
+  presence: ConnectionPresence,
   batch = true,
 ) {
   const limit = batch ? 100 : Infinity;
@@ -207,7 +207,7 @@ export function ownerHistoryCandidates(
       (r) =>
         r.heartbeatAt <= cutoff &&
         (!r.tokenExpiresAt || r.tokenExpiresAt <= now) &&
-        !presence?.hasRelay(r.id) &&
+        !presence.hasRelay(r.id) &&
         !relaysHoldingWork().has(r.id),
       limit,
     );
@@ -302,7 +302,7 @@ export function hasOwnerHistoryWork(
   family: RetentionFamily,
   cutoff: string,
   now: string,
-  presence?: ConnectionPresence,
+  presence: ConnectionPresence,
 ): boolean {
   if (family === 'credentials')
     return (

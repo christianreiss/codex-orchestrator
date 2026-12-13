@@ -1,26 +1,18 @@
 import { versionCompare } from './wrapper-bin-registry.js';
 import { speechInputPolicy } from './speech-input.js';
-import { persistAuditLog } from './audit-log.js';
-import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
+import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { servedAgentDocument } from '../control-plane/state/agent-documents.js';
 import { appendHostAgentsExtra } from './host-agents-extra.js';
 /**
  * Host-facing agents + client config retrieval.
  */
 import { advisorConfigured, advisorCxxSupport } from './advisor.js';
-import { eq, desc, ne } from 'drizzle-orm';
-import { createHash } from 'node:crypto';
 import type { Database } from '../db/client.js';
-import {
-  agentsDocuments,
-  agentsDocumentState,
-  clientConfigDocuments,
-  hostDaemons,
-  workflowRuns,
-} from '../db/schema.js';
+import { agentsDocuments } from '../db/schema.js';
 import type { Host } from '../db/schema.js';
-import { nowIso } from '../util/timestamp.js';
 import { buildManagedMemoryRouting } from './managed-memory-routing.js';
+import { persistAuditLog } from './audit-log.js';
+import { nowIso } from '../util/timestamp.js';
 import { ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI, ENGINES, type Engine } from '../util/engine.js';
 import { decryptOrNull } from '../security/secret-box.js';
 import type { Keyring } from '../security/keyring.js';
@@ -77,10 +69,8 @@ import {
 import { ADDRESS_FORM_SETTINGS_KEY, DEFAULT_ADDRESS_FORM, normalizeAddressForm, type AddressForm } from './agent-address-form.js';
 import { SLOP_JOBS_ENABLED_FLAG } from './slop-jobs-tool-names.js';
 import { PROJECT_CHANGELOG_ENABLED_FLAG } from './project-changelog-flags.js';
+import { sha256Hex } from '../security/hash.js';
 
-const STATE_ID_CODEX = 1;
-const STATE_ID_CLAUDE = 2;
-const MODE_LOCKED = 'locked';
 
 export class HostAgentsService {
   private readonly publicBaseUrl: string | null;
@@ -193,12 +183,12 @@ export class HostAgentsService {
     const rendered = renderManagedAgentFeatures(baseBody, featureContext, levels, baseProvenance, verbosity, addressForm ?? (await this.resolveAddressForm()));
     // The preview shows what this host would receive, host instructions included.
     const hostExtra = appendHostAgentsExtra(rendered.body, host);
-    const servedSha = createHash('sha256').update(hostExtra.body).digest('hex');
+    const servedSha = sha256Hex(hostExtra.body);
     return {
       status: 'ok',
       version_id: null,
       sha256: servedSha,
-      base_sha256: createHash('sha256').update(baseBody).digest('hex'),
+      base_sha256: sha256Hex(baseBody),
       managed_sha256: rendered.managed_sha256,
       policy_sha256: rendered.policy_sha256,
       features_sha256: rendered.features_sha256,
@@ -230,7 +220,7 @@ export class HostAgentsService {
     const servedSha = String(metadata['sha256'] ?? '');
     // Compare against the SERVED hash: comparing the canonical one would report
     // `unchanged` to a host whose on-disk copy predates the managed block.
-    const status = providedSha && safeHashEquals(servedSha, providedSha) ? 'unchanged' : 'updated';
+    const status = providedSha && servedSha === providedSha ? 'unchanged' : 'updated';
     const out: Record<string, unknown> = { ...metadata, status };
     if (status !== 'unchanged') out['content'] = served;
     return out;
@@ -255,7 +245,7 @@ export class HostAgentsService {
     // hash for bytes that were never served, and disagree with `renderDraft`,
     // which hashes the base it used.
     const body = baseBodyForMode(await this.generationMode(), row);
-    const baseSha = createHash('sha256').update(body).digest('hex');
+    const baseSha = sha256Hex(body);
     const rendered = renderManagedAgentFeatures(
       body,
       featureContext,
@@ -269,7 +259,7 @@ export class HostAgentsService {
     // rewrite the file on the next sync.
     const hostExtra = appendHostAgentsExtra(rendered.body, host);
     const served = hostExtra.body;
-    const servedSha = createHash('sha256').update(served).digest('hex');
+    const servedSha = sha256Hex(served);
     return {
       status: 'ok',
       version_id: Number(row.id),
@@ -296,23 +286,16 @@ export class HostAgentsService {
     opts: { home?: string | null; username?: string | null } = {},
   ): Promise<Record<string, unknown>> {
     const owner = ownerRuntimeFor(this.db);
-    owner?.assertOwner();
-    const metadata = owner?.state.snapshot().table('clientConfigDocuments').by('engine', engine)[0];
+    owner.assertOwner();
+    const metadata = owner.state.snapshot().table('clientConfigDocuments').by('engine', engine)[0];
     const bodyFromState = metadata
-      ? owner!.state.snapshot().content('clientConfigDocuments', metadata.id, 'body')
+      ? owner.state.snapshot().content('clientConfigDocuments', metadata.id, 'body')
       : undefined;
     if (metadata && typeof bodyFromState !== 'string')
       throw new Error('Current configuration missing from owner state');
-    const rows = owner
-      ? metadata
+    const rows = metadata
         ? [{ ...metadata, body: bodyFromState as string }]
-        : []
-      : await this.db
-          .select()
-          .from(clientConfigDocuments)
-          .where(eq(clientConfigDocuments.engine, engine))
-          .orderBy(desc(clientConfigDocuments.id))
-          .limit(1);
+        : [];
     // Native engine settings are not interchangeable: borrowing Codex's base
     // would send a GPT model and Codex-only options to Claude.
     const row = rows.find((candidate) => candidate.engine === engine);
@@ -320,7 +303,7 @@ export class HostAgentsService {
       return { status: 'missing' };
     }
     const body = row.body ?? '';
-    const baseSha = row.sha256 || createHash('sha256').update(body).digest('hex');
+    const baseSha = row.sha256 || sha256Hex(body);
     let rendered: {
       content: string;
       sha256: string;
@@ -363,7 +346,7 @@ export class HostAgentsService {
         securityLevels: await this.resolvePosture(host),
       });
     }
-    const status = providedSha && safeHashEquals(rendered.sha256, providedSha) ? 'unchanged' : 'updated';
+    const status = providedSha && rendered.sha256 === providedSha ? 'unchanged' : 'updated';
     const out: Record<string, unknown> = {
       status,
       version_id: Number(row.id),
@@ -403,15 +386,8 @@ export class HostAgentsService {
     opts: { home?: string | null; username?: string | null } = {},
   ): Promise<Record<string, unknown>> {
     const owner = ownerRuntimeFor(this.db);
-    owner?.assertOwner();
-    const rows = owner
-      ? owner.state.snapshot().table('clientConfigDocuments').by('engine', ENGINE_CLAUDE)
-      : await this.db
-          .select()
-          .from(clientConfigDocuments)
-          .where(eq(clientConfigDocuments.engine, ENGINE_CLAUDE))
-          .orderBy(desc(clientConfigDocuments.id))
-          .limit(1);
+    owner.assertOwner();
+    const rows = owner.state.snapshot().table('clientConfigDocuments').by('engine', ENGINE_CLAUDE);
     // Claude-only lookup. There is deliberately NO codex fallback here: a codex
     // client_config carries a codex `model` (e.g. gpt-5.6-terra) that would otherwise
     // leak into Claude's settings.json. When no claude config exists we still
@@ -450,7 +426,7 @@ export class HostAgentsService {
       const voice = rendered.partial.voice;
       rendered.partial.voice = { ...(voice && typeof voice === 'object' ? voice : {}), enabled: speech.enabled };
       if (!rendered.owned_paths.includes('voice.enabled')) rendered.owned_paths.push('voice.enabled');
-      rendered.sha256 = createHash('sha256').update(JSON.stringify(rendered.partial, null, 2) + '\n').digest('hex');
+      rendered.sha256 = sha256Hex(JSON.stringify(rendered.partial, null, 2) + '\n');
     }
     return {
       status: 'updated',
@@ -481,7 +457,7 @@ export class HostAgentsService {
     engine: Engine,
   ): Promise<ManagedAgentFeatureContext> {
     const owner = ownerRuntimeFor(this.db);
-    owner?.assertOwner();
+    owner.assertOwner();
     const [
       configRows,
       skillCount,
@@ -505,14 +481,7 @@ export class HostAgentsService {
       slopJobsEnabled,
       projectChangelogEnabled,
     ] = await Promise.all([
-      owner
-        ? owner.state.snapshot().table('clientConfigDocuments').by('engine', engine)
-        : this.db
-            .select()
-            .from(clientConfigDocuments)
-            .where(eq(clientConfigDocuments.engine, engine))
-            .orderBy(desc(clientConfigDocuments.id))
-            .limit(1),
+      owner.state.snapshot().table('clientConfigDocuments').by('engine', engine),
       this.skills.availableCount(engine).catch(() => null),
       this.projects.getEnabled().catch(() => null),
       // Both `.catch(() => null)` for the same reason as their neighbours: a
@@ -703,19 +672,11 @@ export class HostAgentsService {
     const workflowsEnabled = await this.settings.getFlag('workflows_enabled', false).catch(() => false);
     const workflowsDraining =
       !workflowsEnabled &&
-      (owner
-        ? owner.state
+      (owner.state
             .snapshot()
             .table('workflowRuns')
             .all()
-            .some((row) => row.status !== 'completed')
-        : (
-            await this.db
-              .select({ id: workflowRuns.id })
-              .from(workflowRuns)
-              .where(ne(workflowRuns.status, 'completed'))
-              .limit(1)
-          ).length > 0);
+            .some((row) => row.status !== 'completed'));
     return {
       engine,
       skills,
@@ -778,10 +739,8 @@ export class HostAgentsService {
    */
   private async advisorState(host: Host): Promise<ManagedFeatureState> {
     const owner = ownerRuntimeFor(this.db);
-    owner?.assertOwner();
-    const daemon = owner
-      ? owner.state.snapshot().table('hostDaemons').get(host.id)
-      : (await this.db.select().from(hostDaemons).where(eq(hostDaemons.hostId, host.id)).limit(1))[0];
+    owner.assertOwner();
+    const daemon = owner.state.snapshot().table('hostDaemons').get(host.id);
     const daemonVersion =
       daemon && daemonExecutionEnabled(daemon.settings) ? (daemon.runtime?.version ?? null) : null;
     const support = advisorCxxSupport(hostRunningWrapperVersion(host), daemonVersion);
@@ -791,76 +750,21 @@ export class HostAgentsService {
   private async resolveServedDocument(
     host: Host,
     engine: Engine,
-    recordMissingOverride = true,
+    recordMissingOverride: boolean,
   ): Promise<typeof agentsDocuments.$inferSelect | null> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      const metadata = servedAgentDocument(owner.state.snapshot(), engine, host.agentsDocumentIdOverride);
-      if (!metadata) return null;
-      const body = owner.state.snapshot().content('agentsDocuments', metadata.id, 'body');
-      if (typeof body !== 'string') throw new Error('Current agent document missing from owner state');
-      return { ...metadata, body };
-    }
-    const override = host.agentsDocumentIdOverride;
-    if (override && Number(override) > 0) {
-      const rows = await this.db
-        .select()
-        .from(agentsDocuments)
-        .where(eq(agentsDocuments.id, Number(override)))
-        .limit(1);
-      if (rows[0]) return rows[0];
-      if (recordMissingOverride) {
-        await this.recordLog(host.id, 'agents.host_override_missing', {
-          status: 'fallback_latest',
-          override_id: Number(override),
-        });
-      }
-    }
-
-    const stateId = engine === 'kimi' ? 4 : engine === 'grok' ? 3 : engine === ENGINE_CLAUDE ? STATE_ID_CLAUDE : STATE_ID_CODEX;
-    const state = await this.db
-      .select()
-      .from(agentsDocumentState)
-      .where(eq(agentsDocumentState.id, stateId))
-      .limit(1);
-    const mode = state[0]?.mode ?? 'latest';
-    const activeId = state[0]?.activeDocumentId ?? null;
-    if (mode === MODE_LOCKED && activeId !== null) {
-      const active = await this.db
-        .select()
-        .from(agentsDocuments)
-        .where(eq(agentsDocuments.id, Number(activeId)))
-        .limit(1);
-      if (active[0]?.engine === engine) return active[0];
-    }
-    const latestEngine = await this.db
-      .select()
-      .from(agentsDocuments)
-      .where(eq(agentsDocuments.engine, engine))
-      .orderBy(desc(agentsDocuments.id))
-      .limit(1);
-    if (latestEngine[0]) return latestEngine[0];
-    const latest = await this.db.select().from(agentsDocuments).orderBy(desc(agentsDocuments.id)).limit(1);
-    return latest[0] ?? null;
-  }
-
-  private async recordLog(
-    hostId: number | null,
-    action: string,
-    details: Record<string, unknown>,
-  ): Promise<void> {
-    const owner = ownerRuntimeFor(this.db);
-    if (owner) {
+    owner.assertOwner();
+    const pin = host.agentsDocumentIdOverride;
+    if (recordMissingOverride && pin && !owner.state.snapshot().table('agentsDocuments').get(pin))
       await mutateOwnerState(owner, {
         kind: 'agents.audit',
-        payload: { hostId, action },
+        payload: { hostId: host.id, action: 'agents.host_override_missing' },
         prepare: (ctx) => {
           ctx.write(async (tx) =>
             persistAuditLog(tx, {
-              hostId,
-              action,
-              details: JSON.stringify(details),
+              hostId: host.id,
+              action: 'agents.host_override_missing',
+              details: JSON.stringify({ status: 'fallback_latest', override_id: pin }),
               createdAt: nowIso(),
               engine: null,
             }),
@@ -868,23 +772,12 @@ export class HostAgentsService {
           return null;
         },
       });
-      return;
-    }
-    await persistAuditLog(this.db, {
-      hostId: hostId ?? null,
-      action,
-      details: JSON.stringify(details),
-      createdAt: nowIso(),
-      engine: null,
-    });
+    const metadata = servedAgentDocument(owner.state.snapshot(), engine, pin);
+    if (!metadata) return null;
+    const body = owner.state.snapshot().content('agentsDocuments', metadata.id, 'body');
+    if (typeof body !== 'string') throw new Error('Current agent document missing from owner state');
+    return { ...metadata, body };
   }
-}
-
-function safeHashEquals(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let mismatch = 0;
-  for (let i = 0; i < a.length; i++) mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return mismatch === 0;
 }
 
 /**

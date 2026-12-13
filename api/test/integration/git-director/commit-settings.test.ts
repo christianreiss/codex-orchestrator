@@ -49,7 +49,10 @@ describe('fleet commit settings', () => {
         payload: { ...payload, admin_user_id: 7 },
       });
     }
-    expect(db.tables.get(versions)).toHaveLength(1);
+    // Upserts of the one setting; nothing else is switched. (The fake appends where MySQL replaces by name.)
+    const stored = db.tables.get(versions)!;
+    expect(new Set(stored.map((row) => row.name))).toEqual(new Set([GIT_COMMIT_SETTINGS_KEY]));
+    expect(JSON.parse(String(stored.at(-1)!.version))).toEqual({ message_style: 'short', ai_attribution: false });
     expect(publish).toHaveBeenCalledWith('settings.changed', { key: GIT_COMMIT_SETTINGS_KEY });
   });
 

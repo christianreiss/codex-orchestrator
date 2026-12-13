@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { notificationKind } from '../../../src/services/companion/push.js';
+import { notificationKind } from '../../../src/services/companion/summary.js';
 import { normalizeEvent } from '../../../src/services/agent-portal.js';
 describe('inline chat importance', () => {
   it.each([{ important: true }, { severity: 'blocker', notice_id: '00000000-0000-4000-8000-000000000001' }])('retains the original reply and follows ordinary notification preferences', (flag) => {

@@ -1,6 +1,6 @@
 import { resumeNativeFixture } from './helpers/native-resume.js';
+import { suspendOwnedMessaging } from '../src/control-plane/state/suspension.js';
 import { mutateOwnerState } from '../src/control-plane/state/runtime.js';
-import { captureLegacyDrainManifest, LegacyDrainRegistry } from '../src/control-plane/legacy-drain.js';
 import { withNativePrincipal } from '../src/control-plane/state/native-principal.js';
 import { requestHost } from '../src/control-plane/state/admission.js';
 import { randomUUID } from 'node:crypto';
@@ -23,9 +23,9 @@ import { AgentPortalService } from '../src/services/agent-portal.js';
 import { SettingsService } from '../src/services/settings.js';
 import { AgentCoordination } from '../src/services/agent-coordination/index.js';
 import type { AgentMessagingService } from '../src/services/agent-messaging.js';
-import { sha256 } from '../src/security/hash.js';
-import { createDbFake } from './helpers/db-fake.js';
+import { createBareDbFake } from './helpers/db-fake.js';
 import { loadTestEnv, testKeyring } from './helpers/test-keyring.js';
+import { sha256Hex } from '../src/security/hash.js';
 
 const closers: Array<() => void> = [];
 afterEach(() => {
@@ -67,8 +67,8 @@ function setup(engine: 'codex' | 'claude' | 'grok' | 'kimi' = 'codex', beforeCom
         workspace: null,
         launchName: 'Fixture',
         bindingGeneration: 1,
-        bridgeTokenHash: sha256(token),
-        hostAuthFingerprint: sha256(key),
+        bridgeTokenHash: sha256Hex(token),
+        hostAuthFingerprint: sha256Hex(key),
         bridgeExpiresAt: '2099-01-01T00:00:00Z',
         heartbeatAt: now,
         endedAt: null,
@@ -90,7 +90,7 @@ function setup(engine: 'codex' | 'claude' | 'grok' | 'kimi' = 'codex', beforeCom
       },
     ],
   };
-  const fake = createDbFake(
+  const fake = createBareDbFake(
     new Map(
       Object.entries(seed).map(([name, rows]) => [
         (schema as unknown as Record<string, unknown>)[name],
@@ -171,7 +171,7 @@ describe('connection-owned Git registrations', () => {
     const launchWorkspace = { cwd: '/repo', git_status: 'repository' as const, git_root: '/repo', git_common_dir: '/repo/.git' };
     await mutateOwnerState(h.owner, { kind: 'test.portal-reconnect', payload: {}, prepare(ctx) {
       ctx.draft.upsert('versions', { name: 'agent_portal_enabled', version: '1', updatedAt: new Date().toISOString() });
-      ctx.draft.upsert('agentSessions', { ...ctx.snapshot.sessions.get(h.sessionId)!, status: 'active', invocationKind: 'interactive', workspace: { ...launchWorkspace, cwd: '/repo-task', git_root: '/repo-task', branch: null, head_sha: null, repository_key: null }, bridgeTokenHash: sha256(token) });
+      ctx.draft.upsert('agentSessions', { ...ctx.snapshot.sessions.get(h.sessionId)!, status: 'active', invocationKind: 'interactive', workspace: { ...launchWorkspace, cwd: '/repo-task', git_root: '/repo-task', branch: null, head_sha: null, repository_key: null }, bridgeTokenHash: sha256Hex(token) });
       return null;
     } });
     const portal = new AgentPortalService(h.fake as unknown as Database, loadTestEnv(), testKeyring());
@@ -179,6 +179,30 @@ describe('connection-owned Git registrations', () => {
     await portal.registerAgent(requestHost(h.host, 'owner-coordination-host'), registration);
     expect(h.state.snapshot().sessions.get(h.sessionId)?.workspace).toMatchObject({ cwd: '/repo-task', git_root: '/repo-task' });
     expect(await withNativePrincipal({ sessionId: h.sessionId, bridgeToken: token }, () => h.git.register({ worktree_path: '/repo-task', clone_dir: '/repo/.git', engine, username: 'root', branch: 'task' }, h.host))).toMatchObject({ registered: true });
+  });
+
+  it.each(['switched off under a running session', 'off since the session started'])('registers, joins and merges with Agent Messaging %s', async (when) => {
+    const h = setup();
+    const as = <T>(call: () => Promise<T>) => withNativePrincipal({ sessionId: h.sessionId, bridgeToken: h.token }, call);
+    const registration = { worktree_path: '/repo', clone_dir: '/repo/.git', engine: 'codex', username: 'root', branch: 'task' };
+    const running = when.startsWith('switched');
+    if (running) expect(await as(() => h.git.register(registration, h.host))).toMatchObject({ agent_address_bound: true });
+    await mutateOwnerState(h.owner, { kind: 'test.messaging-off', payload: {}, prepare(ctx) {
+      ctx.draft.upsert('versions', { name: 'agent_messaging_enabled', version: '0', updatedAt: new Date().toISOString() });
+      if (running) suspendOwnedMessaging(ctx, 1, 'messaging_disabled');
+      else ctx.draft.upsert('agentSessions', { ...ctx.snapshot.sessions.get(h.sessionId)!, agentBusAddressId: null, adapterCapabilities: null });
+      return null;
+    } });
+    if (running) {
+      h.live.detach();
+      h.presence.attach({ connectionId: randomUUID(), hostId: 1, username: 'root',
+        scope: { topic: 'session', session_id: h.sessionId, binding_generation: 2, native_instance_id: h.instance } });
+    }
+    expect(await as(() => h.git.register(registration, h.host))).toMatchObject({ registered: true, agent_address_bound: running });
+    expect(await as(() => h.git.join({ worktree_path: '/repo', task: 'without messaging', target_branch: 'main' }, h.host))).toMatchObject({ joined: true });
+    const merge = await as(() => h.git.requestMerge({ worktree_path: '/repo', target_branch: 'main', client_request_id: randomUUID(), changed_paths: ['a.ts'] }, h.host));
+    expect(merge).toMatchObject({ verdict: 'allow' });
+    expect(await as(() => h.git.release({ worktree_path: '/repo', deregister: true }, h.host))).toMatchObject({ released: 1 });
   });
 
   it('keeps missing-claim diagnostics bounded for a large merge and names a covering root claim', async () => {
@@ -197,7 +221,7 @@ describe('connection-owned Git registrations', () => {
     const foreignId = randomUUID(), foreignAddress = randomUUID(), foreignToken = 'foreign-native';
     await mutateOwnerState(h.owner, { kind: 'test.foreign-native', payload: {}, prepare(ctx) {
       const session = ctx.snapshot.sessions.get(h.sessionId)!;
-      ctx.draft.upsert('agentSessions', { ...session, id: foreignId, agentBusAddressId: foreignAddress, bridgeTokenHash: sha256(foreignToken) });
+      ctx.draft.upsert('agentSessions', { ...session, id: foreignId, agentBusAddressId: foreignAddress, bridgeTokenHash: sha256Hex(foreignToken) });
       const address = ctx.snapshot.addresses.get(session.agentBusAddressId!)!;
       ctx.draft.upsert('agentBusAddresses', { ...address, id: foreignAddress, address: 'agent:' + foreignAddress, currentSessionId: foreignId });
       return null;
@@ -223,7 +247,7 @@ describe('connection-owned Git registrations', () => {
     const foreignId = randomUUID(), foreignAddress = randomUUID(), foreignToken = 'foreign-native';
     await mutateOwnerState(h.owner, { kind: 'test.foreign-native', payload: {}, prepare(ctx) {
       const session = ctx.snapshot.sessions.get(h.sessionId)!;
-      ctx.draft.upsert('agentSessions', { ...session, id: foreignId, agentBusAddressId: foreignAddress, bridgeTokenHash: sha256(foreignToken) });
+      ctx.draft.upsert('agentSessions', { ...session, id: foreignId, agentBusAddressId: foreignAddress, bridgeTokenHash: sha256Hex(foreignToken) });
       const address = ctx.snapshot.addresses.get(session.agentBusAddressId!)!;
       ctx.draft.upsert('agentBusAddresses', { ...address, id: foreignAddress, address: 'agent:' + foreignAddress, currentSessionId: foreignId });
       return null;
@@ -314,63 +338,6 @@ describe('connection-owned Git registrations', () => {
     expect(h.select).not.toHaveBeenCalled();
   });
 });
-
-describe('captured timed Git registration drain',()=>{
-  async function legacy(captured=true){
-    const h=setup(),args={worktree_path:'/repo',clone_dir:'/repo/.git',repo_root:'/repo',engine:'codex',username:'root',branch:'work'};
-    const registered=await withNativePrincipal({sessionId:h.sessionId,bridgeToken:h.token},()=>h.git.register(args,h.host));
-    const id=registered.worktree_id as string;
-    const edit=(apply:(draft:ReturnType<typeof h.state.begin>)=>void)=>{const draft=h.state.begin();apply(draft);const revision=h.state.revision();h.state.publish(draft.seal({...revision,sequence:revision.sequence+1n}));};
-    edit(draft=>{
-      draft.upsert('gitWorktrees',{...draft.table('gitWorktrees').get(id)!,ownershipMode:'timed',nativeInstanceId:null,expiresAt:new Date(Date.now()+60000).toISOString()});
-      draft.upsert('agentNativeControls',{sessionId:h.sessionId,instanceId:h.instance,bindingGeneration:1,status:'ready',updatedAt:new Date().toISOString(),requestId:null,clientMessageId:null,actorId:null});
-    });
-    const manifest=captureLegacyDrainManifest(h.state.snapshot(),Date.now(),{resourceClaimIds:[],gitRegistrationIds:captured?[id]:[]});
-    edit(draft=>draft.upsert('gitWorktrees',{...draft.table('gitWorktrees').get(id)!,status:'uncertain',uncertaintyReason:'owner_restart'}));
-    h.live.detach();const registry=new LegacyDrainRegistry(h.owner,manifest,{session:60000,relay:60000});closers.push(()=>registry.close());
-    return {...h,args,id,edit,registry};
-  }
-  it('reports and releases the exact captured registration without promoting its ownership mode',async()=>{
-    const h=await legacy(),before=h.state.snapshot().table('gitWorktrees').get(h.id)!;
-    const report=await withNativePrincipal({sessionId:h.sessionId,bridgeToken:h.token},()=>h.git.register(h.args,h.host));
-    expect(report.ownership_mode).toBe('timed');expect(report.presence_source).toBe('legacy_drain');
-    expect(h.state.snapshot().table('gitWorktrees').get(h.id)?.expiresAt).toBe(before.expiresAt);
-    const command=vi.spyOn(h.owner,'execute');
-    for(let n=0;n<5;n++)await h.git.list({worktree_path:'/repo',scope:'clone'},h.host);
-    expect(command).not.toHaveBeenCalled();expect(h.select).not.toHaveBeenCalled();
-    await expect(withNativePrincipal({sessionId:h.sessionId,bridgeToken:h.token},()=>h.git.register({...h.args,worktree_path:'/new'},h.host))).rejects.toThrow();
-    await withNativePrincipal({sessionId:h.sessionId,bridgeToken:h.token},()=>h.git.release({worktree_path:'/repo',deregister:true},h.host));
-    expect(h.state.snapshot().table('gitWorktrees').get(h.id)?.status).toBe('released');
-  });
-  it('reports a captured registration after backup outlasts its old TTL only after exact native proof returns',async()=>{
-    const h=await legacy(),before=h.state.snapshot().table('gitWorktrees').get(h.id)!;
-    const clock=vi.spyOn(Date,'now').mockReturnValue(Date.now()+120000);
-    try {
-      await expect(withNativePrincipal({sessionId:h.sessionId,bridgeToken:h.token},()=>h.git.register(h.args,h.host))).rejects.toThrow();
-      h.registry.renew('session',h.sessionId,h.token,{instanceId:h.instance});
-      const result=await withNativePrincipal({sessionId:h.sessionId,bridgeToken:h.token},()=>h.git.register(h.args,h.host));
-      expect(result.ownership_mode).toBe('timed');expect(Date.parse(result.expires_at as string)).toBeGreaterThan(Date.now());
-      expect(h.state.snapshot().table('gitWorktrees').get(h.id)?.expiresAt).toBe(before.expiresAt);
-    } finally { clock.mockRestore(); }
-  });
-  it('rejects reporting after native freshness expires or host authority is revoked',async()=>{
-    const h=await legacy();
-    const clock=vi.spyOn(Date,'now').mockReturnValue(Date.now()+46000);
-    try { await expect(withNativePrincipal({sessionId:h.sessionId,bridgeToken:h.token},()=>h.git.register(h.args,h.host))).rejects.toThrow(); }
-    finally { clock.mockRestore(); }
-    const revoked=await legacy();revoked.edit(draft=>draft.upsert('hosts',{...draft.table('hosts').get(1)!,authFingerprint:'revoked'}));
-    await expect(revoked.git.release({worktree_path:'/repo',deregister:true},revoked.host)).rejects.toThrow();
-  });
-  it('does not adopt uncaptured or changed-binding registrations',async()=>{
-    const h=await legacy(false);
-    await expect(withNativePrincipal({sessionId:h.sessionId,bridgeToken:h.token},()=>h.git.register(h.args,h.host))).rejects.toThrow();
-    expect(h.state.snapshot().table('gitWorktrees').get(h.id)?.status).toBe('uncertain');
-    const changed=await legacy();changed.edit(draft=>draft.upsert('agentSessions',{...draft.table('agentSessions').get(changed.sessionId)!,bindingGeneration:2}));
-    await expect(changed.git.release({worktree_path:'/repo',deregister:true},changed.host)).rejects.toThrow();
-    expect(changed.state.snapshot().table('gitWorktrees').get(changed.id)?.status).toBe('uncertain');
-  });
-});
-
 
 describe('exact transcript Git continuation', () => {
   it.each(['same', 'foreign-transcript', 'old-attached'])('rebinds only a detached lifecycle of the same transcript and never carries merge permission (%s)', async (scenario) => {
@@ -790,7 +757,7 @@ describe('offline Git registration owners', () => {
     const id = randomUUID(), address = randomUUID(), token = 'foreign-native';
     await mutateOwnerState(h.owner, { kind: 'test.foreign-native', payload: {}, prepare(ctx) {
       const session = ctx.snapshot.sessions.get(h.sessionId)!;
-      ctx.draft.upsert('agentSessions', { ...session, id, agentBusAddressId: address, upstreamSessionId: randomUUID(), bridgeTokenHash: sha256(token) });
+      ctx.draft.upsert('agentSessions', { ...session, id, agentBusAddressId: address, upstreamSessionId: randomUUID(), bridgeTokenHash: sha256Hex(token) });
       const row = ctx.snapshot.addresses.get(session.agentBusAddressId!)!;
       ctx.draft.upsert('agentBusAddresses', { ...row, id: address, address: 'agent:' + address, currentSessionId: id });
       return null;
@@ -938,7 +905,7 @@ describe('peer declarations of registrations whose owner is not attached', () =>
     const id = randomUUID(), address = randomUUID(), token = 'joiner-native';
     await mutateOwnerState(h.owner, { kind: 'test.joiner-native', payload: {}, prepare(ctx) {
       const session = ctx.snapshot.sessions.get(h.sessionId)!;
-      ctx.draft.upsert('agentSessions', { ...session, id, cwd: '/repo-b', endedAt: null, bindingGeneration: 1, agentBusAddressId: address, upstreamSessionId: randomUUID(), bridgeTokenHash: sha256(token) });
+      ctx.draft.upsert('agentSessions', { ...session, id, cwd: '/repo-b', endedAt: null, bindingGeneration: 1, agentBusAddressId: address, upstreamSessionId: randomUUID(), bridgeTokenHash: sha256Hex(token) });
       const row = ctx.snapshot.addresses.get(session.agentBusAddressId!)!;
       ctx.draft.upsert('agentBusAddresses', { ...row, id: address, address: 'agent:' + address, currentSessionId: id, bindingGeneration: 1 });
       return null;

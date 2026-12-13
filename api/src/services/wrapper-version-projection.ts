@@ -27,7 +27,6 @@ export async function projectWrapperVersionSnapshot(
   if (!targetVersion) return withoutWrapperTarget(input.snapshot);
 
   const resolved = await input.binaries.resolveVersion(
-    input.engine,
     input.platform.os,
     input.platform.arch,
     targetVersion,
@@ -47,7 +46,6 @@ function withResolvedBuild(
     wrapper_sha256: resolved.sha256,
     wrapper_url: wrapperBinaryUrl(
       input.publicBaseUrl,
-      resolved.artifact,
       input.platform.os,
       input.platform.arch,
       resolved.version,

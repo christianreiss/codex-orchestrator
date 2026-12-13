@@ -2,37 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { ClientConfigService } from '../../../src/services/client-config.js';
 import { clientConfigDocuments } from '../../../src/db/schema.js';
 import { createDbFake } from '../../helpers/db-fake.js';
-import {
-  ADVISOR_MODEL_ALIASES,
-  claudeAdvisorPairIsValid,
-  CLAUDE_LEGACY_MODEL_UPGRADES,
-  CLAUDE_MODEL_DEFAULT_REASONING_EFFORTS,
-  CLAUDE_MODEL_REASONING_EFFORTS,
-  CLAUDE_PERMISSION_MODES,
-  CODEX_MODEL_DEFAULT_REASONING_EFFORTS,
-  DEFAULT_CLAUDE_PERMISSION_MODE,
-  FORCE_UPGRADE_MODEL,
-  FORCE_UPGRADE_REASONING_EFFORT,
-  LEGACY_MODEL_UPGRADES,
-  MODEL_REASONING_EFFORTS,
-  PERSONALITIES,
-  REASONING_EFFORTS,
-  SUPPORTED_MODELS,
-  defaultCodexReasoningEffortForModel,
-  isLegacyModelUpgrade,
-  normalizeApprovalPolicy,
-  normalizeClaudeAdvisorModel,
-  normalizeClaudeEffortLevel,
-  normalizeClaudeModel,
-  normalizeClaudePermissionMode,
-  normalizeClaudeStatusLine,
-  normalizeReasoningEffort,
-  normalizeReasoningEffortForModel,
-  normalizeSettings,
-  normalizeStoredModel,
-  normalizeSupportedModel,
-  settingsHash,
-} from '../../../src/services/config-normalizer.js';
+import { ADVISOR_MODEL_ALIASES, CLAUDE_MODEL_DEFAULT_REASONING_EFFORTS, CLAUDE_MODEL_REASONING_EFFORTS, CLAUDE_PERMISSION_MODES, CODEX_MODEL_DEFAULT_REASONING_EFFORTS, DEFAULT_CLAUDE_PERMISSION_MODE, LEGACY_MODEL_UPGRADES, MODEL_REASONING_EFFORTS, PERSONALITIES, REASONING_EFFORTS, SUPPORTED_MODELS, defaultCodexReasoningEffortForModel, isLegacyModelUpgrade, normalizeApprovalPolicy, normalizeClaudeAdvisorModel, normalizeClaudeEffortLevel, normalizeClaudeModel, normalizeClaudePermissionMode, normalizeClaudeStatusLine, normalizeReasoningEffort, normalizeReasoningEffortForModel, normalizeSettings, normalizeStoredModel, normalizeSupportedModel, settingsHash, claudeAdvisorRankProblem, DEFAULT_CODEX_MODEL } from '../../../src/services/config-normalizer.js';
+import { CLAUDE_LEGACY_MODEL_UPGRADES } from '../../../src/services/claude-models.js';
 
 describe('config-normalizer constants', () => {
   it('exposes the supported model list', () => {
@@ -94,15 +65,13 @@ describe('config-normalizer constants', () => {
   });
 
   it('maps legacy models to upgrades', () => {
-    expect(LEGACY_MODEL_UPGRADES['gpt-5.1-codex-max']).toBe(FORCE_UPGRADE_MODEL);
-    expect(LEGACY_MODEL_UPGRADES['gpt-5.3-codex']).toBe(FORCE_UPGRADE_MODEL);
-    expect(LEGACY_MODEL_UPGRADES['gpt-5.2']).toBe(FORCE_UPGRADE_MODEL);
+    expect(LEGACY_MODEL_UPGRADES['gpt-5.1-codex-max']).toBe(DEFAULT_CODEX_MODEL);
+    expect(LEGACY_MODEL_UPGRADES['gpt-5.3-codex']).toBe(DEFAULT_CODEX_MODEL);
+    expect(LEGACY_MODEL_UPGRADES['gpt-5.2']).toBe(DEFAULT_CODEX_MODEL);
     expect(LEGACY_MODEL_UPGRADES['gpt-5.4']).toBe('gpt-6-sol');
     // Retired 2026-08-31; current model guidance names GPT-6 Luna.
     expect(LEGACY_MODEL_UPGRADES['gpt-5.4-mini']).toBe('gpt-6-luna');
-    // The forced migration effort must be one the replacement accepts.
-    expect(MODEL_REASONING_EFFORTS['gpt-5.6-luna']).toContain(FORCE_UPGRADE_REASONING_EFFORT);
-    expect(LEGACY_MODEL_UPGRADES['gpt-5.3-codex-spark']).toBe(FORCE_UPGRADE_MODEL);
+    expect(LEGACY_MODEL_UPGRADES['gpt-5.3-codex-spark']).toBe(DEFAULT_CODEX_MODEL);
   });
 
   it('maps legacy Claude models onto current gate ids', () => {
@@ -161,10 +130,10 @@ describe('normalizeStoredModel', () => {
 
   it('upgrades legacy models', () => {
     expect(normalizeStoredModel('gpt-5.4')).toBe('gpt-6-sol');
-    expect(normalizeStoredModel('gpt-5.1-codex-max')).toBe(FORCE_UPGRADE_MODEL);
+    expect(normalizeStoredModel('gpt-5.1-codex-max')).toBe(DEFAULT_CODEX_MODEL);
     expect(isLegacyModelUpgrade('gpt-5.1-codex-max')).toBe(true);
-    expect(normalizeStoredModel('gpt-5.3-codex')).toBe(FORCE_UPGRADE_MODEL);
-    expect(normalizeStoredModel('gpt-5.2')).toBe(FORCE_UPGRADE_MODEL);
+    expect(normalizeStoredModel('gpt-5.3-codex')).toBe(DEFAULT_CODEX_MODEL);
+    expect(normalizeStoredModel('gpt-5.2')).toBe(DEFAULT_CODEX_MODEL);
   });
 
   it('passes through unknown models verbatim (forward-compat)', () => {
@@ -237,20 +206,20 @@ describe('normalizeClaudeAdvisorModel', () => {
 
   it('rejects an advisor the session model outranks', () => {
     // rank(base) must be <= rank(advisor); unknown ids bail open, as upstream does.
-    expect(claudeAdvisorPairIsValid('claude-sonnet-5', 'opus')).toBe(true);
-    expect(claudeAdvisorPairIsValid('claude-sonnet-5', 'fable')).toBe(true);
-    expect(claudeAdvisorPairIsValid('claude-sonnet-4-6', 'sonnet')).toBe(true);
+    expect(claudeAdvisorRankProblem('claude-sonnet-5', 'opus')).toBeNull();
+    expect(claudeAdvisorRankProblem('claude-sonnet-5', 'fable')).toBeNull();
+    expect(claudeAdvisorRankProblem('claude-sonnet-4-6', 'sonnet')).toBeNull();
     // Opus5 (rank7) cannot be advised by current Sonnet5.5 (rank6).
-    expect(claudeAdvisorPairIsValid('claude-opus-5', 'sonnet')).toBe(false);
+    expect(claudeAdvisorRankProblem('claude-opus-5', 'sonnet')).toMatch(/outranks advisor/);
     // Fable5.1 (rank9) outranks current Opus5.5 (rank7).
-    expect(claudeAdvisorPairIsValid('claude-fable-5-1', 'opus')).toBe(false);
-    expect(claudeAdvisorPairIsValid('claude-opus-4-8', 'sonnet')).toBe(true);
-    expect(claudeAdvisorPairIsValid('claude-haiku-5-5', 'claude-opus-4-6')).toBe(false);
+    expect(claudeAdvisorRankProblem('claude-fable-5-1', 'opus')).toMatch(/outranks advisor/);
+    expect(claudeAdvisorRankProblem('claude-opus-4-8', 'sonnet')).toBeNull();
+    expect(claudeAdvisorRankProblem('claude-haiku-5-5', 'claude-opus-4-6')).toMatch(/outranks advisor/);
     // Below the minimum advisor rank entirely.
-    expect(claudeAdvisorPairIsValid('claude-sonnet-5', 'claude-haiku-4-5')).toBe(false);
+    expect(claudeAdvisorRankProblem('claude-sonnet-5', 'claude-haiku-4-5')).toMatch(/cannot act as an advisor/);
     // Unknown on either side -> allowed, matching the CLI's open bail-out.
-    expect(claudeAdvisorPairIsValid('claude-future-9', 'opus')).toBe(true);
-    expect(claudeAdvisorPairIsValid('claude-opus-5', 'claude-future-9')).toBe(true);
+    expect(claudeAdvisorRankProblem('claude-future-9', 'opus')).toBeNull();
+    expect(claudeAdvisorRankProblem('claude-opus-5', 'claude-future-9')).toBeNull();
   });
 
   it('keeps a stored pair the session model cannot use visible instead of dropping it', () => {
@@ -421,7 +390,7 @@ describe('normalizeSettings()', () => {
       model: 'gpt-5.1-codex-max',
       model_reasoning_effort: 'medium',
     });
-    expect(s.model).toBe(FORCE_UPGRADE_MODEL);
+    expect(s.model).toBe(DEFAULT_CODEX_MODEL);
     expect(s.model_reasoning_effort).toBe('medium');
   });
 

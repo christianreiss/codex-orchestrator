@@ -1,20 +1,3 @@
-import {
-  createHash,
-  createPrivateKey,
-  createPublicKey,
-  type KeyObject,
-  sign as cryptoSign,
-} from 'node:crypto';
-import { asc, eq } from 'drizzle-orm';
-import { wrapperSigningKeys } from '../db/schema.js';
-import type { Database } from '../db/client.js';
-import type { Keyring } from '../security/keyring.js';
-import { decrypt, isEnvelope } from '../security/secret-box.js';
-import { ownerRuntimeFor, type OwnerRuntime } from '../control-plane/state/runtime.js';
-
-// KeyObjects remain outside public metadata and are scoped to this owner epoch.
-const ownedSigners = new WeakMap<OwnerRuntime, { view: object; loading: Promise<WrapperSigner[]> }>();
-
 /**
  * Loads the active Ed25519 wrapper-signing keys from `wrapper_signing_keys`.
  *
@@ -36,9 +19,39 @@ const ownedSigners = new WeakMap<OwnerRuntime, { view: object; loading: Promise<
  * the exclusive database owner lock while the API is stopped. Check the served
  * signatures after the API regains readiness.
  */
+import { createPrivateKey, createPublicKey, type KeyObject, sign as cryptoSign } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { wrapperSigningKeys } from '../db/schema.js';
+import type { Database } from '../db/client.js';
+import type { Keyring } from '../security/keyring.js';
+import { decrypt, isEnvelope } from '../security/secret-box.js';
+import { requireOwnerRuntime, type OwnerRuntime } from '../control-plane/state/runtime.js';
+import { sha256Hex } from '../security/hash.js';
 
-/** Maximum age of a cached signer set on the config request path. */
-export const SIGNER_CACHE_TTL_MS = 30_000;
+// KeyObjects remain outside public metadata and are scoped to this owner epoch.
+const ownedSigners = new WeakMap<OwnerRuntime, { view: object; loading: Promise<WrapperSigner[]> }>();
+
+/**
+ * Loads the active Ed25519 wrapper-signing keys from `wrapper_signing_keys`.
+ *
+ * The `private_key_enc` column holds an `sbox:v1:…` envelope around either a
+ * PEM-encoded PKCS#8 private key or the raw 32-byte seed (legacy operator
+ * tooling sometimes wrote the bare seed). Both are accepted.
+ *
+ * Several keys may be active during a staged fleet binary rebuild.
+ * Every active key signs the baked config, and the
+ * PRIMARY key — the oldest active row — is the one whose signature keeps the
+ * `signature` field and the `.sig` file. Ordering is explicit (`created_at`,
+ * then `id`) because promoting a newer key would hand hosts a signature the
+ * public key embedded in their binary rejects.
+ *
+ * Returns `null`/`[]` when no active key loads — the routes turn that into a
+ * 503 response so operators can see the kill switch from the outside.
+ *
+ * The owner keeps the decoded signers until the key rows change. Add and retire
+ * need the exclusive database owner lock, so they run while the API is stopped.
+ * Check the served signatures after the API is ready again.
+ */
 
 export interface WrapperSigner {
   /** Stable identifier embedded in signatures (the DB row id). */
@@ -52,115 +65,92 @@ export interface WrapperSigner {
 }
 
 export interface WrapperSigningKeyService {
-  /** Returns a signer for the primary (oldest) active row or null if none. */
-  active(): Promise<WrapperSigner | null>;
   /** Returns every loadable active signer, oldest first. Primary is `[0]`. */
   allActive(): Promise<WrapperSigner[]>;
   /** Returns true when the service can sign right now. */
   available(): Promise<boolean>;
-  /** Invalidate any cached signer (used on rotation). */
-  invalidate(): void;
 }
 
 export interface WrapperSigningKeyDeps {
   db: Database;
   keyring: Keyring;
-  /** Cache lifetime override in ms (tests). Defaults to `SIGNER_CACHE_TTL_MS`. */
-  cacheTtlMs?: number;
-  /** Monotonic-enough clock, injectable so the TTL is testable without timers. */
-  now?: () => number;
+}
+
+function toSigner(row: { id: number; privateKeyEnc: string | null }, keyring: Keyring): WrapperSigner | null {
+  if (!isEnvelope(row.privateKeyEnc)) return null;
+  let pkBytes: string;
+  try {
+    pkBytes = decrypt(row.privateKeyEnc, keyring);
+  } catch {
+    return null;
+  }
+
+  const keyObj = toKeyObject(pkBytes);
+  if (!keyObj) return null;
+
+  const raw = rawPublicKey(keyObj);
+  if (!raw) return null;
+
+  return {
+    kid: String(row.id),
+    fingerprint: sha256Hex(raw),
+    publicKey: raw.toString('base64'),
+    sign(payload: string | Uint8Array): Buffer {
+      const buf =
+        typeof payload === 'string' ? Buffer.from(payload, 'utf8') : Buffer.from(payload);
+      // Ed25519 in node:crypto: pass `null` as algorithm (the key carries it).
+      return cryptoSign(null, buf, keyObj);
+    },
+  };
+}
+
+const oldestFirst = (a: { createdAt: string; id: number }, b: { createdAt: string; id: number }) =>
+  a.createdAt.localeCompare(b.createdAt) || a.id - b.id;
+
+/**
+ * An unreadable PRIMARY row is the whole signer being down: silently promoting
+ * the next key would sign configs the public key embedded in deployed binaries
+ * cannot verify. A later key that fails to load is simply not offered.
+ */
+function usableSigners(keys: Array<WrapperSigner | null>): WrapperSigner[] {
+  return keys[0] ? keys.filter((key): key is WrapperSigner => key !== null) : [];
+}
+
+/** The active signers straight from SQL, for the offline key tools that run without an API owner. */
+export async function readActiveSigners(db: Pick<Database, 'select'>, keyring: Keyring): Promise<WrapperSigner[]> {
+  const rows = await db.select().from(wrapperSigningKeys).where(eq(wrapperSigningKeys.active, 1));
+  return usableSigners(rows.sort(oldestFirst).map((row) => toSigner(row, keyring)));
 }
 
 export function createWrapperSigningKeyService(
   deps: WrapperSigningKeyDeps,
 ): WrapperSigningKeyService {
-  const ttlMs = deps.cacheTtlMs ?? SIGNER_CACHE_TTL_MS;
-  const now = deps.now ?? (() => Date.now());
-  let cached: WrapperSigner[] | undefined;
-  let cachedAt = 0;
-
-  function toSigner(row: { id: number; privateKeyEnc: string | null }): WrapperSigner | null {
-    if (!row.privateKeyEnc) return null;
-    let pkBytes: string;
-    try {
-      pkBytes = isEnvelope(row.privateKeyEnc)
-        ? decrypt(row.privateKeyEnc, deps.keyring)
-        : row.privateKeyEnc;
-    } catch {
-      return null;
-    }
-
-    const keyObj = toKeyObject(pkBytes);
-    if (!keyObj) return null;
-
-    const raw = rawPublicKey(keyObj);
-    if (!raw) return null;
-
-    return {
-      kid: String(row.id),
-      fingerprint: createHash('sha256').update(raw).digest('hex'),
-      publicKey: raw.toString('base64'),
-      sign(payload: string | Uint8Array): Buffer {
-        const buf =
-          typeof payload === 'string' ? Buffer.from(payload, 'utf8') : Buffer.from(payload);
-        // Ed25519 in node:crypto: pass `null` as algorithm (the key carries it).
-        return cryptoSign(null, buf, keyObj);
-      },
-    };
-  }
-
   async function load(): Promise<WrapperSigner[]> {
-    const owner = ownerRuntimeFor(deps.db);
-    if (owner) {
+    const owner = requireOwnerRuntime(deps.db);
+    const view = owner.state.snapshot().table('wrapperSigningKeys');
+    const existing = ownedSigners.get(owner);
+    if (existing?.view === view) return existing.loading;
+    const active = view.all().filter(row => row.active === 1).sort(oldestFirst);
+    const loading = (async () => {
+      const keys: Array<WrapperSigner | null> = [];
+      for (const metadata of active) {
+        const [row] = await deps.db.select().from(wrapperSigningKeys).where(eq(wrapperSigningKeys.id,metadata.id));
+        keys.push(row ? toSigner(row, deps.keyring) : null);
+      }
       owner.assertOwner();
-      const view = owner.state.snapshot().table('wrapperSigningKeys');
-      const existing = ownedSigners.get(owner);
-      if (existing?.view === view) return existing.loading;
-      const active = view.all().filter(row => row.active === 1).sort((a,b) => a.createdAt.localeCompare(b.createdAt) || a.id-b.id);
-      const loading = (async () => {
-        const keys: Array<WrapperSigner | null> = [];
-        for (const metadata of active) {
-          const [row] = await deps.db.select().from(wrapperSigningKeys).where(eq(wrapperSigningKeys.id,metadata.id));
-          keys.push(row && isEnvelope(row.privateKeyEnc) ? toSigner(row) : null);
-        }
-        owner.assertOwner();
-        if (owner.state.snapshot().table('wrapperSigningKeys') !== view) return load();
-        return keys[0] ? keys.filter((key): key is WrapperSigner => key !== null) : [];
-      })();
-      ownedSigners.set(owner,{view,loading});
-      try { return await loading; } catch (error) { if (ownedSigners.get(owner)?.loading === loading) ownedSigners.delete(owner); throw error; }
-    }
-    if (cached !== undefined && now() - cachedAt < ttlMs) return cached;
-    const rows = await deps.db
-      .select()
-      .from(wrapperSigningKeys)
-      .where(eq(wrapperSigningKeys.active, 1))
-      .orderBy(asc(wrapperSigningKeys.createdAt), asc(wrapperSigningKeys.id));
-    const signers = rows.map((row) => toSigner(row));
-    // An unreadable PRIMARY row is the whole signer being down, exactly as it
-    // was when only one row could ever be active: silently promoting the next
-    // key would sign configs the fleet's embedded public key cannot verify.
-    // A later key that fails to load is simply not offered as an extra
-    // signature.
-    cached = signers[0] ? signers.filter((signer): signer is WrapperSigner => signer !== null) : [];
-    cachedAt = now();
-    return cached;
+      if (owner.state.snapshot().table('wrapperSigningKeys') !== view) return load();
+      return usableSigners(keys);
+    })();
+    ownedSigners.set(owner,{view,loading});
+    try { return await loading; } catch (error) { if (ownedSigners.get(owner)?.loading === loading) ownedSigners.delete(owner); throw error; }
   }
 
   return {
-    async active() {
-      return (await load())[0] ?? null;
-    },
     async allActive() {
       return [...(await load())];
     },
     async available() {
       return (await load()).length > 0;
-    },
-    invalidate() {
-      cached = undefined;
-      const owner = ownerRuntimeFor(deps.db);
-      if (owner) ownedSigners.delete(owner);
     },
   };
 }

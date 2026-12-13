@@ -1,13 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
-import * as schema from '../../../src/db/schema.js';
-import { CommandExecutor } from '../../../src/control-plane/commands.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import { OwnerStateSnapshot, OwnerStateStore, type PreparedOwnerState } from '../../../src/control-plane/state/store.js';
-import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import type { OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
-import { ConnectionPresence, bindOwnerPresence } from '../../../src/control-plane/presence.js';
 import {
   DETACHED_LEASE_GRACE_MS,
   acquireOwnedProvider,
@@ -15,11 +7,11 @@ import {
   noteProviderRenewal,
   reapAbandonedProviders,
 } from '../../../src/control-plane/streams/provider-leases.js';
-import { createDbFake } from '../../helpers/db-fake.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
-const queues: DeadlineQueue[] = [];
+const open: Array<() => void> = [];
 afterEach(() => {
-  queues.splice(0).forEach((q) => q.close());
+  open.splice(0).forEach((close) => close());
 });
 
 const LIVE = new Set(['claude']);
@@ -44,46 +36,8 @@ function harness() {
       { id: 2, engine: 'codex', accountId: 2, verificationState: 'verified' },
     ],
   };
-  const db = createDbFake(
-    new Map(
-      Object.entries(seed).map(([name, values]) => [
-        (schema as unknown as Record<string, unknown>)[name],
-        structuredClone(values),
-      ]),
-    ),
-  );
-  const state = new OwnerStateStore(
-    new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed as unknown as StateSeed),
-  );
-  const deadlines = new DeadlineQueue((e) => {
-    throw e;
-  });
-  queues.push(deadlines);
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(e) {
-      throw e;
-    },
-    committed() {},
-    notificationError(e) {
-      throw e;
-    },
-    persistence: {
-      async receipt() {
-        return undefined;
-      },
-      async transaction(run) {
-        await run(db as unknown as PersistenceTransaction);
-      },
-      async record() {},
-    },
-  });
-  const owner: OwnerRuntime = { state, deadlines, assertOwner() {}, execute: (command) => executor.execute(command) };
-  const presence = new ConnectionPresence((e) => {
-    throw e;
-  });
-  bindOwnerPresence(owner, presence);
+  const { owner, state, presence, close } = memoryOwner(seed);
+  open.push(close);
   const attach = (id: string, engine: string) =>
     presence.attach({
       connectionId: randomUUID(),

@@ -97,9 +97,14 @@ describe('ModelDefaultsService', () => {
     expect(saved.body).toContain('[models]\ndefault = "grok-4.7"');
     expect(saved.body).not.toContain('model_reasoning_effort');
     expect(saved.settings).toMatchObject({ model: 'grok-4.7', reasoning_effort: 'high' });
-    expect(db.transactions).toEqual([
-      { isolationLevel: 'repeatable read' }, { isolationLevel: 'repeatable read' },
-    ]);
+  });
+
+  it.each([ENGINE_GROK, ENGINE_KIMI] as const)('initializes %s once when two requests provision it together', async (engine) => {
+    const db = createDbFake();
+    const service = new ModelDefaultsService(db as never);
+    const ensure = () => engine === ENGINE_GROK ? service.ensureGrokDefaults() : service.ensureKimiDefaults();
+    expect((await Promise.all([ensure(), ensure()])).sort()).toEqual([false, true]);
+    expect(db.tables.get(clientConfigDocuments)).toHaveLength(1);
   });
 
   it('preserves existing Grok policy and does not initialize from another engine document', async () => {
@@ -112,6 +117,7 @@ describe('ModelDefaultsService', () => {
     const rows = db.tables.get(clientConfigDocuments)!;
     const existingGrok = rows.find(row => row.engine === ENGINE_GROK)!;
     existingGrok.settings = { model: 'grok-4.5', reasoning_effort: 'low', orchestrator_mcp_enabled: false };
+    db.syncOwner();
     const before = structuredClone(rows);
     expect(await service.ensureGrokDefaults()).toBe(false);
     expect(db.tables.get(clientConfigDocuments)).toEqual(before);

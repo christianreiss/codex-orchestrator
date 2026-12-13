@@ -1,8 +1,7 @@
-import { desc, eq } from 'drizzle-orm';
 import type { RouteContext } from '../../routes/index.js';
 import type { CompanionToolsDeps } from '../../routes/companion/tools.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
-import { agentScheduleRuns, hostDaemonSessions } from '../../db/schema.js';
+import { agentScheduleRuns } from '../../db/schema.js';
 import { ForbiddenError } from '../../http/errors.js';
 import { wsPublisher } from '../../ws/publisher.js';
 import type { CompanionDevices } from './devices.js';
@@ -28,7 +27,7 @@ export function companionToolsDeps(ctx: RouteContext, devices: CompanionDevices,
   const schedules = new SchedulesService(ctx.db, ctx.keyring);
   const settings = new SettingsService(ctx.db);
   const director = new GitDirectorService({
-    notifications: new GitDirectorNotifications(messaging, ctx.env.AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS),
+    notifications: new GitDirectorNotifications(messaging),
     db: ctx.db,
     settings,
     freshSeconds: ctx.env.AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS,
@@ -47,10 +46,8 @@ export function companionToolsDeps(ctx: RouteContext, devices: CompanionDevices,
     daemon,
     async ownSession(id, userId) {
       const owner = ownerRuntimeFor(ctx.db);
-      owner?.assertOwner();
-      const row = owner
-        ? owner.state.snapshot().table('hostDaemonSessions').get(id)
-        : (await ctx.db.select().from(hostDaemonSessions).where(eq(hostDaemonSessions.id, id)))[0];
+      owner.assertOwner();
+      const row = owner.state.snapshot().table('hostDaemonSessions').get(id);
       if (!row) return null;
       if (row.owner !== `admin:${userId}`)
         throw new ForbiddenError('This remote conversation belongs to another operator');
@@ -62,26 +59,12 @@ export function companionToolsDeps(ctx: RouteContext, devices: CompanionDevices,
       async lastRuns(ids) {
         const out = new Map<string, Record<string, unknown>>();
         const owner = ownerRuntimeFor(ctx.db);
-        if (owner) {
-          owner.assertOwner();
-          const table = owner.state.snapshot().table('agentScheduleRuns');
-          for (const id of ids) {
-            const latest = [...table.by('scheduleId', id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-            if (latest) out.set(id, runView(latest));
-          }
-          return out;
+        owner.assertOwner();
+        const table = owner.state.snapshot().table('agentScheduleRuns');
+        for (const id of ids) {
+          const latest = [...table.by('scheduleId', id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+          if (latest) out.set(id, runView(latest));
         }
-        await Promise.all(
-          ids.map(async (id) => {
-            const [latest] = await ctx.db
-              .select()
-              .from(agentScheduleRuns)
-              .where(eq(agentScheduleRuns.scheduleId, id))
-              .orderBy(desc(agentScheduleRuns.createdAt))
-              .limit(1);
-            if (latest) out.set(id, runView(latest));
-          }),
-        );
         return out;
       },
       get: (id) => schedules.get(id),

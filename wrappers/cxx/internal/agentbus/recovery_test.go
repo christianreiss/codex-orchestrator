@@ -277,13 +277,11 @@ func TestPortalClosureReleasesGateForPeerReception(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	var claims atomic.Int32
-	client := &sessionClient{id: "session", http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	client := &sessionClient{id: "session", socket: receiverStateSocket(t, nil, "peer"), http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		body := `{"native_session_id":"native"}`
 		switch {
 		case strings.HasSuffix(req.URL.Path, "/register"):
-			body = `{"sources":["peer"]}`
-		case strings.HasSuffix(req.URL.Path, "/heartbeat"):
-			body = `{"receiver":{"sources":[{"source":"peer"}]}}`
+			body = `{"sources":["peer"],"capabilities":{"control_state_protocol":1}}`
 		case strings.HasSuffix(req.URL.Path, "/claim"):
 			claims.Add(1)
 			cancel()

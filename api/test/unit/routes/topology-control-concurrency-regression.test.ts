@@ -7,7 +7,9 @@ import { envelopePlugin } from '../../../src/http/plugins/envelope.js';
 import { requestIdPlugin } from '../../../src/http/plugins/request-id.js';
 import { registerAdminTopologyRoutes } from '../../../src/routes/admin/topology/index.js';
 import { communicatorRegistry } from '../../../src/services/topology/communicator-registry.js';
+import { adminEvents } from '../../../src/db/schema.js';
 import { registerCapabilityStack } from '../../helpers/capability-stack.js';
+import { memoryOwner, persisted, type MemoryOwner } from '../../helpers/memory-owner.js';
 
 // Pause the first topology read: two real HTTP requests overlap while the first
 // operation is pending. The registry, route and audit writer remain real.
@@ -23,7 +25,8 @@ vi.mock('../../../src/services/topology/service.js', () => ({
   },
 }));
 
-const audits: Array<Record<string, unknown>> = [];
+let memory: MemoryOwner;
+const audits = () => persisted(memory.fake, adminEvents);
 let app: FastifyInstance;
 let unblock: () => void;
 let entered: Promise<void>;
@@ -44,7 +47,7 @@ const post = (id: string, key: string, action = 'disconnect') => app.inject({
 const body = (response: { json(): any }) => response.json().data ?? response.json();
 
 beforeEach(async () => {
-  audits.length = 0;
+  memory = memoryOwner();
   requestsStarted = 0;
   communicatorRegistry.reset();
   projection.pending = new Promise<void>((resolve) => { unblock = resolve; });
@@ -56,7 +59,7 @@ beforeEach(async () => {
   await app.register(envelopePlugin);
   await registerCapabilityStack(app, { role: 'owner', userId: 7 });
   await registerAdminTopologyRoutes(app, {
-    db: { insert: () => ({ values: async (row: Record<string, unknown>) => { audits.push(row); } }) } as never,
+    db: memory.db,
     env: {} as never, keyring: {} as never,
   });
   await app.ready();
@@ -64,6 +67,7 @@ beforeEach(async () => {
 afterEach(async () => {
   unblock();
   await app.close();
+  memory.close();
   communicatorRegistry.reset();
 });
 
@@ -94,7 +98,7 @@ describe('topology concurrent control idempotency', () => {
     unblock();
     const [a, again] = await Promise.all([first, retry]);
     await Promise.all(others);
-    const sameKeyAudits = audits.filter((row) => (row.payload as { client_message_id?: string }).client_message_id === key);
+    const sameKeyAudits = audits().filter((row) => (row.payload as { client_message_id?: string }).client_message_id === key);
     expect([a.statusCode, again.statusCode]).toEqual([200, 200]);
     expect(target.close).toHaveBeenCalledTimes(1);
     expect(sameKeyAudits).toHaveLength(1);
@@ -106,7 +110,7 @@ describe('topology concurrent control idempotency', () => {
     const responses = await overlap(target.id, target.id, randomUUID());
     expect(responses.map((r) => r.statusCode)).toEqual([200, 200]);
     expect(target.close).toHaveBeenCalledTimes(1);
-    expect(audits).toHaveLength(1);
+    expect(audits()).toHaveLength(1);
     expect(responses.map((r) => body(r).replayed).sort()).toEqual([false, true]);
   });
 
@@ -118,7 +122,7 @@ describe('topology concurrent control idempotency', () => {
     expect(first.close).toHaveBeenCalledTimes(1);
     expect(other.close).not.toHaveBeenCalled();
     expect(communicatorRegistry.has(other.id)).toBe(true);
-    expect(audits).toHaveLength(1);
+    expect(audits()).toHaveLength(1);
   });
 });
 
@@ -170,7 +174,7 @@ describe('topology concurrent terminate idempotency', () => {
     const responses = await overlap(target.id, target.id, randomUUID(), 'terminate');
     expect(responses.map((r) => r.statusCode)).toEqual([200, 200]);
     expect(target.send).toHaveBeenCalledTimes(1);
-    expect(audits).toHaveLength(1);
+    expect(audits()).toHaveLength(1);
     expect(responses.map((r) => body(r).replayed).sort()).toEqual([false, true]);
   });
 
@@ -182,7 +186,7 @@ describe('topology concurrent terminate idempotency', () => {
     expect(first.send).toHaveBeenCalledTimes(1);
     expect(other.send).not.toHaveBeenCalled();
     expect(communicatorRegistry.has(other.id)).toBe(true);
-    expect(audits).toHaveLength(1);
+    expect(audits()).toHaveLength(1);
   });
 });
 
@@ -195,7 +199,7 @@ describe('cross-action reuse and stale topology selection', () => {
     const responses = await overlap(target.id, target.id, randomUUID(), action, secondAction);
     expect(responses.map((r) => r.statusCode)).toEqual([200, 409]);
     expect(target.close.mock.calls.length + target.send.mock.calls.length).toBe(1);
-    expect(audits).toHaveLength(1);
+    expect(audits()).toHaveLength(1);
   });
 
   it.each([
@@ -209,7 +213,7 @@ describe('cross-action reuse and stale topology selection', () => {
     expect(other.close).not.toHaveBeenCalled();
     expect(other.send).not.toHaveBeenCalled();
     expect(communicatorRegistry.has(other.id)).toBe(true);
-    expect(audits).toHaveLength(1);
+    expect(audits()).toHaveLength(1);
   });
 
   it.each(['disconnect', 'terminate'])('does not act on a successor when the selected %s socket disappeared', async (action) => {
@@ -221,7 +225,7 @@ describe('cross-action reuse and stale topology selection', () => {
     expect(successor.send).not.toHaveBeenCalled();
     expect(successor.close).not.toHaveBeenCalled();
     expect(communicatorRegistry.has(successor.id)).toBe(true);
-    expect(audits).toHaveLength(0);
+    expect(audits()).toHaveLength(0);
   });
 
   it.each(['disconnect', 'terminate'])('rejects a stale host/user expectation for %s without dispatch', async (action) => {
@@ -232,6 +236,6 @@ describe('cross-action reuse and stale topology selection', () => {
     expect(target.send).not.toHaveBeenCalled();
     expect(target.close).not.toHaveBeenCalled();
     expect(communicatorRegistry.has(target.id)).toBe(true);
-    expect(audits).toHaveLength(0);
+    expect(audits()).toHaveLength(0);
   });
 });

@@ -8,7 +8,7 @@ export class CompanionChanges {
   private readonly listeners = new Set<() => void>();
   private readonly unsubscribe: () => void;
   private readonly unsubscribeState?: () => void;
-  constructor(owner?: OwnerRuntime) {
+  constructor(owner: OwnerRuntime) {
     this.unsubscribe = wsPublisher.subscribe((event) => {
       if (/^agent_portal\./.test(event.type)) {
         this.source++;
@@ -16,19 +16,17 @@ export class CompanionChanges {
       } else if (/^(companion\.|user\.|admin\.user\.|settings\.|host\.|engine\.)/.test(event.type))
         this.wake();
     });
-    if (owner) {
-      let previous = owner.state.snapshot();
-      this.unsubscribeState = owner.state.subscribe((next) => {
-        const changed = ['adminUsers', 'companionDevices', 'versions', 'hosts'].some((name) => {
-          const table = name as 'adminUsers' | 'companionDevices' | 'versions' | 'hosts';
-          return next.table(table) !== previous.table(table);
-        });
-        // The owned path announces a new transcript event by its event head, not by a publish.
-        if (next.setting('owner_portal_event_id') !== previous.setting('owner_portal_event_id')) this.source++;
-        previous = next;
-        if (changed) this.wake();
+    let previous = owner.state.snapshot();
+    this.unsubscribeState = owner.state.subscribe((next) => {
+      const changed = ['adminUsers', 'companionDevices', 'versions', 'hosts'].some((name) => {
+        const table = name as 'adminUsers' | 'companionDevices' | 'versions' | 'hosts';
+        return next.table(table) !== previous.table(table);
       });
-    }
+      // The owned path announces a new transcript event by its event head, not by a publish.
+      if (next.setting('owner_portal_event_id') !== previous.setting('owner_portal_event_id')) this.source++;
+      previous = next;
+      if (changed) this.wake();
+    });
   }
   private wake() {
     this.revision++;

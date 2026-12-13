@@ -93,10 +93,6 @@ export class KeyCooldowns {
     }
     return at;
   }
-
-  clear(id: number): void {
-    this.until.delete(id);
-  }
 }
 
 /** A key as the order sees it: its manual position and its monthly credit, if any. */

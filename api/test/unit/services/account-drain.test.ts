@@ -6,7 +6,7 @@ import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
 import { AccountSwitchService } from '../../../src/services/account-switch.js';
 import { DEFAULT_ACCOUNT_POLICY, drainPulls, liveSwitchKey, readAccountPolicy, switchUrgent, writeAccountPolicy, writeLiveSwitch } from '../../../src/services/account-policy.js';
 import { accountDrainKey, parseDrain } from '../../../src/services/account-drain/store.js';
-import { autoDrainCandidate, drainView, drainViews, settleDrains, startAccountDrain, startAutoDrain, startDrain, stopDrain, type DrainAccount } from '../../../src/services/account-drain.js';
+import { autoDrainCandidate, drainView, drainViews, settleDrains, startAccountDrain, startAutoDrain, stopDrain, type DrainAccount } from '../../../src/services/account-drain.js';
 import { autoDrainKey } from '../../../src/services/account-policy.js';
 import type { StoredDrain } from '../../../src/services/account-drain/store.js';
 import { recordQuotaExhaustion } from '../../../src/services/quota-exhaustion.js';
@@ -88,11 +88,12 @@ async function start(f: Fixture, input: { target_percent?: number; id?: number; 
   const engine = input.engine ?? 'claude';
   const switches = new AccountSwitchService(f.db, f.keyring);
   const id = input.id ?? B;
-  return startDrain(f.db, {
+  const { drain } = await startAccountDrain(f.db, {
     engine, accountId: id, account: (await switches.pool(engine)).find((a) => a.id === id),
     policy: await readAccountPolicy(f.db, engine), limitPercent: 95,
     target_percent: input.target_percent, overdrive: input.overdrive, actor: 'operator@example.test',
   });
+  return drain;
 }
 
 async function setWeekly(f: Fixture, snapshotId: number, weekly: number, weeklyReset?: string) {

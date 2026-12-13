@@ -6,6 +6,7 @@ import { registerWatchdogRoutes } from '../../../src/routes/watchdogs.js';
 import { WatchdogsService } from '../../../src/services/watchdogs.js';
 import { ForbiddenError } from '../../../src/http/errors.js';
 import type { RouteContext } from '../../../src/routes/index.js';
+import { createDbFake } from '../../helpers/db-fake.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
 // The stream waits 15 s between frames. Record that wait and shorten it; every
@@ -30,18 +31,22 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((a) => a.close()));
   vi.restoreAllMocks();
 });
+type Snapshot = Awaited<ReturnType<WatchdogsService['snapshot']>>;
+/** What a session without a watchdog reads. */
+const quiet = (): Snapshot => ({
+  server_time: new Date().toISOString(),
+  watchdog: null,
+  supervisor: false,
+  progress_timeout_seconds: null,
+  terminate_requested: false,
+  binding_generation: 1,
+  failure_account_v1: true,
+  watchdog_observation_v1: true,
+});
 async function fixture() {
   const read = vi.spyOn(WatchdogsService.prototype, 'snapshot').mockImplementation(async (_id, token) => {
     if (token !== 'bridge') throw new ForbiddenError('Invalid bridge', 'watchdog_bridge_invalid');
-    return {
-      server_time: new Date().toISOString(),
-      watchdog: null,
-      progress_timeout_seconds: null,
-      terminate_requested: false,
-      binding_generation: 1,
-      failure_account_v1: true as const,
-      watchdog_observation_v1: true as const,
-    };
+    return quiet();
   });
   const app = Fastify({ logger: false });
   apps.push(app);
@@ -50,7 +55,7 @@ async function fixture() {
   app.addHook('onRequest', async (_req, reply) => {
     raw = reply.raw;
   });
-  await registerWatchdogRoutes(app, { db: {}, keyring: testKeyring(), env: loadTestEnv() } as RouteContext);
+  await registerWatchdogRoutes(app, { db: createDbFake(), keyring: testKeyring(), env: loadTestEnv() } as unknown as RouteContext);
   const origin = await app.listen({ host: '127.0.0.1', port: 0 });
   return { app, origin, read, raw: () => raw };
 }
@@ -96,37 +101,21 @@ describe('Watchdog real HTTP keep-alives', () => {
   });
   it('drains during shutdown, even with a snapshot read pending', async () => {
     const f = await fixture();
-    let resolveRead!: (v: any) => void;
-    f.read.mockResolvedValueOnce({
-      server_time: new Date().toISOString(),
-      watchdog: null,
-      progress_timeout_seconds: null,
-      terminate_requested: false,
-      binding_generation: 1,
-      failure_account_v1: true as const,
-      watchdog_observation_v1: true as const,
-    });
+    let resolveRead!: (v: Snapshot) => void;
+    f.read.mockResolvedValueOnce(quiet());
     f.read.mockImplementationOnce(() => new Promise((resolve) => (resolveRead = resolve)));
     const s = await open(f.origin);
     await vi.waitFor(() => expect(resolveRead).toBeTypeOf('function'));
     const write = vi.spyOn(f.raw(), 'write');
     expect(await Promise.race([f.app.close().then(() => true), delay(750).then(() => false)])).toBe(true);
-    resolveRead({ server_time: new Date().toISOString(), watchdog: null });
+    resolveRead(quiet());
     await delay(20);
     expect(write).not.toHaveBeenCalled();
     expect(s.response.complete).toBe(true);
   });
   it('ends a stream when authorization is revoked on the next read', async () => {
     const f = await fixture();
-    f.read.mockImplementationOnce(async () => ({
-      server_time: new Date().toISOString(),
-      watchdog: null,
-      progress_timeout_seconds: null,
-      terminate_requested: false,
-      binding_generation: 1,
-      failure_account_v1: true as const,
-      watchdog_observation_v1: true as const,
-    }));
+    f.read.mockImplementationOnce(async () => quiet());
     f.read.mockRejectedValueOnce(new ForbiddenError('revoked'));
     const s = await open(f.origin);
     await vi.waitFor(() => expect(s.response.complete).toBe(true));

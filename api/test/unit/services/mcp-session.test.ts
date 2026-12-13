@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hosts, mcpSessionTokens } from '../../../src/db/schema.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { McpSessionService } from '../../../src/services/mcp-session.js';
 import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
+import { storedRow } from '../../helpers/owner-rows.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 /**
  * `/mcp` checks this bearer token ahead of the host api key, so three gates
@@ -20,29 +21,22 @@ type Row = Record<string, unknown>;
 interface Harness {
   db: DbFake;
   service: McpSessionService;
-  selects: () => number;
 }
 
 function setup(opts: { tokens?: Row[]; hosts?: Row[] } = {}): Harness {
-  const db = createDbFake();
-  if (opts.tokens) db.tables.set(mcpSessionTokens, opts.tokens);
-  if (opts.hosts) db.tables.set(hosts, opts.hosts);
-
-  let selects = 0;
-  const counting = {
-    ...db,
-    select: (fields?: unknown) => {
-      selects += 1;
-      return db.select(fields);
-    },
-  };
-  return { db, service: new McpSessionService(counting as never), selects: () => selects };
+  const db = createDbFake(
+    new Map<unknown, Row[]>([
+      [mcpSessionTokens, opts.tokens ?? []],
+      [hosts, opts.hosts ?? [hostRow()]],
+    ]),
+  );
+  return { db, service: new McpSessionService(db as never) };
 }
 
 function tokenRow(over: Row = {}): Row {
   return {
     id: 1,
-    token: sha256(TOKEN),
+    token: sha256Hex(TOKEN),
     tokenEnc: null,
     hostId: 7,
     expiresAt: EIGHT_HOURS_ON,
@@ -53,17 +47,8 @@ function tokenRow(over: Row = {}): Row {
   };
 }
 
-function hostRow(over: Row = {}): Row {
-  return {
-    id: 7,
-    fqdn: 'host.example',
-    apiKey: 'k'.repeat(64),
-    apiKeyHash: null,
-    apiKeyEnc: null,
-    status: 'active',
-    secure: 1,
-    ...over,
-  };
+function hostRow(): Row {
+  return storedRow(hosts, { id: 7, fqdn: 'host.example', apiKey: 'k'.repeat(64), status: 'active' });
 }
 
 beforeEach(() => {
@@ -86,7 +71,7 @@ describe('mcp-session: issue', () => {
     expect(db.inserts).toHaveLength(1);
     expect(db.inserts[0]!.table).toBe(mcpSessionTokens);
     const stored = db.tables.get(mcpSessionTokens)![0]!;
-    expect(stored.token).toBe(sha256(out.token));
+    expect(stored.token).toBe(sha256Hex(out.token));
     expect(stored.token).not.toBe(out.token);
     expect(stored.tokenEnc).toBeNull();
     expect(stored.hostId).toBe(7);
@@ -113,10 +98,9 @@ describe('mcp-session: issue', () => {
 });
 
 describe('mcp-session: verify', () => {
-  it('rejects an empty token without querying the db', async () => {
-    const { service, selects } = setup({ tokens: [tokenRow()], hosts: [hostRow()] });
+  it('rejects an empty token', async () => {
+    const { service } = setup({ tokens: [tokenRow()], hosts: [hostRow()] });
     expect(await service.verify('')).toBeNull();
-    expect(selects()).toBe(0);
   });
 
   it('rejects a token whose hash is not stored', async () => {
@@ -125,13 +109,12 @@ describe('mcp-session: verify', () => {
     expect(db.updates).toHaveLength(0);
   });
 
-  it('rejects an expired row without looking up the host', async () => {
-    const { service, db, selects } = setup({
+  it('rejects an expired row', async () => {
+    const { service, db } = setup({
       tokens: [tokenRow({ expiresAt: '2026-07-28T20:59:59Z' })],
       hosts: [hostRow()],
     });
     expect(await service.verify(TOKEN)).toBeNull();
-    expect(selects()).toBe(1);
     expect(db.updates).toHaveLength(0);
   });
 
@@ -150,21 +133,19 @@ describe('mcp-session: verify', () => {
     expect(db.updates).toHaveLength(0);
   });
 
-  it('returns the host and stamps last_used_at on the matching token id', async () => {
-    const host = hostRow();
-    const other = tokenRow({ id: 2, token: sha256('other'), hostId: 9 });
-    const { service, db } = setup({ tokens: [tokenRow(), other], hosts: [host] });
+  it('returns the host of the matching token, without its key and without a write', async () => {
+    const other = tokenRow({ id: 2, token: sha256Hex('other'), hostId: 9 });
+    const { service, db } = setup({ tokens: [tokenRow(), other] });
 
-    expect(await service.verify(TOKEN)).toEqual(host);
+    const verified = await service.verify(TOKEN);
+    expect(verified).toMatchObject({ id: 7, fqdn: 'host.example', status: 'active' });
+    expect(JSON.stringify(verified)).not.toContain('k'.repeat(64));
+    expect(db.updates).toEqual([]);
+  });
 
-    expect(db.updates).toHaveLength(1);
-    expect(db.updates[0]!.table).toBe(mcpSessionTokens);
-    expect(db.updates[0]!.set).toEqual({ lastUsedAt: NOW, updatedAt: NOW });
-
-    const [used, untouched] = db.tables.get(mcpSessionTokens)!;
-    expect(used!.lastUsedAt).toBe(NOW);
-    expect(used!.updatedAt).toBe(NOW);
-    expect(untouched!.lastUsedAt).toBeNull();
-    expect(untouched!.updatedAt).toBe('2026-07-28T18:00:00Z');
+  it('refuses to mint a token for a host that is gone', async () => {
+    const { service, db } = setup({ hosts: [] });
+    await expect(service.issue(7)).rejects.toMatchObject({ status: 401 });
+    expect(db.tables.get(mcpSessionTokens)).toEqual([]);
   });
 });

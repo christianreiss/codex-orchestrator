@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, onTestFinished } from 'vitest';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { getTestDb } from '../../helpers/test-db.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 import { splitSqlStatements } from '../../../src/db/migration-sql.js';
 import { ClientConfigService } from '../../../src/services/client-config.js';
 import { claudeFastModeCases } from '../../fixtures/claude-fast-mode-cases.js';
@@ -26,7 +27,9 @@ describe.skipIf(!handle)('Opus 4.8 fast-mode migration (0122)', () => {
       );
       caseIds.push(row.insertId); ids.push(row.insertId);
     }
-    const service = new ClientConfigService(handle!.db);
+    const owner = await sqlOwner(handle!.db);
+    onTestFinished(() => owner.close());
+    const service = new ClientConfigService(owner.db);
     const current = await service.adminFetch('claude');
     expect(current).toMatchObject({ content: body, sha256, settings: { model: 'claude-opus-5-5', native_settings: { fastMode: false } } });
     for (const [, settings, deprecated] of claudeFastModeCases) {
@@ -98,7 +101,9 @@ describe.skipIf(!handle)('Opus 4.8 fast-mode migration (0122)', () => {
       ['claude', JSON.stringify(settings), body, sha256, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z'],
     );
     ids.push(insert.insertId);
-    const service = new ClientConfigService(handle!.db);
+    const owner = await sqlOwner(handle!.db);
+    onTestFinished(() => owner.close());
+    const service = new ClientConfigService(owner.db);
     const current = await service.adminFetch('claude');
     expect(current).toMatchObject({ revision: String(insert.insertId), content: body, sha256,
       settings: { model: 'claude-opus-4-8', native_settings: { fastMode: false, language: 'de' } } });

@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { eq } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { agentTransfers, agentTransferEvents, type AgentTransfer } from '../../db/schema.js';
 import {
@@ -24,7 +23,6 @@ export async function transferCommand<T>(
   run: () => Promise<T>,
 ): Promise<T> {
   const owner = ownerRuntimeFor(db);
-  if (!owner) throw new Error('Transfer owner unavailable');
   if (current.getStore()) throw new Error('Nested transfer command');
   const after: Array<() => void> = [];
   const result = await mutateOwnerState(owner, {
@@ -44,9 +42,8 @@ function scope(db: object) {
   if (value && ownerRuntimeFor(db) !== value.owner) throw new Error('Transfer owner mismatch');
   return value;
 }
-export function transferRows(db: object): readonly Readonly<AgentTransfer>[] | undefined {
+export function transferRows(db: object): readonly Readonly<AgentTransfer>[] {
   const owner = ownerRuntimeFor(db);
-  if (!owner) return undefined;
   owner.assertOwner();
   return (
     scope(db)?.context.draft.table('agentTransfers') ?? owner.state.snapshot().table('agentTransfers')
@@ -65,8 +62,7 @@ export async function insertTransfer(db: Database, row: typeof agentTransfers.$i
     });
     return;
   }
-  if (ownerRuntimeFor(db)) throw new Error('Transfer insert requires a domain command');
-  await db.insert(agentTransfers).values(row);
+  throw new Error('Transfer insert requires a domain command');
 }
 export async function updateTransfer(db: Database, id: string, patch: Partial<AgentTransfer>) {
   const value = scope(db);
@@ -74,8 +70,7 @@ export async function updateTransfer(db: Database, id: string, patch: Partial<Ag
     stageUpdate(value.context, 'agentTransfers', id, patch);
     return;
   }
-  if (ownerRuntimeFor(db)) throw new Error('Transfer update requires a domain command');
-  await db.update(agentTransfers).set(patch).where(eq(agentTransfers.id, id));
+  throw new Error('Transfer update requires a domain command');
 }
 export async function transferEvent(db: Database, row: typeof agentTransferEvents.$inferInsert) {
   const value = scope(db);
@@ -85,14 +80,11 @@ export async function transferEvent(db: Database, row: typeof agentTransferEvent
     });
     return;
   }
-  if (ownerRuntimeFor(db)) {
-    await transferCommand(db, 'transfer.audit', { id: row.transferId, action: row.action }, async () => {
-      await transferEvent(db, row);
-      return null;
-    });
-    return;
-  }
-  await db.insert(agentTransferEvents).values(row);
+  await transferCommand(db, 'transfer.audit', { id: row.transferId, action: row.action }, async () => {
+    await transferEvent(db, row);
+    return null;
+  });
+  return;
 }
 export function transferNotify(db: object, notify: () => void) {
   const value = scope(db);

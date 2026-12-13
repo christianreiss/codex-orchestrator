@@ -132,6 +132,7 @@ type Session struct {
 	nativeState   *communicator.StateClient
 	stateUsed     bool
 	stateReady    chan struct{}
+	stateRefused  chan struct{}
 	claimsChanged chan struct{}
 	activeClaims  map[string]bool
 	scopeContext  json.RawMessage
@@ -473,8 +474,13 @@ func (s *Session) startHeartbeat(parent context.Context, interval time.Duration)
 			wasPending := s.pendingRegistration
 			s.mu.Unlock()
 			attached := time.Now()
-			_ = s.consumeState(ctx)
+			stateErr := s.consumeState(ctx)
 			_, _, _, stateUsed := s.stateView()
+			if !stateUsed && errors.Is(stateErr, communicator.ErrStateUnsupported) {
+				fmt.Fprintln(os.Stderr, "cxx agent portal:", stateErr)
+				s.refuseState()
+				return
+			}
 			if stateUsed {
 				// The state stream reports a refused credential only as an
 				// unavailable stream. A stream that keeps failing gets an HTTP

@@ -1,10 +1,7 @@
 import type { FastifyRequest } from 'fastify';
-import { and, eq } from 'drizzle-orm';
-import { hosts } from '../../../db/schema.js';
 import type { RouteContext } from '../../index.js';
 import type { Capability } from '../../../security/capabilities.js';
 import { ownerRuntimeFor } from '../../../control-plane/state/runtime.js';
-import { visibleHost } from '../../../services/internal-hosts.js';
 import { readFleetEngineState } from '../../../services/engine-switch.js';
 import { InsecureWindowAdminService } from '../../../services/insecure-window-admin.js';
 import { makeAdminEventsWriter } from '../../../services/admin-events-writer.js';
@@ -75,7 +72,7 @@ export function createStartersReader(ctx: RouteContext, log: FastifyRequest['log
         await insecure.sweepIfLapsed();
         const window = await insecure.fleetWindowState();
         const owner = ownerRuntimeFor(ctx.db);
-        const rows = owner ? owner.state.snapshot().hosts.all().filter((h) => h.internalRole === null) : await ctx.db.select().from(hosts).where(and(visibleHost, eq(hosts.secure, 0)));
+        const rows = owner.state.snapshot().hosts.all().filter((h) => h.internalRole === null);
         const open = rows
           .filter((h) => h.secure !== 1)
           .map((h) => ({ secure: false, insecure_enabled_until: h.insecureEnabledUntil ? new Date(h.insecureEnabledUntil).toISOString() : null }));

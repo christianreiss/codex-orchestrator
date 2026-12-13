@@ -3,7 +3,7 @@ import { projectRoomEventDeletion } from '../src/control-plane/state/room-heads.
 import { ownerPresence } from '../src/control-plane/presence.js';
 import { mutateOwnerState } from '../src/control-plane/state/runtime.js';
 import { AgentMessagingGroups } from '../src/services/agent-messaging/groups.js';
-import { ownedAddress, ownedBridge, requireOwnedMessaging } from '../src/control-plane/state/messaging.js';
+import { ownedAddress, requireOwnedMessaging } from '../src/control-plane/state/messaging.js';
 import { AdminMemoryLifecycle } from '../src/services/admin-memory-lifecycle.js';
 import { withNativePrincipal } from '../src/control-plane/state/native-principal.js';
 import { ProjectBoardService } from '../src/services/project-board.js';
@@ -19,27 +19,16 @@ import type { Host } from '../src/db/schema.js';
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../src/db/schema.js';
-import type { Database } from '../src/db/client.js';
 import { OWNED_TABLE_NAMES, type StateSeed } from '../src/control-plane/state/catalog.js';
-import { CommandExecutor } from '../src/control-plane/commands.js';
-import type { PersistenceTransaction } from '../src/control-plane/persistence.js';
-import { DeadlineQueue } from '../src/control-plane/deadlines.js';
-import { ConnectionPresence, bindOwnerPresence } from '../src/control-plane/presence.js';
-import {
-  OwnerStateStore,
-  OwnerStateSnapshot,
-  type PreparedOwnerState,
-} from '../src/control-plane/state/store.js';
-import { bindOwnerRuntime, type OwnerRuntime } from '../src/control-plane/state/runtime.js';
 import { AgentPolicyProfilesService } from '../src/services/agent-policy-profiles.js';
 import { SkillsService } from '../src/services/skills.js';
 import { HostSkillsService } from '../src/services/host-skills.js';
 import { ClaudeArtifactsService } from '../src/services/claude-artifacts.js';
 import { AgentCoordination } from '../src/services/agent-coordination/index.js';
 import type { AgentMessagingService } from '../src/services/agent-messaging.js';
-import { sha256 } from '../src/security/hash.js';
-import { createDbFake } from './helpers/db-fake.js';
 import { loadTestEnv, testKeyring } from './helpers/test-keyring.js';
+import { memoryOwner } from './helpers/memory-owner.js';
+import { sha256Hex } from '../src/security/hash.js';
 
 const closers: Array<() => void> = [];
 afterEach(() => {
@@ -82,8 +71,8 @@ function setup(extra: StateSeed = {}) {
         workspace: null,
         launchName: 'Fixture',
         bindingGeneration: 1,
-        bridgeTokenHash: sha256(token),
-        hostAuthFingerprint: sha256(key),
+        bridgeTokenHash: sha256Hex(token),
+        hostAuthFingerprint: sha256Hex(key),
         bridgeExpiresAt: '2099-01-01T00:00:00Z',
         endedAt: null,
         upstreamSessionId: null,
@@ -104,55 +93,9 @@ function setup(extra: StateSeed = {}) {
       },
     ],
   };
-  const fake = createDbFake(
-    new Map(
-      Object.entries(seed).map(([name, rows]) => [
-        (schema as unknown as Record<string, unknown>)[name],
-        structuredClone([...rows]),
-      ]),
-    ),
-  );
-  const db = fake as unknown as Database,
-    select = vi.spyOn(fake, 'select');
-  const state = new OwnerStateStore(
-    new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed as unknown as StateSeed),
-  );
-  const deadlines = new DeadlineQueue((error) => {
-    throw error;
-  });
-  closers.push(() => deadlines.close());
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(error) {
-      throw error;
-    },
-    committed() {},
-    notificationError(error) {
-      throw error;
-    },
-    persistence: {
-      async receipt() {
-        return undefined;
-      },
-      async transaction(run) {
-        await run(fake as unknown as PersistenceTransaction);
-      },
-      async record() {},
-    },
-  });
-  const owner: OwnerRuntime = {
-    state,
-    deadlines,
-    assertOwner() {},
-    execute: (command) => executor.execute(command),
-  };
-  bindOwnerRuntime(db, owner);
-  const presence = new ConnectionPresence((error) => {
-    throw error;
-  });
-  bindOwnerPresence(owner, presence);
-  closers.push(() => presence.close());
+  const { db, fake, owner, state, presence, close } = memoryOwner(seed as unknown as Record<string, Record<string, unknown>[]>);
+  closers.push(close);
+  const select = vi.spyOn(fake, 'select');
   const attach = (native = instance) =>
     presence.attach({
       connectionId: randomUUID(),
@@ -406,10 +349,10 @@ describe('owner canonical content metadata', () => {
     await projects.upsertMemory(slug, {
       key: 'release', content, tags: ['Release'], metadata: { area: 'api' },
     }, host);
-    const get = () => projects.getMemory(slug, 'release', host);
+    const get = () => projects.getMemory(slug, 'release');
     const initial = await get();
-    expect(initial).toMatchObject({ memory: { sha256: sha256(content) } });
-    const replace = (old_text: string, new_text: string, expected_sha256 = sha256(content)) =>
+    expect(initial).toMatchObject({ memory: { sha256: sha256Hex(content) } });
+    const replace = (old_text: string, new_text: string, expected_sha256 = sha256Hex(content)) =>
       projects.replaceMemory(slug, { key: 'release', old_text, new_text, expected_sha256 }, host);
 
     await expect(replace('missing', 'ignored')).rejects.toMatchObject({ code: 'validation_failed' });
@@ -427,7 +370,7 @@ describe('owner canonical content metadata', () => {
     expect(winner.tags).toEqual(['Release']);
     expect(winner.metadata).toEqual({ area: 'api' });
     expect(succeeded?.value).toEqual({
-      project: slug, id: 'release', status: 'updated', replacements: 1, sha256: sha256(winner.content),
+      project: slug, id: 'release', status: 'updated', replacements: 1, sha256: sha256Hex(winner.content),
     });
     expect(h.state.snapshot().table('coordProjects').get(42)?.latestEventSeq).toBe(2);
     expect(h.select).not.toHaveBeenCalled();
@@ -459,22 +402,7 @@ describe('owner canonical content metadata', () => {
     expect(await board.todoRowsFor(42)).toHaveLength(1);
     expect(h.select).not.toHaveBeenCalled();
     await board.todoUpdate('owner-project', 1, { title: 'Updated', detail: 'Updated task' }, 1);
-    await board.todoDelete('owner-project', 1, 1);
-    expect(await board.todoRowsFor(42)).toHaveLength(0);
-  });
-  it.each([['timed', true], ['timed', false], ['connection', true]] as const)('keeps persisted %s board ownership semantics after restart (expired=%s)', async (mode, expired) => {
-    const now = new Date().toISOString(), h = setup({ coordProjects: [{ id: 42, slug: 'owner-project', aboutJson: { title: 'Owner' }, rosterMarkdown: '', latestEventSeq: 0, createdAt: now, updatedAt: now, archivedAt: null }] } as unknown as StateSeed);
-    const board = new ProjectBoardService({ db: h.db, projects: new HostProjectsService(h.db) });
-    await board.todoCreate('owner-project', { title: 'Legacy', detail: 'Task' }, 1);
-    const card = h.state.snapshot().table('coordProjectCards').all()[0]!;
-    await mutateOwnerState(h.owner, { kind: 'test.legacy-board-claim', payload: {}, prepare(ctx) {
-      ctx.draft.upsert('coordProjectCards', { ...card, claimRole: 'code', claimedByHostId: 1, claimedByUsername: 'old-owner', claimedAt: '2026-01-01T00:00:00Z', claimExpiresAt: expired ? '2026-01-01T00:30:00Z' : '2099-01-01T00:30:00Z', claimReleasedAt: null, claimOwnershipMode: mode, claimUncertaintyReason: 'owner_restart' }); return null;
-    } });
-    const result = await withNativePrincipal({ sessionId: h.sessionId, bridgeToken: h.token }, () => board.claimCard({ slug: 'owner-project', card: 1, role: 'code', username: 'root', worktree_path: '/repo' }, { id: 1 } as Host, 'codex'));
-    expect(result.claimed).toBe(mode === 'timed' && expired);
-    const final = h.state.snapshot().table('coordProjectCards').get(card.id)!;
-    expect(final.claimOwnershipMode).toBe(mode === 'timed' && expired ? 'connection' : mode);
-    expect(final.claimNativeInstanceId).toBe(mode === 'timed' && expired ? h.instance : null);
+    expect(await board.todoRowsFor(42)).toMatchObject([{ title: 'Updated', detail: 'Updated task' }]);
   });
   it('binds card claims to authenticated native identity and never frees on disconnect', async () => {
     const now = new Date().toISOString(),
@@ -505,7 +433,6 @@ describe('owner canonical content metadata', () => {
     const card = h.state.snapshot().table('coordProjectCards').all()[0]!;
     expect(card.claimSessionId).toBe(h.sessionId);
     expect(card.claimNativeInstanceId).toBe(h.instance);
-    expect(card.claimExpiresAt).toBeNull();
     h.live.detach();
     await expect(run()).rejects.toThrow('native instance');
     expect(h.state.snapshot().table('coordProjectCards').get(card.id)?.claimReleasedAt).toBeNull();
@@ -617,9 +544,7 @@ describe('owner canonical content metadata', () => {
         db: h.db,
         keyring: testKeyring(),
         requireEnabledLocked: async () => requireOwnedMessaging(h.state.snapshot()),
-        authenticateBridge: async (id, token) => ownedBridge(h.state.snapshot(), id, token),
         requireAddressLocked: async (_db, id) => ownedAddress(h.state.snapshot(), id),
-        assertSessionAddressLocked: async () => {},
         assertAddressEligibleLocked: async (_db, address) => {
           ownedAddress(h.state.snapshot(), address.id);
         },
@@ -700,10 +625,10 @@ describe('owner canonical content metadata', () => {
     expect(created).toMatchObject({ status: 'created', files: 1, sha256: row().bundleSha256 });
     expect(files().map((file) => file.path)).toEqual(['scripts/run.py']);
     expect(files()[0]).not.toHaveProperty('content');
-    await expect(hostSkills.retrieveFile('owner-files', 'scripts/run.py', host)).resolves.toMatchObject({
+    await expect(hostSkills.retrieveFile('owner-files', 'scripts/run.py')).resolves.toMatchObject({
       content: 'print(1)\n',
     });
-    const bundled = (await hostSkills.bundle(host, 'claude', {})).find((item) => item.slug === 'owner-files');
+    const bundled = (await hostSkills.bundle('claude', {})).find((item) => item.slug === 'owner-files');
     expect(bundled?.files).toEqual([expect.objectContaining({ path: 'scripts/run.py', content: 'print(1)\n' })]);
 
     const before = row().bundleSha256;
@@ -765,7 +690,7 @@ describe('owner canonical content metadata', () => {
       description: 'Metadata fixture',
       content: 'Explain',
     });
-    const result = await hosts.bundle({ id: 1 } as Host, 'claude', {
+    const result = await hosts.bundle('claude', {
       command: { 'metadata-command': stored.sha256 },
     });
     expect(result.command[0]?.status).toBe('unchanged');

@@ -8,7 +8,8 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { skills as skillsTable } from '../../../src/db/schema.js';
-import { ConflictError, NotFoundError, ValidationError } from '../../../src/http/errors.js';
+import { mutateOwnerState, requireOwnerRuntime, type OwnerMutationContext } from '../../../src/control-plane/state/runtime.js';
+import { ConflictError, ValidationError } from '../../../src/http/errors.js';
 import { SkillsService } from '../../../src/services/skills.js';
 import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
 
@@ -53,6 +54,19 @@ function makeService(rows: Record<string, unknown>[] = []): {
   return { service: new SkillsService(db as never), db, rows };
 }
 
+/** A source import that the owner took before the call under test, and that has not finished yet. */
+function changeSkills(db: DbFake, change: (ctx: OwnerMutationContext) => void): Promise<unknown> {
+  return mutateOwnerState(requireOwnerRuntime(db as never), {
+    kind: 'test.import_skill',
+    payload: {},
+    async prepare(ctx) {
+      await Promise.resolve();
+      change(ctx);
+      return null;
+    },
+  });
+}
+
 async function rejectionOf(call: Promise<unknown>): Promise<unknown> {
   return call.then(
     () => {
@@ -79,7 +93,7 @@ describe('SkillsService.store validation', () => {
     const { service, db } = makeService();
 
     await expectManagedConflict(service.store({ slug: 'coco', manifest: BODY }));
-    await expectManagedConflict(service.store({ slug: 'context', manifest: BODY }));
+    await expectManagedConflict(service.store({ slug: 'conference', manifest: BODY }));
     await expectManagedConflict(service.store({ slug: 'skill-manager', manifest: BODY }));
     expect(db.inserts).toEqual([]);
   });
@@ -98,29 +112,15 @@ describe('SkillsService.store validation', () => {
     expect(db.inserts).toEqual([]);
   });
 
-  it('rechecks source ownership under a row-or-gap lock before storing', async () => {
+  it('checks ownership again when its turn comes, after a source took the slug', async () => {
     const { service, db } = makeService();
-    const originalTransaction = db.transaction.bind(db);
-    let injected = false;
-    db.transaction = async (callback, config) => {
-      if (!injected) {
-        injected = true;
-        db.tables.set(skillsTable, [skillRow({
-          id: 9,
-          slug: 'arrived-during-store',
-          sourceType: 'github',
-        })]);
-      }
-      return originalTransaction(callback, config);
-    };
+    const importing = changeSkills(db, (ctx) =>
+      ctx.draft.upsert('skills', skillRow({ id: 9, slug: 'arrived-during-store', sourceType: 'github' }) as never),
+    );
 
-    await expectManagedConflict(service.store({
-      slug: 'arrived-during-store',
-      manifest: 'replacement',
-    }));
-    expect(db.transactions).toContainEqual({ isolationLevel: 'repeatable read' });
-    expect(db.locks.some((lock) => lock.table === skillsTable && lock.strength === 'update')).toBe(true);
-    expect(db.inserts).toEqual([]);
+    await expectManagedConflict(service.store({ slug: 'arrived-during-store', manifest: 'replacement' }));
+    await importing;
+    expect(db.inserts.some((insert) => insert.table === skillsTable)).toBe(false);
     expect(db.updates).toEqual([]);
   });
 
@@ -182,7 +182,7 @@ describe('SkillsService.store upsert', () => {
       sha256: sha(BODY),
       managed: false,
     });
-    expect(db.inserts).toHaveLength(1);
+    expect(db.inserts.filter((insert) => insert.table === skillsTable)).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       slug: 'agentic',
       sha256: sha(BODY),
@@ -321,7 +321,7 @@ describe('SkillsService.softDelete', () => {
     ]);
 
     await expectManagedConflict(service.softDelete('coco'));
-    await expectManagedConflict(service.softDelete('context'));
+    await expectManagedConflict(service.softDelete('conference'));
     await expectManagedConflict(service.softDelete('skill-manager'));
     await expectManagedConflict(service.softDelete('codex-project-coordination'));
     await expectManagedConflict(service.softDelete('claude-project-coordination'));
@@ -340,22 +340,14 @@ describe('SkillsService.softDelete', () => {
     expect(retired.db.updates).toEqual([]);
   });
 
-  it('rechecks source ownership under the row lock before deleting', async () => {
-    const row = skillRow();
-    const { service, db } = makeService([row]);
-    const originalTransaction = db.transaction.bind(db);
-    let injected = false;
-    db.transaction = async (callback, config) => {
-      if (!injected) {
-        injected = true;
-        row.sourceType = 'github';
-      }
-      return originalTransaction(callback, config);
-    };
+  it('checks ownership again when its turn comes, after a source took the row', async () => {
+    const { service, db } = makeService([skillRow()]);
+    const importing = changeSkills(db, (ctx) =>
+      ctx.draft.upsert('skills', { ...ctx.draft.table('skills').get(1)!, sourceType: 'github' }),
+    );
 
     await expectManagedConflict(service.softDelete('agentic'));
-    expect(db.transactions).toContainEqual({ isolationLevel: 'repeatable read' });
-    expect(db.locks.some((lock) => lock.table === skillsTable && lock.strength === 'update')).toBe(true);
+    await importing;
     expect(db.updates).toEqual([]);
   });
 
@@ -367,10 +359,10 @@ describe('SkillsService.softDelete', () => {
 });
 
 describe('SkillsService reads', () => {
-  it('requireBySlug returns the view and throws skill_not_found otherwise', async () => {
+  it('find returns the view and null for an unknown slug', async () => {
     const { service } = makeService([skillRow()]);
 
-    await expect(service.requireBySlug('agentic')).resolves.toMatchObject({
+    await expect(service.find('agentic')).resolves.toMatchObject({
       slug: 'agentic',
       uri: 'skill://agentic',
       canonical_uri: 'skill://agentic',
@@ -379,9 +371,6 @@ describe('SkillsService reads', () => {
       deleted_at: null,
     });
 
-    const error = await rejectionOf(service.requireBySlug('missing'));
-    expect(error).toBeInstanceOf(NotFoundError);
-    expect((error as NotFoundError).code).toBe('skill_not_found');
     await expect(service.find('missing')).resolves.toBeNull();
   });
 
@@ -391,8 +380,7 @@ describe('SkillsService reads', () => {
       skillRow({ id: 2, slug: 'retired', deletedAt: '2026-02-02T00:00:00Z' }),
     ]);
 
-    // `afk` and `skill-manager` are code-derived and always served. `context`
-    // used to be too; it is retired, so it appears only if a row survives.
+    // `afk` and `skill-manager` are among the code-derived ones, which are always served.
     const live = await service.list();
     expect(live.map((s) => s.slug)).toEqual(['account-switch', 'afk', 'agentic', 'conference', 'reboot-safe', 'skill-manager', 'wake-cron', 'watchdog']);
     const all = await service.list({ includeDeleted: true });

@@ -1,15 +1,5 @@
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { setOwnedModelEnabled } from './model-availability.js';
-/**
- * Claude (Anthropic) model catalog. Port of src/Services/ClaudeModelService.php
- * + src/Support/ConfigNormalizer::CLAUDE_SUPPORTED_MODELS.
- *
- * Static list, plus optional admin overrides stored in the `versions` table
- * under `claude_models_disabled` (comma-separated model ids) — admins may
- * temporarily disable a model without redeploying.
- */
-import { eq } from 'drizzle-orm';
-import { versions } from '../db/schema.js';
 import type { Database } from '../db/client.js';
 import { ApiError } from '../http/errors.js';
 import { SettingsService } from './settings.js';
@@ -161,22 +151,9 @@ function canonicalClaudeModel(lower: string): ClaudeModel | undefined {
 }
 
 export function createClaudeModelsService(db: Database): ClaudeModelsService {
-  let cache: { disabled: Set<string>; ts: number } | null = null;
-  const TTL_MS = 5_000;
 
   async function loadDisabled(): Promise<Set<string>> {
-    const owner=ownerRuntimeFor(db);if(owner){owner.assertOwner();return new Set((owner.state.snapshot().setting(FLAG)??'').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean));}
-    if (cache && Date.now() - cache.ts < TTL_MS) return cache.disabled;
-    const rows = await db.select().from(versions).where(eq(versions.name, FLAG)).limit(1);
-    const raw = rows[0]?.version ?? '';
-    const set = new Set(
-      raw
-        .split(',')
-        .map((s) => s.trim().toLowerCase())
-        .filter((s) => s.length > 0),
-    );
-    cache = { disabled: set, ts: Date.now() };
-    return set;
+    const owner=ownerRuntimeFor(db);owner.assertOwner();return new Set((owner.state.snapshot().setting(FLAG)??'').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean));
   }
 
   async function savedDefaultModel(): Promise<ClaudeModel | null> {
@@ -203,22 +180,7 @@ export function createClaudeModelsService(db: Database): ClaudeModelsService {
     },
 
     async setEnabled(model, enabled) {
-      if(ownerRuntimeFor(db))return setOwnedModelEnabled(db,FLAG,model,enabled);
-      const current = new Set(await loadDisabled());
-      if (enabled) current.delete(model);
-      else current.add(model);
-      const serialized = Array.from(current).sort().join(',');
-      const now = new Date().toISOString();
-      const existing = await db.select().from(versions).where(eq(versions.name, FLAG)).limit(1);
-      if (existing[0]) {
-        await db
-          .update(versions)
-          .set({ version: serialized, updatedAt: now })
-          .where(eq(versions.name, FLAG));
-      } else {
-        await db.insert(versions).values({ name: FLAG, version: serialized, updatedAt: now });
-      }
-      cache = null;
+      return setOwnedModelEnabled(db,FLAG,model,enabled);
     },
 
     async resolveRequestedModel(value) {

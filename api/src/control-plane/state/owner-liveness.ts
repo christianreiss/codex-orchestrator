@@ -1,6 +1,5 @@
 import { ownerPresence } from '../presence.js';
 import { ownedCredentialDeadline } from '../credentials.js';
-import { legacyDrainFor } from '../legacy-drain.js';
 import { mutateOwnerState, withOwnerBackgroundScope, type OwnerRuntime } from './runtime.js';
 import { stageUpdate } from './rows.js';
 import type { AgentSession } from '../../db/schema.js';
@@ -164,11 +163,11 @@ export function detachedHolderReplaceable(
  * Facts a refused launch needs to decide whether to wait: a headless delivery
  * turn ends by itself, and a detached holder becomes replaceable after the grace.
  */
-export function holderKind(owner: OwnerRuntime | undefined, snapshot: OwnerStateSnapshot, holderId: string) {
+export function holderKind(owner: OwnerRuntime, snapshot: OwnerStateSnapshot, holderId: string) {
   const holder = snapshot.sessions.get(holderId);
   return {
     holder_invocation_kind: holder?.invocationKind ?? null,
-    holder_detached: Boolean(owner && holder && !holder.endedAt && !sessionAttached(owner, snapshot, holderId)),
+    holder_detached: Boolean(holder && !holder.endedAt && !sessionAttached(owner, snapshot, holderId)),
   };
 }
 /**
@@ -247,14 +246,9 @@ export function relayHolderGoneAt(
   snapshot: OwnerStateSnapshot,
   leaseOwner: string,
   ownerInstanceId: string | null,
-  claimId: string | null = null,
 ): number | null {
   const [kind, id, generation] = leaseOwner.split(':');
   if (kind !== 'relay' || !id) return null;
-  // A captured pre-cutover relay process reports over the explicit legacy
-  // drain, never over presence. Its accepted claims stay protected while the
-  // drain proof for that exact claim is live.
-  if (claimId && legacyDrainFor(owner)?.existingClaim('relay', id, claimId)) return null;
   const relay = snapshot.table('agentBusRelays').get(id);
   if (
     !relay ||

@@ -1,9 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { companionQuotas } from '../../../src/services/companion/quotas.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 vi.mock('../../../src/services/quota-observation.js', () => ({ quotaSnapshot: async () => null }));
 
-vi.mock('../../../src/control-plane/state/runtime.js', () => ({ ownerRuntimeFor: () => null }));
 const fleet = vi.hoisted(() => ({ state: { codex: true, claude: true, grok: true, kimi: true } }));
 vi.mock('../../../src/services/engine-switch.js', () => ({
   readFleetEngineState: async () => fleet.state,
@@ -29,6 +29,14 @@ vi.mock('../../../src/services/provider-accounts.js', () => ({
   },
 }));
 
+const open: Array<() => void> = [];
+afterEach(() => open.splice(0).forEach((close) => close()));
+function context(providerAccounts: Record<string, unknown>[]): RouteContext {
+  const { db, close } = memoryOwner({ providerAccounts });
+  open.push(close);
+  return { db, keyring: {} } as unknown as RouteContext;
+}
+
 describe('companion quota projection', () => {
   it('keeps zero usage and provider window meanings, excludes removed accounts and private metadata', async () => {
     const rows = ['codex', 'claude', 'grok', 'kimi'].map((engine, index) => ({
@@ -38,13 +46,9 @@ describe('companion quota projection', () => {
       state: 'enabled',
       credential: 'never disclose',
     }));
-    rows.push({ id: 4, engine: 'codex', label: 'Removed', state: 'removed', credential: 'never disclose' });
-    const ctx = {
-      db: { select: () => ({ from: () => ({ orderBy: async () => rows }) }) },
-      keyring: {},
-    } as unknown as RouteContext;
+    rows.push({ id: 5, engine: 'codex', label: 'Removed', state: 'removed', credential: 'never disclose' });
     fleet.state = { codex: true, claude: true, grok: true, kimi: true };
-    const result = await companionQuotas(ctx);
+    const result = await companionQuotas(context(rows));
     expect(result.engines.map((e) => e.engine)).toEqual(['codex', 'claude', 'grok', 'kimi']);
     expect(result.engines[0]!.accounts).toHaveLength(1);
     expect(result.engines[0]!.accounts[0]!.windows).toEqual([
@@ -64,12 +68,8 @@ describe('companion quota projection', () => {
 
   it('omits engines switched off fleet-wide, accounts included', async () => {
     const rows = ['codex', 'claude', 'grok', 'kimi'].map((engine, index) => ({ id: index + 1, engine, label: engine, state: 'enabled' }));
-    const ctx = {
-      db: { select: () => ({ from: () => ({ orderBy: async () => rows }) }) },
-      keyring: {},
-    } as unknown as RouteContext;
     fleet.state = { codex: true, claude: true, grok: false, kimi: false };
-    const result = await companionQuotas(ctx);
+    const result = await companionQuotas(context(rows));
     expect(result.engines.map((e) => e.engine)).toEqual(['codex', 'claude']);
     expect(JSON.stringify(result)).not.toMatch(/grok|kimi/i);
   });

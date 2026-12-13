@@ -1,21 +1,21 @@
+import { presetLevels } from '../../helpers/security-presets.js';
 import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { AgentPolicyProfilesService } from '../../../src/services/agent-policy-profiles.js';
-import { presetLevels } from '../../../src/services/agent-security-levels.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 
 const PREFIX = 'ztest-root-clamp';
 const handle = await getTestDb();
 
 /**
- * These run against real MySQL because both projections are joins, and the
- * in-memory fake does not execute joins -- it would swallow them into the
- * degrade-to-empty catch and pass forever while the console warning silently
- * never appeared. That is the exact failure this surface exists to prevent.
+ * These run against real MySQL so that the owner state is hydrated from rows
+ * as they are stored: a host, its users and its profile assignment.
  */
 describe.skipIf(!handle)('root permission clamp projections', { timeout: 120_000 }, () => {
   let db: TestDb;
+  let owner: SqlOwner;
   let service: AgentPolicyProfilesService;
   let hostId: number;
 
@@ -32,7 +32,8 @@ describe.skipIf(!handle)('root permission clamp projections', { timeout: 120_000
 
   beforeAll(async () => {
     db = handle!.db;
-    service = new AgentPolicyProfilesService(db as never);
+    owner = await sqlOwner(db);
+    service = new AgentPolicyProfilesService(owner.db);
   });
 
   beforeEach(async () => {
@@ -54,13 +55,17 @@ describe.skipIf(!handle)('root permission clamp projections', { timeout: 120_000
       `INSERT INTO agent_policy_profile_assignments (host_id, profile_id, created_at, updated_at)
        VALUES (${hostId}, ${profileId}, '${now}', '${now}')`,
     );
+    await owner.sync();
   });
 
   afterEach(cleanup);
   // Deliberately does NOT end the pool: `getTestDb` caches one handle for the
   // whole run, so the first file to close it takes every later file down with
   // it. Cleaning up our own rows is this file's whole responsibility.
-  afterAll(cleanup);
+  afterAll(async () => {
+    await cleanup();
+    owner?.close();
+  });
 
   const seedUser = async (username: string) => {
     const now = new Date().toISOString();
@@ -68,6 +73,7 @@ describe.skipIf(!handle)('root permission clamp projections', { timeout: 120_000
       `INSERT INTO host_users (host_id, username, first_seen, last_seen)
        VALUES (${hostId}, '${username}', '${now}', '${now}')`,
     );
+    await owner.sync();
   };
 
   it('reports the clamp for a root host on a bypass posture', async () => {
@@ -105,6 +111,7 @@ describe.skipIf(!handle)('root permission clamp projections', { timeout: 120_000
       `INSERT INTO agent_policy_profile_assignments (host_id, profile_id, created_at, updated_at)
        VALUES (${hostId}, ${profileId}, '${now}', '${now}')`,
     );
+    await owner.sync();
 
     // Standard resolves to `auto`, which root can start in — nothing to report.
     expect(await service.permissionClampsForHost(hostId)).toEqual([]);

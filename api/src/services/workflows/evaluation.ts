@@ -1,6 +1,6 @@
 import {workflowState,workflowPatch,patchWorkflowRow} from './owner.js';
 import { and, eq } from 'drizzle-orm';
-import { workflowRunEvaluations, workflowRunInvitations, workflowRunEvents } from '../../db/schema.js';
+import { workflowRunInvitations, workflowRunEvents } from '../../db/schema.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../http/errors.js';
 import { canonical, type MutationInput, type WorkflowCollaboration } from './contract.js';
 import { syncGroup } from './members.js';
@@ -28,11 +28,11 @@ export async function evaluateRun(
   if (run.status !== 'evaluating')
     throw new ConflictError('Finish execution before evaluating', 'workflow_evaluation_pending');
   const state=workflowState();
-  const evaluation=state?state.table('workflowRunEvaluations').get(run.id):(await ctx.tx.select().from(workflowRunEvaluations).where(eq(workflowRunEvaluations.runId,run.id)).for('update'))[0];
+  const evaluation=state.table('workflowRunEvaluations').get(run.id);
   if (!evaluation) throw new NotFoundError('Evaluation not found');
   expect(evaluation.version, input.expected_evaluation_version, 'workflow_evaluation_version_conflict');
-  const doc = await pinned(ctx, run),
-    list = await tasks(ctx, run);
+  const doc = await pinned(run),
+    list = await tasks(run);
   if (input.evaluation.document && canonical(input.evaluation.document.goal) !== canonical(doc.goal))
     throw new ConflictError(
       'Evaluation must preserve the goal and success criteria',
@@ -56,7 +56,7 @@ export async function evaluateRun(
   let appliedVersion: number | null = null;
   if (input.action === 'finalize') {
     if (draft.decision === 'revise') {
-      const workflow = await definition(ctx.tx, run.workflowId, true);
+      const workflow = await definition(run.workflowId);
       if (workflow.currentVersion !== draft.expected_workflow_version) {
         await workflowPatch(ctx.tx,'workflowRunEvaluations',run.id,{ status: 'draft', version: nextVersion, draft, actor: { ...ctx.actor }, updatedAt: ctx.now });
         await event(ctx, run, 'evaluation.conflict', {
@@ -87,7 +87,7 @@ export async function evaluateRun(
         draft.reason = `Already included: ${draft.reason}`;
       }
     }
-    for(const invitation of workflowState()?.table('workflowRunInvitations').by('runId',run.id)??[])if(invitation.status==='pending')patchWorkflowRow('workflowRunInvitations',invitation.id,{status:'revoked',updatedAt:ctx.now});
+    for(const invitation of workflowState().table('workflowRunInvitations').by('runId',run.id)??[])if(invitation.status==='pending')patchWorkflowRow('workflowRunInvitations',invitation.id,{status:'revoked',updatedAt:ctx.now});
     await ctx.tx
       .update(workflowRunInvitations)
       .set({ status: 'revoked', updatedAt: ctx.now })

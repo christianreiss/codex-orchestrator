@@ -1,7 +1,5 @@
-import { eq } from 'drizzle-orm';
 import { ApiError, ConflictError } from '../http/errors.js';
 import type { Database } from '../db/client.js';
-import { openaiApiKeys, providerApiKeys } from '../db/schema.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import type { ProviderId } from './gateway-upstream/providers.js';
 import { isEngine, type Engine } from '../util/engine.js';
@@ -63,16 +61,8 @@ export function parseProviderKeyPin(value: unknown): number | null | undefined {
  */
 export async function assertPinnableProviderKey(db: Database, provider: ProviderId, id: number): Promise<void> {
   const owner = ownerRuntimeFor(db);
-  owner?.assertOwner();
-  const row = owner
-    ? owner.state.snapshot().table('providerApiKeys').get(id)
-    : (
-        await db
-          .select({ provider: providerApiKeys.provider, state: providerApiKeys.state, verificationState: providerApiKeys.verificationState })
-          .from(providerApiKeys)
-          .where(eq(providerApiKeys.id, id))
-          .limit(1)
-      )[0];
+  owner.assertOwner();
+  const row = owner.state.snapshot().table('providerApiKeys').get(id);
   if (!row || row.provider !== provider) {
     throw new ApiError(`provider_key_id must name a stored ${provider} provider key`, {
       status: 400, code: 'invalid_request', type: 'invalid_request_error', param: 'provider_key_id',
@@ -125,10 +115,8 @@ export function mergeKeyRoute(
  */
 export async function gatewayKeyPinCounts(db: Database): Promise<Map<number, number>> {
   const owner = ownerRuntimeFor(db);
-  owner?.assertOwner();
-  const rows = owner
-    ? owner.state.snapshot().table('openaiApiKeys').all()
-    : await db.select({ source: openaiApiKeys.source, providerKeyId: openaiApiKeys.providerKeyId }).from(openaiApiKeys);
+  owner.assertOwner();
+  const rows = owner.state.snapshot().table('openaiApiKeys').all();
   const counts = new Map<number, number>();
   for (const row of rows) {
     if (row.source !== 'upstream' || row.providerKeyId == null) continue;

@@ -4,12 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { splitSqlStatements } from '../../../src/db/migration-sql.js';
-import {
-  AdminMemoriesService,
-  type MemoryDetail,
-  type MemoryScope,
-} from '../../../src/services/admin-memories.js';
+import { AdminMemoriesService, type MemoryScope } from '../../../src/services/admin-memories.js';
+import { type MemoryDetail } from '../../../src/services/admin-memory-model.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 
 /**
  * Real-MySQL coverage for the unified admin memory lifecycle.
@@ -74,6 +72,7 @@ function assertAuditIsBodyFree(value: unknown): void {
 
 describe.skipIf(!handle)('admin memory atlas against a real database', { timeout: 120_000 }, () => {
   let db: TestDb;
+  let owner: SqlOwner;
   let service: AdminMemoriesService;
   let hostId: number;
 
@@ -89,10 +88,6 @@ describe.skipIf(!handle)('admin memory atlas against a real database', { timeout
       `DELETE FROM logs
         WHERE (action LIKE 'admin.memory.%' OR action LIKE 'shared_memory.%')
           AND details LIKE '%${PREFIX}%'`,
-    );
-    await exec(
-      `DELETE FROM shared_memory_chunks
-        WHERE memory_id IN (SELECT id FROM shared_memories WHERE slug LIKE '${PREFIX}%')`,
     );
     await exec(
       `DELETE FROM shared_memory_revisions
@@ -132,11 +127,13 @@ describe.skipIf(!handle)('admin memory atlas against a real database', { timeout
       `INSERT INTO coord_projects (slug, created_at, updated_at)
        VALUES ('${PROJECT_SLUG}', '${now}', '${now}')`,
     );
-    service = new AdminMemoriesService(db);
+    owner = await sqlOwner(db);
+    service = new AdminMemoriesService(owner.db);
   });
 
   afterAll(async () => {
     await cleanup();
+    owner?.close();
     await handle?.pool.end();
   });
 
@@ -372,14 +369,12 @@ describe.skipIf(!handle)('admin memory atlas against a real database', { timeout
            (SELECT COUNT(*) FROM mcp_memories WHERE id = ${ids.host}) AS host_rows,
            (SELECT COUNT(*) FROM coord_project_memories WHERE id = ${ids.project}) AS project_rows,
            (SELECT COUNT(*) FROM shared_memories WHERE id = ${ids.shared}) AS shared_rows,
-           (SELECT COUNT(*) FROM shared_memory_chunks WHERE memory_id = ${ids.shared}) AS shared_chunks,
            (SELECT COUNT(*) FROM shared_memory_revisions WHERE memory_id = ${ids.shared}) AS shared_revisions`,
       ),
     )[0]!;
     expect(Number(physicalRows['host_rows'])).toBe(0);
     expect(Number(physicalRows['project_rows'])).toBe(0);
     expect(Number(physicalRows['shared_rows'])).toBe(0);
-    expect(Number(physicalRows['shared_chunks'])).toBe(0);
     expect(Number(physicalRows['shared_revisions'])).toBe(0);
 
     const facetNow = new Date().toISOString();

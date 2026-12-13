@@ -131,6 +131,24 @@ describe('owned portal: per-message delivery state (S6)', () => {
     expect((await f.claim())?.message_id).not.toBe(offer.message_id);
   });
 
+  it('offers an instruction again when the answer to its claim was lost', async () => {
+    const f = fixture({ receiverAttached: true });
+    const sent = await f.send();
+    const messageId = String(sent.message_id);
+    f.aliasBodies();
+    const lostClaim = randomUUID(), next = randomUUID();
+    await f.portal.claim(f.id, token, lostClaim, 1, f.generation);
+    expect(await f.portal.claim(f.id, token, next, 1, f.generation)).toBeNull();
+    f.upsert('agentMessages', { ...f.message(messageId)!, updatedAt: new Date(Date.now() - 31_000).toISOString() });
+    f.aliasBodies();
+    expect(await f.portal.claim(f.id, token, next, 1, f.generation)).toMatchObject({ message_id: messageId, attempts: 2, lease_owner: next });
+    const accept = (leaseOwner: string) =>
+      f.portal.ack(f.id, token, { messageId, leaseOwner, outcome: 'accepted', upstreamId: messageId }, 1);
+    await expect(accept(lostClaim)).rejects.toMatchObject({ code: 'agent_message_lease_lost' });
+    await accept(next);
+    expect(f.message(messageId)).toMatchObject({ status: 'accepted', attempts: 2 });
+  });
+
   it('returns an offer to the queue when the acceptance never arrived', async () => {
     const f = fixture({ receiverAttached: true });
     const sent = await f.send();

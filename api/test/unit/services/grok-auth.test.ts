@@ -1,8 +1,8 @@
+import { presetLevels } from '../../helpers/security-presets.js';
 import { describe, expect, it } from 'vitest';
 import { GROK_AUTH_SCOPE, GROK_OIDC_ISSUER, grokKeyBound, grokProjectionMetadata, normalizeGrokAuth, projectGrokAuth, selectGrokCredential } from '../../../src/services/grok-auth.js';
 import { ClientConfigService, renderTomlForHost } from '../../../src/services/client-config.js';
 import { modelDefaultsCatalog } from '../../../src/services/model-defaults.js';
-import { presetLevels } from '../../../src/services/agent-security-levels.js';
 import type { Database } from '../../../src/db/client.js';
 import { createCanonicalAuthStoreService } from '../../../src/services/canonical-auth-store.js';
 import { createRunnerValidationService } from '../../../src/services/runner-validation.js';

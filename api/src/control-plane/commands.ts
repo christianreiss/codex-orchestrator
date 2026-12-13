@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import { ApiError, ConflictError } from '../http/errors.js';
+import { sha256Hex } from '../security/hash.js';
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export interface Revision {
@@ -176,9 +176,7 @@ export class CommandExecutor<Snapshot, Tx, Prepared> {
           unchanged();
         },
       });
-      digest = createHash('sha256')
-        .update(canonicalCommand({ kind: envelope.kind, payload: envelope.payload }))
-        .digest('hex');
+      digest = sha256Hex(canonicalCommand({ kind: envelope.kind, payload: envelope.payload }));
     } catch (error) {
       return Promise.reject(error);
     }
@@ -196,9 +194,6 @@ export class CommandExecutor<Snapshot, Tx, Prepared> {
   async drain(): Promise<void> {
     this.accepting = false;
     await this.tail;
-  }
-  queued(): number {
-    return this.pending;
   }
 
   private async run(command: Command<Snapshot, Tx, Prepared>, digest: string): Promise<Json> {

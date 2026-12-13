@@ -1,17 +1,13 @@
-import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
-import { setOwnedModelEnabled } from './model-availability.js';
-import { SettingsService } from './settings.js';
 /**
  * Grok Build subscription catalog service. The model list itself lives in the
  * fleet model registry with its evidence; API-key catalog IDs are separate.
  */
-import { eq } from 'drizzle-orm';
+import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
+import { setOwnedModelEnabled } from './model-availability.js';
+import { SettingsService } from './settings.js';
 import type { Database } from '../db/client.js';
-import { versions } from '../db/schema.js';
 import { ApiError } from '../http/errors.js';
 import { MODEL_REGISTRY, modelTable, offeredModelIds, type GrokModel } from './model-registry/index.js';
-
-export { GROK_MIN_CLIENT_VERSION } from './client-versions.js';
 /** Defaults, ids and efforts come from the fleet model registry (`model-registry/data.ts`). */
 export const GROK_DEFAULT_MODEL = MODEL_REGISTRY.grok.defaultModel as GrokModel;
 export const GROK_SUPPORTED_MODELS = offeredModelIds('grok') as readonly GrokModel[];
@@ -41,9 +37,7 @@ export function normalizeGrokEffort(value: unknown, model: unknown = GROK_DEFAUL
 
 export function createGrokModelsService(db: Database) {
   async function disabledSet() {
-    const owner=ownerRuntimeFor(db);if(owner){owner.assertOwner();return new Set((owner.state.snapshot().setting('grok_models_disabled')??'').split(',').filter(Boolean));}
-    const rows = await db.select().from(versions).where(eq(versions.name, 'grok_models_disabled')).limit(1);
-    return new Set((rows[0]?.version ?? '').split(',').filter(Boolean));
+    const owner=ownerRuntimeFor(db);owner.assertOwner();return new Set((owner.state.snapshot().setting('grok_models_disabled')??'').split(',').filter(Boolean));
   }
   async function catalog() {
     const disabled = await disabledSet();
@@ -54,11 +48,7 @@ export function createGrokModelsService(db: Database) {
     disabledSet,
     catalog,
     async setEnabled(model: GrokModel, enabled: boolean) {
-      if(ownerRuntimeFor(db))return setOwnedModelEnabled(db,'grok_models_disabled',model,enabled);
-      const disabled = await disabledSet();
-      if (enabled) disabled.delete(model); else disabled.add(model);
-      await db.insert(versions).values({ name: 'grok_models_disabled', version: [...disabled].sort().join(','), updatedAt: new Date().toISOString() })
-        .onDuplicateKeyUpdate({ set: { version: [...disabled].sort().join(','), updatedAt: new Date().toISOString() } });
+      return setOwnedModelEnabled(db,'grok_models_disabled',model,enabled);
     },
     async resolveRequestedModel(value: unknown): Promise<GrokModel> {
       const defaultRequested = value === undefined || value === null || value === '';

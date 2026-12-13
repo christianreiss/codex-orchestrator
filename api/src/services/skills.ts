@@ -12,11 +12,10 @@ import { adminAudit } from '../control-plane/state/admin.js';
  *
  * Every mutation publishes a WS event so the frontend can invalidate caches.
  */
-import { eq, isNull, desc } from 'drizzle-orm';
-import { createHash } from 'node:crypto';
+import { eq, isNull } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { skills } from '../db/schema.js';
-import { ConflictError, NotFoundError, ValidationError } from '../http/errors.js';
+import { ConflictError, ValidationError } from '../http/errors.js';
 import { nowIso } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { canonicalSkillUri, normalizeSlug } from './skill-manifest.js';
@@ -28,6 +27,7 @@ import {
   skillProvenanceView,
   type SkillProvenanceView,
 } from './skill-provenance.js';
+import { sha256Hex } from '../security/hash.js';
 
 export interface SkillView extends SkillProvenanceView {
   id: number | null;
@@ -69,11 +69,6 @@ export interface StoreSkillResult {
   managed: false;
 }
 
-function sha256Hex(s: string): string {
-  return createHash('sha256').update(s).digest('hex');
-}
-
-const MUTATION_TRANSACTION_CONFIG = { isolationLevel: 'repeatable read' as const };
 
 /** A string field the caller may omit: trimmed text, `null` to clear, `undefined` to keep. */
 function optionalText(value: unknown): string | null | undefined {
@@ -262,52 +257,9 @@ export class SkillsService {
     }
 
     const owner=ownerRuntimeFor(this.db);
-    if(owner){const result=await mutateOwnerState(owner,{kind:'skill.delete',payload:{slug},prepare:ctx=>{
-      const existing=ctx.snapshot.table('skills').by('slug',slug)[0];if(existing&&isSourceOwnedSkill(existing))throw new ConflictError('source-managed skill cannot be deleted directly','managed_skill');
-      if(!existing||existing.deletedAt)return false;const now=nowIso();stageUpdate(ctx,'skills',existing.id,{deletedAt:now,updatedAt:now});adminAudit(ctx,'skill.deleted',{slug});return true;
-    }});if(result)wsPublisher.publish('skill.deleted',{slug});return Boolean(result);}
-
-    const deleted = await this.db.transaction(async (tx) => {
-      const rows = await tx
-        .select()
-        .from(skills)
-        .where(eq(skills.slug, slug))
-        .for('update')
-        .limit(1);
-      const existing = rows[0];
-      if (existing && isSourceOwnedSkill(existing)) {
-        throw new ConflictError('source-managed skill cannot be deleted directly', 'managed_skill');
-      }
-      if (!existing || existing.deletedAt) return false;
-
-      const nowTs = nowIso();
-      await tx
-        .update(skills)
-        .set({ deletedAt: nowTs, updatedAt: nowTs })
-        .where(eq(skills.id, existing.id));
-      return true;
-    }, MUTATION_TRANSACTION_CONFIG);
-
-    if (deleted) wsPublisher.publish('skill.deleted', { slug });
-    return deleted;
-  }
-
-  async requireBySlug(rawSlug: string): Promise<SkillView> {
-    const found = await this.find(rawSlug);
-    if (!found) throw new NotFoundError('Skill not found', 'skill_not_found');
-    return found;
-  }
-
-  /**
-   * Used by the admin overview: the most recently updated skill row.
-   */
-  async latestUpdated(): Promise<SkillView | null> {
-    const rows = await this.db
-      .select()
-      .from(skills)
-      .orderBy(desc(skills.updatedAt))
-      .limit(1);
-    const row = rows[0];
-    return row ? toView(row) : null;
+    const result=await mutateOwnerState(owner,{kind:'skill.delete',payload:{slug},prepare:ctx=>{
+          const existing=ctx.snapshot.table('skills').by('slug',slug)[0];if(existing&&isSourceOwnedSkill(existing))throw new ConflictError('source-managed skill cannot be deleted directly','managed_skill');
+          if(!existing||existing.deletedAt)return false;const now=nowIso();stageUpdate(ctx,'skills',existing.id,{deletedAt:now,updatedAt:now});adminAudit(ctx,'skill.deleted',{slug});return true;
+        }});if(result)wsPublisher.publish('skill.deleted',{slug});return Boolean(result);
   }
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { normalizeSettings } from '../../../src/services/config-normalizer.js';
 import {
   ClientConfigService,
@@ -7,6 +7,8 @@ import {
   renderClaudeSettingsPartialForHost,
 } from '../../../src/services/client-config.js';
 import { normalizeClaudeNativeSettings } from '../../../src/services/claude-native-settings.js';
+import { memoryOwner, persisted } from '../../helpers/memory-owner.js';
+import { clientConfigDocuments } from '../../../src/db/schema.js';
 
 const normalize = (native: Record<string, unknown>, structured: Record<string, unknown> = {}) =>
   normalizeSettings({ native_settings: native, ...structured }, { applyCodexDefaults: false, engine: 'claude' });
@@ -335,26 +337,10 @@ describe('Claude native user settings', () => {
   });
 
   it('keeps native edits and removal authoritative across store/fetch cycles', async () => {
-    let row: Record<string, unknown> | undefined;
-    let id = 0;
-    const query = {
-      from: () => query,
-      where: () => query,
-      orderBy: () => query,
-      limit: () => {
-        const result = Promise.resolve(row ? [structuredClone(row)] : []);
-        return Object.assign(result, { for: () => result });
-      },
-    };
-    const db = {
-      select: () => query,
-      transaction: async <T>(write: (tx: unknown) => Promise<T>) => write(db),
-      insert: () => ({ values: async (value: Record<string, unknown>) => {
-        row = { ...structuredClone(value), id: ++id };
-        return [{ insertId: id }];
-      } }),
-    };
-    const service = new ClientConfigService(db as never);
+    const owner = memoryOwner();
+    onTestFinished(() => owner.close());
+    const service = new ClientConfigService(owner.db);
+    const newest = () => persisted(owner.fake, clientConfigDocuments).at(-1);
     const autoMode = {
       environment: ['$defaults', 'Trust internal infrastructure'],
       allow: ['$defaults', 'Allow read-only lookups'],
@@ -369,27 +355,27 @@ describe('Claude native user settings', () => {
     expect(first.settings?.native_settings?.sandbox).toEqual({ allowNestedUserNamespaces: false, enabled: true });
     expect(first.settings?.native_settings?.autoMode).toEqual(autoMode);
     expect(JSON.parse(first.content!).autoMode).toEqual(autoMode);
-    const beforeInvalid = structuredClone(row);
+    const beforeInvalid = structuredClone(newest());
     for (const [native_settings, message] of [
       [{ subagentStatusLine: { type: 'command', command: 'old' } }, 'Removed in Claude Code 2.1.323'],
       [{ disableRemotePreviewScripts: false }, 'Desktop managed settings'],
     ] as const) {
       await expect(service.store({ settings: { native_settings } }, null, 'claude')).rejects.toThrow(message);
-      expect(row).toEqual(beforeInvalid);
+      expect(newest()).toEqual(beforeInvalid);
     }
     await expect(service.store({ settings: { native_settings: { voice: { enabld: true } } } }, null, 'claude'))
       .rejects.toThrow('native_settings.voice.enabld');
-    expect(row).toEqual(beforeInvalid);
+    expect(newest()).toEqual(beforeInvalid);
     expect(await service.adminFetch('claude')).toEqual(first);
     await expect(service.store({ settings: { native_settings: { idleCompaction: 'false' } } }, null, 'claude'))
       .rejects.toThrow('native_settings.idleCompaction');
-    expect(row).toEqual(beforeInvalid);
+    expect(newest()).toEqual(beforeInvalid);
     await expect(service.store({ settings: { native_settings: { permissions: { blockWritesOutsideWorkingDirectories: 'false' } } } }, null, 'claude'))
       .rejects.toThrow('native_settings.permissions.blockWritesOutsideWorkingDirectories');
-    expect(row).toEqual(beforeInvalid);
+    expect(newest()).toEqual(beforeInvalid);
     await expect(service.store({ settings: { native_settings: { permissions: { denyInsteadOfPrompting: 'false' } } } }, null, 'claude'))
       .rejects.toThrow('native_settings.permissions.denyInsteadOfPrompting');
-    expect(row).toEqual(beforeInvalid);
+    expect(newest()).toEqual(beforeInvalid);
     expect(first.settings?.env).toBeUndefined();
     expect(first.settings?.permissionMode).toBeUndefined();
     const changed = await service.store({ settings: { ...first.settings, native_settings: { autoMode: { ...autoMode, soft_deny: ['Replacement rule without defaults'] }, env: { CUSTOM: 'second' }, permissions: { defaultMode: 'manual', denyInsteadOfPrompting: true, blockWritesOutsideWorkingDirectories: true, blockReadsOutsideWorkingDirectories: true }, idleCompaction: true, sandbox: { allowNestedUserNamespaces: true, enabled: true } } } }, null, 'claude');

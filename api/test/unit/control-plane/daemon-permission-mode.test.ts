@@ -1,14 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
-import * as schema from '../../../src/db/schema.js';
-import { CommandExecutor } from '../../../src/control-plane/commands.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import { OwnerStateSnapshot, OwnerStateStore, type PreparedOwnerState } from '../../../src/control-plane/state/store.js';
-import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
-import { bindOwnerPresence, ConnectionPresence } from '../../../src/control-plane/presence.js';
-import { createDbFake } from '../../helpers/db-fake.js';
 import { testKeyring, loadTestEnv } from '../../helpers/test-keyring.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
@@ -20,9 +11,10 @@ import {
   planModePrompt,
   storedPermissionMode,
 } from '../../../src/services/host-daemon/permission-mode.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
-const queues: DeadlineQueue[] = [];
-afterEach(() => queues.splice(0).forEach((q) => q.close()));
+const open: Array<() => void> = [];
+afterEach(() => open.splice(0).forEach((close) => close()));
 
 /** Owner-mode daemon harness (same shape as daemon-owned.test.ts). */
 function harness() {
@@ -33,29 +25,9 @@ function harness() {
     hostDaemons: [{ hostId: 1, settings: daemonSettingsSchema.parse({ enabled: true, username: 'user' }), runtime: null, enabledAt: now, updatedAt: now }],
     versions: [{ name: 'agent_messaging_enabled', version: '1' }],
   };
-  const fake = createDbFake(
-    new Map(Object.entries(seed).map(([name, values]) => [(schema as unknown as Record<string, unknown>)[name], structuredClone(values)])),
-  );
-  const state = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed as unknown as StateSeed));
-  const deadlines = new DeadlineQueue((e) => { throw e; });
-  queues.push(deadlines);
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(e) { throw e; },
-    committed() {},
-    notificationError(e) { throw e; },
-    persistence: {
-      async receipt() { return undefined; },
-      async transaction(run) { await run(fake as unknown as PersistenceTransaction); },
-      async record() {},
-    },
-  });
-  const runtime: OwnerRuntime = { state, deadlines, assertOwner() {}, execute: (command) => executor.execute(command) };
-  bindOwnerRuntime(fake, runtime);
-  bindOwnerPresence(runtime, new ConnectionPresence((e) => { throw e; }));
-  const ctx = { db: fake, keyring: testKeyring(), env: loadTestEnv() } as unknown as RouteContext;
-  return { state, service: new HostDaemonService(ctx) };
+  const { db, state, close } = memoryOwner(seed);
+  open.push(close);
+  return { state, service: new HostDaemonService({ db, keyring: testKeyring(), env: loadTestEnv() } as unknown as RouteContext) };
 }
 const connect = (h: ReturnType<typeof harness>, capable: boolean) =>
   h.service.connect(1, {

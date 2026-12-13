@@ -14,7 +14,6 @@
 package lifecycle
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -28,7 +27,6 @@ import (
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/atomicdir"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/observability/tracing"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/orchestrator"
 )
 
@@ -370,30 +368,9 @@ func replaceSkillBundle(skillsRoot, manPath, name string, it orchestrator.Collec
 	}, nil
 }
 
-// applyCollection writes/prunes one collection kind and returns whether anything
-// changed on disk.
-func applyCollection(kind string, items []orchestrator.CollectionItem, logger *slog.Logger) bool {
-	updated, _ := applyCollectionResult(context.Background(), kind, items, logger)
-	return updated
-}
-
-// applyCollectionResult carries a context solely to parent its span; nothing in
-// the body is cancellable. The span lives here rather than on applyCollection
-// because the bundle path (bootstrap → applyClaudeArtifactsResult) never calls
-// the bool wrapper, and instrumenting the wrapper alone would produce spans in
-// tests and none in a shipped binary.
-func applyCollectionResult(ctx context.Context, kind string, items []orchestrator.CollectionItem, logger *slog.Logger) (updated bool, resultErr error) {
-	_, span := tracing.Start(ctx, "cxx.apply.collection",
-		tracing.String("wrapper.engine", "claude"),
-		tracing.String("wrapper.collection_kind", kind),
-		tracing.Int("wrapper.item_count", len(items)),
-	)
-	defer func() {
-		span.SetBool("wrapper.updated", updated)
-		span.Fail(resultErr)
-		span.End()
-	}()
-
+// applyCollectionResult writes/prunes one collection kind and returns whether
+// anything changed on disk.
+func applyCollectionResult(kind string, items []orchestrator.CollectionItem, logger *slog.Logger) (updated bool, resultErr error) {
 	dir, ok := artifactDirs[kind]
 	if !ok {
 		return false, fmt.Errorf("unknown Claude collection kind %q", kind)
@@ -460,25 +437,16 @@ func applyCollectionResult(ctx context.Context, kind string, items []orchestrato
 	return updated, resultErr
 }
 
-func applyClaudeArtifactsResult(ctx context.Context, ca *orchestrator.ClaudeArtifacts, logger *slog.Logger) (updated bool, resultErr error) {
+func applyClaudeArtifactsResult(ca *orchestrator.ClaudeArtifacts, logger *slog.Logger) (updated bool, resultErr error) {
 	if ca == nil {
 		return false, nil
 	}
-	ctx, span := tracing.Start(ctx, "cxx.apply.claude_artifacts",
-		tracing.String("wrapper.engine", "claude"),
-		tracing.Int("wrapper.item_count", len(ca.Subagents)+len(ca.Commands)+len(ca.OutputStyles)),
-	)
-	defer func() {
-		span.SetBool("wrapper.updated", updated)
-		span.Fail(resultErr)
-		span.End()
-	}()
 
-	updated, resultErr = applyCollectionResult(ctx, "subagent", ca.Subagents, logger)
-	changed, err := applyCollectionResult(ctx, "command", ca.Commands, logger)
+	updated, resultErr = applyCollectionResult("subagent", ca.Subagents, logger)
+	changed, err := applyCollectionResult("command", ca.Commands, logger)
 	updated = updated || changed
 	resultErr = errors.Join(resultErr, err)
-	changed, err = applyCollectionResult(ctx, "output-style", ca.OutputStyles, logger)
+	changed, err = applyCollectionResult("output-style", ca.OutputStyles, logger)
 	return updated || changed, errors.Join(resultErr, err)
 }
 
@@ -500,33 +468,19 @@ func artifactDigestsForRequest() map[string]map[string]string {
 	return out
 }
 
-// applyClaudeSkills writes the fleet's shared skills as native Claude Code skill
+// applyClaudeSkillsResult writes the fleet's shared skills as native Claude Code skill
 // files at ~/.claude/skills/<slug>/SKILL.md. Unlike the flat collections above,
 // each skill is its own DIRECTORY (Claude Code's native skill layout), so prune
 // uses RemoveAll on the skill dir — only manifest-recorded ones; user-authored
 // skill dirs and the skills/ root are never touched. An explicit empty set
 // retires these native fallback copies when MCP supplies fleet Skill content.
-func applyClaudeSkills(items []orchestrator.CollectionItem, logger *slog.Logger) bool {
-	updated, _ := applyClaudeSkillsResult(context.Background(), items, logger)
-	return updated
-}
-
-func applyClaudeSkillsResult(ctx context.Context, items []orchestrator.CollectionItem, logger *slog.Logger) (updated bool, resultErr error) {
+func applyClaudeSkillsResult(items []orchestrator.CollectionItem, logger *slog.Logger) (updated bool, resultErr error) {
 	// nil means an older server omitted claude_skills entirely. An explicit
 	// empty JSON array is non-nil and remains the authoritative signal to prune
 	// fleet-managed skills that no longer exist.
 	if items == nil {
 		return false, nil
 	}
-	_, span := tracing.Start(ctx, "cxx.apply.claude_skills",
-		tracing.String("wrapper.engine", "claude"),
-		tracing.Int("wrapper.item_count", len(items)),
-	)
-	defer func() {
-		span.SetBool("wrapper.updated", updated)
-		span.Fail(resultErr)
-		span.End()
-	}()
 
 	skillsRoot := claudeSubdir("skills")
 	manPath := collectionManifestPath("skills")

@@ -157,11 +157,11 @@ func TestGrokWorkerArgsAndOutput(t *testing.T) {
 	if !hasExact(args, "--no-leader") || !hasExact(args, "--resume") || hasExact(args, "-p") {
 		t.Fatalf("unsafe Grok arguments %v", args)
 	}
-	reply, id := parseNativeOutput("grok", []byte(`{"text":"Done","stopReason":"end_turn","sessionId":"uuid"}`))
+	reply, id := headlessEngines["grok"].parse([]byte(`{"text":"Done","stopReason":"end_turn","sessionId":"uuid"}`))
 	if reply != "Done" || id != "uuid" {
 		t.Fatalf("result %q %q", reply, id)
 	}
-	if reply, _ := parseNativeOutput("grok", []byte(`{"type":"error","text":"failure"}`)); reply != "" {
+	if reply, _ := headlessEngines["grok"].parse([]byte(`{"type":"error","text":"failure"}`)); reply != "" {
 		t.Fatal("error rendered as reply")
 	}
 }

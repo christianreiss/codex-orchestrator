@@ -116,7 +116,7 @@ func AcquireAuthSession() (*AuthSession, error) {
 
 // StartAuthSession acquires a session and records its initial baked/config
 // security observation. Live API responses should update all sessions in this
-// process through SetActiveAuthSessionsPurgeOnLastExit.
+// process through UpdateActiveAuthSessionSecurity.
 func StartAuthSession(purgeOnLastExit bool) (*AuthSession, error) {
 	session, err := AcquireAuthSession()
 	if err != nil {
@@ -342,13 +342,9 @@ func (s *AuthSession) setPurgeOnLastExitContext(ctx context.Context, enabled boo
 	return updatePurgeRequestContext(ctx, s.home, s.id, enabled)
 }
 
-// SetActiveAuthSessionsPurgeOnLastExit applies one live host-security
+// setActiveAuthSessionsPurgeOnLastExitContext applies one live host-security
 // observation to every nested session in this process and this Codex home.
 // Other processes have different persisted IDs and remain untouched.
-func SetActiveAuthSessionsPurgeOnLastExit(enabled bool) error {
-	return setActiveAuthSessionsPurgeOnLastExitContext(context.Background(), enabled)
-}
-
 func setActiveAuthSessionsPurgeOnLastExitContext(ctx context.Context, enabled bool) error {
 	home, err := CodexHome()
 	if err != nil {

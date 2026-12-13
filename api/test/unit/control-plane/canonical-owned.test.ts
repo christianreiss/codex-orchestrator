@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { NO_PAUSE } from '../../../src/control-plane/streams/provider-leases.js';
 import { describe, it, expect, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import type { Database } from '../../../src/db/client.js';
@@ -20,8 +19,9 @@ import {
 import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
 import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
 import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import { createDbFake } from '../../helpers/db-fake.js';
+import { createBareDbFake } from '../../helpers/db-fake.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
+import { storedRow } from '../../helpers/owner-rows.js';
 import { createCanonicalAuthStoreService } from '../../../src/services/canonical-auth-store.js';
 import { createRunnerValidationService } from '../../../src/services/runner-validation.js';
 import { withGrokAccountLock } from '../../../src/services/grok-auth-lock.js';
@@ -47,7 +47,7 @@ function fixture(extra: StateSeed = {}) {
     ],
     ...extra,
   };
-  const db = createDbFake(new Map(Object.entries(seed).map(([name, rows]) => [
+  const db = createBareDbFake(new Map(Object.entries(seed).map(([name, rows]) => [
     (schema as unknown as Record<string, unknown>)[name], structuredClone([...rows]) as Record<string, unknown>[],
   ])));
   const state = new OwnerStateStore(
@@ -237,13 +237,12 @@ describe('canonical credentials under one owner', () => {
     } finally { h.close(); }
   });
 
-  it.each([true, false])('never overwrites already captured response material (owned=%s)', async owned => {
+  it('never overwrites already captured response material', async () => {
     const h = await grokRefreshFixture();
     try {
       const proof = { attemptId: 'write-once-attempt', basePayloadId: h.base.id, baseGeneration: h.base.generation! };
-      const legacy = createDbFake(new Map([[schema.grokAuthRefreshState, [{ accountId: 1, state: 'refreshing', ...proof, responseEnc: null }]]]));
-      const db = owned ? h.db : legacy as unknown as Database;
-      if (owned) await setOwnedGrokState(db, 1, { state: 'refreshing', ...proof, responseEnc: null });
+      const db = h.db;
+      await setOwnedGrokState(db, 1, { state: 'refreshing', ...proof, responseEnc: null });
       const original = encrypt('fixture-first-response', h.keyring);
       await setOwnedGrokState(db, 1, { state: 'refreshing', ...proof, responseEnc: original });
       await expect(setOwnedGrokState(db, 1, { state: 'refreshing', ...proof, responseEnc: encrypt('fixture-late-response', h.keyring) }))
@@ -371,7 +370,7 @@ describe('canonical credentials under one owner', () => {
   it('returns initial Grok auth before its provider stream exists, without relaxing later renewals', async () => {
     const h = fixture({
       providerAccounts: [{ id: 1, engine: 'grok', label: 'fixture', state: 'enabled', payloadId: null, generation: 0 } as never],
-      providerAccountSessions: [{ id: 'bootstrap', hostId: 7, engine: 'grok', accountId: 1, scopeId: 'fixture', ownershipMode: 'connection', expiresAt: new Date(Date.now() + 300000).toISOString(), createdAt: new Date().toISOString(), bindingGeneration: 1, desiredAccountId: null, desiredReason: null, desiredAt: null, boundAt: null, boundReason: null, ...NO_PAUSE }],
+      providerAccountSessions: [storedRow(schema.providerAccountSessions, { id: 'bootstrap', hostId: 7, engine: 'grok', accountId: 1, scopeId: 'fixture', ownershipMode: 'connection', expiresAt: new Date(Date.now() + 300000).toISOString(), createdAt: new Date().toISOString(), bindingGeneration: 1, desiredAccountId: null, desiredReason: null, desiredAt: null, boundAt: null, boundReason: null })],
     });
     try {
       const keyring = testKeyring();

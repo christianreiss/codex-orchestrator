@@ -833,7 +833,7 @@ func dialWithin(ctx context.Context, within time.Duration, dial func(context.Con
 			return state, nil
 		}
 		left := time.Until(deadline)
-		if left <= 0 || ctx.Err() != nil {
+		if left <= 0 || ctx.Err() != nil || errors.Is(err, communicator.ErrStateUnsupported) {
 			return nil, err
 		}
 		if pause > left {
@@ -855,9 +855,8 @@ func dialWithin(ctx context.Context, within time.Duration, dial func(context.Con
 func (c *Context) keepLease(hctx context.Context, client Client, id string, initialState *communicator.StateClient) {
 	// A confirmed owner attachment replaces periodic lease renewal. Lost
 	// authority retries only that attachment, never reassigning an account.
-	connectionOwned := false
 	refused := 0
-	for {
+	for communicator.StateRequired(c.baseURL) {
 		state := initialState
 		initialState = nil
 		var err error
@@ -865,9 +864,6 @@ func (c *Context) keepLease(hctx context.Context, client Client, id string, init
 			state, err = communicator.DialState(hctx, c.baseURL, communicator.StateScope{Topic: "provider", ProviderSessionID: id, Engine: c.Engine}, communicator.StateAuth{})
 		}
 		if err != nil {
-			if !connectionOwned {
-				break
-			}
 			// The server removes a lease whose holder was gone too long
 			// (a suspended host) and then refuses the attachment for good.
 			// A heartbeat finds that out (404) and re-reserves the same
@@ -882,7 +878,7 @@ func (c *Context) keepLease(hctx context.Context, client Client, id string, init
 			}
 			continue
 		}
-		connectionOwned, refused = true, 0
+		refused = 0
 		// The provider stream also carries the server's pause for this
 		// lease. A lost stream keeps the last command: its local deadline
 		// ends it, and the next snapshot says where the round stands.
@@ -904,6 +900,7 @@ func (c *Context) keepLease(hctx context.Context, client Client, id string, init
 			}
 		}
 	}
+	// Without a communicator the lease is timed.
 	// Three renewals per five-minute lease TTL; a missed one re-reserves on 404.
 	ticker := time.NewTicker(leaseHeartbeatEvery)
 	defer ticker.Stop()

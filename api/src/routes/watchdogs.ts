@@ -117,7 +117,7 @@ export async function registerWatchdogRoutes(app: FastifyInstance, ctx: RouteCon
     const { id, token } = bridge(req);
     // Authenticate before hijacking, and re-authorize every frame.
     await service.snapshot(id, token);
-    const runtime=ownerRuntimeFor(ctx.db),checkRead=runtime?ownerReadResponseGuard(runtime):()=>{};checkRead();
+    const runtime=ownerRuntimeFor(ctx.db),checkRead=ownerReadResponseGuard(runtime);checkRead();
     reply.hijack();
     reply.raw.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',

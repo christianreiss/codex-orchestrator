@@ -1,5 +1,4 @@
 import { communicatorRegistry } from '../../services/topology/communicator-registry.js';
-import { legacyDrainFor } from '../legacy-drain.js';
 import { ownerPresence } from '../presence.js';
 import type { OwnerRuntime } from './runtime.js';
 const registries = new WeakMap<OwnerRuntime, Map<number, number>>();
@@ -30,16 +29,11 @@ export function trackHostActivity(owner: OwnerRuntime): void {
 export function hostActivity(
   owner: OwnerRuntime,
   hostId: number,
-): { connected: boolean; transportConnected: boolean; lastAt: number | null; observedAt: number | null } {
+): { connected: boolean; lastAt: number | null; observedAt: number | null } {
   trackHostActivity(owner);
-  const legacy = legacyDrainFor(owner)?.hostActivity(hostId);
-  const transportConnected = communicatorRegistry.hasHost(hostId) || ownerPresence(owner).hasHost(hostId);
-  const connected = transportConnected || legacy?.connected === true;
-  const lastAt = Math.max(registries.get(owner)!.get(hostId) ?? 0, legacy?.lastAt ?? 0);
-  // A fresh legacy lease can imply live presence between real observations. Keep
-  // its read-time clock separate from timestamps eligible for durable evidence.
-  const observedAt = lastAt || null;
-  return { connected, transportConnected, observedAt, lastAt: connected ? Date.now() : observedAt };
+  const connected = communicatorRegistry.hasHost(hostId) || ownerPresence(owner).hasHost(hostId);
+  const observedAt = registries.get(owner)!.get(hostId) ?? null;
+  return { connected, observedAt, lastAt: connected ? Date.now() : observedAt };
 }
 
 /** Observation is not a durable domain change and cannot extend authority. */

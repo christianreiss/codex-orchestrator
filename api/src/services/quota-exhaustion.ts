@@ -1,6 +1,4 @@
-import { and, eq, gt, or } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { providerAccountSessions, versions } from '../db/schema.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import type { Engine } from '../util/engine.js';
 import { nowIso } from '../util/timestamp.js';
@@ -94,12 +92,8 @@ export async function readQuotaExhaustion(
   now = Date.now(),
 ): Promise<QuotaExhaustion | null> {
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    owner.assertOwner();
-    return ownedQuotaExhaustion(owner.state.snapshot(), accountId, now);
-  }
-  const [row] = await db.select().from(versions).where(eq(versions.name, quotaExhaustedKey(accountId)));
-  return parseQuotaExhaustion(row?.version, now);
+  owner.assertOwner();
+  return ownedQuotaExhaustion(owner.state.snapshot(), accountId, now);
 }
 
 interface Window {
@@ -230,32 +224,18 @@ async function hostRunsOn(db: Database, hostId: number, engine: Engine, accountI
   const ranOn = (r: Row) =>
     r.accountId === accountId || (r.previousAccountId === accountId && Date.parse(r.boundAt ?? '') > since);
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    owner.assertOwner();
-    return owner.state
-      .snapshot()
-      .table('providerAccountSessions')
-      .all()
-      .some(
-        (r) =>
-          r.hostId === hostId &&
-          r.engine === engine &&
-          ranOn(r) &&
-          (r.ownershipMode === 'connection' || r.expiresAt > now),
-      );
-  }
-  const rows = await db
-    .select({ accountId: providerAccountSessions.accountId, previousAccountId: providerAccountSessions.previousAccountId, boundAt: providerAccountSessions.boundAt })
-    .from(providerAccountSessions)
-    .where(
-      and(
-        eq(providerAccountSessions.hostId, hostId),
-        eq(providerAccountSessions.engine, engine),
-        or(eq(providerAccountSessions.accountId, accountId), eq(providerAccountSessions.previousAccountId, accountId)),
-        or(eq(providerAccountSessions.ownershipMode, 'connection'), gt(providerAccountSessions.expiresAt, now)),
-      ),
+  owner.assertOwner();
+  return owner.state
+    .snapshot()
+    .table('providerAccountSessions')
+    .all()
+    .some(
+      (r) =>
+        r.hostId === hostId &&
+        r.engine === engine &&
+        ranOn(r) &&
+        (r.ownershipMode === 'connection' || r.expiresAt > now),
     );
-  return rows.some(ranOn);
 }
 
 /**

@@ -9,15 +9,16 @@ import { envelopePlugin } from '../../../src/http/plugins/envelope.js';
 import { registerMcpRoutes } from '../../../src/routes/mcp/index.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import type { Host } from '../../../src/db/schema.js';
+import { createDbFake } from '../../helpers/db-fake.js';
 
-// Persistence is covered by host-lifecycle tests; this suite uses a stub DB.
+// Persistence is covered by host-lifecycle tests; this suite uses empty tables.
 vi.mock('../../../src/services/host-lifecycle.js', () => ({
   recordHostContact: async (_db: unknown, host: Host) => host,
   assertHostNotExpired: () => {},
 }));
 
 /**
- * The /mcp routes are wired against a stub DB + env. We don't exercise
+ * The /mcp routes are wired against empty in-memory tables. We don't exercise
  * persistence here; we exercise (a) the GET probe semantics, and (b) the
  * Origin allow-list gating. Full JSON-RPC dispatch is unit-tested over the
  * services layer (mcp-server.test.ts), which is the same code path.
@@ -56,34 +57,9 @@ async function buildApp(opts: BuildOpts | boolean = {}): Promise<FastifyInstance
     req.authHost = makeStubHost();
   });
 
-  // Provide a stub DB whose `.insert(...).values(...)`, `.select()...` chain
-  // never throws. We only need MCP token verification to return null so the
-  // host-key fallback kicks in.
-  const fakeDb: unknown = {
-    select: () => ({
-      from: () => ({
-        where: () => ({
-          limit: async () => [],
-          orderBy: () => ({ limit: async () => [] }),
-        }),
-        orderBy: () => ({ limit: async () => [] }),
-        limit: async () => [],
-      }),
-    }),
-    insert: () => ({
-      values: () => Promise.resolve([{ insertId: 1 }]),
-    }),
-    update: () => ({
-      set: () => ({
-        where: async () => undefined,
-      }),
-    }),
-    delete: () => ({ where: async () => undefined }),
-    execute: async () => [[]],
-  };
-
   const ctx: RouteContext = {
-    db: fakeDb as never,
+    // No stored MCP session: token verification returns null and the host-key fallback kicks in.
+    db: createDbFake() as never,
     env: {
       MCP_ALLOW_REQUEST_HOST_ORIGIN: o.mcpAllow ?? false,
       MCP_OPERATOR_TOKEN: o.operatorToken,

@@ -48,21 +48,16 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createReadStream, type ReadStream } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { asc, desc, eq, inArray } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 
 import type { Database } from '../db/client.js';
-import {
-  agentTransferEvents,
-  agentTransfers,
-  versions,
-  type AgentTransfer,
-  type Host,
-} from '../db/schema.js';
+import { agentTransferEvents, versions, type AgentTransfer, type Host } from '../db/schema.js';
 import { ConflictError, NotFoundError, ServiceUnavailableError, ValidationError } from '../http/errors.js';
 import { isoOffsetSeconds, nowIso } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 import type { SettingsService } from './settings.js';
 import { BINARY_CHUNK_BYTES, BinaryTransfers, type BinaryTransferInput } from './agent-transfers/binary.js';
+import { sha256Hex } from '../security/hash.js';
 
 export const TRANSFERS_ENABLED_FLAG = 'transfers_module_enabled';
 export const TRANSFERS_DEFAULT_TTL_KEY = 'transfers_default_ttl_seconds';
@@ -347,12 +342,7 @@ export class AgentTransfersService {
     operation: (db: Database) => Promise<T>,
     intent: { kind: string; payload: Json } = { kind: 'transfer.change', payload: {} },
   ): Promise<T> {
-    if (ownerRuntimeFor(this.deps.db))
-      return transferCommand(this.deps.db, intent.kind, intent.payload, () => operation(this.deps.db));
-    return this.deps.db.transaction(async (tx) => {
-      await tx.select().from(versions).where(eq(versions.name, 'agent_transfers_write_lock')).for('update');
-      return operation(tx as unknown as Database);
-    });
+    return transferCommand(this.deps.db, intent.kind, intent.payload, () => operation(this.deps.db));
   }
 
   private binary() {
@@ -370,7 +360,6 @@ export class AgentTransfersService {
   }
 
   async createBinary(input: BinaryTransferInput, host: Host) {
-    if (!ownerRuntimeFor(this.deps.db)) await this.sweepExpired();
     return this.binary().create(input, host);
   }
 
@@ -383,7 +372,6 @@ export class AgentTransfersService {
   }
 
   async openBinaryDownload(id: string, offset: number, actor: TransferActor) {
-    if (!ownerRuntimeFor(this.deps.db)) await this.sweepExpired();
     return this.binary().download(id, offset, actor);
   }
 
@@ -434,8 +422,7 @@ export class AgentTransfersService {
       throw new ValidationError('quota_bytes must be at least max_file_bytes');
     }
     const owner = ownerRuntimeFor(this.deps.db);
-    if (owner)
-      await mutateOwnerState(owner, {
+    await mutateOwnerState(owner, {
         kind: 'transfer.limits',
         payload: { ...next },
         prepare: (c) => {
@@ -457,22 +444,12 @@ export class AgentTransfersService {
           return null;
         },
       });
-    else
-      await Promise.all([
-        this.deps.settings.setInt(TRANSFERS_DEFAULT_TTL_KEY, next.default_ttl_seconds, {
-          publish: false,
-        }),
-        this.deps.settings.setInt(TRANSFERS_MAX_TTL_KEY, next.max_ttl_seconds, { publish: false }),
-        this.deps.settings.setInt(TRANSFERS_MAX_FILE_KEY, next.max_file_bytes, { publish: false }),
-        this.deps.settings.setInt(TRANSFERS_QUOTA_KEY, next.quota_bytes, { publish: false }),
-      ]);
     wsPublisher.publish('settings.changed', { kind: 'transfers' });
     wsPublisher.publish('transfers.changed', { kind: 'limits' });
     return await this.adminState();
   }
 
   async adminState(): Promise<TransferModuleState> {
-    if (!ownerRuntimeFor(this.deps.db)) await this.sweepExpired().catch(() => undefined);
     const meta = await this.deps.settings.getWithMeta(TRANSFERS_ENABLED_FLAG);
     const limits = await this.getLimits();
     const holding = await this.holdingRows();
@@ -487,7 +464,6 @@ export class AgentTransfersService {
 
   /** The limits an agent should consult before a large upload. See `TransferDiscovery`. */
   async discovery(): Promise<TransferDiscovery> {
-    if (!ownerRuntimeFor(this.deps.db)) await this.sweepExpired().catch(() => undefined);
     const limits = await this.getLimits();
     const holding = await this.holdingRows();
     const used = holding.reduce((sum, row) => sum + Number(row.expectedSizeBytes ?? row.sizeBytes ?? 0), 0);
@@ -524,11 +500,8 @@ export class AgentTransfersService {
   // ── reads ─────────────────────────────────────────────────────────────────
 
   async list(options: { limit?: number; includeRetired?: boolean } = {}): Promise<TransferView[]> {
-    if (!ownerRuntimeFor(this.deps.db)) await this.sweepExpired();
     const limit = Math.min(Math.max(Math.trunc(options.limit ?? 100), 1), 500);
-    const rows = transferRows(this.deps.db)
-      ? [...transferRows(this.deps.db)!].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      : await this.deps.db.select().from(agentTransfers).orderBy(desc(agentTransfers.createdAt));
+    const rows = [...transferRows(this.deps.db)].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const keep = options.includeRetired
       ? rows
       : rows.filter((row) => HOLDING_STATUSES.includes(row.status) && row.expiresAt > this.now());
@@ -536,18 +509,17 @@ export class AgentTransfersService {
   }
 
   async info(id: string): Promise<TransferView> {
-    if (!ownerRuntimeFor(this.deps.db)) await this.sweepExpired();
     return this.view(await this.requireRow(id));
   }
 
   async get(id: string, options: { offset?: unknown; max_bytes?: unknown } = {}): Promise<GetTransferResult> {
-    if (!ownerRuntimeFor(this.deps.db)) await this.sweepExpired();
     const row = await this.requireRow(id);
-    if (row.status !== TRANSFER_STATUS_LIVE || row.expiresAt <= this.now()) {
+    const status = this.currentStatus(row);
+    if (status !== TRANSFER_STATUS_LIVE) {
       throw new ConflictError(
-        row.status === TRANSFER_STATUS_UPLOADING
+        status === TRANSFER_STATUS_UPLOADING
           ? `Transfer ${id} is still being uploaded. Its final chunk has not arrived yet.`
-          : `Transfer ${id} is ${row.status} and its bytes are gone.`,
+          : `Transfer ${id} is ${status} and its bytes are gone.`,
       );
     }
     const size = Number(row.sizeBytes ?? 0);
@@ -635,12 +607,12 @@ export class AgentTransfersService {
     id: string,
     actor: TransferActor,
   ): Promise<{ transfer: TransferView; stream: ReadStream }> {
-    if (!ownerRuntimeFor(this.deps.db)) await this.sweepExpired();
     const row = await this.requireRow(id);
-    if (row.status !== TRANSFER_STATUS_LIVE || row.expiresAt <= this.now()) {
-      throw new ConflictError(`Transfer ${id} is ${row.status} and its bytes are gone.`);
+    const status = this.currentStatus(row);
+    if (status !== TRANSFER_STATUS_LIVE) {
+      throw new ConflictError(`Transfer ${id} is ${status} and its bytes are gone.`);
     }
-    const handle = ownerRuntimeFor(this.deps.db) ? await open(this.absolutePath(row), 'r') : undefined;
+    const handle = await open(this.absolutePath(row), 'r');
     const stream = handle
       ? handle.createReadStream({ autoClose: true })
       : createReadStream(this.absolutePath(row));
@@ -672,7 +644,6 @@ export class AgentTransfersService {
   // ── writes ────────────────────────────────────────────────────────────────
 
   async put(input: PutTransferInput, host: Host | null): Promise<PutTransferResult> {
-    if (!ownerRuntimeFor(this.deps.db)) await this.sweepExpired();
     const limits = await this.getLimits();
     const chunk = decodeBase64(input.content_b64);
     if (chunk.length > MAX_CHUNK_BYTES) {
@@ -734,13 +705,11 @@ export class AgentTransfersService {
         try {
           await mkdir(dirname(absolute), { recursive: true });
           await writeFile(absolute, chunk, { flag: 'wx' });
-          if (ownerRuntimeFor(this.deps.db)) {
-            const handle = await open(absolute, 'r');
-            try {
-              await handle.sync();
-            } finally {
-              await handle.close();
-            }
+          const handle = await open(absolute, 'r');
+          try {
+            await handle.sync();
+          } finally {
+            await handle.close();
           }
         } catch (error) {
           rethrowStorageError(error, this.deps.dataRoot);
@@ -753,7 +722,7 @@ export class AgentTransfersService {
           description: optionalText(input.description, 'description', 2000),
           mimeType: optionalText(input.mime_type, 'mime_type', 255),
           sizeBytes: chunk.length,
-          contentSha256: isFinal ? createHash('sha256').update(chunk).digest('hex') : null,
+          contentSha256: isFinal ? sha256Hex(chunk) : null,
           storagePath,
           status: isFinal ? TRANSFER_STATUS_LIVE : TRANSFER_STATUS_UPLOADING,
           sourceHostId: host?.id ?? null,
@@ -791,7 +760,7 @@ export class AgentTransfersService {
           name,
           hostId: host?.id ?? null,
           bytes: chunk.length,
-          sha256: createHash('sha256').update(chunk).digest('hex'),
+          sha256: sha256Hex(chunk),
           final: isFinal,
           requestedTtlSeconds: requested,
         },
@@ -811,10 +780,11 @@ export class AgentTransfersService {
     // work and the metadata commit so other API workers cannot use a stale size.
     const result = await this.writeTransaction(
       async (tx) => {
-        const row = await this.requireRow(id, tx, true);
-        if (row.status !== TRANSFER_STATUS_UPLOADING || row.expiresAt <= this.now()) {
+        const row = await this.requireRow(id, tx);
+        const status = this.currentStatus(row);
+        if (status !== TRANSFER_STATUS_UPLOADING) {
           throw new ConflictError(
-            `Transfer ${id} is ${row.status} and no longer accepts chunks. Start a new transfer instead of appending to a sealed one.`,
+            `Transfer ${id} is ${status} and no longer accepts chunks. Start a new transfer instead of appending to a sealed one.`,
           );
         }
         if (row.expectedSizeBytes != null)
@@ -898,7 +868,7 @@ export class AgentTransfersService {
           id,
           hostId: host?.id ?? null,
           bytes: chunk.length,
-          sha256: createHash('sha256').update(chunk).digest('hex'),
+          sha256: sha256Hex(chunk),
           final: isFinal,
           offset: typeof input.offset === 'number' ? input.offset : null,
         },
@@ -910,39 +880,24 @@ export class AgentTransfersService {
 
   /** Retire a transfer early. The bytes go, the row and its audit trail stay. */
   async remove(id: string, actor: TransferActor): Promise<TransferView> {
-    if (ownerRuntimeFor(this.deps.db)) {
-      await this.writeTransaction(
-        async (db) => {
-          const row = await this.requireRow(id, db);
-          if (![TRANSFER_STATUS_DELETED, TRANSFER_STATUS_EXPIRED].includes(row.status)) {
-            await updateTransfer(db, id, {
-              status: TRANSFER_STATUS_DELETED,
-              purgedAt: null,
-              updatedAt: this.now(),
-            });
-            await this.recordEvent(id, 'deleted', actor, null, db);
-          }
-          return null;
-        },
-        { kind: 'transfer.retire', payload: { id, actor: actor as unknown as Json } },
-      );
-      await this.purgeRetired(id);
-      wsPublisher.publish('transfers.changed', { kind: 'deleted', id });
-      return this.view(await this.requireRow(id));
-    }
-    return this.writeTransaction(async (tx) => {
-      const row = await this.requireRow(id, tx);
-      if (row.status === TRANSFER_STATUS_DELETED || row.status === TRANSFER_STATUS_EXPIRED) {
-        return this.view(row);
-      }
-      await this.unlink(row);
-      const now = this.now();
-      const update = { status: TRANSFER_STATUS_DELETED, purgedAt: now, updatedAt: now };
-      await updateTransfer(tx, id, update);
-      await this.recordEvent(id, 'deleted', actor, null, tx);
-      transferNotify(this.deps.db, () => wsPublisher.publish('transfers.changed', { kind: 'deleted', id }));
-      return this.view({ ...row, ...update } as AgentTransfer);
-    });
+    await this.writeTransaction(
+      async (db) => {
+        const row = await this.requireRow(id, db);
+        if (![TRANSFER_STATUS_DELETED, TRANSFER_STATUS_EXPIRED].includes(row.status)) {
+          await updateTransfer(db, id, {
+            status: TRANSFER_STATUS_DELETED,
+            purgedAt: null,
+            updatedAt: this.now(),
+          });
+          await this.recordEvent(id, 'deleted', actor, null, db);
+        }
+        return null;
+      },
+      { kind: 'transfer.retire', payload: { id, actor: actor as unknown as Json } },
+    );
+    await this.purgeRetired(id);
+    wsPublisher.publish('transfers.changed', { kind: 'deleted', id });
+    return this.view(await this.requireRow(id));
   }
 
   // ── expiry ────────────────────────────────────────────────────────────────
@@ -954,80 +909,52 @@ export class AgentTransfersService {
    */
   async sweepExpired(now: string = this.now()): Promise<SweepCounts> {
     const owner = ownerRuntimeFor(this.deps.db);
-    if (owner) {
-      owner.assertOwner();
-      let expired = 0;
-      if (
-        owner.state
-          .snapshot()
-          .table('agentTransfers')
-          .all()
-          .some((row) => HOLDING_STATUSES.includes(row.status) && row.expiresAt <= now)
-      ) {
-        expired = Number(
-          await mutateOwnerState(owner, {
-            kind: 'retention.transfers',
-            payload: { now },
-            prepare: (context) => {
-              const lapsed = context.snapshot
-                .table('agentTransfers')
-                .all()
-                .filter((row) => HOLDING_STATUSES.includes(row.status) && row.expiresAt <= now)
-                .slice(0, 100);
-              for (const row of lapsed) {
-                stageUpdate(context, 'agentTransfers', row.id, {
-                  status: TRANSFER_STATUS_EXPIRED,
-                  purgedAt: null,
-                  updatedAt: now,
+    owner.assertOwner();
+    let expired = 0;
+    if (
+      owner.state
+        .snapshot()
+        .table('agentTransfers')
+        .all()
+        .some((row) => HOLDING_STATUSES.includes(row.status) && row.expiresAt <= now)
+    ) {
+      expired = Number(
+        await mutateOwnerState(owner, {
+          kind: 'retention.transfers',
+          payload: { now },
+          prepare: (context) => {
+            const lapsed = context.snapshot
+              .table('agentTransfers')
+              .all()
+              .filter((row) => HOLDING_STATUSES.includes(row.status) && row.expiresAt <= now)
+              .slice(0, 100);
+            for (const row of lapsed) {
+              stageUpdate(context, 'agentTransfers', row.id, {
+                status: TRANSFER_STATUS_EXPIRED,
+                purgedAt: null,
+                updatedAt: now,
+              });
+              context.write(async (tx) => {
+                await tx.insert(agentTransferEvents).values({
+                  id: randomUUID(),
+                  transferId: row.id,
+                  action: 'expired',
+                  actorKind: 'system',
+                  actorLabel: 'sweeper',
+                  sourceHostId: null,
+                  detail: `deadline ${row.expiresAt}`,
+                  createdAt: now,
                 });
-                context.write(async (tx) => {
-                  await tx.insert(agentTransferEvents).values({
-                    id: randomUUID(),
-                    transferId: row.id,
-                    action: 'expired',
-                    actorKind: 'system',
-                    actorLabel: 'sweeper',
-                    sourceHostId: null,
-                    detail: `deadline ${row.expiresAt}`,
-                    createdAt: now,
-                  });
-                });
-              }
-              return lapsed.length;
-            },
-          }),
-        );
-      }
-      const freed = await this.purgeRetired();
-      if (expired) wsPublisher.publish('transfers.changed', { kind: 'expired', count: expired });
-      return { expired, bytes_freed: freed };
+              });
+            }
+            return lapsed.length;
+          },
+        }),
+      );
     }
-    return this.writeTransaction(async (tx) => {
-      const rows = await this.holdingRows(tx);
-      const lapsed = rows.filter((row) => row.expiresAt <= now);
-      if (lapsed.length === 0) return { expired: 0, bytes_freed: 0 };
-      let freed = 0;
-      const ids: string[] = [];
-      for (const row of lapsed) {
-        // Bytes before status, always. See the module header.
-        await this.unlink(row);
-        freed += Number(row.sizeBytes ?? 0);
-        ids.push(row.id);
-        await this.recordEvent(
-          row.id,
-          'expired',
-          { kind: 'system', label: 'sweeper' },
-          `deadline ${row.expiresAt}`,
-          tx,
-        );
-      }
-      await tx
-        .update(agentTransfers)
-        .set({ status: TRANSFER_STATUS_EXPIRED, purgedAt: now, updatedAt: now })
-        .where(inArray(agentTransfers.id, ids));
-      wsPublisher.publish('transfers.changed', { kind: 'expired', count: ids.length });
-      return { expired: ids.length, bytes_freed: freed };
-    });
+    const freed = await this.purgeRetired();
+    if (expired) wsPublisher.publish('transfers.changed', { kind: 'expired', count: expired });
+    return { expired, bytes_freed: freed };
   }
 
   /**
@@ -1044,13 +971,11 @@ export class AgentTransfersService {
       return { removed: 0 };
     }
     const owner = ownerRuntimeFor(this.deps.db);
-    const holding = owner
-      ? owner.state
+    const holding = owner.state
           .snapshot()
           .table('agentTransfers')
           .all()
-          .filter((row) => HOLDING_STATUSES.includes(row.status))
-      : await this.holdingRows();
+          .filter((row) => HOLDING_STATUSES.includes(row.status));
     const claimed = new Set(holding.map((row) => row.id));
     let removed = 0;
     let next: number | undefined;
@@ -1085,7 +1010,7 @@ export class AgentTransfersService {
 
   /** Retired metadata is the durable retry token; unlink can safely repeat after restart. */
   private async purgeRetired(id?: string): Promise<number> {
-    const owner = ownerRuntimeFor(this.deps.db)!;
+    const owner = ownerRuntimeFor(this.deps.db);
     owner.assertOwner();
     const rows = owner.state
       .snapshot()
@@ -1126,26 +1051,25 @@ export class AgentTransfersService {
   private async holdingRows(db: TransferDb = this.deps.db): Promise<AgentTransfer[]> {
     // Filtered in JS rather than SQL for the same reason availableCount() in
     // git-director.ts is: the test db-fake ignores WHERE clauses.
-    const rows = transferRows(db) ?? (await db.select().from(agentTransfers));
+    const rows = transferRows(db);
     return rows.filter((row) => HOLDING_STATUSES.includes(row.status));
+  }
+
+  /** A transfer is expired from its deadline on, even before the expiry worker has marked the row. */
+  private currentStatus(row: AgentTransfer): string {
+    return HOLDING_STATUSES.includes(row.status) && row.expiresAt <= this.now()
+      ? TRANSFER_STATUS_EXPIRED
+      : row.status;
   }
 
   private async requireRow(
     id: string,
     db: TransferDb = this.deps.db,
-    forUpdate = false,
   ): Promise<AgentTransfer> {
     const trimmed = typeof id === 'string' ? id.trim() : '';
     if (!trimmed) throw new ValidationError('id is required');
     const owned = transferRows(db);
-    if (owned) {
-      const row = owned.find((candidate) => candidate.id === trimmed);
-      if (!row) throw new NotFoundError(`No transfer with id ${trimmed}. It may have expired.`);
-      return row;
-    }
-    const query = db.select().from(agentTransfers).where(eq(agentTransfers.id, trimmed));
-    const rows = forUpdate ? await query.for('update') : await query;
-    const row = rows.find((candidate) => candidate.id === trimmed);
+    const row = owned.find((candidate) => candidate.id === trimmed);
     if (!row) throw new NotFoundError(`No transfer with id ${trimmed}. It may have expired.`);
     return row;
   }
@@ -1195,20 +1119,6 @@ export class AgentTransfersService {
     } finally {
       await handle.close();
     }
-  }
-
-  private async bumpDownloadCount(id: string): Promise<void> {
-    await this.writeTransaction(
-      async (db) => {
-        const row = await this.requireRow(id, db);
-        await updateTransfer(db, id, {
-          downloadCount: Number(row.downloadCount ?? 0) + 1,
-          updatedAt: this.now(),
-        });
-        return null;
-      },
-      { kind: 'transfer.download_complete', payload: { id } },
-    );
   }
 
   private async recordEvent(

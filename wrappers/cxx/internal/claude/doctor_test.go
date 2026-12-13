@@ -122,7 +122,7 @@ func TestCheckAPITruthfulHTTPAndTransportTones(t *testing.T) {
 
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		api, latency, syncTone, _ := checkAPI(ctx, doctorConfig(baseURL))
+		api, latency, syncTone, _, _ := probeAPI(ctx, doctorConfig(baseURL))
 
 		if api.Tone != ui.ToneFail || latency.Tone != ui.ToneFail || syncTone != ui.ToneFail {
 			t.Fatalf("connection refusal tones = api:%q latency:%q sync:%q", api.Tone, latency.Tone, syncTone)
@@ -135,7 +135,7 @@ func TestCheckAPITruthfulHTTPAndTransportTones(t *testing.T) {
 		}))
 		defer server.Close()
 
-		api, latency, syncTone, _ := checkAPI(context.Background(), doctorConfig(server.URL))
+		api, latency, syncTone, _, _ := probeAPI(context.Background(), doctorConfig(server.URL))
 
 		if api.Tone != ui.ToneFail || !strings.Contains(api.Value, "http 401") {
 			t.Fatalf("401 API row was not failed: %#v", api)
@@ -159,7 +159,7 @@ func TestCheckAPITruthfulHTTPAndTransportTones(t *testing.T) {
 		}))
 		defer server.Close()
 
-		api, latency, syncTone, _ := checkAPI(context.Background(), doctorConfig(server.URL))
+		api, latency, syncTone, _, _ := probeAPI(context.Background(), doctorConfig(server.URL))
 
 		if api.Tone != ui.ToneOK || latency.Tone != ui.ToneOK || syncTone != ui.ToneOK {
 			t.Fatalf("healthy API tones = api:%q latency:%q sync:%q", api.Tone, latency.Tone, syncTone)

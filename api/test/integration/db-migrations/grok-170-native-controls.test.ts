@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, onTestFinished } from 'vitest';
 import type { RowDataPacket } from 'mysql2/promise';
 import { getTestDb } from '../../helpers/test-db.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 import { splitSqlStatements } from '../../../src/db/migration-sql.js';
 import { ClientConfigService } from '../../../src/services/client-config.js';
 
@@ -51,7 +52,9 @@ describe.skipIf(!handle)('Grok 1.0.70 stored native controls migration', () => {
           expect(others[0]?.settings).toEqual(source);
         }
       } finally { conn.release(); }
-      const configs = new ClientConfigService(handle!.db);
+      const owner = await sqlOwner(handle!.db);
+      onTestFinished(() => owner.close());
+      const configs = new ClientConfigService(owner.db);
       const fetched = await configs.adminFetch('grok');
       expect(fetched.settings?.native_settings).toEqual(expected.native_settings);
       expect(fetched.content).toBe(body);

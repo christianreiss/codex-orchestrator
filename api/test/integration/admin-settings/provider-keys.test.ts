@@ -7,13 +7,13 @@ import { registerAdminProviderKeyRoutes } from '../../../src/routes/admin/provid
 import type { RouteContext } from '../../../src/routes/index.js';
 import { createGatewayUpstream } from '../../../src/services/gateway-upstream/index.js';
 import { upstreamConfigFromEnv } from '../../../src/services/gateway-upstream/client.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { SettingsService } from '../../../src/services/settings.js';
 import { OpenAiKeyService } from '../../../src/services/openai-keys.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
 import { buildRouteApp } from '../../helpers/build-route-app.js';
 import { memoryOwner, persisted } from '../../helpers/memory-owner.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const KEY = 'sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345678901';
 const KEY_2 = 'sk-proj-ZYXWVUTSRQPONMLKJIHGFEDCBA987654321099';
@@ -40,7 +40,7 @@ async function fakeProvider(status: number) {
 
 async function harness(settings: Array<[string, string]> = []) {
   const owner = memoryOwner({
-    openaiApiKeys: [{ id: 1, name: 'gw', keyPrefix: 'sk-cdx-aaaa...', keyHash: sha256(GATEWAY_KEY), isActive: 1, engine: 'codex' }],
+    openaiApiKeys: [{ id: 1, name: 'gw', keyPrefix: 'sk-cdx-aaaa...', keyHash: sha256Hex(GATEWAY_KEY), isActive: 1, engine: 'codex' }],
     versions: settings.map(([name, version]) => ({ name, version, updatedAt: '2026-01-01T00:00:00Z' })),
   });
   cleanups.push(() => owner.close());
@@ -107,7 +107,7 @@ describe('/admin/provider-keys', () => {
 
     const trail = JSON.stringify([created.body, list.body, h.published, persisted(h.fake, schema.adminEvents), persisted(h.fake, schema.logs)]);
     expect(trail).not.toContain(KEY);
-    expect(trail).not.toContain(sha256(KEY));
+    expect(trail).not.toContain(sha256Hex(KEY));
   });
 
   it('validates input and refuses gateway keys, duplicates and unsafe base URLs', async () => {
@@ -354,7 +354,7 @@ describe('/admin/provider-keys', () => {
     await post({ source: 'upstream', provider_key_id: b.id });
 
     // A gateway key pins the same key; the list says where it is pinned.
-    await new OpenAiKeyService({ db: h.db, keyring: testKeyring() }).update(1, 'codex', { source: 'upstream', providerKeyId: b.id });
+    await new OpenAiKeyService({ db: h.db }).update(1, 'codex', { source: 'upstream', providerKeyId: b.id });
     const listed = (await h.app.inject('/admin/provider-keys')).json().data.keys;
     expect(listed.find((k: { id: number }) => k.id === b.id).pinned_by).toEqual({ surface: true, gateway_keys: 1 });
     expect(listed.find((k: { id: number }) => k.id === a.id).pinned_by).toEqual({ surface: false, gateway_keys: 0 });

@@ -7,7 +7,6 @@ import { agentRoomEvents } from '../../db/schema.js';
 import type { Database } from '../../db/client.js';
 import type { AgentRoomChat } from '../agent-room-chat/index.js';
 import type { Room } from '../agent-room-chat/contracts.js';
-import type { AgentMessagingDb } from '../agent-messaging/types.js';
 
 export const ROOM_PUSH_MODES = ['follow', 'default', 'mute'] as const;
 export type RoomPushMode = (typeof ROOM_PUSH_MODES)[number];
@@ -251,7 +250,7 @@ export async function roomJobData(
   if (!event || event.roomId !== job.targetId) return null;
   let room: Room;
   try {
-    room = await rooms.room(db as AgentMessagingDb, event.roomId);
+    room = await rooms.room(event.roomId);
   } catch {
     return null;
   }

@@ -2,13 +2,13 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { buildHostApiTestApp } from '../../helpers/build-host-api-app.js';
 import { createDbFake } from '../../helpers/db-fake.js';
 import { hosts as hostsTable, logs as logsTable, versions as versionsTable } from '../../../src/db/schema.js';
 import { Keyring } from '../../../src/security/keyring.js';
 import { hashApiKey } from '../../../src/util/api-key-helpers.js';
-import { WRAPPER_ROLLOUT_KEY, resetWrapperRolloutCache } from '../../../src/services/wrapper-rollout.js';
+import { WRAPPER_ROLLOUT_KEY, } from '../../../src/services/wrapper-rollout.js';
 
 /**
  * /cron/check under a staged cxx rollout: a held host is offered the build it
@@ -24,7 +24,6 @@ const baseEnv = {
   PUBLIC_BASE_URL: 'https://orchestrator.example',
 } as unknown as Parameters<typeof buildHostApiTestApp>[0]['env'];
 
-afterEach(() => resetWrapperRolloutCache());
 
 describe('POST /cron/check with a staged cxx rollout', () => {
   it.each([

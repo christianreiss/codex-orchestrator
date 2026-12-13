@@ -7,8 +7,6 @@ import { SettingsService } from './settings.js';
 import { appendAuditLog } from './audit-log.js';
 import { nowIso } from '../util/timestamp.js';
 import { reservePercentOf, selectAccount, selectionOrder, trialDue, weeklyDeadline, type AccountChoice } from './account-selection.js';
-import { eq, inArray } from 'drizzle-orm';
-import { providerAccounts } from '../db/schema.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { effectiveReserve, readStoredDrains, type StoredDrain } from './account-drain/store.js';
 
@@ -29,7 +27,6 @@ import { effectiveReserve, readStoredDrains, type StoredDrain } from './account-
  * longer than `pause_hold_seconds`. See services/account-switch/pause.ts.
  */
 export const SPREAD_POINTS = { eng: 10, normal: 20, locker: 30 } as const;
-export type Spread = keyof typeof SPREAD_POINTS;
 
 const policySchema = z
   .object({
@@ -194,14 +191,6 @@ export function liveSwitchEnginesFrom(setting: (key: string) => string | null | 
 export async function readLiveSwitch(db: PersistenceTransaction, engine: Engine): Promise<boolean> {
   if (ALWAYS_LIVE_SWITCH_ENGINES.has(engine)) return true;
   return liveSwitchOn(engine, await new SettingsService(db).getString(liveSwitchKey(engine)));
-}
-
-export async function liveSwitchEngines(db: Database): Promise<Set<Engine>> {
-  const settings = new SettingsService(db);
-  const out = new Set<Engine>();
-  for (const engine of SWITCHABLE_ENGINES)
-    if (ALWAYS_LIVE_SWITCH_ENGINES.has(engine) || liveSwitchOn(engine, await settings.getString(liveSwitchKey(engine)))) out.add(engine);
-  return out;
 }
 
 /** Stores the operator's live-switching setting of a non-Claude engine (audited). */
@@ -444,16 +433,8 @@ async function drainReserves(db: PersistenceTransaction, stored: StoredDrain[]):
   // An active overdrive drain suspends its account's reserve (`effectiveReserve`).
   const drainOf = (id: number) => stored.find((d) => d.account_id === id);
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    const accounts = owner.state.snapshot().accounts;
-    return new Map(ids.map((id) => [id, effectiveReserve(accounts.get(id)?.reservePercent, drainOf(id))]));
-  }
-  if (typeof (db as { select?: unknown }).select !== 'function') return new Map();
-  const rows = await db
-    .select({ id: providerAccounts.id, reserve: providerAccounts.reservePercent })
-    .from(providerAccounts)
-    .where(ids.length === 1 ? eq(providerAccounts.id, ids[0]!) : inArray(providerAccounts.id, ids));
-  return new Map(rows.map((r) => [r.id, effectiveReserve(r.reserve, drainOf(r.id))]));
+  const accounts = owner.state.snapshot().accounts;
+  return new Map(ids.map((id) => [id, effectiveReserve(accounts.get(id)?.reservePercent, drainOf(id))]));
 }
 
 /**

@@ -1,5 +1,4 @@
 import { currentCanonicalMetadata } from '../../../src/control-plane/state/canonical-metadata.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { appendAuditLog, persistAuditLog } from '../../../src/services/audit-log.js';
 import { DashboardStatsService } from '../../../src/services/dashboard-stats.js';
 import { randomUUID } from 'node:crypto';
@@ -16,6 +15,7 @@ import { encrypt } from '../../../src/security/secret-box.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { readDbConfig } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 const config = readDbConfig();
 describe.skipIf(!config)('owned companion summaries on MySQL', () => {
   it('hydrates retained ended aliases, stages new events, reads only requested bodies and falls back for old cursors', async () => {
@@ -96,7 +96,7 @@ describe.skipIf(!config)('owned companion summaries on MySQL', () => {
         .values({
           engine: 'claude',
           lastRefresh: now,
-          sha256: sha256(canonicalBody),
+          sha256: sha256Hex(canonicalBody),
           body: encrypt(canonicalBody, keyring),
           verificationState: 'verified',
           createdAt: now,
@@ -111,7 +111,7 @@ describe.skipIf(!config)('owned companion summaries on MySQL', () => {
       ).not.toBeNull();
       const canonical = currentCanonicalMetadata(owner.runtime.state.snapshot(), 'claude');
       expect(canonical?.id).toBe(payloadId);
-      expect(canonical?.sha256).toBe(sha256(canonicalBody));
+      expect(canonical?.sha256).toBe(sha256Hex(canonicalBody));
       const ctx = { db, keyring } as RouteContext,
         aliases = new Map(ids.map((id) => [id, logical]));
       const select = vi.spyOn(db, 'select');

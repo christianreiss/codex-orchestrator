@@ -3,7 +3,7 @@ import { canonicalConnectorOrigin } from '../util/connector-origin.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { adminAudit, requireCurrentUser, type PasskeyPrincipal } from '../control-plane/state/admin.js';
 import type { Json } from '../control-plane/commands.js';
-import { and, asc, count, eq, gt, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -17,18 +17,11 @@ import type {
   WebAuthnCredential,
 } from '@simplewebauthn/server';
 import type { Database } from '../db/client.js';
-import {
-  adminPasskeys,
-  adminUsers,
-  adminWebauthnChallenges,
-  type AdminPasskey,
-  type AdminUser,
-} from '../db/schema.js';
+import { adminPasskeys, adminWebauthnChallenges, type AdminPasskey, type AdminUser } from '../db/schema.js';
 import type { Env } from '../env.js';
 import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from '../http/errors.js';
-import { sha256 } from '../security/hash.js';
 import { isoOffsetSeconds, nowIso } from '../util/timestamp.js';
-import type { AdminEventsService } from './admin-events.js';
+import { sha256Hex } from '../security/hash.js';
 
 /**
  * WebAuthn passkey lifecycle. Registration and authentication both stash a
@@ -77,7 +70,6 @@ export class AdminPasskeyService {
   constructor(
     private readonly db: Database,
     private readonly env: Env,
-    private readonly events: AdminEventsService,
   ) {}
 
   // ---------- helpers ----------
@@ -125,13 +117,7 @@ export class AdminPasskeyService {
 
   async listForUser(userId: number): Promise<SanitizedPasskey[]> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) { owner.assertOwner(); return [...owner.state.snapshot().table('adminPasskeys').by('userId', userId)].sort((a,b) => a.createdAt.localeCompare(b.createdAt)).map(row => this.sanitize(row)); }
-    const rows = await this.db
-      .select()
-      .from(adminPasskeys)
-      .where(eq(adminPasskeys.userId, userId))
-      .orderBy(asc(adminPasskeys.createdAt));
-    return rows.map((r) => this.sanitize(r));
+    owner.assertOwner(); return [...owner.state.snapshot().table('adminPasskeys').by('userId', userId)].sort((a,b) => a.createdAt.localeCompare(b.createdAt)).map(row => this.sanitize(row));
   }
 
   async rename(id: number, userId: number, name: string): Promise<void> {
@@ -144,18 +130,15 @@ export class AdminPasskeyService {
     if (!passkey) throw new NotFoundError('Passkey not found', 'passkey_not_found');
     if (passkey.userId !== userId) throw new ForbiddenError('Forbidden', 'passkey_forbidden');
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      await mutateOwnerState(owner, { kind: 'admin.passkey.rename', payload: { id, userId, name: trimmed }, prepare(ctx) {
-        const current = ctx.draft.table('adminPasskeys').get(id);
-        if (!current || current.userId !== userId) throw new ForbiddenError('Forbidden', 'passkey_forbidden');
-        ctx.draft.upsert('adminPasskeys', { ...current, name: trimmed });
-        ctx.write(async tx => tx.update(adminPasskeys).set({ name: trimmed }).where(eq(adminPasskeys.id, id)));
-        adminAudit(ctx, 'passkey.renamed', { user_id: userId, passkey_id: id });
-        return null;
-      } });
-      return;
-    }
-    await this.db.update(adminPasskeys).set({ name: trimmed }).where(eq(adminPasskeys.id, id));
+    await mutateOwnerState(owner, { kind: 'admin.passkey.rename', payload: { id, userId, name: trimmed }, prepare(ctx) {
+      const current = ctx.draft.table('adminPasskeys').get(id);
+      if (!current || current.userId !== userId) throw new ForbiddenError('Forbidden', 'passkey_forbidden');
+      ctx.draft.upsert('adminPasskeys', { ...current, name: trimmed });
+      ctx.write(async tx => tx.update(adminPasskeys).set({ name: trimmed }).where(eq(adminPasskeys.id, id)));
+      adminAudit(ctx, 'passkey.renamed', { user_id: userId, passkey_id: id });
+      return null;
+    } });
+    return;
   }
 
   async deletePasskey(id: number, userId: number): Promise<void> {
@@ -163,42 +146,29 @@ export class AdminPasskeyService {
     if (!passkey) throw new NotFoundError('Passkey not found', 'passkey_not_found');
     if (passkey.userId !== userId) throw new ForbiddenError('Forbidden', 'passkey_forbidden');
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      await mutateOwnerState(owner, { kind: 'admin.passkey.remove', payload: { id, userId }, prepare(ctx) {
-        const current = ctx.draft.table('adminPasskeys').get(id);
-        if (!current || current.userId !== userId) throw new ForbiddenError('Forbidden', 'passkey_forbidden');
-        ctx.draft.remove('adminPasskeys', id);
-        ctx.write(async tx => tx.delete(adminPasskeys).where(eq(adminPasskeys.id, id)));
-        adminAudit(ctx, 'passkey.deleted', { user_id: userId, passkey_id: id });
-        return null;
-      } });
-      return;
-    }
-    await this.db.delete(adminPasskeys).where(eq(adminPasskeys.id, id));
-    await this.events.record({
-      type: 'passkey.deleted',
-      payload: { user_id: userId, passkey_id: id },
-    });
+    await mutateOwnerState(owner, { kind: 'admin.passkey.remove', payload: { id, userId }, prepare(ctx) {
+      const current = ctx.draft.table('adminPasskeys').get(id);
+      if (!current || current.userId !== userId) throw new ForbiddenError('Forbidden', 'passkey_forbidden');
+      ctx.draft.remove('adminPasskeys', id);
+      ctx.write(async tx => tx.delete(adminPasskeys).where(eq(adminPasskeys.id, id)));
+      adminAudit(ctx, 'passkey.deleted', { user_id: userId, passkey_id: id });
+      return null;
+    } });
+    return;
   }
 
   // ---------- registration ----------
 
   async beginRegistration(owner: PasskeyOwner, req?: WebAuthnRequestContext): Promise<unknown> {
     const runtime = ownerRuntimeFor(this.db);
-    if (runtime) runtime.assertOwner();
-    const userCount = runtime ? [{ c: runtime.state.snapshot().table('adminPasskeys').by('userId', owner.id).length }] : await this.db
-      .select({ c: count() })
-      .from(adminPasskeys)
-      .where(eq(adminPasskeys.userId, owner.id));
+    runtime.assertOwner();
+    const userCount = [{ c: runtime.state.snapshot().table('adminPasskeys').by('userId', owner.id).length }];
     if (Number(userCount[0]?.c ?? 0) >= MAX_PASSKEYS_PER_USER) {
       throw new ValidationError('Maximum number of passkeys reached');
     }
     await this.purgeExpiredChallenges();
 
-    const existing = runtime ? runtime.state.snapshot().table('adminPasskeys').by('userId', owner.id) : await this.db
-      .select()
-      .from(adminPasskeys)
-      .where(eq(adminPasskeys.userId, owner.id));
+    const existing = runtime.state.snapshot().table('adminPasskeys').by('userId', owner.id);
 
     const userIdBytes = new Uint8Array(8);
     new DataView(userIdBytes.buffer).setBigUint64(0, BigInt(owner.id), false);
@@ -268,17 +238,13 @@ export class AdminPasskeyService {
 
     const info = verification.registrationInfo;
     const credentialIdBytes = Buffer.from(info.credential.id, 'base64url');
-    const credentialIdHash = sha256(credentialIdBytes);
+    const credentialIdHash = sha256Hex(credentialIdBytes);
     const publicKey = Buffer.from(info.credential.publicKey);
     const pubKeyEncoded = `${PUBLIC_KEY_PREFIX}${publicKey.toString('base64')}`;
 
     const runtime = ownerRuntimeFor(this.db);
-    if (runtime) runtime.assertOwner();
-    const dup = runtime ? runtime.state.snapshot().table('adminPasskeys').by('credentialIdHash', credentialIdHash) : await this.db
-      .select()
-      .from(adminPasskeys)
-      .where(eq(adminPasskeys.credentialIdHash, credentialIdHash))
-      .limit(1);
+    runtime.assertOwner();
+    const dup = runtime.state.snapshot().table('adminPasskeys').by('credentialIdHash', credentialIdHash);
     if (dup[0]) throw new ConflictError('Credential already registered', 'credential_duplicate');
 
     let transportsStr: string | null = null;
@@ -293,46 +259,23 @@ export class AdminPasskeyService {
     const name = (body.name ?? '').trim() || `Passkey ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`;
     const aaguid = info.aaguid && info.aaguid !== '00000000-0000-0000-0000-000000000000' ? info.aaguid : null;
 
-    if (runtime) {
-      let inserted: SanitizedPasskey | undefined;
-      const result = await mutateOwnerState(runtime, { kind: 'admin.passkey.register', payload: { userId: owner.id, credentialIdHash, name }, prepare: ctx => {
-        const user = requireCurrentUser(ctx, owner.id);
-        if (!user.active) throw new ForbiddenError('User inactive', 'user_inactive');
-        const keys = ctx.draft.table('adminPasskeys');
-        if (keys.by('credentialIdHash', credentialIdHash).length) throw new ConflictError('Credential already registered', 'credential_duplicate');
-        if (keys.by('userId', owner.id).length >= MAX_PASSKEYS_PER_USER) throw new ValidationError('Maximum number of passkeys reached');
-        const values = { userId: owner.id, credentialId: credentialIdBytes.toString('base64url'), credentialIdHash, publicKeyPem: pubKeyEncoded, coseAlg: this.guessCoseAlg(publicKey), signCount: info.credential.counter ?? 0, name, transports: transportsStr, aaguid, createdAt: nowIso(), lastUsedAt: null };
-        ctx.write(async tx => {
-          const record = await tx.insert(adminPasskeys).values(values); const id = Number(record[0]?.insertId);
-          if (!Number.isSafeInteger(id) || id < 1) throw new Error('Passkey insert returned no identity');
-          ctx.draft.upsert('adminPasskeys', { ...values, id }); inserted = this.sanitize({ ...values, id });
-        });
-        adminAudit(ctx, 'passkey.registered', { user_id: owner.id, credential_id_hash: credentialIdHash });
-        return () => inserted as unknown as Json;
-      } });
-      return result as unknown as SanitizedPasskey;
-    }
-    const insertResult = await this.db.insert(adminPasskeys).values({
-      userId: owner.id,
-      credentialId: credentialIdBytes.toString('base64url'),
-      credentialIdHash,
-      publicKeyPem: pubKeyEncoded,
-      coseAlg: this.guessCoseAlg(publicKey),
-      signCount: info.credential.counter ?? 0,
-      name,
-      transports: transportsStr,
-      aaguid,
-      createdAt: nowIso(),
-    });
-    const newId = Number(insertResult[0]?.insertId ?? 0);
-    const fresh = await this.findById(newId);
-    if (!fresh) throw new NotFoundError('Passkey persisted but could not be reloaded');
-    const sanitized = this.sanitize(fresh);
-    await this.events.record({
-      type: 'passkey.registered',
-      payload: { user_id: owner.id, passkey_id: newId },
-    });
-    return sanitized;
+    let inserted: SanitizedPasskey | undefined;
+    const result = await mutateOwnerState(runtime, { kind: 'admin.passkey.register', payload: { userId: owner.id, credentialIdHash, name }, prepare: ctx => {
+      const user = requireCurrentUser(ctx, owner.id);
+      if (!user.active) throw new ForbiddenError('User inactive', 'user_inactive');
+      const keys = ctx.draft.table('adminPasskeys');
+      if (keys.by('credentialIdHash', credentialIdHash).length) throw new ConflictError('Credential already registered', 'credential_duplicate');
+      if (keys.by('userId', owner.id).length >= MAX_PASSKEYS_PER_USER) throw new ValidationError('Maximum number of passkeys reached');
+      const values = { userId: owner.id, credentialId: credentialIdBytes.toString('base64url'), credentialIdHash, publicKeyPem: pubKeyEncoded, coseAlg: this.guessCoseAlg(publicKey), signCount: info.credential.counter ?? 0, name, transports: transportsStr, aaguid, createdAt: nowIso(), lastUsedAt: null };
+      ctx.write(async tx => {
+        const record = await tx.insert(adminPasskeys).values(values); const id = Number(record[0]?.insertId);
+        if (!Number.isSafeInteger(id) || id < 1) throw new Error('Passkey insert returned no identity');
+        ctx.draft.upsert('adminPasskeys', { ...values, id }); inserted = this.sanitize({ ...values, id });
+      });
+      adminAudit(ctx, 'passkey.registered', { user_id: owner.id, credential_id_hash: credentialIdHash });
+      return () => inserted as unknown as Json;
+    } });
+    return result as unknown as SanitizedPasskey;
   }
 
   // ---------- authentication ----------
@@ -391,15 +334,11 @@ export class AdminPasskeyService {
     }
 
     const rawIdBytes = Buffer.from(response.rawId, 'base64url');
-    const credentialIdHash = sha256(rawIdBytes);
+    const credentialIdHash = sha256Hex(rawIdBytes);
     void rawIdBytes;
     const runtime = ownerRuntimeFor(this.db);
-    if (runtime) runtime.assertOwner();
-    const credRows = runtime ? runtime.state.snapshot().table('adminPasskeys').by('credentialIdHash', credentialIdHash) : await this.db
-      .select()
-      .from(adminPasskeys)
-      .where(eq(adminPasskeys.credentialIdHash, credentialIdHash))
-      .limit(1);
+    runtime.assertOwner();
+    const credRows = runtime.state.snapshot().table('adminPasskeys').by('credentialIdHash', credentialIdHash);
     const credential = credRows[0];
     if (!credential) throw passkeyRefused('unknown credential');
     if (row.userId !== credential.userId) throw passkeyRefused('credential of another user');
@@ -427,41 +366,17 @@ export class AdminPasskeyService {
 
     const newCounter = verification.authenticationInfo.newCounter;
     const lastUsed = nowIso();
-    if (runtime) {
-      const result = await mutateOwnerState(runtime, { kind: 'admin.passkey.authenticate', payload: { credentialIdHash, newCounter }, prepare(ctx) {
-        const current = ctx.draft.table('adminPasskeys').get(credential.id);
-        if (!current || current.credentialIdHash !== credentialIdHash || current.publicKeyPem !== credential.publicKeyPem || current.signCount !== credential.signCount) throw new ConflictError('Credential changed during verification', 'credential_changed');
-        const user = requireCurrentUser(ctx, current.userId);
-        if (!user.active) throw passkeyRefused('user is inactive or gone');
-        const patch = { signCount: Math.max(current.signCount, newCounter), lastUsedAt: lastUsed };
-        ctx.draft.upsert('adminPasskeys', { ...current, ...patch });
-        ctx.write(async tx => tx.update(adminPasskeys).set(patch).where(eq(adminPasskeys.id, current.id)));
-        return { ...user, passkeyProof: { id: current.id, credentialIdHash } } as unknown as Json;
-      } });
-      return result as unknown as PasskeyPrincipal;
-    }
-    if (newCounter > Number(credential.signCount ?? 0)) {
-      await this.db
-        .update(adminPasskeys)
-        .set({ signCount: newCounter, lastUsedAt: lastUsed })
-        .where(eq(adminPasskeys.id, credential.id));
-    } else {
-      await this.db
-        .update(adminPasskeys)
-        .set({ lastUsedAt: lastUsed })
-        .where(eq(adminPasskeys.id, credential.id));
-    }
-
-    const userRows = await this.db
-      .select()
-      .from(adminUsers)
-      .where(eq(adminUsers.id, credential.userId))
-      .limit(1);
-    const user = userRows[0];
-    if (!user || user.active !== 1) {
-      throw passkeyRefused('user is inactive or gone');
-    }
-    return user;
+    const result = await mutateOwnerState(runtime, { kind: 'admin.passkey.authenticate', payload: { credentialIdHash, newCounter }, prepare(ctx) {
+      const current = ctx.draft.table('adminPasskeys').get(credential.id);
+      if (!current || current.credentialIdHash !== credentialIdHash || current.publicKeyPem !== credential.publicKeyPem || current.signCount !== credential.signCount) throw new ConflictError('Credential changed during verification', 'credential_changed');
+      const user = requireCurrentUser(ctx, current.userId);
+      if (!user.active) throw passkeyRefused('user is inactive or gone');
+      const patch = { signCount: Math.max(current.signCount, newCounter), lastUsedAt: lastUsed };
+      ctx.draft.upsert('adminPasskeys', { ...current, ...patch });
+      ctx.write(async tx => tx.update(adminPasskeys).set(patch).where(eq(adminPasskeys.id, current.id)));
+      return { ...user, passkeyProof: { id: current.id, credentialIdHash } } as unknown as Json;
+    } });
+    return result as unknown as PasskeyPrincipal;
   }
 
   // ---------- internals ----------
@@ -516,13 +431,7 @@ export class AdminPasskeyService {
 
   private async findById(id: number): Promise<AdminPasskey | null> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) { owner.assertOwner(); return owner.state.snapshot().table('adminPasskeys').get(id) ?? null; }
-    const rows = await this.db
-      .select()
-      .from(adminPasskeys)
-      .where(eq(adminPasskeys.id, id))
-      .limit(1);
-    return rows[0] ?? null;
+    owner.assertOwner(); return owner.state.snapshot().table('adminPasskeys').get(id) ?? null;
   }
 
   private async activePasskeys(): Promise<{
@@ -530,11 +439,9 @@ export class AdminPasskeyService {
     passkeys: AdminPasskey[];
   }> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) owner.assertOwner();
-    const users = owner
-      ? owner.state.snapshot().table('adminUsers').all().filter((user) => user.active === 1)
-      : await this.db.select().from(adminUsers).where(eq(adminUsers.active, 1));
-    const all = owner ? owner.state.snapshot().table('adminPasskeys').all() : await this.db.select().from(adminPasskeys);
+    owner.assertOwner();
+    const users = owner.state.snapshot().table('adminUsers').all().filter((user) => user.active === 1);
+    const all = owner.state.snapshot().table('adminPasskeys').all();
     const active = new Set(users.map((user) => user.id));
     const passkeys = all.filter((passkey) => active.has(passkey.userId)).sort((a, b) => a.id - b.id);
     return { users: [...users], passkeys };
@@ -615,26 +522,17 @@ export class AdminPasskeyService {
     // default length fits.
     const stored = challenge.slice(0, 64);
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      await mutateOwnerState(owner, { kind: 'admin.passkey.challenge.issue', payload: { userId, type, challenge: stored }, prepare(ctx) {
-        if (userId !== null && !requireCurrentUser(ctx, userId).active) throw new ForbiddenError('User inactive', 'user_inactive');
-        const values = { challenge: stored, userId, type, expiresAt: isoOffsetSeconds(CHALLENGE_TTL_SECONDS), createdAt: nowIso() };
-        ctx.write(async tx => {
-          const inserted = await tx.insert(adminWebauthnChallenges).values(values); const id = Number(inserted[0]?.insertId);
-          if (!Number.isSafeInteger(id) || id < 1) throw new Error('Challenge insert returned no identity');
-          ctx.draft.upsert('adminWebauthnChallenges', { ...values, id });
-        });
-        return null;
-      } });
-      return;
-    }
-    await this.db.insert(adminWebauthnChallenges).values({
-      challenge: stored,
-      userId,
-      type,
-      expiresAt: isoOffsetSeconds(CHALLENGE_TTL_SECONDS),
-      createdAt: nowIso(),
-    });
+    await mutateOwnerState(owner, { kind: 'admin.passkey.challenge.issue', payload: { userId, type, challenge: stored }, prepare(ctx) {
+      if (userId !== null && !requireCurrentUser(ctx, userId).active) throw new ForbiddenError('User inactive', 'user_inactive');
+      const values = { challenge: stored, userId, type, expiresAt: isoOffsetSeconds(CHALLENGE_TTL_SECONDS), createdAt: nowIso() };
+      ctx.write(async tx => {
+        const inserted = await tx.insert(adminWebauthnChallenges).values(values); const id = Number(inserted[0]?.insertId);
+        if (!Number.isSafeInteger(id) || id < 1) throw new Error('Challenge insert returned no identity');
+        ctx.draft.upsert('adminWebauthnChallenges', { ...values, id });
+      });
+      return null;
+    } });
+    return;
   }
 
   private async consumeChallenge(
@@ -642,48 +540,26 @@ export class AdminPasskeyService {
   ): Promise<{ type: string; userId: number | null } | null> {
     const stored = challenge.slice(0, 64);
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      const result = await mutateOwnerState(owner, { kind: 'admin.passkey.challenge.consume', payload: { challenge: stored }, prepare(ctx) {
-        const row = ctx.draft.table('adminWebauthnChallenges').by('challenge', stored)[0];
-        if (!row || row.expiresAt <= nowIso()) return null;
-        ctx.draft.remove('adminWebauthnChallenges', row.id);
-        ctx.write(async tx => tx.delete(adminWebauthnChallenges).where(eq(adminWebauthnChallenges.id, row.id)));
-        return { type: row.type, userId: row.userId };
-      } });
-      return result as { type: string; userId: number | null } | null;
-    }
-    const now = nowIso();
-    const rows = await this.db
-      .select()
-      .from(adminWebauthnChallenges)
-      .where(
-        and(eq(adminWebauthnChallenges.challenge, stored), gt(adminWebauthnChallenges.expiresAt, now)),
-      )
-      .limit(1);
-    const row = rows[0];
-    if (!row) return null;
-    await this.db
-      .delete(adminWebauthnChallenges)
-      .where(eq(adminWebauthnChallenges.id, row.id));
-    return { type: row.type, userId: row.userId };
+    const result = await mutateOwnerState(owner, { kind: 'admin.passkey.challenge.consume', payload: { challenge: stored }, prepare(ctx) {
+      const row = ctx.draft.table('adminWebauthnChallenges').by('challenge', stored)[0];
+      if (!row || row.expiresAt <= nowIso()) return null;
+      ctx.draft.remove('adminWebauthnChallenges', row.id);
+      ctx.write(async tx => tx.delete(adminWebauthnChallenges).where(eq(adminWebauthnChallenges.id, row.id)));
+      return { type: row.type, userId: row.userId };
+    } });
+    return result as { type: string; userId: number | null } | null;
   }
 
   private async purgeExpiredChallenges(): Promise<void> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner(); const now = nowIso();
-      if (!owner.state.snapshot().table('adminWebauthnChallenges').all().some(row => row.expiresAt <= now)) return;
-      await mutateOwnerState(owner, { kind: 'admin.passkey.challenges.purge', payload: { now }, prepare(ctx) {
-        for (const row of ctx.draft.table('adminWebauthnChallenges').all()) if (row.expiresAt <= now) ctx.draft.remove('adminWebauthnChallenges', row.id);
-        ctx.write(async tx => tx.delete(adminWebauthnChallenges).where(sql`${adminWebauthnChallenges.expiresAt} <= ${now}`));
-        return null;
-      } });
-      return;
-    }
-    const now = nowIso();
-    await this.db
-      .delete(adminWebauthnChallenges)
-      .where(sql`${adminWebauthnChallenges.expiresAt} <= ${now}`);
+    owner.assertOwner(); const now = nowIso();
+    if (!owner.state.snapshot().table('adminWebauthnChallenges').all().some(row => row.expiresAt <= now)) return;
+    await mutateOwnerState(owner, { kind: 'admin.passkey.challenges.purge', payload: { now }, prepare(ctx) {
+      for (const row of ctx.draft.table('adminWebauthnChallenges').all()) if (row.expiresAt <= now) ctx.draft.remove('adminWebauthnChallenges', row.id);
+      ctx.write(async tx => tx.delete(adminWebauthnChallenges).where(sql`${adminWebauthnChallenges.expiresAt} <= ${now}`));
+      return null;
+    } });
+    return;
   }
 }
 
@@ -709,7 +585,6 @@ export function credentialIdToBase64Url(stored: string | Buffer | Uint8Array): s
 export function createAdminPasskeyService(
   db: Database,
   env: Env,
-  events: AdminEventsService,
 ): AdminPasskeyService {
-  return new AdminPasskeyService(db, env, events);
+  return new AdminPasskeyService(db, env);
 }

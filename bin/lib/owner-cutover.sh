@@ -60,6 +60,23 @@ owner_cutover_prepare() {
   bash "${BASH_SOURCE[0]}" --snapshot "$INSTANCE_ROOT" "$ENV_PATH" "$OWNER_CUTOVER_DIR" "${INSTANCE_COMPOSE[@]}"
 }
 
+# Stops every recorded writer and fails unless none is left running.
+_owner_cutover_stop_writers() {
+  local service container _image left
+  while IFS=$'\t' read -r service container _image; do
+    # A Python PID 1 can ignore SIGTERM, which would stall here for 120 seconds.
+    if [[ "$service" == media-worker ]]; then
+      docker stop --signal SIGINT --timeout 120 "$container" >/dev/null
+    else
+      docker stop --timeout 120 "$container" >/dev/null
+    fi
+  done < "$OWNER_CUTOVER_DIR/previous-images.tsv"
+  for service in api quota-cron media-worker; do
+    left="$(docker ps -q --filter "label=com.docker.compose.project=$1" --filter "label=com.docker.compose.service=$service")"
+    [[ -z "$left" ]] || { printf '[cutover] a previous %s writer is still running\n' "$service" >&2; return 1; }
+  done
+}
+
 _owner_cutover_snapshot() {
   (
     set -euo pipefail
@@ -70,9 +87,6 @@ _owner_cutover_snapshot() {
     trap 'code=$?; if (( code != 0 )); then
       phase="$(cat "$OWNER_CUTOVER_DIR/phase" 2>/dev/null || true)"
       if [[ "$phase" == quiescing ]]; then
-        if [[ -f "$OWNER_CUTOVER_DIR/legacy-drain-created" ]]; then
-          rm -f -- "$(cat "$OWNER_CUTOVER_DIR/legacy-drain-created")"
-        fi
         while IFS= read -r container; do [[ -z "$container" ]] || docker start "$container" >/dev/null || printf "[cutover] could not resume container %s; inspect its status\n" "$container" >&2; done < "$OWNER_CUTOVER_DIR/running-writers.txt"
       fi
       printf "[cutover] snapshot failed; inspect %s (exit %s)\n" "$OWNER_CUTOVER_DIR" "$code" >&2
@@ -119,18 +133,9 @@ if os.path.realpath(expected) != os.path.realpath(actual) or any(str(env.get(key
     api_user="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["services"]["api"].get("user") or "10001:10001")' "$OWNER_CUTOVER_DIR/compose.json")"
     owner_cutover_storage_lock "$store" "$api_user"
     owner_cutover_phase quiescing
-    local -a capture_command=(python3 "$(dirname "${BASH_SOURCE[0]}")/owner-drain-cutover.py") capture_compose=("${INSTANCE_COMPOSE[@]}")
-    if [[ "${capture_compose[0]}" == env ]]; then
-      local compose_start=1
-      while [[ "${capture_compose[$compose_start]}" == *=* ]]; do compose_start=$((compose_start + 1)); done
-      # Keep credentials in the capture process environment, not its long-lived argv.
-      capture_command=("${capture_compose[@]:0:$compose_start}" "${capture_command[@]}")
-      capture_compose=("${capture_compose[@]:$compose_start}")
-    fi
-    "${capture_command[@]}" \
-      --store "$store" --writers "$OWNER_CUTOVER_DIR/running-writers.txt" \
-      --project "$project" --user "$api_user" --journal "$OWNER_CUTOVER_DIR" \
-      -- "${capture_compose[@]}"
+    _owner_cutover_stop_writers "$project"
+    # Written once by the first owner release and no longer read.
+    rm -f -- "$store/.control-plane-legacy-drain.json" || true
     date -u +%Y-%m-%dT%H:%M:%SZ > "$OWNER_CUTOVER_DIR/quiescent-at.txt"
     owner_cutover_phase quiescent
     printf '[cutover] quiescent; recovery metadata: %s\n' "$OWNER_CUTOVER_DIR" >&2

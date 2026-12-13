@@ -282,6 +282,26 @@ func TestHungCommunicatorStillHasBoundedNativeReadDeadline(t *testing.T) {
 		t.Fatal("transport timeout extended security deadline")
 	}
 }
+func TestOwnerNamesAServerWithoutTheStateProtocol(t *testing.T) {
+	s, _ := ownerWithConnection(t, func(_ *websocket.Conn, f frame) {
+		if f.Type == "state_open" {
+			t.Error("a stream was opened on a server that never offered one")
+		}
+	})
+	socket := filepath.Join(testhome.SocketDir(t), "owner.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := &http.Server{Handler: s}
+	go local.Serve(listener)
+	defer local.Close()
+	_, err = DialStateSocket(context.Background(), socket, "/_comm/state", StateScope{Topic: "session"}, StateAuth{})
+	if !errors.Is(err, ErrStateUnsupported) {
+		t.Fatalf("state dial = %v", err)
+	}
+}
+
 func TestBrokerParentLossClosesAllLocalStateClients(t *testing.T) {
 	var upstreamPongs atomic.Int32
 	s, c := ownerWithConnection(t, func(ws *websocket.Conn, f frame) {

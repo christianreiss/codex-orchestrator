@@ -301,16 +301,14 @@ func (r *autoReceiver) kimiConnection(parent context.Context) error {
 		defer done()
 		_ = r.client.receiver(stop, "stop", map[string]any{"generation": generation}, nil)
 	}()
-	state, err := r.openReceiverState(ctx, "kimi", generation, registered.Binding, registered.Capabilities.ControlStateProtocol == 1)
+	state, err := r.openReceiverState(ctx, "kimi", generation, registered.Binding, registered.Capabilities.ControlStateProtocol)
 	if err != nil {
 		return err
 	}
 	r.setGate("thread_waiting")
-	if state != nil {
-		defer state.Close()
-		if err := state.Update(map[string]any{"generation": generation, "gate": r.heartbeatRequest(generation, true)["claim_gate"], "capacity": false}); err != nil {
-			return err
-		}
+	defer state.Close()
+	if err := state.Update(map[string]any{"generation": generation, "gate": r.claimGate(), "capacity": false}); err != nil {
+		return err
 	}
 	r.setConnected(true)
 	if registered.Capabilities.Activity {
@@ -319,19 +317,15 @@ func (r *autoReceiver) kimiConnection(parent context.Context) error {
 	ticker := time.NewTicker(paceOr(r.pace.heartbeat, 15*time.Second))
 	defer ticker.Stop()
 	for {
-		var changed <-chan struct{}
-		if state != nil {
-			var view struct {
-				Sources []string `json:"sources"`
-			}
-			_, updates, live := state.Snapshot(&view)
-			if !live {
-				return errors.New("receiver state disconnected")
-			}
-			if view.Sources != nil {
-				r.setSources(view.Sources)
-			}
-			changed = updates
+		var view struct {
+			Sources []string `json:"sources"`
+		}
+		_, changed, live := state.Snapshot(&view)
+		if !live {
+			return errors.New("receiver state disconnected")
+		}
+		if view.Sources != nil {
+			r.setSources(view.Sources)
 		}
 		select {
 		case <-ctx.Done():
@@ -344,11 +338,6 @@ func (r *autoReceiver) kimiConnection(parent context.Context) error {
 			}
 			if current != nativeID {
 				return errors.New("Kimi native session changed")
-			}
-			if state == nil {
-				if err := r.client.receiver(ctx, "heartbeat", r.heartbeatRequest(generation, true), nil); err != nil {
-					return err
-				}
 			}
 			r.setConnected(true)
 			r.sessionName.report(ctx, r.client, "kimi", nativeID)

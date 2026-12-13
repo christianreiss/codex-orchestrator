@@ -407,7 +407,7 @@ func syncExistingDir(dir string) error {
 	return syncDir(dir)
 }
 
-// MarkLogoutIfCurrent records an intentional logout only when the native file
+// MarkLogoutIfCurrentContext records an intentional logout only when the native file
 // is now missing and the caller observed the supplied generation before
 // launching Claude. Claude Code's own `/logout` deletes the file outright; it
 // never leaves damaged bytes behind. A native file that still exists but is
@@ -417,10 +417,6 @@ func syncExistingDir(dir string) error {
 // cannot clear intent) for a host that was never actually logged out. A newer
 // usable login is preserved, but any pre-existing intent remains until the
 // server accepts that generation.
-func MarkLogoutIfCurrent(before AuthGeneration) (bool, error) {
-	return MarkLogoutIfCurrentContext(context.Background(), before)
-}
-
 func MarkLogoutIfCurrentContext(ctx context.Context, before AuthGeneration) (bool, error) {
 	paths, unlock, err := lockAuthFilesContext(ctx)
 	if err != nil {

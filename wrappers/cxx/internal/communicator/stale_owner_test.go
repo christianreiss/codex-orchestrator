@@ -102,7 +102,6 @@ func TestStaleOwnerDurationIsOnlyClaimedWhereKnown(t *testing.T) {
 	}{
 		"replaced minutes ago":           {`"mode":"on_demand","executable_replaced":true`, now.Add(-5 * time.Minute), "2026-11-28T17:05:00Z", nil},
 		"older owner, path not replaced": {`"mode":"on_demand"`, now.Add(-48 * time.Hour), nil, nil},
-		"resident":                       {`"mode":"resident","executable_replaced":true`, now.Add(-48 * time.Hour), nil, nil},
 		"install time unreadable":        {`"mode":"on_demand","executable_replaced":true`, time.Time{}, nil, nil},
 		"install time in the future":     {`"mode":"on_demand","executable_replaced":true`, now.Add(time.Hour), nil, nil},
 		"owner time unparsable":          {`"mode":"on_demand","executable_replaced":true,"executable_replaced_at":"yesterday"`, now.Add(-2 * time.Hour), "2026-11-28T15:10:00Z", true},

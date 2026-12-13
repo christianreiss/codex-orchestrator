@@ -61,8 +61,8 @@ func TestLostCommitAnswerIsRepeatedUntilTheCredentialsAreWritten(t *testing.T) {
 	r := &switchRecorder{commitErrs: []error{errors.New("connection reset")}}
 	pool := &fakeSwitchPool{pending: &directive}
 	deps := r.deps(pool)
-	outcome, committed, err := performAccountSwitch(context.Background(), deps, directive)
-	if outcome != switchRetry || committed != nil || err == nil || pool.pending == nil {
+	outcome, committed, err := deps.supervisor().Perform(context.Background(), directive)
+	if outcome != accountpool.SwitchRetry || committed != nil || err == nil || pool.pending == nil {
 		t.Fatalf("lost answer: %v %v %v pending=%v", outcome, committed, err, pool.pending)
 	}
 	if !r.flag {
@@ -71,8 +71,8 @@ func TestLostCommitAnswerIsRepeatedUntilTheCredentialsAreWritten(t *testing.T) {
 	// The next flush already meets the new binding; the old login is flushed
 	// all the same and the same directive is committed again.
 	r.steps, r.flushSeq = nil, []flushResult{boundHead(directive.AccountID)}
-	outcome, committed, err = performAccountSwitch(context.Background(), deps, directive)
-	if outcome != switchDone || committed != nil || err != nil {
+	outcome, committed, err = deps.supervisor().Perform(context.Background(), directive)
+	if outcome != accountpool.SwitchDone || committed != nil || err != nil {
 		t.Fatalf("repeat: %v %v %v", outcome, committed, err)
 	}
 	if got := filterSteps(r.steps); got != "flush,pause,commit,write:ok,apply,resume,done" {
@@ -122,9 +122,9 @@ func TestRepairEndsWhenALaterFlushFindsTheBoundAccountInPlace(t *testing.T) {
 	// bytes differ (a newer head), and the server no longer sees a mismatch.
 	r := &switchRecorder{flag: true, writeSeq: []string{"cas"}}
 	deps := r.deps(&fakeSwitchPool{})
-	c := &committedSwitch{res: boundHead(7).Bound, repair: true}
-	outcome, committed, err := finishAccountSwitch(context.Background(), deps, c)
-	if outcome != switchDone || committed != nil || err != nil || r.flag {
+	c := &accountpool.CommittedSwitch[claude.AuthGeneration]{Res: boundHead(7).Bound, Repair: true}
+	outcome, committed, err := deps.supervisor().Finish(context.Background(), c)
+	if outcome != accountpool.SwitchDone || committed != nil || err != nil || r.flag {
 		t.Fatalf("repair: %v %v %v flag=%v", outcome, committed, err, r.flag)
 	}
 	if got := filterSteps(r.steps); got != "write:cas,matches,flush,apply,resume,done" {
@@ -139,38 +139,38 @@ func TestRepairThatCannotWriteStaysFlaggedAndReportsNothing(t *testing.T) {
 		return claude.AuthGeneration{}, false, nil
 	}
 	r.flushSeq = make([]flushResult, 0)
-	for i := 0; i < 2*accountSwitchWrites; i++ {
+	for i := 0; i < 2*accountpool.SwitchWriteAttempts; i++ {
 		r.flushSeq = append(r.flushSeq, boundHead(7))
 	}
-	c := &committedSwitch{res: boundHead(7).Bound, repair: true, applied: true, attempts: accountSwitchFinishTries - 1}
-	outcome, committed, _ := finishAccountSwitch(context.Background(), deps, c)
+	c := &accountpool.CommittedSwitch[claude.AuthGeneration]{Res: boundHead(7).Bound, Repair: true, Applied: true, Attempts: accountpool.SwitchFinishTries - 1}
+	outcome, committed, _ := deps.supervisor().Finish(context.Background(), c)
 	got := filterSteps(r.steps)
-	if outcome != switchIncomplete || committed != nil || !r.flag || strings.Contains(got, "report") || !strings.HasSuffix(got, "resume") {
+	if outcome != accountpool.SwitchIncomplete || committed != nil || !r.flag || strings.Contains(got, "report") || !strings.HasSuffix(got, "resume") {
 		t.Fatalf("give up: %v %v flag=%v %s", outcome, committed, r.flag, got)
 	}
 }
 
 func TestReflushFollowsTheServersCurrentBinding(t *testing.T) {
 	label, generation := "b@example.com", int64(5)
-	c := &committedSwitch{res: &accountpool.LeaseResponse{AccountID: 7, AccountLabel: label, BindingGeneration: &generation}, applied: true}
+	c := &accountpool.CommittedSwitch[claude.AuthGeneration]{Res: &accountpool.LeaseResponse{AccountID: 7, AccountLabel: label, BindingGeneration: &generation}, Applied: true}
 	// The same account with a newer head: label and generation stay.
 	newer := boundHead(7)
 	newer.Bound.CanonicalDigest = strings.Repeat("c", 64)
-	if c.reflushed(newer) || c.res.CanonicalDigest != newer.Bound.CanonicalDigest || c.res.AccountLabel != label || c.res.BindingGeneration != &generation || !c.applied {
-		t.Fatalf("newer head: %+v", c.res)
+	if c.Reflushed(newer) || c.Res.CanonicalDigest != newer.Bound.CanonicalDigest || c.Res.AccountLabel != label || c.Res.BindingGeneration != &generation || !c.Applied {
+		t.Fatalf("newer head: %+v", c.Res)
 	}
 	// The scope moved on to another account meanwhile: that one is written
 	// and recorded.
-	if c.reflushed(boundHead(9)) || c.res.AccountID != 9 || c.applied {
-		t.Fatalf("moved on: %+v applied=%v", c.res, c.applied)
+	if c.Reflushed(boundHead(9)) || c.Res.AccountID != 9 || c.Applied {
+		t.Fatalf("moved on: %+v applied=%v", c.Res, c.Applied)
 	}
 	// Without a mismatch a committed switch still has its write to do (an
 	// older server never reports one); a repair is finished.
-	if c.reflushed(flushResult{}) {
+	if c.Reflushed(flushResult{}) {
 		t.Fatal("a committed switch was taken for written")
 	}
-	c.repair = true
-	if !c.reflushed(flushResult{}) {
+	c.Repair = true
+	if !c.Reflushed(flushResult{}) {
 		t.Fatal("repair not finished although the server sees no mismatch")
 	}
 }
@@ -184,7 +184,7 @@ func TestFlushIsRelaxedOnlyWhenTheServerSaysTheBoundAccountIsUnusable(t *testing
 		r := &switchRecorder{writeSeq: []string{"cas", "ok"}}
 		d := directive
 		d.BoundAccountUsable = c.flag
-		if outcome, _, err := performAccountSwitch(context.Background(), r.deps(&fakeSwitchPool{}), d); outcome != switchDone || err != nil {
+		if outcome, _, err := r.deps(&fakeSwitchPool{}).supervisor().Perform(context.Background(), d); outcome != accountpool.SwitchDone || err != nil {
 			t.Fatalf("outcome=%v err=%v", outcome, err)
 		}
 		// The flush before the commit and the one after the CAS miss.
@@ -292,7 +292,7 @@ func mismatchClient(t *testing.T, remote json.RawMessage, bound int64) (*orchest
 	t.Helper()
 	// The local login is the newer of the two: refresh times of different
 	// accounts must not decide anything.
-	if err := claude.WriteAuth(sessionPayload("old", time.Now())); err != nil {
+	if err := seedClaudeAuth(sessionPayload("old", time.Now())); err != nil {
 		t.Fatal(err)
 	}
 	path, _ := claude.AuthPath()

@@ -2,10 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { ARTIFACT_KINDS, KIND_DIRS } from '../../../src/services/claude-frontmatter.js';
+import { ARTIFACT_KINDS, type ArtifactKind } from '../../../src/services/claude-frontmatter.js';
 
 /**
- * `ARTIFACT_KINDS` / `KIND_DIRS` key the `/sync/bootstrap` artifact bundle
+ * `ARTIFACT_KINDS` keys the `/sync/bootstrap` artifact bundle
  * (host-claude-artifacts.ts), and clx re-declares that vocabulary three more
  * times by hand: the `ClaudeArtifacts` json tags it decodes the bundle into, the
  * `artifactDirs` map that picks the `~/.claude` subdir to write, and the
@@ -18,9 +18,16 @@ import { ARTIFACT_KINDS, KIND_DIRS } from '../../../src/services/claude-frontmat
  * delete every fleet-written file of that kind. `wrappers.parity` only compares
  * cdx against clx, so it cannot see an API-to-wrapper rename.
  *
- * All three Go sides are read as text against the TypeScript constants, in both
- * directions. Sibling of wrapper-skill-struct.test.ts.
+ * All three Go sides are read as text against the TypeScript kinds and the
+ * directories Claude Code loads them from, in both directions. Sibling of wrapper-skill-struct.test.ts.
  */
+
+/** The `~/.claude` subdirectory Claude Code reads each kind from. */
+const KIND_DIRS: Record<ArtifactKind, string> = {
+  subagent: 'agents',
+  command: 'commands',
+  'output-style': 'output-styles',
+};
 
 const BUNDLE = resolve(
   import.meta.dirname,
@@ -80,7 +87,7 @@ describe('claude artifact kind vocabulary', () => {
     expect(sorted(goTags(BUNDLE, 'ClaudeArtifacts'))).toEqual(sorted(ARTIFACT_KINDS));
   });
 
-  it('writes each kind into the directory the server names', () => {
+  it('writes each kind into the directory Claude Code reads', () => {
     expect(goMap(COLLECTIONS, 'artifactDirs')).toEqual(KIND_DIRS);
   });
 

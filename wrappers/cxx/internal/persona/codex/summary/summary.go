@@ -488,10 +488,6 @@ func worstTone(dots []ui.HealthDot, extra ...ui.Tone) ui.Tone {
 	return worst
 }
 
-func buildQuota(auth *orchestrator.AuthRetrieveResponse) ([]ui.QuotaRow, string, string) {
-	return buildQuotaFor(auth, false)
-}
-
 // quotaLimits are the bar thresholds: the fleet quota limit (100 when the
 // server sent none) and the warning level ten points below it.
 func quotaLimits(auth *orchestrator.AuthRetrieveResponse) (limit, warnAt int) {

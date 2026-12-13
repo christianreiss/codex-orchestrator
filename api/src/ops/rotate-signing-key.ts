@@ -7,7 +7,7 @@ import { wrapperSigningKeys } from '../db/schema.js';
 import { Keyring } from '../security/keyring.js';
 import { encrypt } from '../security/secret-box.js';
 import {
-  createWrapperSigningKeyService,
+  readActiveSigners,
   publicKeyB64,
   type WrapperSigner,
 } from '../services/wrapper-signing-key.js';
@@ -66,9 +66,8 @@ async function main(): Promise<void> {
   const keyring = Keyring.fromEnv(env);
   try {
     if (command !== 'list') { offline=await acquireOfflineDatabase(pool,env.DB_DATABASE);db=offline.db; }
-    const signerService = createWrapperSigningKeyService({ db, keyring });
     if (command === 'list') {
-      const signers = await signerService.allActive();
+      const signers = await readActiveSigners(db, keyring);
       process.stdout.write(
         JSON.stringify({
           ok: signers.length > 0,
@@ -123,8 +122,7 @@ async function main(): Promise<void> {
         return insertedId;
       });
 
-      signerService.invalidate();
-      const signers = await signerService.allActive();
+      const signers = await readActiveSigners(db, keyring);
       const added = signers.find((signer) => signer.kid === String(keyId));
       if (!added || added.publicKey !== expected) {
         throw new Error('added signer read-back did not match the supplied key');
@@ -147,7 +145,7 @@ async function main(): Promise<void> {
     // Row count alone is not the invariant that matters: what must survive is a
     // key that can actually SIGN. A key that does not load is exempt, because
     // retiring one of those is a repair and can only improve matters.
-    const loadable = await signerService.allActive();
+    const loadable = await readActiveSigners(db, keyring);
     if (loadable.some((signer) => signer.kid === String(keyId)) && loadable.length < 2) {
       throw new Error(
         'refusing to retire the only usable active signing key; add its replacement first or the bakery goes 503',
@@ -174,8 +172,7 @@ async function main(): Promise<void> {
         .where(and(eq(wrapperSigningKeys.id, keyId), eq(wrapperSigningKeys.active, 1)));
     });
 
-    signerService.invalidate();
-    const signers = await signerService.allActive();
+    const signers = await readActiveSigners(db, keyring);
     if (signers.some((signer) => signer.kid === String(keyId))) {
       throw new Error(`signing key ${keyId} is still signing after retirement`);
     }

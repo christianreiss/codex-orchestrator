@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import { ValidationError } from '../http/errors.js';
 import { isRfc3339 } from '../util/timestamp.js';
+import { sha256Hex } from '../security/hash.js';
 
 export const GROK_OIDC_ISSUER = 'https://auth.x.ai';
 export const GROK_OIDC_CLIENT_ID = 'b1a00492-073a-47ea-816f-4c329264a828';
@@ -136,5 +136,5 @@ export function projectGrokAuth(auth: Record<string, unknown>): Record<string, u
 export function grokProjectionMetadata(auth: Record<string, unknown>) {
   const selected = selectGrokCredential(auth, true);
   if (!selected) return {};
-  return { access_token_digest: createHash('sha256').update(selected.access).digest('hex'), expires_at: selected.expiresAt };
+  return { access_token_digest: sha256Hex(selected.access), expires_at: selected.expiresAt };
 }

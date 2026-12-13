@@ -2,20 +2,22 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import mysql from 'mysql2/promise';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
 import { AgentPortalService } from '../../../src/services/agent-portal.js';
 import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
-import { invalidateFleetEngineState } from '../../../src/services/engine-switch.js';
 import { ENGINES } from '../../../src/util/engine.js';
+import { messagingOwner, type MessagingOwner } from '../../helpers/messaging-owner.js';
 import { readDbConfig } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
 const config = readDbConfig();
+// A command that needed a second connection while it stores its result would wait for itself.
 describe.skipIf(!config)('messaging with one database connection', () => {
   const pool = mysql.createPool({ ...config, connectionLimit: 1 });
   const db = drizzle(pool, { schema, mode: 'default' });
   let service: AgentMessagingService;
+  let owner: MessagingOwner;
   let host: typeof schema.hosts.$inferSelect;
   const fqdn = `pool-regression-${randomUUID()}.test`;
 
@@ -47,20 +49,12 @@ describe.skipIf(!config)('messaging with one database connection', () => {
         .values({ name: `${engine}_engine_disabled`, version: '0', updatedAt: now })
         .onDuplicateKeyUpdate({ set: { version: '0' } });
     }
-    // Model a cache expiring between bridge authentication and its transaction.
-    // The transaction owns the only connection; escaping to the pool must hang.
-    const transaction = db.transaction.bind(db);
-    vi.spyOn(db, 'transaction').mockImplementation((callback, options) =>
-      transaction(async (tx) => {
-        invalidateFleetEngineState(db);
-        return callback(tx);
-      }, options),
-    );
-    service = new AgentMessagingService(db, loadTestEnv(), testKeyring());
+    owner = await messagingOwner(db);
+    service = owner.connect(new AgentMessagingService(owner.db, loadTestEnv(), testKeyring()));
   });
 
   afterAll(async () => {
-    vi.restoreAllMocks();
+    owner.close();
     if (host) {
       await db.delete(schema.agentSessions).where(eq(schema.agentSessions.hostId, host.id));
       await db.delete(schema.agentBusAddresses).where(eq(schema.agentBusAddresses.hostId, host.id));
@@ -93,7 +87,7 @@ describe.skipIf(!config)('messaging with one database connection', () => {
   it.each(ENGINES)(
     'registers and heartbeats a %s portal session on its transaction connection',
     async (engine) => {
-      const portal = new AgentPortalService(db, loadTestEnv(), testKeyring());
+      const portal = new AgentPortalService(owner.db, loadTestEnv(), testKeyring());
       const sessionId = randomUUID(),
         bridgeToken = randomBytes(32).toString('base64url');
       await expect(

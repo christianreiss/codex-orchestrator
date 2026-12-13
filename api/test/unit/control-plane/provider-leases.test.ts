@@ -1,16 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
-import { CommandExecutor } from '../../../src/control-plane/commands.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import {
-  OwnerStateSnapshot,
-  OwnerStateStore,
-  type PreparedOwnerState,
-} from '../../../src/control-plane/state/store.js';
-import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import type { OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
 import {
   acquireOwnedProvider,
   drainOwnedProviders,
@@ -21,12 +11,11 @@ import {
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { poolPosition } from '../../../src/services/account-switch.js';
-import { createDbFake } from '../../helpers/db-fake.js';
-import { bindOwnerRuntime } from '../../../src/control-plane/state/runtime.js';
 import { patchCanonicalPayload } from '../../../src/control-plane/streams/canonical-state.js';
-const queues: DeadlineQueue[] = [];
+import { memoryOwner } from '../../helpers/memory-owner.js';
+const open: Array<() => void> = [];
 afterEach(() => {
-  queues.splice(0).forEach((q) => q.close());
+  open.splice(0).forEach((close) => close());
 });
 function harness(rows: Record<string, Record<string, unknown>[]> = {}) {
   const now = new Date().toISOString();
@@ -46,49 +35,9 @@ function harness(rows: Record<string, Record<string, unknown>[]> = {}) {
     authPayloads: [{ id: 1, engine: 'codex', accountId: 1, verificationState: 'verified' }],
     ...rows,
   };
-  const db = createDbFake(
-    new Map(
-      Object.entries(seed).map(([name, values]) => [
-        (schema as unknown as Record<string, unknown>)[name],
-        structuredClone(values),
-      ]),
-    ),
-  );
-  const state = new OwnerStateStore(
-    new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed as unknown as StateSeed),
-  );
-  const deadlines = new DeadlineQueue((e) => {
-    throw e;
-  });
-  queues.push(deadlines);
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(e) {
-      throw e;
-    },
-    committed() {},
-    notificationError(e) {
-      throw e;
-    },
-    persistence: {
-      async receipt() {
-        return undefined;
-      },
-      async transaction(run) {
-        await run(db as unknown as PersistenceTransaction);
-      },
-      async record() {},
-    },
-  });
-  const owner: OwnerRuntime = {
-    state,
-    deadlines,
-    assertOwner() {},
-    execute: (command) => executor.execute(command),
-  };
-  const select = vi.spyOn(db, 'select');
-  return { owner, state, db, select };
+  const memory = memoryOwner(seed);
+  open.push(memory.close);
+  return { ...memory, select: vi.spyOn(memory.fake, 'select') };
 }
 describe('durable provider ownership', () => {
   it('grants connection ownership and never expires or reassigns it from a transport loss', async () => {
@@ -170,10 +119,9 @@ describe('durable provider ownership', () => {
       providerAccounts: [1, 2].map((id) => ({ id, engine: 'claude', state: 'enabled', payloadId: id, lastSelectedAt: null, mergedIntoAccountId: null, createdAt: now, updatedAt: now })),
       authPayloads: [1, 2].map((id) => ({ id, engine: 'claude', accountId: id, verificationState: 'verified' })),
     });
-    bindOwnerRuntime(h.db, h.owner);
-    await patchCanonicalPayload(h.db as never, 1, { verificationState: 'failed', verificationCheckedAt: now, verificationReason: 'rejected' });
+    await patchCanonicalPayload(h.db, 1, { verificationState: 'failed', verificationCheckedAt: now, verificationReason: 'rejected' });
     expect(h.state.snapshot().table('authPayloads').get(1)?.verificationState).toBe('failed');
-    expect(h.db.tables.get(schema.authPayloads)?.find((r) => r.id === 1)?.verificationState).toBe('failed');
+    expect(h.fake.tables.get(schema.authPayloads)?.find((r) => r.id === 1)?.verificationState).toBe('failed');
     for (const scope of ['s1', 's2', 's3']) {
       const lease = await acquireOwnedProvider(h.owner, 1, 'claude', scope, randomUUID().replace(/-/g, ''), 100);
       expect(lease.account.id).toBe(2);
@@ -196,7 +144,7 @@ describe('quota reserve in owner launch selection', () => {
     });
   }
 
-  it('scores an account like poolPosition, the reserve included (the three scoring sites agree)', () => {
+  it('scores an account like poolPosition, the reserve included (both scoring sites agree)', () => {
     const h = pool();
     const snapshot = h.state.snapshot();
     for (const id of [1, 2]) {
@@ -214,10 +162,9 @@ describe('quota reserve in owner launch selection', () => {
     }
     expect(ownedPoolPosition(snapshot, 'claude', 1)).toMatchObject({ score: 90, reserve: 20 });
     expect(ownedPoolPosition(snapshot, 'claude', 2)).toMatchObject({ score: 80, reserve: 0 });
-    // The SQL acquire and both of these score through the one rule (`accountScore`);
-    // a fourth copy of the arithmetic would let them drift apart.
+    // Both score through the one rule (`accountScore`); another copy of the arithmetic would let them drift apart.
     const src = (file: string) => readFileSync(resolve(import.meta.dirname, '../../../src', file), 'utf8');
-    for (const file of ['services/account-switch.ts', 'services/provider-accounts.ts', 'control-plane/streams/provider-leases.ts'])
+    for (const file of ['services/account-switch.ts', 'control-plane/streams/provider-leases.ts'])
       expect(src(file), file).toMatch(/accountScore\(\{/);
   });
 

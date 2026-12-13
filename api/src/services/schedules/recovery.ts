@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../../security/hash.js';
 
 /** Base cadence is a minimum; cap exponential growth, then add positive jitter. */
 export function recoveryDelaySeconds(base: number, failedAttempts: number, random = Math.random): number {
@@ -13,6 +13,6 @@ export function recoveryDelaySeconds(base: number, failedAttempts: number, rando
  * exactly 36 characters, so each attempt derives its own UUID-shaped id.
  */
 export function retryClientMessageId(runId: string, attempt: number): string {
-  const hash = createHash('sha256').update(`schedule-retry:${runId}:${attempt}`).digest('hex');
+  const hash = sha256Hex(`schedule-retry:${runId}:${attempt}`);
   return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
 }

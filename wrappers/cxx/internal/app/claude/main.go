@@ -58,29 +58,13 @@ var (
 	BuildDate = "unknown"
 )
 
-// HostSyncAfterUpdate makes `update` re-exec into the host-level `cxx sync`
-// (every installed engine) instead of this persona's own `clx sync`. `cxx
-// update` authenticates the artifact request through whichever engine config
-// exists, but the binary it installs is shared, so the follow-up sync must not
-// be narrowed to that one persona. cmd/cxx sets it; nothing else may.
-var HostSyncAfterUpdate bool
-
-func postUpdateSyncEngine() string {
-	if HostSyncAfterUpdate {
-		return ""
-	}
-	return layout.EngineClaude
-}
-
 // postUpdateSyncArgv carries the operator's configuration and presentation
-// choices into the second pass. For a persona re-exec --config is not optional:
-// without it, `clx update --config /custom.json` would re-exec into a sync that
-// loads the default config instead. The host form must not carry it — `cxx sync`
-// resolves each installed engine's own config and rejects a single path, which
-// could only ever name one of them.
+// choices into the second pass. --config is not optional: without it, `clx
+// update --config /custom.json` would re-exec into a sync that loads the default
+// config instead.
 func postUpdateSyncArgv(f flags) []string {
 	argv := []string{"sync"}
-	if f.configPath != "" && !HostSyncAfterUpdate {
+	if f.configPath != "" {
 		argv = append(argv, "--config", f.configPath)
 	}
 	if f.minimal {
@@ -833,25 +817,6 @@ func explicitLocalAuthFresh(path string, secure bool) bool {
 		return err == nil && fresh
 	}
 	return false
-}
-
-func withInsecureAuthSession(cfg *config.Config, stderr io.Writer, fn func() int) (code int) {
-	if cfg.Host.Secure {
-		return fn()
-	}
-	session, err := claude.StartAuthSession(true)
-	if err != nil {
-		ui.Say(stderr, "clx", ui.ToneFail, "auth", "start insecure auth session: "+fmt.Sprint(err))
-		return 1
-	}
-	defer func() {
-		_, cleanupErr := session.CloseAndPurgeIfLast()
-		if cleanupErr != nil {
-			ui.Say(stderr, "clx", ui.ToneFail, "auth", "purge insecure credentials: "+fmt.Sprint(cleanupErr))
-			code = 1
-		}
-	}()
-	return fn()
 }
 
 func uploadCurrentClaudeAuth(ctx context.Context, cfg *config.Config, session *claude.AuthSession) (bool, error) {

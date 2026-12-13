@@ -1,12 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import type { RouteContext } from '../../index.js';
-import { ENGINES, type Engine } from '../../../util/engine.js';
-import { readFleetEngineState } from '../../../services/engine-switch.js';
+import { type Engine } from '../../../util/engine.js';
 import type { EnginePace } from '../../../services/quota-pace.js';
 import type { PaceChart } from '../../../services/quota-pace/chart.js';
 import { computeEnginePace, paceEngines } from '../../../services/quota-pace/inputs.js';
 import { previousVerdict, readEnginePace, writeEnginePace } from '../../../services/quota-pace/cache.js';
-import { ProviderAccountsService } from '../../../services/provider-accounts.js';
 import { ownerRuntimeFor } from '../../../control-plane/state/runtime.js';
 
 /**
@@ -20,18 +18,10 @@ import { ownerRuntimeFor } from '../../../control-plane/state/runtime.js';
  * them.
  */
 export async function registerAdminAccountPaceRoutes(app: FastifyInstance, ctx: RouteContext) {
-  const accounts = new ProviderAccountsService(ctx.db, ctx.keyring);
   async function cached(): Promise<Array<[Engine, EnginePace]>> {
     const owner = ownerRuntimeFor(ctx.db);
-    let shown: Engine[];
-    if (owner) {
-      owner.assertOwner();
-      shown = paceEngines(owner.state.snapshot());
-    } else {
-      const enabled = await readFleetEngineState(ctx.db);
-      const listed = await accounts.list();
-      shown = ENGINES.filter((engine) => enabled[engine] && listed.some((a) => a.engine === engine));
-    }
+    owner.assertOwner();
+    const shown = paceEngines(owner.state.snapshot());
     const out: Array<[Engine, EnginePace]> = [];
     for (const engine of shown) {
       let pace = readEnginePace(engine);

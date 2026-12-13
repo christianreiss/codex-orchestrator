@@ -8,11 +8,11 @@ import {
   type MessagingTotals,
   type MessagingTotalsDelta,
 } from './messaging-totals.js';
-import { createHash } from 'node:crypto';
 import {
   OWNED_TABLE_NAMES,
   stateColumns,
   stateIndexFields,
+  type StateIndexField,
   stateKeyFields,
   type OwnedTableName,
   type StateRow,
@@ -20,8 +20,7 @@ import {
   type Row,
 } from './catalog.js';
 import { assertOwnerStateLimits, DEFAULT_OWNER_STATE_LIMITS, type OwnerStateLimits } from './limits.js';
-
-export { DEFAULT_OWNER_STATE_LIMITS, type OwnerStateLimits };
+import { sha256Hex } from '../../security/hash.js';
 export interface StateMetadataUsage {
   readonly rows: number;
   readonly metadataBytes: number;
@@ -212,7 +211,7 @@ function projectRow<K extends OwnedTableName>(name: K, record: RecordRow): State
       proof.engine === record.engine &&
       (!Object.hasOwn(record, 'body') ||
         (typeof record.body === 'string' &&
-          createHash('sha256').update(record.body).digest('hex') === proof.bodyDigest))
+          sha256Hex(record.body) === proof.bodyDigest))
         ? proof
         : null;
   }
@@ -235,10 +234,8 @@ function projectRow<K extends OwnedTableName>(name: K, record: RecordRow): State
     const hash = typeof record.apiKeyHash === 'string' && record.apiKeyHash ? record.apiKeyHash : null;
     const key = typeof record.apiKey === 'string' ? record.apiKey : null;
     if (hash || key !== null) {
-      projected.credentialLookupHash = hash ?? createHash('sha256').update(key!).digest('hex');
-      projected.authFingerprint = createHash('sha256')
-        .update(hash || key!)
-        .digest('hex');
+      projected.credentialLookupHash = hash ?? sha256Hex(key!);
+      projected.authFingerprint = sha256Hex(hash || key!);
     }
   }
   if (name === 'sharedMemories') {
@@ -250,12 +247,12 @@ function projectRow<K extends OwnedTableName>(name: K, record: RecordRow): State
     if (Object.hasOwn(record, 'fcmTokenEnc'))
       projected.pushTokenDigest =
         typeof record.fcmTokenEnc === 'string'
-          ? createHash('sha256').update(record.fcmTokenEnc).digest('hex')
+          ? sha256Hex(record.fcmTokenEnc)
           : null;
     else projected.pushTokenDigest ??= null;
   }
   if (name === 'adminUsers' && typeof record.passwordHash === 'string')
-    projected.credentialDigest = createHash('sha256').update(record.passwordHash).digest('hex');
+    projected.credentialDigest = sha256Hex(record.passwordHash);
   return copy(projected) as StateRow<K>;
 }
 
@@ -439,7 +436,7 @@ export class EntityView<K extends OwnedTableName> {
     if (read.every((row, i) => row === rows[i])) this.#allCache = result;
     return result;
   }
-  by<F extends keyof StateRow<K> & string>(
+  by<F extends keyof StateRow<K> & StateIndexField<K>>(
     field: F,
     value: StateRow<K>[F],
   ): readonly Readonly<StateRow<K>>[] {

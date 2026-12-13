@@ -46,7 +46,7 @@ func TestUnsupportedClaudeModelStopsBeforeAuthAndNativeExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{Engine: config.EngineClaude}
-	code, _, err := RunCapture(context.Background(), cfg, []string{"-p", "prompt"})
+	code, _, err := RunCaptureWithAuthSession(context.Background(), cfg, []string{"-p", "prompt"}, nil)
 	if code != 2 || err == nil || !strings.Contains(err.Error(), "2.1.284") || !strings.Contains(err.Error(), "clx update") {
 		t.Fatalf("code=%d err=%v", code, err)
 	}

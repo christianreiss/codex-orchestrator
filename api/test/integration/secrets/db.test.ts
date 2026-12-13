@@ -3,9 +3,12 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { sql } from 'drizzle-orm';
+import { makeAdminEventsWriter } from '../../../src/services/admin-events-writer.js';
+import { HostManagementService } from '../../../src/services/host-management.js';
 import { SecretsService } from '../../../src/services/secrets.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
-import { testKeyring } from '../../helpers/test-keyring.js';
+import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 import { splitSqlStatements } from '../../../src/db/migration-sql.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI } from '../../../src/util/engine.js';
 import type { Host } from '../../../src/db/schema.js';
@@ -46,7 +49,9 @@ const handle = await getTestDb();
 
 describe.skipIf(!handle)('fleet secrets against a real database', () => {
   let db: TestDb;
+  let owner: SqlOwner;
   let svc: SecretsService;
+  let hosts: HostManagementService;
   let host: Host;
 
   const exec = async (q: string) => db.execute(sql.raw(q));
@@ -77,12 +82,20 @@ describe.skipIf(!handle)('fleet secrets against a real database', () => {
       await exec(`SELECT id, fqdn FROM hosts WHERE fqdn = '${FQDN}'`),
     )[0] as unknown as Host;
 
-    svc = new SecretsService({ db, keyring: testKeyring() });
+    owner = await sqlOwner(db);
+    svc = new SecretsService({ db: owner.db, keyring: testKeyring() });
+    hosts = new HostManagementService({
+      db: owner.db,
+      env: loadTestEnv(),
+      keyring: testKeyring(),
+      events: makeAdminEventsWriter(owner.db),
+    });
     await svc.setEnabled(true);
   });
 
   afterAll(async () => {
     await cleanup();
+    owner?.close();
     await handle?.pool.end();
   });
 
@@ -162,7 +175,9 @@ describe.skipIf(!handle)('fleet secrets against a real database', () => {
       )[0] as unknown as Host;
       await svc.storeForHost({ slug: 'ztest-orphan', name: 'Orphan', value: 'v' }, doomed, ENGINE_CODEX);
 
-      await exec(`DELETE FROM hosts WHERE id = ${doomed.id}`);
+      await owner.sync();
+      await hosts.delete(doomed.id);
+      expect(await svc.list()).toContainEqual(expect.objectContaining({ slug: 'ztest-orphan', sourceHostId: null }));
 
       const row = rowsOf(await exec(`SELECT source_host_id FROM secrets WHERE slug = 'ztest-orphan'`));
       expect(row).toHaveLength(1);
@@ -193,7 +208,6 @@ describe.skipIf(!handle)('fleet secrets against a real database', () => {
         await svc.list(),
         await svc.search('ztest'),
         [await svc.findById(created.id)],
-        [await svc.findBySlug('ztest-gh-pat')],
       ]) {
         const serialized = JSON.stringify(result);
         expect(serialized).not.toContain('sbox:');
@@ -277,7 +291,7 @@ describe.skipIf(!handle)('fleet secrets against a real database', () => {
       await svc.softDelete(created.id);
 
       expect((await svc.list()).map((s) => s.slug)).not.toContain('ztest-cycle');
-      expect(await svc.findBySlug('ztest-cycle')).toBeNull();
+      expect(await svc.findById(created.id)).toBeNull();
       await expect(svc.getForHost('ztest-cycle', host, ENGINE_CODEX)).rejects.toThrow();
       expect(
         (await svc.list({ includeDeleted: true })).map((s) => s.slug),

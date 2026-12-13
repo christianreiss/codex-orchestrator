@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/orchestrator"
 )
@@ -35,7 +34,7 @@ func engineSwitchHost(t *testing.T, status int, body string, suspended ...string
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(home, "run"))
 	t.Setenv("CLAUDE_ALLOW_FQDN_MISMATCH", "1")
 	expires := time.Now().Add(24 * time.Hour).UnixMilli()
-	if err := claude.WriteAuth(json.RawMessage(fmt.Sprintf(
+	if err := seedClaudeAuth(json.RawMessage(fmt.Sprintf(
 		`{"last_refresh":%q,"claudeAiOauth":{"accessToken":"live","expiresAt":%d}}`,
 		time.Now().UTC().Format(time.RFC3339), expires,
 	))); err != nil {

@@ -34,7 +34,6 @@ import { CHATTY_HISTORY_MS } from '../chatty/contracts.js';
 
 const bindings = new WeakMap<OwnerRuntime, RetentionDeadlineIndex>();
 // Only offline/legacy deployments can seed this table. A new owner checks again.
-const exhaustedDashboardHistory = new WeakSet<RetentionDeadlineIndex>();
 const receiptPages = new WeakMap<RetentionDeadlineIndex, ReceiptRetention>();
 export function noteExternalReceipt(index: RetentionDeadlineIndex, at: string, snapshot: OwnerStateSnapshot) {
   if (!serverRetentionPolicy(snapshot).armed) return;
@@ -70,7 +69,7 @@ export async function hydrateRetentionIndex(
         updatedAt: new Date().toISOString(),
       });
   await index.hydrate((family, now) =>
-    readRetentionClock(tx, family, now, env.AGENT_PORTAL_RELAY_FRESH_SECONDS * 10_000, policy, true, () => exhaustedDashboardHistory.add(index)),
+    readRetentionClock(tx, family, now, env.AGENT_PORTAL_RELAY_FRESH_SECONDS * 10_000, policy),
   );
   return index;
 }
@@ -78,14 +77,14 @@ export function bindOwnerRetention(
   runtime: OwnerRuntime,
   index: RetentionDeadlineIndex,
   workingTurnMs = 600000,
-  presence?: ConnectionPresence,
+  presence: ConnectionPresence,
 ): void {
   if (bindings.has(runtime)) throw new Error('Owner retention already bound');
   index.obligations();
   bindings.set(runtime, index);
   const receipts = new ReceiptRetention();
   receiptPages.set(index, receipts);
-  presence?.subscribe(({ connected, attachment }) => {
+  presence.subscribe(({ connected, attachment }) => {
     if (!connected && attachment.scope.session_id) index.invalidate(['rooms','addresses','conversations','daemons','portal']);
   });
   const pendingRun = JSON.parse(runtime.state.snapshot().setting(RETENTION_RUN_KEY) ?? '{}') as {
@@ -314,7 +313,7 @@ export async function runOwnerHistoryRetention(
     next: RetentionClockSnapshot | undefined,
     publishReceipts: (() => boolean) | undefined;
   let externalReceiptDeadline: number | null = null;
-  let dashboardExhausted = false, conferenceChanged = false;
+  let conferenceChanged = false;
   const prunedScopes = new Set<string>();
   let scopeCutoff: string;
   await mutateOwnerState(runtime, {
@@ -364,7 +363,6 @@ export async function runOwnerHistoryRetention(
           return;
         }
         const service = new ServerRetentionService(
-          db,
           new RetentionProjection(context.draft),
           tx as unknown as Parameters<Parameters<Database['transaction']>[0]>[0],
           ownerPresence(runtime),
@@ -372,7 +370,7 @@ export async function runOwnerHistoryRetention(
           scopeId => prunedScopes.add(scopeId),
         );
         changed = isColdFamily(family)
-          ? await purgeCold(context, tx, family, policy, now.getTime(), !exhaustedDashboardHistory.has(index))
+          ? await purgeCold(context, tx, family, policy, now.getTime())
           : await service.purgeFamily(family, now);
         if (family === 'rooms' && changed)
           conferenceChanged = context.snapshot.table('agentBusConferences') !== context.draft.table('agentBusConferences');
@@ -383,8 +381,6 @@ export async function runOwnerHistoryRetention(
               now.getTime(),
               env.AGENT_PORTAL_RELAY_FRESH_SECONDS * 10_000,
               policy,
-              !exhaustedDashboardHistory.has(index),
-              () => { dashboardExhausted = true; },
             )
           : readOwnerRetentionClock(
               context.draft.view(),
@@ -399,7 +395,6 @@ export async function runOwnerHistoryRetention(
   });
   if (!next) throw new Error('Retention command returned without committed clock');
   if (family === 'quota' && changed) invalidatePaceHistory(db);
-  if (dashboardExhausted) exhaustedDashboardHistory.add(index);
   index.publishSweep(family, next, changed, externalReceiptDeadline);
   if (publishReceipts && !publishReceipts()) index.force(['receipts']);
   if (changed) {

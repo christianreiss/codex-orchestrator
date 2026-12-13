@@ -35,7 +35,6 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/managedfile"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/memoryrouting"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeargs"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/observability/tracing"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/summary"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/ui"
@@ -245,29 +244,6 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 		logger = slog.Default()
 	}
 
-	// Optional tracing, off unless CXX_OTEL_TRACES_ENABLED is set. Scoped to a
-	// lifecycle so `cdx cron`, `cdx update` and friends pay nothing. Registered
-	// first so its defers unwind last: the run span closes after the auth
-	// session and the run lock, and the flush happens after that. Neither defer
-	// touches exitCode or runErr — they only read the settled values.
-	stopTracing := tracing.Init(ctx, tracing.Options{
-		Engine:  "codex",
-		Version: currentWrapperVersion(opts, cfg),
-		Logger:  logger,
-	})
-	defer stopTracing()
-	ctx, runSpan := tracing.Start(ctx, "cxx.lifecycle.run",
-		tracing.String("wrapper.engine", "codex"),
-		tracing.Bool("wrapper.headless", opts.Headless),
-		tracing.Bool("wrapper.minimal", opts.Minimal),
-		tracing.Bool("wrapper.resumed", opts.Resumed),
-	)
-	defer func() {
-		runSpan.SetInt("wrapper.exit_code", exitCode)
-		runSpan.Fail(runErr)
-		runSpan.End()
-	}()
-
 	// Concurrent-instance detection. If another instance holds the lock we
 	// pause managed writes while still checking auth freshness and quota.
 	concurrent := false
@@ -287,7 +263,6 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 	} else {
 		defer lock.Release()
 	}
-	runSpan.SetBool("wrapper.concurrent", concurrent)
 
 	// Runtime FQDN guard, run BEFORE any sync so a cloned/mis-deployed host
 	// refuses up front — before bootstrap persists fleet auth/config, before a
@@ -889,23 +864,16 @@ func startProgress(ctx context.Context, opts Options, logger *slog.Logger, topic
 	return ui.StartProgress(updateprogress.Output(ctx, os.Stderr), ui.DetectCapsFor(updateprogress.Output(ctx, os.Stderr), themeFromConfig(opts.Config)), "cdx", topic, message)
 }
 
-// bootstrap runs the SyncBootstrap exchange. The last value carries the fleet
+// bootstrapWithProgress runs the SyncBootstrap exchange. The last value carries the fleet
 // activity counters (nil when the server didn't supply them).
 //
 // includeAuth false makes this a content-only exchange: no upload lease, no
 // candidate, no digest, and no auth block applied. The auth response comes back
 // nil and the error return carries only the bundle/content outcome, so a caller
 // that never asked about credentials cannot be told anything about them.
-func bootstrap(
-	ctx context.Context, client *orchestrator.Client, logger *slog.Logger,
-	concurrent bool, authPath string, includeAuth bool,
-) (*orchestrator.AuthRetrieveResponse, error, bool, summary.ResourceSync, summary.ResourceSync, *orchestrator.FleetSessions) {
-	return bootstrapWithProgress(ctx, client, logger, concurrent, authPath, includeAuth, nil, nil, nil)
-}
-
-// bootstrapWithProgress is bootstrap with an in-flight progress line that is
-// cleared as soon as the network exchange returns, before any apply step can
-// print its own notice.
+//
+// progress is an in-flight progress line that is cleared as soon as the network
+// exchange returns, before any apply step can print its own notice.
 func bootstrapWithProgress(
 	ctx context.Context, client *orchestrator.Client, logger *slog.Logger,
 	concurrent bool, authPath string, includeAuth bool, progress *ui.Progress, launchArgs []string, skillEntries *summary.ResourceSync,
@@ -964,12 +932,6 @@ func bootstrapWithProgress(
 		unresolved := errors.New(orchestrator.UnresolvedUploadMessage)
 		return &orchestrator.AuthRetrieveResponse{Status: "offline", Message: unresolved.Error()}, unresolved, false, summary.ResourceSync{}, summary.ResourceSync{}, nil
 	}
-
-	ctx, bootSpan := tracing.Start(ctx, "cxx.lifecycle.bootstrap",
-		tracing.String("wrapper.engine", "codex"),
-		tracing.Bool("wrapper.concurrent", concurrent),
-	)
-	defer bootSpan.End()
 
 	var (
 		candidate   []byte
@@ -1043,13 +1005,6 @@ func bootstrapWithProgress(
 	bctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
-	// The live sync path. Attributes stay at the shape of the exchange —
-	// whether a candidate was offered, what status came back — because the
-	// request body and the response both carry credentials.
-	bctx, syncSpan := tracing.Start(bctx, "cxx.sync.bootstrap",
-		tracing.String("wrapper.engine", "codex"),
-		tracing.Bool("wrapper.auth_candidate_offered", len(candidate) > 0),
-	)
 	skipContent := communicator.CachedContent(ctx)
 	var includeContent *bool
 	if skipContent {
@@ -1077,12 +1032,6 @@ func bootstrapWithProgress(
 		Skills:            skillDigests,
 	})
 	progress.Clear()
-	if berr != nil {
-		syncSpan.Fail(berr)
-	} else if resp != nil && resp.Auth != nil {
-		syncSpan.SetString("wrapper.auth_status", resp.Auth.Status)
-	}
-	syncSpan.End()
 	if uploadLease != nil {
 		if berr == nil && uploadLease.IntentGeneration().Exists && bundleAcceptedAuthCandidate(resp) {
 			acknowledged, ackErr := uploadLease.AcknowledgeObservedLogout()

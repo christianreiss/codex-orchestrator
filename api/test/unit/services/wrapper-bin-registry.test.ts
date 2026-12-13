@@ -14,113 +14,38 @@ import {
 const BIN_ROOT = resolve(import.meta.dirname, '..', '..', 'fixtures', 'wrapper-v2', 'bin');
 
 describe('wrapper-bin-registry', () => {
-  it('loads a manifest.json for a platform with one', async () => {
+  it('loads the manifest of a platform', async () => {
     const reg = createWrapperBinRegistry({ binRoot: BIN_ROOT });
-    const m = await reg.manifestForPlatform('codex', 'linux-amd64');
-    expect(m).not.toBeNull();
-    expect(m!.current).toBe('1.0.1');
-    expect(m!.builds.length).toBe(2);
-  });
-
-  it('loads the common cxx manifest without treating cxx as an engine', async () => {
-    const reg = createWrapperBinRegistry({ binRoot: BIN_ROOT });
-    const m = await reg.manifestForPlatform('cxx', 'linux-amd64');
+    const m = await reg.manifestForPlatform('linux-amd64');
     expect(m?.engine).toBe('cxx');
     expect(m?.current).toBe('1.0.1');
+    expect(m?.builds.map(({ version }) => version)).toEqual(['1.0.0', '1.0.1']);
   });
 
   it('returns null for an unknown platform', async () => {
     const reg = createWrapperBinRegistry({ binRoot: BIN_ROOT });
-    expect(await reg.manifestForPlatform('codex', 'nope-zzz')).toBeNull();
-    expect(await reg.manifestForPlatform('codex', 'not-a-platform-string-2!!')).toBeNull();
+    expect(await reg.manifestForPlatform('nope-zzz')).toBeNull();
+    expect(await reg.manifestForPlatform('not-a-platform-string-2!!')).toBeNull();
   });
 
-  it('projects the same common current build into both engines', async () => {
-    const reg = createWrapperBinRegistry({ binRoot: BIN_ROOT });
-    const codex = await reg.currentBuild('codex', 'linux', 'amd64');
-    const claude = await reg.currentBuild('claude', 'linux', 'amd64');
-    expect(codex).toEqual(claude);
-    expect(codex?.version).toBe('1.0.1');
-    expect(codex?.sha256).toBe('9fffd05c3633248e9442c56817d5bd9b6861e1ebcb63d856d42774277d5f0a66');
-  });
-
-  it.each([['0.9.187', true], ['0.9.188', false]] as const)(
-    'serves a four-platform publication at %s only under its original release contract',
-    async (version, available) => {
-      const root = await mkdtemp(join(tmpdir(), 'cxx-old-matrix-'));
-      try {
-        for (const platform of SUPPORTED_WRAPPER_PLATFORMS.filter(p => p !== 'freebsd-amd64')) {
-          const [os, arch] = platform.split('-');
-          const base = join(root, 'cxx', platform);
-          await mkdir(join(base, `v${version}`), { recursive: true });
-          await writeFile(join(base, `v${version}`, 'cxx'), platform);
-          await writeFile(join(base, 'manifest.json'), JSON.stringify({
-            engine: 'cxx', os, arch, current: version,
-            builds: [{ version, sha256: createHash('sha256').update(platform).digest('hex'), size_bytes: platform.length }],
-          }));
-        }
-        const registry = createWrapperBinRegistry({ binRoot: root });
-        expect((await registry.currentBuild('codex', 'darwin', 'arm64'))?.version).toBe(available ? version : undefined);
-        expect(await registry.currentBuild('codex', 'freebsd', 'amd64')).toBeNull();
-      } finally {
-        await rm(root, { recursive: true, force: true });
+  it('offers a current build once every platform has published that version', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'cxx-matrix-'));
+    try {
+      const registry = createWrapperBinRegistry({ binRoot: root });
+      for (const platform of SUPPORTED_WRAPPER_PLATFORMS) {
+        expect(await registry.resolveCurrentBuild('linux', 'amd64')).toBeNull();
+        const [os, arch] = platform.split('-');
+        const base = join(root, 'cxx', platform);
+        await mkdir(join(base, 'v2.0.0'), { recursive: true });
+        await writeFile(join(base, 'v2.0.0', 'cxx'), platform);
+        await writeFile(join(base, 'manifest.json'), JSON.stringify({
+          engine: 'cxx', os, arch, current: '2.0.0',
+          builds: [{ version: '2.0.0', sha256: createHash('sha256').update(platform).digest('hex'), size_bytes: platform.length }],
+        }));
       }
-    },
-  );
-
-  it('fails closed after a common cxx publication starts instead of falling back to split bytes', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'wrapper-registry-mismatch-'));
-    const commonPath = join(root, 'cxx', 'darwin-arm64', 'v2.0.0', 'cxx');
-    const legacyPath = join(root, 'codex', 'darwin-arm64', 'v1.9.0', 'cdx');
-    await mkdir(dirname(commonPath), { recursive: true });
-    await mkdir(dirname(legacyPath), { recursive: true });
-    await writeFile(commonPath, 'corrupt common');
-    await writeFile(legacyPath, 'valid legacy');
-    await writeFile(
-      join(root, 'cxx', 'darwin-arm64', 'manifest.json'),
-      JSON.stringify({
-        engine: 'cxx',
-        os: 'darwin',
-        arch: 'arm64',
-        current: '2.0.0',
-        builds: [
-          { version: '2.0.0', sha256: '0'.repeat(64), size_bytes: 14 },
-        ],
-      }),
-    );
-    const legacySha = createHash('sha256').update('valid legacy').digest('hex');
-    await writeFile(
-      join(root, 'codex', 'darwin-arm64', 'manifest.json'),
-      JSON.stringify({
-        engine: 'codex',
-        os: 'darwin',
-        arch: 'arm64',
-        current: '1.9.0',
-        builds: [{ version: '1.9.0', sha256: legacySha, size_bytes: 12 }],
-      }),
-    );
-
-    try {
-      const resolved = await createWrapperBinRegistry({ binRoot: root }).resolveCurrentBuild(
-        'codex',
-        'darwin',
-        'arm64',
-      );
-      expect(resolved).toBeNull();
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it('falls back to a directory scan when no manifest exists', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'wrapper-registry-scan-'));
-    const binary = join(root, 'codex', 'freebsd-amd64', 'v1.0.1', 'cdx');
-    await mkdir(dirname(binary), { recursive: true });
-    await writeFile(binary, 'directory scan binary');
-    try {
-      const reg = createWrapperBinRegistry({ binRoot: root });
-      const cur = await reg.currentBuild('codex', 'freebsd', 'amd64');
-      expect(cur?.version).toBe('1.0.1');
+      expect((await registry.resolveCurrentBuild('darwin', 'arm64'))?.version).toBe('2.0.0');
+      await writeFile(join(root, 'cxx', 'freebsd-amd64', 'v2.0.0', 'cxx'), 'damaged-bytes');
+      expect(await registry.resolveCurrentBuild('darwin', 'arm64')).toBeNull();
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -133,9 +58,8 @@ describe('wrapper-bin-registry', () => {
     await writeFile(binary, 'orphan common binary');
     try {
       const reg = createWrapperBinRegistry({ binRoot: root });
-      await expect(reg.binaryDescriptor('cxx', 'linux', 'amd64', '2.0.0')).resolves.toBeNull();
-      await expect(reg.resolveVersion('codex', 'linux', 'amd64', '2.0.0')).resolves.toBeNull();
-      await expect(reg.openBinary('cxx', 'linux', 'amd64', '2.0.0')).rejects.toBeInstanceOf(
+      await expect(reg.resolveVersion('linux', 'amd64', '2.0.0')).resolves.toBeNull();
+      await expect(reg.openBinary('linux', 'amd64', '2.0.0')).rejects.toBeInstanceOf(
         BinaryNotFoundError,
       );
     } finally {
@@ -161,8 +85,8 @@ describe('wrapper-bin-registry', () => {
     );
     try {
       const reg = createWrapperBinRegistry({ binRoot: root });
-      expect(await reg.manifestForPlatform('cxx', 'linux-amd64')).not.toBeNull();
-      await expect(reg.binaryDescriptor('cxx', 'linux', 'amd64', '2.0.0')).resolves.toBeNull();
+      expect(await reg.manifestForPlatform('linux-amd64')).not.toBeNull();
+      await expect(reg.resolveVersion('linux', 'amd64', '2.0.0')).resolves.toBeNull();
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -170,7 +94,7 @@ describe('wrapper-bin-registry', () => {
 
   it('returns null when no binaries are published', async () => {
     const reg = createWrapperBinRegistry({ binRoot: BIN_ROOT });
-    expect(await reg.currentBuild('codex', 'plan9', 'mips64')).toBeNull();
+    expect(await reg.resolveCurrentBuild('plan9', 'mips64')).toBeNull();
   });
 
   it('strictly validates manifest identity, build fields, membership, and metadata', () => {
@@ -189,7 +113,7 @@ describe('wrapper-bin-registry', () => {
       builds: [build],
     };
 
-    expect(validatePlatformManifest(manifest, 'cxx', 'linux-amd64')).toEqual(manifest);
+    expect(validatePlatformManifest(manifest, 'linux-amd64')).toEqual(manifest);
 
     const invalid = [
       {},
@@ -208,7 +132,7 @@ describe('wrapper-bin-registry', () => {
       { ...manifest, builds: [{ ...build, published_at: 'not-rfc3339' }] },
     ];
     for (const candidate of invalid) {
-      expect(validatePlatformManifest(candidate, 'cxx', 'linux-amd64')).toBeNull();
+      expect(validatePlatformManifest(candidate, 'linux-amd64')).toBeNull();
     }
   });
 
@@ -240,10 +164,9 @@ describe('wrapper-bin-registry', () => {
 
     try {
       const reg = createWrapperBinRegistry({ binRoot: root });
-      await expect(reg.manifestForPlatform('cxx', 'linux-amd64')).resolves.toBeNull();
-      await expect(reg.resolveCurrentBuild('codex', 'linux', 'amd64')).resolves.toBeNull();
-      await expect(reg.resolveVersion('codex', 'linux', 'amd64', '2.0.0')).resolves.toBeNull();
-      await expect(reg.binaryDescriptor('cxx', 'linux', 'amd64', '2.0.0')).resolves.toBeNull();
+      await expect(reg.manifestForPlatform('linux-amd64')).resolves.toBeNull();
+      await expect(reg.resolveCurrentBuild('linux', 'amd64')).resolves.toBeNull();
+      await expect(reg.resolveVersion('linux', 'amd64', '2.0.0')).resolves.toBeNull();
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -252,42 +175,21 @@ describe('wrapper-bin-registry', () => {
   it('rejects traversal-like requested versions before resolving a filesystem path', async () => {
     const reg = createWrapperBinRegistry({ binRoot: BIN_ROOT });
     await expect(
-      reg.resolveVersion('codex', 'linux', 'amd64', '../../1.0.1'),
-    ).resolves.toBeNull();
-    await expect(
-      reg.binaryDescriptor('codex', 'linux', 'amd64', '../../1.0.1'),
+      reg.resolveVersion('linux', 'amd64', '../../1.0.1'),
     ).resolves.toBeNull();
   });
 
   it('describes a specific binary file', async () => {
     const reg = createWrapperBinRegistry({ binRoot: BIN_ROOT });
-    const desc = await reg.binaryDescriptor('codex', 'linux', 'amd64', '1.0.1');
+    const desc = await reg.resolveVersion('linux', 'amd64', '1.0.1');
     expect(desc).not.toBeNull();
-    expect(desc!.sha256).toBe('2ec65cbf202501a60ae44bbee3eb3a2d4f584d51bb8f7a39f84f31a76ded0e72');
-    expect(desc!.size).toBeGreaterThan(0);
-  });
-
-  it('prefers immutable split history over a same-version common artifact', async () => {
-    const reg = createWrapperBinRegistry({ binRoot: BIN_ROOT });
-    const opened = await reg.openBinary('codex', 'linux', 'amd64', '1.0.1');
-    const chunks: Buffer[] = [];
-    for await (const c of opened.stream) chunks.push(Buffer.from(c as Buffer));
-    expect(opened.fileName).toBe('cdx');
-    expect(Buffer.concat(chunks).toString('utf8').trim()).toBe('cdx-binary-v1.0.1-payload');
-  });
-
-  it('serves common bytes through a legacy alias when split history is absent', async () => {
-    const reg = createWrapperBinRegistry({ binRoot: BIN_ROOT });
-    const opened = await reg.openBinary('claude', 'linux', 'amd64', '1.0.1');
-    const chunks: Buffer[] = [];
-    for await (const c of opened.stream) chunks.push(Buffer.from(c as Buffer));
-    expect(opened.fileName).toBe('clx');
-    expect(Buffer.concat(chunks).toString('utf8').trim()).toBe('cxx-binary-v1.0.1-common-payload');
+    expect(desc!.sha256).toBe('9fffd05c3633248e9442c56817d5bd9b6861e1ebcb63d856d42774277d5f0a66');
+    expect(desc!.size_bytes).toBeGreaterThan(0);
   });
 
   it('opens the canonical cxx artifact by its artifact identity', async () => {
     const reg = createWrapperBinRegistry({ binRoot: BIN_ROOT });
-    const opened = await reg.openBinary('cxx', 'linux', 'amd64', '1.0.1');
+    const opened = await reg.openBinary('linux', 'amd64', '1.0.1');
     opened.stream.destroy();
     expect(opened.fileName).toBe('cxx');
     expect(opened.sha256).toBe('9fffd05c3633248e9442c56817d5bd9b6861e1ebcb63d856d42774277d5f0a66');
@@ -295,30 +197,18 @@ describe('wrapper-bin-registry', () => {
 
   it('returns null for a non-existent binary', async () => {
     const reg = createWrapperBinRegistry({ binRoot: BIN_ROOT });
-    expect(await reg.binaryDescriptor('codex', 'linux', 'amd64', '9.9.9')).toBeNull();
+    expect(await reg.resolveVersion('linux', 'amd64', '9.9.9')).toBeNull();
   });
 
-  it('opens a read stream for an existing binary', async () => {
+  it('accepts a v-prefixed version', async () => {
     const reg = createWrapperBinRegistry({ binRoot: BIN_ROOT });
-    const opened = await reg.openBinary('codex', 'linux', 'amd64', '1.0.0');
-    expect(opened.fileName).toBe('cdx');
-    const chunks: Buffer[] = [];
-    for await (const c of opened.stream) {
-      chunks.push(Buffer.from(c as Buffer));
-    }
-    const body = Buffer.concat(chunks).toString('utf8').trim();
-    expect(body).toBe('cdx-binary-v1.0.0-payload');
-  });
-
-  it('rejects v-prefixed versions consistently', async () => {
-    const reg = createWrapperBinRegistry({ binRoot: BIN_ROOT });
-    const opened = await reg.openBinary('codex', 'linux', 'amd64', 'v1.0.1');
+    const opened = await reg.openBinary('linux', 'amd64', 'v1.0.1');
     opened.stream.destroy();
   });
 
   it('throws BinaryNotFoundError when opening a missing binary', async () => {
     const reg = createWrapperBinRegistry({ binRoot: BIN_ROOT });
-    await expect(reg.openBinary('codex', 'linux', 'amd64', '9.9.9')).rejects.toBeInstanceOf(
+    await expect(reg.openBinary('linux', 'amd64', '9.9.9')).rejects.toBeInstanceOf(
       BinaryNotFoundError,
     );
   });
@@ -333,20 +223,20 @@ describe('wrapper-bin-registry', () => {
   it('reloads an atomically replaced manifest with the original build time and length', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'wrapper-manifest-'));
     try {
-      const path = join(dir, 'codex', 'linux-amd64', 'manifest.json');
-      const manifest = JSON.parse(await readFile(join(BIN_ROOT, 'codex', 'linux-amd64', 'manifest.json'), 'utf8'));
+      const path = join(dir, 'cxx', 'linux-amd64', 'manifest.json');
+      const manifest = JSON.parse(await readFile(join(BIN_ROOT, 'cxx', 'linux-amd64', 'manifest.json'), 'utf8'));
       const source = JSON.stringify(manifest);
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, source);
       await utimes(path, 1_800_000_000, 1_800_000_000);
       const reg = createWrapperBinRegistry({ binRoot: dir });
-      expect((await reg.manifestForPlatform('codex', 'linux-amd64'))?.current).toBe('1.0.1');
+      expect((await reg.manifestForPlatform('linux-amd64'))?.current).toBe('1.0.1');
       const updated = JSON.stringify({ ...manifest, current: '1.0.0' });
       expect(updated).toHaveLength(source.length);
       await writeFile(path + '.new', updated);
       await utimes(path + '.new', 1_800_000_000, 1_800_000_000);
       await rename(path + '.new', path);
-      expect((await reg.manifestForPlatform('codex', 'linux-amd64'))?.current).toBe('1.0.0');
+      expect((await reg.manifestForPlatform('linux-amd64'))?.current).toBe('1.0.0');
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -354,9 +244,9 @@ describe('wrapper-bin-registry', () => {
 
   it('invalidate() drops cached manifest reads', async () => {
     const reg = createWrapperBinRegistry({ binRoot: BIN_ROOT });
-    await reg.manifestForPlatform('codex', 'linux-amd64');
+    await reg.manifestForPlatform('linux-amd64');
     reg.invalidate(); // no throw; cache is dropped
-    const again = await reg.manifestForPlatform('codex', 'linux-amd64');
+    const again = await reg.manifestForPlatform('linux-amd64');
     expect(again!.current).toBe('1.0.1');
   });
 });

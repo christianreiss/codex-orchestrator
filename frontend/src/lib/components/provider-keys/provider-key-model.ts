@@ -67,15 +67,6 @@ export function ordinal(n: number): string {
   return `${n}${suffix}`;
 }
 
-/** `ids` with the entry at `index` moved by `delta`, or null when it cannot move. */
-export function moveIds(ids: readonly number[], index: number, delta: -1 | 1): number[] | null {
-  const target = index + delta;
-  if (index < 0 || index >= ids.length || target < 0 || target >= ids.length) return null;
-  const next = [...ids];
-  [next[index], next[target]] = [next[target]!, next[index]!];
-  return next;
-}
-
 /**
  * The key in use and the one after it, wrapping around: the order the server
  * tries a provider's usable keys in (sticky round robin), ignoring cooldowns.

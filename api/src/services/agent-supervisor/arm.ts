@@ -3,11 +3,11 @@ import type { OwnerMutationContext } from '../../control-plane/state/runtime.js'
 import type { StateRow } from '../../control-plane/state/catalog.js';
 import { agentSchedules, agentWatchdogs, agentWorkStates } from '../../db/schema.js';
 import { encrypt } from '../../security/secret-box.js';
-import { sha256 } from '../../security/hash.js';
 import type { Keyring } from '../../security/keyring.js';
 import { daemonResidentFor } from '../host-daemon/policy.js';
 import { supervisorEnabled, SUPERVISOR, WORK_LIVE } from './policy.js';
 import { stageUpdate } from '../../control-plane/state/rows.js';
+import { sha256Hex } from '../../security/hash.js';
 
 /** Atomic arm: the watchdog and its supervisor link never commit separately. */
 export function stageSupervisorArm(
@@ -132,7 +132,7 @@ export function stageSupervisorArm(
     taskKey,
     messageId: null,
     scheduleId,
-    continuationSha: sha256(continuation),
+    continuationSha: sha256Hex(continuation),
     // Healthy observation has no recovery budget. The first failure installs a fixed two-hour deadline.
     deadlineAt: '9999-12-31T00:00:00.000Z',
     progressTimeoutSeconds: SUPERVISOR.hangSeconds,

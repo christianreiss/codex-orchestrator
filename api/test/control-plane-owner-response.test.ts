@@ -37,9 +37,9 @@ import {
 import { DeadlineQueue } from '../src/control-plane/deadlines.js';
 import { makeAuthAdminPlugin } from '../src/http/plugins/auth-admin.js';
 import { envelopePlugin } from '../src/http/plugins/envelope.js';
-import { createDbFake } from './helpers/db-fake.js';
+import { createBareDbFake } from './helpers/db-fake.js';
 import { loadTestEnv } from './helpers/test-keyring.js';
-import { sha256 } from '../src/security/hash.js';
+import { sha256Hex } from '../src/security/hash.js';
 function deferred() {
   let resolve!: () => void;
   const promise = new Promise<void>((r) => {
@@ -86,14 +86,14 @@ async function setup(renew = false, beforeAuth?: (app: FastifyInstance) => void)
       {
         id: sessionId,
         userId: 1,
-        tokenHash: sha256(token),
+        tokenHash: sha256Hex(token),
         expiresAt: new Date(Date.now() + (renew ? 60000 : 31 * 86400000)).toISOString(),
         lastSeenAt: now,
         createdAt: now,
       },
     ],
   } as unknown as StateSeed;
-  const fake = createDbFake(),
+  const fake = createBareDbFake(),
     db = fake as unknown as Database,
     state = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed)),
     deadlines = new DeadlineQueue((error) => {
@@ -483,7 +483,7 @@ it('denies a host cold file after key rotation and delivers the explicit rotatin
           responseAuthorization: 'commit',
           payload: {},
           prepare(c) {
-            c.draft.upsert('hosts', { ...c.snapshot.hosts.get(1)!, apiKeyHash: sha256('new-key') });
+            c.draft.upsert('hosts', { ...c.snapshot.hosts.get(1)!, apiKeyHash: sha256Hex('new-key') });
             return { api_key: 'new-key' };
           },
         });

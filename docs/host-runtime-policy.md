@@ -69,7 +69,7 @@ The server is the enforcement point; the wrapper follows it.
   host is answered `503 agent_messaging_relay_not_persistent` on register,
   heartbeat and claim, so a worker that still runs gets nothing to execute and
   older wrappers back off instead of retrying fast. The daemon relay keeps its
-  own check (remote starts accepting: enabled, not expired, not migration-fenced)
+  own check (remote starts accepting: enabled, not expired)
   on register and, from 0.9.92, on every heartbeat and claim too: once the
   operator disables the daemon, its deadline passes or a fence commits, an idle
   daemon relay is refused `403 Daemon relay is not enabled` immediately rather

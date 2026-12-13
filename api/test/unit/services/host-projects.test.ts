@@ -9,9 +9,7 @@ import {
 } from '../../../src/db/schema.js';
 import { HostProjectsService } from '../../../src/services/host-projects.js';
 import { createDbFake } from '../../helpers/db-fake.js';
-import type { Host } from '../../../src/db/schema.js';
 
-const host: Host = { id: 1, fqdn: 'host.example' } as unknown as Host;
 
 describe('HostProjectsService bootstrap', () => {
   it('includes managed CoCo skill metadata and native guidance', async () => {
@@ -33,7 +31,7 @@ describe('HostProjectsService bootstrap', () => {
     db.tables.set(coordProjectEvents, []);
 
     const service = new HostProjectsService(db as never);
-    const out = await service.bootstrap('demo', host);
+    const out = await service.bootstrap('demo');
 
     expect(out['skill']).toMatchObject({ slug: 'coco', uri: 'skill://coco', managed: true });
     expect(String(out['instructions'])).toContain('project_* MCP tools');

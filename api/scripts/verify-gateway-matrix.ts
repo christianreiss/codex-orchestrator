@@ -17,11 +17,12 @@ import type { RouteContext } from '../src/routes/index.js';
 import { registerOpenAiCompatRoutes } from '../src/routes/v1/index.js';
 import { registerAnthropicCompatRoutes } from '../src/routes/anthropic-v1/index.js';
 import { registerGrokCompatRoutes } from '../src/routes/grok-v1/index.js';
+import { registerKimiCompatRoutes } from '../src/routes/kimi-v1/index.js';
 import { API_SURFACES, API_SURFACE_IDS, createSurfaceRouting, type ApiSurfaceId } from '../src/services/api-surfaces.js';
 import { createGatewayBackends } from '../src/services/gateway-backends.js';
 import { OpenAiKeyService } from '../src/services/openai-keys.js';
-import { invalidateFleetEngineState } from '../src/services/engine-switch.js';
 import { ENGINES, type Engine } from '../src/util/engine.js';
+import { sqlOwner } from '../test/helpers/test-owner.js';
 
 type ObjectValue = Record<string, unknown>;
 function object(value: unknown): ObjectValue {
@@ -113,9 +114,12 @@ const env = {
   AUTH_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
   AUTH_RUNNER_URL: `${relay}/verify`, AUTH_RUNNER_SHARED_SECRET: 'isolated-relay', AUTH_RUNNER_EXEC_TIMEOUT: 60,
 } as Env;
-const { db, pool } = createDb(env);
+const { db: raw, pool } = createDb(env);
+await runMigrations(pool, { initSchema: true, appliedBy: 'live-gateway-matrix' });
+const owner = await sqlOwner(raw);
+const db = owner.db;
 const app = Fastify({ logger: false });
-const keys = new OpenAiKeyService({ db, keyring: Keyring.fromEnv(env) });
+const keys = new OpenAiKeyService({ db });
 const issued: Partial<Record<Engine, Awaited<ReturnType<typeof keys.issue>>>> = {};
 const legacyIssued: typeof issued = {};
 const cleanupKeys: Array<{ id: number; engine: Engine }> = [];
@@ -124,9 +128,9 @@ let base = '';
 let runnerHealth: unknown;
 
 async function flag(name: string, version: string) {
-  await db.insert(versions).values({ name, version, updatedAt: new Date().toISOString() })
+  await raw.insert(versions).values({ name, version, updatedAt: new Date().toISOString() })
     .onDuplicateKeyUpdate({ set: { version, updatedAt: new Date().toISOString() } });
-  invalidateFleetEngineState(db);
+  await owner.sync();
 }
 function headers(surface: ApiSurfaceId, engine = API_SURFACES[surface].keyEngine, legacy = false): Record<string, string> {
   const key = (legacy ? legacyIssued : issued)[engine]?.key;
@@ -135,6 +139,9 @@ function headers(surface: ApiSurfaceId, engine = API_SURFACES[surface].keyEngine
     ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
     : { authorization: `Bearer ${key}` };
 }
+
+/** The Grok and Kimi CLIs answer in one piece; the gateway refuses `stream` on them. */
+const streams = (backend: Engine) => backend === 'codex' || backend === 'claude';
 
 interface Case {
   surface: ApiSurfaceId;
@@ -221,7 +228,6 @@ try {
   runnerHealth = await health.json();
   assert.equal(health.status, 200);
   for (const engine of ENGINES) assert.equal(object(object(object(runnerHealth).engines)[engine]).available, true);
-  await runMigrations(pool, { initSchema: true, appliedBy: 'live-gateway-matrix' });
   for (const engine of ENGINES) {
     legacyIssued[engine] = await keys.issue({ name: `matrix-${runId}-${engine}-legacy`, engine });
     cleanupKeys.push({ id: legacyIssued[engine]!.record.id, engine });
@@ -233,13 +239,14 @@ try {
   await app.register(envelopePlugin);
   const ctx = { db, env, keyring: Keyring.fromEnv(env) } as RouteContext;
   const gateway = {
-    routing: createSurfaceRouting(db, 0),
+    routing: createSurfaceRouting(db),
     backends: createGatewayBackends(ctx, undefined, Object.fromEntries(ENGINES.map(engine => [engine, {
       authSnapshot: async () => snapshots[engine], onExecSuccess: () => undefined,
     }]))),
   };
   await registerOpenAiCompatRoutes(app, ctx, { gateway });
   await registerGrokCompatRoutes(app, ctx, { gateway });
+  await registerKimiCompatRoutes(app, ctx, { gateway });
   await registerAnthropicCompatRoutes(app, ctx, { gateway });
   base = await app.listen({ host: '127.0.0.1', port: 0 });
 
@@ -266,7 +273,7 @@ try {
       }
       for (const path of surface === 'anthropic' ? ['/messages', '/complete', '/completions'] : ['/chat/completions', '/completions']) {
         await check({ ...common, name: `stream${path}`, path, payload: { stream: true },
-          stream: true, generation: backend !== 'grok', status: backend === 'grok' ? 400 : 200 });
+          stream: true, generation: streams(backend), status: streams(backend) ? 200 : 400 });
       }
       await check({ ...common, name: 'responses-reject-stream', path: '/responses', payload: { stream: true }, status: 400 });
       if (backend !== API_SURFACES[surface].identityBackend) {
@@ -292,6 +299,7 @@ try {
   await app.close();
   await new Promise<void>((resolve, reject) => proxy.close(error => error ? reject(error) : resolve()));
   for (const { id, engine } of cleanupKeys) await keys.delete(id, engine);
+  owner.close();
   await pool.end();
   let commit = 'unknown';
   try { commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { /* no git */ }

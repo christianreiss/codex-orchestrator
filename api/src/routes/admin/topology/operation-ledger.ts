@@ -23,10 +23,6 @@ export class OperationLedger<Kind extends string> {
     private readonly options: { ttlMs: number; max: number; now?: () => number },
   ) {}
 
-  get size(): number {
-    return this.entries.size;
-  }
-
   async once<T extends { replayed: boolean }>(key: string, target: string, kind: Kind, run: () => Promise<T>): Promise<T> {
     const now = (this.options.now ?? Date.now)();
     for (const [k, entry] of this.entries) if (entry.settled && now - entry.at > this.options.ttlMs) this.entries.delete(k);
@@ -54,5 +50,9 @@ export class OperationLedger<Kind extends string> {
     } finally {
       entry.settled = true;
     }
+  }
+
+  get size(): number {
+    return this.entries.size;
   }
 }

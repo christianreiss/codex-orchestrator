@@ -9,6 +9,7 @@ import {
   fakeRunnerValidation,
   makeRunnerProxy,
 } from '../../helpers/runner-proxy-factory.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 import type { Env } from '../../../src/env.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 
@@ -20,13 +21,8 @@ async function buildApp(env: Env): Promise<FastifyInstance> {
   app.decorate('requireAdmin', async () => undefined);
   app.decorate('resolveAdmin', async () => null);
   const ctx: RouteContext = {
-    // Status now reads canonical expiry even without a configured runner.
-    // Model an empty database for both telemetry and canonical-head queries.
-    db: {
-      select: () => ({
-        from: () => Object.assign(Promise.resolve([]), { where: async () => [] }),
-      }),
-    } as unknown as RouteContext['db'],
+    // Nothing stored: no telemetry and no canonical login.
+    db: memoryOwner().db,
     env,
     keyring: {} as unknown as RouteContext['keyring'],
   };

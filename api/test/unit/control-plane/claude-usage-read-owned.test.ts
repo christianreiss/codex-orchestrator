@@ -1,14 +1,5 @@
-import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
-import { CommandExecutor } from '../../../src/control-plane/commands.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import { OwnerStateSnapshot, OwnerStateStore, type PreparedOwnerState } from '../../../src/control-plane/state/store.js';
-import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
-import type { Database } from '../../../src/db/client.js';
-import { createDbFake } from '../../helpers/db-fake.js';
 import { claudeUsageReadObligations } from '../../../src/ops/provider-obligations.js';
 import {
   claudeUsageReadKey,
@@ -21,50 +12,20 @@ import type { RunnerValidationService } from '../../../src/services/runner-valid
 import { readFileSync } from 'node:fs';
 import { bankedResetReadKey } from '../../../src/services/banked-resets/store.js';
 import { bankedResetViews } from '../../../src/services/banked-resets/view.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
 const HOUR = 3_600_000;
-const queues: DeadlineQueue[] = [];
+const open: Array<() => void> = [];
 afterEach(() => {
-  queues.splice(0).forEach((q) => q.close());
+  open.splice(0).forEach((close) => close());
   setClaudeUsageFetch(null);
   forgetClaudeReadingConfirmations();
 });
 
-/** The in-memory owner runtime the production worker runs on (as in daemon-owned.test.ts). */
 function harness(seed: Record<string, Record<string, unknown>[]>) {
-  const fake = createDbFake(
-    new Map(
-      Object.entries(seed).map(([name, values]) => [(schema as unknown as Record<string, unknown>)[name], structuredClone(values)]),
-    ),
-  );
-  const state = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed as unknown as StateSeed));
-  const deadlines = new DeadlineQueue((e) => {
-    throw e;
-  });
-  queues.push(deadlines);
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(e) {
-      throw e;
-    },
-    committed() {},
-    notificationError(e) {
-      throw e;
-    },
-    persistence: {
-      async receipt() {
-        return undefined;
-      },
-      async transaction(run) {
-        await run(fake as unknown as PersistenceTransaction);
-      },
-      async record() {},
-    },
-  });
-  const runtime: OwnerRuntime = { state, deadlines, assertOwner() {}, execute: (command) => executor.execute(command) };
-  bindOwnerRuntime(fake, runtime);
-  return { state, fake, db: fake as unknown as Database };
+  const memory = memoryOwner(seed);
+  open.push(memory.close);
+  return memory;
 }
 
 /** The canonical head as the validation service hands it over; credentials are fixtures. */

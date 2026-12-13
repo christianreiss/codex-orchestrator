@@ -27,7 +27,6 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/posix"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/residency"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 )
 
@@ -41,7 +40,6 @@ type endpoint struct {
 	mu                 sync.Mutex
 	jobs               map[string]syncJob
 	syncProtocol       int
-	runtimeOnly        bool
 	base, path, socket string
 	once               sync.Once
 	legacyCache        validatedRAM
@@ -196,19 +194,14 @@ func Configure(ctx context.Context) {
 			continue
 		}
 		cfg, err := config.LoadForEngine(path, key, false, engine)
-		if err != nil || cfg.Orchestrator.CommunicatorProtocol != Protocol && cfg.Orchestrator.CommunicatorRuntimeProtocol != 1 {
+		if err != nil || cfg.Orchestrator.CommunicatorProtocol != Protocol {
 			continue
 		}
 		socket, err := socketPath(cfg.Orchestrator.BaseURL)
-		if err == nil {
-			if owned, lookupErr := discoverResidentOwner(ctx, cfg.Orchestrator.BaseURL); lookupErr == nil && owned != "" {
-				socket = owned
-			}
-		}
 		base := strings.TrimRight(cfg.Orchestrator.BaseURL, "/")
 		// A signed enabled capability remains registered even if local socket
 		// setup fails. Otherwise Wrap would silently send the request directly.
-		registry.LoadOrStore(base, &endpoint{base: base, path: path, socket: socket, setupErr: err, syncProtocol: cfg.Orchestrator.CommunicatorSyncProtocol, anchor: cfg, runtimeOnly: cfg.Orchestrator.CommunicatorProtocol != Protocol})
+		registry.LoadOrStore(base, &endpoint{base: base, path: path, socket: socket, setupErr: err, syncProtocol: cfg.Orchestrator.CommunicatorSyncProtocol, anchor: cfg})
 	}
 }
 
@@ -239,7 +232,7 @@ type Transport struct{ Direct http.RoundTripper }
 
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	ep := endpointFor(req.URL.String())
-	if ep == nil || ep.transportDisabled() {
+	if ep == nil {
 		return t.Direct.RoundTrip(req)
 	}
 	if err := ep.ensure(req.Context()); err != nil {
@@ -424,37 +417,21 @@ func unixClient(socket string, timeout time.Duration) *http.Client {
 	}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
-func (ep *endpoint) transportDisabled() bool {
-	ep.mu.Lock()
-	defer ep.mu.Unlock()
-	return ep.runtimeOnly
-}
-
 func (ep *endpoint) localSocket() string { ep.mu.Lock(); defer ep.mu.Unlock(); return ep.socket }
 
 func (ep *endpoint) ensure(ctx context.Context) error {
 	ep.mu.Lock()
 	setupErr := ep.setupErr
-	runtime := ep.anchor != nil && ep.anchor.Orchestrator.CommunicatorRuntimeProtocol == residency.Protocol
 	ep.mu.Unlock()
 	if setupErr != nil {
 		return setupErr
-	}
-	if runtime {
-		socket, err := resolvedRuntimeSocket(ctx, ep.base)
-		if err != nil {
-			return err
-		}
-		ep.mu.Lock()
-		ep.socket = socket
-		ep.mu.Unlock()
 	}
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", ep.localSocket())
 	if err == nil {
 		conn.Close()
 		return nil
 	}
-	if !runtime && ep.relocate(ctx) {
+	if ep.relocate() {
 		if conn, err := (&net.Dialer{}).DialContext(ctx, "unix", ep.localSocket()); err == nil {
 			conn.Close()
 			return nil
@@ -556,9 +533,8 @@ func (ep *endpoint) ensure(ctx context.Context) error {
 // /tmp/cxx-0 to /run/user/0 and every agent_* call of a running Claude session
 // failed with broker_upstream_unavailable until the session restarted. The same
 // move happens without an update when the logind directory appears or vanishes.
-// The runtime protocol already re-resolves on every call.
-func (ep *endpoint) relocate(ctx context.Context) bool {
-	socket, err := resolvedRuntimeSocket(ctx, ep.base)
+func (ep *endpoint) relocate() bool {
+	socket, err := socketPath(ep.base)
 	if err != nil {
 		return false
 	}
@@ -625,7 +601,6 @@ func (ep *endpoint) lease(ctx context.Context) {
 			ep.mu.Lock()
 			leaseCtx, cancel := context.WithCancel(ctx)
 			ep.leaseCancel = cancel
-			runtimeAware := ep.anchor != nil && ep.anchor.Orchestrator.CommunicatorRuntimeProtocol == residency.Protocol
 			jobs := make([]syncJob, 0, len(ep.jobs))
 			for _, job := range ep.jobs {
 				jobs = append(jobs, job)
@@ -633,9 +608,6 @@ func (ep *endpoint) lease(ctx context.Context) {
 			ep.mu.Unlock()
 			body, _ := json.Marshal(jobs)
 			req, _ := http.NewRequestWithContext(leaseCtx, "POST", "http://communicator.local/_comm/lease", bytes.NewReader(body))
-			if runtimeAware {
-				req.Header.Set("X-CXX-Runtime-Protocol", "1")
-			}
 			res, err := unixClient(ep.localSocket(), 0).Do(req)
 			if err == nil {
 				io.Copy(io.Discard, res.Body)

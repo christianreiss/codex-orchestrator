@@ -68,6 +68,7 @@ describe('Kimi native settings HTTP contract', () => {
       expect(healed).toMatchObject({ content: row.body, sha256: row.sha256, settings: { native_settings: { loop_control: { max_attempts_per_step: 3 }, secondary_model: {} } } });
       expect(row.settings.native_settings.loop_control).toEqual({ max_retries_per_step: 3 });
       row.settings = { native_settings: { unknown: 'preserve me' } } as never;
+      db.syncOwner();
       const invalid = (await app.inject({ method: 'GET', url: '/admin/kimi/config' })).json();
       expect(invalid).toMatchObject({ content: row.body, sha256: row.sha256, validation_error: { code: 'validation_failed' }, settings: row.settings });
     } finally { await app.close(); }

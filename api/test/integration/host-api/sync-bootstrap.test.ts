@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildHostApiTestApp } from '../../helpers/build-host-api-app.js';
 import { createDbFake } from '../../helpers/db-fake.js';
-import { createHash, createHmac, randomUUID } from 'node:crypto';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
-import { bindOwnerRuntime } from '../../../src/control-plane/state/runtime.js';
+import { changeRow } from '../../helpers/owner-rows.js';
+import { createHash, createHmac } from 'node:crypto';
+import { requireOwnerRuntime } from '../../../src/control-plane/state/runtime.js';
 import {
   authCanonicalHeads,
   authEntries,
@@ -84,10 +83,9 @@ describe('rescue media admission', () => {
     const keyring = makeKeyring();
     const key = 'fixture-media-owner';
     const host = hostRow(key, { fqdn: 'rescue-owl', secure: 0, apiKeyEnc: encrypt(key, keyring) });
+    db.tables.set(hostsTable, [host]);
+    expect(requireOwnerRuntime(db).state.snapshot().hosts.get(1)!.insecureEnabledUntil).toBeNull();
     db.tables.set(hostsTable, [{ ...host, insecureEnabledUntil: new Date(Date.now() + 60000) }]);
-    const deadlines = new DeadlineQueue(error => { throw error; });
-    const state = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, { hosts: [host] } as never));
-    bindOwnerRuntime(db, { state, deadlines, assertOwner() {}, async execute() { throw new Error('Unexpected write'); } });
     const app = await buildHostApiTestApp({ db: db as never, env, keyring });
     try {
       const token = 'rescue1.1.' + createHmac('sha256', key).update('rescue1.1').digest('hex');
@@ -97,7 +95,6 @@ describe('rescue media admission', () => {
       expect((await post('start')).statusCode).toBe(403);
     } finally {
       await app.close();
-      deadlines.close();
     }
   });
 
@@ -148,12 +145,10 @@ describe('first-sync wrapper capabilities', () => {
           expect(rendered).not.toContain('communicator');
         }
         // Request capability is not a host-version report or another engine's upgrade.
-        expect(host.wrapperVersion).toBeNull();
-        expect(host.claudeWrapperVersion).toBeNull();
-        expect(host.grokWrapperVersion).toBeNull();
+        expect(db.tables.get(hostsTable)![0]).toMatchObject({ wrapperVersion: null, claudeWrapperVersion: null, grokWrapperVersion: null });
       }
       // A stale newer report must also not upgrade an older caller's capability.
-      host.wrapperVersion = host.claudeWrapperVersion = host.grokWrapperVersion = '0.9.79';
+      await changeRow(db, 'hosts', 1, { wrapperVersion: '0.9.79', claudeWrapperVersion: '0.9.79', grokWrapperVersion: '0.9.79' });
       const oldCaller = await app.inject({ method: 'POST', url: '/sync/bootstrap',
         headers: { authorization: `Bearer ${apiKey}`, 'x-wrapper-version': '0.9.70' },
         payload: { engine, include_auth: false } });
@@ -299,6 +294,7 @@ function seedVerifiedCodexCanonical(
       verificationCheckedAt: stamp,
       verificationReason: null,
       engine: 'codex',
+      accountId: null,
       generation: 1,
     },
   ]);
@@ -344,6 +340,7 @@ function seedClaudeCanonical(
       verificationCheckedAt: verificationState === 'pending' ? null : stamp,
       verificationReason: verificationState === 'failed' ? 'provider rejected token' : null,
       engine: 'claude',
+      accountId: null,
       generation: 3,
     },
   ]);
@@ -854,8 +851,11 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
         verificationCheckedAt: '2026-05-20T09:00:00Z',
         verificationReason: null,
         engine: 'claude',
+        accountId: null,
+        generation: 1,
       },
     ]);
+    db.tables.set(authCanonicalHeads, [{ engine: 'claude', payloadId: 3, generation: 1, updatedAt: '2026-07-10T09:00:00Z' }]);
 
     const app = await buildHostApiTestApp({ db: db as any, env, keyring });
     const r = await app.inject({
@@ -947,7 +947,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
     expect(body.auth.status).toBe('updated');
     expect(body.auth.verification_state).toBe('verified');
     expect(body.auth.auth.claudeAiOauth.accessToken).toBe('sk-ant-oat01-canonical-access-token');
-    expect(db.tables.get(authCanonicalHeads)).toEqual([
+    expect(requireOwnerRuntime(db).state.snapshot().table('authCanonicalHeads').all()).toEqual([
       expect.objectContaining({ engine: 'claude', payloadId: 2 }),
     ]);
     await app.close();
@@ -991,8 +991,11 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
         verificationCheckedAt: staleStamp,
         verificationReason: null,
         engine: 'codex',
+        accountId: null,
+        generation: 1,
       },
     ]);
+    db.tables.set(authCanonicalHeads, [{ engine: 'codex', payloadId: 7, generation: 1, updatedAt: '2026-07-10T09:00:00Z' }]);
 
     // Runner configured but down: the fresher candidate cannot be stored.
     const envWithRunner = {
@@ -1099,6 +1102,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
           verificationCheckedAt: stamp,
           verificationReason: 'provider rejected token',
           engine: 'claude',
+          accountId: null,
           generation: 4,
         },
       ]);
@@ -1187,8 +1191,11 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
         verificationCheckedAt: canonicalStamp,
         verificationReason: null,
         engine: 'claude',
+        accountId: null,
+        generation: 1,
       },
     ]);
+    db.tables.set(authCanonicalHeads, [{ engine: 'claude', payloadId: 11, generation: 1, updatedAt: '2026-07-10T09:00:00Z' }]);
 
     // Runner reachable and definitive: HTTP 200 {status:'fail'} — the probe
     // genuinely ran against the provider and the candidate did not work.
@@ -1367,6 +1374,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
         verificationCheckedAt: failedStamp,
         verificationReason: 'expired',
         engine: 'codex',
+        accountId: null,
         generation: 1,
       },
     ]);

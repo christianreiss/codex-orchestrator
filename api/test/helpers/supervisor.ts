@@ -1,21 +1,27 @@
 import { randomUUID } from 'node:crypto';
 import type { Database } from '../../src/db/client.js';
 import * as schema from '../../src/db/schema.js';
-import { sha256 } from '../../src/security/hash.js';
-import { CommandExecutor } from '../../src/control-plane/commands.js';
-import { DeadlineQueue } from '../../src/control-plane/deadlines.js';
-import {
-  OwnerStateSnapshot,
-  OwnerStateStore,
-  type PreparedOwnerState,
-} from '../../src/control-plane/state/store.js';
-import { bindOwnerRuntime, type OwnerRuntime } from '../../src/control-plane/state/runtime.js';
-import { ConnectionPresence, bindOwnerPresence } from '../../src/control-plane/presence.js';
+import { scopedDatabase } from '../../src/db/fresh-read.js';
+import { OwnerStateSnapshot, OwnerStateStore } from '../../src/control-plane/state/store.js';
+import { bindOwnerRuntime } from '../../src/control-plane/state/runtime.js';
 import type { PersistenceTransaction } from '../../src/control-plane/persistence.js';
 import type { StateSeed } from '../../src/control-plane/state/catalog.js';
-import { createDbFake } from './db-fake.js';
+import { createBareDbFake } from './db-fake.js';
 import { testKeyring } from './test-keyring.js';
+import { bindFakeOwner, ownerOver } from './test-owner.js';
 import { AgentSupervisor } from '../../src/services/agent-supervisor.js';
+import { sha256Hex } from '../../src/security/hash.js';
+
+function bindSeededOwner(database: Database, seed: StateSeed) {
+  const state = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed));
+  const owner = ownerOver(
+    () => state,
+    (run) => database.transaction((tx) => run(tx as unknown as PersistenceTransaction)),
+  );
+  const handle = scopedDatabase(database);
+  bindOwnerRuntime(handle, owner.runtime);
+  return { handle, owner };
+}
 
 export function supervisorFixture(engine = 'codex', overrides: StateSeed = {}, database?: Database) {
   const now = new Date().toISOString(),
@@ -86,8 +92,8 @@ export function supervisorFixture(engine = 'codex', overrides: StateSeed = {}, d
       adapterProtocol: 'cxx-agent-listen-v1',
       receiver: null,
       closeRequestedAt: null,
-      hostAuthFingerprint: sha256(key),
-      bridgeTokenHash: sha256(token),
+      hostAuthFingerprint: sha256Hex(key),
+      bridgeTokenHash: sha256Hex(token),
       bridgeExpiresAt: '2099-01-01T00:00:00Z',
       startedAt: now,
       heartbeatAt: now,
@@ -102,7 +108,7 @@ export function supervisorFixture(engine = 'codex', overrides: StateSeed = {}, d
       engine,
       username: 'root',
       cwd: '/repo',
-      cwdHash: sha256('/repo'),
+      cwdHash: sha256Hex('/repo'),
       launchName: a.name,
       displayAlias: null,
       enabled: 1,
@@ -119,7 +125,7 @@ export function supervisorFixture(engine = 'codex', overrides: StateSeed = {}, d
     })),
     ...overrides,
   } as unknown as StateSeed;
-  const fake = createDbFake(
+  const fake = createBareDbFake(
     new Map(
       Object.entries(seed).map(([name, rows]) => [
         (schema as unknown as Record<string, unknown>)[name],
@@ -145,43 +151,11 @@ export function supervisorFixture(engine = 'codex', overrides: StateSeed = {}, d
         builder.values({ ...row, ...(row.promptEnc ? { encrypted: row.promptEnc } : {}) }),
     };
   };
-  const db = database ?? (fake as unknown as Database),
-    state = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed));
-  const deadlines = new DeadlineQueue((e) => {
-    throw e;
-  });
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(e) {
-      throw e;
-    },
-    committed() {},
-    notificationError(e) {
-      throw e;
-    },
-    persistence: {
-      async receipt() {
-        return undefined;
-      },
-      async transaction(run) {
-        if (database) await database.transaction((tx) => run(tx as unknown as PersistenceTransaction));
-        else await run(fake as unknown as PersistenceTransaction);
-      },
-      async record() {},
-    },
-  });
-  const owner: OwnerRuntime = {
-    state,
-    deadlines,
-    assertOwner() {},
-    execute: (command) => executor.execute(command),
-  };
-  bindOwnerRuntime(db, owner);
-  const presence = new ConnectionPresence((e) => {
-    throw e;
-  });
-  bindOwnerPresence(owner, presence);
+  // With `database`, commands write to the caller's MySQL schema; the state still starts from the seed above.
+  const { handle, owner } = database ? bindSeededOwner(database, seed) : bindFakeOwner(fake);
+  const db = handle as unknown as Database,
+    { runtime, presence } = owner,
+    state = runtime.state;
   for (const a of agents)
     presence.attach({
       connectionId: randomUUID(),
@@ -195,16 +169,13 @@ export function supervisorFixture(engine = 'codex', overrides: StateSeed = {}, d
     agents,
     db,
     state,
-    owner,
+    owner: runtime,
     fake,
     service,
     keyring,
     token,
     now,
     presence,
-    close: () => {
-      presence.close();
-      deadlines.close();
-    },
+    close: owner.close,
   };
 }

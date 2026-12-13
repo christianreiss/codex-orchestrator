@@ -1,10 +1,16 @@
+import { randomBytes, randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { hosts, agentBusAddresses, agentSessions, agentWatchdogs, sessionHousekeepingReservations, versions } from '../../../src/db/schema.js';
 import { registerHousekeepingRoutes } from '../../../src/routes/session-housekeeping.js';
-import { reserveHousekeeping, releaseHousekeeping, assertHousekeepingAvailable, validateHousekeeping, storeHousekeepingReport } from '../../../src/services/session-housekeeping.js';
+import { reserveHousekeeping, releaseHousekeeping, validateHousekeeping, storeHousekeepingReport } from '../../../src/services/session-housekeeping.js';
+import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
+import type { Host } from '../../../src/db/schema.js';
+import type { Engine } from '../../../src/util/engine.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { buildRouteApp } from '../../helpers/build-route-app.js';
 import { createDbFake } from '../../helpers/db-fake.js';
+import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { storedRow } from '../../helpers/owner-rows.js';
 
 async function build() {
   const app = await buildRouteApp();
@@ -39,21 +45,31 @@ describe('session housekeeping', () => {
   });
   it('fences registrations, preserves all resumable bindings, and recovers only the same journal token', async () => {
     const { app, db } = await build();
+    const host = storedRow(hosts, { id: 32, fqdn: 'one.example', apiKey: 'housekeeping-host-key', engines: 'codex,claude' }) as unknown as Host;
+    db.tables.set(hosts, [host]);
+    db.tables.set(versions, [{ name: 'agent_messaging_enabled', version: '1', updatedAt: '2026-11-01T00:00:00Z' }]);
     db.tables.set(agentBusAddresses, [{ id:'address-codex', hostId: 32, engine: 'codex', lastUpstreamSessionId: 'paused-wake' }, { id:'address-grok', hostId: 32, engine: 'grok', lastUpstreamSessionId: 'other-engine' }]);
-    db.tables.set(agentSessions, [{ hostId: 32, engine: 'codex', upstreamSessionId: 'live', endedAt: null }]);
-    db.tables.set(agentWatchdogs, [{targetAddressId:'address-codex',nativeSessionId:'earlier-recovery',status:'recovering'}]);
+    db.tables.set(agentSessions, [{ id: 'session-live', hostId: 32, engine: 'codex', upstreamSessionId: 'live', endedAt: null }]);
+    db.tables.set(agentWatchdogs, [{ id: 'watchdog-recovery', targetAddressId: 'address-codex', nativeSessionId: 'earlier-recovery', status: 'recovering' }]);
     const token = '11111111-1111-4111-8111-111111111111';
     const database = db as unknown as RouteContext['db'];
+    const messaging = new AgentMessagingService(database, loadTestEnv(), testKeyring());
+    const register = (engine: Engine) => messaging.registerSession(host, {
+      sessionId: randomUUID(), bridgeToken: randomBytes(32).toString('base64url'), engine, username: 'root', cwd: '/srv/a',
+      invocationKind: 'interactive', upstreamSessionId: randomUUID(),
+    });
     const result = await reserveHousekeeping(database, 32, 'codex', token);
     expect(result.protected_ids).toEqual(['paused-wake', 'live','earlier-recovery']);
     expect(db.tables.get(sessionHousekeepingReservations)).toHaveLength(1);
-    await expect(assertHousekeepingAvailable(database, 32, 'codex')).rejects.toMatchObject({ code: 'session_housekeeping_busy' });
+    await expect(register('codex')).rejects.toMatchObject({ code: 'session_housekeeping_busy' });
+    // Another engine keeps its own files, so it may start.
+    await expect(register('claude')).resolves.toMatchObject({ enabled: true });
     await expect(reserveHousekeeping(database, 32, 'codex', 'other-token')).rejects.toMatchObject({ code: 'session_housekeeping_busy' });
     await reserveHousekeeping(database, 32, 'codex', token);
     await releaseHousekeeping(database, 32, 'codex', 'other-token');
     expect(db.tables.get(sessionHousekeepingReservations)).toHaveLength(1);
     await releaseHousekeeping(database, 32, 'codex', token);
-    await expect(assertHousekeepingAvailable(database, 32, 'codex')).resolves.toBeUndefined();
+    await expect(register('codex')).resolves.toMatchObject({ enabled: true });
     await app.close();
   });
   it('keeps one report per engine and lists hosts without a completed run for a week', async () => {

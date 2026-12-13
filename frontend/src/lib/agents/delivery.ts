@@ -16,10 +16,6 @@ const SERVER_STATES: readonly DeliveryState[] = [
 export const alwaysLabelled = (kind: DeliveryKind) => ["withdrawn", "expired", "failed", "not_sent"].includes(kind);
 /** The server still holds the message, so the operator may withdraw it (the cancel route accepts only `queued` rows). */
 export const withdrawable = (kind: DeliveryKind) => ["queued", "waiting", "retrying"].includes(kind);
-/** A local failure: offer "Edit" and "Discard". */
-export const locallyFailed = (kind: DeliveryKind) => kind === "not_sent";
-/** Nothing changes any more. */
-export const terminal = (kind: DeliveryKind) => ["replied", "withdrawn", "expired", "failed", "not_sent"].includes(kind);
 
 /**
  * One own message's delivery. [reason] is the server reason code or, for

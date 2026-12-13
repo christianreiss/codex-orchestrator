@@ -8,10 +8,9 @@ import { collectRegisteredRoutes } from './registered-routes.js';
  * `public/admin/manual/articles/shortcuts-api.md` used to carry a hundred-odd
  * `` | METHOD | `/path` | source file | `` rows, a hand-kept second copy of the
  * route list that drifted from the app. It is now a short operator page that
- * points at `docs/API.md` (the route catalogue, pinned by
- * `docs-api-catalog.test.ts`) and `docs/interface-api.md` (the spec).
+ * points at `docs/interface-api.md`, pinned by `interface-api-doc-routes.test.ts`.
  *
- * This keeps it that way: no route tables creeping back in, the pointers
+ * This keeps it that way: no route tables creeping back in, the pointer
  * intact, and any `` `METHOD /path` `` span the page still names registered.
  */
 
@@ -41,20 +40,18 @@ function expand(path: string): string[] {
 }
 
 describe('manual shortcuts-api article', () => {
-  it('carries no route tables; the route reference lives in docs/API.md', () => {
+  it('carries no route tables; the route reference lives in docs/interface-api.md', () => {
     const rows = article
       .split('\n')
       .map((line, index) => ({ line, number: index + 1 }))
       .filter(({ line }) => ROUTE_TABLE_ROW.test(line))
       .map(({ number }) => `shortcuts-api.md:${number}`);
-    expect(rows, 'link docs/API.md instead of copying route rows into the article').toEqual([]);
+    expect(rows, 'link docs/interface-api.md instead of copying route rows into the article').toEqual([]);
   });
 
-  it('points operators at the catalogue and the spec, and both exist', () => {
-    for (const doc of ['docs/API.md', 'docs/interface-api.md']) {
-      expect(article).toContain(`\`${doc}\``);
-      expect(existsSync(resolve(REPO, doc))).toBe(true);
-    }
+  it('points operators at the spec, and it exists', () => {
+    expect(article).toContain('`docs/interface-api.md`');
+    expect(existsSync(resolve(REPO, 'docs/interface-api.md'))).toBe(true);
   });
 
   it('names only registered routes in its inline `METHOD /path` spans', () => {

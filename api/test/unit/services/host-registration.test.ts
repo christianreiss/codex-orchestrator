@@ -1,17 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../../../src/db/client.js';
 import { adminEvents, hosts, logs, versions } from '../../../src/db/schema.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { decrypt } from '../../../src/security/secret-box.js';
 import { makeAdminEventsWriter } from '../../../src/services/admin-events-writer.js';
 import { HostManagementService } from '../../../src/services/host-management.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
 import { createDbFake } from '../../helpers/db-fake.js';
+import { changeRow } from '../../helpers/owner-rows.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const fqdn = 'registered.example.test';
 const oldKey = 'fixture-old-key';
-const oldHash = sha256(oldKey);
+const oldHash = sha256Hex(oldKey);
 const createdAt = '2020-01-01T00:00:00Z';
 
 function existingHost(engines = 'codex,claude') {
@@ -38,7 +39,7 @@ describe('registration through the admin host service', () => {
     const { fake, service, keyring } = harness(rotation ? [existingHost()] : []);
     const publish = vi.spyOn(wsPublisher, 'publish');
     const { host, apiKeyPlain } = await service.register({ fqdn: '  ' + fqdn + '\n', engines: ['codex', 'claude'] });
-    const hash = sha256(apiKeyPlain);
+    const hash = sha256Hex(apiKeyPlain);
     expect(apiKeyPlain).not.toBe(oldKey);
     expect(hash).not.toBe(oldHash);
     const stored = fake.tables.get(hosts)!;
@@ -56,21 +57,22 @@ describe('registration through the admin host service', () => {
       type: event, hostId: host.id,
       payload: expect.objectContaining({ fqdn, secure: true, engines: 'codex,claude' }),
     }));
-    expect(fake.tables.get(logs)).toContainEqual(expect.objectContaining({ hostId: host.id, action: 'register',
-      details: JSON.stringify({ result: rotation ? 'rotated' : 'created', engines: 'codex,claude' }),
+    expect(fake.tables.get(logs)).toContainEqual(expect.objectContaining({ hostId: host.id,
+      action: rotation ? 'host.rotated' : 'host.created',
+      details: JSON.stringify({ fqdn, engines: 'codex,claude' }),
     }));
     expect(publish).toHaveBeenCalledWith(event, { id: host.id, fqdn });
   });
 
-  it('rejects a newly disabled assignment against the row locked during rotation', async () => {
+  it('judges a disabled engine on the assignment at the time the rotation runs', async () => {
     const { fake, service } = harness([existingHost()]);
     fake.tables.set(versions, [{ name: 'codex_engine_disabled', version: '1' }]);
-    const transaction = fake.transaction.bind(fake);
-    vi.spyOn(fake, 'transaction').mockImplementationOnce(async callback => {
-      fake.tables.set(hosts, [existingHost('claude')]);
-      return transaction(callback);
-    });
-    await expect(service.register({ fqdn, engines: ['codex', 'claude'] })).rejects.toMatchObject({ code: 'engine_disabled' });
+    const [changed, registered] = await Promise.allSettled([
+      changeRow(fake, 'hosts', 7, { engines: 'claude' }),
+      service.register({ fqdn, engines: ['codex', 'claude'] }),
+    ]);
+    expect(changed.status).toBe('fulfilled');
+    expect(registered).toMatchObject({ status: 'rejected', reason: { code: 'engine_disabled' } });
     expect(fake.tables.get(hosts)?.[0]).toMatchObject({ engines: 'claude', apiKeyHash: oldHash });
   });
 
@@ -100,7 +102,7 @@ describe('registration through the admin host service', () => {
     expect(host.secure).toBe(0);
     expect(deadline).toBeGreaterThanOrEqual(before + 45 * 60_000);
     expect(deadline).toBeLessThanOrEqual(Date.now() + 45 * 60_000);
-    expect((await service.findById(host.id))!.insecureEnabledUntil).toEqual(host.insecureEnabledUntil);
+    expect((await service.findById(host.id))!.insecureEnabledUntil!.getTime()).toBe(deadline);
   });
 
   it('keeps the default secure host outside the insecure window', async () => {

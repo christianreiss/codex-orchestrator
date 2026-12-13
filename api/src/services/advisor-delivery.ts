@@ -9,21 +9,13 @@ import { stageQueuedMessage } from '../control-plane/state/messages.js';
  * advisor's own bus address to the caller, and an idle close tells the caller.
  */
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import {
-  advisorSessions,
-  agentBusAddresses,
-  agentBusConversations,
-  agentBusMessages,
-  type hostDaemonSessions,
-} from '../db/schema.js';
+import { agentBusConversations, type hostDaemonSessions } from '../db/schema.js';
 import { encrypt } from '../security/secret-box.js';
 import type { Keyring } from '../security/keyring.js';
 import { recordSlopAdvisorReply } from './slop-jobs/advisor-hook.js';
 import { newQueuedMessage } from './agent-messaging/views.js';
 import { AGENT_MESSAGING_DEFAULT_TTL_SECONDS } from './agent-messaging/constants.js';
-import type { DaemonDb } from './host-daemon/access.js';
 import type { OwnerMutationContext } from '../control-plane/state/runtime.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
 import type { StateRow } from '../control-plane/state/catalog.js';
@@ -84,146 +76,6 @@ ${body.trim()}
 
 ---
 Follow up with advisor_ask {advisor_session_id: "${id}", question, client_message_id: <new UUID; reuse on retry>}. When you are done, call advisor_close {advisor_session_id: "${id}"}; it also closes after ${idleMinutes} minutes idle.`;
-}
-
-/** Queue one peer message from the advisor's bus address to its caller, opening the conversation once. */
-async function deliverToCaller(
-  tx: DaemonDb,
-  keyring: Keyring,
-  row: typeof advisorSessions.$inferSelect,
-  advisorAddressId: string | null,
-  content: string,
-  deliveryClass: 'coordination' | 'notice',
-) {
-  const [caller] = await tx.select().from(agentBusAddresses).where(eq(agentBusAddresses.id, row.callerAddressId)).for('update');
-  if (!caller || caller.archivedAt || caller.enabled !== 1) return null;
-  const [sender] = advisorAddressId
-    ? await tx.select().from(agentBusAddresses).where(eq(agentBusAddresses.id, advisorAddressId)).for('update')
-    : [];
-  // Before the advisor ever bound an address (a launch that failed outright)
-  // there is no sender to speak for it; the caller sees that via advisor_status.
-  if (!sender) return null;
-  const now = new Date().toISOString();
-  let conversationId = row.conversationId;
-  let sequence = 1;
-  const [existing] = conversationId
-    ? await tx.select().from(agentBusConversations).where(eq(agentBusConversations.id, conversationId)).for('update')
-    : [];
-  if (existing && existing.status === 'open') {
-    sequence = Number(existing.nextSequence);
-  } else {
-    conversationId = randomUUID();
-    await tx.insert(agentBusConversations).values({
-      id: conversationId,
-      addressAId: sender.id,
-      addressBId: caller.id,
-      createdByAddressId: sender.id,
-      nextSequence: 1,
-      status: 'open',
-      lastActivityAt: now,
-      createdAt: now,
-      updatedAt: now,
-    });
-  }
-  const messageId = randomUUID();
-  await tx.insert(agentBusMessages).values(
-    newQueuedMessage({
-      id: messageId,
-      conversationId: conversationId!,
-      sequence,
-      sender,
-      senderSessionId: sender.currentSessionId,
-      target: caller,
-      kind: 'message',
-      deliveryClass,
-      content,
-      contentEnc: encrypt(content, keyring),
-      clientMessageId: randomUUID(),
-      expiresAt: new Date(Date.parse(now) + AGENT_MESSAGING_DEFAULT_TTL_SECONDS * 1000).toISOString(),
-      now,
-    }),
-  );
-  await tx
-    .update(agentBusConversations)
-    .set({ nextSequence: sequence + 1, lastActivityAt: now, updatedAt: now })
-    .where(eq(agentBusConversations.id, conversationId!));
-  return { conversationId: conversationId!, messageId };
-}
-
-/**
- * A daemon turn of an advisor session finished. Delivers its answer (or the
- * failure) to the caller and records the turn's verdict. No-op for every
- * non-advisor daemon session.
- */
-export async function advisorTurnCompleted(
-  tx: DaemonDb,
-  keyring: Keyring,
-  session: DaemonSession,
-  result: { status: string; reply: string },
-  nextStatus: string,
-  idleMinutes: number,
-) {
-  const [row] = await tx.select().from(advisorSessions).where(eq(advisorSessions.daemonSessionId, session.id)).for('update');
-  if (!row || row.status === 'closed') return;
-  const turn = row.turns + 1;
-  const body =
-    result.status === 'completed' && result.reply.trim()
-      ? result.reply
-      : `The advisor turn ended with status "${result.status}".${result.reply.trim() ? `\n\n${result.reply.trim()}` : ' No answer was returned.'}\n\nCheck advisor_status; open a new advisor if this session ended, or close it.`;
-  const delivered = await deliverToCaller(
-    tx,
-    keyring,
-    row,
-    session.addressId,
-    advisorEnvelope(row.id, turn, row.kind, body, idleMinutes),
-    'coordination',
-  );
-  await recordSlopAdvisorReply(tx, keyring, row.clientKey, turn, result);
-  const verdict = result.status === 'completed' ? parseAdvisorVerdict(result.reply) : null;
-  const now = new Date().toISOString();
-  const ended = !['idle', 'waiting'].includes(nextStatus);
-  await tx
-    .update(advisorSessions)
-    .set({
-      turns: turn,
-      status: ended ? (nextStatus === 'closed' ? 'closed' : 'failed') : 'open',
-      ...(ended ? { closedAt: now, closeReason: row.closeReason ?? (nextStatus === 'closed' ? 'stopped' : 'error') } : {}),
-      ...(delivered ? { conversationId: delivered.conversationId } : {}),
-      verdictEnc: verdict ? encrypt(JSON.stringify(verdict), keyring) : null,
-      updatedAt: now,
-    })
-    .where(eq(advisorSessions.id, row.id));
-}
-
-/**
- * A stop was requested for a daemon session. Marks a bound advisor closed and,
- * when the idle sweep closed it, tells the caller so its next follow-up does not
- * land on a session that no longer exists.
- */
-export async function advisorSessionStopped(
-  tx: DaemonDb,
-  keyring: Keyring,
-  session: DaemonSession,
-  actor: string,
-) {
-  const [row] = await tx.select().from(advisorSessions).where(eq(advisorSessions.daemonSessionId, session.id)).for('update');
-  if (!row || row.status === 'closed') return;
-  const reason = actor === 'timeout' ? 'idle' : actor.startsWith('advisor:') ? 'done' : 'stopped';
-  const now = new Date().toISOString();
-  if (reason === 'idle')
-    await deliverToCaller(
-      tx,
-      keyring,
-      row,
-      session.addressId,
-      `ADVISOR/1 advisor_session_id=${row.id} closed reason=idle
-The Fleet Advisor session closed after its idle timeout. Open a new one with advisor_ask if you still need advice. No reply required; finish with agent_listen once and yield.`,
-      'notice',
-    );
-  await tx
-    .update(advisorSessions)
-    .set({ status: 'closed', closeReason: row.closeReason ?? reason, closedAt: now, updatedAt: now })
-    .where(and(eq(advisorSessions.id, row.id), eq(advisorSessions.status, row.status)));
 }
 
 function stageAdvisorDelivery(c:OwnerMutationContext,keyring:Keyring,row:StateRow<'advisorSessions'>,advisorAddressId:string|null,content:string,deliveryClass:'coordination'|'notice'){

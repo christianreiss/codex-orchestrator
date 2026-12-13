@@ -1,10 +1,6 @@
-import {workflowState,workflowInsert,workflowPatch,patchWorkflowRow} from './owner.js';
+import { workflowState, workflowInsert, workflowPatch } from './owner.js';
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
-import {
-  workflowRunInvitations,
-  workflowTaskAttempts,
-} from '../../db/schema.js';
+import { workflowRunInvitations } from '../../db/schema.js';
 import { ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from '../../http/errors.js';
 import {
   WORKFLOW_LIMITS,
@@ -14,7 +10,6 @@ import {
   type WorkflowCollaboration,
 } from './contract.js';
 import {
-  clearClaim,
   coordinator,
   event,
   expect,
@@ -23,17 +18,17 @@ import {
   members,
   mutable,
   patchRun,
-  patchTask,
   pinned,
   requireAgent,
   tasks,
   type Run,
   type Session,
+  abandonClaim,
 } from './store.js';
 export async function addMember(ctx: Session, run: Run, actor: WorkflowActor, reason: string) {
   requireAgent(actor);
   if (run.preparation) requireWorkflowProtocol(actor);
-  const list = await members(ctx, run);
+  const list = await members(run);
   const previous = list.find((m) => m.agentAddressId === actor.address_id);
   if (previous?.status === 'active') {
     if (previous.sessionId !== actor.session_id || previous.bindingGeneration !== actor.binding_generation)
@@ -62,7 +57,7 @@ export async function syncGroup(
   collaboration: WorkflowCollaboration | undefined,
   closed = false,
 ) {
-  const active = (await members(ctx, run))
+  const active = (await members(run))
     .filter((m) => m.status === 'active')
     .map((m) => m.actor as unknown as WorkflowActor);
   if (!run.communicationGroupId && active.length < 2) return;
@@ -104,7 +99,7 @@ export async function invite(
   const target = await collaboration.resolveTarget(ctx.tx, input.target_address_id);
   requireAgent(target);
   if (run.preparation) requireWorkflowProtocol(target);
-  const existing = (await members(ctx, run)).find(
+  const existing = (await members(run)).find(
     (m) => m.agentAddressId === target.address_id && m.status === 'active',
   );
   if (existing) {
@@ -116,16 +111,7 @@ export async function invite(
     return { already_member: true };
   }
   const state=workflowState();
-  const all = state ? state.table('workflowRunInvitations').by('runId',run.id).filter(r=>r.targetAddressId===target.address_id&&r.status==='pending') : await ctx.tx
-    .select()
-    .from(workflowRunInvitations)
-    .where(
-      and(
-        eq(workflowRunInvitations.runId, run.id),
-        eq(workflowRunInvitations.targetAddressId, target.address_id!),
-        eq(workflowRunInvitations.status, 'pending'),
-      ),
-    );
+  const all = state.table('workflowRunInvitations').by('runId',run.id).filter(r=>r.targetAddressId===target.address_id&&r.status==='pending');
   for (const old of all) {
     if (expired(old.expiresAt, ctx.now))
       await workflowPatch(ctx.tx,'workflowRunInvitations',old.id,{ status: 'expired', updatedAt: ctx.now });
@@ -137,7 +123,7 @@ export async function invite(
     else
       await workflowPatch(ctx.tx,'workflowRunInvitations',old.id,{ status: 'revoked', updatedAt: ctx.now });
   }
-  const doc = await pinned(ctx, run);
+  const doc = await pinned(run);
   for (const id of input.task_ids)
     if (!doc.tasks.some((t) => t.id === id))
       throw new NotFoundError(`Unknown task ${id}`, 'workflow_task_not_found');
@@ -202,13 +188,7 @@ export async function membership(
   requireAgent(ctx.actor);
   if ('invitation_id' in input) {
     const state=workflowState();
-    const inv = state ? state.table('workflowRunInvitations').by('runId',run.id).find(r=>r.id===input.invitation_id) : (await ctx.tx
-      .select()
-      .from(workflowRunInvitations)
-      .where(
-        and(eq(workflowRunInvitations.id, input.invitation_id), eq(workflowRunInvitations.runId, run.id)),
-      )
-      .for('update'))[0];
+    const inv = state.table('workflowRunInvitations').by('runId',run.id).find(r=>r.id===input.invitation_id);
     if (!inv) throw new NotFoundError('Invitation not found', 'workflow_invitation_not_found');
     if (input.action === 'revoke_invitation') {
       await member(ctx, run);
@@ -255,24 +235,13 @@ export async function membership(
     expect(run.version, input.expected_run_version, 'workflow_run_version_conflict');
     await coordinator(ctx, run, input.coordinator_generation);
   }
-  const found = (await members(ctx, run)).find((m) => m.agentAddressId === address && m.status === 'active');
+  const found = (await members(run)).find((m) => m.agentAddressId === address && m.status === 'active');
   if (!found) throw new NotFoundError('Active participant not found', 'workflow_member_not_found');
-  for (const t of await tasks(ctx, run)) {
+  for (const t of await tasks(run)) {
     if (t.claimOwnerAddressId !== address) continue;
     if (input.action === 'leave')
       throw new ConflictError('Resolve or release owned claims before leaving', 'workflow_member_has_claims');
-    await patchTask(ctx, t, { ...clearClaim, status: 'uncertain', reason: input.reason });
-    for(const attempt of workflowState()?.table('workflowTaskAttempts').by('runId',run.id)??[])if(attempt.taskId===t.taskId&&attempt.attemptNo===t.attemptNo)patchWorkflowRow('workflowTaskAttempts',attempt.id,{status:'uncertain'});
-    await ctx.tx
-      .update(workflowTaskAttempts)
-      .set({ status: 'uncertain' })
-      .where(
-        and(
-          eq(workflowTaskAttempts.runId, run.id),
-          eq(workflowTaskAttempts.taskId, t.taskId),
-          eq(workflowTaskAttempts.attemptNo, t.attemptNo),
-        ),
-      );
+    await abandonClaim(ctx, run, t, input.reason);
   }
   const status = input.action === 'leave' ? 'left' : 'removed';
   await workflowPatch(ctx.tx,'workflowRunMembers',found.id,{status,reason:input.reason,updatedAt:ctx.now});

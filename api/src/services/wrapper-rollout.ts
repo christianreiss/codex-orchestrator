@@ -34,9 +34,8 @@ import { SettingsService, isTruthyFlagValue } from './settings.js';
  */
 
 import { createHash, randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { hosts as hostsTable, versions as versionsTable } from '../db/schema.js';
+import { versions as versionsTable } from '../db/schema.js';
 import { nowIso } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 import {
@@ -45,15 +44,9 @@ import {
 } from './topology/communicator-registry.js';
 
 export const WRAPPER_ROLLOUT_KEY = 'wrapper_rollout';
-/** Published on every wave advance. The communicator update trigger and its
- *  invalidation filter both react to any `version.*` event; no per-host payload. */
-export const ROLLOUT_ADVANCED_EVENT = 'version.wrapper_rollout_advanced' as const;
-/** Published on every other state change (start, halt, resume, complete, cancel). */
-export const ROLLOUT_CHANGED_EVENT = 'version.wrapper_rollout' as const;
 
 /** Owner restarts on the target version, per host and user within one stage, that halt a rollout. */
 export const CHURN_HALT_THRESHOLD = 3;
-const STATE_CACHE_MS = 3_000;
 const HISTORY_LIMIT = 50;
 
 export type RolloutStage = { kind: 'canary' } | { kind: 'percent'; percent: number };
@@ -307,13 +300,6 @@ export function churningHosts(
 
 // ── persistence ─────────────────────────────────────────────────────────────
 
-let cache: { at: number; state: WrapperRolloutState | null } | null = null;
-
-/** Test seam. */
-export function resetWrapperRolloutCache(): void {
-  cache = null;
-}
-
 function parseState(raw: string | null | undefined): WrapperRolloutState | null {
   if (!raw) return null;
   try {
@@ -336,23 +322,11 @@ function parseState(raw: string | null | undefined): WrapperRolloutState | null 
 const ownerSources = new WeakMap<WrapperRolloutState, string | null>();
 
 /** Cached for a few seconds: both gate call sites run on every cron check and config bake. */
-export async function loadWrapperRollout(db: Database, opts: { fresh?: boolean } = {}): Promise<WrapperRolloutState | null> {
+export async function loadWrapperRollout(db: Database): Promise<WrapperRolloutState | null> {
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    const raw = owner.state.snapshot().setting(WRAPPER_ROLLOUT_KEY);
-    const state = parseState(raw ?? undefined);
-    if (state) ownerSources.set(state, raw);
-    return state;
-  }
-  const now = Date.now();
-  if (!opts.fresh && cache && now - cache.at < STATE_CACHE_MS) return cache.state;
-  const rows = await db
-    .select({ version: versionsTable.version })
-    .from(versionsTable)
-    .where(eq(versionsTable.name, WRAPPER_ROLLOUT_KEY))
-    .limit(1);
-  const state = parseState(rows[0]?.version);
-  cache = { at: now, state };
+  const raw = owner.state.snapshot().setting(WRAPPER_ROLLOUT_KEY);
+  const state = parseState(raw ?? undefined);
+  if (state) ownerSources.set(state, raw);
   return state;
 }
 
@@ -362,52 +336,21 @@ async function saveState(db: Database, state: WrapperRolloutState): Promise<void
   if (state.history.length > HISTORY_LIMIT) state.history = state.history.slice(-HISTORY_LIMIT);
   const value = JSON.stringify(state);
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    const expected = ownerSources.has(state) ? ownerSources.get(state)! : owner.state.snapshot().setting(WRAPPER_ROLLOUT_KEY);
-    await mutateOwnerState(owner, { kind: 'wrapper.rollout.state', payload: { id: state.id, state: value },
-      authorize(snapshot) { if (snapshot.setting(WRAPPER_ROLLOUT_KEY) !== expected) throw new RolloutConflictError('Rollout changed while preparing this transition'); },
-      prepare(context) {
-        const row = { name: WRAPPER_ROLLOUT_KEY, version: value, updatedAt: at };
-        context.draft.upsert('versions', row);
-        context.write(async tx => {
-          await tx.insert(versionsTable).values(row).onDuplicateKeyUpdate({ set: { version: value, updatedAt: at } });
-          await persistAuditLog(tx, { hostId: null, action: 'wrapper.rollout.changed', details: JSON.stringify({ rollout_id: state.id, status: state.status, stage_index: state.stage_index, event: state.history.at(-1) ?? null }), createdAt: at });
-        });
-        return null;
-      },
-    });
-    ownerSources.set(state, value);
-    return;
-  }
-  const updated = await db
-    .update(versionsTable)
-    .set({ version: value, updatedAt: at })
-    .where(eq(versionsTable.name, WRAPPER_ROLLOUT_KEY));
-  const affected = Number((updated as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0);
-  if (affected === 0) {
-    await db
-      .insert(versionsTable)
-      .values({ name: WRAPPER_ROLLOUT_KEY, version: value, updatedAt: at })
-      .onDuplicateKeyUpdate({ set: { version: value, updatedAt: at } });
-  }
-  cache = { at: Date.now(), state };
-}
-
-async function logRollout(db: Database, action: string, state: WrapperRolloutState, detail: Record<string, unknown> = {}): Promise<void> {
-  if (ownerRuntimeFor(db)) return; // Owner state transition and its audit commit atomically above.
-  await persistAuditLog(db, {
-    hostId: null,
-    action,
-    details: JSON.stringify({
-      rollout_id: state.id,
-      from: state.from_version,
-      target: state.target_version,
-      stage: stageLabel(state.stages[state.stage_index]),
-      status: state.status,
-      ...detail,
-    }),
-    createdAt: nowIso(),
+  const expected = ownerSources.has(state) ? ownerSources.get(state)! : owner.state.snapshot().setting(WRAPPER_ROLLOUT_KEY);
+  await mutateOwnerState(owner, { kind: 'wrapper.rollout.state', payload: { id: state.id, state: value },
+    authorize(snapshot) { if (snapshot.setting(WRAPPER_ROLLOUT_KEY) !== expected) throw new RolloutConflictError('Rollout changed while preparing this transition'); },
+    prepare(context) {
+      const row = { name: WRAPPER_ROLLOUT_KEY, version: value, updatedAt: at };
+      context.draft.upsert('versions', row);
+      context.write(async tx => {
+        await tx.insert(versionsTable).values(row).onDuplicateKeyUpdate({ set: { version: value, updatedAt: at } });
+        await persistAuditLog(tx, { hostId: null, action: 'wrapper.rollout.changed', details: JSON.stringify({ rollout_id: state.id, status: state.status, stage_index: state.stage_index, event: state.history.at(-1) ?? null }), createdAt: at });
+      });
+      return null;
+    },
   });
+  ownerSources.set(state, value);
+  return;
 }
 
 function publishState(state: WrapperRolloutState, advanced: boolean): void {
@@ -419,24 +362,7 @@ function publishState(state: WrapperRolloutState, advanced: boolean): void {
 
 export async function loadRolloutHosts(db: Database): Promise<RolloutHost[]> {
   const owner = ownerRuntimeFor(db);
-  if (owner) return owner.state.snapshot().hosts.all().map(row => ({ id: row.id, canary: row.wrapperCanary === 1, excluded: row.autoUpdateOverride === 0, running: hostRunningWrapperVersion(row) }));
-  const rows = await db
-    .select({
-      id: hostsTable.id,
-      wrapperCanary: hostsTable.wrapperCanary,
-      autoUpdateOverride: hostsTable.autoUpdateOverride,
-      wrapperVersion: hostsTable.wrapperVersion,
-      claudeWrapperVersion: hostsTable.claudeWrapperVersion,
-      grokWrapperVersion: hostsTable.grokWrapperVersion,
-      kimiWrapperVersion: hostsTable.kimiWrapperVersion,
-    })
-    .from(hostsTable);
-  return rows.map((r) => ({
-    id: r.id,
-    canary: r.wrapperCanary === 1,
-    excluded: r.autoUpdateOverride === 0,
-    running: hostRunningWrapperVersion(r),
-  }));
+  return owner.state.snapshot().hosts.all().map(row => ({ id: row.id, canary: row.wrapperCanary === 1, excluded: row.autoUpdateOverride === 0, running: hostRunningWrapperVersion(row) }));
 }
 
 /** Highest cxx version one host reported over any engine, for the signed-config gate. */
@@ -467,7 +393,7 @@ export async function startRolloutOnPublish(
   to: string,
   by = 'deploy',
 ): Promise<WrapperRolloutState | null> {
-  const existing = await loadWrapperRollout(db, { fresh: true });
+  const existing = await loadWrapperRollout(db);
   const live = existing && (existing.status === 'active' || existing.status === 'halted') ? existing : null;
   if (!isSemverish(to)) return existing;
   const target = normalizeWrapperVersion(to);
@@ -476,7 +402,6 @@ export async function startRolloutOnPublish(
     live.status = 'cancelled';
     pushHistory(live, 'cancelled', by, `fleet version went back to ${target}`);
     await saveState(db, live);
-    await logRollout(db, 'wrapper.rollout.cancelled', live, { fleet_version: target });
     publishState(live, false);
     return live;
   }
@@ -502,13 +427,12 @@ export async function startRolloutOnPublish(
     updated_at: now,
     history: live ? [...live.history] : [],
   };
-  if (ownerRuntimeFor(db)) ownerSources.set(state, existing ? ownerSources.get(existing) ?? null : null);
+  ownerSources.set(state, existing ? ownerSources.get(existing) ?? null : null);
   if (live) pushHistory(state, 'superseded', by, `${live.target_version} → ${target}`);
   state.admitted_host_ids = computeAdmitted(state, await loadRolloutHosts(db), 0);
   state.stage_host_ids = [...state.admitted_host_ids];
   pushHistory(state, 'started', by, `${floor} → ${target} at ${stageLabel(state.stages[0])}`);
   await saveState(db, state);
-  await logRollout(db, 'wrapper.rollout.started', state, { admitted: state.admitted_host_ids.length });
   publishState(state, true);
   return state;
 }
@@ -532,9 +456,6 @@ async function advance(db: Database, state: WrapperRolloutState, by: string, hos
     pushHistory(state, 'advanced', by, stageLabel(state.stages[state.stage_index]));
   }
   await saveState(db, state);
-  await logRollout(db, state.status === 'complete' ? 'wrapper.rollout.complete' : 'wrapper.rollout.advanced', state, {
-    admitted: state.admitted_host_ids.length,
-  });
   publishState(state, true);
 }
 
@@ -543,7 +464,7 @@ export async function evaluateRollout(
   db: Database,
   opts: { now?: number; registry?: CommunicatorRegistry } = {},
 ): Promise<RolloutEvaluation> {
-  const state = await loadWrapperRollout(db, { fresh: true });
+  const state = await loadWrapperRollout(db);
   if (!state || state.status !== 'active') return { state, advanced: false, halted: false };
   const registry = opts.registry ?? communicatorRegistry;
   const now = opts.now ?? Date.now();
@@ -554,7 +475,6 @@ export async function evaluateRollout(
     state.halted_reason = `communicator on ${state.target_version} restarted ${CHURN_HALT_THRESHOLD}+ times on host ${churn.join(', ')}`;
     pushHistory(state, 'halted', 'auto', state.halted_reason);
     await saveState(db, state);
-    await logRollout(db, 'wrapper.rollout.halted', state, { reason: state.halted_reason, hosts: churn });
     publishState(state, false);
     return { state, advanced: false, halted: true };
   }
@@ -579,7 +499,7 @@ export async function evaluateRollout(
 export class RolloutConflictError extends Error {}
 
 async function requireLive(db: Database): Promise<WrapperRolloutState> {
-  const state = await loadWrapperRollout(db, { fresh: true });
+  const state = await loadWrapperRollout(db);
   if (!state || (state.status !== 'active' && state.status !== 'halted')) {
     throw new RolloutConflictError('no cxx rollout is in progress');
   }
@@ -593,7 +513,6 @@ export async function haltRollout(db: Database, by: string, reason?: string): Pr
   state.halted_reason = reason?.trim() || `halted by ${by}`;
   pushHistory(state, 'halted', by, state.halted_reason);
   await saveState(db, state);
-  await logRollout(db, 'wrapper.rollout.halted', state, { reason: state.halted_reason, by });
   publishState(state, false);
   return state;
 }
@@ -607,7 +526,6 @@ export async function resumeRollout(db: Database, by: string): Promise<WrapperRo
   state.stage_started_at = nowIso();
   pushHistory(state, 'resumed', by);
   await saveState(db, state);
-  await logRollout(db, 'wrapper.rollout.resumed', state, { by });
   publishState(state, false);
   return state;
 }
@@ -632,7 +550,6 @@ export async function completeRollout(db: Database, by: string): Promise<Wrapper
   state.stage_started_at = nowIso();
   pushHistory(state, 'complete', by, 'released to every host');
   await saveState(db, state);
-  await logRollout(db, 'wrapper.rollout.complete', state, { by });
   publishState(state, true);
   return state;
 }
@@ -640,44 +557,27 @@ export async function completeRollout(db: Database, by: string): Promise<Wrapper
 /** Canary hosts join a running rollout immediately. */
 export async function setHostWrapperCanary(db: Database, hostId: number, enabled: boolean, by: string): Promise<boolean> {
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    if (!owner.state.snapshot().hosts.has(hostId)) return false;
-    let rollout: WrapperRolloutState | null = null;
-    await mutateOwnerState(owner, { kind: 'wrapper.rollout.canary', payload: { hostId, enabled }, prepare(context) {
-      if (!context.snapshot.hosts.has(hostId)) return false;
-      const now = nowIso();
-      stageUpdate(context, 'hosts', hostId, { wrapperCanary: enabled ? 1 : 0, updatedAt: now });
-      const state = parseState(context.snapshot.setting(WRAPPER_ROLLOUT_KEY) ?? undefined);
-      if (enabled && state && ['active', 'halted'].includes(state.status) && !state.admitted_host_ids.includes(hostId)) {
-        const hosts = context.draft.table('hosts').all().map(row => ({ id: row.id, canary: row.wrapperCanary === 1, excluded: row.autoUpdateOverride === 0, running: hostRunningWrapperVersion(row) }));
-        state.admitted_host_ids = computeAdmitted(state, hosts, state.stage_index);
-        pushHistory(state, 'canary_added', by, `host ${hostId}`);
-        state.updated_at = now;
-        const row = { name: WRAPPER_ROLLOUT_KEY, version: JSON.stringify(state), updatedAt: now };
-        context.draft.upsert('versions', row);
-        context.write(async tx => { await tx.insert(versionsTable).values(row).onDuplicateKeyUpdate({ set: { version: row.version, updatedAt: now } }); });
-        rollout = state;
-      }
-      context.write(async tx => { await persistAuditLog(tx, { hostId, action: 'wrapper.rollout.canary', details: JSON.stringify({ enabled, by }), createdAt: now }); });
-      return true;
-    } });
-    if (rollout) publishState(rollout, true);
-    wsPublisher.publish('host.updated', { id: hostId, source: 'wrapper_canary' });
+  if (!owner.state.snapshot().hosts.has(hostId)) return false;
+  let rollout: WrapperRolloutState | null = null;
+  await mutateOwnerState(owner, { kind: 'wrapper.rollout.canary', payload: { hostId, enabled }, prepare(context) {
+    if (!context.snapshot.hosts.has(hostId)) return false;
+    const now = nowIso();
+    stageUpdate(context, 'hosts', hostId, { wrapperCanary: enabled ? 1 : 0, updatedAt: now });
+    const state = parseState(context.snapshot.setting(WRAPPER_ROLLOUT_KEY) ?? undefined);
+    if (enabled && state && ['active', 'halted'].includes(state.status) && !state.admitted_host_ids.includes(hostId)) {
+      const hosts = context.draft.table('hosts').all().map(row => ({ id: row.id, canary: row.wrapperCanary === 1, excluded: row.autoUpdateOverride === 0, running: hostRunningWrapperVersion(row) }));
+      state.admitted_host_ids = computeAdmitted(state, hosts, state.stage_index);
+      pushHistory(state, 'canary_added', by, `host ${hostId}`);
+      state.updated_at = now;
+      const row = { name: WRAPPER_ROLLOUT_KEY, version: JSON.stringify(state), updatedAt: now };
+      context.draft.upsert('versions', row);
+      context.write(async tx => { await tx.insert(versionsTable).values(row).onDuplicateKeyUpdate({ set: { version: row.version, updatedAt: now } }); });
+      rollout = state;
+    }
+    context.write(async tx => { await persistAuditLog(tx, { hostId, action: 'wrapper.rollout.canary', details: JSON.stringify({ enabled, by }), createdAt: now }); });
     return true;
-  }
-  const result = await db
-    .update(hostsTable)
-    .set({ wrapperCanary: enabled ? 1 : 0, updatedAt: nowIso() })
-    .where(eq(hostsTable.id, hostId));
-  const affected = (result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0;
-  if (affected === 0) return false;
-  const state = await loadWrapperRollout(db, { fresh: true });
-  if (enabled && state && (state.status === 'active' || state.status === 'halted') && !state.admitted_host_ids.includes(hostId)) {
-    state.admitted_host_ids = computeAdmitted(state, await loadRolloutHosts(db), state.stage_index);
-    pushHistory(state, 'canary_added', by, `host ${hostId}`);
-    await saveState(db, state);
-    publishState(state, true);
-  }
+  } });
+  if (rollout) publishState(rollout, true);
   wsPublisher.publish('host.updated', { id: hostId, source: 'wrapper_canary' });
   return true;
 }
@@ -701,7 +601,7 @@ export async function rolloutStatus(
   settings: RolloutSettings,
   enabledSource: 'setting' | 'env' = 'env',
 ): Promise<RolloutStatusView> {
-  const state = await loadWrapperRollout(db, { fresh: true });
+  const state = await loadWrapperRollout(db);
   const hosts = await loadRolloutHosts(db);
   const admitted = new Set(state?.admitted_host_ids ?? []);
   const live = [...communicatorRegistry.views.values()].map((v) => ({ host_id: v.host_id, version: v.version }));

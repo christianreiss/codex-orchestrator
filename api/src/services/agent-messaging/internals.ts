@@ -8,8 +8,7 @@
 import { timingSafeEqual } from 'node:crypto';
 
 import { type Host } from '../../db/schema.js';
-import { sha256 } from '../../security/hash.js';
-import { UUID_RE } from './constants.js';
+import { sha256Hex } from '../../security/hash.js';
 
 /** Fan-out reports per member, so a caller needs the code without the stack. */
 export function errorCodeOf(error: unknown): string {
@@ -20,16 +19,6 @@ export function errorCodeOf(error: unknown): string {
 export function errorMessageOf(error: unknown): string {
   const message = (error as { message?: unknown })?.message;
   return typeof message === 'string' ? message : 'Delivery failed';
-}
-
-export function relayIdFromLeaseOwner(value: string): string | null {
-  const match = /^relay:([0-9a-f-]{36}):\d+$/.exec(value);
-  return match?.[1] && UUID_RE.test(match[1]) ? match[1] : null;
-}
-
-export function sessionIdFromLeaseOwner(value: string): string | null {
-  const match = /^session:([0-9a-f-]{36})$/.exec(value);
-  return match?.[1] && UUID_RE.test(match[1]) ? match[1] : null;
 }
 
 export function safeHashEqual(a: string, b: string): boolean {
@@ -44,11 +33,5 @@ export function hostAuthFingerprint(host: Pick<Host, 'apiKeyHash'> & { apiKey?: 
   if (host.authFingerprint) return host.authFingerprint;
   const credential = host.apiKeyHash || host.apiKey;
   if (!credential) throw new Error('Host credential fingerprint is unavailable');
-  return sha256(credential);
-}
-
-export function isDuplicateKeyError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const candidate = error as { code?: unknown; errno?: unknown };
-  return candidate.code === 'ER_DUP_ENTRY' || candidate.errno === 1062;
+  return sha256Hex(credential);
 }

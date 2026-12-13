@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
 import { semanticTableToken, type OwnerStateSnapshot } from '../control-plane/state/store.js';
 import type { OwnedTableName, StateRow } from '../control-plane/state/catalog.js';
 import type { OwnerWorkObligation } from './owner-worker.js';
 import { SCHEDULE_TARGET_GRACE_SECONDS } from '../services/schedules/staleness.js';
+import { sha256Hex } from '../security/hash.js';
 
 export const SCHEDULE_TABLES = [
   'versions',
@@ -42,9 +42,7 @@ export function dependencyRevision(snapshot: OwnerStateSnapshot, tables: readonl
     }
     return [table, token];
   });
-  return createHash('sha256')
-    .update(JSON.stringify([snapshot.revision.epoch, tokens]))
-    .digest('hex');
+  return sha256Hex(JSON.stringify([snapshot.revision.epoch, tokens]));
 }
 /** Input changes and business deadlines are separate obligations: observing an input
  * never suppresses its later deadline. Domain handlers must avoid no-op writes. */

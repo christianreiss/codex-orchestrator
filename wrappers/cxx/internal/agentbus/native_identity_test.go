@@ -159,23 +159,20 @@ func TestCodexReplacementFencesOldWorkBeforeRegistration(t *testing.T) {
 	}
 }
 
-func TestCodexHeartbeatStopsBeforeUsingAReplacedThread(t *testing.T) {
+func TestCodexReceiverStopsBeforeUsingAReplacedThread(t *testing.T) {
 	path, fixture := serveNativeIdentities(t, map[string]any{"old-native": "cli"})
 	t.Setenv("CXX_CODEX_SOCKET", path)
 	t.Setenv("CXX_AGENT_PORTAL_ENGINE", "codex")
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	client := &sessionClient{id: "session", http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	socket := receiverStateSocket(t, func(string) { t.Error("published a gate for the obsolete binding") }, "peer")
+	client := &sessionClient{id: "session", socket: socket, http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		body := `{}`
 		if strings.HasSuffix(req.URL.Path, "/register") {
 			fixture.mu.Lock()
 			fixture.roots = map[string]any{"new-native": "vscode"}
 			fixture.mu.Unlock()
-			body = `{"sources":["peer"]}`
-		}
-		if strings.HasSuffix(req.URL.Path, "/heartbeat") {
-			t.Error("heartbeat certified the obsolete binding")
-			cancel()
+			body = `{"sources":["peer"],"capabilities":{"control_state_protocol":1}}`
 		}
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}}

@@ -58,7 +58,6 @@ import (
 )
 
 var Version, Commit, BuildDate = "dev", "unknown", "unknown"
-var HostSyncAfterUpdate bool
 var requestHostMaintenance = hostmaintenance.Request
 
 type options struct {
@@ -1211,9 +1210,6 @@ func maintenance(ctx context.Context, cfg *config.Config, client *orchestrator.C
 			engine, args := "kimi", []string{"cron", "run"}
 			if force {
 				args = []string{"update"}
-			}
-			if HostSyncAfterUpdate {
-				engine, args = "", []string{"sync"}
 			}
 			if len(concurrent) > 0 && concurrent[0] {
 				args = append(args, "--allow-concurrent-sync")

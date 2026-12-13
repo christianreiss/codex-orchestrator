@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Database } from '../db/client.js';
 import type { Env } from '../env.js';
@@ -14,6 +13,7 @@ import { anyOwnedDrain } from '../services/account-drain/store.js';
 import { accountProverFor, type AccountProver } from '../services/account-live-proof.js';
 import { ACCESS_PROOF_MARGIN_MS, PROOF_MAX_AGE_MS } from '../services/account-proof.js';
 import { ENGINES, type Engine } from '../util/engine.js';
+import { sha256Hex } from '../security/hash.js';
 
 const EVALUATE_EVERY_MS = 60_000;
 /** Never sooner than this, however close a pause deadline is. */
@@ -60,7 +60,7 @@ export function proofRevision(snapshot: OwnerStateSnapshot, now: number): string
       const payload = a.payloadId ? snapshot.table('authPayloads').get(a.payloadId) : undefined;
       return [a.id, a.state, a.payloadId, payload?.verificationState ?? null, payload?.accessExpiresAt ?? null, ownedRefreshState(snapshot, a), ownedAccountProof(snapshot, a, now).proven];
     });
-  return createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+  return sha256Hex(JSON.stringify(rows));
 }
 
 /** Engines with a pool (two or more usable accounts), where moves and launch choices depend on proofs. */

@@ -109,9 +109,8 @@ func TestReplacedOwnerRetiresDespiteOpenLease(t *testing.T) {
 
 func TestReplacedOwnerWaitsForWorkAndAgents(t *testing.T) {
 	cases := map[string]struct {
-		quiet    bool
-		prepare  func(*server)
-		resident bool
+		quiet   bool
+		prepare func(*server)
 	}{
 		"request in flight": {quiet: true, prepare: func(s *server) { s.active = 1 }},
 		"shared call":       {quiet: true, prepare: func(s *server) { s.calls["k"] = &sharedCall{} }},
@@ -119,7 +118,6 @@ func TestReplacedOwnerWaitsForWorkAndAgents(t *testing.T) {
 		// Test binaries have no handover record directory, so this is the
 		// fully quiet gate an owner falls back to without a record.
 		"native agent without a handover record": {quiet: false, prepare: func(*server) {}},
-		"resident":                               {quiet: true, prepare: func(*server) {}, resident: true},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -128,7 +126,6 @@ func TestReplacedOwnerWaitsForWorkAndAgents(t *testing.T) {
 			replaceByRename(t, path)
 			s := &server{lastUsed: time.Now(), leases: 1, calls: map[string]*sharedCall{}, image: image}
 			tc.prepare(s)
-			s.resident.Store(tc.resident)
 			_, served := serveUnderSupervision(t, s, 10*time.Millisecond, time.Hour)
 			select {
 			case err := <-served:

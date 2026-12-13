@@ -7,11 +7,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentbus"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentquiet"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
@@ -62,7 +60,6 @@ type commUpdater struct {
 	target   func() (string, error)
 	writable func(path string) bool
 	apply    func(ctx context.Context, exe string) error
-	handoff  func(t updateTarget, exe string) error
 
 	// apiVersion is this binary's protocol level (communicator.APIVersion; a
 	// field so tests can model older binaries). apiStatePath persists the
@@ -107,7 +104,7 @@ func newCommUpdater(env communicator.UpdaterEnv) *commUpdater {
 			return err
 		},
 		agents:   func() int { return env.Busy() + len(agentquiet.Busy()) },
-		target:   func() (string, error) { return userExecutable(env.Resident()) },
+		target:   userExecutable,
 		writable: updaterTargetWritable,
 		apply: func(ctx context.Context, exe string) error {
 			run, cancel := context.WithTimeout(ctx, 12*time.Minute)
@@ -116,7 +113,6 @@ func newCommUpdater(env communicator.UpdaterEnv) *commUpdater {
 			cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
 			return cmd.Run()
 		},
-		handoff:      requestResidentHandoff,
 		apiVersion:   communicator.APIVersion,
 		apiStatePath: defaultAPIStatePath(),
 		apiBase:      time.Minute,
@@ -279,51 +275,17 @@ func (u *commUpdater) tryApply(ctx context.Context, t *updateTarget) bool {
 		return false
 	}
 	u.failures, u.retryAfter = 0, time.Time{}
-	if u.env.Resident() {
-		if err := u.handoff(*t, exe); err != nil {
-			u.report("failed", t, 0, "handoff_request_failed")
-			return true
-		}
-		u.report("handoff_requested", t, 0, "")
-		return true
-	}
 	u.report("applied", t, 0, "")
 	u.env.Retire()
 	return true
 }
 
 // userExecutable is the user's canonical cxx, the destination `cxx update`
-// installs to. A resident service runs from the root-owned service copy, so it
-// locates the user's install on PATH (and the default per-user locations).
-func userExecutable(resident bool) (string, error) {
-	if !resident {
-		exe, err := os.Executable()
-		if err != nil {
-			return "", err
-		}
-		return layout.CanonicalExecutable(exe)
+// installs to.
+func userExecutable() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
 	}
-	home, _ := os.UserHomeDir()
-	path := os.Getenv("PATH")
-	for _, dir := range []string{filepath.Join(home, ".local", "bin"), filepath.Join(home, "bin")} {
-		path += string(os.PathListSeparator) + dir
-	}
-	for _, name := range []string{"cxx", "cdx", "clx", "cgx", "ckx"} {
-		for _, dir := range filepath.SplitList(path) {
-			candidate := filepath.Join(dir, name)
-			if info, err := os.Stat(candidate); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
-				if strings.HasPrefix(candidate, "/usr/local/lib/cxx-daemon/") {
-					continue
-				}
-				return layout.CanonicalExecutable(candidate)
-			}
-		}
-	}
-	return "", fmt.Errorf("no user cxx installation found")
-}
-
-// requestResidentHandoff asks the root helper to replace the resident service
-// binary with the user install `cxx update` just verified and installed.
-func requestResidentHandoff(t updateTarget, exe string) error {
-	return agentbus.RequestResidentUpdate(t.Version, t.SHA256, exe)
+	return layout.CanonicalExecutable(exe)
 }

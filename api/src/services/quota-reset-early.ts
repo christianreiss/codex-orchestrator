@@ -1,6 +1,4 @@
-import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { versions } from '../db/schema.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import type { Engine } from '../util/engine.js';
 import { nowIso } from '../util/timestamp.js';
@@ -106,12 +104,8 @@ export function parseEarlyReset(raw: string | null | undefined, now = Date.now()
 
 export async function readEarlyReset(db: Pick<Database, 'select'>, accountId: number, now = Date.now()): Promise<EarlyResetRecord | null> {
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    owner.assertOwner();
-    return parseEarlyReset(owner.state.snapshot().setting(earlyResetKey(accountId)), now);
-  }
-  const [row] = await db.select().from(versions).where(eq(versions.name, earlyResetKey(accountId)));
-  return parseEarlyReset(row?.version, now);
+  owner.assertOwner();
+  return parseEarlyReset(owner.state.snapshot().setting(earlyResetKey(accountId)), now);
 }
 
 /**
@@ -145,9 +139,3 @@ export async function noteEarlyReset(
 
 /** Window words for texts ("5-hour", "weekly"). */
 export const earlyResetWindowWords = (window: ResetWindow) => (window === 'short' ? '5-hour' : 'weekly');
-
-/** One sentence, e.g. "Codex account Work: the weekly limit reset early (62 % → 0 %), before its reset in 3 d." */
-export function earlyResetText(label: string, record: EarlyResetRecord): string {
-  const parts = record.resets.map((r) => `${earlyResetWindowWords(r.window)} limit ${r.before} % → ${r.after} %`);
-  return `${label}: ${parts.join(', ')} – reset before its schedule (${record.resets.map((r) => r.scheduled_reset_at).join(', ')}).`;
-}

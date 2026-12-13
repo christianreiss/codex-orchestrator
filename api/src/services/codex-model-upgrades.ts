@@ -5,11 +5,6 @@ import { CODEX_DEFAULT_EFFORT, MODEL_REGISTRY, upgradeMap } from './model-regist
 export const DEFAULT_CODEX_MODEL = MODEL_REGISTRY.codex.defaultModel;
 export const DEFAULT_CODEX_REASONING_EFFORT = CODEX_DEFAULT_EFFORT;
 
-/** Target of retired ids without a named successor (`CODEX_FORCED_UPGRADES_FROM`). */
-export const FORCE_UPGRADE_MODEL = DEFAULT_CODEX_MODEL;
-/** Compatibility export; actual migrations preserve valid effort or use the successor default. */
-export const FORCE_UPGRADE_REASONING_EFFORT = 'high';
-
 /** Retired id -> successor: each entry's `upgradesFrom` plus the forced upgrades. */
 export const LEGACY_MODEL_UPGRADES: Readonly<Record<string, string>> = upgradeMap('codex');
 

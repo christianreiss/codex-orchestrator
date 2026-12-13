@@ -69,10 +69,8 @@ export async function readRetentionClock(
   now: number,
   workingTurnMs = 900_000,
   policy: ServerRetentionPolicy = { ...DEFAULT_SERVER_RETENTION },
-  includeDashboardHistory = true,
-  dashboardExhausted?: () => void,
 ): Promise<RetentionClockSnapshot> {
-  if (isColdFamily(family)) return coldClock(tx, family, now, policy, includeDashboardHistory, dashboardExhausted);
+  if (isColdFamily(family)) return coldClock(tx, family, now, policy);
   if (family === 'turns') {
     const cutoff = new Date(now - workingTurnMs).toISOString();
     const [rows] =

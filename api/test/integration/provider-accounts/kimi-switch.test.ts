@@ -17,6 +17,7 @@ import {
 } from '../../../src/db/schema.js';
 import type { Database } from '../../../src/db/client.js';
 import { getTestDb } from '../../helpers/test-db.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 import { buildHostApiTestApp } from '../../helpers/build-host-api-app.js';
 import { buildRouteApp } from '../../helpers/build-route-app.js';
@@ -38,14 +39,16 @@ import type { RunnerClient, RunnerVerifyResult } from '../../../src/services/run
 // server moves it only for urgent reasons, answers the commit with the
 // access-only projection, and moves only the agent sessions of that launch.
 const handle = await getTestDb();
+const owner = handle && await sqlOwner(handle.db);
 describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', () => {
   const db = handle?.db as Database;
+  const owned = owner?.db as typeof db;
   const keyring = testKeyring();
-  const validation = createRunnerValidationService({ db, keyring });
-  const switches = new AccountSwitchService(db, keyring);
+  const validation = createRunnerValidationService({ db: owned, keyring });
+  const switches = new AccountSwitchService(owned, keyring);
   const verified: RunnerVerifyResult = { ok: true, status: 'ok', reachable: true, definitive: true };
   const runner: RunnerClient = { isConfigured: () => true, verify: async () => verified, verifyClaude: async () => verified, verifyKimi: async () => verified };
-  const store = createPooledAuthStoreService({ db, keyring, runnerValidation: validation, runner });
+  const store = createPooledAuthStoreService({ db: owned, keyring, runnerValidation: validation, runner });
   const env = { INSTALLATION_ID: 'kimi-switch', ENCRYPTION_ACTIVE_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
     PUBLIC_BASE_URL: 'https://fleet.test', STATIC_ROOT: '', INSECURE_GRACE_MINUTES: 60 } as Parameters<typeof buildHostApiTestApp>[0]['env'];
   const created: number[] = [];
@@ -72,11 +75,12 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     const at = new Date().toISOString();
     const [row] = await db.insert(hosts).values({ fqdn: `kimi-${randomUUID()}.test`, apiKey: key, apiKeyHash: hashApiKey(key),
       engines: 'kimi,codex', secure: 1, vip: 0, createdAt: at, updatedAt: at });
+    await owner!.sync();
     created.push(Number(row.insertId));
     return { id: Number(row.insertId), key };
   };
   const post = async (key: string, url: string, body: Record<string, unknown>) => {
-    const app = await buildHostApiTestApp({ db, env, keyring });
+    const app = await buildHostApiTestApp({ db: owned, env, keyring });
     try {
       const r = await app.inject({ method: 'POST', url, headers: { 'x-api-key': key, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
       return { status: r.statusCode, body: JSON.parse(r.payload) as Record<string, any>, raw: r.payload };
@@ -90,6 +94,7 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     await db.insert(agentSessions).values({ id, hostId, engine: 'kimi', username: 'fixture', cwd: '/srv', invocationKind: 'interactive', agentBusAddressId,
       providerAccountId: accountId, providerSessionId, hostAuthFingerprint: 'a'.repeat(64), bridgeTokenHash: 'b'.repeat(64),
       bridgeExpiresAt: stamp, startedAt: stamp, heartbeatAt: stamp, createdAt: stamp, updatedAt: stamp });
+    await owner!.sync();
     return id;
   };
   const accountOf = async (id: string) => (await db.select().from(agentSessions).where(eq(agentSessions.id, id)))[0]!.providerAccountId;
@@ -109,6 +114,7 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
       await db.delete(logs).where(inArray(logs.hostId, created));
       await db.delete(hosts).where(inArray(hosts.id, created.splice(0)));
     }
+    await owner!.sync();
   };
   beforeEach(async () => {
     await cleanup();
@@ -123,10 +129,14 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
   afterAll(async () => {
     setKimiIdentityFetch(null);
     await cleanup();
+    owner!.close();
     await handle!.pool.end();
   });
-  const liveSwitchOn = () => db.insert(versions).values({ name: liveSwitchKey('kimi'), version: '1', updatedAt: new Date().toISOString() })
-    .onDuplicateKeyUpdate({ set: { version: '1' } });
+  const liveSwitchOn = async () => {
+    await db.insert(versions).values({ name: liveSwitchKey('kimi'), version: '1', updatedAt: new Date().toISOString() })
+      .onDuplicateKeyUpdate({ set: { version: '1' } });
+    await owner!.sync();
+  };
 
   it('answers a heartbeat whose account was removed meanwhile instead of failing it', async () => {
     const a = await enroll('one');
@@ -142,6 +152,7 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     vi.spyOn(ProviderAccountsService.prototype, 'heartbeat').mockImplementation(async function (this: ProviderAccountsService, ...args) {
       const renewed = await renew.apply(this, args);
       await db.update(providerAccounts).set({ state: 'removed' }).where(eq(providerAccounts.id, a));
+      await owner!.sync();
       return renewed;
     });
     const gone = await beat();
@@ -151,11 +162,13 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     // With live switching on, that answer carries the directive off the removed account.
     vi.restoreAllMocks();
     await db.update(providerAccounts).set({ state: 'enabled' }).where(eq(providerAccounts.id, a));
+    await owner!.sync();
     await liveSwitchOn();
-    await writeAccountPolicy(db, 'kimi', { mode: 'auto' });
+    await writeAccountPolicy(owned, 'kimi', { mode: 'auto' });
     vi.spyOn(ProviderAccountsService.prototype, 'heartbeat').mockImplementation(async function (this: ProviderAccountsService, ...args) {
       const renewed = await renew.apply(this, args);
       await db.update(providerAccounts).set({ state: 'removed' }).where(eq(providerAccounts.id, a));
+      await owner!.sync();
       await switches.evaluate('kimi');
       return renewed;
     });
@@ -166,6 +179,7 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     vi.restoreAllMocks();
     await db.update(providerAccounts).set({ state: 'enabled' }).where(eq(providerAccounts.id, a));
     await db.update(authPayloads).set({ verificationState: 'failed' }).where(eq(authPayloads.accountId, a));
+    await owner!.sync();
     expect(await beat()).toMatchObject({ status: 401, body: { code: 'kimi_login_required' } });
   });
 
@@ -174,6 +188,7 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     await enroll('two');
     const runs = await host();
     await db.insert(versions).values({ name: liveSwitchKey('kimi'), version: '0', updatedAt: new Date().toISOString() });
+    await owner!.sync();
     const acquired = await post(runs.key, '/auth/sessions', { engine: 'kimi', scope_id: 'kimi-scope-aaaaaaaaaaaa', session_id: 'kimi-lease-aaaaaaaaaaaa', account_id: a, switch_modes: ['restart'] });
     expect(acquired.status).toBe(200);
     expect(acquired.body).not.toHaveProperty('account_switch');
@@ -257,16 +272,19 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     const b = await enroll('two');
     const runs = await host();
     await liveSwitchOn();
-    await writeAccountPolicy(db, 'kimi', { mode: 'auto' });
+    await writeAccountPolicy(owned, 'kimi', { mode: 'auto' });
     const acquired = await post(runs.key, '/auth/sessions', { engine: 'kimi', scope_id: 'kimi-scope-333333333333', session_id: 'kimi-lease-333333333333', account_id: a, switch_modes: ['restart'] });
     expect(acquired.status).toBe(200);
     await db.update(providerAccountSessions).set({ boundAt: '2026-11-26T00:00:00Z' });
+    await owner!.sync();
     const now = new Date().toISOString();
     const hours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
-    const reading = (accountId: number, fiveHour: number, weekly: number, month = 0) =>
-      db.insert(kimiUsageSnapshots).values({ accountId, fiveHourUsedPercent: fiveHour, fiveHourResetsAt: hours(3), weeklyUsedPercent: weekly, weeklyResetsAt: hours(100),
+    const reading = async (accountId: number, fiveHour: number, weekly: number, month = 0) => {
+      await db.insert(kimiUsageSnapshots).values({ accountId, fiveHourUsedPercent: fiveHour, fiveHourResetsAt: hours(3), weeklyUsedPercent: weekly, weeklyResetsAt: hours(100),
         monthTotalUsedPercent: month, monthTotalResetsAt: hours(400), fetchedAt: now, checkedAt: now })
         .onDuplicateKeyUpdate({ set: { fiveHourUsedPercent: fiveHour, weeklyUsedPercent: weekly, monthTotalUsedPercent: month, fetchedAt: now, checkedAt: now } });
+      await owner!.sync();
+    };
     // A has more used than B, but within the band: a balancing move would
     // restart kimi-code for nothing.
     await reading(a, 70, 40);
@@ -289,16 +307,18 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     const later = new Date(Date.now() + 3 * 3_600_000).toISOString();
     for (const id of [a, b])
       await db.insert(kimiUsageSnapshots).values({ accountId: id, fiveHourUsedPercent: 40, fiveHourResetsAt: later, weeklyUsedPercent: 30, weeklyResetsAt: later, fetchedAt: now, checkedAt: now });
+    await owner!.sync();
     const input = { engine: 'kimi' as const, accountId: a, hostId: runs.id, sessionId: randomUUID() };
     // Off (stored '0'; unset reads as on): the refusal is recorded (it steers new launches) but nothing running moves.
     await db.insert(versions).values({ name: liveSwitchKey('kimi'), version: '0', updatedAt: new Date().toISOString() });
-    expect(await recordQuotaExhaustion(db, input)).toMatchObject({ host_id: runs.id });
+    await owner!.sync();
+    expect(await recordQuotaExhaustion(owned, input)).toMatchObject({ host_id: runs.id });
     await switches.evaluate('kimi');
     expect((await switches.sessionBinding(runs.id, 'kimi', 'kimi-lease-444444444444')).account_switch).toBeNull();
     await liveSwitchOn();
-    await writeAccountPolicy(db, 'kimi', { mode: 'auto' });
+    await writeAccountPolicy(owned, 'kimi', { mode: 'auto' });
     // What the StopFailure hook's watchdog report records (watchdogs.activity).
-    expect(await recordQuotaExhaustion(db, input)).toMatchObject({ host_id: runs.id });
+    expect(await recordQuotaExhaustion(owned, input)).toMatchObject({ host_id: runs.id });
     await switches.evaluate('kimi');
     expect((await switches.sessionBinding(runs.id, 'kimi', 'kimi-lease-444444444444')).account_switch).toMatchObject({ account_id: b, urgent: true, mode: 'restart' });
   });
@@ -308,10 +328,11 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     const runs = await host();
     await db.insert(versions).values({ name: 'agent_messaging_enabled', version: '1', updatedAt: new Date().toISOString() })
       .onDuplicateKeyUpdate({ set: { version: '1' } });
+    await owner!.sync();
     const acquired = await post(runs.key, '/auth/sessions', { engine: 'kimi', scope_id: 'kimi-scope-555555555555', session_id: 'kimi-lease-555555555555', account_id: a, switch_modes: ['restart'] });
     expect(acquired.status).toBe(200);
     const app = await buildRouteApp();
-    await registerAgentPortalAdminHostRoutes(app, { db, env: loadTestEnv(), keyring });
+    await registerAgentPortalAdminHostRoutes(app, { db: owned, env: loadTestEnv(), keyring });
     try {
       const id = randomUUID();
       const registered = await app.inject({ method: 'POST', url: '/host/agent-sessions', headers: { 'x-api-key': runs.key }, payload: {
@@ -336,6 +357,7 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     await db.insert(kimiUsageSnapshots).values([a, b].map((id) => ({
       accountId: id, fiveHourUsedPercent: id === b ? 17 : 91, fiveHourResetsAt: resetsAt, checkedAt: fetchedAt, fetchedAt,
     })));
+    await owner!.sync();
     const leased = await post(runs.key, '/auth/sessions', {
       engine: 'kimi', scope_id: 'kimi-scope-quota-0001', session_id: 'kimi-lease-quota-0001', account_id: b,
     });
@@ -356,7 +378,8 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     const later = new Date(Date.now() + 3_600_000).toISOString();
     await db.insert(kimiUsageSnapshots).values({ accountId: a, fiveHourUsedPercent: 12, fiveHourResetsAt: later, weeklyUsedPercent: 34, weeklyResetsAt: later,
       monthTotalUsedPercent: 99, monthTotalResetsAt: later, monthCodeUsedPercent: 98, monthCodeResetsAt: later, fetchedAt: now, checkedAt: now });
-    const snapshot = await quotaSnapshot(db, a, 'kimi');
+    await owner!.sync();
+    const snapshot = await quotaSnapshot(owned, a, 'kimi');
     expect(snapshot?.windows.map((w) => [w.kind, w.used_percent, w.limit_seconds])).toEqual([['short', 12, 18000], ['long', 34, 604800]]);
     const [pooled] = await switches.pool('kimi');
     expect(pooled).toMatchObject({ id: a, short_used_percent: 12, weekly_used_percent: 34 });

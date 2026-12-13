@@ -1,13 +1,13 @@
 import { existsSync, watch, type FSWatcher } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
 import { wsPublisher } from '../ws/publisher.js';
-import { CXX_ARTIFACT, SUPPORTED_WRAPPER_PLATFORMS, type WrapperBinRegistry } from './wrapper-bin-registry.js';
+import { SUPPORTED_WRAPPER_PLATFORMS, type WrapperBinRegistry } from './wrapper-bin-registry.js';
 
 export async function scanWrapperCurrent(binaries: WrapperBinRegistry): Promise<string> {
   binaries.invalidate();
   const parts: string[] = [];
   for (const platform of SUPPORTED_WRAPPER_PLATFORMS) {
-    const manifest = await binaries.manifestForPlatform(CXX_ARTIFACT, platform);
+    const manifest = await binaries.manifestForPlatform(platform);
     parts.push(`${platform}=${manifest?.current ?? ''}`);
   }
   return parts.join(',');

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildHostApiTestApp } from '../../helpers/build-host-api-app.js';
+import { changeRow } from '../../helpers/owner-rows.js';
 import { createDbFake } from '../../helpers/db-fake.js';
 import { createHash } from 'node:crypto';
 import { registerMcpRoutes } from '../../../src/routes/mcp/index.js';
@@ -241,19 +242,19 @@ describe('fresh Codex Skill bootstrap', () => {
         slug: nativeName, sha256: entry.sha256, status: 'unchanged',
       });
       expect(await readSkillResource(app, key, 'codex', 'native.example')).toContain('First instruction');
-      row.manifest = String(row.manifest).replace('First instruction', 'Current instruction');
-      row.sha256 = createHash('sha256').update(String(row.manifest)).digest('hex');
+      const manifest = String(row.manifest).replace('First instruction', 'Current instruction');
+      await changeRow(db, 'skills', 1, { manifest, sha256: createHash('sha256').update(manifest).digest('hex') });
       expect(await readSkillResource(app, key, 'codex', 'native.example')).toContain('Current instruction');
       expect((await request(digestRequest)).codex_skills).toContainEqual({
         slug: nativeName, sha256: entry.sha256, status: 'unchanged',
       });
-      row.description = 'Changed menu description.';
+      await changeRow(db, 'skills', 1, { description: 'Changed menu description.' });
       expect((await request(digestRequest)).codex_skills).toContainEqual(expect.objectContaining({
         slug: nativeName, status: 'updated', content: expect.stringContaining('Changed menu description.'),
       }));
-      row.deletedAt = '2026-11-23T00:00:00Z';
+      await changeRow(db, 'skills', 1, { deletedAt: '2026-11-23T00:00:00Z' });
       expect((await request(capability)).codex_skills).not.toContainEqual(expect.objectContaining({ slug: nativeName }));
-      settings.orchestrator_mcp_enabled = false;
+      await changeRow(db, 'clientConfigDocuments', 1, { settings: { ...settings, orchestrator_mcp_enabled: false } });
       expect((await request(capability)).codex_skills).toEqual([]);
     } finally {
       await app.close();
@@ -551,8 +552,8 @@ description: Shared lifecycle integration fixture
       manifest_sha256: manifestSha,
       content: expect.stringContaining('name: tdd'),
       files: [
-        { path: 'references/red-green.md', content: '# Red, green, refactor' },
         { path: 'LICENSE.mattpocock', content: 'MIT License' },
+        { path: 'references/red-green.md', content: '# Red, green, refactor' },
       ],
     });
 

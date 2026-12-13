@@ -18,7 +18,6 @@ import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
 import { stageUpdate } from '../../../src/control-plane/state/rows.js';
 import { runMigrations } from '../../../src/db/migrator.js';
 import { agentSessions, hosts, versions } from '../../../src/db/schema.js';
-import { sha256 } from '../../../src/security/hash.js';
 import {
   createIsolatedTestDb,
   isolatedDbSetupTimeoutMs,
@@ -26,6 +25,7 @@ import {
   readDbConfig,
 } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 describe.skipIf(!readDbConfig())('owner attachment recovery on MySQL', () => {
   let fixture: Awaited<ReturnType<typeof createIsolatedTestDb>>;
@@ -70,7 +70,7 @@ describe.skipIf(!readDbConfig())('owner attachment recovery on MySQL', () => {
     const id = randomUUID();
     await fixture.db.insert(agentSessions).values({
       id, hostId, username: 'fixture', cwd: '/fixture', engine: 'codex', invocationKind: 'interactive',
-      status: 'active', hostAuthFingerprint: sha256(hostKey), bridgeTokenHash: sha256(token),
+      status: 'active', hostAuthFingerprint: sha256Hex(hostKey), bridgeTokenHash: sha256Hex(token),
       bindingGeneration: 3, bridgeExpiresAt: expires, startedAt: seen, heartbeatAt: seen, createdAt: seen,
       updatedAt: seen, adapterCapabilities: { suspend_recovery_version: 1 },
       receiver: { generation: receiver, probes: {}, heartbeat_at: seen }, ...patch,

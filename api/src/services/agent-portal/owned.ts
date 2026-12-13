@@ -25,7 +25,6 @@ import {
   UnauthorizedError,
   ValidationError,
 } from '../../http/errors.js';
-import { sha256 } from '../../security/hash.js';
 import { encrypt, decrypt } from '../../security/secret-box.js';
 import type { Keyring } from '../../security/keyring.js';
 import { nowIso, isoOffsetSeconds } from '../../util/timestamp.js';
@@ -57,7 +56,6 @@ import {
 import { stageAttachmentLink } from '../../control-plane/streams/attachments.js';
 import { ownerPresence } from '../../control-plane/presence.js';
 import { ownedCredentialDeadline } from '../../control-plane/credentials.js';
-import { legacyDrainFor } from '../../control-plane/legacy-drain.js';
 import { acceptActivity, activityView, attentionApplies, type ActivityInput } from '../agent-activity.js';
 import { hostAuthFingerprint, safeHashEqual } from '../agent-messaging/internals.js';
 import { normalizeWorkspace } from '../agent-messaging/workspace.js';
@@ -95,6 +93,7 @@ import {
 } from '../agent-portal.js';
 import { deliveryTerminal, deliveryView, type TerminalReason } from './delivery-view.js';
 import { readPortalEventBodies, readPortalNoticeBodies, readPortalPromptBodies } from './cold-content.js';
+import { sha256Hex } from '../../security/hash.js';
 
 const json = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
 const lost = () =>
@@ -264,6 +263,8 @@ export function needsOperator(
   return null;
 }
 
+/** How long an offered instruction waits for its acceptance before another claim of the session gets it. */
+const OFFER_GRACE_MS = 30_000;
 /** Portal metadata is owner RAM; only explicit message/event bodies read cold storage. */
 export class OwnedPortal {
   constructor(
@@ -361,41 +362,10 @@ export class OwnedPortal {
         ? normalizeBridgeToken(input.bridgeToken)
         : randomBytes(32).toString('base64url'),
       fingerprint = hostAuthFingerprint(host);
-    const drain = legacyDrainFor(this.runtime);
-    if (drain?.capturedSession(id)) {
-      const snapshot = this.snapshot(),
-        old = snapshot.sessions.get(id);
-      if (
-        !old ||
-        old.hostId !== host.id ||
-        old.engine !== input.engine ||
-        old.username !== username ||
-        old.cwd !== cwd ||
-        old.invocationKind !== input.invocationKind ||
-        (input.upstreamSessionId && input.upstreamSessionId !== old.upstreamSessionId)
-      )
-        throw new ConflictError(
-          'Legacy registration cannot replace a native lifecycle',
-          'legacy_drain_fenced',
-        );
-      drain.recover('session', id, token, host.id, username, (current) => {
-        enabled(current);
-        const h = ownedMessagingHost(current, host.id);
-        if (!safeHashEqual(h.authFingerprint, fingerprint))
-          throw new UnauthorizedError('Host credential changed', 'agent_bridge_host_auth_changed');
-        assertHostEngineEnabled(h, input.engine, ownedEngineState(current));
-      });
-      return {
-        enabled: true,
-        session_id: id,
-        bridge_token: token,
-        expires_at: new Date(drain.deadline(snapshot, 'session', id)!).toISOString(),
-      };
-    }
     const registered = await mutateOwnerState(this.runtime, {
       kind: 'portal.register',
       principal: `host:${host.id}`,
-      payload: json({ ...input, sessionId: id, bridgeToken: sha256(token) }),
+      payload: json({ ...input, sessionId: id, bridgeToken: sha256Hex(token) }),
       authorize: (s) => {
         enabled(s);
         const h = ownedMessagingHost(s, host.id);
@@ -415,7 +385,7 @@ export class OwnedPortal {
             old.username !== username ||
             old.cwd !== cwd ||
             old.invocationKind !== input.invocationKind ||
-            !safeHashEqual(old.bridgeTokenHash, sha256(token))
+            !safeHashEqual(old.bridgeTokenHash, sha256Hex(token))
           )
             throw new ConflictError('Agent session registration conflicts', 'agent_session_conflict');
           live(old);
@@ -456,7 +426,7 @@ export class OwnedPortal {
             suspendAttachmentGeneration: null,
             suspendRecoveryUntil: null,
             hostAuthFingerprint: fingerprint,
-            bridgeTokenHash: sha256(token),
+            bridgeTokenHash: sha256Hex(token),
             bridgeExpiresAt: expiresAt,
             startedAt: now,
             heartbeatAt: now,
@@ -490,7 +460,6 @@ export class OwnedPortal {
     input: { status?: string; activeTurnId?: string | null; relayAction?: 'poll' | 'close' },
     hostId?: number,
   ) {
-    legacyDrainFor(this.runtime)?.renew('session', id, token);
     const current = this.authenticate(id, token, hostId),
       requested = input.status?.trim().toLowerCase();
     const status =
@@ -530,7 +499,7 @@ export class OwnedPortal {
                 ),
               };
             patch.relayHeartbeatAt = null;
-            stageCancelSessionPending(ctx, id, now, this.keyring, { keepLeasedClose: true });
+            stageCancelSessionPending(ctx, id, now, this.keyring);
           }
           if (input.relayAction === 'poll' && automatic?.portal_closed)
             patch.receiver = {
@@ -554,10 +523,8 @@ export class OwnedPortal {
   private activityConnected(session: Readonly<StateRow<'agentSessions'>>): boolean {
     const receiver = receiverState(session.receiver);
     return Boolean(
-      receiver && !receiver.failure && !session.endedAt && (
-        ownerPresence(this.runtime).hasReceiver(session.id, session.bindingGeneration, receiver.generation) ||
-        legacyDrainFor(this.runtime)?.receiver(session.id, session.bindingGeneration, receiver.generation)
-      ),
+      receiver && !receiver.failure && !session.endedAt &&
+        ownerPresence(this.runtime).hasReceiver(session.id, session.bindingGeneration, receiver.generation),
     );
   }
   async activity(id: string, token: string, input: ActivityInput) {
@@ -1275,9 +1242,13 @@ export class OwnedPortal {
           .by('sessionId', id)
           .filter((m) => ['queued', 'leased'].includes(m.status))
           .sort((a, b) => a.id - b.id)) {
-          if (row.status === 'leased' && row.leaseOwner !== claim) return null;
+          // The session asks again without having accepted: the earlier answer was
+          // lost on its way. Offer the instruction anew once that answer is stale.
+          const lostOffer = row.status === 'leased' && row.leaseOwner !== claim;
+          if (lostOffer && Date.parse(row.updatedAt) + OFFER_GRACE_MS > Date.parse(now)) return null;
           if (
             row.status === 'leased' &&
+            !lostOffer &&
             (row.ownerInstanceId !== native || row.ownerBindingGeneration !== session.bindingGeneration)
           )
             throw lost();
@@ -1286,7 +1257,7 @@ export class OwnedPortal {
           const reason: TerminalReason | null =
             row.adminUserId === null || ctx.snapshot.table('adminUsers').get(row.adminUserId)?.active !== 1
               ? 'operator_inactive'
-              : row.attempts >= AGENT_PORTAL_MAX_DELIVERY_ATTEMPTS && row.status === 'queued'
+              : row.attempts >= AGENT_PORTAL_MAX_DELIVERY_ATTEMPTS && (row.status === 'queued' || lostOffer)
                 ? 'attempts_exhausted'
                 : queuedMessageExpired(row, Date.parse(now))
                   ? 'expired'
@@ -1311,8 +1282,9 @@ export class OwnedPortal {
             .where(eq(agentMessages.id, row.id))
             .limit(1);
           if (!body) throw new Error('Portal body missing');
-          const attempts = row.status === 'leased' ? row.attempts : row.attempts + 1;
-          if (row.status !== 'leased') {
+          const repeated = row.status === 'leased' && !lostOffer;
+          const attempts = repeated ? row.attempts : row.attempts + 1;
+          if (!repeated) {
             changed = true;
             stageUpdate(ctx, 'agentMessages', row.id, {
               status: 'leased',
@@ -1506,10 +1478,8 @@ export class OwnedPortal {
     } catch {
       /* Revoked hosts remain visible as offline. */
     }
-    const connected = hostLive && !session.endedAt && (
-      ownerPresence(this.runtime).hasSession(session.id, session.bindingGeneration) ||
-      !!legacyDrainFor(this.runtime)?.session(session.id, session.bindingGeneration)
-    );
+    const connected = hostLive && !session.endedAt &&
+      ownerPresence(this.runtime).hasSession(session.id, session.bindingGeneration);
     const listening = connected && (receiverState(session.receiver)
       ? ownedReceiverReady(this.runtime, session, 'portal') : session.relayEnabled === 1);
     const presence = session.endedAt ? 'ended' : !connected ? 'offline' :

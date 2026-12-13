@@ -40,11 +40,6 @@ export function forgetEnginePace(engine: Engine): void {
   entries.delete(engine);
 }
 
-/** Tests and restarts: forget every entry. */
-export function resetPaceCache(): void {
-  entries.clear();
-}
-
 /** `quota_pool.pace` on `/auth` and `/sync/bootstrap`, and `pace` on `GET /auth/accounts`. */
 export function hostPaceSummary(pace: EnginePace) {
   return {
@@ -79,4 +74,9 @@ export function agentPaceSummary(pace: EnginePace) {
 /** `pace` on the `/claude/usage/report` response, for the statusline. */
 export function statuslinePace(pace: EnginePace) {
   return { statusline: pace.text.statusline, computed_at: pace.computed_at };
+}
+
+/** Tests and restarts: forget every entry. */
+export function resetPaceCache(): void {
+  entries.clear();
 }

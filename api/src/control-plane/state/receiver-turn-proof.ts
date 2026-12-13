@@ -109,26 +109,3 @@ export function ownedClaudeTurnBusy(
     return false;
   return attachment(owner, session, proof.native_instance_id)?.id === proof.attachment_id;
 }
-
-export function ownedClaudeTurnIdle(
-  owner: OwnerRuntime,
-  _snapshot: OwnerStateSnapshot,
-  session: Session,
-): boolean {
-  const proof = stored(session),
-    receiver = receiverState(session.receiver);
-  if (
-    !proof ||
-    proof.state !== 'idle' ||
-    session.engine !== 'claude' ||
-    session.endedAt ||
-    proof.binding_generation !== session.bindingGeneration ||
-    !receiver ||
-    receiver.failure ||
-    proof.receiver_generation !== receiver.generation ||
-    receiver.native_session_id !== session.upstreamSessionId ||
-    !ownerPresence(owner).hasReceiver(session.id, session.bindingGeneration, receiver.generation)
-  )
-    return false;
-  return attachment(owner, session, proof.native_instance_id)?.id === proof.attachment_id;
-}

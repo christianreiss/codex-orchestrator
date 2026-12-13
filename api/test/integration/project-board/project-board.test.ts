@@ -1,41 +1,40 @@
-import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
-import { randomUUID } from 'node:crypto';
+import { afterAll, describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { sql } from 'drizzle-orm';
 import {
-  CARD_CLAIM_TTL_SECONDS,
   PROJECT_BOARD_ENABLED_FLAG,
   ProjectBoardService,
   actorFromHost,
 } from '../../../src/services/project-board.js';
 import { HostProjectsService } from '../../../src/services/host-projects.js';
 import { SettingsService } from '../../../src/services/settings.js';
+import { connectNativeAgent } from '../../helpers/native-agent.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 import { splitSqlStatements } from '../../../src/db/migration-sql.js';
-import { agentBusAddresses, type Host } from '../../../src/db/schema.js';
+import type { Host } from '../../../src/db/schema.js';
 
 /**
  * The project board against real MySQL. Everything here needs a database to
  * mean anything:
  *
- *  1. **Claim exclusivity.** There is no lease table — the live claim is the
- *     card row, made exclusive by a `SELECT … FOR UPDATE` on the project.
- *     `db-fake` has neither transactions nor row locks, so a unit assertion
- *     would pass for the fake's reasons and prove nothing about MySQL.
- *  2. **Reclaiming forgotten agents.** The behaviour that decides whether this
- *     feature is usable at all. All three cases are exercised, and the third is
- *     the one implementations get wrong: a bound agent that is still alive and
- *     merely quiet must NOT lose its card.
+ *  1. **Claim exclusivity.** There is no lease table: the live claim is the
+ *     card row. The owner decides every command in turn, and the stored row has
+ *     to agree with the winner it named.
+ *  2. **Who may hold and free a card.** A claim belongs to the connected session
+ *     that took it. Losing the connection must NOT free the card, because the
+ *     agent may still be working; only its holder or an operator gives it back.
+ *     Claims stored before that rule keep the deadline they were given.
  *  3. **Card events reaching `project_changes`.** The load-bearing claim of the
  *     whole design — the reason there is no card-history table. If board
  *     activity did not flow into the existing per-project log, agents would need
  *     a second sync surface nobody built.
- *  4. **The lock ordering.** `withBoard` holds the project row while it calls a
- *     recorder that takes the same lock. Getting that wrong does not deadlock
- *     and does not error; it waits out `innodb_lock_wait_timeout`, so only a
- *     real database can catch it, and only under concurrency.
+ *  4. **One transaction per command.** A card command that wrote its event
+ *     through a second connection would not deadlock and would not error; it
+ *     would wait out `innodb_lock_wait_timeout` on the project row. Only a real
+ *     database can catch that.
  *  5. **The todo shim.** That `project_todo_done(<old id>)` still moves the
  *     right card is the promise migration 0026 makes to every existing caller.
  *  6. **Migration idempotency**, which the fake cannot judge because it enforces
@@ -55,6 +54,7 @@ const handle = await getTestDb();
 
 describe.skipIf(!handle)('project board against a real database', () => {
   let db: TestDb;
+  let owner: SqlOwner;
   let board: ProjectBoardService;
   let projects: HostProjectsService;
   let host: Host;
@@ -66,13 +66,36 @@ describe.skipIf(!handle)('project board against a real database', () => {
     return Array.isArray(first) ? (first as Array<Record<string, unknown>>) : [];
   };
 
-  const agent = (username: string, worktree: string) => ({
-    username,
-    worktree_path: worktree,
-  });
+  type Agent = Awaited<ReturnType<typeof connectNativeAgent>>;
+  const agent = (username: string, worktree: string, engine = 'claude'): Promise<Agent> =>
+    connectNativeAgent(db, owner, { hostId: host.id, engine, username, worktree });
 
-  const claim = (card: number | string, role: string, who: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
-    board.claimCard({ slug: SLUG, card, role, ...who, ...extra }, host, 'claude') as Promise<Record<string, unknown>>;
+  const claim = (card: number | string, role: string, who: Agent, extra: Record<string, unknown> = {}) =>
+    who.as(() => board.claimCard({ slug: SLUG, card, role, ...who.args, ...extra }, host)) as Promise<Record<string, unknown>>;
+
+  const release = (card: number, who: Agent, extra: Record<string, unknown> = {}) =>
+    who.as(() => board.releaseCard({ slug: SLUG, card, ...extra }, host)) as Promise<Record<string, unknown>>;
+
+  /** A claim from before claims belonged to a connection: it has a deadline and no session. */
+
+  const latestSeq = async () =>
+    Number(rowsOf(await exec(`SELECT latest_event_seq s FROM coord_projects WHERE id = ${projectId}`))[0]!['s']);
+
+  const eventCount = async (action: string) =>
+    rowsOf(
+      await exec(
+        `SELECT action FROM coord_project_events WHERE project_id = ${projectId} AND entity_type = 'card' AND action = '${action}'`,
+      ),
+    ).length;
+
+  type Board = {
+    columns: Array<{ cards: Array<{ number: number; claim: Record<string, unknown> | null }> }>;
+    your_claims: unknown[];
+  };
+  const showBoard = async (args: Record<string, unknown> = {}) =>
+    ((await board.listBoards({ slug: SLUG, ...args }, host)) as { boards: Board[] }).boards[0]!;
+  const shownCard = (shown: Board, number: number) =>
+    shown.columns.flatMap((column) => column.cards).find((card) => card.number === number);
 
   const cardRow = async (number: number): Promise<Record<string, unknown>> =>
     rowsOf(
@@ -93,12 +116,17 @@ describe.skipIf(!handle)('project board against a real database', () => {
     const now = new Date().toISOString();
     await exec(`DELETE FROM hosts WHERE fqdn = '${FQDN}'`);
     await exec(
-      `INSERT INTO hosts (fqdn, api_key, status, created_at, updated_at)
-       VALUES ('${FQDN}', SHA2('${FQDN}', 256), 'active', '${now}', '${now}')`,
+      `INSERT INTO hosts (fqdn, api_key, engines, status, created_at, updated_at)
+       VALUES ('${FQDN}', SHA2('${FQDN}', 256), 'codex,claude,grok,kimi', 'active', '${now}', '${now}')`,
     );
     host = rowsOf(await exec(`SELECT id, fqdn FROM hosts WHERE fqdn = '${FQDN}'`))[0] as unknown as Host;
-    projects = new HostProjectsService(db);
-    board = new ProjectBoardService({ db, projects, settings: new SettingsService(db) });
+    owner = await sqlOwner(db);
+    projects = new HostProjectsService(owner.db);
+    board = new ProjectBoardService({ db: owner.db, projects, settings: new SettingsService(owner.db) });
+  });
+
+  afterAll(() => {
+    owner?.close();
   });
 
   beforeEach(async () => {
@@ -111,9 +139,7 @@ describe.skipIf(!handle)('project board against a real database', () => {
       await exec(`DELETE FROM coord_project_todos WHERE project_id = ${row['id']}`);
       await exec(`DELETE FROM coord_projects WHERE id = ${row['id']}`);
     }
-    // Bus addresses are keyed on (host, cwd) and outlive a project, so a dead
-    // one left by an earlier case would bind a later claim and reclaim it for
-    // the wrong reason. That the leak was visible at all is the binding working.
+    // Sessions and addresses belong to the host and outlive a project.
     await exec(`DELETE FROM agent_sessions WHERE host_id = ${host.id}`);
     await exec(`DELETE FROM agent_bus_addresses WHERE host_id = ${host.id}`);
     const now = new Date().toISOString();
@@ -122,7 +148,10 @@ describe.skipIf(!handle)('project board against a real database', () => {
        VALUES ('${SLUG}', '', 0, '${now}', '${now}')`,
     );
     projectId = Number(rowsOf(await exec(`SELECT id FROM coord_projects WHERE slug = '${SLUG}'`))[0]!['id']);
-    await new SettingsService(db).setFlag(PROJECT_BOARD_ENABLED_FLAG, true, { publish: false });
+    await owner.sync();
+    const settings = new SettingsService(owner.db);
+    await settings.setFlag(PROJECT_BOARD_ENABLED_FLAG, true, { publish: false });
+    await settings.setFlag('agent_messaging_enabled', true, { publish: false });
     await board.createCard({ slug: SLUG, title: 'Wire the arbiter', detail: 'd' }, host);
   });
 
@@ -156,13 +185,10 @@ describe.skipIf(!handle)('project board against a real database', () => {
   });
 
   it('grants exactly one of two concurrent claims on the same card', async () => {
-    // The property with no lease table behind it. Both calls race for the same
-    // project row; the loser must see the winner's claim, not a stale read of an
-    // unclaimed card.
-    const [a, b] = await Promise.all([
-      claim(1, 'code', agent('chris', '/srv/a')),
-      claim(1, 'review', agent('dana', '/srv/b')),
-    ]);
+    // The property with no lease table behind it: the loser must see the
+    // winner's claim, not a stale read of an unclaimed card.
+    const chris = await agent('chris', '/srv/a'), dana = await agent('dana', '/srv/b');
+    const [a, b] = await Promise.all([claim(1, 'code', chris), claim(1, 'review', dana)]);
     const claimed = [a, b].filter((r) => r['claimed'] === true);
     const refused = [a, b].filter((r) => r['claimed'] === false);
     expect(claimed).toHaveLength(1);
@@ -170,99 +196,55 @@ describe.skipIf(!handle)('project board against a real database', () => {
     expect(String(refused[0]!['reason'])).toContain('Wire the arbiter');
     // And the row agrees with whoever won, rather than with the last writer.
     const row = await cardRow(1);
-    expect(row['claimed_by_username']).toBe((claimed[0]!['card'] as Record<string, unknown>) && row['claimed_by_username']);
-    expect(['chris', 'dana']).toContain(row['claimed_by_username']);
+    const winner = a['claimed'] === true ? chris : dana;
+    expect(row['claimed_by_username']).toBe(winner.args.username);
+    expect(row['claim_session_id']).toBe(winner.sessionId);
     expect(row['claim_released_at']).toBeNull();
   });
 
   it('returns the original claim for a retried request instead of contending', async () => {
-    const first = await claim(1, 'code', agent('chris', '/srv/a'), { client_request_id: 'req-1' });
-    const retry = await claim(1, 'code', agent('chris', '/srv/a'), { client_request_id: 'req-1' });
+    const chris = await agent('chris', '/srv/a');
+    const first = await claim(1, 'code', chris, { client_request_id: 'req-1' });
+    const retry = await claim(1, 'code', chris, { client_request_id: 'req-1' });
     expect(first['claimed']).toBe(true);
     expect(retry['claimed']).toBe(true);
     expect(retry['retried']).toBe(true);
     // One claim event, not two: a retry that recorded a second would show the
     // board a contender that does not exist.
-    const events = rowsOf(
-      await exec(
-        `SELECT action FROM coord_project_events WHERE project_id = ${projectId} AND entity_type = 'card' AND action = 'claim'`,
-      ),
-    );
-    expect(events).toHaveLength(1);
+    expect(await eventCount('claim')).toBe(1);
+
+    // The id belongs to the session that sent it, and only while its claim is
+    // live: it neither opens the card to somebody else nor revives a released one.
+    const dana = await agent('dana', '/srv/b');
+    expect((await claim(1, 'review', dana, { client_request_id: 'req-1' }))['claimed']).toBe(false);
+    await release(1, chris);
+    const fresh = await claim(1, 'code', chris, { client_request_id: 'req-1' });
+    expect(fresh['claimed']).toBe(true);
+    expect(fresh['retried']).toBeUndefined();
+    expect(await eventCount('claim')).toBe(2);
+  });
+
+  it('treats two sessions of one user on one host as two holders', async () => {
+    const first = await agent('chris', '/srv/a'), second = await agent('chris', '/srv/z');
+    expect((await claim(1, 'code', first))['claimed']).toBe(true);
+    expect((await claim(1, 'code', second))['claimed']).toBe(false);
+    expect((await cardRow(1))['claim_session_id']).toBe(first.sessionId);
   });
 
   it('writes nothing at all when it refuses a claim', async () => {
-    await claim(1, 'code', agent('chris', '/srv/a'));
-    const before = Number(rowsOf(await exec(`SELECT latest_event_seq s FROM coord_projects WHERE id = ${projectId}`))[0]!['s']);
+    await claim(1, 'code', await agent('chris', '/srv/a'));
+    const dana = await agent('dana', '/srv/b');
+    const before = await latestSeq();
     // A polling agent must not be able to fill the project's change log with its
     // own rejections, so a refusal consumes no sequence number either.
-    for (let i = 0; i < 5; i++) await claim(1, 'review', agent('dana', '/srv/b'));
-    const after = Number(rowsOf(await exec(`SELECT latest_event_seq s FROM coord_projects WHERE id = ${projectId}`))[0]!['s']);
-    expect(after).toBe(before);
+    for (let i = 0; i < 5; i++) expect((await claim(1, 'review', dana))['claimed']).toBe(false);
+    expect(await latestSeq()).toBe(before);
   });
-
-  it('reclaims a claim whose bound agent session has ended, before its TTL', async () => {
-    await claim(1, 'code', agent('chris', '/srv/a'));
-    // Bind an address that is definitively dead: no current session. The TTL is
-    // untouched and still has half an hour on it, so only the liveness signal
-    // can free this card.
-    const addressId = '99999999-9999-4999-8999-999999999999';
-    await exec(`DELETE FROM agent_bus_addresses WHERE id = '${addressId}'`);
-    const now = new Date().toISOString();
-    await exec(
-      `INSERT INTO agent_bus_addresses
-         (id, address, host_id, engine, username, cwd, cwd_hash, current_session_id, enabled, readiness, binding_generation, continuity, last_seen_at, created_at, updated_at)
-       VALUES ('${addressId}', 'agent:${addressId}', ${host.id}, 'claude', 'chris', '/srv/a', SHA2('/srv/a', 256), NULL, 1, 'ready', 1, 'native', '${now}', '${now}', '${now}')`,
-    );
-    await exec(`UPDATE coord_project_cards SET claimed_agent_bus_address_id = '${addressId}' WHERE project_id = ${projectId} AND card_number = 1`);
-
-    await board.listBoards({ slug: SLUG }, host);
-
-    const row = await cardRow(1);
-    expect(row['claim_released_at']).not.toBeNull();
-    expect(String(row['claim_release_reason'])).toContain('no longer running');
-  });
-
-  it('reclaims an unbound claim once its TTL runs out', async () => {
-    await claim(1, 'code', agent('chris', '/srv/a'));
-    // With Agent Messaging off there is no address to ask, so silence is the
-    // only signal left. Age the claim past its expiry rather than waiting.
-    const past = new Date(Date.now() - 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
-    await exec(`UPDATE coord_project_cards SET claim_expires_at = '${past}' WHERE project_id = ${projectId} AND card_number = 1`);
-
-    await board.listBoards({ slug: SLUG }, host);
-
-    const row = await cardRow(1);
-    expect(row['claimed_agent_bus_address_id']).toBeNull();
-    expect(row['claim_released_at']).not.toBeNull();
-    expect(String(row['claim_release_reason'])).toContain('never renewed');
-  });
-
-  const bindSession = async (engine: string, heartbeatAt = new Date().toISOString()) => {
-    const addressId = randomUUID();
-    const sessionId = randomUUID();
-    // Server-authored session heartbeats use whole seconds, like board.now().
-    const now = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
-    heartbeatAt = heartbeatAt.replace(/\.\d{3}Z$/, 'Z');
-    await exec(
-      `INSERT INTO agent_bus_addresses
-         (id, address, host_id, engine, username, cwd, cwd_hash, current_session_id, enabled, readiness, binding_generation, continuity, last_seen_at, created_at, updated_at)
-       VALUES ('${addressId}', 'agent:${addressId}', ${host.id}, '${engine}', 'chris', '/srv/a', SHA2('/srv/a', 256), '${sessionId}', 1, 'resumable', 1, 'native', '${now}', '${now}', '${now}')`,
-    );
-    await exec(`INSERT INTO agent_sessions
-      (id, host_id, engine, username, cwd, agent_bus_address_id, invocation_kind, status,
-       host_auth_fingerprint, bridge_token_hash, bridge_expires_at, started_at, heartbeat_at, created_at, updated_at)
-      VALUES ('${sessionId}', ${host.id}, '${engine}', 'chris', '/srv/a', '${addressId}', 'interactive', 'active',
-       SHA2('test-fp', 256), SHA2('test-token', 256), '${new Date(Date.now() + 900_000).toISOString()}',
-       '${now}', '${heartbeatAt}', '${now}', '${now}')`);
-    await exec(`UPDATE coord_project_cards SET claimed_agent_bus_address_id = '${addressId}' WHERE project_id = ${projectId} AND card_number = 1`);
-    return { addressId, sessionId };
-  };
 
   it('keeps the unfiltered fleet directory compact while a named board lists cards', async () => {
-    const who = agent('chris', '/srv/a');
-    await claim(1, 'code', who);
-    const directory = await board.listBoards({ ...who, engine: 'claude' }, host);
+    const chris = await agent('chris', '/srv/a');
+    await claim(1, 'code', chris);
+    const directory = await board.listBoards({ ...chris.args, engine: 'claude' }, host);
     const entry = (directory.boards as Array<{ project: string; columns: Array<Record<string, unknown>>; your_claims: unknown[] }>)
       .find((item) => item.project === SLUG)!;
     expect(entry.columns.some((column) => column.card_count === 1)).toBe(true);
@@ -272,126 +254,63 @@ describe.skipIf(!handle)('project board against a real database', () => {
     expect(JSON.stringify(detailed.boards)).toContain('"cards":');
   });
 
-  it.each(['codex', 'claude', 'grok', 'kimi'])('leaves a fresh bound %s session holding its card', async (engine) => {
-    await claim(1, 'code', agent('chris', '/srv/a'));
-    await bindSession(engine);
-
-    for (let i = 0; i < 3; i++) await board.listBoards({ slug: SLUG }, host);
-
-    expect((await cardRow(1))['claim_released_at']).toBeNull();
-  });
-
-  it.each(['codex', 'claude', 'grok', 'kimi'])('reclaims a stale-heartbeat %s claim without waiting for its TTL', async (engine) => {
-    await claim(1, 'code', agent('chris', '/srv/a'));
-    await bindSession(engine, new Date(Date.now() - 600_000).toISOString());
-
-    const next = await claim(1, 'review', agent('dana', '/srv/b'));
-    expect(next['claimed']).toBe(true);
-    expect((await cardRow(1))['claimed_by_username']).toBe('dana');
-    const reclaims = rowsOf(await exec(`SELECT action FROM coord_project_events WHERE project_id = ${projectId} AND action = 'claim_expired'`));
-    expect(reclaims).toHaveLength(1);
-  });
-
-  it.each(['codex', 'claude', 'grok', 'kimi'])('projects ended %s claims as unheld in discovery without changing rows', async (engine) => {
-    const who = agent('chris', '/srv/a');
-    await claim(1, 'code', who);
-    const ids = await bindSession(engine);
-    const claimedBefore = (await board.adminState()).claimed;
-    await exec(`UPDATE agent_bus_addresses SET current_session_id = NULL WHERE id = '${ids.addressId}'`);
+  it.each(['codex', 'claude', 'grok', 'kimi'])('keeps the card of a %s session that lost its connection, and says so', async (engine) => {
+    const chris = await agent('chris', '/srv/a', engine), dana = await agent('dana', '/srv/b');
+    await claim(1, 'code', chris);
+    const mine = async () => shownCard(await showBoard(chris.args), 1)?.claim;
+    expect(await mine()).toMatchObject({ held: true, yours: true, username: 'chris', ownership_state: 'active' });
     const before = await cardRow(1);
-    const seq = rowsOf(await exec(`SELECT latest_event_seq FROM coord_projects WHERE id = ${projectId}`))[0];
+    const seq = await latestSeq();
+    const claimed = (await board.adminState()).claimed;
 
-    const summary = await board.summaryFor(SLUG, actorFromHost(host, who, engine));
-    expect(summary['your_claims']).toEqual([]);
-    expect(summary['open_cards']).toEqual([expect.objectContaining({ number: 1, held_by: null })]);
-    const listing = await board.listBoards({ ...who, engine, unclaimed: true }, host);
-    const ours = (listing['boards'] as Array<{ project: string; columns: Array<{ cards: Array<{ number: number; claim: unknown }> }> }>).find((entry) => entry.project === SLUG)!;
-    expect(ours.columns.flatMap((column) => column.cards)).toEqual([expect.objectContaining({ number: 1 })]);
+    // A lost connection does not prove that the process ended, so nothing is
+    // freed: not by reading, and not for the next agent that asks.
+    chris.disconnect();
+    expect(await mine()).toMatchObject({ held: true, yours: true, ownership_state: 'uncertain' });
+    expect((await showBoard({ ...chris.args, unclaimed: true })).columns.flatMap((column) => column.cards)).toEqual([]);
+    const summary = await board.summaryFor(SLUG, actorFromHost(host, chris.args, engine));
+    expect(summary['your_claims']).toEqual([expect.objectContaining({ number: 1 })]);
+    expect(summary['open_cards']).toEqual([expect.objectContaining({ number: 1, held_by: 'chris' })]);
+    expect((await board.adminState()).claimed).toBe(claimed);
+    expect((await claim(1, 'review', dana))['claimed']).toBe(false);
     expect(await cardRow(1)).toEqual(before);
-    expect(rowsOf(await exec(`SELECT latest_event_seq FROM coord_projects WHERE id = ${projectId}`))[0]).toEqual(seq);
-    expect((await board.adminState()).claimed).toBe(claimedBefore - 1);
+    expect(await latestSeq()).toBe(seq);
+
+    chris.reconnect();
+    expect(await mine()).toMatchObject({ ownership_state: 'active' });
+    await release(1, chris, { resolution: 'handoff' });
+    expect((await claim(1, 'review', dana))['claimed']).toBe(true);
+    expect(await cardRow(1)).toMatchObject({ claimed_by_username: 'dana', claim_session_id: dana.sessionId, claim_released_at: null });
   });
 
-  it('uses the configured heartbeat freshness for summaries and reclamation', async () => {
-    await claim(1, 'code', agent('chris', '/srv/a'));
-    await bindSession('grok', new Date(Date.now() - 90_000).toISOString());
-    const tolerant = new ProjectBoardService({ db, projects, settings: new SettingsService(db), freshSeconds: 120 });
-    const summary = await tolerant.summaryFor(SLUG, actorFromHost(host, agent('chris', '/srv/a'), 'grok'));
-    expect(summary['your_claims']).toHaveLength(1);
-    await tolerant.listBoards({ slug: SLUG }, host);
+  it('lets only the holder or an operator give a held card back', async () => {
+    const chris = await agent('chris', '/srv/a'), dana = await agent('dana', '/srv/b');
+    await claim(1, 'code', chris);
+    await expect(release(1, dana)).rejects.toMatchObject({ code: 'card_owner_uncertain' });
     expect((await cardRow(1))['claim_released_at']).toBeNull();
+    chris.disconnect();
+    await board.adminForceRelease(SLUG, 1, null);
+    expect((await claim(1, 'review', dana))['claimed']).toBe(true);
   });
 
-  it('keeps the TTL fallback when presence tables cannot be read', async () => {
-    await claim(1, 'code', agent('chris', '/srv/a'));
-    await bindSession('codex');
-    const select = db.select.bind(db);
-    const unavailable = vi.spyOn(db, 'select').mockImplementation((...args: Parameters<typeof db.select>) => {
-      const query = select(...args);
-      const from = query.from.bind(query);
-      query.from = ((table: unknown) => {
-        if (table === agentBusAddresses) throw new Error('presence table unavailable');
-        return from(table as never);
-      }) as typeof query.from;
-      return query;
-    });
-    try {
-      const summary = await board.summaryFor(SLUG, actorFromHost(host, agent('chris', '/srv/a'), 'codex'));
-      expect(summary['your_claims']).toHaveLength(1);
-      expect((await cardRow(1))['claim_released_at']).toBeNull();
-    } finally {
-      unavailable.mockRestore();
-    }
-  });
-
-  it('lists only sweep reclaims as reclaimed, not cards that finished normally', async () => {
-    // `claim_release_reason` is set by every ordinary release too, so filtering
-    // cards on "has a reason" listed a card that finished cleanly under a
-    // heading saying its agent stopped without releasing.
-    await claim(1, 'code', agent('chris', '/srv/a'));
-    await board.releaseCard({ slug: SLUG, card: 1, resolution: 'done' }, host);
-    const clean = (await board.listBoards({ slug: SLUG }, host)) as {
-      boards: Array<{ reclaimed_recently: unknown[] }>;
-    };
-    expect(clean.boards[0]!.reclaimed_recently).toEqual([]);
-
-    await board.moveCard({ slug: SLUG, card: 1, column: 'backlog' }, host);
-    await claim(1, 'code', agent('chris', '/srv/a'));
-    const past = new Date(Date.now() - 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
-    await exec(`UPDATE coord_project_cards SET claim_expires_at = '${past}' WHERE project_id = ${projectId} AND card_number = 1`);
-    const swept = (await board.listBoards({ slug: SLUG }, host)) as {
-      boards: Array<{ reclaimed_recently: Array<Record<string, unknown>> }>;
-    };
-    expect(swept.boards[0]!.reclaimed_recently).toHaveLength(1);
-    expect(swept.boards[0]!.reclaimed_recently[0]!['number']).toBe(1);
-    expect(String(swept.boards[0]!.reclaimed_recently[0]!['reason'])).toContain('never renewed');
-  });
-
-  it('renews a claim before the reaper can take it', async () => {
-    // Hold the business clock still while real MySQL commits. Rounding a wall
-    // clock expiry to whole seconds left as little as 1ms for those commits.
-    const at = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
-    const timedBoard = new ProjectBoardService({ db, projects, settings: new SettingsService(db), now: () => at });
-    await timedBoard.claimCard({ slug: SLUG, card: 1, role: 'code', ...agent('chris', '/srv/a') }, host, 'claude');
-    // One second of life left. The holder calls; renewal runs before the sweep,
-    // so the card survives — the opposite ordering would take a card away in the
-    // same transaction that proved its holder was alive.
-    const nearly = new Date(Date.parse(at) + 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
-    await exec(`UPDATE coord_project_cards SET claim_expires_at = '${nearly}' WHERE project_id = ${projectId} AND card_number = 1`);
-
-    await timedBoard.getCard({ slug: SLUG, card: 1, username: 'chris', worktree_path: '/srv/a' }, host);
-
+  it('renews a claim for its own session without moving its start', async () => {
+    const chris = await agent('chris', '/srv/a');
+    await claim(1, 'code', chris);
+    const first = await cardRow(1);
+    const again = await claim(1, 'review', chris);
+    expect(again).toMatchObject({ claimed: true, renewed: true });
     const row = await cardRow(1);
-    expect(row['claim_released_at']).toBeNull();
-    const remaining = new Date(String(row['claim_expires_at'])).getTime() - Date.parse(at);
-    expect(remaining).toBeGreaterThan((CARD_CLAIM_TTL_SECONDS - 60) * 1000);
+    expect(row).toMatchObject({ claimed_at: first['claimed_at'], claim_role: 'review', claim_released_at: null });
+    expect(await eventCount('claim')).toBe(1);
+    expect(await eventCount('claim_renew')).toBe(1);
   });
 
   it('carries card activity into project_changes, which is why there is no history table', async () => {
-    const before = Number(rowsOf(await exec(`SELECT latest_event_seq s FROM coord_projects WHERE id = ${projectId}`))[0]!['s']);
-    await claim(1, 'code', agent('chris', '/srv/a'));
+    const before = await latestSeq();
+    const chris = await agent('chris', '/srv/a');
+    await claim(1, 'code', chris);
     await board.moveCard({ slug: SLUG, card: 1, column: 'coding', role: 'code' }, host);
-    await board.releaseCard({ slug: SLUG, card: 1 }, host);
+    await release(1, chris);
 
     const changes = (await projects.listChanges(SLUG, before, host)) as { changes: Array<Record<string, unknown>> };
     const cards = changes.changes.filter((c) => c['entity_type'] === 'card');
@@ -403,9 +322,10 @@ describe.skipIf(!handle)('project board against a real database', () => {
 
   it.each(['blocked', 'handoff'])('releases a %s claim with a long note and preserves the full event note', async (resolution) => {
     const note = 'Investigating 🧪 '.repeat(40).trim();
-    await claim(1, 'code', agent('chris', '/srv/a'));
-    const before = Number(rowsOf(await exec(`SELECT latest_event_seq s FROM coord_projects WHERE id = ${projectId}`))[0]!['s']);
-    const released = await board.releaseCard({ slug: SLUG, card: 1, resolution, note }, host);
+    const chris = await agent('chris', '/srv/a');
+    await claim(1, 'code', chris);
+    const before = await latestSeq();
+    const released = await release(1, chris, { resolution, note });
     expect(released.released).toBe(true);
     const row = await cardRow(1);
     expect(row['claim_released_at']).not.toBeNull();
@@ -413,15 +333,16 @@ describe.skipIf(!handle)('project board against a real database', () => {
     expect(String(row['claim_release_reason'])).toMatch(/^Released: /);
     if (resolution === 'blocked') expect(Array.from(String(row['blocked_reason']))).toHaveLength(500);
     const changes = (await projects.listChanges(SLUG, before, host)) as { changes: Array<Record<string, unknown>> };
-    const release = changes.changes.find((change) => change['action'] === 'release');
-    expect(release).toBeDefined();
-    expect((release!['payload'] as Record<string, unknown>)['note']).toBe(note);
+    const event = changes.changes.find((change) => change['action'] === 'release');
+    expect(event).toBeDefined();
+    expect((event!['payload'] as Record<string, unknown>)['note']).toBe(note);
   });
 
   it('preserves a long operator release reason in the event while bounding the row summary', async () => {
-    await claim(1, 'code', agent('chris', '/srv/a'));
+    const chris = await agent('chris', '/srv/a');
+    await claim(1, 'code', chris);
     const reason = 'Awaiting external evidence. '.repeat(30).trim();
-    const before = Number(rowsOf(await exec(`SELECT latest_event_seq s FROM coord_projects WHERE id = ${projectId}`))[0]!['s']);
+    const before = await latestSeq();
     expect((await board.adminForceRelease(SLUG, 1, reason)).released).toBe(true);
     const row = await cardRow(1);
     expect(row['claim_released_at']).not.toBeNull();
@@ -432,20 +353,23 @@ describe.skipIf(!handle)('project board against a real database', () => {
   });
 
   it('advances a released card to the next lane without being told where', async () => {
-    await claim(1, 'code', agent('chris', '/srv/a'));
+    const chris = await agent('chris', '/srv/a');
+    await claim(1, 'code', chris);
     await board.moveCard({ slug: SLUG, card: 1, column: 'coding', role: 'code' }, host);
-    const released = (await board.releaseCard({ slug: SLUG, card: 1 }, host)) as Record<string, unknown>;
+    const released = await release(1, chris);
     expect((released['to_column'] as Record<string, unknown>)['key']).toBe('review');
     expect(await columnKeyOf(1)).toBe('review');
     // A handoff is not progress: somebody picks it up where it is.
-    await claim(1, 'review', agent('dana', '/srv/b'));
-    await board.releaseCard({ slug: SLUG, card: 1, resolution: 'handoff' }, host);
+    const dana = await agent('dana', '/srv/b');
+    await claim(1, 'review', dana);
+    await release(1, dana, { resolution: 'handoff' });
     expect(await columnKeyOf(1)).toBe('review');
   });
 
   it('releases the claim when a card reaches a terminal lane', async () => {
-    await claim(1, 'code', agent('chris', '/srv/a'));
-    await board.releaseCard({ slug: SLUG, card: 1, resolution: 'done' }, host);
+    const chris = await agent('chris', '/srv/a');
+    await claim(1, 'code', chris);
+    await release(1, chris, { resolution: 'done' });
     const row = await cardRow(1);
     expect(await columnKeyOf(1)).toBe('done');
     // A card nobody is working on must not keep a lease that has to time out.
@@ -453,16 +377,17 @@ describe.skipIf(!handle)('project board against a real database', () => {
   });
 
   it('survives eight concurrent operations without waiting out a lock timeout', async () => {
-    // The regression test for the lock ordering. Composing a transaction-opening
-    // recorder inside a transaction that already holds the same row lock does
-    // not deadlock and does not error — it blocks for the full
+    // A card command that recorded its event through a second connection would
+    // not deadlock and would not error: it would block for the full
     // `innodb_lock_wait_timeout`, which is 50 seconds by default. Anything near
-    // that here means the recorder is opening its own transaction again.
+    // that here means one command uses two connections.
     for (let i = 2; i <= 8; i++) await board.createCard({ slug: SLUG, title: `card ${i}` }, host);
+    const agents: Agent[] = [];
+    for (let i = 0; i < 8; i++) agents.push(await agent(`agent-${i}`, `/srv/wt-${i}`));
     const started = Date.now();
     const results = await Promise.all(
-      Array.from({ length: 8 }, (_unused, i) =>
-        claim(i + 1, 'code', agent(`agent-${i}`, `/srv/wt-${i}`)).then((r) =>
+      agents.map((who, i) =>
+        claim(i + 1, 'code', who).then((r) =>
           board.moveCard({ slug: SLUG, card: i + 1, column: 'coding', role: 'code' }, host).then(() => r),
         ),
       ),
@@ -482,7 +407,7 @@ describe.skipIf(!handle)('project board against a real database', () => {
     await projects.setTodoDone(SLUG, id, true, host);
     expect(await columnKeyOf(id)).toBe('done');
 
-    const listed = (await projects.listTodos(SLUG, host)) as { todos: Array<{ id: number; done: boolean }> };
+    const listed = await projects.projectDetail(SLUG);
     expect(listed.todos.find((t) => t.id === id)?.done).toBe(true);
   });
 

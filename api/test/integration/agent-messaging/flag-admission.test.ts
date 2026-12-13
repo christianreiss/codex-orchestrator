@@ -1,44 +1,21 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { setTimeout as delay } from 'node:timers/promises';
 import { eq, inArray, sql } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { agentBusMessages, agentNameLeases, agentNamePool, agentSessions, hosts, type AgentBusAddress } from '../../../src/db/schema.js';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { agentBusMessages, agentNameLeases, agentNamePool, agentSessions, hosts } from '../../../src/db/schema.js';
 import { runMigrations } from '../../../src/db/migrator.js';
 import { AgentMessagingService, AGENT_MESSAGING_ENABLED_KEY } from '../../../src/services/agent-messaging.js';
-import type { AgentMessagingDb } from '../../../src/services/agent-messaging/types.js';
+import { maintainOwnedMessaging } from '../../../src/services/agent-messaging/owned-maintenance.js';
+import { pollOwnedControl } from '../../../src/control-plane/streams/native-control.js';
+import { StreamAuthorization } from '../../../src/control-plane/streams/authorization.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { messagingOwner, type MessagingOwner } from '../../helpers/messaging-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 import type { Engine } from '../../../src/util/engine.js';
 import { markPersistentHost } from '../../helpers/persistent-host.js';
 
 const handle = await getTestDb();
 const prefix = 'ztest-flag-admission';
-function latch() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
-}
-// Hold real transactions AFTER their actual admission read. No lock behavior is mocked.
-type Admission = { requireEnabledLocked(tx: AgentMessagingDb): Promise<void> };
-function holdOneAdmission(service: AgentMessagingService) {
-  const admitted = latch();
-  const release = latch();
-  const seam = service as unknown as Admission;
-  const original = seam.requireEnabledLocked.bind(service);
-  let first = true;
-  const spy = vi.spyOn(seam, 'requireEnabledLocked').mockImplementation(async (tx) => {
-    await original(tx);
-    if (first) {
-      first = false;
-      admitted.resolve();
-      await release.promise;
-    }
-  });
-  return { admitted, release, spy };
-}
 interface Identity {
   sessionId: string;
   token: string;
@@ -46,10 +23,11 @@ interface Identity {
   id: string;
 }
 
-describe.skipIf(!handle)('messaging admission linearizability on real MySQL', { timeout: 20_000 }, () => {
+describe.skipIf(!handle)('messaging admission order against the owner and MySQL', { timeout: 20_000 }, () => {
   let db: TestDb;
   let pool: NonNullable<typeof handle>['pool'];
   let service: AgentMessagingService;
+  let owner: MessagingOwner;
   let identities: Identity[];
   const hostIds: number[] = [];
   const exec = async (query: string) => db.execute(sql.raw(query));
@@ -96,25 +74,30 @@ describe.skipIf(!handle)('messaging admission linearizability on real MySQL', { 
     await exec(
       `INSERT INTO versions (name, version, updated_at) VALUES ('${AGENT_MESSAGING_ENABLED_KEY}', '1', '2026-10-13T00:00:00.000Z') ON DUPLICATE KEY UPDATE version='1'`,
     );
-    service = new AgentMessagingService(
-      db,
-      { ...loadTestEnv(), AGENT_PORTAL_BRIDGE_TTL_SECONDS: 900 },
-      testKeyring(),
-    );
     identities = [];
+    const created = [];
     for (let i = 0; i < 4; i++) {
       const fqdn = `${prefix}-${i}.example`;
       const now = new Date().toISOString();
       await exec(
-        `INSERT INTO hosts (fqdn, api_key, status, secure, engines, agent_messaging_enabled, created_at, updated_at) VALUES ('${fqdn}', '${randomBytes(32).toString('hex')}', 'active', 1, 'codex,claude,grok,kimi', 1, '${now}', '${now}')`,
+        `INSERT INTO hosts (fqdn, api_key, status, secure, engines, created_at, updated_at) VALUES ('${fqdn}', '${randomBytes(32).toString('hex')}', 'active', 1, 'codex,claude,grok,kimi', '${now}', '${now}')`,
       );
       const [host] = await db.select().from(hosts).where(eq(hosts.fqdn, fqdn));
       await markPersistentHost(db, host!.id, `${prefix}-${i}`);
       hostIds.push(host!.id);
+      created.push(host!);
+    }
+    owner = await messagingOwner(db);
+    service = owner.connect(new AgentMessagingService(
+      owner.db,
+      { ...loadTestEnv(), AGENT_PORTAL_BRIDGE_TTL_SECONDS: 900 },
+      testKeyring(),
+    ));
+    for (const [i, host] of created.entries()) {
       const sessionId = randomUUID();
       const token = randomBytes(32).toString('base64url');
       const engine: Engine = (['codex', 'claude', 'grok', 'kimi', 'codex'] as const)[i]!;
-      const result = await service.registerSession(host!, {
+      const result = await service.registerSession(host, {
         engine,
         sessionId,
         upstreamSessionId: randomUUID(),
@@ -132,7 +115,7 @@ describe.skipIf(!handle)('messaging admission linearizability on real MySQL', { 
   });
   afterEach(async () => {
     await Promise.all(pending.splice(0));
-    vi.restoreAllMocks();
+    owner.close();
     await cleanup();
   });
   afterAll(async () => {
@@ -196,31 +179,6 @@ describe.skipIf(!handle)('messaging admission linearizability on real MySQL', { 
     );
   }
 
-  async function waitForFlagWaiter(minimum = 1) {
-    const [[database]] =
-      await pool.query<Array<import('mysql2').RowDataPacket & { name: string }>>('SELECT DATABASE() AS name');
-    const deadline = Date.now() + 3000;
-    while (Date.now() < deadline) {
-      // We already hold the flag X lock; another active locking query proves
-      // arrival at MySQL. This shows our user's connections without requiring
-      // global PROCESS or performance_schema privileges.
-      const [rows] =
-        await pool.query<Array<import('mysql2').RowDataPacket & { db: string; Info: string | null }>>(
-          'SHOW FULL PROCESSLIST',
-        );
-      const waiters = rows.filter(
-        (row) =>
-          row.db === database!.name &&
-          row.Info &&
-          /`?versions`?/i.test(row.Info) &&
-          /for update/i.test(row.Info),
-      );
-      if (waiters.length >= minimum) return;
-      await delay(10);
-    }
-    throw new Error('No real MySQL flag lock waiter appeared');
-  }
-
   async function relayFor(index: number) {
     const identity = identities[index]!;
     await service.finishSession(identity.sessionId, identity.token, 'completed');
@@ -235,31 +193,15 @@ describe.skipIf(!handle)('messaging admission linearizability on real MySQL', { 
   }
 
   it.each(['codex', 'claude', 'grok', 'kimi'] as const)(
-    'empty %s relay poll bypasses a held exclusive flag lock',
+    'empty %s relay poll answers without waiting for a running command',
     async (engine) => {
-      const index = { codex: 0, claude: 1, grok: 2, kimi: 3 }[engine];
-      const relay = await relayFor(index);
-      const connection = await pool.getConnection();
-      await connection.beginTransaction();
-      await connection.query('SELECT version FROM versions WHERE name=? FOR UPDATE', [
-        AGENT_MESSAGING_ENABLED_KEY,
-      ]);
-      const polling = service.claimForRelay(relay.id, relay.token, randomUUID());
-      let returnedBeforeUnlock = false;
+      const relay = await relayFor({ codex: 0, claude: 1, grok: 2, kimi: 3 }[engine]);
+      const release = await owner.hold();
       try {
-        returnedBeforeUnlock = await Promise.race([
-          polling.then((value) => {
-            expect(value).toBeNull();
-            return true;
-          }),
-          delay(1500).then(() => false),
-        ]);
+        expect(await service.claimForRelay(relay.id, relay.token, randomUUID())).toBeNull();
       } finally {
-        await connection.rollback();
-        connection.release();
+        await release();
       }
-      await polling;
-      expect(returnedBeforeUnlock).toBe(true);
     },
   );
 
@@ -274,32 +216,17 @@ describe.skipIf(!handle)('messaging admission linearizability on real MySQL', { 
     expect(events).toHaveLength(0);
   });
 
-  it('queued relay work cannot acquire a lease after disable wins the flag lock', async () => {
+  it('queued relay work cannot acquire a lease once a disable is ahead of it', async () => {
     const relay = await relayFor(1);
     await send(0, 1);
     events.length = 0;
-    const connection = await pool.getConnection();
-    await connection.beginTransaction();
-    await connection.query('SELECT version FROM versions WHERE name=? FOR UPDATE', [
-      AGENT_MESSAGING_ENABLED_KEY,
-    ]);
+    const release = await owner.hold();
     const disabling = track(service.setEnabled(false));
-    let polling!: ReturnType<typeof service.claimForRelay>;
-    let settled!: Promise<{ value: unknown } | { error: unknown }>;
-    try {
-      await waitForFlagWaiter();
-      polling = service.claimForRelay(relay.id, relay.token, randomUUID());
-      settled = polling.then(
-        (value) => ({ value }),
-        (error) => ({ error }),
-      );
-      await waitForFlagWaiter(2);
-    } finally {
-      await connection.rollback();
-      connection.release();
-    }
+    const claimed = expect(track(service.claimForRelay(relay.id, relay.token, randomUUID())))
+      .rejects.toMatchObject({ code: 'agent_messaging_disabled' });
+    await release();
     await disabling;
-    expect(await settled).toHaveProperty('error.code', 'agent_messaging_disabled');
+    await claimed;
     const rows = await currentMessages();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ status: 'canceled', attempts: 0, leaseOwner: null });
@@ -332,41 +259,36 @@ describe.skipIf(!handle)('messaging admission linearizability on real MySQL', { 
   });
 
   it.each(['queued', 'leased'] as const)(
-    'expired %s work still enters the locked cleanup path',
+    'expired %s work is never offered again and settles as expired',
     async (status) => {
       const relay = await relayFor(1);
       const sent = await send(0, 1);
       const message = sent.message as { id: string };
-      await db
-        .update(agentBusMessages)
-        .set({ status, expiresAt: '2000-01-01T00:00:00.000Z' })
-        .where(eq(agentBusMessages.id, message.id));
-      const admission = vi.spyOn(service as unknown as Admission, 'requireEnabledLocked');
+      if (status === 'leased') expect(await service.claimForRelay(relay.id, relay.token, randomUUID())).not.toBeNull();
+      await owner.patch('agentBusMessages', message.id, { expiresAt: '2000-01-01T00:00:00.000Z' });
       expect(await service.claimForRelay(relay.id, relay.token, randomUUID())).toBeNull();
-      expect(admission).toHaveBeenCalledTimes(1);
+      // A lease settles once its holder is gone, queued mail at the next maintenance.
+      if (status === 'leased') await owner.loseHolder(relay.id);
+      else await maintainOwnedMessaging(owner.runtime);
       expect((await currentMessages())[0]).toMatchObject({
         status: 'expired',
-        attempts: 0,
+        attempts: status === 'leased' ? 1 : 0,
         leaseOwner: null,
       });
     },
   );
 
-  it.each(['queued', 'leased', 'accepted'] as const)(
-    'stale %s presence notices still enter locked session-bound cleanup',
+  it.each(['queued', 'leased', 'accepted', 'batched'] as const)(
+    'stale %s presence notices of an ended session are canceled, not delivered',
     async (status) => {
       const relay = await relayFor(1);
       const sent = await send(0, 1);
       const message = sent.message as { id: string };
       // Model a persisted notice for the ended launch. Regular finish normally
-      // cancels notices immediately; polling must also repair stale persisted rows.
-      await db
-        .update(agentBusMessages)
-        .set({ status, kind: 'presence_notice', targetSessionId: identities[1]!.sessionId })
-        .where(eq(agentBusMessages.id, message.id));
-      const admission = vi.spyOn(service as unknown as Admission, 'requireEnabledLocked');
+      // cancels notices immediately; maintenance must also repair stale persisted rows.
+      await owner.patch('agentBusMessages', message.id, { status, kind: 'presence_notice', targetSessionId: identities[1]!.sessionId });
       expect(await service.claimForRelay(relay.id, relay.token, randomUUID())).toBeNull();
-      expect(admission).toHaveBeenCalledTimes(1);
+      await maintainOwnedMessaging(owner.runtime);
       expect((await currentMessages())[0]).toMatchObject({
         status: 'canceled',
         attempts: 0,
@@ -376,16 +298,14 @@ describe.skipIf(!handle)('messaging admission linearizability on real MySQL', { 
     },
   );
 
-  it('expired lease recovery increments one attempt and fences the old delivery', async () => {
+  it('a lease lost with its relay is offered once more and fences the old delivery', async () => {
     const relay = await relayFor(1);
     await send(0, 1);
     const first = await service.claimForRelay(relay.id, relay.token, randomUUID());
     expect(first).not.toBeNull();
     if (!first) throw new Error('Initial delivery was not leased');
-    await db
-      .update(agentBusMessages)
-      .set({ leaseUntil: '2000-01-01T00:00:00.000Z' })
-      .where(eq(agentBusMessages.id, first.message_id));
+    await owner.loseHolder(relay.id);
+    owner.attachRelay(relay.id);
     const second = await service.claimForRelay(relay.id, relay.token, randomUUID());
     expect(second).toMatchObject({ message_id: first.message_id, attempts: 2 });
     expect(second?.claim_id).not.toBe(first.claim_id);
@@ -403,8 +323,6 @@ describe.skipIf(!handle)('messaging admission linearizability on real MySQL', { 
     });
   });
 
-  // Since 4ecfc64b accepted ordinary work cannot change on the relay path, so the poll stays lock-free; replay safety
-  // is what matters (see relay-idle-poll "does not lock or modify accepted ordinary work").
   it('accepted work is left alone and never automatically replayed', async () => {
     const relay = await relayFor(1);
     await send(0, 1);
@@ -415,9 +333,7 @@ describe.skipIf(!handle)('messaging admission linearizability on real MySQL', { 
       outcome: 'accepted',
       deliverySessionId: identities[1]!.sessionId,
     });
-    const admission = vi.spyOn(service as unknown as Admission, 'requireEnabledLocked');
     expect(await service.claimForRelay(relay.id, relay.token, randomUUID())).toBeNull();
-    expect(admission).not.toHaveBeenCalled();
     expect((await currentMessages())[0]).toMatchObject({
       status: 'accepted',
       attempts: 1,
@@ -425,46 +341,11 @@ describe.skipIf(!handle)('messaging admission linearizability on real MySQL', { 
     });
   });
 
-  it('writers retain the exclusive admission mutex while another writer is admitted', async () => {
-    const held = holdOneAdmission(service);
-    const first = send(0, 1);
-    await held.admitted.promise;
-    const second = send(2, 3);
-    let completedBeforeRelease = false;
-    let finished = false;
-    try {
-      void second.then(
-        () => {
-          finished = true;
-        },
-        () => undefined,
-      );
-      await waitForFlagWaiter();
-      completedBeforeRelease = finished;
-    } finally {
-      held.release.resolve();
-    }
-    await Promise.all([first, second]);
-    expect(completedBeforeRelease).toBe(false);
-  });
-
-  it('disable waits for accepted admission, then cancels its exactly-one message', async () => {
-    const held = holdOneAdmission(service);
+  it('a disable behind an admitted send cancels its exactly-one message', async () => {
+    const release = await owner.hold();
     const sent = send(0, 1);
-    await held.admitted.promise;
-    let disabled = false;
-    const off = track(
-      service.setEnabled(false).then((r) => {
-        disabled = true;
-        return r;
-      }),
-    );
-    try {
-      await waitForFlagWaiter();
-      expect(disabled).toBe(false);
-    } finally {
-      held.release.resolve();
-    }
+    const off = track(service.setEnabled(false));
+    await release();
     const [receipt] = await Promise.all([sent, off]);
     const message = receipt.message as { id: string };
     const rows = await db.select().from(agentBusMessages).where(eq(agentBusMessages.id, message.id));
@@ -474,117 +355,97 @@ describe.skipIf(!handle)('messaging admission linearizability on real MySQL', { 
   });
 
   it.each(['codex', 'claude', 'grok', 'kimi'] as const)(
-    'committed disable rejects waiting %s admission without message or publication',
+    'a disable ahead of a waiting %s send rejects it without message or publication',
     async (engine) => {
-      const index = { codex: 0, claude: 1, grok: 2, kimi: 3 }[engine];
-      const connection = await pool.getConnection();
-      await connection.beginTransaction();
-      await connection.query('UPDATE versions SET version=? WHERE name=?', [
-        '0',
-        AGENT_MESSAGING_ENABLED_KEY,
-      ]);
-      const operation = send(index, 3).then(
-        (value) => ({ value }),
-        (error) => ({ error }),
-      );
-      try {
-        await waitForFlagWaiter();
-        await connection.commit();
-      } finally {
-        await connection.rollback();
-        connection.release();
-      }
-      const result = await operation;
-      expect(result).toHaveProperty('error.code', 'agent_messaging_disabled');
+      const release = await owner.hold();
+      const off = track(service.setEnabled(false));
+      const sent = expect(send({ codex: 0, claude: 1, grok: 2, kimi: 3 }[engine], 3))
+        .rejects.toMatchObject({ code: 'agent_messaging_disabled' });
+      await release();
+      await off;
+      await sent;
       expect(await currentMessages()).toHaveLength(0);
       expect(events).not.toContain('agent_messaging.message.changed');
     },
   );
 
-  it('a stale precheck cannot publish after the disabling transaction wins admission', async () => {
+  it('a stale precheck cannot publish once a disable is ahead of it', async () => {
     const actor = identities[0]!;
     const follower = identities[1]!;
     await service.subscribe(follower.sessionId, follower.token, actor.address);
     events.length = 0;
-    const connection = await pool.getConnection();
-    await connection.beginTransaction();
-    await connection.query('UPDATE versions SET version=? WHERE name=?', ['0', AGENT_MESSAGING_ENABLED_KEY]);
-    const published = service
-      .publish(actor.sessionId, actor.token, {
-        topic: actor.address,
-        content: 'must not escape',
-        clientMessageId: randomUUID(),
-      })
-      .then(
-        (value) => ({ value }),
-        (error) => ({ error }),
-      );
-    try {
-      await waitForFlagWaiter();
-      await connection.commit();
-    } finally {
-      await connection.rollback();
-      connection.release();
-    }
-    expect(await published).toHaveProperty('error.code', 'agent_messaging_disabled');
+    const release = await owner.hold();
+    const off = track(service.setEnabled(false));
+    const published = expect(track(service.publish(actor.sessionId, actor.token, {
+      topic: actor.address,
+      content: 'must not escape',
+      clientMessageId: randomUUID(),
+    }))).rejects.toMatchObject({ code: 'agent_messaging_disabled' });
+    await release();
+    await off;
+    await published;
     const [rows] = await pool.query(
       'SELECT COUNT(*) AS n FROM agent_bus_publications WHERE sender_address_id=?',
       [actor.id],
     );
     expect(Number((rows as Array<{ n: number }>)[0]!.n)).toBe(0);
     expect(await currentMessages()).toHaveLength(0);
-    expect(events).toHaveLength(0);
+    expect(events).not.toContain('agent_messaging.message.changed');
   });
 
-  it('an enabling writer is observed by the subsequent locking admission read', async () => {
-    await exec(`UPDATE versions SET version='0' WHERE name='${AGENT_MESSAGING_ENABLED_KEY}'`);
-    const connection = await pool.getConnection();
-    await connection.beginTransaction();
-    await connection.query('UPDATE versions SET version=? WHERE name=?', ['1', AGENT_MESSAGING_ENABLED_KEY]);
+  it('publishes again as soon as messaging is enabled', async () => {
     const topic = 'agent:00000000-0000-4000-8000-000000000001';
-    const key = randomUUID();
-    const publishing = track(
-      service.publishAdmin({ topic, content: 'enabled and admitted', clientMessageId: key }),
-    );
-    try {
-      await waitForFlagWaiter();
-      await connection.commit();
-    } finally {
-      await connection.rollback();
-      connection.release();
-    }
-    expect(await publishing).toHaveProperty('created', true);
-    await pool.query('DELETE FROM agent_bus_publications WHERE sender_address_id=? AND client_message_id=?', [
+    const publish = () => service.publishAdmin({ topic, content: 'enabled and admitted', clientMessageId: randomUUID() });
+    await service.setEnabled(false);
+    await expect(publish()).rejects.toMatchObject({ code: 'agent_messaging_disabled' });
+    await service.setEnabled(true);
+    expect(await publish()).toMatchObject({ created: true });
+    await pool.query('DELETE FROM agent_bus_publications WHERE sender_address_id=?', [
       '00000000-0000-4000-8000-000000000001',
-      key,
     ]);
   });
 
-  it('opposite-direction sends complete without a newly exposed address lock deadlock', async () => {
-    type AddressSeam = { requireAddressLocked(tx: AgentMessagingDb, id: string): Promise<AgentBusAddress> };
-    const seam = service as unknown as AddressSeam;
-    const original = seam.requireAddressLocked.bind(service);
-    const heldTransactions = new Set<AgentMessagingDb>();
-    const release = latch();
-    const timer = setTimeout(release.resolve, 1000);
-    vi.spyOn(seam, 'requireAddressLocked').mockImplementation(async (tx, id) => {
-      const address = await original(tx, id);
-      if (!heldTransactions.has(tx)) {
-        heldTransactions.add(tx);
-        if (heldTransactions.size === 2) release.resolve();
-        await release.promise;
-      }
-      return address;
-    });
+  it('keeps the portal stream and the native stop of a running session when messaging is switched off', async () => {
+    const { sessionId, token } = identities[0]!;
+    const instance = owner.snapshot().table('agentNativeControls').get(sessionId)!.instanceId;
+    const generation = owner.snapshot().sessions.get(sessionId)!.bindingGeneration;
+    const streams = new StreamAuthorization(owner.runtime, hostIds[0]!, (await db.select().from(hosts).where(eq(hosts.id, hostIds[0]!)))[0]!);
+    const scope = { topic: 'session', session_id: sessionId, native_instance_id: instance } as const;
+    await owner.setting('agent_portal_enabled', '1');
     try {
-      const results = await Promise.allSettled([send(0, 1), send(1, 0)]);
-      expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
-      expect(await currentMessages()).toHaveLength(2);
-      expect(events.filter((e) => e === 'agent_messaging.message.changed')).toHaveLength(2);
+      await service.setEnabled(false);
+      // The stream opened before ends with its generation; the next one is accepted at once.
+      expect(() => streams.session({ ...scope, binding_generation: generation }, token)).toThrow('generation changed');
+      expect(streams.session(scope, token).session.bindingGeneration).toBe(generation + 1);
+      await expect(pollOwnedControl(owner.runtime, sessionId, instance)).resolves.toMatchObject({
+        instance_id: instance, binding_generation: generation + 1,
+      });
+      // With messaging on again the detached address is a fence until the session registers.
+      await service.setEnabled(true);
+      expect(() => streams.session(scope, token)).toThrow('binding changed');
     } finally {
-      clearTimeout(timer);
-      release.resolve();
+      await owner.setting('agent_portal_enabled', '0');
     }
+  });
+
+  it('answers a session on an inactive or expired host with its own terminal code, not with a peer code', async () => {
+    const self = identities[0]!;
+    const expired = { expiresAt: new Date(Date.now() - 1000).toISOString() };
+    await owner.patch('hosts', hostIds[1]!, expired);
+    await expect(send(0, 1)).rejects.not.toMatchObject({ code: 'agent_bridge_host_inactive' });
+    for (const change of [expired, { status: 'disabled', expiresAt: null }]) {
+      await owner.patch('hosts', hostIds[0]!, change);
+      await expect(service.authenticateBridge(self.sessionId, self.token)).rejects.toMatchObject({
+        code: 'agent_bridge_host_inactive', status: 403,
+      });
+    }
+  });
+
+  it('opposite-direction sends both complete', async () => {
+    const results = await Promise.allSettled([send(0, 1), send(1, 0)]);
+    expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
+    expect(await currentMessages()).toHaveLength(2);
+    expect(events.filter((e) => e === 'agent_messaging.message.changed')).toHaveLength(2);
   });
 
   it('concurrent same-key publications create one receipt and one delivery', async () => {

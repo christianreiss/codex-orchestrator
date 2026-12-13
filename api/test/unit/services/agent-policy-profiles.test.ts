@@ -4,14 +4,14 @@
  * is served through and the fallbacks that keep the launch path alive when a
  * row is missing.
  */
+import { presetLevels } from '../../helpers/security-presets.js';
 import { describe, expect, it } from 'vitest';
-import { agentPolicyProfileAssignments, agentPolicyProfiles } from '../../../src/db/schema.js';
+import { agentPolicyProfileAssignments, agentPolicyProfiles, hosts } from '../../../src/db/schema.js';
 import { NotFoundError, ValidationError } from '../../../src/http/errors.js';
 import { AgentPolicyProfilesService } from '../../../src/services/agent-policy-profiles.js';
 import {
   DEFAULT_SECURITY_LEVELS,
-  presetLevels,
-} from '../../../src/services/agent-security-levels.js';
+  } from '../../../src/services/agent-security-levels.js';
 import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
 
 type Row = Record<string, unknown>;
@@ -21,6 +21,7 @@ function makeDb(): DbFake {
     new Map<unknown, Row[]>([
       [agentPolicyProfiles, []],
       [agentPolicyProfileAssignments, []],
+      [hosts, [{ id: 7, fqdn: 'host.example', status: 'active' }]],
     ]),
   );
 }
@@ -72,12 +73,13 @@ describe('AgentPolicyProfilesService.resolveForHost', () => {
     expect(resolved.deploy_release).toBe(DEFAULT_SECURITY_LEVELS.deploy_release);
   });
 
-  it('degrades to Standard instead of throwing when the table is unreadable', async () => {
+  it('needs no query, so an unreadable table cannot block a launch', async () => {
     const db = makeDb();
+    seed(db, [{ id: 1, name: 'fleet-default', levels: presetLevels('contained'), isDefault: 1, revision: 1 }]);
     db.select = () => {
       throw new Error('table gone');
     };
-    expect(await svc(db).resolveForHost(7)).toEqual(DEFAULT_SECURITY_LEVELS);
+    expect(await svc(db).resolveForHost(7)).toEqual(presetLevels('contained'));
   });
 });
 
@@ -104,7 +106,8 @@ describe('AgentPolicyProfilesService mutations', () => {
 
   it('404s on an unknown profile', async () => {
     await expect(svc(makeDb()).update(42, { name: 'x' })).rejects.toThrow(NotFoundError);
-    await expect(svc(makeDb()).assign(7, 42)).rejects.toThrow(NotFoundError);
+    await expect(svc(makeDb()).assign(7, 42)).rejects.toThrow('Policy profile not found');
+    await expect(svc(makeDb()).assign(8, 42)).rejects.toThrow('Host not found');
   });
 
   it('bumps the profile’s own revision on update', async () => {

@@ -1,9 +1,8 @@
-import { readQuotaPolicy } from './quota-policy.js';
 import { ApiError } from '../http/errors.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../db/client.js';
-import { quotaEmulationStates, providerAccounts, versions } from '../db/schema.js';
+import { quotaEmulationStates } from '../db/schema.js';
 import type { Engine } from '../util/engine.js';
 import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import { ownerRuntimeFor, type OwnerMutationContext } from '../control-plane/state/runtime.js';
@@ -33,15 +32,8 @@ export function parseEmulation(raw: string | null | undefined): EmulationSetting
 }
 export async function readEmulation(db: Pick<Database, 'select'>, engine: Engine) {
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    owner.assertOwner();
-    return parseEmulation(owner.state.snapshot().setting(emulationKey(engine)));
-  }
-  const [row] = await db
-    .select()
-    .from(versions)
-    .where(eq(versions.name, emulationKey(engine)));
-  return parseEmulation(row?.version);
+  owner.assertOwner();
+  return parseEmulation(owner.state.snapshot().setting(emulationKey(engine)));
 }
 export interface EmulationObservation {
   accountId: number;
@@ -167,28 +159,6 @@ export function stageEmulation(context: OwnerMutationContext, engine: Engine, va
     context.draft.upsert('quotaEmulationStates', row);
     context.write((tx) => tx.insert(quotaEmulationStates).values(row).onDuplicateKeyUpdate({ set: row }));
   }
-}
-export async function recordEmulation(db: Database, engine: Engine, value: object) {
-  const o = emulationObservation(engine, value);
-  if (!o) return;
-  await db.transaction(async (tx) => {
-    await tx.select().from(providerAccounts).where(eq(providerAccounts.id, o.accountId)).for('update');
-    const [stored] = await tx
-      .select()
-      .from(quotaEmulationStates)
-      .where(eq(quotaEmulationStates.accountId, o.accountId));
-    const settings = await readEmulation(tx, engine);
-    const unlimited = (await readQuotaPolicy(tx, engine, o.accountId)).effective.unlimited;
-    const row = advanceEmulation(
-      stored ?? null,
-      o,
-      engine,
-      unlimited ? { ...settings, enabled: false } : settings,
-    );
-    if (row === stored) return;
-    if (!row) await tx.delete(quotaEmulationStates).where(eq(quotaEmulationStates.accountId, o.accountId));
-    else await tx.insert(quotaEmulationStates).values(row).onDuplicateKeyUpdate({ set: row });
-  });
 }
 export function emulatedWindow(
   row: State | null | undefined,

@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import type { ManagedSkillManifest } from './managed-skills.js';
+import { sha256Hex } from '../security/hash.js';
 const description =
   'Enable, inspect and stop bounded recovery for your current task after capacity, crash or hang; server keep-alives run independently of the model.';
 const manifest = `---
@@ -42,7 +42,7 @@ export function buildManagedWatchdogSkill(updatedAt: string): ManagedSkillManife
     display_name: 'Watchdog',
     description,
     manifest,
-    sha256: createHash('sha256').update(manifest).digest('hex'),
+    sha256: sha256Hex(manifest),
     updated_at: updatedAt,
     deleted_at: null,
     engine: null,

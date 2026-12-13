@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ProjectContentService } from '../../../src/services/project-content.js';
 import { ProjectsService } from '../../../src/services/projects.js';
 import { getTestDb } from '../../helpers/test-db.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 
 const handle = await getTestDb();
 const slug = 'file-metadata-' + randomUUID();
@@ -13,14 +14,17 @@ const inputs = [
 ];
 
 describe.skipIf(!handle)('admin project file projection on MySQL', () => {
+  let owner: SqlOwner;
   let content: ProjectContentService;
   beforeAll(async () => {
-    const projects = new ProjectsService(handle!.db);
-    content = new ProjectContentService(handle!.db, projects);
+    owner = await sqlOwner(handle!.db);
+    const projects = new ProjectsService(owner.db);
+    content = new ProjectContentService(owner.db, projects);
     await projects.create({ slug });
     for (const file of inputs) await content.upsertFile(slug, file);
   });
   afterAll(async () => {
+    owner?.close();
     if (handle) {
       await handle.db.execute(sql`DELETE FROM coord_projects WHERE slug = ${slug}`);
       await handle.pool.end();

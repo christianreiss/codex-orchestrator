@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
 import { hostname, release, type, arch } from 'node:os';
 import { ValidationError } from '../http/errors.js';
 import { isRfc3339 } from '../util/timestamp.js';
+import { sha256Hex } from '../security/hash.js';
 
 export const KIMI_OIDC_CLIENT_ID = '17e5f671-d194-4dfb-9706-5516cb48c098';
 export const KIMI_AUTH_TARGET = 'api.kimi.com';
@@ -148,7 +148,7 @@ export function kimiProjectionMetadata(auth: Record<string, unknown>) {
   const selected = selectKimiCredential(auth);
   return selected
     ? {
-        access_token_digest: createHash('sha256').update(selected.access).digest('hex'),
+        access_token_digest: sha256Hex(selected.access),
         expires_at: selected.expiresAt,
       }
     : {};

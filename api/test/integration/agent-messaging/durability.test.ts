@@ -11,6 +11,7 @@ import {
   hosts,
 } from '../../../src/db/schema.js';
 import { runMigrations } from '../../../src/db/migrator.js';
+import { HOLDER_TAKEOVER_GRACE_MS } from '../../../src/control-plane/state/owner-liveness.js';
 import type { Env } from '../../../src/env.js';
 import {
   AGENT_MESSAGING_ENABLED_KEY,
@@ -21,8 +22,9 @@ import { makeAdminEventsWriter } from '../../../src/services/admin-events-writer
 import { HostManagementService } from '../../../src/services/host-management.js';
 import { ENGINES, type Engine } from '../../../src/util/engine.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { messagingOwner, type MessagingOwner } from '../../helpers/messaging-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
-import { markPersistentHost, persistRelayUsers } from '../../helpers/persistent-host.js';
+import { markPersistentHost } from '../../helpers/persistent-host.js';
 
 const PREFIX = 'ztest-agent-messaging';
 const HOST_FQDN = `${PREFIX}.example`;
@@ -50,6 +52,7 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
   let db: TestDb;
   let env: Env;
   let service: AgentMessagingService;
+  let owner: MessagingOwner;
   let host: typeof hosts.$inferSelect;
 
   const exec = async (query: string) => await db.execute(sql.raw(query));
@@ -88,16 +91,15 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     const now = new Date().toISOString();
     await exec(
       `INSERT INTO hosts (
-         fqdn, api_key, status, secure, engines, agent_messaging_enabled, created_at, updated_at
+         fqdn, api_key, status, secure, engines, created_at, updated_at
        ) VALUES (
-         '${HOST_FQDN}', '${HOST_KEY}', 'active', 1, 'codex,claude,grok,kimi', 1, '${now}', '${now}'
+         '${HOST_FQDN}', '${HOST_KEY}', 'active', 1, 'codex,claude,grok,kimi', '${now}', '${now}'
        )`,
     );
     const rows = await db.select().from(hosts).where(eq(hosts.fqdn, HOST_FQDN)).limit(1);
     host = rows[0]!;
     await markPersistentHost(db, host.id);
     env = { ...loadTestEnv(), AGENT_PORTAL_BRIDGE_TTL_SECONDS: 900 } as Env;
-    service = persistRelayUsers(db, new AgentMessagingService(db, env, testKeyring()));
   });
 
   beforeEach(async () => {
@@ -112,9 +114,14 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
       .set({ secure: 1, status: 'active', insecureEnabledUntil: null, engines: ENGINES.join(',') })
       .where(eq(hosts.id, host.id));
     host = (await db.select().from(hosts).where(eq(hosts.id, host.id)).limit(1))[0]!;
+    owner = await messagingOwner(db);
+    service = owner.connect(new AgentMessagingService(owner.db, env, testKeyring()), { persistRelayUsers: true });
   });
 
-  afterEach(cleanup);
+  afterEach(async () => {
+    owner.close();
+    await cleanup();
+  });
 
   afterAll(async () => {
     await cleanup();
@@ -227,7 +234,7 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     });
     const messageId = String((sent.message as Record<string, unknown>).id), claimId = randomUUID();
     await service.claimForSession(target.sessionId, target.bridgeToken, claimId);
-    await db.update(agentBusMessages).set({ expiresAt: new Date(Date.now() - 1000).toISOString() }).where(eq(agentBusMessages.id, messageId));
+    await owner.patch('agentBusMessages', messageId, { expiresAt: new Date(Date.now() - 1000).toISOString() });
     await expect(service.acknowledgeSessionDelivery(target.sessionId, target.bridgeToken, messageId, { claimId, outcome: 'accepted' })).rejects.toMatchObject({ code: 'agent_messaging_message_expired' });
     const [message] = await db.select().from(agentBusMessages).where(eq(agentBusMessages.id, messageId));
     expect(message!.acceptedAt).toBeNull();
@@ -270,11 +277,15 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
       deliverySessionId: null, deliveryUpstreamSessionId: null,
     });
     expect((await readMessage()).contentEnc).not.toContain(content);
+    // The live connection is the proof that a session can receive.
+    owner.detach(target.sessionId);
     await expect(service.claimForSession(target.sessionId, target.bridgeToken, randomUUID()))
-      .rejects.toMatchObject({ code: 'agent_messaging_adapter_unavailable' });
+      .rejects.toMatchObject({ code: 'agent_messaging_lease_lost' });
+    await owner.attachSession(target.sessionId);
 
-    // A new service has no in-memory queue; admission and idempotency survive it.
-    service = persistRelayUsers(db, new AgentMessagingService(db, env, testKeyring()));
+    // A restarted owner has no in-memory queue; admission and idempotency survive it.
+    await owner.sync();
+    service = owner.connect(new AgentMessagingService(owner.db, env, testKeyring()), { persistRelayUsers: true });
     const repeated = await service.sendMessage(source.sessionId, source.bridgeToken, input);
     expect(repeated.message).toMatchObject({ id: messageId, status: 'queued' });
     const mailbox = await service.peekMailbox(target.sessionId, target.bridgeToken);
@@ -284,16 +295,15 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     expect(JSON.stringify(mailbox)).not.toContain(content);
     expect(await readMessage()).toMatchObject({ status: 'queued', attempts: 0, claimId: null });
 
-    const receiver = new AgentReceiverService(db, env, testKeyring());
+    const receiver = owner.connect(new AgentReceiverService(owner.db, env, testKeyring()));
     const generation = randomUUID();
     const protocol = RECEIVER_PROTOCOLS[targetEngine];
     await expect(receiver.register(target.sessionId, target.bridgeToken, {
       generation, protocol: RECEIVER_PROTOCOLS[ENGINES.find(engine => engine !== targetEngine)!],
       native_session_id: nativeSessionId,
     })).rejects.toMatchObject({ code: 'receiver_engine_mismatch' });
-    expect((await receiver.register(target.sessionId, target.bridgeToken, {
-      generation, protocol, native_session_id: nativeSessionId,
-    })).receiver).toMatchObject({ state: 'ready', protocol, generation, native_session_id: nativeSessionId });
+    await receiver.register(target.sessionId, target.bridgeToken, { generation, protocol, native_session_id: nativeSessionId });
+    expect((await receiver.status(target.sessionId, target.bridgeToken)).receiver).toMatchObject({ state: 'ready', protocol, generation, native_session_id: nativeSessionId });
     await expect(receiver.register(target.sessionId, target.bridgeToken, {
       generation: randomUUID(), protocol, native_session_id: randomUUID(),
     })).rejects.toMatchObject({ code: 'receiver_owned' });
@@ -411,7 +421,7 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     });
     // The second delivery cannot leapfrog a delayed retry at the head.
     expect(await service.claimForSession(target.sessionId, target.bridgeToken, randomUUID())).toBeNull();
-    await db.update(agentBusMessages).set({ nextAttemptAt: '1970-01-01T00:00:00.000Z' }).where(eq(agentBusMessages.id, firstId));
+    await owner.patch('agentBusMessages', firstId, { nextAttemptAt: '1970-01-01T00:00:00.000Z' });
     const claimB = randomUUID();
     expect(await service.claimForSession(target.sessionId, target.bridgeToken, claimB))
       .toMatchObject({ message_id: firstId, attempts: 2 });
@@ -436,9 +446,9 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     });
     const headId = String((head.message as Record<string, unknown>).id);
     const laterId = String((later.message as Record<string, unknown>).id);
-    await db.update(agentBusMessages).set({
+    await owner.patch('agentBusMessages', headId, {
       attempts: 11, nextAttemptAt: '2999-01-01T00:00:00.000Z', deliverySessionId: null, lastErrorCode: 'native_session_busy',
-    }).where(eq(agentBusMessages.id, headId));
+    });
     const claim = randomUUID();
     expect(await service.claimForSession(target.sessionId, target.bridgeToken, claim))
       .toMatchObject({ message_id: headId, attempts: 12 });
@@ -455,9 +465,7 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
       to: blockedTarget.address, content: 'blocked-head', clientMessageId: randomUUID(),
     });
     const headMessage = head.message as Record<string, unknown>;
-    await db.update(agentBusMessages).set({ nextAttemptAt: '2999-01-01T00:00:00.000Z' }).where(
-      eq(agentBusMessages.id, String(headMessage.id)),
-    );
+    await owner.patch('agentBusMessages', String(headMessage.id), { nextAttemptAt: '2999-01-01T00:00:00.000Z' });
     for (let index = 0; index < 64; index += 1) {
       await service.sendMessage(source.sessionId, source.bridgeToken, {
         to: blockedTarget.address,
@@ -502,7 +510,7 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     await service.finishSession(first.sessionId, first.bridgeToken, 'completed');
     const resumed = await register(engine, 'picker-resume', identity);
     expect(resumed.addressId).not.toBe(first.addressId);
-    const receiver = new AgentReceiverService(db, env, testKeyring());
+    const receiver = owner.connect(new AgentReceiverService(owner.db, env, testKeyring()));
     const generation = randomUUID();
     await receiver.register(resumed.sessionId, resumed.bridgeToken, {
       generation, protocol: RECEIVER_PROTOCOLS[engine], native_session_id: upstreamSessionId,
@@ -516,7 +524,7 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
   it.each(ENGINES)('isolates a new native %s conversation inside an existing wrapper', async engine => {
     const source = await register('codex', 'clear-source');
     const first = await register(engine, 'clear-first');
-    const receiver = new AgentReceiverService(db, env, testKeyring());
+    const receiver = owner.connect(new AgentReceiverService(owner.db, env, testKeyring()));
     const generation = randomUUID();
     await receiver.register(first.sessionId, first.bridgeToken, {
       generation, protocol: RECEIVER_PROTOCOLS[engine], native_session_id: randomUUID(),
@@ -567,7 +575,7 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
       adapterProtocol: 'test-live-v1',
     })).rejects.toMatchObject({ code: 'agent_messaging_binding_stale' });
     await expect(service.listAddresses(identity.sessionId, identity.bridgeToken)).rejects.toMatchObject({
-      code: 'agent_messaging_binding_stale',
+      code: 'agent_messaging_address_not_found',
     });
 
     await service.setAddressEnabled(identity.addressId, true);
@@ -582,9 +590,17 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
       adapterProtocol: 'test-live-v1',
     });
     expect(rebound.address).toMatchObject({ id: identity.addressId, address: identity.address });
+
+    // The process kept running, so it receives again without a relaunch.
+    const source = await register('claude', 'disabled-rebind-source');
+    const sent = await service.sendMessage(source.sessionId, source.bridgeToken, {
+      to: identity.address, content: 'welcome back', clientMessageId: randomUUID(),
+    });
+    expect(await service.claimForSession(identity.sessionId, identity.bridgeToken, randomUUID()))
+      .toMatchObject({ message_id: (sent.message as Record<string, unknown>).id });
   });
 
-  it.each(ENGINES)('reclaims an expired %s wrapper binding only for its exact native transcript', async engine => {
+  it.each(ENGINES)('reclaims an abandoned %s wrapper binding only for its exact native transcript', async engine => {
     const upstreamSessionId = randomUUID();
     const source = await register('codex', 'reap-source');
     const target = await register(engine, 'reap-target', {
@@ -593,10 +609,15 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     const sent = await service.sendMessage(source.sessionId, source.bridgeToken, {
       to: target.address, content: 'survive wrapper crash', clientMessageId: randomUUID(),
     });
-    await db.update(agentSessions).set({ bridgeExpiresAt: '1970-01-01T00:00:00.000Z' }).where(eq(agentSessions.id, target.sessionId));
-    const restarted = await register(engine, 'reap-restarted', {
-      username: 'reap-user', cwd: '/tmp/reap-work', upstreamSessionId,
-    });
+    const restart = { username: 'reap-user', cwd: '/tmp/reap-work', upstreamSessionId };
+    // A connected holder, and one that only just dropped its connection, keep the address.
+    await expect(register(engine, 'reap-restarted', restart)).rejects.toMatchObject({ code: 'agent_messaging_address_busy' });
+    owner.detach(target.sessionId);
+    await expect(register(engine, 'reap-restarted', restart)).rejects.toMatchObject({ code: 'agent_messaging_address_busy' });
+    owner.advance(HOLDER_TAKEOVER_GRACE_MS + 1000);
+    const other = await register(engine, 'reap-other', { ...restart, upstreamSessionId: randomUUID() });
+    expect(other.addressId).not.toBe(target.addressId);
+    const restarted = await register(engine, 'reap-restarted', restart);
     expect(restarted.addressId).toBe(target.addressId);
     const claimId = randomUUID();
     expect(await service.claimForSession(restarted.sessionId, restarted.bridgeToken, claimId)).toMatchObject({
@@ -614,7 +635,7 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     const messageId = String((sent.message as Record<string, unknown>).id);
     const claimId = randomUUID();
     await service.claimForSession(target.sessionId, target.bridgeToken, claimId);
-    await db.update(agentBusMessages).set({ attempts: 12 }).where(eq(agentBusMessages.id, messageId));
+    await owner.patch('agentBusMessages', messageId, { attempts: 12 });
     const first = await service.acknowledgeSessionDelivery(target.sessionId, target.bridgeToken, messageId, {
       claimId, outcome: 'retry', errorCode: 'permanent_test_failure',
     });
@@ -658,7 +679,7 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
       .rejects.toMatchObject({ code: 'agent_task_result_not_accepted' });
     await service.acknowledgeSessionDelivery(target.sessionId, target.bridgeToken, messageId, { claimId, outcome: 'accepted' });
     // Legacy receipts store the effective class. Recreate one via inheritance, then replay its persisted fields.
-    await db.update(agentBusMessages).set({ deliveryClass: 'coordination' }).where(eq(agentBusMessages.id, messageId));
+    await owner.patch('agentBusMessages', messageId, { deliveryClass: 'coordination' });
     await expect(service.replyMessage(target.sessionId, target.bridgeToken, messageId, { ...reply, claimId }))
       .resolves.toMatchObject({ created: true });
     await expect(service.replyMessage(target.sessionId, target.bridgeToken, messageId, {
@@ -708,7 +729,7 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     })).rejects.toMatchObject({ code: 'agent_task_result_not_accepted' });
   });
 
-  it.each(ENGINES)('fences expired and superseded informational reply claims for %s', async engine => {
+  it.each(ENGINES)('fences lost and superseded informational reply claims for %s', async engine => {
     const source = await register('codex', 'info-source');
     const target = await register(engine, 'info-target');
     const sent = await service.sendMessage(source.sessionId, source.bridgeToken, {
@@ -717,7 +738,11 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     const id = String((sent.message as Record<string, unknown>).id);
     const claimId = randomUUID();
     await service.claimForSession(target.sessionId, target.bridgeToken, claimId);
-    await db.update(agentBusMessages).set({ leaseUntil: '2000-01-01T00:00:00Z' }).where(eq(agentBusMessages.id, id));
+    // The connection held the claim; once it is gone for good the message is offered again.
+    await owner.loseHolder(target.sessionId);
+    expect((await db.select().from(agentBusMessages).where(eq(agentBusMessages.id, id)))[0])
+      .toMatchObject({ status: 'queued', claimId: null, lastErrorCode: 'session_holder_lost' });
+    await owner.attachSession(target.sessionId);
     const reply = { claimId, content: 'reply', clientMessageId: randomUUID(), queue: { delivery_class: 'coordination' as const } };
     await expect(service.replyMessage(target.sessionId, target.bridgeToken, id, { content: reply.content, clientMessageId: reply.clientMessageId }))
       .rejects.toMatchObject({ code: 'agent_messaging_lease_lost' });
@@ -752,19 +777,47 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     const id = String((sent.message as Record<string, unknown>).id), claimId = randomUUID();
     expect(await service.claimForRelay(relayId, token, claimId)).toMatchObject({ message_id: id });
     await service.acknowledgeRelayDelivery(relayId, token, id, { claimId, outcome: 'accepted' });
-    await db.update(agentBusMessages).set({ leaseUntil: '2000-01-01T00:00:00Z' }).where(eq(agentBusMessages.id, id));
     const reply = { claimId, content: 'original', clientMessageId: randomUUID() };
-    await expect(service.replyFromRelayDelivery(relayId, token, id, reply))
+    await expect(service.replyFromRelayDelivery(relayId, token, id, { ...reply, claimId: randomUUID() }))
       .rejects.toMatchObject({ code: 'agent_messaging_lease_lost' });
-    await db.update(agentBusMessages).set({ leaseUntil: new Date(Date.now() + 60_000).toISOString() }).where(eq(agentBusMessages.id, id));
     await expect(service.replyFromRelayDelivery(relayId, token, id, reply)).resolves.toMatchObject({ created: true });
     expect((await db.select().from(agentBusMessages).where(eq(agentBusMessages.id, id)))[0])
       .toMatchObject({ status: 'completed' });
     await expect(service.replyFromRelayDelivery(relayId, token, id, reply)).resolves.toMatchObject({ created: false });
     await expect(service.replyFromRelayDelivery(relayId, token, id, { ...reply, content: 'changed' }))
-      .rejects.toMatchObject({ code: 'agent_messaging_client_message_id_conflict' });
+      .rejects.toMatchObject({ code: 'agent_messaging_idempotency_conflict' });
     await service.setAddressEnabled(source.addressId, false);
     await expect(service.replyFromRelayDelivery(relayId, token, id, reply)).resolves.toMatchObject({ created: false });
+  });
+
+  it('refuses a reply from a relay whose replacement took over', async () => {
+    const source = await register('codex', 'relay-lost-source');
+    const target = await register('grok', 'relay-lost-target', { upstreamSessionId: randomUUID() });
+    await service.finishSession(target.sessionId, target.bridgeToken, 'completed');
+    const start = async () => {
+      const relay = await service.registerRelay(host, {
+        username: target.username, instanceId: randomUUID(), wrapperVersion: 'test', capabilities: { execution_contract_version: 2 },
+      });
+      return [String(relay.relay_id), String(relay.relay_token)] as const;
+    };
+    const [relayId, token] = await start();
+    const sent = await service.sendMessage(source.sessionId, source.bridgeToken, {
+      to: target.address, content: 'information', clientMessageId: randomUUID(),
+    });
+    const id = String((sent.message as Record<string, unknown>).id), claimId = randomUUID();
+    expect(await service.claimForRelay(relayId, token, claimId)).toMatchObject({ message_id: id });
+    await owner.loseHolder(relayId);
+    const [successorId, successorToken] = await start();
+    const reply = { claimId, content: 'too late', clientMessageId: randomUUID() };
+    await expect(service.replyFromRelayDelivery(successorId, successorToken, id, reply))
+      .rejects.toMatchObject({ code: 'agent_messaging_lease_lost' });
+    const successorClaim = randomUUID();
+    expect(await service.claimForRelay(successorId, successorToken, successorClaim)).toMatchObject({ message_id: id, attempts: 2 });
+    await service.acknowledgeRelayDelivery(successorId, successorToken, id, { claimId: successorClaim, outcome: 'accepted' });
+    await expect(service.replyFromRelayDelivery(successorId, successorToken, id, reply))
+      .rejects.toMatchObject({ code: 'agent_messaging_lease_lost' });
+    await expect(service.replyFromRelayDelivery(successorId, successorToken, id, { ...reply, claimId: successorClaim }))
+      .resolves.toMatchObject({ created: true });
   });
 
   it.each(ENGINES)('does not start a replacement %s agent for old informational mail without a transcript', async engine => {
@@ -794,10 +847,10 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     await expect(service.sendMessage(source.sessionId, source.bridgeToken, { ...input, clientMessageId: randomUUID() }))
       .rejects.toMatchObject({ code: 'agent_messaging_address_not_found' });
     await expect(service.sendMessage(source.sessionId, source.bridgeToken, { ...input, content: 'changed' }))
-      .rejects.toMatchObject({ code: 'agent_messaging_client_message_id_conflict' });
+      .rejects.toMatchObject({ code: 'agent_messaging_idempotency_conflict' });
   });
 
-  it('persists expiry discovered during renewal instead of rolling it back with the error', async () => {
+  it('ends an expired claim at renewal and expires the message once its holder is gone', async () => {
     const source = await register('codex', 'renew-source');
     const target = await register('claude', 'renew-target');
     const sent = await service.sendMessage(source.sessionId, source.bridgeToken, {
@@ -805,9 +858,16 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     });
     const id = String((sent.message as Record<string, unknown>).id), claimId = randomUUID();
     await service.claimForSession(target.sessionId, target.bridgeToken, claimId);
-    await db.update(agentBusMessages).set({ expiresAt: '2000-01-01T00:00:00Z' }).where(eq(agentBusMessages.id, id));
+    await owner.patch('agentBusMessages', id, { expiresAt: '2000-01-01T00:00:00Z' });
     await expect(service.renewSessionDelivery(target.sessionId, target.bridgeToken, id, claimId))
       .rejects.toMatchObject({ code: 'agent_messaging_message_expired' });
+    // Renewal only reads: the claim stays with its connection, but no longer blocks the address.
+    const next = await service.sendMessage(source.sessionId, source.bridgeToken, {
+      to: target.address, content: 'still delivered', clientMessageId: randomUUID(),
+    });
+    expect(await service.claimForSession(target.sessionId, target.bridgeToken, randomUUID()))
+      .toMatchObject({ message_id: (next.message as Record<string, unknown>).id });
+    await owner.loseHolder(target.sessionId);
     expect((await db.select().from(agentBusMessages).where(eq(agentBusMessages.id, id)))[0])
       .toMatchObject({ status: 'expired', leaseOwner: null, leaseUntil: null });
   });
@@ -819,7 +879,7 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
       to: target.address, content: 'do work', kind: 'request', clientMessageId: randomUUID(),
     });
     const id = String((sent.message as Record<string, unknown>).id);
-    if (legacy) await db.update(agentBusMessages).set({ workKind: null, executionContractVersion: 1 }).where(eq(agentBusMessages.id, id));
+    if (legacy) await owner.patch('agentBusMessages', id, { workKind: null, executionContractVersion: 1 });
     await service.sendMessage(source.sessionId, source.bridgeToken, {
       to: target.address, content: 'later information', clientMessageId: randomUUID(),
     });
@@ -864,10 +924,7 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
   it('keeps an insecure host eligible while its allowed window is open', async () => {
     const source = await register('codex', 'window-open-source');
     const target = await register('claude', 'window-open-target');
-    await db
-      .update(hosts)
-      .set({ secure: 0, insecureEnabledUntil: new Date(Date.now() + 10 * 60_000) })
-      .where(eq(hosts.id, host.id));
+    await owner.patch('hosts', host.id, { secure: 0, insecureEnabledUntil: new Date(Date.now() + 10 * 60_000) });
 
     const listed = await service.listAddresses(source.sessionId, source.bridgeToken);
     expect((listed.addresses as Array<{ address: string }>).map((row) => row.address)).toContain(
@@ -879,7 +936,7 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     expect(sent.message).toMatchObject({ status: 'queued' });
   });
 
-  it('drops a peer from the online listing the moment its heartbeat goes stale', async () => {
+  it('drops a peer from the online listing the moment its connection is gone', async () => {
     const source = await register('codex', 'presence-source');
     const target = await register('claude', 'presence-target');
 
@@ -894,11 +951,8 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
 
     // The crash. Nothing tells the server a wrapper died: `readiness` still
     // reads what registration wrote and `current_session_id` is still bound, so
-    // every stored signal says this agent is fine. Only the heartbeat knows.
-    await db
-      .update(agentSessions)
-      .set({ heartbeatAt: new Date(Date.now() - 600_000).toISOString().replace(/\.\d{3}Z$/, 'Z') })
-      .where(eq(agentSessions.id, target.sessionId));
+    // every stored signal says this agent is fine. Only the connection knows.
+    owner.detach(target.sessionId);
 
     // Before presence was derived this still listed as a reachable peer, and a
     // message to it queued for the full 24h TTL against nobody.
@@ -920,10 +974,7 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     const sent = await service.sendMessage(source.sessionId, source.bridgeToken, {
       to: target.address, content: 'wait for the window', clientMessageId: randomUUID(),
     });
-    await db
-      .update(hosts)
-      .set({ secure: 0, insecureEnabledUntil: new Date(Date.now() - 60_000) })
-      .where(eq(hosts.id, host.id));
+    await owner.patch('hosts', host.id, { secure: 0, insecureEnabledUntil: new Date(Date.now() - 60_000) });
 
     // A closed window fails loudly at the bridge credential rather than
     // silently returning nothing: the tools stay present, the call is denied.
@@ -950,18 +1001,12 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
       to: target.address, content: 'deliver after reopen', clientMessageId: randomUUID(),
     });
     const messageId = String((sent.message as Record<string, unknown>).id);
-    await db
-      .update(hosts)
-      .set({ secure: 0, insecureEnabledUntil: new Date(Date.now() - 60_000) })
-      .where(eq(hosts.id, host.id));
+    await owner.patch('hosts', host.id, { secure: 0, insecureEnabledUntil: new Date(Date.now() - 60_000) });
     await expect(
       service.claimForSession(target.sessionId, target.bridgeToken, randomUUID()),
     ).rejects.toMatchObject({ code: 'agent_messaging_insecure_window_closed' });
 
-    await db
-      .update(hosts)
-      .set({ insecureEnabledUntil: new Date(Date.now() + 10 * 60_000) })
-      .where(eq(hosts.id, host.id));
+    await owner.patch('hosts', host.id, { insecureEnabledUntil: new Date(Date.now() + 10 * 60_000) });
     const delivery = await service.claimForSession(target.sessionId, target.bridgeToken, randomUUID());
     expect(delivery).toMatchObject({ message_id: messageId });
   });
@@ -983,11 +1028,8 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
         capabilities: { execution_contract_version: 2 },
     });
 
-    const closed = (await db
-      .update(hosts)
-      .set({ secure: 0, insecureEnabledUntil: new Date(Date.now() - 60_000) })
-      .where(eq(hosts.id, host.id))
-      .then(() => db.select().from(hosts).where(eq(hosts.id, host.id)).limit(1)))[0]!;
+    await owner.patch('hosts', host.id, { secure: 0, insecureEnabledUntil: new Date(Date.now() - 60_000) });
+    const closed = (await db.select().from(hosts).where(eq(hosts.id, host.id)).limit(1))[0]!;
 
     await expect(
       service.claimForRelay(String(relay.relay_id), String(relay.relay_token), randomUUID()),
@@ -1002,10 +1044,8 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     ).rejects.toMatchObject({ code: 'agent_messaging_insecure_window_closed' });
 
     // Reopening the window restores the relay lane without a redrive.
-    await db
-      .update(hosts)
-      .set({ insecureEnabledUntil: new Date(Date.now() + 10 * 60_000) })
-      .where(eq(hosts.id, host.id));
+    await owner.patch('hosts', host.id, { insecureEnabledUntil: new Date(Date.now() + 10 * 60_000) });
+    owner.detach(String(relay.relay_id));
     const reopened = (await db.select().from(hosts).where(eq(hosts.id, host.id)).limit(1))[0]!;
     const revived = await service.registerRelay(reopened, {
       username: target.username,
@@ -1029,10 +1069,10 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
         capabilities: { execution_contract_version: 2 },
     });
     const management = new HostManagementService({
-      db,
+      db: owner.db,
       env,
       keyring: testKeyring(),
-      events: makeAdminEventsWriter(db),
+      events: makeAdminEventsWriter(owner.db),
     });
 
     const rotated = await management.register({
@@ -1047,7 +1087,9 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     ))[0]).toMatchObject({ status: 'canceled' });
     expect((await db.select().from(agentBusConversations))[0]).toMatchObject({ status: 'canceled' });
     expect((await db.select().from(agentBusRelays))[0]).toMatchObject({ status: 'revoked', tokenHash: null });
-    expect((await db.select().from(agentBusAddresses))[0]).toMatchObject({ readiness: 'disabled', currentSessionId: null });
+    const addresses = await db.select().from(agentBusAddresses).where(eq(agentBusAddresses.hostId, host.id));
+    expect(addresses).toHaveLength(2);
+    for (const address of addresses) expect(address).toMatchObject({ readiness: 'disabled', currentSessionId: null });
   });
 
   describe('a session that never received an address', () => {
@@ -1058,6 +1100,7 @@ describe.skipIf(!handle)('agent messaging durability against a real database', {
     async function unboundSession(): Promise<AgentIdentity> {
       const agent = await register('codex', 'unbound');
       await exec(`UPDATE agent_sessions SET agent_bus_address_id = NULL WHERE id = '${agent.sessionId}'`);
+      await owner.sync();
       return agent;
     }
 

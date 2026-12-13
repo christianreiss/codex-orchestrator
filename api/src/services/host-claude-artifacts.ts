@@ -1,18 +1,15 @@
-import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
-import type { StateRow } from '../control-plane/state/catalog.js';
 /**
- * Host-facing Claude artifact service. Mirrors host-skills.ts for the
- * subagents / slash-commands / output-styles collections.
+ * Host-facing Claude artifact service. It serves the subagents / slash-commands / output-styles collections.
  *
  * `bundle()` returns the COMPLETE live set per kind so the wrapper can reconcile
  * deletions (anything in its on-disk manifest but absent from the live set gets
  * removed). `content` is omitted for items whose sha matches the wrapper's
  * supplied digest (If-None-Match), so an unchanged fleet is one cheap round-trip.
  */
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
+import type { StateRow } from '../control-plane/state/catalog.js';
 import type { Database } from '../db/client.js';
-import { claudeArtifacts } from '../db/schema.js';
-import type { ClaudeArtifact, Host } from '../db/schema.js';
+import type { ClaudeArtifact } from '../db/schema.js';
 import { isEngine, type Engine } from '../util/engine.js';
 import { ARTIFACT_KINDS, type ArtifactKind } from './claude-frontmatter.js';
 
@@ -28,13 +25,6 @@ export interface ArtifactEnvelope {
 export type ArtifactDigestMap = Partial<Record<ArtifactKind, Record<string, string>>>;
 export type ArtifactBundle = Record<ArtifactKind, ArtifactEnvelope[]>;
 
-function safeHashEquals(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let mismatch = 0;
-  for (let i = 0; i < a.length; i++) mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return mismatch === 0;
-}
-
 export class HostClaudeArtifactsService {
   constructor(private readonly db: Database) {}
 
@@ -47,7 +37,6 @@ export class HostClaudeArtifactsService {
   // test fake (whose `.where()` is a no-op) stays correct.
   private async content(row: StateRow<'claudeArtifacts'> | ClaudeArtifact): Promise<string> {
     const owner = ownerRuntimeFor(this.db);
-    if (!owner) return (row as ClaudeArtifact).body;
     owner.assertOwner();
     const body = owner.state.snapshot().content('claudeArtifacts', row.id, 'body');
     if (typeof body !== 'string') throw new Error('Current Claude artifact missing from owner state');
@@ -55,29 +44,20 @@ export class HostClaudeArtifactsService {
   }
   private async liveRows(kind: ArtifactKind): Promise<Array<StateRow<'claudeArtifacts'> | ClaudeArtifact>> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      return owner.state
-        .snapshot()
-        .table('claudeArtifacts')
-        .by('kind', kind)
-        .filter((row) => !row.deletedAt)
-        .sort((a, b) => a.slug.localeCompare(b.slug));
-    }
-
-    const rows = await this.db
-      .select()
-      .from(claudeArtifacts)
-      .where(and(eq(claudeArtifacts.kind, kind), isNull(claudeArtifacts.deletedAt)))
-      .orderBy(asc(claudeArtifacts.slug));
-    return rows.filter((r) => r.kind === kind && !r.deletedAt).sort((a, b) => a.slug.localeCompare(b.slug));
+    owner.assertOwner();
+    return owner.state
+      .snapshot()
+      .table('claudeArtifacts')
+      .by('kind', kind)
+      .filter((row) => !row.deletedAt)
+      .sort((a, b) => a.slug.localeCompare(b.slug));
   }
 
   /**
    * Complete live set per kind, engine-scoped, with content omitted on sha
    * match. `digests` is the wrapper's on-disk {kind: {slug: sha}} map.
    */
-  async bundle(host: Host, engine: Engine, digests: ArtifactDigestMap = {}): Promise<ArtifactBundle> {
+  async bundle(engine: Engine, digests: ArtifactDigestMap = {}): Promise<ArtifactBundle> {
     const out = {} as ArtifactBundle;
     for (const kind of ARTIFACT_KINDS) {
       const have = digests[kind] ?? {};
@@ -86,7 +66,7 @@ export class HostClaudeArtifactsService {
         rows.map(async (r) => {
           const known = have[r.slug];
           const unchanged =
-            typeof known === 'string' && SHA_RE.test(known) && safeHashEquals(r.sha256, known);
+            typeof known === 'string' && SHA_RE.test(known) && r.sha256 === known;
           const env: ArtifactEnvelope = {
             slug: r.slug,
             sha256: r.sha256,

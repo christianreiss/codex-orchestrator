@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import { inspectCredential } from './auth-generation.js';
 import type { Engine } from '../util/engine.js';
+import { sha256Hex } from '../security/hash.js';
 
 export const COMMUNICATOR_CACHE_PROTOCOL = 2;
 export const LOCAL_CONTENT_CACHE_PROTOCOL = 3;
@@ -49,7 +49,7 @@ export function cacheManifest(
     }
     if (cacheable) {
       const raw = Buffer.from(JSON.stringify(value));
-      const sha = createHash('sha256').update(raw).digest('hex');
+      const sha = sha256Hex(raw);
       const key = JSON.stringify(path);
       resources.push({
         path,
@@ -117,8 +117,6 @@ export function cacheSourceAllowed(method: string, path: string, body: Record<st
   return [
     '/auth/sessions',
     '/sync/bootstrap',
-    '/agents/retrieve',
-    '/config/retrieve',
     '/skills/retrieve',
   ].includes(path);
 }

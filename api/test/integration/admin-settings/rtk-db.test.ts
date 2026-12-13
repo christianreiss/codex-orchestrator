@@ -15,10 +15,10 @@ import type { OwnerStateSnapshot, PreparedOwnerState } from '../../../src/contro
 import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
 import { ConnectionPresence, bindOwnerPresence } from '../../../src/control-plane/presence.js';
 import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { storeRtkPolicy, rtkPolicy, rtkPolicyKey, rtkReportKey } from '../../../src/services/rtk.js';
 import { SettingsService } from '../../../src/services/settings.js';
 import { registerRtkRoutes } from '../../../src/routes/rtk.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const handle = await getTestDb();
 describe.skipIf(!handle)(
@@ -38,7 +38,7 @@ describe.skipIf(!handle)(
       const [insert] = await raw.insert(schema.hosts).values({
         fqdn: `rtk-${suffix}.test`,
         apiKey,
-        apiKeyHash: sha256(apiKey),
+        apiKeyHash: sha256Hex(apiKey),
         status: 'active',
         secure: 1,
         reverseDnsMode: 0,

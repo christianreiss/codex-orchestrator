@@ -325,7 +325,7 @@ func TestPersistedPurgeRequestReachesStaleSecureOuterSession(t *testing.T) {
 		_, _, _ = FinishAuthSession(outer)
 		t.Fatal(err)
 	}
-	if err := SetActiveAuthSessionsPurgeOnLastExit(true); err != nil {
+	if err := setActiveAuthSessionsPurgeOnLastExitContext(context.Background(), true); err != nil {
 		t.Fatal(err)
 	}
 	removed, deferred, err := FinishAuthSession(inner)
@@ -358,7 +358,7 @@ func TestSoleSessionCancelsStaleInsecureConfigAfterSecureResponse(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := SetActiveAuthSessionsPurgeOnLastExit(false); err != nil {
+	if err := setActiveAuthSessionsPurgeOnLastExitContext(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
 	removed, deferred, err := FinishAuthSession(session)
@@ -414,11 +414,8 @@ func TestActiveChildLeaseAllowsGuardedCanonicalButBlocksDestructiveMutation(t *t
 	}
 
 	server := json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","tokens":{"access_token":"server"}}`)
-	if wrote, err := WriteAuthIfCurrent(server, expected); err != nil || !wrote {
-		t.Fatalf("guarded write during child = %v, %v", wrote, err)
-	}
-	if err := WriteAuth(server); !errors.Is(err, ErrActiveChild) {
-		t.Fatalf("unconditional write during child = %v", err)
+	if result, err := WriteAuthIfCurrentDetailed(server, expected); err != nil || !result.Written {
+		t.Fatalf("guarded write during child = %v, %v", result.Written, err)
 	}
 	payload, generation, err := ReadAuthForUpload()
 	if err != nil {
@@ -430,9 +427,6 @@ func TestActiveChildLeaseAllowsGuardedCanonicalButBlocksDestructiveMutation(t *t
 	if string(payload) == string(original) {
 		t.Fatal("upload payload was not deterministically stabilized in memory")
 	}
-	if removed, err := RemoveAuthIfCurrent(expected); err != nil || removed {
-		t.Fatalf("remove during child = %v, %v", removed, err)
-	}
 	if raw, err := os.ReadFile(path); err != nil || !strings.Contains(string(raw), "server") {
 		t.Fatalf("canonical file missing: %q, %v", raw, err)
 	}
@@ -440,7 +434,7 @@ func TestActiveChildLeaseAllowsGuardedCanonicalButBlocksDestructiveMutation(t *t
 		t.Fatal(err)
 	}
 	current, _ := CurrentAuthGeneration()
-	if wrote, err := WriteAuthIfCurrent(json.RawMessage(`{"last_refresh":"2026-07-17T11:00:00Z","tokens":{"access_token":"server-2"}}`), current); err != nil || !wrote {
-		t.Fatalf("write after child = %v, %v", wrote, err)
+	if result, err := WriteAuthIfCurrentDetailed(json.RawMessage(`{"last_refresh":"2026-07-17T11:00:00Z","tokens":{"access_token":"server-2"}}`), current); err != nil || !result.Written {
+		t.Fatalf("write after child = %v, %v", result.Written, err)
 	}
 }

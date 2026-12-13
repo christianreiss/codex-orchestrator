@@ -1,16 +1,15 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { PageShell } from "$lib/components/page";
   import { authStore } from "$lib/stores/auth";
-  import { scrollToAnchor } from "$lib/utils/anchor";
   import * as Tabs from "$lib/components/ui/tabs";
   import { SETTINGS_GROUPS, SETTINGS_GROUP_LABEL, isSettingsGroup, settingsGroupForHash, type SettingsGroup } from "$lib/components/settings/settings-anchors";
   import HostsTab from "$lib/components/settings/tabs/HostsTab.svelte";
   import AgentsTab from "$lib/components/settings/tabs/AgentsTab.svelte";
   import RolloutTab from "$lib/components/settings/tabs/RolloutTab.svelte";
   import RetentionTab from "$lib/components/settings/tabs/RetentionTab.svelte";
+  import { followHash } from "$lib/utils/follow-hash.svelte";
 
   const canManage = $derived($authStore.can("settings.manage"));
 
@@ -28,30 +27,9 @@
     void goto(`?group=${group}`, { replaceState: true, noScroll: true, keepFocus: true });
   }
 
-  let followedHash = "";
-
-  async function follow(hash: string) {
-    followedHash = hash;
+  followHash(async (hash) => {
     const group = settingsGroupForHash(hash);
     if (group && group !== current) await goto(`?group=${group}${hash}`, { replaceState: true, noScroll: true, keepFocus: true });
-    const id = hash.replace(/^#/, "");
-    if (!id) return;
-    await tick();
-    // Rows above the target load after the first paint and push it down: scroll again once they settle.
-    scrollToAnchor(id);
-  }
-
-  // A client-side navigation (the command palette) changes the hash without `hashchange`.
-  $effect(() => {
-    const hash = page.url.hash;
-    untrack(() => { if (hash && hash !== followedHash) void follow(hash); });
-  });
-
-  onMount(() => {
-    void follow(location.hash);
-    const onHash = () => void follow(location.hash);
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
   });
 </script>
 

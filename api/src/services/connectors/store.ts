@@ -12,7 +12,6 @@ export class ConnectorStore {
   constructor(readonly db: Database) {}
   snapshot(): OwnerStateSnapshot {
     const owner = ownerRuntimeFor(this.db);
-    if (!owner) throw new Error('Connectors require the control-plane owner');
     owner.assertOwner();
     return owner.state.snapshot();
   }
@@ -26,7 +25,6 @@ export class ConnectorStore {
     prepare: (ctx: OwnerMutationContext) => T,
   ): Promise<T> {
     const owner = ownerRuntimeFor(this.db);
-    if (!owner) throw new Error('Connectors require the control-plane owner');
     return (await mutateOwnerState(owner, {
       kind: `connector.${kind}`,
       payload: {},

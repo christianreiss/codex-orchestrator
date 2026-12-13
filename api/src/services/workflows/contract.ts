@@ -1,12 +1,11 @@
 import { wireUtcDateTime } from '../../util/wire-datetime.js';
 import { z } from 'zod';
-import { createHash } from 'node:crypto';
 import type { Database } from '../../db/client.js';
 import { ConflictError, ValidationError } from '../../http/errors.js';
+import { sha256Hex } from '../../security/hash.js';
 
 export const WORKFLOWS_ENABLED_KEY = 'workflows_enabled';
 export const WORKFLOW_PROTOCOL_VERSION = 2;
-export const WORKFLOW_LEASE_MS = 30 * 60 * 1000;
 export const WORKFLOW_LIMITS = {
   tasks: 200,
   knowledge: 100,
@@ -260,7 +259,7 @@ export function canonical(value: unknown): string {
   return JSON.stringify(value) ?? 'null';
 }
 export function digest(value: unknown) {
-  return createHash('sha256').update(canonical(value)).digest('hex');
+  return sha256Hex(canonical(value));
 }
 export function documentDiff(before: WorkflowDocument, after: WorkflowDocument) {
   return (Object.keys(after) as (keyof WorkflowDocument)[])

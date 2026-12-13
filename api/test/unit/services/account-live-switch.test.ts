@@ -2,13 +2,6 @@ import { continueAdoption, poolQuotaState, scopeMoveTargets } from '../../../src
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
-import { CommandExecutor } from '../../../src/control-plane/commands.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import { OwnerStateSnapshot, OwnerStateStore, type PreparedOwnerState } from '../../../src/control-plane/state/store.js';
-import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
-import { ConnectionPresence, bindOwnerPresence } from '../../../src/control-plane/presence.js';
 import { acquireOwnedProvider } from '../../../src/control-plane/streams/provider-leases.js';
 import { stageUpdate } from '../../../src/control-plane/state/rows.js';
 import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
@@ -28,13 +21,12 @@ import {
 } from '../../../src/services/account-policy.js';
 import { AccountSwitchService } from '../../../src/services/account-switch.js';
 import { switchCommitShape } from '../../../src/routes/auth/index.js';
-import type { Database } from '../../../src/db/client.js';
-import { createDbFake } from '../../helpers/db-fake.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
-const queues: DeadlineQueue[] = [];
+const open: Array<() => void> = [];
 afterEach(() => {
-  queues.splice(0).forEach((q) => q.close());
+  open.splice(0).forEach((close) => close());
 });
 
 const A = 'a'.repeat(32);
@@ -68,46 +60,9 @@ function harness(
     versions: Object.entries(settings).map(([name, version]) => ({ name, version, updatedAt: now })),
     ...extra.seed,
   };
-  const tables = new Map<unknown, Record<string, unknown>[]>(
-    Object.entries(seed).map(([name, values]) => [(schema as unknown as Record<string, unknown>)[name], structuredClone(values)]),
-  );
-  tables.set(schema.logs, []);
-  const db = createDbFake(tables as never);
-  const state = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed as unknown as StateSeed));
-  const deadlines = new DeadlineQueue((e) => {
-    throw e;
-  });
-  queues.push(deadlines);
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(e) {
-      throw e;
-    },
-    committed() {},
-    notificationError(e) {
-      throw e;
-    },
-    persistence: {
-      async receipt() {
-        return undefined;
-      },
-      async transaction(run) {
-        await run(db as unknown as PersistenceTransaction);
-      },
-      async record() {},
-    },
-  });
-  const owner: OwnerRuntime = { state, deadlines, assertOwner() {}, execute: (command) => executor.execute(command) };
-  const presence = new ConnectionPresence((e) => {
-    throw e;
-  });
-  bindOwnerPresence(owner, presence);
-  // The service only needs a handle that names the owner; the transaction the
-  // executor hands out is the fake database itself.
-  const handle = db;
-  bindOwnerRuntime(handle, owner);
-  const rounds = new AccountPauseRounds(handle as unknown as Database);
+  const { db: handle, fake, owner, state, presence, close } = memoryOwner(seed);
+  open.push(close);
+  const rounds = new AccountPauseRounds(handle);
   const attached = new Map<string, { detach(): void }>();
   const attach = (id: string) => {
     attached.set(
@@ -133,13 +88,13 @@ function harness(
     attach(id);
   };
   const audits = () =>
-    db.inserts
+    fake.inserts
       .filter((i) => i.table === schema.logs)
       .map((i) => {
         const row = i.values as { action: string; details: string };
         return { action: row.action, details: JSON.parse(row.details) as Record<string, unknown> };
       });
-  return { owner, handle: handle as unknown as Database, rounds, session, attach, detach, lease, patchScope, audits };
+  return { owner, handle, rounds, session, attach, detach, lease, patchScope, audits };
 }
 
 

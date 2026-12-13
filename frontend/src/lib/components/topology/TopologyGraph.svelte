@@ -8,7 +8,7 @@
   import MaximizeIcon from "@lucide/svelte/icons/maximize";
   import { ENGINE_META, engineLabel, isEngine } from "$lib/constants/engines";
   import { radialLayout, traversalOrder, SERVER_ID, polar, type PlacedNode } from "$lib/topology/layout";
-  import { runtimeStyle, communicatorAppearance, communicatorLabel, matchesQuery, nodeState, type GraphModel } from "$lib/topology/model";
+  import { communicatorLabel, matchesQuery, nodeState, type GraphModel } from "$lib/topology/model";
   import type { TopologyAgent, TopologyCommunicator, TopologyServer } from "$lib/api/topology";
 
   type Props = {
@@ -305,7 +305,7 @@
   function describeCommunicator(item: (typeof model.communicators)[number]): string {
     const c = item.node;
     const kids = c.agent_ids.length;
-    return `Communicator ${communicatorLabel(c)}, ${communicatorAppearance(c).label}, cxx ${c.version}, ${item.ghost ? "disconnected" : c.health}, ${kids} ${kids === 1 ? "agent" : "agents"}`;
+    return `Communicator ${communicatorLabel(c)}, cxx ${c.version}, ${item.ghost ? "disconnected" : c.health}, ${kids} ${kids === 1 ? "agent" : "agents"}`;
   }
   function describeAgent(item: (typeof model.agents)[number]): string {
     const a = item.node;
@@ -368,9 +368,7 @@
               stroke={healthColor(state)}
               stroke-width={4 + edgeBoost(item.node.id, SERVER_ID)}
               stroke-linecap="round"
-              stroke-dasharray={runtimeStyle(item.node).dash}
-              opacity={(runtimeStyle(item.node).stale ? 0.3 : state === "live" ? 0.55 : 0.8) * item.strength * edgeFocus(item.node.id, SERVER_ID)}
-              data-runtime={runtimeStyle(item.node).mode}
+              opacity={(state === "live" ? 0.55 : 0.8) * item.strength * edgeFocus(item.node.id, SERVER_ID)}
               vector-effect="non-scaling-stroke"
             />
           {/if}
@@ -412,10 +410,8 @@
         {@const state = nodeState(item.node, item.ghost !== null)}
         {@const selected = selectedId === id}
         {@const lit = selected || hoverId === id || focusId === id}
-        {@const appearance = communicatorAppearance(item.node)}
         <g
           data-node={id}
-          data-communicator-mode={appearance.kind}
           class="node node--communicator"
           class:node--selected={selected}
           style:transform="translate({pos.x}px, {pos.y}px)"
@@ -431,12 +427,12 @@
           onpointerenter={() => (hoverId = id)}
           onpointerleave={() => (hoverId === id ? (hoverId = null) : null)}
         >
-          <title>{describeCommunicator(item)} · {runtimeStyle(item.node).label}</title>
+          <title>{describeCommunicator(item)}</title>
           <circle r="32" class="hit" fill="transparent" />
           <circle r="34" class="halo" fill="none" stroke="hsl(var(--ring))" stroke-width="3" opacity={lit ? 1 : 0} />
           {#if state === "closing"}<circle r="30" fill="none" stroke="hsl(var(--destructive))" stroke-width="2" class="pulse" />{/if}
-          <circle r="24" fill={appearance.fill} stroke={healthColor(state)} stroke-width="2.75" stroke-dasharray={state === "live" ? undefined : "5 4"} />
-          <RadioTowerIcon x={-10} y={-10} size={20} style={`color: ${appearance.color}`} />
+          <circle r="24" fill="hsl(var(--info) / .16)" stroke={healthColor(state)} stroke-width="2.75" stroke-dasharray={state === "live" ? undefined : "5 4"} />
+          <RadioTowerIcon x={-10} y={-10} size={20} style="color: hsl(var(--info))" />
           {#if item.node.agent_ids.length > 0}
             <g transform="translate(18 -18)">
               <circle r="10" fill="hsl(var(--primary))" />
@@ -504,7 +500,7 @@
   {#if preview && preview.node.id !== selectedId}
     <div class="pointer-events-none absolute left-3 top-3 max-w-64 rounded-lg border bg-background/95 px-3 py-2 text-caption shadow-pop" role="status">
       <p class="font-semibold">{preview.node.kind === "agent" ? preview.node.name : communicatorLabel(preview.node)}</p>
-      <p class="text-muted-foreground">{preview.node.kind === "agent" ? `${preview.node.engine} · ${preview.node.presence} · ${preview.node.host}` : `${runtimeStyle(preview.node).label} · ${preview.node.health}`}</p>
+      <p class="text-muted-foreground">{preview.node.kind === "agent" ? `${preview.node.engine} · ${preview.node.presence} · ${preview.node.host}` : preview.node.health}</p>
     </div>
   {/if}
   <div class="pointer-events-none absolute bottom-3 right-3 rounded-md border bg-background/90 px-3 py-2 text-caption text-muted-foreground" aria-label="Connection legend">

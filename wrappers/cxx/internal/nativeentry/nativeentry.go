@@ -83,14 +83,7 @@ func atomicWrite(path string, body []byte, mode os.FileMode) error {
 	return os.Rename(name, path)
 }
 
-func Install(opts Options) error { return install(opts, false) }
-
-// Sync reconciles the complete signed assignment and removes obsolete managed entries.
-func Sync(home, wrapper string, assigned []string) error {
-	return install(Options{Home: home, WrapperPath: wrapper, Engines: assigned}, true)
-}
-
-func install(opts Options, authoritative bool) error {
+func Install(opts Options) error {
 	if !filepath.IsAbs(opts.Home) || !filepath.IsAbs(opts.WrapperPath) || strings.ContainsAny(opts.WrapperPath+opts.Home, "\r\n") {
 		return errors.New("native entry requires absolute home and wrapper paths")
 	}
@@ -142,10 +135,6 @@ func install(opts Options, authoritative bool) error {
 		if wanted[e] {
 			body := "#!/bin/sh\n" + marker + "\nexec " + quote(opts.WrapperPath) + " native " + e + " -- \"$@\"\n"
 			if err := atomicWrite(path, []byte(body), 0700); err != nil {
-				return err
-			}
-		} else if authoritative && IsManagedShim(path) {
-			if err := os.Remove(path); err != nil {
 				return err
 			}
 		}

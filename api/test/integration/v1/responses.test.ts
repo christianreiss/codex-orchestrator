@@ -12,7 +12,8 @@ import type {
   ResponsesResult,
 } from '../../../src/services/adapters/runner-openai.js';
 import { responseFromChatCompletion } from '../../../src/services/adapters/runner-openai.js';
-import { sha256 } from '../../../src/security/hash.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 async function buildApp(): Promise<{ app: FastifyInstance; key: string }> {
   const app = Fastify({ logger: false });
@@ -21,7 +22,7 @@ async function buildApp(): Promise<{ app: FastifyInstance; key: string }> {
     id: 3,
     name: 'responses-test',
     keyPrefix: key.slice(0, 16) + '...',
-    keyHash: sha256(key),
+    keyHash: sha256Hex(key),
     adminUserId: null,
     isActive: 1,
     useCount: 0,
@@ -74,7 +75,7 @@ async function buildApp(): Promise<{ app: FastifyInstance; key: string }> {
 
   await registerOpenAiCompatRoutes(
     app,
-    { db: {} as never, env: {} as never, keyring: {} as never },
+    { db: memoryOwner().db, env: {} as never, keyring: {} as never },
     {
       keys: {
         findActiveByBearer: async (token: string) => (token === key ? record : null),

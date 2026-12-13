@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { desc } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../db/client.js';
 import { agentQuotaStops, agentSchedules } from '../db/schema.js';
@@ -107,7 +106,6 @@ export async function recordQuotaStop(
   },
 ): Promise<string | null> {
   const owner = ownerRuntimeFor(db);
-  if (!owner) return null;
   let id: string | null = null;
   await mutateOwnerState(owner, {
     kind: 'quota.stop.record',
@@ -235,7 +233,6 @@ function settle(state: Tables, stop: QuotaStop, now: number): { state: QuotaStop
 /** Brings live stops up to date with their recovery and session (watchdog tick). */
 export async function reconcileQuotaStops(db: Database, now = Date.now()): Promise<number> {
   const owner = ownerRuntimeFor(db);
-  if (!owner) return 0;
   const changed: string[] = [];
   for (const stop of owner.state.snapshot().table('agentQuotaStops').all()) {
     if (!LIVE_STATES.includes(stop.state) || !settle(owner.state.snapshot(), stop, now)) continue;
@@ -263,7 +260,6 @@ export async function reconcileQuotaStops(db: Database, now = Date.now()): Promi
  */
 export async function pruneQuotaStops(db: Database, now = Date.now()): Promise<number> {
   const owner = ownerRuntimeFor(db);
-  if (!owner) return 0;
   const due = (stop: QuotaStop) =>
     !LIVE_STATES.includes(stop.state) && now - Date.parse(stop.resolvedAt ?? stop.updatedAt) > QUOTA_STOP_RETENTION_MS;
   if (!owner.state.snapshot().table('agentQuotaStops').all().some(due)) return 0;
@@ -346,10 +342,10 @@ const attachedTo = (owner: ReturnType<typeof requireOwnerRuntime>): Attached => 
   return (session, generation) => presence.hasReceiver(session.id, session.bindingGeneration, generation);
 };
 
-function view(state: OwnerStateSnapshot | null, stop: QuotaStop, attached: Attached = () => false): QuotaStopView {
-  const address = state?.table('agentBusAddresses').get(stop.addressId);
-  const host = state?.table('hosts').get(stop.hostId);
-  const account = stop.accountId ? state?.table('providerAccounts').get(stop.accountId) : undefined;
+function view(state: OwnerStateSnapshot, stop: QuotaStop, attached: Attached = () => false): QuotaStopView {
+  const address = state.table('agentBusAddresses').get(stop.addressId);
+  const host = state.table('hosts').get(stop.hostId);
+  const account = stop.accountId ? state.table('providerAccounts').get(stop.accountId) : undefined;
   return {
     id: stop.id,
     state: stop.state,
@@ -397,10 +393,10 @@ export const quotaStopActionable = (stop: Pick<QuotaStopView, 'state' | 'resume'
  */
 export async function listQuotaStops(db: Database, input: { all?: boolean } = {}, now = Date.now()) {
   const owner = ownerRuntimeFor(db);
-  owner?.assertOwner();
-  const state = owner?.state.snapshot() ?? null;
-  const rows = state ? [...state.table('agentQuotaStops').all()] : ((await db.select().from(agentQuotaStops).orderBy(desc(agentQuotaStops.stoppedAt)).limit(500)) as QuotaStop[]);
-  const attached = owner ? attachedTo(owner) : undefined;
+  owner.assertOwner();
+  const state = owner.state.snapshot();
+  const rows = [...state.table('agentQuotaStops').all()];
+  const attached = attachedTo(owner);
   const views = rows.filter((row) => input.all || LIVE_STATES.includes(row.state)).map((row) => view(state, row, attached));
   const listed = views
     .filter((stop) => input.all || quotaStopActionable(stop))

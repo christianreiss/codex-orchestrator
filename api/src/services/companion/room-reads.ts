@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, gt, isNotNull, isNull } from 'drizzle-orm';
-import type { Database } from '../../db/client.js';
-import { companionDevices, companionNotifications } from '../../db/schema.js';
+import { companionNotifications } from '../../db/schema.js';
 import type { OwnerMutationContext } from '../../control-plane/state/runtime.js';
 import { isoOffsetSeconds, nowIso } from '../../util/timestamp.js';
 
@@ -26,32 +24,6 @@ export function roomReadJob(deviceId: string, roomId: string, readAt: string) {
     state: 'pending',
     attempts: 0,
   };
-}
-
-/** Plain database: enqueue in the read-position transaction (reads.ts pattern, read_sync_protocol 1 only). */
-export async function enqueueRoomReadSync(
-  tx: Pick<Database, 'select' | 'insert'>,
-  reader: RoomReader,
-  roomId: string,
-  readAt: string,
-): Promise<void> {
-  if (!reader.adminId) return;
-  const devices = await tx
-    .select({ id: companionDevices.id, readSyncProtocol: companionDevices.readSyncProtocol, notifications: companionDevices.notifications })
-    .from(companionDevices)
-    .where(
-      and(
-        eq(companionDevices.userId, reader.adminId),
-        isNull(companionDevices.revokedAt),
-        gt(companionDevices.expiresAt, nowIso()),
-        isNotNull(companionDevices.fcmTokenEnc),
-      ),
-    );
-  for (const device of devices) {
-    if (device.id === reader.deviceId || device.readSyncProtocol !== 1 || !device.notifications) continue;
-    const job = roomReadJob(device.id, roomId, readAt);
-    await tx.insert(companionNotifications).values(job).onDuplicateKeyUpdate({ set: { sourceKey: job.sourceKey } });
-  }
 }
 
 /** Owner mode: stage the same jobs in the read-position command. */

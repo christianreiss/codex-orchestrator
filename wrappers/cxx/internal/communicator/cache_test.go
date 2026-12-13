@@ -145,18 +145,18 @@ func TestAuthOnlyBootstrapDoesNotWaitOnContentGate(t *testing.T) {
 	}
 }
 
-// Resident content jobs prime the same scope a user launch asks about, so a
-// resident owner's background passes make the next launch warm.
-func TestResidentContentJobPrimesUserLaunchScope(t *testing.T) {
+// A lease's content job primes the same scope a user launch asks about, so the
+// owner's background passes make the next launch warm.
+func TestLeaseContentJobPrimesUserLaunchScope(t *testing.T) {
 	home := t.TempDir()
 	for _, engine := range []string{"codex", "claude", "grok", "kimi"} {
-		resident := syncJob{Owner: true, Engine: engine, Config: home + "/" + engine + ".json", Env: map[string]string{"HOME": home}}
+		leased := syncJob{Owner: true, Engine: engine, Config: home + "/" + engine + ".json", Env: map[string]string{"HOME": home}}
 		launch := syncJob{Engine: engine, Config: home + "/" + engine + ".json", Env: map[string]string{"HOME": home, "XDG_CONFIG_HOME": home + "/.config"}, AccountID: 7, SessionID: "s"}
 		if engine != "grok" && engine != "kimi" {
 			launch.AuthPath = fixtureAuthPath(launch)
 		}
-		if scopeID(resident) != scopeID(launch) {
-			t.Fatalf("%s: resident scope %s != launch scope %s", engine, scopeID(resident), scopeID(launch))
+		if scopeID(leased) != scopeID(launch) {
+			t.Fatalf("%s: lease scope %s != launch scope %s", engine, scopeID(leased), scopeID(launch))
 		}
 	}
 }

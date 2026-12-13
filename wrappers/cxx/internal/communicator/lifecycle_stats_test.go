@@ -23,28 +23,16 @@ func TestLifecycleStatsReportActualOwnerAndCurrentClientCounts(t *testing.T) {
 		}
 		fmt.Fprintf(w, `{"version":"test","pid":42,"owner_instance_id":"one","sessions":%d}`, clients.Load())
 	})
-	for _, tc := range []struct{ started, runtimeOnly bool }{{}, {started: true}, {runtimeOnly: true}} {
+	for _, tc := range []struct{ started bool }{{}, {started: true}} {
 		t.Run(fmt.Sprint(tc), func(t *testing.T) {
 			base := "https://lifecycle-stats.example"
-			ep := &endpoint{base: base, socket: socket, runtimeOnly: tc.runtimeOnly, startedPIDs: map[int]struct{}{99: {}}}
+			ep := &endpoint{base: base, socket: socket, startedPIDs: map[int]struct{}{99: {}}}
 			if tc.started {
 				ep.startedPIDs[42] = struct{}{}
 			}
 			registry.Store(base, ep)
 			t.Cleanup(func() { registry.Delete(base) })
 			stats := NewLifecycleStats(base)
-			clients.Store(3)
-			state := "already running"
-			if tc.started {
-				state = "started for this session"
-			}
-			if got, want := stats.Start(), "start: "+state+" | pid=42 | sessions=unknown | leases=3"; got != want {
-				t.Fatalf("start=%q, want %q", got, want)
-			}
-			clients.Store(1)
-			if got := stats.End(); got != "end: running | pid=42 | sessions=unknown | leases=1" {
-				t.Fatal(got)
-			}
 			clients.Store(3)
 			compact := "running"
 			if tc.started {
@@ -70,23 +58,23 @@ func TestLifecycleStatsExposeOwnerReplacementAndMissingCounts(t *testing.T) {
 	registry.Store(base, &endpoint{base: base, socket: socket})
 	t.Cleanup(func() { registry.Delete(base) })
 	stats := NewLifecycleStats(base)
-	if got := stats.Start(); !strings.HasSuffix(got, "sessions=unknown | leases=0") {
+	if got, _, _ := stats.StartSummary(); !strings.HasSuffix(got, "· ? sessions · 0 leases") {
 		t.Fatal(got)
 	}
 	// Same PID with a different owner instance must still be identified.
 	body.Store(`{"version":"new","pid":42,"owner_instance_id":"two"}`)
-	if got := stats.End(); got != "end: owner changed | pid=42 | sessions=unknown | leases=unknown" {
+	if got := stats.EndSummary(); got != "owner changed · pid 42 · ? sessions · ? leases" {
 		t.Fatal(got)
 	}
 	registry.Store(base, &endpoint{base: base, socket: filepath.Join(dir, "missing.sock")})
-	if got := stats.End(); got != "end: unavailable | sessions=unknown | leases=unknown" {
+	if got := stats.EndSummary(); got != "unavailable" {
 		t.Fatal(got)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "missing.sock")); !os.IsNotExist(err) {
 		t.Fatal("statistics started an owner")
 	}
-	if got := NewLifecycleStats("https://not-configured.example").Start(); got != "start: not configured" {
-		t.Fatal(got)
+	if got, configured, ok := NewLifecycleStats("https://not-configured.example").StartSummary(); got != "" || configured || !ok {
+		t.Fatalf("start summary=%q configured=%v ok=%v", got, configured, ok)
 	}
 }
 
@@ -97,7 +85,7 @@ func TestLifecycleStatsBoundAnUnresponsiveOwner(t *testing.T) {
 	registry.Store(base, &endpoint{base: base, socket: socket})
 	t.Cleanup(func() { registry.Delete(base) })
 	started := time.Now()
-	if got := NewLifecycleStats(base).End(); got != "end: unavailable | sessions=unknown | leases=unknown" {
+	if got := NewLifecycleStats(base).EndSummary(); got != "unavailable" {
 		t.Fatal(got)
 	}
 	if elapsed := time.Since(started); elapsed > time.Second {

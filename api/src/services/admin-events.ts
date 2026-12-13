@@ -1,8 +1,6 @@
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { adminAudit } from '../control-plane/state/admin.js';
-import { desc } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { adminEvents } from '../db/schema.js';
 import { nowIso } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 
@@ -31,24 +29,10 @@ export class AdminEventsService {
     const payload = input.payload ?? {};
 
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      await mutateOwnerState(owner, { kind: 'admin.audit.record', payload: { type, hostId: input.hostId ?? null }, prepare(ctx) {
-        adminAudit(ctx, type, payload, createdAt, input.hostId ?? null); return null;
-      } });
-      if (options.broadcast !== false) wsPublisher.publish(type, payload);
-      return { createdAt };
-    }
-    await this.db.insert(adminEvents).values({
-      type,
-      hostId: input.hostId ?? null,
-      payload: Object.keys(payload).length > 0 ? payload : null,
-      createdAt,
-    });
-
-    if (options.broadcast !== false) {
-      wsPublisher.publish(type, payload);
-    }
-
+    await mutateOwnerState(owner, { kind: 'admin.audit.record', payload: { type, hostId: input.hostId ?? null }, prepare(ctx) {
+      adminAudit(ctx, type, Object.keys(payload).length > 0 ? payload : null, createdAt, input.hostId ?? null); return null;
+    } });
+    if (options.broadcast !== false) wsPublisher.publish(type, payload);
     return { createdAt };
   }
 
@@ -58,14 +42,7 @@ export class AdminEventsService {
    */
   async latestEventId(): Promise<number | null> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) { owner.assertOwner(); const raw = owner.state.snapshot().setting('owner_admin_event_id'); return raw ? Number(raw) : null; }
-    const rows = await this.db
-      .select({ id: adminEvents.id })
-      .from(adminEvents)
-      .orderBy(desc(adminEvents.id))
-      .limit(1);
-    const row = rows[0];
-    return row ? Number(row.id) : null;
+    owner.assertOwner(); const raw = owner.state.snapshot().setting('owner_admin_event_id'); return raw ? Number(raw) : null;
   }
 }
 

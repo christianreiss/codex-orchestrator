@@ -22,7 +22,7 @@ import { AgentCoordination } from '../../../src/services/agent-coordination/inde
 import type { AgentMessagingService } from '../../../src/services/agent-messaging.js';
 import { GitDirectorService } from '../../../src/services/git-director.js';
 import { SettingsService } from '../../../src/services/settings.js';
-import { sha256 } from '../../../src/security/hash.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const handle = await getTestDb();
 describe.skipIf(!handle)('native lock continuation on real MySQL', () => {
@@ -30,10 +30,10 @@ describe.skipIf(!handle)('native lock continuation on real MySQL', () => {
   it('atomically transfers the claim, rebinds Git, withdraws old permission and rolls back audit failures', async () => {
     const env = loadTestEnv(), keyring = testKeyring(), suffix = randomUUID(), now = new Date().toISOString();
     const id = randomUUID(), addressId = randomUUID(), instance = randomUUID(), token = 'bridge-' + suffix, key = 'host-' + suffix;
-    const [hostRow] = await handle!.db.insert(schema.hosts).values({ fqdn: 'locks-' + suffix + '.test', apiKey: key, apiKeyHash: sha256(key), status: 'active', secure: 1, engines: 'codex', createdAt: now, updatedAt: now });
+    const [hostRow] = await handle!.db.insert(schema.hosts).values({ fqdn: 'locks-' + suffix + '.test', apiKey: key, apiKeyHash: sha256Hex(key), status: 'active', secure: 1, engines: 'codex', createdAt: now, updatedAt: now });
     const hostId = Number(hostRow.insertId), path = '/fixture/' + suffix;
-    await handle!.db.insert(schema.agentSessions).values({ id, hostId, engine: 'codex', username: 'root', cwd: path, invocationKind: 'interactive', status: 'running', agentBusAddressId: addressId, bindingGeneration: 1, hostAuthFingerprint: sha256(sha256(key)), bridgeTokenHash: sha256(token), bridgeExpiresAt: '2099-01-01T00:00:00Z', startedAt: now, heartbeatAt: now, createdAt: now, updatedAt: now, adapterCapabilities: { scope_protocol_version: 1 } });
-    await handle!.db.insert(schema.agentBusAddresses).values({ id: addressId, address: 'agent:' + addressId, hostId, engine: 'codex', username: 'root', cwd: path, cwdHash: sha256(path), currentSessionId: id, bindingGeneration: 1, lastSeenAt: now, createdAt: now, updatedAt: now });
+    await handle!.db.insert(schema.agentSessions).values({ id, hostId, engine: 'codex', username: 'root', cwd: path, invocationKind: 'interactive', status: 'running', agentBusAddressId: addressId, bindingGeneration: 1, hostAuthFingerprint: sha256Hex(sha256Hex(key)), bridgeTokenHash: sha256Hex(token), bridgeExpiresAt: '2099-01-01T00:00:00Z', startedAt: now, heartbeatAt: now, createdAt: now, updatedAt: now, adapterCapabilities: { scope_protocol_version: 1 } });
+    await handle!.db.insert(schema.agentBusAddresses).values({ id: addressId, address: 'agent:' + addressId, hostId, engine: 'codex', username: 'root', cwd: path, cwdHash: sha256Hex(path), currentSessionId: id, bindingGeneration: 1, lastSeenAt: now, createdAt: now, updatedAt: now });
     for (const name of ['agent_messaging_enabled', 'agent_coordination_enabled', 'git_director_enabled']) await handle!.db.insert(schema.versions).values({ name, version: '1', updatedAt: now }).onDuplicateKeyUpdate({ set: { version: '1' } });
     const slug = 'lock-board-' + suffix;
     const [project] = await handle!.db.insert(schema.coordProjects).values({ slug, aboutJson: { title: 'Lock fixture' }, rosterMarkdown: '', createdAt: now, updatedAt: now });
@@ -93,11 +93,11 @@ describe.skipIf(!handle)('native lock continuation on real MySQL', () => {
       expect(newRegistration?.agentSessionId).toBe(next.id);
       const board = new ProjectBoardService({ db, projects: new HostProjectsService(db) });
       const boardHost = { ...host, apiKey: key, apiKeyEnc: null };
-      await board.todoCreate(slug, { title: 'Expired timed', detail: 'fixture' }, hostId);
+      await board.todoCreate(slug, { title: 'Free card', detail: 'fixture' }, hostId);
       await board.todoCreate(slug, { title: 'Uncertain connection', detail: 'fixture' }, hostId);
       const cards = [...runtime.state.snapshot().table('coordProjectCards').by('projectId', projectId)].sort((a,b) => Number(a.cardNumber) - Number(b.cardNumber));
       await mutateOwnerState(runtime, { kind: 'test.persisted-board-claims', payload: {}, prepare(ctx) {
-        for (const [index, card] of cards.entries()) stageUpdate(ctx, 'coordProjectCards', card.id, { claimRole: 'code', claimedByHostId: hostId, claimedByUsername: 'legacy-owner', claimOwnershipMode: index === 0 ? 'timed' : 'connection', claimSessionId: index === 0 ? null : id, claimBindingGeneration: index === 0 ? null : 1, claimNativeInstanceId: index === 0 ? null : instance, claimUncertaintyReason: 'owner_restart', claimedAt: '2026-01-01T00:00:00Z', claimExpiresAt: '2026-01-01T00:30:00Z', claimReleasedAt: null });
+        stageUpdate(ctx, 'coordProjectCards', cards[1]!.id, { claimRole: 'code', claimedByHostId: hostId, claimedByUsername: 'earlier-owner', claimSessionId: id, claimBindingGeneration: 1, claimNativeInstanceId: instance, claimUncertaintyReason: 'owner_restart', claimedAt: '2026-01-01T00:00:00Z', claimReleasedAt: null });
         return null;
       } });
       const claimCard = (card: number) => withNativePrincipal({ sessionId: next.id, bridgeToken: next.token }, () => board.claimCard({ slug, card, role: 'code', username: 'root', worktree_path: path }, boardHost, 'codex'));
@@ -105,10 +105,8 @@ describe.skipIf(!handle)('native lock continuation on real MySQL', () => {
       await expect(withNativePrincipal({ sessionId: id, bridgeToken: token }, () => board.releaseCard({ slug, card: 1, username: 'root', worktree_path: path, engine: 'codex' }, boardHost))).rejects.toThrow();
       expect((await claimCard(2)).claimed).toBe(false);
       const storedCards = await handle!.db.select().from(schema.coordProjectCards).where(eq(schema.coordProjectCards.projectId, projectId));
-      expect(storedCards.find(row => Number(row.cardNumber) === 1)).toMatchObject({ claimOwnershipMode: 'connection', claimSessionId: next.id, claimNativeInstanceId: next.instance });
+      expect(storedCards.find(row => Number(row.cardNumber) === 1)).toMatchObject({ claimSessionId: next.id, claimNativeInstanceId: next.instance });
       expect(storedCards.find(row => Number(row.cardNumber) === 2)).toMatchObject({ claimSessionId: id, claimReleasedAt: null, claimUncertaintyReason: 'owner_restart' });
-      const events = await handle!.db.select().from(schema.coordProjectEvents).where(eq(schema.coordProjectEvents.projectId, projectId));
-      expect(events.filter(row => row.action === 'claim_expired')).toHaveLength(1);
       const audits = await handle!.db.select().from(schema.logs).where(eq(schema.logs.hostId, hostId));
       expect(audits.filter(row => row.action === 'resource_claim.resumed')).toHaveLength(1);
       expect(audits.filter(row => row.action === 'git_registration.resumed')).toHaveLength(1);

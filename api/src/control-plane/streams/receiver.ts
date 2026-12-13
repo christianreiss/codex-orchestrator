@@ -1,8 +1,6 @@
 import { ownedSessionFinishedError } from '../state/owner-liveness.js';
-import { legacyDrainFor } from '../legacy-drain.js';
 import { randomUUID } from 'node:crypto';
 import { ConflictError, ForbiddenError, UnauthorizedError } from '../../http/errors.js';
-import { sha256 } from '../../security/hash.js';
 import { safeHashEqual } from '../../services/agent-messaging/internals.js';
 import {
   receiverState,
@@ -30,6 +28,7 @@ import { stageNativeIdentity } from '../state/session-lifecycle.js';
 import { stageUpdate } from '../state/rows.js';
 import { ownerPresence } from '../presence.js';
 import { ownedCredentialDeadline } from '../credentials.js';
+import { sha256Hex } from '../../security/hash.js';
 
 /** Common bridge proof; feature-specific enable switches belong to the caller. */
 export function ownedSessionAuthority(
@@ -42,7 +41,7 @@ export function ownedSessionAuthority(
   if (
     snapshot.setting('api_disabled') === '1' ||
     !session ||
-    !safeHashEqual(sha256(token), session.bridgeTokenHash)
+    !safeHashEqual(sha256Hex(token), session.bridgeTokenHash)
   )
     throw new UnauthorizedError('Invalid agent bridge credential', 'agent_bridge_unauthorized');
   const host = ownedMessagingHost(snapshot, session.hostId);
@@ -84,8 +83,7 @@ export function ownedReceiverView(runtime: OwnerRuntime, session: Readonly<State
     ...item,
     state: state.failure
       ? 'failed'
-      : ownedReceiverReady(runtime, session, item.source as ReceiverSource) ||
-          Boolean(legacyDrainFor(runtime)?.receiver(session.id, session.bindingGeneration, state.generation))
+      : ownedReceiverReady(runtime, session, item.source as ReceiverSource)
         ? 'ready'
         : 'unavailable',
   }));
@@ -198,12 +196,7 @@ export async function registerOwnedReceiver(
     capabilities?: ReceiverDeliveryCapabilities;
   },
 ) {
-  const drain = legacyDrainFor(runtime),
-    legacy = drain?.capturedSession(id);
-  if (legacy) drain!.renew('session', id, token);
   const auth = authorize(runtime, id, token);
-  if (legacy && legacy.nativeSessionId !== input.native_session_id)
-    throw new ConflictError('Legacy native identity cannot be replaced', 'legacy_drain_fenced');
   if (
     { codex: 'codex-queue-v1', claude: 'claude-channel-v1', grok: 'grok-acp-v1', kimi: 'kimi-hooks-v1' }[auth.engine] !==
     input.protocol
@@ -214,10 +207,7 @@ export async function registerOwnedReceiver(
         bindingGeneration: auth.bindingGeneration,
       }),
       old = receiverState(session.receiver);
-    if (
-      !ownerPresence(runtime).hasSession(id, session.bindingGeneration) &&
-      !drain?.session(id, session.bindingGeneration)
-    )
+    if (!ownerPresence(runtime).hasSession(id, session.bindingGeneration))
       throw new ConflictError('Receiver connection unavailable', 'receiver_expired');
     if (
       old?.generation === input.generation &&
@@ -291,7 +281,6 @@ export async function registerOwnedReceiver(
       return null;
     },
   });
-  if (legacy) drain!.receiverRebind(id, token, input.generation, input.native_session_id);
   return response(runtime, id);
 }
 export async function updateOwnedReceiver(
@@ -302,9 +291,6 @@ export async function updateOwnedReceiver(
   operation: 'heartbeat' | 'stop' | 'ack',
   input: { source?: ReceiverSource; nonce?: string; failure?: string; claim_gate?: ReceiverClaimGate },
 ) {
-  const legacy =
-    operation === 'heartbeat' &&
-    Boolean(legacyDrainFor(runtime)?.renew('session', id, token, { receiverGeneration: generation }));
   const session = authorize(runtime, id, token, input.source),
     state = receiverState(session.receiver);
   if (!state || state.generation !== generation)
@@ -318,7 +304,7 @@ export async function updateOwnedReceiver(
   if (operation === 'heartbeat') {
     if (
       state.failure ||
-      (!legacy && !ownerPresence(runtime).hasReceiver(id, session.bindingGeneration, generation))
+      !ownerPresence(runtime).hasReceiver(id, session.bindingGeneration, generation)
     )
       throw new ConflictError('Receiver connection unavailable', 'receiver_expired');
     if (input.claim_gate && !state.claim_gate_v1)

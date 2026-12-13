@@ -16,7 +16,6 @@ import { logs, type Host } from '../../../src/db/schema.js';
 import { hashApiKey } from '../../../src/util/api-key-helpers.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 import { memoryOwner, persisted, type MemoryOwner } from '../../helpers/memory-owner.js';
-import { ConnectionPresence, bindOwnerPresence } from '../../../src/control-plane/presence.js';
 import type { Env } from '../../../src/env.js';
 
 /**
@@ -55,7 +54,6 @@ let memory: MemoryOwner | undefined;
 
 async function build(host: Host, seed: Record<string, Record<string, unknown>[]> = {}, env: Partial<Env> = {}) {
   memory = memoryOwner({ hosts: [host as unknown as Record<string, unknown>], ...seed });
-  bindOwnerPresence(memory.owner, new ConnectionPresence((error) => { throw error; }));
   const fullEnv = { ...loadTestEnv(), MCP_OPERATOR_TOKEN: OPERATOR, ...env } as Env;
   app = Fastify({ logger: false });
   app.addHook('onRequest', (_req, _reply, done) => withOwnerRequestScope(done));

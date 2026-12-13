@@ -7,7 +7,7 @@ import { createDb } from '../db/client.js';
 import { wrapperSigningKeys } from '../db/schema.js';
 import { Keyring } from '../security/keyring.js';
 import { decrypt, encrypt, isEnvelope } from '../security/secret-box.js';
-import { createWrapperSigningKeyService, publicKeyB64 } from '../services/wrapper-signing-key.js';
+import { readActiveSigners, publicKeyB64 } from '../services/wrapper-signing-key.js';
 import { nowIso } from '../util/timestamp.js';
 
 /** `publicKeyB64` for a row whose stored material may be unparseable. */
@@ -76,10 +76,9 @@ async function main(): Promise<void> {
       return insertedId;
     });
 
-    const signerService = createWrapperSigningKeyService({ db, keyring });
     // The imported key need not be the primary (oldest) one when a rotation is
     // in flight, so the read-back looks it up by id instead of assuming `[0]`.
-    const signers = await signerService.allActive();
+    const signers = await readActiveSigners(db, keyring);
     const signer = signers.find((candidate) => candidate.kid === String(keyId));
     if (!signer || signer.publicKey !== expected) {
       throw new Error('active signer read-back did not match the imported key');

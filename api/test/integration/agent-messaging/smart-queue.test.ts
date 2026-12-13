@@ -2,15 +2,15 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import mysql from 'mysql2/promise';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { eq, inArray, or } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
 import { AgentMessagingService, AGENT_MESSAGING_ENABLED_KEY } from '../../../src/services/agent-messaging.js';
-import { advisorTurnCompleted } from '../../../src/services/advisor-delivery.js';
+import { stageAdvisorTurnCompleted } from '../../../src/services/advisor-delivery.js';
 import { SERVER_ADDRESS_ID } from '../../../src/services/agent-messaging/groups.js';
 import { AgentReceiverService } from '../../../src/services/agent-receiver.js';
-import { invalidateFleetEngineState } from '../../../src/services/engine-switch.js';
 import { ENGINES, type Engine } from '../../../src/util/engine.js';
 import { readDbConfig } from '../../helpers/test-db.js';
+import { messagingOwner, type MessagingOwner } from '../../helpers/messaging-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
 const config = readDbConfig();
@@ -20,8 +20,9 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
   const pool = mysql.createPool({ ...config, connectionLimit: 4 });
   const db = drizzle(pool, { schema, mode: 'default' });
   const env = { ...loadTestEnv(), CXX_QUEUE_DELIVERY_V1_ENABLED: true, CXX_QUEUE_DELIVERY_V1_HOST_IDS: '' };
-  const service = new AgentMessagingService(db, env, testKeyring());
-  const receiver = new AgentReceiverService(db, env, testKeyring());
+  let owner: MessagingOwner;
+  let service: AgentMessagingService;
+  let receiver: AgentReceiverService;
   let host: typeof schema.hosts.$inferSelect;
   const prior = new Map<string, string | undefined>();
   const flagNames = [AGENT_MESSAGING_ENABLED_KEY, ...ENGINES.map((e) => `${e}_engine_disabled`)];
@@ -31,7 +32,6 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
       .insert(schema.versions)
       .values({ name, version: value, updatedAt: new Date().toISOString() })
       .onDuplicateKeyUpdate({ set: { version: value } });
-    invalidateFleetEngineState(db);
   }
   beforeAll(async () => {
     for (const name of flagNames)
@@ -59,7 +59,11 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     await flag(AGENT_MESSAGING_ENABLED_KEY, '1');
     for (const engine of ENGINES) await flag(`${engine}_engine_disabled`, '0');
     await db.update(schema.hosts).set({ status: 'active' }).where(eq(schema.hosts.id, host.id));
+    owner = await messagingOwner(db);
+    service = owner.connect(new AgentMessagingService(owner.db, env, testKeyring()));
+    receiver = owner.connect(new AgentReceiverService(owner.db, env, testKeyring()));
   });
+  afterEach(() => owner.close());
   afterAll(async () => {
     if (host) {
       const addresses = await db
@@ -122,9 +126,9 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
       generation,
       protocol: protocols[engine],
       native_session_id: native,
-      capabilities: capable ? { delivery_timing_v1: timing, queue_delivery_v1: true, ...(batch ? { peer_batch_v1: true } : {}) } : undefined,
+      ...(capable ? { capabilities: { delivery_timing_v1: timing, queue_delivery_v1: true, ...(batch ? { peer_batch_v1: true } : {}) } } : {}),
     });
-    return { id, token, generation, address: address.address, addressId: address.id };
+    return { id, token, generation, native, address: address.address, addressId: address.id };
   }
   type Peer = Awaited<ReturnType<typeof peer>>;
   async function send(
@@ -140,6 +144,10 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
       ...extra,
     })) as { message: { id: string } };
   }
+  async function patchAll(ids: string[], values: Partial<typeof schema.agentBusMessages.$inferSelect>) {
+    for (const id of ids) await owner.patch('agentBusMessages', id, values);
+  }
+  const mailOf = (target: Peer) => owner.snapshot().messages.by('targetAddressId', target.addressId).map((message) => message.id);
   async function retainedMessages(target: Peer, digestId: string) {
     const messages: Array<Record<string, unknown>> = [];
     let after = 0;
@@ -224,7 +232,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
       deferred.push((await send(source, target, `deferred ${n}`)).message.id);
       immediate.push((await send(source, target, `immediate ${n}`, { queue: { delivery_timing: 'immediate' } })).message.id);
     }
-    await db.update(schema.agentBusMessages).set({ createdAt: '2026-01-01T00:00:00Z' }).where(inArray(schema.agentBusMessages.id, deferred));
+    await patchAll(deferred, { createdAt: '2026-01-01T00:00:00Z' });
     const digest = (await claim(target))!;
     expect(digest).toMatchObject({ kind: 'digest', delivery_timing: 'after_turn' });
     expect(JSON.parse(digest.content).entries.map((entry: { message_id: string }) => entry.message_id)).toEqual(deferred);
@@ -239,7 +247,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
       const source = await peer(), target = await peer('codex', true, true, true);
       const ids = [];
       for (let n = 0; n < 2; n++) ids.push((await send(source, target, `boundary ${n}`, { queue: { delivery_timing: 'immediate' } })).message.id);
-      await db.update(schema.agentBusMessages).set({ createdAt: new Date(now - age).toISOString() }).where(inArray(schema.agentBusMessages.id, ids));
+      await patchAll(ids, { createdAt: new Date(now - age).toISOString() });
       expect((await claim(target))?.kind).toBe(age >= 60_000 ? 'digest' : 'message');
     } finally { vi.useRealTimers(); }
   });
@@ -252,7 +260,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
       const ids = [];
       for (let n = 0; n < 2; n++) ids.push((await send(source, target, `precision ${n}`, { queue: { delivery_timing: 'immediate' } })).message.id);
       const timestamp = new Date(now - 60_000).toISOString();
-      await db.update(schema.agentBusMessages).set({ createdAt: precision === 'seconds' ? timestamp.replace('.000Z', 'Z') : timestamp }).where(inArray(schema.agentBusMessages.id, ids));
+      await patchAll(ids, { createdAt: precision === 'seconds' ? timestamp.replace('.000Z', 'Z') : timestamp });
       expect((await claim(target))?.kind).toBe('digest');
     } finally { vi.useRealTimers(); }
   });
@@ -261,7 +269,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     const source = await peer(), target = await peer('codex', true, batch, timing);
     const ids = [];
     for (let n = 0; n < 2; n++) ids.push((await send(source, target, `capability ${n}`, { queue: { delivery_timing: 'immediate' } })).message.id);
-    await db.update(schema.agentBusMessages).set({ createdAt: '2026-01-01T00:00:00Z' }).where(inArray(schema.agentBusMessages.id, ids));
+    await patchAll(ids, { createdAt: '2026-01-01T00:00:00Z' });
     expect((await claim(target))?.kind).toBe(timing ? 'message' : undefined);
     const rows = await db.select().from(schema.agentBusMessages).where(eq(schema.agentBusMessages.targetAddressId, target.addressId));
     expect(rows.some(row => row.kind === 'digest')).toBe(false);
@@ -275,7 +283,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
       const source = await peer(engine), target = await peer(engine, true, true, true);
       const ids = [];
       for (let n = 0; n < 2; n++) ids.push((await send(source, target, `queued original ${n}`, { queue: { delivery_timing: 'immediate' } })).message.id);
-      await db.update(schema.agentBusMessages).set({ createdAt: '2026-01-01T00:00:00Z' }).where(inArray(schema.agentBusMessages.id, ids));
+      await patchAll(ids, { createdAt: '2026-01-01T00:00:00Z' });
       const batch = (await claim(target))!;
       expect(batch.kind).toBe('digest');
       await service.acknowledgeSessionDelivery(target.id, target.token, batch.message_id, { claimId: batch.claim_id, outcome: 'retry' });
@@ -298,7 +306,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     const source = await peer(engine), target = await peer(engine, true, true, true);
     const ids = [];
     for (let n = 0; n < 2; n++) ids.push((await send(source, target, `active information ${n}`, { queue: { delivery_timing: 'immediate' } })).message.id);
-    await db.update(schema.agentBusMessages).set({ createdAt: '2026-01-01T00:00:00Z' }).where(inArray(schema.agentBusMessages.id, ids));
+    await patchAll(ids, { createdAt: '2026-01-01T00:00:00Z' });
     const delivery = await service.claimForSession(target.id, target.token, randomUUID(), target.generation, true, true);
     expect(delivery).toMatchObject({ kind: 'message', delivery_timing: 'immediate', message_id: ids[0] });
     const rows = await db.select().from(schema.agentBusMessages).where(eq(schema.agentBusMessages.targetAddressId, target.addressId));
@@ -311,7 +319,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     for (const content of contents) ids.push((await send(source, target, content, { queue: {
       delivery_timing: 'immediate', delivery_class: content.startsWith('Question:') ? 'coordination' : 'progress',
     } })).message.id);
-    await db.update(schema.agentBusMessages).set({ createdAt: '2026-01-01T00:00:00Z' }).where(inArray(schema.agentBusMessages.id, ids));
+    await patchAll(ids, { createdAt: '2026-01-01T00:00:00Z' });
     const d = (await claim(target))!;
     expect(d).toMatchObject({ kind: 'digest', delivery_timing: 'after_turn', delivery_class: 'coordination' });
     const body = JSON.parse(d.content);
@@ -331,12 +339,11 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     const source = await peer(engine), target = await peer(engine, true, true, true);
     const ids: string[] = [];
     for (let n = 0; n < 9; n++) ids.push((await send(source, target, `Presence or progress ${n}`)).message.id);
-    await db.update(schema.agentBusMessages).set({ createdAt: '2026-01-01T00:00:00Z' }).where(inArray(schema.agentBusMessages.id, ids));
+    await patchAll(ids, { createdAt: '2026-01-01T00:00:00Z' });
     // Real presence notices come from the server address and are scoped to the
     // target's live session (queuePresenceNotices); a notice without one is an
     // ended-session leftover that discardPresenceNotices cancels before FIFO.
-    await db.update(schema.agentBusMessages).set({ kind: 'presence_notice', senderAddressId: SERVER_ADDRESS_ID, targetSessionId: target.id })
-      .where(inArray(schema.agentBusMessages.id, ids.filter((_, i) => i % 2 === 0)));
+    await patchAll(ids.filter((_, i) => i % 2 === 0), { kind: 'presence_notice', senderAddressId: SERVER_ADDRESS_ID, targetSessionId: target.id });
     const d = (await claim(target))!;
     expect(d.kind).toBe('digest');
     const body = JSON.parse(d.content);
@@ -356,7 +363,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     const queue = { delivery_class: 'coordination' as const, delivery_timing: 'immediate' as const };
     const one = await send(source, target, 'question one', { queue });
     const two = await send(source, target, 'question two', { queue });
-    await db.update(schema.agentBusMessages).set({ createdAt: '2026-01-01T00:00:00Z' }).where(eq(schema.agentBusMessages.targetAddressId, target.addressId));
+    await patchAll(mailOf(target), { createdAt: '2026-01-01T00:00:00Z' });
     const batch = (await claim(target))!;
     expect(JSON.parse(batch.content)).toMatchObject({ entries: [], total: 3, next_after: 0 });
     const retained = await service.getDigest(target.id, target.token, batch.message_id);
@@ -366,7 +373,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     });
     expect((await service.getMessage(target.id, target.token, large.message.id)).message)
       .toMatchObject({ id: large.message.id, content: 'x'.repeat(13000) });
-    await db.update(schema.agentBusMessages).set({ status: 'queued', leaseOwner: null, claimId: null, leaseUntil: null }).where(eq(schema.agentBusMessages.id, batch.message_id));
+    await owner.patch('agentBusMessages', batch.message_id, { status: 'queued', leaseOwner: null, claimId: null, leaseUntil: null });
     env.CXX_PEER_BATCH_V1_ENABLED = false;
     try {
       for (const id of [one.message.id, two.message.id, large.message.id]) {
@@ -386,11 +393,13 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     const advisorId = randomUUID(), daemonId = randomUUID(), now = new Date().toISOString();
     await db.insert(schema.advisorSessions).values({ id: advisorId, callerAddressId: target.addressId,
       clientKey: randomUUID(), daemonSessionId: daemonId, hostId: host.id, kind: 'verify', status: 'open', createdAt: now, updatedAt: now });
+    const [advisor] = await db.select().from(schema.advisorSessions).where(eq(schema.advisorSessions.id, advisorId));
+    await owner.change((context) => context.draft.upsert('advisorSessions', advisor!));
     try {
       const session = { id: daemonId, addressId: source.addressId } as typeof schema.hostDaemonSessions.$inferSelect;
-      for (let turn = 1; turn <= 8; turn++) await db.transaction(tx => advisorTurnCompleted(tx, testKeyring(), session,
+      for (let turn = 1; turn <= 8; turn++) await owner.change((context) => stageAdvisorTurnCompleted(context, testKeyring(), session,
         { status: 'completed', reply: `Advisor full answer ${turn}\nWhich target needs verification?` }, 'idle', 30));
-      await db.update(schema.agentBusMessages).set({ createdAt: '2026-01-01T00:00:00Z' }).where(eq(schema.agentBusMessages.targetAddressId, target.addressId));
+      await patchAll(mailOf(target), { createdAt: '2026-01-01T00:00:00Z' });
       const d = (await claim(target))!;
       expect(d.kind).toBe('digest');
       const entries = JSON.parse(d.content).entries;
@@ -415,7 +424,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     await service.replyMessage(source.id, source.token, request.message.id, { content: 'Result', claimId: held.claim_id,
       clientMessageId: randomUUID(), taskResult: { status: 'succeeded', summary: 'Result' } });
     await send(source, target, 'later question?', { queue: { delivery_class: 'coordination' } });
-    await db.update(schema.agentBusMessages).set({ createdAt: '2026-01-01T00:00:00Z' }).where(eq(schema.agentBusMessages.targetAddressId, target.addressId));
+    await patchAll(mailOf(target), { createdAt: '2026-01-01T00:00:00Z' });
     const first = (await claim(target))!;
     expect(first.reply_to_message_id).toBe(request.message.id); expect(first.kind).toBe('reply');
     await ack(target, first, 'accepted'); await ack(target, first, 'completed');
@@ -433,8 +442,8 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     const other = await send(source, target, 'Unrelated status.');
     const takeBack = await send(source, target, 'I took X back and integrated it.', { queue, conversationId: opening!.conversationId });
     // A previously attempted original keeps individual delivery, so it stays outside the batch.
-    await db.update(schema.agentBusMessages).set({ attempts: 1 }).where(eq(schema.agentBusMessages.id, takeBack.message.id));
-    await db.update(schema.agentBusMessages).set({ createdAt: '2026-01-01T00:00:00Z' }).where(eq(schema.agentBusMessages.targetAddressId, target.addressId));
+    await owner.patch('agentBusMessages', takeBack.message.id, { attempts: 1 });
+    await patchAll(mailOf(target), { createdAt: '2026-01-01T00:00:00Z' });
     const [later] = await db.select().from(schema.agentBusMessages).where(eq(schema.agentBusMessages.id, takeBack.message.id));
     expect(later!.conversationId).toBe(opening!.conversationId);
     expect(later!.sequence).toBeGreaterThan(opening!.sequence);
@@ -459,7 +468,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     const large = await send(source, target, 'x'.repeat(13000));
     const queue = { delivery_class: 'coordination' as const };
     const one = await send(source, target, 'one', { queue }), two = await send(source, target, 'two', { queue });
-    await db.update(schema.agentBusMessages).set({ createdAt: '2026-01-01T00:00:00Z' }).where(eq(schema.agentBusMessages.targetAddressId, target.addressId));
+    await patchAll(mailOf(target), { createdAt: '2026-01-01T00:00:00Z' });
     const batch = (await claim(target))!; expect(batch.kind).toBe('digest');
     expect(JSON.parse(batch.content)).toMatchObject({ entries: [], total: 3, next_after: 0 });
     const retained = await service.getDigest(target.id, target.token, batch.message_id);
@@ -470,7 +479,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     expect((await service.getMessage(target.id, target.token, large.message.id)).message)
       .toMatchObject({ id: large.message.id, content: 'x'.repeat(13000) });
     // Certainly unpresented lease expiration, then turn the new presentation policy off.
-    await db.update(schema.agentBusMessages).set({ status: 'queued', leaseOwner: null, claimId: null, leaseUntil: null }).where(eq(schema.agentBusMessages.id, batch.message_id));
+    await owner.patch('agentBusMessages', batch.message_id, { status: 'queued', leaseOwner: null, claimId: null, leaseUntil: null });
     env.CXX_PEER_BATCH_V1_ENABLED = false;
     env.CXX_QUEUE_DELIVERY_V1_ENABLED = true; // Preview digests remain enabled on rollback.
     try {
@@ -499,8 +508,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
         await send(source, legacy, content, { queue });
         ids.push((await send(source, target, content, { queue })).message.id);
       }
-      await db.update(schema.agentBusMessages).set({ createdAt: '2026-01-01T00:00:00Z' })
-        .where(inArray(schema.agentBusMessages.targetAddressId, [legacy.addressId, target.addressId]));
+      await patchAll([...mailOf(legacy), ...mailOf(target)], { createdAt: '2026-01-01T00:00:00Z' });
       let legacyTurns = 0;
       for (let d = await claim(legacy); d; d = await claim(legacy)) {
         expect(d.kind).not.toBe('digest');
@@ -530,7 +538,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
       const held = (await claim(target))!; await ack(target, held, 'accepted');
       const ids: string[] = [];
       for (let i = 0; i < 21; i++) ids.push((await send(source, target, `coordination ${i}`, { queue: { delivery_class: 'coordination' } })).message.id);
-      await db.update(schema.agentBusMessages).set({ createdAt: '2026-01-01T00:00:00Z' }).where(inArray(schema.agentBusMessages.id, ids));
+      await patchAll(ids, { createdAt: '2026-01-01T00:00:00Z' });
       const batch = (await claim(target, randomUUID(), true))!;
       expect(batch.kind).toBe('digest');
       expect(JSON.parse(batch.content).entries.map((e: { message_id: string }) => e.message_id)).toEqual(ids.slice(0, 20));
@@ -553,10 +561,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
         target = await peer(engine),
         ids: string[] = [];
       for (let i = 0; i < 7; i++) ids.push((await send(source, target, `original ${i}`)).message.id);
-      await db
-        .update(schema.agentBusMessages)
-        .set({ createdAt: '2026-01-01T00:00:00Z' })
-        .where(inArray(schema.agentBusMessages.id, ids));
+      await patchAll(ids, { createdAt: '2026-01-01T00:00:00Z' });
       const d = (await claim(target))!;
       expect(d.kind).toBe('digest');
       const body = JSON.parse(d.content);
@@ -786,10 +791,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
       claimId: d.claim_id,
       outcome: 'retry',
     });
-    await db
-      .update(schema.agentBusMessages)
-      .set({ expiresAt: '2020-01-01T00:00:00Z' })
-      .where(eq(schema.agentBusMessages.id, a.message.id));
+    await owner.patch('agentBusMessages', a.message.id, { expiresAt: '2020-01-01T00:00:00Z' });
     expect((await claim(target))?.message_id).toBe(b.message.id);
     expect(
       (await db.select().from(schema.agentBusMessages).where(eq(schema.agentBusMessages.id, a.message.id)))[0]
@@ -852,7 +854,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     expect(invite.delivery_class).toBe('coordination');
     expect(invite.content).toContain('LIVE INVITE');
   });
-  it('negotiates only allowlisted hosts and withdraws capability on heartbeat', async () => {
+  it('negotiates only allowlisted hosts and withdraws the capability at the next registration', async () => {
     env.CXX_QUEUE_DELIVERY_V1_HOST_IDS = String(host.id + 9999);
     const source = await peer(),
       target = await peer();
@@ -862,8 +864,14 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     env.CXX_QUEUE_DELIVERY_V1_HOST_IDS = '';
     const enabled = await peer();
     env.CXX_QUEUE_DELIVERY_V1_ENABLED = false;
-    const status = await receiver.update(enabled.id, enabled.token, enabled.generation, 'heartbeat', {});
+    owner.detach(enabled.id, 'receiver');
+    enabled.generation = randomUUID();
+    const status = await receiver.register(enabled.id, enabled.token, { generation: enabled.generation, protocol: protocols.codex,
+      native_session_id: enabled.native, capabilities: { queue_delivery_v1: true } });
     expect(status.receiver?.queue_delivery_v1).toBe(false);
+    await send(source, enabled, 'three');
+    await send(source, enabled, 'four');
+    expect((await claim(enabled))?.kind).toBe('message');
   });
   for (const engine of ENGINES)
     it(`${engine}: catch-up preserves auth, engine and receiver fences`, async () => {
@@ -873,16 +881,16 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
       await send(source, target, 'B');
       await expect(
         service.claimForSession(target.id, 'wrong-token', randomUUID(), target.generation),
-      ).rejects.toBeDefined();
-      await flag(`${engine}_engine_disabled`, '1');
+      ).rejects.toMatchObject({ code: 'agent_bridge_unauthorized' });
+      await owner.setting(`${engine}_engine_disabled`, '1');
       await expect(claim(target)).rejects.toBeDefined();
-      await flag(`${engine}_engine_disabled`, '0');
+      await owner.setting(`${engine}_engine_disabled`, '0');
       await expect(
         service.claimForSession(target.id, target.token, randomUUID(), randomUUID()),
       ).rejects.toBeDefined();
-      await db.update(schema.hosts).set({ status: 'disabled' }).where(eq(schema.hosts.id, host.id));
+      await owner.patch('hosts', host.id, { status: 'disabled' });
       await expect(claim(target)).rejects.toBeDefined();
-      await db.update(schema.hosts).set({ status: 'active' }).where(eq(schema.hosts.id, host.id));
+      await owner.patch('hosts', host.id, { status: 'active' });
       expect((await claim(target))?.kind).toBe('digest');
     });
 
@@ -892,10 +900,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     const a = await send(source, target, 'one'),
       b = await send(source, target, 'two');
     const d = (await claim(target))!;
-    await db
-      .update(schema.agentBusMessages)
-      .set({ status: 'expired', expiredAt: new Date().toISOString(), leaseUntil: null })
-      .where(eq(schema.agentBusMessages.id, d.message_id));
+    await owner.patch('agentBusMessages', d.message_id, { status: 'expired', expiredAt: new Date().toISOString(), leaseUntil: null });
     const replacement = (await claim(target))!;
     expect(replacement.kind).toBe('digest');
     expect(replacement.message_id).not.toBe(d.message_id);
@@ -912,10 +917,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     const a = await send(source, target, 'first', { queue });
     const b = await send(source, target, 'second', { queue });
     const first = (await claim(target))!;
-    await db
-      .update(schema.agentBusMessages)
-      .set({ status: 'dead', leaseUntil: null })
-      .where(eq(schema.agentBusMessages.id, first.message_id));
+    await owner.patch('agentBusMessages', first.message_id, { status: 'dead', leaseUntil: null });
     const c = await send(source, target, 'third', { queue });
     const different = await send(source, target, 'different case', {
       queue: { ...queue, coalesce_key: 'watchdog:EXACT:capacity' },
@@ -948,10 +950,7 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     await ack(target, fresh, 'accepted');
     await ack(target, fresh, 'completed');
     const old = await send(source, target, 'old full text');
-    await db
-      .update(schema.agentBusMessages)
-      .set({ createdAt: new Date(Date.now() - 61_000).toISOString() })
-      .where(eq(schema.agentBusMessages.id, old.message.id));
+    await owner.patch('agentBusMessages', old.message.id, { createdAt: new Date(Date.now() - 61_000).toISOString() });
     const digest = (await claim(target))!;
     expect(digest.kind).toBe('digest');
     expect(JSON.parse(digest.content).entries.map((x: { message_id: string }) => x.message_id)).toEqual([

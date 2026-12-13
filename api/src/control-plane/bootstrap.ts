@@ -2,7 +2,6 @@ import { OPEN_HOST_TRANSPORT } from '../services/host-pruning.js';
 import { startWatchdogProgress } from './progress.js';
 import { publishOwnerStateChanges } from '../ws/publisher.js';
 import { trackBoardOwnership } from './state/board-ownership.js';
-import { reconcileWorkflowOwnership } from './state/workflow-ownership.js';
 import type { Pool, PoolConnection } from 'mysql2/promise';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { and, eq, inArray, isNull, isNotNull } from 'drizzle-orm';
@@ -20,9 +19,6 @@ import { ConnectionPresence, bindOwnerPresence } from './presence.js';
 import { trackHostActivity, stopHostActivity } from './state/host-activity.js';
 import { trackSessionActivity, stopSessionActivity, supportsSuspend, SUSPEND_RECOVERY_GRACE_MS } from './state/owner-liveness.js';
 import { ConnectionCredentials } from './credentials.js';
-import { LegacyDrainRegistry, captureLegacyDrainManifest } from './legacy-drain.js';
-import { readLegacyCutoverManifest, filterLegacyCutoverManifest } from './legacy-cutover.js';
-import { join } from 'node:path';
 import { AGENT_MESSAGING_RELAY_TOKEN_SECONDS } from '../services/agent-messaging/constants.js';
 import { hydrateRetentionIndex, bindOwnerRetention, noteExternalReceipt } from '../services/server-retention/owner.js';
 
@@ -80,10 +76,6 @@ export async function createOwnedControlPlane(options: {
   let stopState = () => deadlines.close();
   try {
     const connection = await ownership.acquire();
-    const legacyCutover = await readLegacyCutoverManifest(
-      join(options.env.DATA_ROOT ?? '/app/storage', '.control-plane-legacy-drain.json'),
-      options.env.DB_DATABASE,
-    );
     await runBootMigrations(options.env, { getConnection: async () => migrationConnection(connection) });
     // Boot defaults/checks complete under exclusive ownership, before state is visible.
     await options.prepare?.(drizzle(connection, { schema, mode: 'default' }));
@@ -97,8 +89,8 @@ export async function createOwnedControlPlane(options: {
 
       // Host zero belongs only to in-process inference tasks. Normal startup
       // already holds the shared-store lock, proving the previous API drained
-      // or exited. Remote native tasks and legacy timed grants retain their
-      // separate recovery contracts; a server restart cannot release them.
+      // or exited. Remote native tasks keep their own recovery
+      // contract; a server restart cannot release them.
       const [reconciledProviderTasks] = await db
         .delete(schema.providerAccountSessions)
         .where(
@@ -147,7 +139,6 @@ export async function createOwnedControlPlane(options: {
           ),
         );
       await recoverInterruptedSessions(db, Date.now());
-      await reconcileWorkflowOwnership(db);
       const retention = await hydrateRetentionIndex(db, options.env);
       const state = await hydrateOwnerState(db, { epoch, sequence: 0n }, { keyring: options.keyring });
       return {
@@ -185,18 +176,6 @@ export async function createOwnedControlPlane(options: {
       session: options.env.AGENT_PORTAL_BRIDGE_TTL_SECONDS * 1000,
       relay: AGENT_MESSAGING_RELAY_TOKEN_SECONDS * 1000,
     });
-    const legacyDrain = new LegacyDrainRegistry(
-      runtime,
-      captureLegacyDrainManifest(
-        hydrated.store.snapshot(),
-        Date.now(),
-        legacyCutover ? filterLegacyCutoverManifest(legacyCutover, hydrated.store.snapshot()) : {},
-      ),
-      {
-        session: options.env.AGENT_PORTAL_BRIDGE_TTL_SECONDS * 1000,
-        relay: AGENT_MESSAGING_RELAY_TOKEN_SECONDS * 1000,
-      },
-    );
     bindOwnerRuntime(options.handle, runtime);
     let stopBoard = () => {},
       stopStateEvents = () => {};
@@ -205,7 +184,6 @@ export async function createOwnedControlPlane(options: {
       stopStateEvents();
       stopHostActivity(runtime);
       stopSessionActivity(runtime);
-      legacyDrain.close();
       credentials.close();
       deadlines.close();
       presence.close();
@@ -226,7 +204,6 @@ export async function createOwnedControlPlane(options: {
       deadlines,
       presence,
       credentials,
-      legacyDrain,
       retention: hydrated.retention,
       hydration: hydrated.stats,
       reconciledClaims: hydrated.reconciledClaims,

@@ -86,63 +86,19 @@ describe.skipIf(!config)('retention policy on MySQL', () => {
   it('deletes optional quota history while preserving latest provider readings and usable baselines', async () => {
     const pool=mysql.createPool({...config!,connectionLimit:4}),db=drizzle(pool,{schema,mode:'default'}),keyring=testKeyring();
     const old=new Date(946684800000+Math.floor(Math.random()*86400000)).toISOString(),later='2001-01-01T00:00:00.000Z',now=new Date().toISOString();
-    const accounts:number[]=[],graphs:number[]=[];
+    const accounts:number[]=[];
     let plane:Awaited<ReturnType<typeof createOwnedControlPlane>>|undefined;
     try {
       for(const engine of ['codex','claude']){const [row]=await db.insert(schema.providerAccounts).values({engine,label:randomUUID(),createdAt:now,updatedAt:now}).$returningId();accounts.push(row!.id);}
       await db.insert(schema.chatgptUsageSnapshots).values([{accountId:accounts[0],status:'ok',fetchedAt:old,nextEligibleAt:old,createdAt:old},{accountId:accounts[0],status:'ok',fetchedAt:later,nextEligibleAt:later,createdAt:later},{accountId:accounts[0],status:'error',fetchedAt:now,nextEligibleAt:now,createdAt:now}]);
       await db.insert(schema.claudeUsageSnapshots).values([{accountId:accounts[1],fetchedAt:old,createdAt:old},{accountId:accounts[1],fetchedAt:now,createdAt:now}]);
-      for(const fetchedAt of [old,now]) {
-        const [a]=await db.insert(schema.dashboardGraphQuotaSnapshots).values({fetchedAt,createdAt:fetchedAt}).$returningId();graphs.push(a!.id);
-      }
       plane=await createOwnedControlPlane({pool,handle:db,env:{...loadTestEnv(),DB_DATABASE:String(config!.database)},keyring,error(error){throw error;}});
       for(let i=0;i<5;i++) await mutateOwnerState(plane.runtime,{kind:'test.quota.retention',payload:{},prepare(ctx){ctx.write(async tx=>{await purgeCold(ctx,tx,'quota',{...DEFAULT_SERVER_RETENTION,armed:true});});return null;}});
       expect((await db.select().from(schema.chatgptUsageSnapshots).where(eq(schema.chatgptUsageSnapshots.accountId,accounts[0]!))).map(r=>r.fetchedAt).sort()).toEqual([later,now].sort());
       expect((await db.select().from(schema.claudeUsageSnapshots).where(eq(schema.claudeUsageSnapshots.accountId,accounts[1]!))).map(r=>r.fetchedAt)).toEqual([now]);
-      expect(await db.select().from(schema.dashboardGraphQuotaSnapshots).where(eq(schema.dashboardGraphQuotaSnapshots.id,graphs[0]!))).toHaveLength(0);
-      expect(await db.select().from(schema.dashboardGraphQuotaSnapshots).where(eq(schema.dashboardGraphQuotaSnapshots.id,graphs[1]!))).toHaveLength(1);
     } finally {
       await plane?.close();
       for(const id of accounts) {await db.delete(schema.chatgptUsageSnapshots).where(eq(schema.chatgptUsageSnapshots.accountId,id));await db.delete(schema.claudeUsageSnapshots).where(eq(schema.claudeUsageSnapshots.accountId,id));await db.delete(schema.providerAccounts).where(eq(schema.providerAccounts.id,id));}
-      for(const id of graphs) await db.delete(schema.dashboardGraphQuotaSnapshots).where(eq(schema.dashboardGraphQuotaSnapshots.id,id));
-      await pool.end();
-    }
-  });
-  it('drains legacy dashboard quota history once per owner and keeps a fresh owner able to discover imports', async () => {
-    const pool = mysql.createPool({ ...config!, connectionLimit: 4 });
-    let db = drizzle(pool, { schema, mode: 'default' });
-    const keyring = testKeyring(), env = { ...loadTestEnv(), DB_DATABASE: String(config!.database) };
-    const [previous] = await db.select().from(schema.versions).where(eq(schema.versions.name, RETENTION_POLICY_KEY));
-    const at = new Date(946684800000 + Math.floor(Math.random() * 86400000)).toISOString();
-    let plane: Awaited<ReturnType<typeof createOwnedControlPlane>> | undefined;
-    try {
-      const row = { name: RETENTION_POLICY_KEY, version: JSON.stringify({ ...DEFAULT_SERVER_RETENTION, armed: true }), updatedAt: at };
-      await db.insert(schema.versions).values(row).onDuplicateKeyUpdate({ set: row });
-      const boot = () => createOwnedControlPlane({ pool, handle: db, env, keyring, error(error) { throw error; } });
-      plane = await boot();
-      const tracked = (conn: ReturnType<NonNullable<typeof plane>['ownership']['heldConnection']>) => {
-        const query = vi.spyOn(conn, 'query'), execute = vi.spyOn(conn, 'execute');
-        const firstQuery = query.mock.calls.length, firstExecute = execute.mock.calls.length;
-        return () => [...query.mock.calls.slice(firstQuery), ...execute.mock.calls.slice(firstExecute)].some(([q]) =>
-          /dashboard_graph_quota_snapshots/i.test(typeof q === 'string' ? q : q.sql));
-      };
-      const emptyCalls = tracked(plane.ownership.heldConnection());
-      await runOwnerHistoryRetention(db, plane.runtime, 'quota', env);
-      expect(emptyCalls()).toBe(false);
-      await plane.close();
-      db = drizzle(pool, { schema, mode: 'default' });
-      await db.insert(schema.dashboardGraphQuotaSnapshots).values({ fetchedAt: at, createdAt: at, updatedAt: at });
-      plane = await boot();
-      expect(await runOwnerHistoryRetention(db, plane.runtime, 'quota', env)).toBeGreaterThan(0);
-      expect(await db.select().from(schema.dashboardGraphQuotaSnapshots).where(eq(schema.dashboardGraphQuotaSnapshots.fetchedAt, at))).toHaveLength(0);
-      const drainedCalls = tracked(plane.ownership.heldConnection());
-      await runOwnerHistoryRetention(db, plane.runtime, 'quota', env);
-      expect(drainedCalls()).toBe(false);
-    } finally {
-      await plane?.close();
-      await db.delete(schema.dashboardGraphQuotaSnapshots).where(eq(schema.dashboardGraphQuotaSnapshots.fetchedAt, at));
-      await db.delete(schema.versions).where(eq(schema.versions.name, RETENTION_POLICY_KEY));
-      if (previous) await db.insert(schema.versions).values(previous);
       await pool.end();
     }
   });

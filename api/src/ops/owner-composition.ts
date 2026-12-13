@@ -40,7 +40,7 @@ export async function composeOwnerServices(
   ctx: RouteContext,
   plane: Awaited<ReturnType<typeof createOwnedControlPlane>>,
 ) {
-  const { runtime, presence, legacyDrain } = plane;
+  const { runtime, presence } = plane;
   app.log.info({ rows: plane.hydration.rows, bytes: plane.hydration.metadataBytes, limits: runtime.state.limits }, 'Control plane records loaded into memory');
   const stopLimits = watchOwnerStateLimits(runtime.state, ({ id, percent, text }) =>
     app.log.warn({ limit: id, percent }, `Record limit ${text}`));
@@ -121,19 +121,12 @@ export async function composeOwnerServices(
         bus.notifyPresenceReturn(change.attachment.scope.session_id!),
       ).catch((err) => app.log.error({ err }, 'owner presence notification failed'));
   });
-  const stopLegacy = legacyDrain.subscribe(() => {
-    factRevision++;
-    for (const wake of listeners) wake();
-  });
   bindOwnerMaintenanceCommands(ctx.db, {
     retention: plane.retention,
     facts: {
-      relayConnected: (id) => presence.hasRelay(id),
       heldWorkGoneAt: (snapshot, message) => heldWorkGoneAt(runtime, snapshot, message),
-      sessionConnected: (id, generation) =>
-        presence.hasSession(id, generation) || legacyDrain.session(id, generation),
-      receiverConnected: (id, generation, receiver) =>
-        presence.hasReceiver(id, generation, receiver) || legacyDrain.receiver(id, generation, receiver),
+      sessionConnected: (id, generation) => presence.hasSession(id, generation),
+      receiverConnected: (id, generation, receiver) => presence.hasReceiver(id, generation, receiver),
       revision: () => String(factRevision),
       conferenceHasPendingDeliveries: (id) => conferenceHasOwnedDeliveries(runtime.state.snapshot(), id),
     },
@@ -187,7 +180,6 @@ export async function composeOwnerServices(
   app.addHook('onClose', async () => {
     stopMedia();
     stopPresence();
-    stopLegacy();
     listeners.clear();
     await outbox.close();
     await flushGatewayKeyUsage(runtime);

@@ -25,7 +25,7 @@ type daemonDeadline struct {
 
 // daemonHostID is the host record of the signed config, 0 while none is readable.
 func daemonHostID() int64 {
-	_, seed, err := loadDaemonConfigs()
+	_, seed, err := workerLoadConfigs()
 	if err != nil || seed == nil {
 		return 0
 	}

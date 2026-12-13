@@ -3,7 +3,6 @@ import {
   daemonSessionWakeOnly,
   ownedDaemonTakes,
 } from '../../services/host-daemon/standing.js';
-import { legacyDrainFor } from '../legacy-drain.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { agentBusRelays, type Host } from '../../db/schema.js';
 import {
@@ -12,14 +11,13 @@ import {
   UnauthorizedError,
   ServiceUnavailableError,
 } from '../../http/errors.js';
-import { sha256 } from '../../security/hash.js';
 import { hostAuthFingerprint, safeHashEqual } from '../../services/agent-messaging/internals.js';
 import {
   normalizeRequiredText,
   normalizeUuid,
   jsonRecord,
 } from '../../services/agent-messaging/normalize.js';
-import { daemonAccepting, daemonResidentFor } from '../../services/host-daemon/policy.js';
+import { daemonExecutionEnabled, daemonResidentFor } from '../../services/host-daemon/policy.js';
 import { activeHostEngines } from '../../services/host-engine-policy.js';
 import { AGENT_MESSAGING_RELAY_TOKEN_SECONDS } from '../../services/agent-messaging/constants.js';
 import { wsPublisher } from '../../ws/publisher.js';
@@ -36,6 +34,7 @@ import { relayHolderGoneAt } from '../state/owner-liveness.js';
 import { stageUpdate } from '../state/rows.js';
 import { ownedCredentialDeadline } from '../credentials.js';
 import type { Engine } from '../../util/engine.js';
+import { sha256Hex } from '../../security/hash.js';
 
 function gate(
   snapshot: OwnerStateSnapshot,
@@ -47,7 +46,7 @@ function gate(
   const daemon = snapshot.daemons.get(hostId),
     isDaemon = jsonRecord(capabilities)?.host_daemon === true;
   if (isDaemon) {
-    if (daemon && daemonAccepting(daemon.settings) && username === daemon.settings.username + ':daemon')
+    if (daemon && daemonExecutionEnabled(daemon.settings) && username === daemon.settings.username + ':daemon')
       return;
     if (
       draining &&
@@ -67,7 +66,7 @@ function gate(
     throw new ForbiddenError('Daemon relay is not enabled');
   }
   if (!daemon || !daemonResidentFor(daemon.settings, username))
-    throw new ServiceUnavailableError('Persistent relay is not enabled', 'agent_messaging_not_persistent');
+    throw new ServiceUnavailableError('Agent relays run only on persistent hosts', 'agent_messaging_relay_not_persistent');
 }
 function held(snapshot: OwnerStateSnapshot, id: string, generation: number) {
   return snapshot.messages
@@ -116,13 +115,12 @@ export async function registerOwnedRelay(
       if (existing && existing.instanceId !== instanceId && held(s, existing.id, existing.generation)) {
         // Owner maintenance settles the predecessor's held work once its exact
         // process has been detached for the reconnect grace; name that moment.
-        // Null when any held claim stays protected (live legacy drain).
         const leaseOwner = `relay:${existing.id}:${existing.generation}`;
         const settles = s.messages
           .all()
           .filter((m) => m.leaseOwner === leaseOwner && ['leased', 'accepted'].includes(m.status))
           .reduce<number | null>((latest, m) => {
-            const at = relayHolderGoneAt(owner, s, leaseOwner, m.ownerInstanceId, m.claimId);
+            const at = relayHolderGoneAt(owner, s, leaseOwner, m.ownerInstanceId);
             return latest === null || at === null ? null : Math.max(latest, at);
           }, -Infinity);
         throw new ConflictError(
@@ -152,7 +150,7 @@ export async function registerOwnedRelay(
         username,
         instanceId,
         generation,
-        tokenHash: sha256(token),
+        tokenHash: sha256Hex(token),
         tokenExpiresAt: expiresAt,
         hostAuthFingerprint: fingerprint,
         wrapperVersion,
@@ -189,7 +187,6 @@ export async function registerOwnedRelay(
 }
 export function heartbeatOwnedRelay(owner: OwnerRuntime, id: string, token: string) {
   owner.assertOwner();
-  legacyDrainFor(owner)?.renew('relay', id, token);
   const s = owner.state.snapshot(),
     { relay } = ownedRelay(s, id, token);
   gate(s, relay.hostId, relay.username, relay.capabilities, true);

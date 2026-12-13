@@ -1,8 +1,5 @@
 import { claimOwnedDelivery } from '../../../src/services/agent-messaging/owned-claim.js';
-import {
-  acceptOwnedClaudeTurnProof,
-  ownedClaudeTurnIdle,
-} from '../../../src/control-plane/state/receiver-turn-proof.js';
+import { acceptOwnedClaudeTurnProof } from '../../../src/control-plane/state/receiver-turn-proof.js';
 import { ConnectionCredentials } from '../../../src/control-plane/credentials.js';
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,10 +9,11 @@ import type { OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
 import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
 import { bindOwnerPresence, ConnectionPresence } from '../../../src/control-plane/presence.js';
 import { OwnerStateProvider } from '../../../src/control-plane/streams/provider.js';
-import { StreamAuthorization, sha256 } from '../../../src/control-plane/streams/authorization.js';
+import { StreamAuthorization } from '../../../src/control-plane/streams/authorization.js';
 import { ControlStateStreams, type StateFrame } from '../../../src/control-plane/protocol.js';
 import type { Host } from '../../../src/db/schema.js';
 import { schedulePolicy, watchdogPolicy } from '../../../src/control-plane/streams/policies.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -46,8 +44,8 @@ function harness(extra: StateSeed = {}) {
     engine: 'codex',
     bindingGeneration: 3,
     agentBusAddressId: address,
-    bridgeTokenHash: sha256('bridge'),
-    hostAuthFingerprint: sha256('fixture'),
+    bridgeTokenHash: sha256Hex('bridge'),
+    hostAuthFingerprint: sha256Hex('fixture'),
     bridgeExpiresAt: new Date(Date.now() + 600000).toISOString(),
     expiresAt: null,
     endedAt: null,
@@ -526,9 +524,7 @@ describe('owner state projections', () => {
     expect(h.execute).not.toHaveBeenCalled();
     changed.mockClear();
     proof('idle', 3);
-    expect(ownedClaudeTurnIdle(h.runtime, h.state.snapshot(), h.state.snapshot().sessions.get(h.id)!)).toBe(
-      true,
-    );
+    expect(h.state.snapshot().sessions.get(h.id)!.activity).toMatchObject({ turn_proof: { state: 'idle', sequence: 3 } });
     expect((p.snapshot() as { work_revision: string }).work_revision).not.toBe(before);
     expect(changed).toHaveBeenCalledTimes(1);
     expect(h.execute).not.toHaveBeenCalled();

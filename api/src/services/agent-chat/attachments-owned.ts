@@ -16,6 +16,7 @@ import { ownedWorkflowRunGroup } from '../workflow-run-group.js';
 import { attachmentCreateSchema, CHAT_LIMITS, decodeAttachmentChunk } from './contracts.js';
 import type { ChatAttachments } from './attachments.js';
 import type { EffectHandler } from '../../control-plane/outbox.js';
+import { sha256Hex } from '../../security/hash.js';
 
 export function attachmentConversation(state: OwnerStateSnapshot, id: string) {
   return state.table('hostDaemonPortalBindings').get(id)?.daemonSessionId ?? id;
@@ -147,7 +148,7 @@ export class OwnedChatAttachments {
         id,
         offset,
         size: bytes.length,
-        digest: createHash('sha256').update(bytes).digest('hex'),
+        digest: sha256Hex(bytes),
       },
       authorize: (s) => authority(s, identity.id, identity.owner),
       prepare: async (ctx) => {

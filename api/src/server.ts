@@ -13,8 +13,7 @@ import { acquireStorageOwnership } from './control-plane/storage-owner.js';
 import { composeOwnerServices } from './ops/owner-composition.js';
 import { startChatGptUsageWorker } from './ops/chatgpt-usage-worker.js';
 import { Keyring } from './security/keyring.js';
-import { runBootChecks } from './ops/boot-checks.js';
-import { retireManagedContextRow } from './ops/retire-context-skill.js';
+import { recordBootObservations, runBootChecks } from './ops/boot-checks.js';
 import { ensureAdvisorHost } from './ops/ensure-advisor-host.js';
 import { ensureExternalHost } from './ops/ensure-external-host.js';
 import { loadExternalRoomIndex } from './services/external-clients/room-index.js';
@@ -35,7 +34,6 @@ import { startClaudeUsageReadWorker } from './ops/claude-usage-read-worker.js';
 import { startProviderCreditProbeWorker } from './ops/provider-credit-probe-worker.js';
 import { attachShutdown } from './ops/shutdown.js';
 import { initTracing, shutdownTracing } from './observability/tracing.js';
-import { MattPocockSkillsService } from './services/mattpocock-skills.js';
 
 import { envelopePlugin } from './http/plugins/envelope.js';
 import { generateRequestId, requestIdPlugin } from './http/plugins/request-id.js';
@@ -69,27 +67,9 @@ export async function buildServer() {
     prepare: async held => {
       const db = held as unknown as import('./db/client.js').Database;
 
-  // This callback runs after migrations, under exclusive ownership and before hydration.
-  const agentPolicy = await ensureAgentPolicy(db);
-  if (agentPolicy.status === 'created_default' || agentPolicy.status === 'converted_v55') {
-    console.warn(`[boot] agent policy ${agentPolicy.status} as version ${agentPolicy.version_id ?? 'unknown'}`);
-  }
+  // This callback runs after migrations, under exclusive ownership and before
+  // hydration. No owner is bound yet: only plain SQL belongs here.
   await runBootChecks(env, db);
-  // Must run before the first /skills request of this process: `context` is no
-  // longer served as a managed skill, so any surviving legacy row would stop
-  // being shadowed and start being handed to the fleet. Idempotent, and a
-  // failure must not keep the whole API down over one stale row — but it does
-  // need to be loud, because the failure mode is silently serving stale doctrine.
-  await retireManagedContextRow(db)
-    .then((outcome) => {
-      if (outcome.reason === 'tombstoned') console.warn('[boot] retired legacy #context skill row');
-      else if (outcome.reason === 'left_alone') {
-        console.warn('[boot] a non-legacy `context` skill row exists and is now served; verify this is intended');
-      }
-    })
-    .catch((err) => {
-      console.warn(`[boot] could not retire legacy #context skill row: ${String(err)}`);
-    });
   // The Fleet Advisor's server-owned host. A failure only disables the
   // advisor, never the API.
   await ensureAdvisorHost(db, env, keyring)
@@ -133,6 +113,9 @@ export async function buildServer() {
   ownerLogger.app = app;
   app.decorate('controlPlane', plane);
   try {
+  const policyVersion = await ensureAgentPolicy(db);
+  if (policyVersion !== null) app.log.warn({ version_id: policyVersion }, 'stored the default agent policy');
+  await recordBootObservations(env, db);
   await composeOwnerServices(app, { db, env, keyring }, plane);
   // Decorate shared infrastructure so route modules can find it.
   app.decorate('db', db);
@@ -159,7 +142,7 @@ export async function buildServer() {
   await registerWsServer(app, env, db);
   startAuthVerificationWorker(app, env, db, keyring);
   startAuthRetentionWorker(app, db);
-  startMattPocockSkillsWorker(app, new MattPocockSkillsService(db), db);
+  startMattPocockSkillsWorker(app, db);
   startAgentPortalWorker(app, db, env, keyring);
   startSchedulesWorker(app, db, keyring);
   startQuotaWorker(app, db, env, keyring);

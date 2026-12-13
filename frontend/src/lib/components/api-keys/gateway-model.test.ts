@@ -4,7 +4,7 @@ import type { ApiBackendEngine, ApiSurfaceRow } from "../../api/types";
 
 const mod: string = "./gateway-model.ts";
 const {
-  ANSWER_OPTIONS, GATEWAY_SURFACES, answerOf, answeredByLabel, effectiveRoute, keyAdminPath, keyApiLabel, keySurface,
+  ANSWER_OPTIONS, GATEWAY_SURFACES, answerOf, answeredByLabel, effectiveRoute, keyApiLabel, keySurface,
   routeEngine, routeOf, routingErrorText, surfaceKeys, surfaceStatus,
   choiceLabel, choiceValue, keyChoice, keyChoicePatch, keyFallbackPatch, menuProviderKeys, parseChoiceValue, startsBilling,
   surfaceChoice, surfaceChoiceSteps,
@@ -28,7 +28,6 @@ describe("gateway model", () => {
     ]);
     assert.equal(keySurface("claude"), "anthropic");
     assert.equal(surfaceKeys("anthropic"), "claude");
-    assert.equal(keyAdminPath("kimi"), "/admin/kimi");
     assert.equal(keyApiLabel("claude"), "Anthropic");
   });
 

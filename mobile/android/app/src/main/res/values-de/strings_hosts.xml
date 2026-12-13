@@ -24,7 +24,6 @@
     <string name="hosts_reason_messaging_disabled">Agent-Nachrichten sind abgeschaltet</string>
     <string name="hosts_reason_access_blocked">Zugriff gesperrt</string>
     <string name="hosts_reason_installing">Wird installiert</string>
-    <string name="hosts_reason_migrating">Aktualisierung läuft</string>
     <string name="hosts_reason_heartbeat_expired">Kein Kontakt</string>
     <string name="hosts_reason_reconnecting">Verbindet neu</string>
     <string name="hosts_reason_user_mismatch">Falsches Benutzerkonto</string>
@@ -39,7 +38,6 @@
     <string name="hosts_repair_messaging_disabled">Agent-Nachrichten oder die API sind auf dem Server abgeschaltet. In der Konsole wieder einschalten.</string>
     <string name="hosts_repair_access_blocked">Der Host ist deaktiviert oder gesperrt. In der Konsole wieder aktivieren.</string>
     <string name="hosts_repair_installing">Der Host-Dienst wird installiert. Starts gehen, sobald er sich meldet.</string>
-    <string name="hosts_repair_migrating">Der Host-Dienst wechselt auf eine neue Version. Danach gehen Starts wieder.</string>
     <string name="hosts_repair_heartbeat_expired">Der Host hat sich nicht gemeldet. Prüfe, ob er läuft und online ist.</string>
     <string name="hosts_repair_reconnecting">Der Host-Dienst hat die Verbindung verloren und verbindet neu. Hält das an, prüfe das Netz des Hosts.</string>
     <string name="hosts_repair_user_mismatch">Der Host-Dienst läuft unter einem anderen Benutzer als eingestellt. Hol dir in der Konsole einen neuen Installationsbefehl und führe ihn als richtiger Benutzer aus.</string>

@@ -1,5 +1,3 @@
-import { stageEmulation, recordEmulation } from './quota-emulation.js';
-import { sameQuotaObservation, stageClaudeQuota } from '../control-plane/state/quota.js';
 /**
  * Claude usage service — dashboard-parity counterpart to `chatgpt-usage.ts`,
  * but PUSH instead of PULL: the server never holds or calls out with a
@@ -16,11 +14,11 @@ import { sameQuotaObservation, stageClaudeQuota } from '../control-plane/state/q
  * (operator request, 2026-11-29). Neither refreshes or runs inference, and
  * nothing polls on an interval.
  */
-
-import { desc, eq, gte, lte, and, isNull } from 'drizzle-orm';
+import { stageEmulation } from './quota-emulation.js';
+import { sameQuotaObservation, stageClaudeQuota } from '../control-plane/state/quota.js';
 import type { Database } from '../db/client.js';
 import { claudeUsageSnapshots } from '../db/schema.js';
-import { isoOffsetSeconds, nowIso } from '../util/timestamp.js';
+import { isoOffsetSeconds } from '../util/timestamp.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
 
 type ClaudeSnapshotRow = typeof claudeUsageSnapshots.$inferSelect;
@@ -129,6 +127,11 @@ interface StoredWindow {
  */
 const confirmations = new Map<string, { reset: number; percent: number; at: number }>();
 
+/** Drops what this process remembers about confirmations, as a restart does. */
+export function forgetClaudeReadingConfirmations(): void {
+  confirmations.clear();
+}
+
 /**
  * Merges one reported window into the account's stored one. Several sessions
  * report for one account and each relays the figure of its own last response,
@@ -146,11 +149,6 @@ const confirmations = new Map<string, { reset: number; percent: number; at: numb
  *   resets that both lie ahead cannot be ordered: an account's windows do not
  *   overlap, so the later reset is not evidence of being newer.
  */
-/** Drops what this process remembers about confirmations, as a restart does. */
-export function forgetClaudeReadingConfirmations(): void {
-  confirmations.clear();
-}
-
 function mergeWindow(
   key: string,
   reported: StoredWindow,
@@ -189,28 +187,15 @@ export class ClaudeUsageService {
 
   async latest(): Promise<ClaudeSnapshotRow | null> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      return (
-        owner.state
-          .snapshot()
-          .table('claudeUsageSnapshots')
-          .all()
-          .filter((row) => row.accountId === (this.accountId ?? null))
-          .sort((a, b) => b.fetchedAt.localeCompare(a.fetchedAt) || b.id - a.id)[0] ?? null
-      );
-    }
-    const rows = await this.db
-      .select()
-      .from(claudeUsageSnapshots)
-      .where(
-        this.accountId === undefined
-          ? isNull(claudeUsageSnapshots.accountId)
-          : eq(claudeUsageSnapshots.accountId, this.accountId),
-      )
-      .orderBy(desc(claudeUsageSnapshots.fetchedAt), desc(claudeUsageSnapshots.id))
-      .limit(1);
-    return rows[0] ?? null;
+    owner.assertOwner();
+    return (
+      owner.state
+        .snapshot()
+        .table('claudeUsageSnapshots')
+        .all()
+        .filter((row) => row.accountId === (this.accountId ?? null))
+        .sort((a, b) => b.fetchedAt.localeCompare(a.fetchedAt) || b.id - a.id)[0] ?? null
+    );
   }
 
   /**
@@ -258,128 +243,52 @@ export class ClaudeUsageService {
       values.sevenDayResetsAt = weekly.resetsAt;
     };
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      let stored!: ClaudeSnapshotRow;
-      await mutateOwnerState(owner, {
-        kind: 'usage.claude.report',
-        payload: {
-          accountId: values.accountId ?? null,
-          hostId: values.hostId ?? null,
-          fiveHourUsedPercent,
-          sevenDayUsedPercent,
-          at: now,
-        },
-        prepare(ctx) {
-          const prior = ctx.snapshot
-            .table('claudeUsageSnapshots')
-            .by('accountId', values.accountId ?? null)
-            .slice()
-            .sort((a, b) => b.id - a.id)[0];
-          merge(prior);
-          stageEmulation(ctx, 'claude', values);
-          if (
-            prior &&
-            prior.createdAt.slice(0, 10) === now.slice(0, 10) &&
-            sameQuotaObservation(prior, values)
-          ) {
-            stored = { ...prior, ...values, id: prior.id, createdAt: prior.createdAt } as ClaudeSnapshotRow;
-            ctx.draft.upsert('claudeUsageSnapshots', stored);
-            return () => stored as unknown as import('../control-plane/commands.js').Json;
-          }
-          ctx.write(async (tx) => {
-            const [inserted] = await tx.insert(claudeUsageSnapshots).values(values);
-            stored = {
-              ...values,
-              id: Number(inserted.insertId),
-              accountId: values.accountId ?? null,
-              hostId: values.hostId ?? null,
-              source: values.source ?? 'statusline',
-              fiveHourUsedPercent: values.fiveHourUsedPercent ?? null,
-              fiveHourResetsAt: values.fiveHourResetsAt ?? null,
-              sevenDayUsedPercent: values.sevenDayUsedPercent ?? null,
-              sevenDayResetsAt: values.sevenDayResetsAt ?? null,
-            } as ClaudeSnapshotRow;
-            // Quota semantics need both latest arrival and latest observed time.
-            stageClaudeQuota(ctx.draft, stored);
-          });
+    let stored!: ClaudeSnapshotRow;
+    await mutateOwnerState(owner, {
+      kind: 'usage.claude.report',
+      payload: {
+        accountId: values.accountId ?? null,
+        hostId: values.hostId ?? null,
+        fiveHourUsedPercent,
+        sevenDayUsedPercent,
+        at: now,
+      },
+      prepare(ctx) {
+        const prior = ctx.snapshot
+          .table('claudeUsageSnapshots')
+          .by('accountId', values.accountId ?? null)
+          .slice()
+          .sort((a, b) => b.id - a.id)[0];
+        merge(prior);
+        stageEmulation(ctx, 'claude', values);
+        if (
+          prior &&
+          prior.createdAt.slice(0, 10) === now.slice(0, 10) &&
+          sameQuotaObservation(prior, values)
+        ) {
+          stored = { ...prior, ...values, id: prior.id, createdAt: prior.createdAt } as ClaudeSnapshotRow;
+          ctx.draft.upsert('claudeUsageSnapshots', stored);
           return () => stored as unknown as import('../control-plane/commands.js').Json;
-        },
-      });
-      return stored;
-    }
-    merge(
-      (
-        await this.db
-          .select()
-          .from(claudeUsageSnapshots)
-          .where(
-            values.accountId == null
-              ? isNull(claudeUsageSnapshots.accountId)
-              : eq(claudeUsageSnapshots.accountId, values.accountId),
-          )
-          .orderBy(desc(claudeUsageSnapshots.id))
-          .limit(1)
-      )[0],
-    );
-    const result = await this.db.insert(claudeUsageSnapshots).values(values);
-    const insertId = (result as unknown as [{ insertId?: number }])[0]?.insertId;
-    if (typeof insertId === 'number' && insertId > 0) {
-      const rows = await this.db
-        .select()
-        .from(claudeUsageSnapshots)
-        .where(eq(claudeUsageSnapshots.id, insertId))
-        .limit(1);
-      if (rows[0]) { await recordEmulation(this.db, 'claude', rows[0]); return rows[0]; }
-    }
-    return this.latest();
-  }
-
-  async history(params: { days?: number; from?: string | null; until?: string | null }): Promise<{
-    days: number;
-    from: string;
-    until: string;
-    series: Array<{ key: string; label: string; points: Array<{ ts: string; value: number }> }>;
-  }> {
-    const days = Math.max(1, Math.min(365, params.days ?? 60));
-    const fromIso = params.from ?? isoOffsetSeconds(-days * 86400);
-    const untilIso = params.until ?? nowIso();
-    const rows = await this.db
-      .select({
-        fetchedAt: claudeUsageSnapshots.fetchedAt,
-        fiveHourUsedPercent: claudeUsageSnapshots.fiveHourUsedPercent,
-        sevenDayUsedPercent: claudeUsageSnapshots.sevenDayUsedPercent,
-      })
-      .from(claudeUsageSnapshots)
-      .where(
-        and(
-          gte(claudeUsageSnapshots.fetchedAt, fromIso),
-          lte(claudeUsageSnapshots.fetchedAt, untilIso),
-          this.accountId === undefined
-            ? isNull(claudeUsageSnapshots.accountId)
-            : eq(claudeUsageSnapshots.accountId, this.accountId),
-        ),
-      )
-      .orderBy(claudeUsageSnapshots.fetchedAt);
-
-    const fiveHour: Array<{ ts: string; value: number }> = [];
-    const sevenDay: Array<{ ts: string; value: number }> = [];
-    for (const row of rows) {
-      if (typeof row.fiveHourUsedPercent === 'number') {
-        fiveHour.push({ ts: row.fetchedAt, value: row.fiveHourUsedPercent });
-      }
-      if (typeof row.sevenDayUsedPercent === 'number') {
-        sevenDay.push({ ts: row.fetchedAt, value: row.sevenDayUsedPercent });
-      }
-    }
-
-    return {
-      days,
-      from: fromIso,
-      until: untilIso,
-      series: [
-        { key: 'five_hour', label: '5-hour window', points: fiveHour },
-        { key: 'seven_day', label: 'Weekly window', points: sevenDay },
-      ],
-    };
+        }
+        ctx.write(async (tx) => {
+          const [inserted] = await tx.insert(claudeUsageSnapshots).values(values);
+          stored = {
+            ...values,
+            id: Number(inserted.insertId),
+            accountId: values.accountId ?? null,
+            hostId: values.hostId ?? null,
+            source: values.source ?? 'statusline',
+            fiveHourUsedPercent: values.fiveHourUsedPercent ?? null,
+            fiveHourResetsAt: values.fiveHourResetsAt ?? null,
+            sevenDayUsedPercent: values.sevenDayUsedPercent ?? null,
+            sevenDayResetsAt: values.sevenDayResetsAt ?? null,
+          } as ClaudeSnapshotRow;
+          // Quota semantics need both latest arrival and latest observed time.
+          stageClaudeQuota(ctx.draft, stored);
+        });
+        return () => stored as unknown as import('../control-plane/commands.js').Json;
+      },
+    });
+    return stored;
   }
 }

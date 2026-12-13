@@ -1,9 +1,8 @@
-import { stageEmulation, recordEmulation } from './quota-emulation.js';
+import { stageEmulation } from './quota-emulation.js';
 import { sameQuotaObservation } from '../control-plane/state/quota.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
-import { and, eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { grokUsageSnapshots, providerAccounts } from '../db/schema.js';
+import { grokUsageSnapshots } from '../db/schema.js';
 import { isRfc3339 } from '../util/timestamp.js';
 import { readFleetEngineState } from './engine-switch.js';
 import { selectGrokCredential, GROK_AUTH_TARGET } from './grok-auth.js';
@@ -131,15 +130,7 @@ export function grokUsageAuthFields(
 
 export async function readGrokUsage(reader: Pick<Database, 'select'>, accountId: number) {
   const owner = ownerRuntimeFor(reader);
-  const row = owner
-    ? (owner.assertOwner(), owner.state.snapshot().table('grokUsageSnapshots').get(accountId))
-    : (
-        await reader
-          .select()
-          .from(grokUsageSnapshots)
-          .where(eq(grokUsageSnapshots.accountId, accountId))
-          .limit(1)
-      )[0];
+  const row = (owner.assertOwner(), owner.state.snapshot().table('grokUsageSnapshots').get(accountId));
   const now = Date.now();
   const window: GrokUsageWindow | null =
     row?.usedPercent == null
@@ -189,30 +180,11 @@ export interface UsageRefreshResult {
 export class GrokUsageService {
   constructor(private readonly deps: GrokUsageDeps) {}
 
-  async refreshEnabled(): Promise<void> {
-    if (!(await readFleetEngineState(this.deps.db, { fresh: true })).grok) return;
-    const owner = ownerRuntimeFor(this.deps.db);
-    const accounts = owner
-      ? owner.state
-          .snapshot()
-          .accounts.all()
-          .filter((a) => a.engine === 'grok' && a.state === 'enabled')
-      : await this.deps.db
-          .select()
-          .from(providerAccounts)
-          .where(and(eq(providerAccounts.engine, 'grok'), eq(providerAccounts.state, 'enabled')));
-    for (const account of accounts) {
-      if (!account.mergedIntoAccountId) await this.refreshAccount(account.id);
-    }
-  }
-
   private async eligible(accountId: number): Promise<boolean> {
     const db = this.deps.db;
-    if (!(await readFleetEngineState(db, { fresh: true })).grok) return false;
+    if (!(await readFleetEngineState(db)).grok) return false;
     const owner = ownerRuntimeFor(db);
-    const account = owner
-      ? owner.state.snapshot().accounts.get(accountId)
-      : (await db.select().from(providerAccounts).where(eq(providerAccounts.id, accountId)).limit(1))[0];
+    const account = owner.state.snapshot().accounts.get(accountId);
     return (
       !!account && account.engine === 'grok' && account.state === 'enabled' && !account.mergedIntoAccountId
     );
@@ -226,15 +198,7 @@ export class GrokUsageService {
     const { db, authOwner } = this.deps;
     if (!(await this.eligible(accountId))) return { checked: false, errorCode: 'not_eligible' };
     const owner = ownerRuntimeFor(db);
-    const previous = owner
-      ? owner.state.snapshot().table('grokUsageSnapshots').get(accountId)
-      : (
-          await db
-            .select()
-            .from(grokUsageSnapshots)
-            .where(eq(grokUsageSnapshots.accountId, accountId))
-            .limit(1)
-        )[0];
+    const previous = owner.state.snapshot().table('grokUsageSnapshots').get(accountId);
     if (!opts.force && previous && Date.now() - Date.parse(previous.checkedAt) < GROK_USAGE_INTERVAL_MS)
       return { checked: false, errorCode: 'recently_checked' };
     let window: GrokUsageWindow | null = null;
@@ -311,55 +275,47 @@ export class GrokUsageService {
         : {}),
     };
     let changed = true;
-    if (owner) {
-      await mutateOwnerState(owner, {
-        kind: 'provider.grok.usage',
-        payload: { accountId, checkedAt },
-        prepare(context) {
-          const account = context.snapshot.accounts.get(accountId);
-          if (
-            !account ||
-            account.engine !== 'grok' ||
-            account.state !== 'enabled' ||
-            account.mergedIntoAccountId ||
-            ['1', 'true', 'yes', 'on'].includes(context.snapshot.setting('grok_engine_disabled') ?? '')
-          )
-            return null;
-          const old = context.snapshot.table('grokUsageSnapshots').get(accountId);
-          if (old && old.checkedAt > checkedAt) return null;
-          const row = {
-            accountId,
-            usedPercent: null,
-            periodType: null,
-            periodStartsAt: null,
-            periodResetsAt: null,
-            shared: null,
-            fetchedAt: null,
-            planName: null,
-            planFetchedAt: null,
-            ...old,
-            ...values,
-          };
-          stageEmulation(context, 'grok', row);
-          if (old && sameQuotaObservation(old, row)) {
-            changed = false;
-            context.draft.upsert('grokUsageSnapshots', row);
-            return null;
-          }
-          context.write(async (tx) => {
-            await tx.insert(grokUsageSnapshots).values(row).onDuplicateKeyUpdate({ set: values });
-          });
+    await mutateOwnerState(owner, {
+      kind: 'provider.grok.usage',
+      payload: { accountId, checkedAt },
+      prepare(context) {
+        const account = context.snapshot.accounts.get(accountId);
+        if (
+          !account ||
+          account.engine !== 'grok' ||
+          account.state !== 'enabled' ||
+          account.mergedIntoAccountId ||
+          ['1', 'true', 'yes', 'on'].includes(context.snapshot.setting('grok_engine_disabled') ?? '')
+        )
+          return null;
+        const old = context.snapshot.table('grokUsageSnapshots').get(accountId);
+        if (old && old.checkedAt > checkedAt) return null;
+        const row = {
+          accountId,
+          usedPercent: null,
+          periodType: null,
+          periodStartsAt: null,
+          periodResetsAt: null,
+          shared: null,
+          fetchedAt: null,
+          planName: null,
+          planFetchedAt: null,
+          ...old,
+          ...values,
+        };
+        stageEmulation(context, 'grok', row);
+        if (old && sameQuotaObservation(old, row)) {
+          changed = false;
           context.draft.upsert('grokUsageSnapshots', row);
           return null;
-        },
-      });
-    } else {
-      await db
-        .insert(grokUsageSnapshots)
-        .values({ accountId, ...values })
-        .onDuplicateKeyUpdate({ set: values });
-      await recordEmulation(db, 'grok', { accountId, ...values });
-    }
+        }
+        context.write(async (tx) => {
+          await tx.insert(grokUsageSnapshots).values(row).onDuplicateKeyUpdate({ set: values });
+        });
+        context.draft.upsert('grokUsageSnapshots', row);
+        return null;
+      },
+    });
     if (changed) wsPublisher.publish('accounts.updated', { account_id: accountId });
     // A reading of a new billing period ends the account's exhaustion marker
     // (a provider refusal recorded by quota-continue); the policy worker

@@ -1,7 +1,7 @@
 import Fastify from 'fastify';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { eq, inArray, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   agentBusAddresses,
   agentEvents,
@@ -18,8 +18,9 @@ import { encrypt } from '../../../src/security/secret-box.js';
 import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
 import type { AgentDiscoveryFilters } from '../../../src/services/agent-messaging/discovery.js';
 import type { WorkspaceInput } from '../../../src/services/agent-messaging/workspace.js';
-import { nowIso, isoOffsetSeconds } from '../../../src/util/timestamp.js';
+import { nowIso } from '../../../src/util/timestamp.js';
 import { getTestDb } from '../../helpers/test-db.js';
+import { messagingOwner, type MessagingOwner } from '../../helpers/messaging-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
 const handle = await getTestDb();
@@ -40,6 +41,7 @@ describe.skipIf(!handle)('directory, checkout and project discovery on MySQL', {
   const db = handle?.db;
   const testHosts: (typeof hosts.$inferSelect)[] = [];
   let service: AgentMessagingService;
+  let owner: MessagingOwner;
   async function cleanup() {
     if (!testHosts.length) return;
     const hostIds = testHosts.map((h) => h.id);
@@ -70,7 +72,6 @@ describe.skipIf(!handle)('directory, checkout and project discovery on MySQL', {
       connection.release();
     }
     await runMigrations(handle!.pool);
-    service = new AgentMessagingService(db!, loadTestEnv(), testKeyring());
     for (let i = 0; i < 2; i++) {
       const fqdn = `ztest-discovery-${randomUUID()}.example`;
       await db!
@@ -90,7 +91,12 @@ describe.skipIf(!handle)('directory, checkout and project discovery on MySQL', {
       sql`INSERT INTO versions (name,version,updated_at) VALUES ('agent_messaging_enabled','1',${nowIso()}) ON DUPLICATE KEY UPDATE version='1'`,
     );
   }, 120_000);
-  beforeEach(cleanup);
+  beforeEach(async () => {
+    await cleanup();
+    owner = await messagingOwner(db!);
+    service = owner.connect(new AgentMessagingService(owner.db, loadTestEnv(), testKeyring()));
+  });
+  afterEach(() => owner.close());
   afterAll(async () => {
     await cleanup();
     if (testHosts.length)
@@ -179,7 +185,7 @@ describe.skipIf(!handle)('directory, checkout and project discovery on MySQL', {
     const local = await launch();
     const remote = await launch(workspace(), testHosts[1]);
     // Stored fqdns are only trimmed at registration; the filter normalizes both sides.
-    await db!.update(hosts).set({ fqdn: `${testHosts[1]!.fqdn.toUpperCase()}.` }).where(eq(hosts.id, testHosts[1]!.id));
+    await owner.patch('hosts', testHosts[1]!.id, { fqdn: `${testHosts[1]!.fqdn.toUpperCase()}.` });
     try {
       const remoteFqdn = testHosts[1]!.fqdn;
       expect((await list(caller, { fqdns: [remoteFqdn] })).addresses.map((p) => p.address)).toEqual([remote.address.address]);
@@ -190,7 +196,7 @@ describe.skipIf(!handle)('directory, checkout and project discovery on MySQL', {
       expect((await list(caller, { scope: 'checkout', fqdns: [remoteFqdn] })).total).toBe(0);
       await expect(list(caller, { fqdns: ['.'] })).rejects.toMatchObject({ name: 'ValidationError' });
     } finally {
-      await db!.update(hosts).set({ fqdn: testHosts[1]!.fqdn }).where(eq(hosts.id, testHosts[1]!.id));
+      await owner.patch('hosts', testHosts[1]!.id, { fqdn: testHosts[1]!.fqdn });
     }
   });
 
@@ -201,8 +207,7 @@ describe.skipIf(!handle)('directory, checkout and project discovery on MySQL', {
     const stale = await launch(workspace('/repo/docs'), testHosts[0], 'grok');
     await launch(workspace('/linked', '/linked', '/repo/.git', ''), testHosts[0], 'grok');
     await launch(workspace(), testHosts[1]);
-    await db!.update(agentSessions).set({ heartbeatAt: isoOffsetSeconds(-3600) })
-      .where(eq(agentSessions.id, stale.input.sessionId));
+    owner.detach(stale.input.sessionId);
     const first = await list(caller, { scope: 'checkout', includeOffline: false, limit: 1 });
     expect(first).toMatchObject({ total: 2, checkout_root: '/repo', effective_scope: 'checkout', coverage: { limited: false } });
     const last = await list(caller, { scope: 'checkout', includeOffline: false, limit: 1, offset: first.next_offset });
@@ -210,7 +215,7 @@ describe.skipIf(!handle)('directory, checkout and project discovery on MySQL', {
       .toEqual(new Set([same.address.address, sub.address.address]));
     expect(first.addresses[0]?.match_reason).toBe('same_checkout');
     const legacy = await launch(workspace('/unknown', '/unknown', '/unknown/.git'), testHosts[0], 'grok');
-    await db!.update(agentSessions).set({ workspace: null }).where(eq(agentSessions.id, legacy.input.sessionId));
+    await owner.patch('agentSessions', legacy.input.sessionId, { workspace: null });
     expect((await list(caller, { scope: 'checkout', includeOffline: false })).coverage.limited).toBe(true);
   });
 
@@ -230,40 +235,31 @@ describe.skipIf(!handle)('directory, checkout and project discovery on MySQL', {
         ),
         createdAt: nowIso(),
       });
+    await owner.sync();
     expect((await list(caller, { scope: 'project', includeOffline: false })).addresses[0]?.task_title).toBe(
       'Review workspace',
     );
-    await db!
-      .update(agentSessions)
-      .set({ upstreamSessionId: randomUUID() })
-      .where(eq(agentSessions.id, peer.input.sessionId));
+    await owner.patch('agentSessions', peer.input.sessionId, { upstreamSessionId: randomUUID() });
     expect((await list(caller, { scope: 'project' })).addresses[0]?.task_title).toBeNull();
-    await db!
-      .update(agentSessions)
-      .set({ heartbeatAt: isoOffsetSeconds(-3600) })
-      .where(eq(agentSessions.id, peer.input.sessionId));
+    owner.detach(peer.input.sessionId);
     expect((await list(caller, { scope: 'project', includeOffline: false })).total).toBe(0);
     expect((await list(caller, { scope: 'project' })).addresses[0]?.presence).toBe('resumable');
-    await db!
-      .update(agentSessions)
-      .set({ heartbeatAt: nowIso(), endedAt: nowIso() })
-      .where(eq(agentSessions.id, peer.input.sessionId));
+    await owner.attachSession(peer.input.sessionId);
+    expect((await list(caller, { scope: 'project', includeOffline: false })).total).toBe(1);
+    await owner.patch('agentSessions', peer.input.sessionId, { endedAt: nowIso() });
     expect((await list(caller, { scope: 'project', includeOffline: false })).total).toBe(0);
-    await db!.update(hosts).set({ engines: 'codex,claude' }).where(eq(hosts.id, peer.host.id));
+    await owner.patch('hosts', peer.host.id, { engines: 'codex,claude' });
     try {
       expect((await list(caller, { scope: 'project' })).total).toBe(0);
     } finally {
-      await db!.update(hosts).set({ engines: 'codex,claude,grok,kimi' }).where(eq(hosts.id, peer.host.id));
+      await owner.patch('hosts', peer.host.id, { engines: 'codex,claude,grok,kimi' });
     }
   });
 
   it('marks partial coverage, includes non-Git project children and refreshes metadata on registration retry and resume', async () => {
     const caller = await launch();
     const legacy = await launch();
-    await db!
-      .update(agentSessions)
-      .set({ workspace: null })
-      .where(eq(agentSessions.id, legacy.input.sessionId));
+    await owner.patch('agentSessions', legacy.input.sessionId, { workspace: null });
     expect(await list(caller, { scope: 'project' })).toMatchObject({
       total: 1,
       coverage: { limited: true, peers_without_workspace: 1 },
@@ -317,7 +313,7 @@ describe.skipIf(!handle)('directory, checkout and project discovery on MySQL', {
     app.decorate('requireAdmin', async () => {});
     app.decorate('resolveAdmin', async () => null);
     await registerAgentMessagingRoutes(app, {
-      db: db!,
+      db: owner.db,
       env: loadTestEnv(),
       keyring: testKeyring(),
     } as RouteContext);
@@ -357,7 +353,7 @@ describe.skipIf(!handle)('directory, checkout and project discovery on MySQL', {
     app.decorate('requireAdmin', async () => {});
     app.decorate('resolveAdmin', async () => null);
     await registerAgentMessagingRoutes(app, {
-      db: db!,
+      db: owner.db,
       env: loadTestEnv(),
       keyring: testKeyring(),
     } as RouteContext);

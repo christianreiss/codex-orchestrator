@@ -11,9 +11,8 @@ import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtim
 import { tickOwnedWatchdogs } from './schedules/watchdog-owner.js';
 import { quotaSnapshot, quotaInterruption } from './quota-observation.js';
 import type { Engine } from '../util/engine.js';
-import { assertNoRebootRecovery } from './reboot-handoffs.js';
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../db/client.js';
 import type { Keyring } from '../security/keyring.js';
@@ -21,16 +20,10 @@ import {
   agentWatchdogs,
   agentSchedules,
   agentScheduleRuns,
-  agentSessions,
-  agentBusAddresses,
   agentBusMessages,
-  agentPrompts,
-  hosts,
   providerAccountSessions,
-  versions,
 } from '../db/schema.js';
 import { encrypt } from '../security/secret-box.js';
-import { sha256 } from '../security/hash.js';
 import { safeHashEqual, hostAuthFingerprint } from './agent-messaging/internals.js';
 import { messagingHostEligible } from './agent-messaging/eligibility.js';
 import { activeHostEngines } from './host-engine-policy.js';
@@ -42,7 +35,6 @@ import { createAdminEventsService } from './admin-events.js';
 import {
   WATCHDOG_LIVE,
   watchdogRetryTime,
-  stopWatchdogLocked,
   quotaSwitchWatchdog,
   QUOTA_SWITCH_TASK,
   QUOTA_SWITCH_CONTINUATION,
@@ -55,7 +47,7 @@ import {
   type WatchdogFailure,
 } from './watchdog-lifecycle.js';
 import { exhaustionInterruption, quotaExhaustionEnd, recordQuotaExhaustion, refusalOfPreviousAccount, type QuotaExhaustion } from './quota-exhaustion.js';
-import { continueLeases, poolContinuePossible, poolRecoveryApplies, watchdogQuotaAllowed } from './quota-pool.js';
+import { continueLeases, poolContinuePossible, poolRecoveryApplies } from './quota-pool.js';
 import { AccountSwitchService, SWITCH_STALE_READING_MS } from './account-switch.js';
 import { accountProverFor } from './account-live-proof.js';
 import { loadEnv, type Env } from '../env.js';
@@ -64,7 +56,6 @@ import { daemonResidentFor } from './host-daemon/policy.js';
 import { recordQuotaStop } from './quota-stops.js';
 import { observationApplied, withAppliedObservation, WATCHDOG_OBSERVATION_ID } from './agent-activity.js';
 
-type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
 /** What the account side did about a rejected login (`AccountSwitchService.authFailure`). */
 export interface AuthFailureOutcome {
   account_rejected: boolean;
@@ -72,9 +63,9 @@ export interface AuthFailureOutcome {
 }
 /** Quota stops whose manual-only notice went out (no idle delivery), so a repeated report says it once. */
 const noticedManualStops = new Set<string>();
-type Watchdog = typeof agentWatchdogs.$inferSelect;
-export { WATCHDOG_LIVE, watchdogRetryTime } from './watchdog-lifecycle.js';
+export { WATCHDOG_LIVE } from './watchdog-lifecycle.js';
 import { noteWatchdogProgress, watchdogProgressAt } from '../control-plane/progress.js';
+import { sha256Hex } from '../security/hash.js';
 export const watchdogEnableInput = z
   .object({
     target: z.string().regex(/^agent:[0-9a-f-]{36}$/i),
@@ -100,13 +91,13 @@ export class WatchdogsService {
     private readonly keyring: Keyring,
   ) {}
   async bridge(id: string, token: string) {
-    const owner = ownerRuntimeFor(this.db); owner?.assertOwner();
-    const session = owner ? owner.state.snapshot().sessions.get(id) : (await this.db.select().from(agentSessions).where(eq(agentSessions.id, id)))[0];
+    const owner = ownerRuntimeFor(this.db); owner.assertOwner();
+    const session = owner.state.snapshot().sessions.get(id);
     if (
       !session ||
       session.endedAt ||
-      (owner ? ownedCredentialDeadline(owner.state.snapshot(), 'session', session.id) : Date.parse(session.bridgeExpiresAt)) <= Date.now() ||
-      !safeHashEqual(session.bridgeTokenHash, sha256(token))
+      (ownedCredentialDeadline(owner.state.snapshot(), 'session', session.id)) <= Date.now() ||
+      !safeHashEqual(session.bridgeTokenHash, sha256Hex(token))
     )
       throw new ForbiddenError('Invalid watchdog bridge', 'watchdog_bridge_invalid');
     const target = await this.eligible(this.db, session.agentBusAddressId ?? '', session.hostAuthFingerprint);
@@ -116,17 +107,14 @@ export class WatchdogsService {
       target.bindingGeneration !== session.bindingGeneration
     )
       throw new ForbiddenError('Watchdog binding changed', 'watchdog_binding_stale');
-    if(owner)addOwnerResponseProof('watchdog:'+id,state=>{const current=ownedBridge(state,id,token,{generation:session.bindingGeneration}).session,address=ownedAddress(state,current.agentBusAddressId??'');if(address.currentSessionId!==current.id||address.lastUpstreamSessionId!==current.upstreamSessionId||address.bindingGeneration!==current.bindingGeneration)throw new ForbiddenError('Watchdog binding changed','watchdog_binding_stale');});
+    addOwnerResponseProof('watchdog:'+id,state=>{const current=ownedBridge(state,id,token,{generation:session.bindingGeneration}).session,address=ownedAddress(state,current.agentBusAddressId??'');if(address.currentSessionId!==current.id||address.lastUpstreamSessionId!==current.upstreamSessionId||address.bindingGeneration!==current.bindingGeneration)throw new ForbiddenError('Watchdog binding changed','watchdog_binding_stale');});
     return session;
   }
   private async eligible(db: Pick<Database, 'select'>, id: string, fingerprint?: string) {
-    const owner = ownerRuntimeFor(db); owner?.assertOwner(); const state = owner?.state.snapshot();
-    const target = state ? state.addresses.get(id) : (await db.select().from(agentBusAddresses).where(eq(agentBusAddresses.id, id)))[0];
-    const host = target ? state ? state.hosts.get(target.hostId) : (await db.select().from(hosts).where(eq(hosts.id, target.hostId)))[0] : undefined;
-    const flags = state ? state.table('versions').all() : await db
-      .select()
-      .from(versions)
-      .where(inArray(versions.name, ['api_disabled', 'agent_messaging_enabled']));
+    const owner = ownerRuntimeFor(db); owner.assertOwner(); const state = owner.state.snapshot();
+    const target = state.addresses.get(id);
+    const host = target ? state.hosts.get(target.hostId) : undefined;
+    const flags = state.table('versions').all();
     if (
       !target ||
       !host ||
@@ -135,7 +123,7 @@ export class WatchdogsService {
       !isEngine(target.engine) ||
       !messagingHostEligible(host) ||
       (fingerprint && fingerprint !== ('authFingerprint' in host ? host.authFingerprint : hostAuthFingerprint(host))) ||
-      !activeHostEngines(host.engines, await readFleetEngineState(db, { fresh: true })).includes(
+      !activeHostEngines(host.engines, await readFleetEngineState(db)).includes(
         target.engine,
       ) ||
       flags.some((f) => f.name === 'api_disabled' && f.version === '1') ||
@@ -144,21 +132,14 @@ export class WatchdogsService {
       throw new ForbiddenError('Watchdog target is unavailable', 'watchdog_target_unavailable');
     return target;
   }
-  private async load(db: Pick<Database, 'select'>, id: string, lock = false) {
+  private async load(db: Pick<Database, 'select'>, id: string) {
     const owner = ownerRuntimeFor(db);
-    if (owner) { owner.assertOwner(); const row = owner.state.snapshot().table('agentWatchdogs').get(z.guid().parse(id)); if (row) return row; const archived = (await db.select().from(agentWatchdogs).where(eq(agentWatchdogs.id, id)))[0]; if (!archived) throw new NotFoundError('Watchdog not found', 'watchdog_not_found'); return archived; }
-    const q = db
-      .select()
-      .from(agentWatchdogs)
-      .where(eq(agentWatchdogs.id, z.guid().parse(id)));
-    const [row] = lock ? await q.for('update') : await q;
-    if (!row) throw new NotFoundError('Watchdog not found', 'watchdog_not_found');
-    return row;
+    owner.assertOwner(); const row = owner.state.snapshot().table('agentWatchdogs').get(z.guid().parse(id)); if (row) return row; const archived = (await db.select().from(agentWatchdogs).where(eq(agentWatchdogs.id, id)))[0]; if (!archived) throw new NotFoundError('Watchdog not found', 'watchdog_not_found'); return archived;
   }
   async get(id: string) {
     const row = await this.load(this.db, id);
-    const owned = ownerRuntimeFor(this.db)?.state.snapshot();
-    const state = owned?.table('agentWatchdogs').has(row.id) ? owned : undefined;
+    const owned = ownerRuntimeFor(this.db).state.snapshot();
+    const state = owned.table('agentWatchdogs').has(row.id) ? owned : undefined;
     const [run] = state ? [...state.table('agentScheduleRuns').by('scheduleId', row.scheduleId)].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).slice(0,1) : await this.db
       .select()
       .from(agentScheduleRuns)
@@ -203,8 +184,8 @@ export class WatchdogsService {
     };
   }
   async forSession(id: string) {
-    const owner = ownerRuntimeFor(this.db); owner?.assertOwner();
-    const session = owner ? owner.state.snapshot().sessions.get(id) : (await this.db.select().from(agentSessions).where(eq(agentSessions.id, id)))[0];
+    const owner = ownerRuntimeFor(this.db); owner.assertOwner();
+    const session = owner.state.snapshot().sessions.get(id);
     if (!session?.agentBusAddressId || !session.upstreamSessionId) return null;
     // Terminal history leaves owner memory (working-history.ts); SQL keeps it.
     const addressId = session.agentBusAddressId, nativeId = session.upstreamSessionId;
@@ -219,12 +200,12 @@ export class WatchdogsService {
       )
       .orderBy(desc(agentWatchdogs.createdAt))
       .limit(1);
-    const [ram] = owner ? owner.state.snapshot().table('agentWatchdogs').by('targetAddressId', session.agentBusAddressId).filter(row => row.nativeSessionId === session.upstreamSessionId).sort((a,b) => b.createdAt.localeCompare(a.createdAt)).slice(0,1) : [];
+    const [ram] = owner.state.snapshot().table('agentWatchdogs').by('targetAddressId', session.agentBusAddressId).filter(row => row.nativeSessionId === session.upstreamSessionId).sort((a,b) => b.createdAt.localeCompare(a.createdAt)).slice(0,1);
     const [row] = ram ? [ram] : await latest();
     return row ? this.get(row.id) : null;
   }
   async list(target?: string) {
-    ownerRuntimeFor(this.db)?.assertOwner();
+    ownerRuntimeFor(this.db).assertOwner();
     if (target) z.string().regex(/^agent:[0-9a-f-]{36}$/i).parse(target);
     const rows = await this.db
       .select({ id: agentWatchdogs.id })
@@ -254,143 +235,11 @@ export class WatchdogsService {
 
   }
   async enable(raw: unknown, actor: string, ownSessionId?: string) {
-    const v = watchdogEnableInput.parse(raw),
-      now = new Date().toISOString();
-    if (ownerRuntimeFor(this.db)) return this.enableOwned(v, actor, ownSessionId);
-    let id = '';
-    await this.db.transaction(async (tx) => {
-      const [target] = await tx
-        .select()
-        .from(agentBusAddresses)
-        .where(eq(agentBusAddresses.id, v.target.slice(6).toLowerCase()))
-        .for('update');
-      if (!target) throw new NotFoundError('Agent not found');
-      await this.eligible(tx, target.id);
-      await assertNoRebootRecovery(tx, target.id);
-      if (!target.lastUpstreamSessionId || target.continuity !== 'native' || !target.currentSessionId)
-        throw new ValidationError('A current native session is required');
-      if (ownSessionId && target.currentSessionId !== ownSessionId)
-        throw new ForbiddenError('AI tools may enable only their own current task', 'watchdog_own_task_only');
-      const [session] = await tx
-        .select()
-        .from(agentSessions)
-        .where(eq(agentSessions.id, target.currentSessionId));
-      if (
-        !session ||
-        session.endedAt ||
-        session.hostAuthFingerprint !==
-          hostAuthFingerprint((await tx.select().from(hosts).where(eq(hosts.id, target.hostId)))[0]!)
-      )
-        throw new ValidationError('Current session is unavailable');
-      if ((session.adapterCapabilities as Record<string, unknown> | null)?.watchdog_protocol_version !== 1)
-        throw new ConflictError('Watchdog requires wrapper 0.9.36 or later', 'adapter_upgrade_required');
-      if (
-        session.upstreamSessionId !== target.lastUpstreamSessionId ||
-        session.bindingGeneration !== target.bindingGeneration
-      )
-        throw new ConflictError('Native binding changed', 'watchdog_binding_stale');
-      const key = and(
-        eq(agentWatchdogs.targetAddressId, target.id),
-        eq(agentWatchdogs.nativeSessionId, target.lastUpstreamSessionId),
-        eq(agentWatchdogs.taskKey, v.task_key),
-      );
-      const [old] = await tx.select().from(agentWatchdogs).where(key).for('update');
-      const digest = sha256(JSON.stringify([v.continuation, v.duration_seconds, v.progress_timeout_seconds]));
-      if (old) {
-        if (
-          old.continuationSha === digest &&
-          WATCHDOG_LIVE.includes(old.status) &&
-          (!v.version || old.version === v.version || old.version === v.version + 1)
-        ) {
-          id = old.id;
-          return;
-        }
-        // A terminal record is never silently revived by replaying an enable call.
-        if (!WATCHDOG_LIVE.includes(old.status) || old.version !== v.version)
-          throw new ConflictError(
-            'Watchdog changed; use a new task key or retrieve its version',
-            'watchdog_version_conflict',
-          );
-        await tx
-          .update(agentWatchdogs)
-          .set({
-            progressTimeoutSeconds: v.progress_timeout_seconds,
-            deadlineAt: new Date(Date.now() + v.duration_seconds * 1000).toISOString(),
-            continuationSha: digest,
-            version: old.version + 1,
-            updatedAt: now,
-          })
-          .where(eq(agentWatchdogs.id, old.id));
-        await tx
-          .update(agentSchedules)
-          .set({
-            promptEnc: encrypt(this.continuation(old.id, v.task_key, v.continuation), this.keyring),
-            progressTimeoutSeconds: v.progress_timeout_seconds,
-            updatedAt: now,
-          })
-          .where(eq(agentSchedules.id, old.scheduleId));
-        id = old.id;
-        return;
-      }
-      const [live] = await tx
-        .select()
-        .from(agentWatchdogs)
-        .where(
-          and(eq(agentWatchdogs.targetAddressId, target.id), inArray(agentWatchdogs.status, WATCHDOG_LIVE)),
-        )
-        .limit(1);
-      if (live) throw new ConflictError('Agent already has an active watchdog', 'watchdog_already_active');
-      const [message] = await tx
-        .select()
-        .from(agentBusMessages)
-        .where(
-          and(
-            eq(agentBusMessages.targetAddressId, target.id),
-            eq(agentBusMessages.deliverySessionId, session.id),
-            eq(agentBusMessages.status, 'accepted'),
-          ),
-        )
-        .orderBy(desc(agentBusMessages.acceptedAt))
-        .limit(1);
-      id = randomUUID();
-      const scheduleId = randomUUID();
-      await tx.insert(agentSchedules).values({
-        id: scheduleId,
-        name: `Watchdog ${v.task_key}`.slice(0, 120),
-        targetAddressId: target.id,
-        promptEnc: encrypt(this.continuation(id, v.task_key, v.continuation), this.keyring),
-        kind: 'once',
-        timezone: 'Europe/Berlin',
-        persistent: 1,
-        progressTimeoutSeconds: v.progress_timeout_seconds,
-        nextDueAt: null,
-        createdBy: actor,
-        updatedBy: actor,
-        createdAt: now,
-        updatedAt: now,
-      });
-      await tx.insert(agentWatchdogs).values({
-        id,
-        targetAddressId: target.id,
-        nativeSessionId: target.lastUpstreamSessionId,
-        sessionId: session.id,
-        taskKey: v.task_key,
-        messageId: message?.id ?? null,
-        scheduleId,
-        continuationSha: digest,
-        deadlineAt: new Date(Date.now() + v.duration_seconds * 1000).toISOString(),
-        progressTimeoutSeconds: v.progress_timeout_seconds,
-        lastProgressAt: now,
-        createdBy: actor,
-        createdAt: now,
-        updatedAt: now,
-      });
-    });
-    await this.changed(id, 'enabled', actor);
-    return this.get(id);
+    const v = watchdogEnableInput.parse(raw);
+    return this.enableOwned(v, actor, ownSessionId);
   }
   private async enableOwned(v: z.infer<typeof watchdogEnableInput>, actor: string, ownSessionId?: string) {
-    const owner = ownerRuntimeFor(this.db)!; let id = '';
+    const owner = ownerRuntimeFor(this.db); let id = '';
     await mutateOwnerState(owner, { kind: 'watchdog.enable', payload: { target: v.target, actor }, prepare: async context => {
       const now = new Date().toISOString(), target = await this.eligible(this.db, v.target.slice(6).toLowerCase());
       if (context.draft.table('agentRebootHandoffs').by('addressId', target.id).some(row => ['prepared','armed'].includes(row.status))) throw new ConflictError('A planned reboot already owns this session; recovery cannot be enabled', 'reboot_handoff_conflict');
@@ -402,7 +251,7 @@ export class WatchdogsService {
       if (session.upstreamSessionId !== target.lastUpstreamSessionId || session.bindingGeneration !== target.bindingGeneration) throw new ConflictError('Native binding changed', 'watchdog_binding_stale');
       const rows = context.draft.table('agentWatchdogs').by('targetAddressId', target.id);
       const old = rows.find(row => row.nativeSessionId === target.lastUpstreamSessionId && row.taskKey === v.task_key) ?? (await this.db.select().from(agentWatchdogs).where(and(eq(agentWatchdogs.targetAddressId, target.id), eq(agentWatchdogs.nativeSessionId, target.lastUpstreamSessionId), eq(agentWatchdogs.taskKey, v.task_key))))[0];
-      const digest = sha256(JSON.stringify([v.continuation, v.duration_seconds, v.progress_timeout_seconds]));
+      const digest = sha256Hex(JSON.stringify([v.continuation, v.duration_seconds, v.progress_timeout_seconds]));
       if (old) {
         id = old.id;
         if (old.continuationSha === digest && WATCHDOG_LIVE.includes(old.status) && (!v.version || old.version === v.version || old.version === v.version + 1)) return null;
@@ -423,7 +272,7 @@ export class WatchdogsService {
       context.draft.upsert('agentSchedules', schedule); context.draft.upsert('agentWatchdogs', watchdog);
       context.write(async tx => { await tx.insert(agentSchedules).values(schedule); await tx.insert(agentWatchdogs).values(watchdog); }); adminAudit(context, 'watchdog.enabled', { watchdog_id: id, actor }, now); return null;
     } });
-    await this.changed(id, 'enabled', actor); return this.get(id);
+    await this.changed(id); return this.get(id);
   }
   private continuation(id: string, task: string, content: string) {
     // The continuation on another account ends with its own delivery: there is
@@ -431,16 +280,8 @@ export class WatchdogsService {
     if (task.startsWith(QUOTA_SWITCH_TASK)) return content;
     return `Watchdog recovery for task ${task}. Continue only the existing authorized task. When the task ends, call watchdog_finish with id ${id} and its current version.\n${content}`;
   }
-  private async changed(id: string, action: string, actor: string) {
-    if (ownerRuntimeFor(this.db)) { wsPublisher.publish('watchdogs.changed', { watchdog_id: id }); return; }
-    await createAdminEventsService(this.db).record(
-      { type: `watchdog.${action}`, payload: { watchdog_id: id, actor } },
-      { broadcast: false },
-    );
-    wsPublisher.publish('watchdogs.changed', { watchdog_id: id });
-  }
-  private async stop(tx: Tx, row: Watchdog, status: string, reason: string, now: string) {
-    await stopWatchdogLocked(tx, row, status, reason, now);
+  private async changed(id: string) {
+    wsPublisher.publish('watchdogs.changed', { watchdog_id: id }); return;
   }
 
   async finish(raw: unknown, actor: string, disabled = false, ownSessionId?: string) {
@@ -454,87 +295,25 @@ export class WatchdogsService {
       .parse(raw);
     if (!disabled && !v.status) throw new ValidationError('Explicit task result required');
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      await mutateOwnerState(owner, { kind: 'watchdog.finish', payload: { id: v.id, actor, disabled }, prepare: async context => {
-        const row = context.draft.table('agentWatchdogs').get(v.id) ?? await this.load(this.db, v.id); if (!row) throw new NotFoundError('Watchdog not found');
-        const session = ownSessionId ? context.draft.table('agentSessions').get(ownSessionId) : undefined;
-        if (ownSessionId && (session?.agentBusAddressId !== row.targetAddressId || session.upstreamSessionId !== row.nativeSessionId)) throw new ForbiddenError('Watchdog belongs to another task');
-        const status = disabled ? 'disabled' : 'completed', reason = disabled ? 'user_disabled' : v.status!;
-        if (row.status === status && row.lastError === reason && row.version === v.version + 1) return null;
-        if (row.version !== v.version) throw new ConflictError('Watchdog changed; retrieve again', 'watchdog_version_conflict');
-        if (!WATCHDOG_LIVE.includes(row.status)) throw new ConflictError('Watchdog is already terminal', 'watchdog_terminal');
-        stageStopWatchdog(context, row, status, reason, new Date().toISOString()); adminAudit(context, disabled ? 'watchdog.disabled' : 'watchdog.finished', { watchdog_id: row.id, actor }); return null;
-      } });
-      await this.changed(v.id, disabled ? 'disabled' : 'finished', actor); return this.get(v.id);
-    }
-    await this.db.transaction(async (tx) => {
-      const row = await this.load(tx, v.id, true);
-      if (ownSessionId) {
-        const [session] = await tx.select().from(agentSessions).where(eq(agentSessions.id, ownSessionId));
-        if (
-          session?.agentBusAddressId !== row.targetAddressId ||
-          session.upstreamSessionId !== row.nativeSessionId
-        )
-          throw new ForbiddenError('Watchdog belongs to another task');
-      }
-      const status = disabled ? 'disabled' : 'completed',
-        reason = disabled ? 'user_disabled' : v.status!;
-      if (row.status === status && row.lastError === reason && row.version === v.version + 1) return;
-      if (row.version !== v.version)
-        throw new ConflictError('Watchdog changed; retrieve again', 'watchdog_version_conflict');
-      if (!WATCHDOG_LIVE.includes(row.status))
-        throw new ConflictError('Watchdog is already terminal', 'watchdog_terminal');
-      await this.stop(tx, row, status, reason, new Date().toISOString());
-    });
-    await this.changed(v.id, disabled ? 'disabled' : 'finished', actor);
-    return this.get(v.id);
+    await mutateOwnerState(owner, { kind: 'watchdog.finish', payload: { id: v.id, actor, disabled }, prepare: async context => {
+      const row = context.draft.table('agentWatchdogs').get(v.id) ?? await this.load(this.db, v.id); if (!row) throw new NotFoundError('Watchdog not found');
+      const session = ownSessionId ? context.draft.table('agentSessions').get(ownSessionId) : undefined;
+      if (ownSessionId && (session?.agentBusAddressId !== row.targetAddressId || session.upstreamSessionId !== row.nativeSessionId)) throw new ForbiddenError('Watchdog belongs to another task');
+      const status = disabled ? 'disabled' : 'completed', reason = disabled ? 'user_disabled' : v.status!;
+      if (row.status === status && row.lastError === reason && row.version === v.version + 1) return null;
+      if (row.version !== v.version) throw new ConflictError('Watchdog changed; retrieve again', 'watchdog_version_conflict');
+      if (!WATCHDOG_LIVE.includes(row.status)) throw new ConflictError('Watchdog is already terminal', 'watchdog_terminal');
+      stageStopWatchdog(context, row, status, reason, new Date().toISOString()); adminAudit(context, disabled ? 'watchdog.disabled' : 'watchdog.finished', { watchdog_id: row.id, actor }); return null;
+    } });
+    await this.changed(v.id); return this.get(v.id);
   }
   async snapshot(sessionId: string, token: string) {
-    const session = await this.bridge(sessionId, token);
-    const state = ownerRuntimeFor(this.db)?.state.snapshot();
+    await this.bridge(sessionId, token);
+    const state = ownerRuntimeFor(this.db).state.snapshot();
     // `failure_account_v1`: this server accepts `failure: "auth"` and a failure
     // stamped with the `account_id` / `binding_generation` it ran on; `watchdog_observation_v1`: it dedupes
     // reports by `observation_id` and applies Finish `watchdog_observation`.
-    if (state) return { server_time: new Date().toISOString(), ...watchdogPolicy(state, state.sessions.get(sessionId)!), failure_account_v1: true as const, watchdog_observation_v1: true as const };
-    const [row] = session.agentBusAddressId
-      ? await this.db
-          .select()
-          .from(agentWatchdogs)
-          .where(
-            and(
-              eq(agentWatchdogs.targetAddressId, session.agentBusAddressId),
-              eq(agentWatchdogs.nativeSessionId, session.upstreamSessionId ?? ''),
-              inArray(agentWatchdogs.status, WATCHDOG_LIVE),
-            ),
-          )
-          .limit(1)
-      : [];
-    const [prompt] = await this.db
-      .select({ id: agentPrompts.id })
-      .from(agentPrompts)
-      .where(and(eq(agentPrompts.sessionId, sessionId), eq(agentPrompts.status, 'open')))
-      .limit(1);
-    const watchdog = row ? await this.get(row.id) : null;
-    const quotaAllowed = !row || await watchdogQuotaAllowed(this.db, session.engine as Engine, row);
-    return {
-      server_time: new Date().toISOString(),
-      watchdog,
-      progress_timeout_seconds:
-        quotaAllowed && row && row.deadlineAt > new Date().toISOString() && !prompt && WATCHDOG_LIVE.includes(row.status)
-          ? row.progressTimeoutSeconds
-          : null,
-      terminate_requested:
-        quotaAllowed && !!row &&
-        row.sessionId === sessionId &&
-        row.deadlineAt > new Date().toISOString() &&
-        !prompt &&
-        !session.closeRequestedAt &&
-        ['capacity', 'hang', 'crash'].includes(row.lastError ?? '') &&
-        WATCHDOG_LIVE.includes(row.status),
-      binding_generation: session.bindingGeneration ?? 0,
-      failure_account_v1: true as const,
-      watchdog_observation_v1: true as const,
-    };
+    return { server_time: new Date().toISOString(), ...watchdogPolicy(state, state.sessions.get(sessionId)!), failure_account_v1: true as const, watchdog_observation_v1: true as const };
   }
   /**
    * The account a reported failure happened on. A report stamped with the
@@ -605,18 +384,12 @@ export class WatchdogsService {
   /** Notes `id` as applied in the session's activity record (owner command or SQL). */
   private async noteObservation(sessionId: string, id: string) {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      await mutateOwnerState(owner, { kind: 'watchdog.observation', payload: { sessionId, observationId: id }, prepare: (context) => {
-        const row = context.draft.table('agentSessions').get(sessionId);
-        if (row) stageUpdate(context, 'agentSessions', sessionId, { activity: withAppliedObservation(row.activity, id) });
-        return null;
-      } });
-      return;
-    }
-    await this.db.transaction(async (tx) => {
-      const [row] = await tx.select({ activity: agentSessions.activity }).from(agentSessions).where(eq(agentSessions.id, sessionId)).for('update');
-      if (row) await tx.update(agentSessions).set({ activity: withAppliedObservation(row.activity, id) }).where(eq(agentSessions.id, sessionId));
-    });
+    await mutateOwnerState(owner, { kind: 'watchdog.observation', payload: { sessionId, observationId: id }, prepare: (context) => {
+      const row = context.draft.table('agentSessions').get(sessionId);
+      if (row) stageUpdate(context, 'agentSessions', sessionId, { activity: withAppliedObservation(row.activity, id) });
+      return null;
+    } });
+    return;
   }
   private async applyActivity(sessionId: string, token: string, raw: unknown, opts: { finishing?: boolean }) {
     const v = z
@@ -635,8 +408,7 @@ export class WatchdogsService {
       })
       .strict()
       .parse(raw);
-    const session = await this.bridge(sessionId, token),
-      now = new Date().toISOString();
+    const session = await this.bridge(sessionId, token);
     if (v.native_session_id && v.native_session_id !== session.upstreamSessionId) return { ignored: true };
     // Every refusal belongs to the run it came from: a late refusal of the
     // account a scope just left must never mark the account it moved to.
@@ -660,103 +432,7 @@ export class WatchdogsService {
     // back to the account it left right before (account-switch.ts).
     let auth: AuthFailureOutcome | null = null;
     if (v.failure === 'auth' && failedOn) auth = await this.reportAuthFailure(session, failedOn);
-    if (ownerRuntimeFor(this.db)) return this.activityOwned(sessionId, token, v, exhausted, failedOn, auth, opts.finishing === true);
-    if (v.failure === 'capacity' && failedOn && session.upstreamSessionId) {
-      const snapshot = await quotaSnapshot(this.db, failedOn, session.engine as Engine);
-      const interruption = quotaInterruption(snapshot, v.quota_limit === true, v.retry_not_before);
-      // Where the pool decides the recovery, the reset of this one account is
-      // no time to wait for: the first check comes soon and the gate
-      // (`quotaRecoveryGate`) produces whatever wait the pool needs. Arming a
-      // recovery on the refusal alone is the owner runtime's (`activityOwned`).
-      const pooled = !!(interruption || exhausted) && await poolRecoveryApplies(this.db, session.engine as Engine, failedOn);
-      if (pooled) v.retry_not_before = undefined;
-      if (interruption) {
-        let current = await this.forSession(sessionId);
-        // A scheduled delivery already owns an exact-session execution lane. Attach
-        // the quota wait to that run rather than launching a competing watchdog.
-        const messages = !current ? await this.db.select().from(agentBusMessages).where(and(
-          eq(agentBusMessages.deliverySessionId, sessionId), eq(agentBusMessages.targetAddressId, session.agentBusAddressId!),
-        )).orderBy(desc(agentBusMessages.createdAt)).limit(1) : [];
-        const [scheduled] = messages[0] ? await this.db.select().from(agentScheduleRuns).where(and(
-          eq(agentScheduleRuns.messageId, messages[0].id), eq(agentScheduleRuns.persistent, 1),
-          inArray(agentScheduleRuns.status, ['queued', 'leased', 'accepted', 'recovering', 'capacity_wait']),
-        )).limit(1) : [];
-        if (scheduled) {
-          await this.db.update(agentScheduleRuns).set({ quotaRecovery: {
-            account_id: failedOn, native_session_id: session.upstreamSessionId,
-            window: interruption.kind, reset_at: interruption.reset_at,
-            attempts: scheduled.quotaRecovery?.attempts ?? 0, attempt_at: scheduled.quotaRecovery?.attempt_at ?? null,
-          } }).where(eq(agentScheduleRuns.id, scheduled.id));
-        }
-        if (!current && !scheduled && interruption.enabled && session.invocationKind !== 'peer_delivery') {
-          // A quota watchdog is armed only by a proven interrupted turn, never by usage alone.
-          current = await this.enable({ target: `agent:${session.agentBusAddressId}`,
-            task_key: `quota:${session.upstreamSessionId}`,
-            continuation: 'The previous turn was interrupted by a provider quota limit. Continue only its unfinished authorized task, preserving the existing native subagents. Check quota_get before heavy work. If the task is finished or canceled, report that and call watchdog_finish; do not invent new work.',
-            duration_seconds: 604800, progress_timeout_seconds: 600,
-          }, `quota:${sessionId}`, sessionId);
-        }
-        if (current && WATCHDOG_LIVE.includes(current.status)) {
-          await this.db.update(agentWatchdogs).set({ quotaAccountId: failedOn,
-            quotaWindow: interruption.kind, quotaResetAt: interruption.reset_at,
-            ...(current.created_by.startsWith('quota:') && interruption.reset_at ? { deadlineAt: new Date(Math.max(Date.now() + 604800000, Date.parse(interruption.reset_at) + 86400000)).toISOString() } : {}),
-          }).where(eq(agentWatchdogs.id, current.id));
-          // One durable wake, fenced by the existing native-session recovery executor.
-          if (interruption.reset_at && !pooled) v.retry_not_before = interruption.retry_at;
-        }
-      }
-    }
-    // Local clocks may drift. Never let a client move progress into the future.
-    const progress = new Date(Math.min(Date.parse(v.last_progress_at), Date.parse(now))).toISOString();
-    await this.db.transaction(async (tx) => {
-      const [row] = await tx
-        .select()
-        .from(agentWatchdogs)
-        .where(
-          and(
-            eq(agentWatchdogs.targetAddressId, session.agentBusAddressId!),
-            eq(agentWatchdogs.nativeSessionId, session.upstreamSessionId ?? ''),
-            inArray(agentWatchdogs.status, WATCHDOG_LIVE),
-          ),
-        )
-        .for('update');
-      if (!row) return;
-      if (row.deadlineAt <= now) {
-        await this.stop(tx, row, 'expired', 'deadline', now);
-        return;
-      }
-      if (v.failure === 'blocked' || v.failure === 'auth') {
-        await this.stop(tx, row, 'blocked', v.failure === 'auth' ? 'auth_rejected' : 'provider_error', now);
-        return;
-      }
-      if (v.failure === 'user_stop') {
-        await this.stop(tx, row, 'disabled', 'user_stop', now);
-        return;
-      }
-      await tx
-        .update(agentWatchdogs)
-        .set({
-          lastProgressAt: progress > row.lastProgressAt ? progress : row.lastProgressAt,
-          updatedAt: now,
-        })
-        .where(eq(agentWatchdogs.id, row.id));
-      if (v.failure && row.status === 'watching') {
-        const at = watchdogRetryTime(new Date(), v.retry_not_before);
-        await tx
-          .update(agentWatchdogs)
-          .set({
-            status: v.failure === 'capacity' ? 'capacity_wait' : 'recovering',
-            lastError: v.failure,
-            updatedAt: now,
-          })
-          .where(eq(agentWatchdogs.id, row.id));
-        await tx
-          .update(agentSchedules)
-          .set({ atTime: at, nextDueAt: at, updatedAt: now })
-          .where(eq(agentSchedules.id, row.scheduleId));
-      }
-    });
-    return this.snapshot(sessionId, token);
+    return this.activityOwned(sessionId, token, v, exhausted, failedOn, auth, opts.finishing === true);
   }
   /**
    * After the provider rejected a session's login: the account is proven
@@ -780,7 +456,7 @@ export class WatchdogsService {
     return null;
   }
   private async activityOwned(sessionId: string, token: string, v: { last_progress_at: string; failure?: WatchdogFailure; retry_not_before?: string; quota_limit?: boolean; termination_unconfirmed?:boolean }, exhausted: QuotaExhaustion | null = null, failedOn: number | null = null, auth: AuthFailureOutcome | null = null, finishing = false) {
-    const owner = ownerRuntimeFor(this.db)!, session = await this.bridge(sessionId, token);
+    const owner = ownerRuntimeFor(this.db), session = await this.bridge(sessionId, token);
     const engine = session.engine as Engine;
     const scope = { hostId: session.hostId, leaseId: session.providerSessionId ?? null };
     const reading = v.failure === 'capacity' && failedOn && session.upstreamSessionId ? await quotaSnapshot(this.db, failedOn, engine) : null;
@@ -946,82 +622,6 @@ export class WatchdogsService {
     return this.snapshot(sessionId, token);
   }
   async tick(now = new Date()) {
-    if (ownerRuntimeFor(this.db)) return tickOwnedWatchdogs(this.db, now);
-    const rows = await this.db
-      .select({ id: agentWatchdogs.id })
-      .from(agentWatchdogs)
-      .where(inArray(agentWatchdogs.status, WATCHDOG_LIVE))
-      .orderBy(asc(agentWatchdogs.id));
-    for (const { id } of rows)
-      await this.db.transaction(async (tx) => {
-        const row = await this.load(tx, id, true),
-          timestamp = now.toISOString();
-        if (!WATCHDOG_LIVE.includes(row.status)) return;
-        if (row.deadlineAt <= timestamp) {
-          await this.stop(tx, row, 'expired', 'deadline', timestamp);
-          return;
-        }
-        let target;
-        try {
-          target = await this.eligible(tx, row.targetAddressId);
-        } catch (e) {
-          if (!(e instanceof ForbiddenError)) throw e;
-          await this.stop(tx, row, 'blocked', 'target_unavailable', timestamp);
-          return;
-        }
-        if (row.quotaAccountId && !(await watchdogQuotaAllowed(this.db, target.engine as Engine, row))) {
-          await this.stop(tx, row, 'blocked', 'quota_policy_disabled', timestamp);
-          return;
-        }
-        if (target.lastUpstreamSessionId !== row.nativeSessionId || target.continuity !== 'native') {
-          await this.stop(tx, row, 'blocked', 'native_session_changed', timestamp);
-          return;
-        }
-        const [original] = row.messageId
-          ? await tx.select().from(agentBusMessages).where(eq(agentBusMessages.id, row.messageId))
-          : [];
-        if (original?.taskResultStatus || original?.status === 'canceled' || original?.cancelRequestedAt) {
-          await this.stop(tx, row, 'completed', original.taskResultStatus ?? 'user_stop', timestamp);
-          return;
-        }
-        const [run] = await tx
-          .select()
-          .from(agentScheduleRuns)
-          .where(eq(agentScheduleRuns.scheduleId, row.scheduleId))
-          .orderBy(desc(agentScheduleRuns.createdAt))
-          .limit(1);
-        if (run && ['completed', 'blocked', 'dead', 'canceled'].includes(run.status)) {
-          const [message] = run.messageId
-            ? await tx.select().from(agentBusMessages).where(eq(agentBusMessages.id, run.messageId))
-            : [];
-          await this.stop(
-            tx,
-            row,
-            run.status === 'completed' ? 'completed' : 'blocked',
-            message?.taskResultStatus ?? run.lastError ?? 'unknown',
-            timestamp,
-          );
-          return;
-        }
-        const [session] = await tx
-          .select()
-          .from(agentSessions)
-          .where(eq(agentSessions.id, target.currentSessionId ?? row.sessionId));
-        if (session?.closeRequestedAt) {
-          await this.stop(tx, row, 'disabled', 'user_stop', timestamp);
-          return;
-        }
-        if (row.status !== 'watching' || row.quotaAccountId) return;
-        if (session && !session.endedAt && Date.parse(session.heartbeatAt) > now.getTime() - 90000) return;
-        const at = watchdogRetryTime(now);
-        await tx
-          .update(agentWatchdogs)
-          .set({ status: 'recovering', lastError: 'connection_lost', updatedAt: timestamp })
-          .where(eq(agentWatchdogs.id, id));
-        await tx
-          .update(agentSchedules)
-          .set({ atTime: at, nextDueAt: at, updatedAt: timestamp })
-          .where(eq(agentSchedules.id, row.scheduleId));
-      });
+    return tickOwnedWatchdogs(this.db, now);
   }
 }

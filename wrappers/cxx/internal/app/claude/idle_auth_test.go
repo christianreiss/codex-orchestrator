@@ -22,7 +22,7 @@ func TestAutomaticUploadCannotAcknowledgeAnyExplicitLogout(t *testing.T) {
 	for _, different := range []bool{false, true} {
 		t.Run(fmt.Sprint(different), func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
-			if err := claude.WriteAuth(json.RawMessage(`{"claudeAiOauth":{"accessToken":"old"}}`)); err != nil {
+			if err := seedClaudeAuth(json.RawMessage(`{"claudeAiOauth":{"accessToken":"old"}}`)); err != nil {
 				t.Fatal(err)
 			}
 			before, _ := claude.ReadAuthSnapshot(false)

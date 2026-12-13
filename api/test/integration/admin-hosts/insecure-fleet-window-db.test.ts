@@ -1,13 +1,15 @@
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
-import { and, eq, sql } from 'drizzle-orm';
-import { hosts } from '../../../src/db/schema.js';
+import { afterAll, describe, it, expect, beforeAll, beforeEach } from 'vitest';
+import { eq, inArray, sql } from 'drizzle-orm';
+import { hosts, versions } from '../../../src/db/schema.js';
 import { InsecureWindowAdminService } from '../../../src/services/insecure-window-admin.js';
 import { createInsecureWindowService } from '../../../src/services/insecure-window.js';
-import { messagingHostEligibleSql } from '../../../src/services/agent-messaging.js';
+import { messagingHostEligible } from '../../../src/services/agent-messaging/eligibility.js';
+import { requestHost } from '../../../src/control-plane/state/admission.js';
 import { INSECURE_FLEET_WINDOW_KEY } from '../../../src/services/insecure-fleet-window.js';
-import { SettingsService } from '../../../src/services/settings.js';
 import { makeAdminEventsWriter } from '../../../src/services/admin-events-writer.js';
+import { changeRow } from '../../helpers/owner-rows.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 import type { Env } from '../../../src/env.js';
 
 /**
@@ -21,11 +23,9 @@ import type { Env } from '../../../src/env.js';
  * VARCHAR. The fake stores whatever it is handed and compares Dates to Dates,
  * so it agrees with itself no matter what the driver would do.
  *
- * `messagingHostEligibleSql` raises the stakes: it is a fragment MySQL
- * executes, so it cannot consult the settings key at all and can only be right
- * if the stamp on the row is right. Its own doc comment warns that passing an
- * ISO string where a DATETIME is expected "would silently return the wrong host
- * set" — this asserts the fleet window lands on the correct side of that.
+ * The owner keeps its own copy in memory, so a wrong stamp would show only
+ * after the next start. These cases therefore judge the stored row and what a
+ * newly started owner reads from it.
  */
 
 const FQDN = 'ztest-fleetwindow.example';
@@ -35,6 +35,7 @@ const handle = await getTestDb();
 
 describe.skipIf(!handle)('fleet insecure window against a real database', () => {
   let db: TestDb;
+  let owner: SqlOwner;
   let admin: InsecureWindowAdminService;
   let hostId: number;
 
@@ -44,13 +45,26 @@ describe.skipIf(!handle)('fleet insecure window against a real database', () => 
   const reload = async (fqdn: string) =>
     (await db.select().from(hosts).where(eq(hosts.fqdn, fqdn)).limit(1))[0]!;
 
+  /** Whether a host is addressable for an owner that starts now. */
+  const eligibleAfterRestart = async (id: number) => {
+    await owner.sync();
+    return messagingHostEligible(owner.runtime.state.snapshot().hosts.get(id)!);
+  };
+
   beforeAll(async () => {
     db = handle!.db;
+    owner = await sqlOwner(db);
     admin = new InsecureWindowAdminService({
-      db,
+      db: owner.db,
       env: env(),
-      events: makeAdminEventsWriter(db),
+      events: makeAdminEventsWriter(owner.db),
     });
+  });
+  afterAll(async () => {
+    owner.close();
+    await db.delete(hosts).where(inArray(hosts.fqdn, [FQDN, SECURE_FQDN]));
+    await db.delete(versions).where(eq(versions.name, INSECURE_FLEET_WINDOW_KEY));
+    await handle!.pool.end();
   });
 
   beforeEach(async () => {
@@ -66,24 +80,17 @@ describe.skipIf(!handle)('fleet insecure window against a real database', () => 
       );
     }
     hostId = Number((await reload(FQDN)).id);
-    await new SettingsService(db).delete(INSECURE_FLEET_WINDOW_KEY, { publish: false });
+    await db.delete(versions).where(eq(versions.name, INSECURE_FLEET_WINDOW_KEY));
+    await owner.sync();
   });
 
-  it('stamps a deadline the SQL eligibility predicate actually selects', async () => {
+  it('stamps a deadline that still opens the host after a restart', async () => {
     // Before: an insecure host with no window is not addressable.
-    const closed = await db
-      .select({ id: hosts.id })
-      .from(hosts)
-      .where(and(eq(hosts.id, hostId), messagingHostEligibleSql()));
-    expect(closed).toHaveLength(0);
+    expect(await eligibleAfterRestart(hostId)).toBe(false);
 
     await admin.openFleetWindow(480);
 
-    const open = await db
-      .select({ id: hosts.id })
-      .from(hosts)
-      .where(and(eq(hosts.id, hostId), messagingHostEligibleSql()));
-    expect(open).toHaveLength(1);
+    expect(await eligibleAfterRestart(hostId)).toBe(true);
   });
 
   it('reads its own stamp back as a future instant', async () => {
@@ -105,9 +112,9 @@ describe.skipIf(!handle)('fleet insecure window against a real database', () => 
     // A poll from a host whose stored window is ten minutes must not shorten
     // the grant -- the regression the whole design turns on, exercised here
     // through the driver rather than the fake.
-    await exec(`UPDATE hosts SET insecure_window_minutes = 10 WHERE id = ${hostId}`);
-    const svc = createInsecureWindowService({ db, env: env() });
-    await svc.enforce(await reload(FQDN), 'retrieve');
+    await changeRow(owner.db, 'hosts', hostId, { insecureWindowMinutes: 10 });
+    const svc = createInsecureWindowService({ db: owner.db, env: env() });
+    await svc.enforce(requestHost(owner.runtime.state.snapshot().hosts.get(hostId)!, (await reload(FQDN)).apiKey), 'retrieve');
 
     const after = new Date((await reload(FQDN)).insecureEnabledUntil as unknown as string);
     expect(after.getTime()).toBeGreaterThan(Date.now() + 60 * 60_000);
@@ -121,12 +128,8 @@ describe.skipIf(!handle)('fleet insecure window against a real database', () => 
     const row = await reload(FQDN);
     expect(row.insecureEnabledUntil).toBeNull();
     expect(row.insecureGraceUntil).toBeNull();
-    expect(await new SettingsService(db).getRaw(INSECURE_FLEET_WINDOW_KEY)).toBeNull();
+    expect(await db.select().from(versions).where(eq(versions.name, INSECURE_FLEET_WINDOW_KEY))).toEqual([]);
 
-    const eligible = await db
-      .select({ id: hosts.id })
-      .from(hosts)
-      .where(and(eq(hosts.id, hostId), messagingHostEligibleSql()));
-    expect(eligible).toHaveLength(0);
+    expect(await eligibleAfterRestart(hostId)).toBe(false);
   });
 });

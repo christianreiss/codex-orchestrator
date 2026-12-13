@@ -18,11 +18,11 @@ import { WS_EVENT_TYPES } from '../../../src/ws/events.js';
  * own claim of being the canonical catalog: nothing enforced it, so it drifted
  * in both directions (missing published types, declaring types nobody emits).
  *
- * Most admin mutations never call `wsPublisher.publish` themselves: they hand a
- * type to one of the two audit writers, which persists an `admin_events` row and
- * rebroadcasts it. Those call sites pass string literals, so the scan resolves
- * them too — otherwise the writers look like one dynamic publisher and the ~20
- * types behind them go unchecked.
+ * Many admin mutations never call `wsPublisher.publish` themselves: they hand a
+ * type to the audit writer, which persists an `admin_events` row and
+ * rebroadcasts it, or to a `publish` callback that runs after the commit. Those
+ * call sites pass string literals, so the scan resolves them too — otherwise
+ * each looks like one dynamic publisher and the types behind it go unchecked.
  */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -49,25 +49,25 @@ const UNMAPPED_EVENT_TYPES: Record<string, string> = {
 const RUNTIME_TYPED_PUBLISHERS: Record<string, string> = {
   'control-plane/commands.ts': 'persistence.record() stores command receipts and outbox entries, not admin WebSocket events; the generic record-site scan also matches it.',
   'services/server-retention/owner.ts': 'A committed cleanup publishes the existing literal domain events mapped to its retention family.',
-  'services/insecure-window-admin.ts': 'Flushes existing approval event types only after the decision transaction commits.',
+  'services/insecure-window-admin.ts': 'owned() flushes queued publishes after the commit — its callers pass literals, which the scan resolves there',
   'services/git-director.ts': 'owner transaction flushes existing literal event types after COMMIT',
-  'services/shared-memories.ts': 'private publish() indirection — its callers pass shared_memory.* literals',
+  'services/shared-memories.ts': 'private publish() indirection — its callers pass shared_memory.* literals, which the scan resolves there',
   'services/project-board.ts': 'withBoard() flushes queued publishes after commit — its callers pass project.card.*/project.board.* literals',
 };
 
 const PUBLISH_NEEDLE = 'wsPublisher.publish(';
 /** `AdminEventsService.record({ type }, { broadcast })`. */
 const RECORD_NEEDLE = '.record(';
-/** `AdminEventsWriter.appendAndPublish(type, payload, { wsType })`. */
-const APPEND_NEEDLE = '.appendAndPublish(';
-const NEEDLES = [PUBLISH_NEEDLE, RECORD_NEEDLE, APPEND_NEEDLE];
+/** The local `publish(type, payload)` of a file that forwards its callers' types. */
+const FORWARDED_NEEDLE = 'publish(';
+const NEEDLES = [PUBLISH_NEEDLE, RECORD_NEEDLE, FORWARDED_NEEDLE];
 
 /**
- * The two audit writers. Their own `wsPublisher.publish(` forwards whatever type
- * the caller handed them, so it is dynamic by construction; the scan resolves
- * those types at the call sites above and skips the forwarding publish itself.
+ * The audit writer that broadcasts. Its own `wsPublisher.publish(` forwards
+ * whatever type the caller handed it, so it is dynamic by construction; the scan
+ * resolves those types at the call sites above and skips the forwarding publish.
  */
-const INDIRECT_PUBLISHERS = ['services/admin-events.ts', 'services/admin-events-writer.ts'];
+const INDIRECT_PUBLISHER = 'services/admin-events.ts';
 
 interface PublishSite {
   /** Path relative to `api/src`. */
@@ -221,21 +221,15 @@ function eventTypesOf(expression: string): string[] | null {
 
 /** Every type a call through `needle` broadcasts, or null when it is dynamic. */
 function broadcastTypes(needle: string, args: string[]): string[] | null {
-  if (needle === PUBLISH_NEEDLE) return args[0] === undefined ? null : eventTypesOf(args[0]);
-  if (needle === RECORD_NEEDLE) {
-    // The audit row is always written; the WS event only when `broadcast` is
-    // not explicitly false.
-    const input = args[0];
-    if (input === undefined) return null;
-    const broadcast = args[1] === undefined ? null : objectProperty(args[1], 'broadcast');
-    if (broadcast !== null && broadcast.trim() === 'false') return [];
-    const type = objectProperty(input, 'type');
-    return type === null ? null : eventTypesOf(type);
-  }
-  // `wsType` overrides the audit type for the broadcast only.
-  const wsType = args[2] === undefined ? null : objectProperty(args[2], 'wsType');
-  const expression = wsType ?? args[0];
-  return expression === undefined ? null : eventTypesOf(expression);
+  const input = args[0];
+  if (input === undefined) return null;
+  if (needle !== RECORD_NEEDLE) return eventTypesOf(input);
+  // The audit row is always written; the WS event only when `broadcast` is
+  // not explicitly false.
+  const broadcast = args[1] === undefined ? null : objectProperty(args[1], 'broadcast');
+  if (broadcast !== null && broadcast.trim() === 'false') return [];
+  const type = objectProperty(input, 'type');
+  return type === null ? null : eventTypesOf(type);
 }
 
 function collectPublishSites(): PublishSite[] {
@@ -251,17 +245,19 @@ function collectPublishSites(): PublishSite[] {
       const trimmed = line.trimStart();
       const isComment = trimmed.startsWith('*') || trimmed.startsWith('//') || trimmed.startsWith('/*');
       for (const needle of NEEDLES) {
-        if (needle === PUBLISH_NEEDLE && INDIRECT_PUBLISHERS.includes(file)) continue;
+        if (needle === PUBLISH_NEEDLE && file === INDIRECT_PUBLISHER) continue;
+        if (needle === FORWARDED_NEEDLE && !(file in RUNTIME_TYPED_PUBLISHERS)) continue;
         let at = isComment ? -1 : line.indexOf(needle);
         while (at !== -1) {
           // Zod record schemas are not AdminEventsService writes.
           if (needle === RECORD_NEEDLE && /\bz$/.test(line.slice(0, at))) { at = line.indexOf(needle, at + needle.length); continue; }
           const args = callArguments(source, lineStart + at + needle.length - 1);
-          sites.push({
-            file,
-            line: index + 1,
-            types: args === null ? null : broadcastTypes(needle, args),
-          });
+          const types = args === null ? null : broadcastTypes(needle, args);
+          // A direct publish has its own needle, and the declaration of a forwarder names no type.
+          const forwarded = needle === FORWARDED_NEEDLE;
+          if (!forwarded || (types !== null && !line.slice(0, at).endsWith('wsPublisher.'))) {
+            sites.push({ file, line: index + 1, types });
+          }
           at = line.indexOf(needle, at + 1);
         }
       }
@@ -340,17 +336,16 @@ describe('WS event invalidation coverage', () => {
     expect(publishedTypes.has('created')).toBe(false);
   });
 
-  it('resolves the types the audit writers rebroadcast for their callers', () => {
-    // Both reach the socket only through a writer: `record({ type })` in
-    // admin-users.ts and the `wsType` override in insecure-window-admin.ts.
-    expect(publishedTypes.has('user.created')).toBe(true);
+  it('resolves the types that reach the socket only through a forwarder', () => {
+    // `record({ type })` in the connector routes, the queued publish in
+    // insecure-window-admin.ts and the private one in shared-memories.ts.
+    expect(publishedTypes.has('connector.changed')).toBe(true);
     expect(publishedTypes.has('insecure.domain.revoked')).toBe(true);
+    expect(publishedTypes.has('shared_memory.deleted')).toBe(true);
     // `record(..., { broadcast: false })` writes an audit row and nothing else.
-    expect(publishedTypes.has('admin.auth.password.change')).toBe(false);
-    // The writers still forward — without that, the scan above guards nothing.
-    for (const file of INDIRECT_PUBLISHERS) {
-      expect(readFileSync(join(API_SRC, file), 'utf8')).toContain(PUBLISH_NEEDLE);
-    }
+    expect(publishedTypes.has('secret.revealed')).toBe(false);
+    // The writer still forwards — without that, the scan above guards nothing.
+    expect(readFileSync(join(API_SRC, INDIRECT_PUBLISHER), 'utf8')).toContain(PUBLISH_NEEDLE);
   });
 
   it('routes every published event type to a frontend invalidation entry', () => {

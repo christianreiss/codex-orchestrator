@@ -167,7 +167,6 @@ export interface ChangelogListResponse {
   project?: string | null;
   entries: ChangelogEntry[];
   next_before_id: number | null;
-  degraded?: boolean;
 }
 
 export interface ChangelogFilters {

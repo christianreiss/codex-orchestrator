@@ -4,7 +4,6 @@
  */
 import { describe, it, expect } from 'vitest';
 import { AdminPasskeyService, credentialIdToBase64Url } from '../../../src/services/admin-passkey.js';
-import { AdminEventsService } from '../../../src/services/admin-events.js';
 import type { Database } from '../../../src/db/client.js';
 import type { Env } from '../../../src/env.js';
 
@@ -13,7 +12,7 @@ function makeService(envPatch: Partial<Env> = {}): AdminPasskeyService {
     ADMIN_WEBAUTHN_RP_NAME: 'Codex Orchestrator',
     ...envPatch,
   } as unknown as Env;
-  return new AdminPasskeyService({} as Database, env, new AdminEventsService({} as Database));
+  return new AdminPasskeyService({} as Database, env);
 }
 
 describe('AdminPasskeyService env accessors', () => {

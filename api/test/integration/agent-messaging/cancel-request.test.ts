@@ -2,17 +2,17 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import mysql from 'mysql2/promise';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { eq, inArray, or } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
 import { AgentMessagingService, AGENT_MESSAGING_ENABLED_KEY } from '../../../src/services/agent-messaging.js';
 import { AgentReceiverService } from '../../../src/services/agent-receiver.js';
-import { invalidateFleetEngineState } from '../../../src/services/engine-switch.js';
 import { ENGINES, type Engine } from '../../../src/util/engine.js';
 import Fastify from 'fastify';
 import { envelopePlugin } from '../../../src/http/plugins/envelope.js';
 import { registerAgentMessagingRoutes } from '../../../src/routes/agent-messaging/index.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { readDbConfig } from '../../helpers/test-db.js';
+import { messagingOwner, type MessagingOwner } from '../../helpers/messaging-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
 const config = readDbConfig();
@@ -22,8 +22,9 @@ describe.skipIf(!config)('requester cancels its own queued request on real MySQL
   const pool = mysql.createPool({ ...config, connectionLimit: 4 });
   const db = drizzle(pool, { schema, mode: 'default' });
   const env = { ...loadTestEnv(), CXX_QUEUE_DELIVERY_V1_ENABLED: true, CXX_QUEUE_DELIVERY_V1_HOST_IDS: '' };
-  const service = new AgentMessagingService(db, env, testKeyring());
-  const receiver = new AgentReceiverService(db, env, testKeyring());
+  let owner: MessagingOwner;
+  let service: AgentMessagingService;
+  let receiver: AgentReceiverService;
   let host: typeof schema.hosts.$inferSelect;
   const prior = new Map<string, string | undefined>();
   const flagNames = [AGENT_MESSAGING_ENABLED_KEY, ...ENGINES.map((e) => `${e}_engine_disabled`)];
@@ -33,7 +34,6 @@ describe.skipIf(!config)('requester cancels its own queued request on real MySQL
       .insert(schema.versions)
       .values({ name, version: value, updatedAt: new Date().toISOString() })
       .onDuplicateKeyUpdate({ set: { version: value } });
-    invalidateFleetEngineState(db);
   }
   beforeAll(async () => {
     for (const name of flagNames)
@@ -61,7 +61,11 @@ describe.skipIf(!config)('requester cancels its own queued request on real MySQL
     await flag(AGENT_MESSAGING_ENABLED_KEY, '1');
     for (const engine of ENGINES) await flag(`${engine}_engine_disabled`, '0');
     await db.update(schema.hosts).set({ status: 'active' }).where(eq(schema.hosts.id, host.id));
+    owner = await messagingOwner(db);
+    service = owner.connect(new AgentMessagingService(owner.db, env, testKeyring()));
+    receiver = owner.connect(new AgentReceiverService(owner.db, env, testKeyring()));
   });
+  afterEach(() => owner.close());
   afterAll(async () => {
     if (host) {
       const addresses = await db
@@ -148,7 +152,7 @@ describe.skipIf(!config)('requester cancels its own queued request on real MySQL
     await app.register(envelopePlugin);
     app.decorate('requireAdmin', async () => {});
     app.decorate('resolveAdmin', async () => null);
-    await registerAgentMessagingRoutes(app, { db, env, keyring: testKeyring() } as unknown as RouteContext);
+    await registerAgentMessagingRoutes(app, { db: owner.db, env, keyring: testKeyring() } as unknown as RouteContext);
     const post = async (op: string, payload: Record<string, unknown>) => {
       const r = await app.inject({ method: 'POST', url: `/host/agent-sessions/${source.id}/agent-messaging/${op}`, headers: { 'x-agent-bridge-token': source.token }, payload });
       return { status: r.statusCode, body: JSON.parse(r.payload) };

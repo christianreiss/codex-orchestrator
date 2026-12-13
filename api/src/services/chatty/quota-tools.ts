@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { versions } from '../../db/schema.js';
-import { ConflictError, NotFoundError } from '../../http/errors.js';
+import { NotFoundError } from '../../http/errors.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { stageDelete } from '../../control-plane/state/rows.js';
 import { adminAudit } from '../../control-plane/state/admin.js';
@@ -63,7 +63,6 @@ async function store(
   policyEngine?: Engine,
 ) {
   const owner = ownerRuntimeFor(c.db);
-  if (!owner) throw new ConflictError('Quota changes require the active control-plane owner');
   const saved = await mutateOwnerState(owner, {
     kind,
     principal: `admin:${c.actor.userId}`,

@@ -25,7 +25,6 @@ export type OwnerMaintenanceOperation =
   | 'supervisor'
   | 'portal-retention';
 export interface MessagingMaintenanceFacts {
-  relayConnected(relayId: string): boolean;
   /**
    * When held (`leased`/`accepted`) work loses any owner that could report it;
    * null while its exact relay incarnation or receiving session is attached.

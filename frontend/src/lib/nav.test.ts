@@ -14,7 +14,7 @@ registerHooks({
 });
 
 const navModule: string = "./nav.ts";
-const { HUBS, MOBILE_NAV_OVERFLOW, MOBILE_NAV_PRIMARY, NAV, NAV_FOOTER, NAV_SECTIONS, getBreadcrumbs, getPageContext, isActive } =
+const { HUBS, MOBILE_NAV_OVERFLOW, MOBILE_NAV_PRIMARY, NAV, NAV_FOOTER, NAV_SECTIONS, getBreadcrumbs, isActive } =
   (await import(navModule)) as typeof import("./nav");
 
 function item(id: string): NavItem {
@@ -140,19 +140,21 @@ describe("labels say what the page is", () => {
 });
 
 describe("location text", () => {
+  const trail = (...at: Parameters<typeof getBreadcrumbs>) => getBreadcrumbs(...at).map((crumb) => crumb.label).join(" / ");
+
   it("uses direct task labels and preserves useful detail breadcrumbs", () => {
-    assert.equal(getPageContext("/engines"), "Engines");
-    assert.equal(getPageContext("/people"), "People");
-    assert.equal(getPageContext("/api-keys"), "API keys");
-    assert.equal(getPageContext("/library/skills/deploy-bot"), "Library / Skills / Deploy bot");
-    assert.equal(getPageContext("/library/agent-rules"), "Library / Agent rules");
-    assert.equal(getPageContext("/projects/fleet/board"), "Projects / Fleet / Board");
-    assert.equal(getPageContext("/projects/fleet/slop"), "Projects / Fleet / Design review");
+    assert.equal(trail("/engines"), "Engines");
+    assert.equal(trail("/people"), "People");
+    assert.equal(trail("/api-keys"), "API keys");
+    assert.equal(trail("/library/skills/deploy-bot"), "Library / Skills / Deploy bot");
+    assert.equal(trail("/library/agent-rules"), "Library / Agent rules");
+    assert.equal(trail("/projects/fleet/board"), "Projects / Fleet / Board");
+    assert.equal(trail("/projects/fleet/slop"), "Projects / Fleet / Design review");
     // A detail page's own name for its object replaces the URL's placeholder.
     assert.deepEqual(getBreadcrumbs("/hosts/12", "build-01.example.test"), [{ label: "Hosts", route: "/hosts" }, { label: "build-01.example.test" }]);
     assert.deepEqual(getBreadcrumbs("/hosts/12", "  "), [{ label: "Hosts", route: "/hosts" }, { label: "Host #12" }]);
     assert.deepEqual(getBreadcrumbs("/reports", "ignored"), [{ label: "Feedback" }]);
-    assert.equal(getPageContext("/reports"), "Feedback");
+    assert.equal(trail("/reports"), "Feedback");
     assert.deepEqual(getBreadcrumbs("/projects/fleet/board"), [
       { label: "Projects", route: "/projects" },
       { label: "Fleet", route: "/projects/fleet" },

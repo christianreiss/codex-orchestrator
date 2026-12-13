@@ -2,7 +2,7 @@ import { isStanding } from '../../services/host-daemon/standing.js';
 import { assertStandingNameFree } from '../state/names.js';
 import { assertHeadlessPrompt } from '../../services/headless-prompt.js';
 import { stagePortalEvent } from '../state/portal-events.js';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { eq, inArray, and, desc } from 'drizzle-orm';
 import {
   hostDaemonSessions,
@@ -13,13 +13,15 @@ import {
   agentEvents,
   agentPrompts,
 } from '../../db/schema.js';
-import { mutateOwnerState, type OwnerMutationContext } from '../state/runtime.js';
+import { mutateOwnerState, type OwnerMutationContext, type OwnerRuntime } from '../state/runtime.js';
 import { stageUpdate } from '../state/rows.js';
 import { adminAudit } from '../state/admin.js';
+import { OWNER_RECONNECT_GRACE_MS } from '../state/owner-liveness.js';
+import { stageHolderLost } from '../../services/agent-messaging/owned-maintenance.js';
 import { offerPending, offerCapacity, offerDeadline, offerReceipt } from '../../services/host-daemon/offer-receipt.js';
 import type { OwnerStateSnapshot } from '../state/store.js';
 import { DaemonState } from './daemon-state.js';
-import { daemonAccepting } from '../../services/host-daemon/policy.js';
+import { daemonExecutionEnabled } from '../../services/host-daemon/policy.js';
 import { isInternalHost } from '../../services/internal-hosts.js';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../http/errors.js';
 import { assertEngine } from './authorization.js';
@@ -34,40 +36,54 @@ import { stageAdvisorSessionStopped, stageAdvisorTurnCompleted } from '../../ser
 import { stageAttachmentLink } from './attachments.js';
 import { ChatAttachments } from '../../services/agent-chat/attachments.js';
 import { validAnswer } from '../../services/agent-chat/contracts.js';
-import { daemonExecutionEnabled } from '../../services/host-daemon/policy.js';
 import { assertPermissionMode, planModePrompt, storedPermissionMode, type DaemonPermissionMode } from '../../services/host-daemon/permission-mode.js';
+import { sha256Hex } from '../../security/hash.js';
 const now = () => new Date().toISOString();
-const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const hash = (value: unknown) => sha256Hex(JSON.stringify(value));
 
 function snapshotCapacity(snapshot: OwnerStateSnapshot, hostId: number) {
   const work = snapshot.table('hostDaemonSessions').by('hostId', hostId);
   return offerCapacity(snapshot.daemons.get(hostId)?.settings, work.filter(s => ['running', 'stopping'].includes(s.status)).length);
 }
 
+/**
+ * First time a daemon reported the process of a still open delivery as ended,
+ * by message. A daemon repeats the report every few seconds until it is taken.
+ */
+const endedRuns = new WeakMap<OwnerRuntime, Map<string, number>>();
+function runEndedSince(owner: OwnerRuntime, snapshot: OwnerStateSnapshot, messageId: string): number {
+  let runs = endedRuns.get(owner);
+  if (!runs) endedRuns.set(owner, (runs = new Map()));
+  for (const id of runs.keys())
+    if (!['leased', 'accepted'].includes(snapshot.messages.get(id)?.status ?? '')) runs.delete(id);
+  const since = runs.get(messageId) ?? Date.now();
+  runs.set(messageId, since);
+  return since;
+}
+
 export class DaemonOperations extends DaemonState {
   portalEvent(c: OwnerMutationContext, sessionId: string, operationId: string, input: PortalDaemonInput) {
-    c.write((tx) =>
-      tx
-        .insert(agentEvents)
-        .values({
-          sessionId,
-          clientEventId: `daemon:${operationId}`,
-          eventType: 'user_message',
-          source: 'portal',
-          payloadEnc: encrypt(
-            JSON.stringify({
-              text: input.content,
-              ...(input.metadata ?? {}),
-              author: input.author,
-              message_id: operationId,
-              delivery_status: 'queued',
-              ...(input.promptId ? { prompt_id: input.promptId } : {}),
-            }),
-            this.ctx.keyring,
-          ),
-          createdAt: now(),
-        })
-        .onDuplicateKeyUpdate({ set: { clientEventId: `daemon:${operationId}` } }),
+    stagePortalEvent(
+      c,
+      {
+        sessionId,
+        clientEventId: `daemon:${operationId}`,
+        eventType: 'user_message',
+        source: 'portal',
+        payloadEnc: encrypt(
+          JSON.stringify({
+            text: input.content,
+            ...(input.metadata ?? {}),
+            author: input.author,
+            message_id: operationId,
+            delivery_status: 'queued',
+            ...(input.promptId ? { prompt_id: input.promptId } : {}),
+          }),
+          this.ctx.keyring,
+        ),
+        createdAt: now(),
+      },
+      { once: true },
     );
   }
   bindPortal(c: OwnerMutationContext, daemonSessionId: string, portalSessionId: string) {
@@ -181,7 +197,7 @@ export class DaemonOperations extends DaemonState {
     if (isInternalHost(host) !== Boolean(options.internal)) throw new NotFoundError('Host not found');
     const config = this.eligible(input.host_id, input.engine, false, c.snapshot),
       locked = c.snapshot.daemons.get(input.host_id);
-    if (!locked || !daemonAccepting(locked.settings)) throw new ForbiddenError('Host daemon disabled');
+    if (!locked || !daemonExecutionEnabled(locked.settings)) throw new ForbiddenError('Host daemon disabled');
     const cwd = input.cwd || config.settings.default_cwd;
     if (cwd && (!cwd.startsWith('/') || cwd.includes('\0')))
       throw new ValidationError('Working directory must be absolute when specified');
@@ -290,7 +306,7 @@ export class DaemonOperations extends DaemonState {
         const host = this.workAccess(c.snapshot, id),
           config = this.eligible(id, undefined, false, c.snapshot),
           current = c.snapshot.daemons.get(id);
-        if (!current || !daemonAccepting(current.settings) || current.runtime?.generation !== generation)
+        if (!current || !daemonExecutionEnabled(current.settings) || current.runtime?.generation !== generation)
           throw new ConflictError('Daemon generation changed');
         const row = c.snapshot.table('hostDaemonOperations').get(op.id);
         if (!row || !['offered', 'queued'].includes(row.status) || row.requestHash !== op.requestHash)
@@ -366,7 +382,7 @@ export class DaemonOperations extends DaemonState {
           .table('hostDaemonSessions')
           .by('hostId', hostId)
           .filter((s) => ['running', 'stopping'].includes(s.status));
-        if (!config || !daemonAccepting(config.settings) || running.length >= config.settings.max_parallel)
+        if (!config || !daemonExecutionEnabled(config.settings) || running.length >= config.settings.max_parallel)
           throw new ConflictError('No work slot available');
         stageUpdate(c, 'hostDaemonOperations', id, { status: 'accepted', updatedAt: now() });
         stageUpdate(c, 'hostDaemonSessions', op.sessionId, { status: 'running', lastActivityAt: now() });
@@ -398,7 +414,8 @@ export class DaemonOperations extends DaemonState {
         prompt,
         clientId,
         actor: actor ?? null,
-        portalInput: portalInput ?? null,
+        // Optional parts of a chat message may be present as undefined, which no command payload may contain.
+        portalInput: portalInput ? (JSON.parse(JSON.stringify(portalInput)) as Json) : null,
       } as unknown as Json,
       prepare: (c) => {
         guard?.(c);
@@ -410,7 +427,7 @@ export class DaemonOperations extends DaemonState {
         hostId = locked.hostId;
         this.workAccess(c.snapshot, hostId, locked.engine as Engine);
         const config = c.snapshot.daemons.get(hostId);
-        if (!config || !daemonAccepting(config.settings)) throw new ForbiddenError('Host daemon disabled');
+        if (!config || !daemonExecutionEnabled(config.settings)) throw new ForbiddenError('Host daemon disabled');
         const key = `${actor ?? 'admin'}:${clientId}`,
           requestHash = hash({ id, prompt }),
           prior = c.snapshot
@@ -623,6 +640,22 @@ export class DaemonOperations extends DaemonState {
         .from(hostDaemonOperations)
         .where(eq(hostDaemonOperations.id, operationId))
     )[0];
+    // A resuming turn already wrote the operator's message into the conversation's earlier Portal session.
+    const known = this.owner.state.snapshot(),
+      logical = known.table('hostDaemonOperations').get(operationId)?.sessionId,
+      earlier = logical
+        ? known.table('hostDaemonPortalBindings').by('daemonSessionId', logical).map((b) => b.portalSessionId)
+        : [];
+    const shown =
+      cold?.portalContentEnc && earlier.length
+        ? (
+            await this.ctx.db
+              .select({ id: agentEvents.id })
+              .from(agentEvents)
+              .where(and(inArray(agentEvents.sessionId, earlier), eq(agentEvents.clientEventId, `daemon:${operationId}`)))
+              .limit(1)
+          ).length > 0
+        : false;
     await mutateOwnerState(this.owner, {
       kind: 'daemon.operation.bind',
       payload: { hostId, operationId, claim, sessionId, addressId },
@@ -643,24 +676,24 @@ export class DaemonOperations extends DaemonState {
         });
         this.bindPortal(c, remote.id, sessionId);
         if (native && cold?.portalContentEnc) {
-          this.portalEvent(
+          if (!shown)
+            this.portalEvent(
+              c,
+              sessionId,
+              operationId,
+              JSON.parse(decrypt(cold.portalContentEnc, this.ctx.keyring)) as PortalDaemonInput,
+            );
+          stagePortalEvent(
             c,
-            sessionId,
-            operationId,
-            JSON.parse(decrypt(cold.portalContentEnc, this.ctx.keyring)) as PortalDaemonInput,
-          );
-          c.write((tx) =>
-            tx
-              .insert(agentEvents)
-              .values({
-                sessionId,
-                clientEventId: `daemon:accepted:${operationId}`,
-                eventType: 'message_accepted',
-                source: 'bridge',
-                payloadEnc: encrypt(JSON.stringify({ message_id: operationId }), this.ctx.keyring),
-                createdAt: now(),
-              })
-              .onDuplicateKeyUpdate({ set: { clientEventId: `daemon:accepted:${operationId}` } }),
+            {
+              sessionId,
+              clientEventId: `daemon:accepted:${operationId}`,
+              eventType: 'message_accepted',
+              source: 'bridge',
+              payloadEnc: encrypt(JSON.stringify({ message_id: operationId }), this.ctx.keyring),
+              createdAt: now(),
+            },
+            { once: true },
           );
         }
         return null;
@@ -705,7 +738,15 @@ export class DaemonOperations extends DaemonState {
         )
           throw new ForbiddenError('Remote delivery mismatch');
         if (session.activeMessageId !== messageId) return null;
-        if (['leased', 'accepted'].includes(message.status)) throw new ConflictError('Delivery still active');
+        if (['leased', 'accepted'].includes(message.status)) {
+          // The outcome normally arrives first. Without one the process is gone
+          // for good: settle the delivery as for a vanished worker, so that the
+          // session takes new work. A later outcome is still recorded.
+          if (Date.now() - runEndedSince(this.owner, c.snapshot, messageId) < OWNER_RECONNECT_GRACE_MS)
+            throw new ConflictError('Delivery still active');
+          stageHolderLost(c, message, now());
+          return null;
+        }
         const config = c.snapshot.daemons.get(hostId);
         stageUpdate(c, 'hostDaemonSessions', id, {
           status:
@@ -995,7 +1036,7 @@ export class DaemonOperations extends DaemonState {
         session.status === 'waiting' ? config.settings.question_minutes : config.settings.idle_minutes;
       // A standing agent rests idle for as long as it takes; only a disabled daemon closes it.
       if (
-        !daemonAccepting(config.settings) ||
+        !daemonExecutionEnabled(config.settings) ||
         (!isStanding(session) && Date.now() - Date.parse(session.lastActivityAt) >= minutes * 60000)
       )
         await this.stop(session.id, undefined, session, 'timeout');

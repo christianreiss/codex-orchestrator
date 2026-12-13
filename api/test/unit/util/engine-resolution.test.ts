@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { FastifyRequest } from 'fastify';
 import {
   assertEngineAllowed,
-  engineFromStoredValue,
   isClaudeUserAgent,
   readEngineHint,
   resolveEngineHints,
@@ -172,23 +171,6 @@ describe('assertEngineAllowed', () => {
 
   it('rejects an engine outside the host set', () => {
     expect(() => assertEngineAllowed('claude', ['codex'])).toThrow(/not enabled for this host/);
-  });
-});
-
-/**
- * A stored column is history, not a caller. It degrades rather than throwing —
- * a row this build cannot parse must not take a request down with it.
- */
-describe('engineFromStoredValue', () => {
-  it('reads valid stored values', () => {
-    expect(engineFromStoredValue('claude')).toBe('claude');
-    expect(engineFromStoredValue(' Codex ')).toBe('codex');
-  });
-
-  it('falls back for anything it cannot parse, without throwing', () => {
-    expect(engineFromStoredValue('gemini')).toBe('codex');
-    expect(engineFromStoredValue(null)).toBe('codex');
-    expect(engineFromStoredValue(undefined, 'claude')).toBe('claude');
   });
 });
 

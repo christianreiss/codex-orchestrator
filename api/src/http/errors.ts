@@ -85,3 +85,20 @@ export class ServiceUnavailableError extends ApiError {
     super(message, { status: 503, code, type: 'service_unavailable', ...(extra ? { extra } : {}) });
   }
 }
+
+/**
+ * 400 for the first issue of a failed body parse. `param` is repeated in
+ * `extra` because the standard envelope renders only `extra`; the OpenAI shape
+ * renders `param` itself.
+ */
+export function badRequest(issue: { message?: string; path?: PropertyKey[] } | undefined): ApiError {
+  const param = issue?.path?.length ? issue.path.join('.') : undefined;
+  const message = issue?.message ?? 'Invalid request body';
+  return new ApiError(param ? `${param}: ${message}` : message, {
+    status: 400,
+    code: 'invalid_request',
+    type: 'invalid_request_error',
+    param,
+    extra: param ? { param } : undefined,
+  });
+}

@@ -17,7 +17,7 @@ func installRejectedTestCanonical(t *testing.T, digest, stamp string) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	payload := json.RawMessage(`{"last_refresh":"` + stamp + `","claudeAiOauth":{"accessToken":"sk-ant-oat01-installed","refreshToken":"sk-ant-ort01-installed","expiresAt":1764350700000,"accountUuid":"acc-private","scopes":["user:inference"]}}`)
-	if _, err := writeAuth(payload, digest, nil, false, false); err != nil {
+	if err := seedAuth(payload, digest); err != nil {
 		t.Fatalf("install canonical: %v", err)
 	}
 }
@@ -88,7 +88,7 @@ func TestPendingRejectedCanonicalKeepsTheFirstClearAcrossRepairs(t *testing.T) {
 	// The next launch repairs the same canonical and Claude Code clears it
 	// again at once; the clear began with the first one.
 	payload := json.RawMessage(`{"last_refresh":"` + stamp + `","claudeAiOauth":{"accessToken":"sk-ant-oat01-installed","refreshToken":"sk-ant-ort01-installed","expiresAt":1764350700000,"accountUuid":"acc-private","scopes":["user:inference"]}}`)
-	if _, err := writeAuth(payload, rejectedTestCanonicalDigest, nil, false, false); err != nil {
+	if err := seedAuth(payload, rejectedTestCanonicalDigest); err != nil {
 		t.Fatal(err)
 	}
 	clearLikeClaudeCode(t, 0)
@@ -168,7 +168,7 @@ func TestPendingRejectedCanonicalFollowsTheGenerationInstalledLast(t *testing.T)
 	// Another canonical is installed and cleared to byte-identical bytes:
 	// the report names it, not the first one.
 	payload := json.RawMessage(`{"last_refresh":"2026-11-27T09:00:00Z","claudeAiOauth":{"accessToken":"sk-ant-oat01-other","refreshToken":"sk-ant-ort01-other","expiresAt":1764350700000,"accountUuid":"acc-private"}}`)
-	if _, err := writeAuth(payload, other, nil, false, false); err != nil {
+	if err := seedAuth(payload, other); err != nil {
 		t.Fatal(err)
 	}
 	clearLikeClaudeCode(t, 2*time.Minute)

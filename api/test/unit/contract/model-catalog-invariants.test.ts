@@ -1,28 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import {
-  CLAUDE_LEGACY_MODEL_UPGRADES as CLAUDE_GATE_LEGACY_MODEL_UPGRADES,
-  CLAUDE_SUPPORTED_MODELS,
-} from '../../../src/services/claude-models.js';
-import {
-  CLAUDE_LEGACY_MODEL_UPGRADES,
-  CLAUDE_MODEL_DEFAULT_REASONING_EFFORTS,
-  CLAUDE_MODEL_REASONING_EFFORTS,
-  CODEX_MODEL_DEFAULT_REASONING_EFFORTS,
-  DEFAULT_CODEX_MODEL,
-  DEFAULT_CODEX_REASONING_EFFORT,
-  FORCE_UPGRADE_MODEL,
-  FORCE_UPGRADE_REASONING_EFFORT,
-  LEGACY_MODEL_UPGRADES,
-  MODEL_REASONING_EFFORTS,
-  REASONING_EFFORTS,
-  SUPPORTED_MODELS,
-} from '../../../src/services/config-normalizer.js';
+import { CLAUDE_LEGACY_MODEL_UPGRADES, CLAUDE_SUPPORTED_MODELS } from '../../../src/services/claude-models.js';
+import { CLAUDE_MODEL_DEFAULT_REASONING_EFFORTS, CLAUDE_MODEL_REASONING_EFFORTS, CODEX_MODEL_DEFAULT_REASONING_EFFORTS, DEFAULT_CODEX_MODEL, LEGACY_MODEL_UPGRADES, MODEL_REASONING_EFFORTS, REASONING_EFFORTS, SUPPORTED_MODELS } from '../../../src/services/config-normalizer.js';
+import { DEFAULT_CODEX_REASONING_EFFORT } from '../../../src/services/codex-model-upgrades.js';
 
 /**
  * The model catalog is spread over two files that reference each other in
- * comments only: `config-normalizer.ts` declares its stored-override upgrade
- * map "MUST be valid gate models" from `claude-models.ts`, and both files key
- * effort tables on a model list they do not import. Nothing enforced that —
+ * comments only: each declares an upgrade map whose targets must be supported
+ * models, and effort tables keyed on a model list. Nothing enforced that —
  * the per-table unit tests pin each map with a literal snapshot, which an
  * editor adding or renaming a model updates wholesale.
  *
@@ -57,14 +41,8 @@ const UPGRADE_MAPS: UpgradeMap[] = [
     supported: SUPPORTED_MODELS,
   },
   {
-    map: 'CLAUDE_LEGACY_MODEL_UPGRADES (config-normalizer.ts)',
-    entries: CLAUDE_LEGACY_MODEL_UPGRADES,
-    catalog: 'CLAUDE_SUPPORTED_MODELS',
-    supported: CLAUDE_MODELS,
-  },
-  {
     map: 'CLAUDE_LEGACY_MODEL_UPGRADES (claude-models.ts)',
-    entries: CLAUDE_GATE_LEGACY_MODEL_UPGRADES,
+    entries: CLAUDE_LEGACY_MODEL_UPGRADES,
     catalog: 'CLAUDE_SUPPORTED_MODELS',
     supported: CLAUDE_MODELS,
   },
@@ -147,9 +125,6 @@ describe('model catalog invariants', () => {
         .filter(([, target]) => !supported.includes(target))
         .map(([legacy, target]) => `${map} upgrades "${legacy}" to "${target}", absent from ${catalog}`),
     );
-    if (!SUPPORTED_MODELS.includes(FORCE_UPGRADE_MODEL)) {
-      violations.push(`FORCE_UPGRADE_MODEL is "${FORCE_UPGRADE_MODEL}", absent from SUPPORTED_MODELS`);
-    }
     expect(
       violations,
       'an upgrade target outside the catalog pins hosts to a model the inference gate rejects',
@@ -207,20 +182,10 @@ describe('model catalog invariants', () => {
     expect(violations, 'a default outside the allowed list normalizes away to null').toEqual([]);
   });
 
-  it('pins the fleet and force-upgrade efforts to their own model', () => {
-    const violations: string[] = [];
-    const codexDefaults = MODEL_REASONING_EFFORTS[DEFAULT_CODEX_MODEL] ?? [];
-    if (!codexDefaults.includes(DEFAULT_CODEX_REASONING_EFFORT)) {
-      violations.push(
-        `DEFAULT_CODEX_REASONING_EFFORT is "${DEFAULT_CODEX_REASONING_EFFORT}", which MODEL_REASONING_EFFORTS does not allow for DEFAULT_CODEX_MODEL "${DEFAULT_CODEX_MODEL}"`,
-      );
-    }
-    const forceUpgradeEfforts = MODEL_REASONING_EFFORTS[FORCE_UPGRADE_MODEL] ?? [];
-    if (!forceUpgradeEfforts.includes(FORCE_UPGRADE_REASONING_EFFORT)) {
-      violations.push(
-        `FORCE_UPGRADE_REASONING_EFFORT is "${FORCE_UPGRADE_REASONING_EFFORT}", which MODEL_REASONING_EFFORTS does not allow for FORCE_UPGRADE_MODEL "${FORCE_UPGRADE_MODEL}"`,
-      );
-    }
-    expect(violations, 'the force-upgrade path writes this effort verbatim, bypassing normalize').toEqual([]);
+  it('pins the fleet effort to the fleet model', () => {
+    expect(
+      MODEL_REASONING_EFFORTS[DEFAULT_CODEX_MODEL],
+      `DEFAULT_CODEX_REASONING_EFFORT must be allowed for DEFAULT_CODEX_MODEL "${DEFAULT_CODEX_MODEL}"`,
+    ).toContain(DEFAULT_CODEX_REASONING_EFFORT);
   });
 });

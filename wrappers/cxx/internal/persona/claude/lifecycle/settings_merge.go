@@ -294,18 +294,13 @@ func MergeSettings(userRaw []byte, partial map[string]any, ownedPaths []string, 
 	return out, newState, nil
 }
 
-// applyManagedSettings merges the bundle's claude_settings partial into
+// applyManagedSettingsResult merges the bundle's claude_settings partial into
 // ~/.claude/settings.json (and mirrors to ~/.clx/config/settings.json), persists
 // the new managed-keys sidecar, and returns whether the on-disk file changed.
 // The `mcpServers.<name>` owned paths are split out first and routed into
 // ~/.claude.json (see userconfig_merge.go) — Claude Code only reads user-scope
 // MCP servers from there; dropping them from the owned set lets the merge below
 // self-clean the inert block older wrapper versions left in settings.json.
-func applyManagedSettings(cs *orchestrator.ClaudeSettings, logger *slog.Logger) bool {
-	changed, _ := applyManagedSettingsResult(cs, logger)
-	return changed
-}
-
 func applyManagedSettingsResult(cs *orchestrator.ClaudeSettings, logger *slog.Logger) (bool, error) {
 	return applyManagedSettingsWithPublisher(cs, logger, nil)
 }

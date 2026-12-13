@@ -22,7 +22,7 @@ import { registerAdminGrokRoutes } from '../../../src/routes/admin/grok/index.js
 import { registerAdminKimiRoutes } from '../../../src/routes/admin/kimi/index.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { buildRouteApp } from '../../helpers/build-route-app.js';
-import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
+import { createDbFake } from '../../helpers/db-fake.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { memoryOwner, persisted } from '../../helpers/memory-owner.js';
 
@@ -46,7 +46,7 @@ afterEach(async () => {
 async function buildApp(seed: Row[] = []) {
   const app = await buildRouteApp();
   openApps.push(app);
-  const db = withOrderBy(createDbFake());
+  const db = createDbFake();
   db.tables.set(openaiApiKeys, seed);
   const ctx = { db, keyring: testKeyring(), env: {} } as unknown as RouteContext;
   await registerAdminOpenAiKeyRoutes(app, ctx);
@@ -67,6 +67,9 @@ function keyRow(overrides: Row): Row {
     lastUsedAt: null,
     expiresAt: null,
     backendEngine: null,
+    source: null,
+    fallback: null,
+    providerKeyId: null,
     createdAt: '2026-07-01T00:00:00Z',
     updatedAt: '2026-07-01T00:00:00Z',
     ...overrides,
@@ -224,6 +227,7 @@ describe.each(SURFACES)('/admin/$surface/keys', ({ surface, engine, prefix }) =>
     });
     // An unchanged edit writes and publishes nothing.
     const updatesBefore = db.updates.length;
+    expect(updatesBefore).toBeGreaterThan(0);
     expect((await patch({ name: 'again' })).statusCode).toBe(200);
     expect(db.updates).toHaveLength(updatesBefore);
 
@@ -248,10 +252,13 @@ describe.each(SURFACES)('/admin/$surface/keys', ({ surface, engine, prefix }) =>
         },
       },
     ]);
-    expect(publish.mock.calls.filter(([type]) => type === 'apikey.updated')).toEqual([
-      ['apikey.updated', { id: 1, engine, fields: ['name', 'backend_engine', 'source', 'fallback'] }],
-      ['apikey.updated', { id: 1, engine, fields: ['name'] }],
-      ['apikey.updated', { id: 1, engine, fields: ['backend_engine', 'source', 'fallback'] }],
+    // `fields` is a set: its order is not part of the event.
+    const published = publish.mock.calls.flatMap(([type, payload]) =>
+      type === 'apikey.updated' ? [{ ...(payload as Row), fields: [...(payload as { fields: string[] }).fields].sort() }] : []);
+    expect(published).toEqual([
+      { id: 1, engine, fields: ['backend_engine', 'fallback', 'name', 'source'] },
+      { id: 1, engine, fields: ['name'] },
+      { id: 1, engine, fields: ['backend_engine', 'fallback', 'source'] },
     ]);
   });
 
@@ -297,55 +304,6 @@ describe.each(SURFACES)('/admin/$surface/keys', ({ surface, engine, prefix }) =>
     expect(db.tables.get(openaiApiKeys)).toEqual(seed);
   });
 });
-
-/**
- * `createDbFake` ignores `.orderBy(...)`; apply the `desc(column)` it carries
- * so dropping or flipping the list ORDER BY actually fails.
- */
-function withOrderBy(db: DbFake): DbFake {
-  type Ordered = { orderBy(...args: unknown[]): Promise<Row[]> };
-  type Filtered = { where(condition: unknown): Ordered };
-  const baseSelect = db.select.bind(db);
-  db.select = (fields?: unknown) => {
-    const chain = baseSelect(fields) as { from(table: unknown): Filtered };
-    return {
-      from(table: unknown) {
-        const builder = chain.from(table);
-        const baseWhere = builder.where.bind(builder);
-        builder.where = (condition: unknown) => {
-          const filtered = baseWhere(condition);
-          const baseOrderBy = filtered.orderBy.bind(filtered);
-          filtered.orderBy = async (...args: unknown[]) => sortRows(await baseOrderBy(...args), args[0]);
-          return filtered;
-        };
-        return builder;
-      },
-    };
-  };
-  return db;
-}
-
-function sortRows(rows: Row[], order: unknown): Row[] {
-  const chunks = (order as { queryChunks?: unknown[] } | undefined)?.queryChunks;
-  if (!Array.isArray(chunks)) return rows;
-  const column = chunks.find(
-    (chunk): chunk is { name: string } => !!chunk && typeof chunk === 'object' && 'table' in chunk && 'name' in chunk,
-  );
-  if (!column) return rows;
-  const descending = /\bdesc\b/i.test(chunks.map(chunkText).join(''));
-  const camel = column.name.replace(/_([a-z])/g, (_m, letter: string) => letter.toUpperCase());
-  return rows.slice().sort((a, b) => {
-    const left = String(a[camel] ?? '');
-    const right = String(b[camel] ?? '');
-    return descending ? right.localeCompare(left) : left.localeCompare(right);
-  });
-}
-
-function chunkText(chunk: unknown): string {
-  if (!chunk || typeof chunk !== 'object' || chunk.constructor?.name !== 'StringChunk') return '';
-  const raw = (chunk as { value?: unknown }).value;
-  return Array.isArray(raw) ? raw.join('') : typeof raw === 'string' ? raw : '';
-}
 
 /**
  * Production edits go through the control-plane owner, where the pair check

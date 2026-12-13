@@ -137,7 +137,7 @@ describe.skipIf(!config)('auxiliary owner commands on real MySQL', () => {
           await feedback.list({ status: 'open' }, actor);
           await feedback.summary(actor);
           await skills.getState();
-          await loadWrapperRollout(db, { fresh: true });
+          await loadWrapperRollout(db);
         }
         expect(budget.snapshot()).toEqual([]);
         const tables = [

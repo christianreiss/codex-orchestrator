@@ -716,7 +716,7 @@ it('retains unfinished and paused supervisor work against history cleanup', asyn
   const work = f.service.list(`agent:${a.addressId}`).states[0]!;
   await f.service.pause(work.target, work.version);
   const { retentionFacts } = await import('../src/services/server-retention/ram.js');
-  const facts = retentionFacts(f.state.snapshot(), '2099-01-01T00:00:00Z');
+  const facts = retentionFacts(f.state.snapshot(), '2099-01-01T00:00:00Z', f.presence);
   expect(facts.protectedAddresses.has(a.addressId)).toBe(true);
   expect(facts.protectedSessions.has(a.id)).toBe(true);
 });

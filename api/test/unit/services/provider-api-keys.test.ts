@@ -2,10 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
 import { ProviderApiKeyService } from '../../../src/services/provider-api-keys.js';
 import { flushProviderKeyTelemetry, recordProviderKeySpend } from '../../../src/services/gateway-upstream/telemetry.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { decrypt } from '../../../src/security/secret-box.js';
 import { memoryOwner, persisted, type MemoryOwner } from '../../helpers/memory-owner.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const OPENAI_KEY = 'sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345678901';
 const OPENAI_KEY_2 = 'sk-proj-ZYXWVUTSRQPONMLKJIHGFEDCBA987654321099';
@@ -58,7 +58,7 @@ describe('ProviderApiKeyService', () => {
     expect(decrypt(envelope!, t.keyring)).toBe(OPENAI_KEY);
     const trail = visibleTrail(t);
     expect(trail).not.toContain(OPENAI_KEY);
-    expect(trail).not.toContain(sha256(OPENAI_KEY));
+    expect(trail).not.toContain(sha256Hex(OPENAI_KEY));
     expect(trail).not.toContain('sbox:v1');
     expect(persisted(t.fake, schema.adminEvents).map((e) => e.type)).toEqual(['provider_key.created']);
     const list = await t.service.list();
@@ -71,7 +71,7 @@ describe('ProviderApiKeyService', () => {
     const t = setup({
       openaiApiKeys: [
         {
-          id: 1, name: 'gw', keyPrefix: 'x', keyHash: sha256(lookalike), keyEnc: null, adminUserId: null, isActive: 1,
+          id: 1, name: 'gw', keyPrefix: 'x', keyHash: sha256Hex(lookalike), keyEnc: null, adminUserId: null, isActive: 1,
           useCount: 0, lastUsedAt: null, expiresAt: null, engine: 'codex', backendEngine: null, source: null,
           createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z',
         },

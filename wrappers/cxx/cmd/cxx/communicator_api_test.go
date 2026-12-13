@@ -77,18 +77,15 @@ func TestAPIFloorBelowMinimumUpdatesImmediatelyWithAgentsBusy(t *testing.T) {
 	}
 }
 
-func TestAPIFloorBelowMinimumResidentRequestsHandoff(t *testing.T) {
+// While an updated owner drains, the next passes neither re-apply nor report a
+// stuck backoff.
+func TestAPIFloorPendingReplacementIsNotRepeated(t *testing.T) {
 	f := newAPIFixture(t, 1, communicator.APILevels{Server: 2, Min: 2}, offer82)
-	f.env.resident = true
 	f.agents = 1
-	handed := 0
-	f.u.handoff = func(updateTarget, string) error { handed++; return nil }
 	f.u.enforceMinimum(context.Background())
-	if f.applied != 1 || handed != 1 || f.env.retiredNow != 0 {
-		t.Fatalf("resident: applied=%d handed=%d retiredNow=%d", f.applied, handed, f.env.retiredNow)
+	if f.applied != 1 || f.env.retiredNow != 1 {
+		t.Fatalf("applied=%d retiredNow=%d", f.applied, f.env.retiredNow)
 	}
-	// While the root helper replaces the service, the next passes neither
-	// re-apply nor report a stuck backoff.
 	f.clock = f.clock.Add(10 * time.Second)
 	f.u.enforceMinimum(context.Background())
 	if f.applied != 1 || !f.env.lastBackoff().Until.IsZero() {

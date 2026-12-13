@@ -73,9 +73,9 @@ func TestNativeControlRoundTripForEveryEngine(t *testing.T) {
 }
 
 func TestNativeControlStatePushStopsWithoutPolling(t *testing.T) {
-	oldDial, oldAvailable := dialPortalState, portalStateAvailable
-	defer func() { dialPortalState = oldDial; portalStateAvailable = oldAvailable }()
-	portalStateAvailable = func(context.Context, string) bool { return true }
+	oldDial, oldRequired := dialPortalState, portalStateRequired
+	defer func() { dialPortalState = oldDial; portalStateRequired = oldRequired }()
+	portalStateRequired = func(string) bool { return true }
 	socket := filepath.Join(testhome.SocketDir(t), "state.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
@@ -158,9 +158,9 @@ func TestNativeControlStatePushStopsWithoutPolling(t *testing.T) {
 }
 
 func TestNativeControlShutdownCancelsInitialSnapshotForEveryEngine(t *testing.T) {
-	oldDial, oldAvailable := dialPortalState, portalStateAvailable
-	defer func() { dialPortalState, portalStateAvailable = oldDial, oldAvailable }()
-	portalStateAvailable = func(context.Context, string) bool { return true }
+	oldDial, oldRequired := dialPortalState, portalStateRequired
+	defer func() { dialPortalState, portalStateRequired = oldDial, oldRequired }()
+	portalStateRequired = func(string) bool { return true }
 	for _, engine := range []string{"codex", "claude", "grok", "kimi"} {
 		t.Run(engine, func(t *testing.T) {
 			entered, release := make(chan struct{}), make(chan struct{})

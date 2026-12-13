@@ -117,7 +117,7 @@ func TestRenderStatusLineIncludesModelDirAndQuota(t *testing.T) {
 	}`))
 	fiveHour := &reportWindow{UsedPercent: 41.6, ResetsAt: "x"}
 	sevenDay := &reportWindow{UsedPercent: 12, ResetsAt: "y"}
-	line := renderStatusLine(payload, fiveHour, sevenDay)
+	line := renderStatusLineAt(payload, fiveHour, sevenDay, "")
 	if !strings.Contains(line, "Sonnet 5") {
 		t.Errorf("expected model display name in %q", line)
 	}
@@ -131,14 +131,14 @@ func TestRenderStatusLineIncludesModelDirAndQuota(t *testing.T) {
 
 func TestRenderStatusLineFallsBackToModelIDAndCwd(t *testing.T) {
 	payload := parsePayload([]byte(`{"model":{"id":"claude-sonnet-5"},"cwd":"/some/project"}`))
-	line := renderStatusLine(payload, nil, nil)
+	line := renderStatusLineAt(payload, nil, nil, "")
 	if !strings.Contains(line, "claude-sonnet-5") || !strings.Contains(line, "project") {
 		t.Errorf("expected id+cwd fallback in %q", line)
 	}
 }
 
 func TestRenderStatusLineNeverEmpty(t *testing.T) {
-	line := renderStatusLine(statusPayload{}, nil, nil)
+	line := renderStatusLineAt(statusPayload{}, nil, nil, "")
 	if strings.TrimSpace(line) == "" {
 		t.Fatal("statusline must never be blank")
 	}
@@ -220,7 +220,7 @@ func TestStatusLineNamesTheBoundAccountOnlyInAPool(t *testing.T) {
 		t.Fatalf("pool segment = %q", got)
 	}
 	payload := parsePayload([]byte(`{"model":{"display_name":"Opus"},"cwd":"/p/repo"}`))
-	if line := renderStatusLine(payload, &reportWindow{UsedPercent: 12}, nil, accountSegment(pool)); line != "Opus · repo · 5h 12% · #8 christian.reiss@dalason…" {
+	if line := renderStatusLineAt(payload, &reportWindow{UsedPercent: 12}, nil, "", accountSegment(pool)); line != "Opus · repo · 5h 12% · #8 christian.reiss@dalason…" {
 		t.Fatalf("line = %q", line)
 	}
 	// The relayed /sync/bootstrap shape carries the same block under "auth".
@@ -290,7 +290,7 @@ func TestFreshPaceWindow(t *testing.T) {
 func TestRenderStatusLineAppendsPaceAndKeepsOldOutput(t *testing.T) {
 	payload := parsePayload([]byte(`{"model":{"display_name":"Opus"},"workspace":{"current_dir":"/srv/repo"}}`))
 	five := &reportWindow{UsedPercent: 12}
-	base := renderStatusLine(payload, five, nil, "#8 b@x")
+	base := renderStatusLineAt(payload, five, nil, "", "#8 b@x")
 	if got := renderStatusLineAt(payload, five, nil, "", "#8 b@x"); got != base {
 		t.Fatalf("no pace changed the line: %q vs %q", got, base)
 	}

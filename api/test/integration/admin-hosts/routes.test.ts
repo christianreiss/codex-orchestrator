@@ -9,7 +9,8 @@ import type { HostDaemonService } from '../../../src/services/host-daemon/servic
 import { daemonSettingsSchema } from '../../../src/services/host-daemon/policy.js';
 import type { HostManagementService } from '../../../src/services/host-management.js';
 import type { InsecureWindowAdminService } from '../../../src/services/insecure-window-admin.js';
-import type { Host } from '../../../src/db/schema.js';
+import { adminEvents, type Host } from '../../../src/db/schema.js';
+import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { HOST_AGENTS_EXTRA_MAX_BYTES, normalizeHostAgentsExtra } from '../../../src/services/host-agents-extra.js';
 import { normalizeSecretScope } from '../../../src/services/secret-scope.js';
@@ -273,7 +274,7 @@ function makeMocks() {
     },
   } as unknown as InsecureWindowAdminService;
 
-  return { calls, hostService, insecure };
+  return { calls, db: createDbFake(), hostService, insecure };
 }
 
 interface BuildOptions {
@@ -283,7 +284,7 @@ interface BuildOptions {
   insecure?: InsecureWindowAdminService;
 }
 
-async function build(options: BuildOptions): Promise<{ app: FastifyInstance; calls: ServiceCall[] }> {
+async function build(options: BuildOptions): Promise<{ app: FastifyInstance; calls: ServiceCall[]; db: DbFake }> {
   const mocks = makeMocks();
   const hostService = options.hostService ?? mocks.hostService;
   const insecure = options.insecure ?? mocks.insecure;
@@ -304,12 +305,7 @@ async function build(options: BuildOptions): Promise<{ app: FastifyInstance; cal
   });
   // We need a fake env on the ctx for register
   const ctx: RouteContext = {
-    db: {
-      insert: () => ({ values: async (values: unknown) => {
-        mocks.calls.push({ method: 'audit', args: [values] });
-        return [{ insertId: 1 }];
-      } }),
-    } as never,
+    db: mocks.db as never,
     env: { DEFAULT_HOST_ENGINES: 'codex' } as never,
     keyring: {} as never,
   };
@@ -320,7 +316,7 @@ async function build(options: BuildOptions): Promise<{ app: FastifyInstance; cal
     },
   };
   await registerAdminHostsRoutes(app, ctx, { hostService, insecure, daemonService });
-  return { app, calls: mocks.calls };
+  return { app, calls: mocks.calls, db: mocks.db };
 }
 
 describe('admin hosts routes', () => {
@@ -370,15 +366,16 @@ describe('admin hosts routes', () => {
     });
 
     it.each([true, false])('stores daemon_enabled=%s before returning the installer and audits it', async (enabled) => {
-      const { app, calls } = await build({ authenticated: true });
+      const { app, calls, db } = await build({ authenticated: true });
       const response = await app.inject({
         method: 'POST', url: '/admin/hosts/register',
         payload: { fqdn: 'vm.example.com', daemon_enabled: enabled },
       });
       expect(response.statusCode).toBe(200);
-      expect(calls.map((call) => call.method)).toEqual(['register', 'configureEnabled', 'audit']);
+      expect(calls.map((call) => call.method)).toEqual(['register', 'configureEnabled']);
       expect(calls[1]!.args).toEqual([42, enabled]);
-      expect(calls[2]!.args[0]).toMatchObject({
+      expect(db.tables.get(adminEvents)).toHaveLength(1);
+      expect(db.tables.get(adminEvents)![0]).toMatchObject({
         type: 'host.daemon.configured', hostId: 42,
         payload: { settings: { enabled, username: 'root' }, admin_user_id: 1 },
       });

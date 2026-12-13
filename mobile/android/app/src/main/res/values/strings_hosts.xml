@@ -27,7 +27,6 @@
     <string name="hosts_reason_messaging_disabled">Agent messaging is switched off</string>
     <string name="hosts_reason_access_blocked">Access blocked</string>
     <string name="hosts_reason_installing">Installing</string>
-    <string name="hosts_reason_migrating">Update in progress</string>
     <string name="hosts_reason_heartbeat_expired">No contact</string>
     <string name="hosts_reason_reconnecting">Reconnecting</string>
     <string name="hosts_reason_user_mismatch">Wrong user account</string>
@@ -43,7 +42,6 @@
     <string name="hosts_repair_messaging_disabled">Agent messaging or the API is switched off on the server. Switch it on again in the console.</string>
     <string name="hosts_repair_access_blocked">The host is deactivated or blocked. Reactivate it in the console.</string>
     <string name="hosts_repair_installing">The host service is being installed. Starts work once it reports in.</string>
-    <string name="hosts_repair_migrating">The host service is moving to a new version. Starts work again when that is done.</string>
     <string name="hosts_repair_heartbeat_expired">The host has not reported in. Check that it is running and online.</string>
     <string name="hosts_repair_reconnecting">The host service lost its connection and is reconnecting. If this lasts, check the host\'s network.</string>
     <string name="hosts_repair_user_mismatch">The host service runs under another user than configured. Get a fresh install command from the console and run it as the right user.</string>

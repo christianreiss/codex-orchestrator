@@ -1,37 +1,26 @@
 import { describe, expect, it, vi } from 'vitest';
 import { engineDestroyHosts, hosts, versions } from '../../../src/db/schema.js';
-import {
-  destroyDirectivesForHost,
-  destroyTargetsHost,
-  listDestroyProgress,
-  purgeEngineServerData,
-  recordHostReport,
-  requestEngineDestroy,
-} from '../../../src/services/engine-destroy.js';
-import { invalidateFleetEngineState } from '../../../src/services/engine-switch.js';
+import { destroyDirectivesForHost, listDestroyProgress, purgeEngineServerData, recordHostReport, requestEngineDestroy } from '../../../src/services/engine-destroy.js';
+import { destroyTargetsHost } from '../../../src/services/host-engine-policy.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
 import { createDbFake } from '../../helpers/db-fake.js';
+import { changeRow } from '../../helpers/owner-rows.js';
 
-/*
- * Database-handle (non-owner) branch of the fleet "destroy engine" flow. The
- * owner-runtime branch is covered in test/unit/control-plane/daemon-owned.test.ts.
- */
+/* The fleet "destroy engine" flow over in-memory tables; test/unit/control-plane/daemon-owned.test.ts covers its races. */
 const host = (id: number, engines: string, extra: Record<string, unknown> = {}) => ({
   id, fqdn: `h${id}.example`, engines, status: 'active', configVersion: 0, internalRole: null, ...extra,
 });
 
 function build(hostRows: Array<Record<string, unknown>>) {
   vi.spyOn(wsPublisher, 'publish').mockImplementation(() => undefined as never);
-  const db = createDbFake(new Map<unknown, Array<Record<string, unknown>>>([
+  return createDbFake(new Map<unknown, Array<Record<string, unknown>>>([
     [versions, [{ name: 'grok_engine_disabled', version: '1' }]],
     [hosts, hostRows],
     [engineDestroyHosts, []],
   ]));
-  invalidateFleetEngineState(db as never);
-  return db;
 }
 
-describe('engine destroy targeting (database branch)', () => {
+describe('engine destroy targeting', () => {
   it('names carriers and hosts that once reported the engine, never untouched hosts', () => {
     expect(destroyTargetsHost(host(1, 'codex,grok'), 'grok')).toBe(true);
     expect(destroyTargetsHost(host(2, 'codex', { grokClientVersion: '1.0.77' }), 'grok')).toBe(true);
@@ -53,7 +42,7 @@ describe('engine destroy targeting (database branch)', () => {
     const { request } = await requestEngineDestroy(db as never, 'grok', 'grok', 'ops');
     await recordHostReport(db as never, 1, { engine: 'grok', request_id: request.request_id, status: 'done' });
     // Host 2 comes back reporting an old Grok install after the request opened.
-    Object.assign(db.tables.get(hosts)![1]!, { grokClientVersion: '1.0.50' });
+    await changeRow(db, 'hosts', 2, { grokClientVersion: '1.0.50' });
 
     expect(await destroyDirectivesForHost(db as never, 2)).toEqual([{ engine: 'grok', request_id: request.request_id }]);
     const progress = await listDestroyProgress(db as never, 'grok');

@@ -3,10 +3,10 @@ import { mutateOwnerState, withOwnerBackgroundScope } from '../control-plane/sta
 import { readTransportAdmission } from './host-auth-admission.js';
 import { wsPublisher } from '../ws/publisher.js';
 import type { FastifyRequest } from 'fastify';
-import { and, eq, gt } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import net from 'node:net';
 import ipaddr from 'ipaddr.js';
-import { hosts as hostsTable, mcpSessionTokens, type Host } from '../db/schema.js';
+import { hosts as hostsTable, type Host } from '../db/schema.js';
 import type { Database } from '../db/client.js';
 import { ApiError, ForbiddenError, LockedError, UnauthorizedError } from '../http/errors.js';
 import { extractApiKey, hashApiKey } from '../util/api-key-helpers.js';
@@ -16,7 +16,7 @@ import { appendAuditLog } from './audit-log.js';
 import { SettingsService } from './settings.js';
 import { assertReverseDnsMatch } from './reverse-dns.js';
 import type { Env } from '../env.js';
-import { assertHostNotExpired, pruneHosts, recordHostContact } from './host-lifecycle.js';
+import { assertHostNotExpired, recordHostContact } from './host-lifecycle.js';
 import { observeRequestApiLevel } from './communicator-api-version.js';
 
 /**
@@ -42,11 +42,6 @@ export interface HostAuthService {
    * that, and every move closes the host's other communicator connections.
    */
   admit(req: FastifyRequest, host: Host): Promise<Host>;
-  /**
-   * Remove inactive, expired temporary and abandoned unprovisioned hosts.
-   * A zero inactivity_window_days disables only the inactivity criterion.
-   */
-  pruneInactiveHosts(now?: Date): Promise<number>;
 }
 
 export interface HostAuthDeps {
@@ -107,15 +102,8 @@ export function createHostAuthService(deps: HostAuthDeps): HostAuthService {
         host = admission?.host;
         reverseDnsDefault = admission?.reverseDnsDefault;
         if (!host) await assertApiEnabled();
-      } else if (ownerRuntimeFor(deps.db)) {
-        host = resolveOwnerHost(deps.db, hash, key) ?? undefined;
       } else {
-        const found = await deps.db.select().from(hostsTable).where(eq(hostsTable.apiKeyHash, hash)).limit(1);
-        host = found[0];
-        if (!host) {
-          const legacy = await deps.db.select().from(hostsTable).where(eq(hostsTable.apiKey, key)).limit(1);
-          host = legacy[0];
-        }
+        host = resolveOwnerHost(deps.db, hash, key) ?? undefined;
       }
 
       if (!host) {
@@ -138,15 +126,11 @@ export function createHostAuthService(deps: HostAuthDeps): HostAuthService {
       } else {
         logForceDeleteIpMismatch(req, host, ip);
       }
-      if (req.method !== 'DELETE') host = await recordHostContact(deps.db, host, new Date(), true);
-      if (ownerRuntimeFor(deps.db)) bindOwnerHostPrincipal(deps.db, host);
+      if (req.method !== 'DELETE') host = await recordHostContact(deps.db, host, new Date());
+      bindOwnerHostPrincipal(deps.db, host);
       req.authHost = host;
       observeRequestApiLevel(host.id, req.headers);
       return host;
-    },
-
-    async pruneInactiveHosts(now = new Date()) {
-      return pruneHosts(deps.db, settings, now);
     },
   };
 }
@@ -273,27 +257,20 @@ function ipMismatch(family: 'ipv4' | 'ipv6', ip: string): UnauthorizedError {
 
 async function bindIp(db: Database, host: Host, ip: string, family: 'ipv4' | 'ipv6'): Promise<Host> {
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    await mutateOwnerState(owner, { kind: 'host.ip.bind', principal: `host:${host.id}`, payload: { hostId: host.id, ip, family }, prepare(ctx) {
-      const current = ctx.draft.table('hosts').get(host.id);
-      if (!current || current.credentialLookupHash !== hashApiKey(host.apiKey) || current.status !== 'active') throw new UnauthorizedError('Host authority changed', 'invalid_api_key');
-      const request = requestHost(current, host.apiKey); assertHostNotExpired(request);
-      const same = family === 'ipv4' ? current.ip4 : current.ip6;
-      if ((current.ip4 || current.ip6) && same !== ip && current.allowRoamingIps !== 1 && !canRebindInsecureHost(request)) throw ipMismatch(family, ip);
-      const patch = family === 'ipv4' ? { ip4: ip, updatedAt: nowIso() } : { ip6: ip, updatedAt: nowIso() };
-      ctx.draft.upsert('hosts', { ...current, ...patch });
-      ctx.write(async tx => tx.update(hostsTable).set(patch).where(eq(hostsTable.id, host.id)));
-      return null;
-    } });
-    const current = resolveOwnerHost(db, hashApiKey(host.apiKey), host.apiKey);
-    if (!current) throw new UnauthorizedError('Host authority changed', 'invalid_api_key');
-    return current;
-  }
-  const patch = family === 'ipv4' ? { ip4: ip, updatedAt: nowIso() } : { ip6: ip, updatedAt: nowIso() };
-  await db.update(hostsTable).set(patch).where(eq(hostsTable.id, host.id));
-  return family === 'ipv4'
-    ? { ...host, ip4: ip, updatedAt: patch.updatedAt }
-    : { ...host, ip6: ip, updatedAt: patch.updatedAt };
+  await mutateOwnerState(owner, { kind: 'host.ip.bind', principal: `host:${host.id}`, payload: { hostId: host.id, ip, family }, prepare(ctx) {
+    const current = ctx.draft.table('hosts').get(host.id);
+    if (!current || current.credentialLookupHash !== hashApiKey(host.apiKey) || current.status !== 'active') throw new UnauthorizedError('Host authority changed', 'invalid_api_key');
+    const request = requestHost(current, host.apiKey); assertHostNotExpired(request);
+    const same = family === 'ipv4' ? current.ip4 : current.ip6;
+    if ((current.ip4 || current.ip6) && same !== ip && current.allowRoamingIps !== 1 && !canRebindInsecureHost(request)) throw ipMismatch(family, ip);
+    const patch = family === 'ipv4' ? { ip4: ip, updatedAt: nowIso() } : { ip6: ip, updatedAt: nowIso() };
+    ctx.draft.upsert('hosts', { ...current, ...patch });
+    ctx.write(async tx => tx.update(hostsTable).set(patch).where(eq(hostsTable.id, host.id)));
+    return null;
+  } });
+  const current = resolveOwnerHost(db, hashApiKey(host.apiKey), host.apiKey);
+  if (!current) throw new UnauthorizedError('Host authority changed', 'invalid_api_key');
+  return current;
 }
 
 /**
@@ -321,12 +298,8 @@ async function admitInsecure(db: Database, insecure: InsecureWindowService, host
 
 async function hasMcpSession(db: Database, hostId: number): Promise<boolean> {
   const owner = ownerRuntimeFor(db);
-  if (owner)
-    return owner.state.snapshot().table('mcpSessionTokens').by('hostId', hostId)
+  return owner.state.snapshot().table('mcpSessionTokens').by('hostId', hostId)
       .some((row) => Date.parse(row.expiresAt) > Date.now());
-  const rows = await db.select({ id: mcpSessionTokens.id }).from(mcpSessionTokens)
-    .where(and(eq(mcpSessionTokens.hostId, hostId), gt(mcpSessionTokens.expiresAt, nowIso()))).limit(1);
-  return rows.length > 0;
 }
 
 function canRebindInsecureHost(host: Host): boolean {

@@ -10,15 +10,18 @@ import { HostAgentsService } from '../../../src/services/host-agents.js';
 import { makeAdminEventsWriter } from '../../../src/services/admin-events-writer.js';
 import { ENGINE_KIMI } from '../../../src/util/engine.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
 const handle = await getTestDb();
+const owner = handle && await sqlOwner(handle.db);
 
 describe.skipIf(!handle)(
   'Kimi fleet defaults during explicit provisioning against a real database',
   { timeout: 120_000 },
   () => {
     let db: TestDb;
+    let owned: TestDb;
     const hostIds = new Set<number>();
     let management: HostManagementService;
     let configs: ClientConfigService;
@@ -38,23 +41,25 @@ describe.skipIf(!handle)(
       }
       if (hostIds.size) await db.delete(hosts).where(inArray(hosts.id, [...hostIds]));
       hostIds.clear();
+      await owner!.sync();
     };
 
     beforeAll(() => {
       db = handle!.db;
+      owned = owner!.db as TestDb;
       const env = {
         ...loadTestEnv(),
         PUBLIC_BASE_URL: 'https://kimi-defaults.test',
         DEFAULT_HOST_ENGINES: 'codex',
       };
       management = new HostManagementService({
-        db,
+        db: owned,
         env,
         keyring: testKeyring(),
-        events: makeAdminEventsWriter(db),
+        events: makeAdminEventsWriter(owned),
       });
-      configs = new ClientConfigService(db);
-      defaults = new ModelDefaultsService(db);
+      configs = new ClientConfigService(owned);
+      defaults = new ModelDefaultsService(owned);
     });
     beforeEach(cleanup);
     afterEach(async () => {
@@ -62,6 +67,7 @@ describe.skipIf(!handle)(
       await cleanup();
     });
     afterAll(async () => {
+      owner?.close();
       await handle?.pool.end();
     });
 
@@ -77,7 +83,7 @@ describe.skipIf(!handle)(
           })
         ).host,
       );
-      const out = await new HostAgentsService(db, {
+      const out = await new HostAgentsService(owned, {
         publicBaseUrl: 'https://kimi-defaults.test',
         keyring: testKeyring(),
       }).retrieveConfig(
@@ -117,7 +123,7 @@ describe.skipIf(!handle)(
         host = tracked((await management.register({ fqdn, engines: ['codex', 'kimi'] })).host);
       }
       expect(await defaults.get(ENGINE_KIMI)).toMatchObject({ model: 'k3.1-pro', reasoning_effort: 'max' });
-      const rendered = await new HostAgentsService(db, {
+      const rendered = await new HostAgentsService(owned, {
         publicBaseUrl: 'https://kimi-defaults.test',
         keyring: testKeyring(),
       }).retrieveConfig(null, (await db.select().from(hosts).where(eq(hosts.id, host.id)))[0]!, ENGINE_KIMI);
@@ -166,7 +172,7 @@ describe.skipIf(!handle)(
 
     it('collapses concurrent empty-fleet initializers onto one config head', async () => {
       const outcomes = await Promise.all(
-        Array.from({ length: 4 }, () => new ModelDefaultsService(db).ensureKimiDefaults()),
+        Array.from({ length: 4 }, () => new ModelDefaultsService(owned).ensureKimiDefaults()),
       );
       expect(outcomes.filter(Boolean)).toHaveLength(1);
       expect(
@@ -174,71 +180,42 @@ describe.skipIf(!handle)(
       ).toHaveLength(1);
     });
 
-    it('keeps authored policy canonical when its write races a locked empty-fleet initializer', async () => {
-      let releaseDefault!: () => void;
-      let signalDefault!: () => void;
-      const defaultGate = new Promise<void>((resolve) => {
-        releaseDefault = resolve;
-      });
-      const defaultEntered = new Promise<void>((resolve) => {
-        signalDefault = resolve;
-      });
-      let paused = false;
-      const originalSet = ModelDefaultsService.prototype.set;
-      vi.spyOn(ModelDefaultsService.prototype, 'set').mockImplementation(async function (
-        this: ModelDefaultsService,
-        engine,
-        input,
-      ) {
-        if (!paused && engine === ENGINE_KIMI && (input as { model: string }).model === 'k3.1-pro') {
-          paused = true;
-          signalDefault();
-          await defaultGate;
-        }
-        return originalSet.call(this, engine, input);
-      });
-      let authorStoreCalls = 0;
+    it.each(['initializer', 'operator'] as const)('keeps authored policy canonical when it races the initializer and the %s commits first', async first => {
       const originalStore = ClientConfigService.prototype.store;
-      vi.spyOn(ClientConfigService.prototype, 'store').mockImplementation(function (
-        this: ClientConfigService,
-        payload,
-        sourceHostId,
-        engine,
-      ) {
-        if (engine === ENGINE_KIMI && (payload.settings as { model?: string }).model === 'kimi-for-coding') {
-          authorStoreCalls += 1;
+      let release!: () => void;
+      let signal!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      const entered = new Promise<void>(resolve => { signal = resolve; });
+      // The initializer has already seen an empty fleet when it gets here.
+      vi.spyOn(ClientConfigService.prototype, 'store').mockImplementation(async function(this: ClientConfigService, payload, sourceHostId, engine) {
+        if ((payload.settings as { model?: string }).model === 'k3.1-pro') {
+          signal();
+          await gate;
         }
         return originalStore.call(this, payload, sourceHostId, engine);
       });
       const initialization = defaults.ensureKimiDefaults();
-      await defaultEntered;
-      const authored = configs.store(
-        {
-          settings: {
-            model: 'kimi-for-coding',
-            reasoning_effort: 'low',
-            orchestrator_mcp_enabled: false,
-            mcp_servers: [{ name: 'operator-race', command: 'local-policy-mcp' }],
-          },
-        },
-        null,
-        ENGINE_KIMI,
-      );
-      try {
-        // The second store invocation is inside the real database write lock.
-        await vi.waitFor(() => expect(authorStoreCalls).toBeGreaterThanOrEqual(2), { timeout: 3_000 });
-      } finally {
-        releaseDefault();
+      await entered;
+      const author = () => configs.store({ settings: {
+        model: 'kimi-for-coding', reasoning_effort: 'low', orchestrator_mcp_enabled: false,
+        mcp_servers: [{ name: 'operator-race', command: 'local-policy-mcp' }],
+      } }, null, ENGINE_KIMI);
+      let authored: Awaited<ReturnType<typeof author>>;
+      if (first === 'operator') {
+        authored = await author();
+        release();
+        expect(await initialization).toBe(false);
+      } else {
+        release();
+        expect(await initialization).toBe(true);
+        authored = await author();
       }
-      await Promise.all([initialization, authored]);
-      expect(await configs.adminFetch(ENGINE_KIMI)).toMatchObject({
-        settings: {
-          model: 'kimi-for-coding',
-          reasoning_effort: 'low',
-          orchestrator_mcp_enabled: false,
-          mcp_servers: [expect.objectContaining({ name: 'operator-race', command: 'local-policy-mcp' })],
-        },
-      });
+      expect(await configs.adminFetch(ENGINE_KIMI)).toMatchObject({ revision: authored.revision, sha256: authored.sha256, settings: {
+        model: 'kimi-for-coding', reasoning_effort: 'low', orchestrator_mcp_enabled: false,
+        mcp_servers: [expect.objectContaining({ name: 'operator-race', command: 'local-policy-mcp' })],
+      } });
+      const stored = await db.select().from(clientConfigDocuments).where(eq(clientConfigDocuments.engine, ENGINE_KIMI));
+      expect(stored.map(row => row.sha256).at(-1)).toBe(authored.sha256);
     });
   },
 );

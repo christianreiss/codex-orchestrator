@@ -158,19 +158,4 @@ export function registerAgentRoomChatRoutes(app: FastifyInstance, ctx: RouteCont
   app.post('/host/agent-sessions/:id/agent-messaging/chats/list', bridge('list'));
   app.post('/host/agent-sessions/:id/agent-messaging/chats/read', bridge('read'));
   app.post('/host/agent-sessions/:id/agent-messaging/chats/send', bridge('send'));
-  let pending: Promise<void> | undefined;
-  const timer = setInterval(() => {
-    if (pending) return;
-    pending = service
-      .tick()
-      .catch((err) => app.log.error({ err }, 'Room chat maintenance failed'))
-      .finally(() => {
-        pending = undefined;
-      });
-  }, 15000);
-  timer.unref();
-  app.addHook('onClose', async () => {
-    clearInterval(timer);
-    await pending;
-  });
 }

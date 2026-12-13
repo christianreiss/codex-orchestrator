@@ -15,7 +15,7 @@ var (
 func switchFixture(t *testing.T) AuthSnapshot {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
-	if err := WriteAuth(switchFirst); err != nil {
+	if err := seedAuth(switchFirst, ""); err != nil {
 		t.Fatal(err)
 	}
 	snap, err := ReadAuthForRetrieveSnapshot()

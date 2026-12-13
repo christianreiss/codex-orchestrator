@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/httpguard"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativewriter"
@@ -330,7 +329,7 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		delete(b.requests, requestID)
 		b.requestMu.Unlock()
 	}()
-	if strings.Contains(r.URL.Path, "/agent-messaging/claims/") && (communicator.StateRequired(b.session.BaseURL) || b.session.connectionStateUsed()) {
+	if strings.Contains(r.URL.Path, "/agent-messaging/claims/") && portalStateRequired(b.session.BaseURL) {
 		b.session.mu.Lock()
 		proof := b.session.nativeState
 		b.session.mu.Unlock()

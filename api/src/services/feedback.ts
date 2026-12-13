@@ -2,11 +2,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { ownerRuntimeFor, mutateOwnerState, type OwnerMutationContext } from '../control-plane/state/runtime.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
 import { insertOwnedAdminEvent } from '../control-plane/state/admin.js';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { and, asc, eq, inArray, lt, lte, like, or, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { adminEvents, feedbackItems, feedbackEvents, feedbackPipeline } from '../db/schema.js';
+import { feedbackItems, feedbackEvents, feedbackPipeline } from '../db/schema.js';
 import { FeedbackConfiguration } from './feedback/config.js';
 import { FeedbackPipelineStore, pipelineView } from './feedback/store.js';
 import { buildIdentity } from './feedback/build-identity.js';
@@ -22,12 +22,17 @@ import {
   FEEDBACK_ENABLED_KEY, FEEDBACK_CLAIM_SECONDS, FEEDBACK_CLOSED_STATUSES, feedbackId, feedbackSubmitSchema,
   feedbackListSchema, feedbackClaimSchema, feedbackUpdateSchema, feedbackPurgeSchema, parseFeedback, type FeedbackActor,
 } from './feedback-contract.js';
+import { sha256Hex } from '../security/hash.js';
 
 type Item = typeof feedbackItems.$inferSelect;
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
-const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const clearedClaim = { claimOwner: null, claimRequestKey: null, claimTokenHash: null, claimTokenEnc: null, claimExpiresAt: null };
 const ownedFeedback = new AsyncLocalStorage<OwnerMutationContext>();
+const activeCommand = (): OwnerMutationContext => {
+  const context = ownedFeedback.getStore();
+  if (!context) throw new Error('Feedback writes need an owner command');
+  return context;
+};
 const system: FeedbackActor = { host_id: null, engine: null, kind: 'system' };
 const scope = (actor: FeedbackActor) => `${actor.host_id ?? 'admin'}:${actor.engine ?? ''}:${actor.admin_user_id ?? ''}`;
 const terminal = (status: string) => (FEEDBACK_CLOSED_STATUSES as readonly string[]).includes(status);
@@ -53,7 +58,6 @@ export class FeedbackService {
 
   private async transaction<T>(run: (tx: Tx) => Promise<T>): Promise<T> {
     const owner = ownerRuntimeFor(this.db);
-    if (!owner) return this.db.transaction(run);
     let result: T;
     await mutateOwnerState(owner, { kind: 'feedback.mutation', payload: {}, prepare(context) {
       context.write(async tx => { result = await ownedFeedback.run(context, () => run(tx as unknown as Tx)); });
@@ -74,9 +78,9 @@ export class FeedbackService {
     }
   }
   private async row(tx: Tx, id: string): Promise<Item> {
-    const context = ownedFeedback.getStore();
-    let row = context ? context.draft.table('feedbackItems').get(id) as Item | undefined : (await tx.select().from(feedbackItems).where(eq(feedbackItems.id, id)).for('update'))[0];
-    if (!row && context) {
+    const context = activeCommand();
+    let row = context.draft.table('feedbackItems').get(id) as Item | undefined;
+    if (!row) {
       row = (await tx.select().from(feedbackItems).where(eq(feedbackItems.id, id)))[0];
       if (row) {
         if (!terminal(row.status)) throw new Error('Active feedback missing from owner projection');
@@ -88,18 +92,16 @@ export class FeedbackService {
     if (!row) throw new NotFoundError('Feedback not found');
     return row;
   }
-  private async event(tx: Tx, row: Item, action: string, actor: FeedbackActor, detail: Record<string, unknown>) {
+  private async event(row: Item, action: string, actor: FeedbackActor, detail: Record<string, unknown>) {
     const values = { id: randomUUID(), feedbackId: row.id, version: row.version, action, actor, detail, createdAt: row.updatedAt };
-    const context = ownedFeedback.getStore();
-    if (context) context.write(async ownedTx => { await ownedTx.insert(feedbackEvents).values(values); });
-    else await tx.insert(feedbackEvents).values(values);
+    const context = activeCommand();
+    context.write(async ownedTx => { await ownedTx.insert(feedbackEvents).values(values); });
   }
-  private async change(tx: Tx, row: Item, patch: Partial<Item>, action: string, actor: FeedbackActor, detail: Record<string, unknown>): Promise<Item> {
+  private async change(row: Item, patch: Partial<Item>, action: string, actor: FeedbackActor, detail: Record<string, unknown>): Promise<Item> {
     const next = { ...row, ...patch, version: row.version + 1, updatedAt: new Date().toISOString() };
-    const context = ownedFeedback.getStore();
-    if (context) stageUpdate(context, 'feedbackItems', row.id, { ...patch, version: next.version, updatedAt: next.updatedAt });
-    else await tx.update(feedbackItems).set({ ...patch, version: next.version, updatedAt: next.updatedAt }).where(eq(feedbackItems.id, row.id));
-    await this.event(tx, next, action, actor, detail);
+    const context = activeCommand();
+    stageUpdate(context, 'feedbackItems', row.id, { ...patch, version: next.version, updatedAt: next.updatedAt });
+    await this.event(next, action, actor, detail);
     return next;
   }
   private publish(id?: string) { wsPublisher.publish('feedback.changed', { id }); }
@@ -128,8 +130,8 @@ export class FeedbackService {
   private async withPipeline<T extends { id: string }>(items: T[]) {
     if (!items.length) return items;
     const owner = ownerRuntimeFor(this.db);
-    const rows = owner ? [...owner.state.snapshot().table('feedbackPipeline').all()].filter(row => items.some(item => item.id === row.feedbackId)) : await this.db.select().from(feedbackPipeline).where(inArray(feedbackPipeline.feedbackId, items.map((i) => i.id)));
-    if (owner) { const cold = items.filter(item => !owner.state.snapshot().table('feedbackItems').has(item.id)); if (cold.length) rows.push(...await this.db.select().from(feedbackPipeline).where(inArray(feedbackPipeline.feedbackId, cold.map(item => item.id)))); }
+    const rows = [...owner.state.snapshot().table('feedbackPipeline').all()].filter(row => items.some(item => item.id === row.feedbackId));
+    const cold = items.filter(item => !owner.state.snapshot().table('feedbackItems').has(item.id)); if (cold.length) rows.push(...await this.db.select().from(feedbackPipeline).where(inArray(feedbackPipeline.feedbackId, cold.map(item => item.id))));
     const lookup = new Map(rows.map((r) => [r.feedbackId, r]));
     return items.map((item) => ({ ...item, ...(lookup.has(item.id) ? { pipeline: pipelineView(lookup.get(item.id)!) } : {}) }));
   }
@@ -138,15 +140,12 @@ export class FeedbackService {
 
   private async expire(id?: string): Promise<void> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner && !owner.state.snapshot().table('feedbackItems').all().some(row => row.status === 'in_progress' && row.claimExpiresAt && row.claimExpiresAt <= new Date().toISOString() && (!id || row.id === id))) return;
-    const expired = await this.transaction(async (tx) => {
+    if (!owner.state.snapshot().table('feedbackItems').all().some(row => row.status === 'in_progress' && row.claimExpiresAt && row.claimExpiresAt <= new Date().toISOString() && (!id || row.id === id))) return;
+    const expired = await this.transaction(async () => {
       const now = new Date().toISOString();
-      const context = ownedFeedback.getStore();
-      const rows = context ? context.draft.table('feedbackItems').all().filter(row => row.status === 'in_progress' && row.claimExpiresAt && row.claimExpiresAt <= now && (!id || row.id === id)) as Item[] : await tx.select().from(feedbackItems).where(and(
-        eq(feedbackItems.status, 'in_progress'), lte(feedbackItems.claimExpiresAt, now),
-        id ? eq(feedbackItems.id, id) : undefined,
-      )).orderBy(asc(feedbackItems.id)).for('update');
-      for (const row of rows) await this.change(tx, row, { ...clearedClaim, status: 'open' }, 'claim_expired', system, {});
+      const context = activeCommand();
+      const rows = context.draft.table('feedbackItems').all().filter(row => row.status === 'in_progress' && row.claimExpiresAt && row.claimExpiresAt <= now && (!id || row.id === id)) as Item[];
+      for (const row of rows) await this.change(row, { ...clearedClaim, status: 'open' }, 'claim_expired', system, {});
       return rows.length;
     });
     if (expired) this.publish(id);
@@ -157,45 +156,30 @@ export class FeedbackService {
     const data = parseFeedback(feedbackSubmitSchema, input);
     const userMode = (await this.configuration()).mode === 'user';
     const { client_request_id, agent_uuid, ...report } = data;
-    const requestKey = hash(`${scope(actor)}:${client_request_id.toLowerCase()}`);
-    const requestDigest = hash(JSON.stringify({ ...report, agent_uuid: agent_uuid ?? null }));
+    const requestKey = sha256Hex(`${scope(actor)}:${client_request_id.toLowerCase()}`);
+    const requestDigest = sha256Hex(JSON.stringify({ ...report, agent_uuid: agent_uuid ?? null }));
     const id = randomUUID();
     const result = await this.transaction(async (tx) => {
       const now = new Date().toISOString();
-      const context = ownedFeedback.getStore();
-      if (context) {
-        const previous = context.draft.table('feedbackItems').all().find(row => row.requestKey === requestKey) ?? (await tx.select().from(feedbackItems).where(eq(feedbackItems.requestKey, requestKey)))[0];
-        if (previous) {
-          if (previous.requestDigest !== requestDigest) throw new ConflictError('Request ID already used for different feedback');
-          return { feedback: feedbackView(previous), replayed: true };
-        }
-        const row: Item = { id, requestKey, requestDigest, type: report.type, title: report.title, component: report.component, priority: report.priority,
-          report, source: { ...actor, ...(agent_uuid ? { agent_uuid } : {}) }, status: 'open', result: null, deployment: 'unknown', deploymentRef: null, duplicateOf: null,
-          ...clearedClaim, version: 1, createdAt: now, updatedAt: now };
-        context.draft.upsert('feedbackItems', row);
-        context.write(async ownedTx => { await ownedTx.insert(feedbackItems).values(row); });
-        await this.event(tx, row, 'submitted', actor, { report });
-        if (userMode) {
-          const pipeline: typeof feedbackPipeline.$inferSelect = { feedbackId: id, createdCommit: buildIdentity().commit, versionState: 'unknown', reviewState: 'pending', deliveryState: 'local', testedCommit: null, upstreamCommit: null,
-            evidence: data.retest ? { probe: data.retest } : {}, githubIssueNumber: null, githubUrl: null, reason: null, leaseToken: null, leaseExpiresAt: null, nextAttemptAt: now, attempts: 0, updatedAt: now };
-          context.draft.upsert('feedbackPipeline', pipeline);
-          context.write(async ownedTx => { await ownedTx.insert(feedbackPipeline).values(pipeline); });
-        }
-        return { feedback: feedbackView(row), replayed: false };
+      const context = activeCommand();
+      const previous = context.draft.table('feedbackItems').all().find(row => row.requestKey === requestKey) ?? (await tx.select().from(feedbackItems).where(eq(feedbackItems.requestKey, requestKey)))[0];
+      if (previous) {
+        if (previous.requestDigest !== requestDigest) throw new ConflictError('Request ID already used for different feedback');
+        return { feedback: feedbackView(previous), replayed: true };
       }
-      await tx.insert(feedbackItems).values({
-        id, requestKey, requestDigest, type: report.type, title: report.title,
-        component: report.component, priority: report.priority, report,
-        source: { ...actor, ...(agent_uuid ? { agent_uuid } : {}) }, createdAt: now, updatedAt: now,
-      }).onDuplicateKeyUpdate({ set: { id: sql`id` } });
-      const [row] = await tx.select().from(feedbackItems).where(eq(feedbackItems.requestKey, requestKey)).for('update');
-      if (!row || row.requestDigest !== requestDigest) throw new ConflictError('Request ID already used for different feedback');
-      if (row.id === id) {
-        await this.event(tx, row, 'submitted', actor, { report });
-        if (userMode) await tx.insert(feedbackPipeline).values({ feedbackId: id, createdCommit: buildIdentity().commit,
-          evidence: data.retest ? { probe: data.retest } : {}, nextAttemptAt: now, updatedAt: now });
+      const row: Item = { id, requestKey, requestDigest, type: report.type, title: report.title, component: report.component, priority: report.priority,
+        report, source: { ...actor, ...(agent_uuid ? { agent_uuid } : {}) }, status: 'open', result: null, deployment: 'unknown', deploymentRef: null, duplicateOf: null,
+        ...clearedClaim, version: 1, createdAt: now, updatedAt: now };
+      context.draft.upsert('feedbackItems', row);
+      context.write(async ownedTx => { await ownedTx.insert(feedbackItems).values(row); });
+      await this.event(row, 'submitted', actor, { report });
+      if (userMode) {
+        const pipeline: typeof feedbackPipeline.$inferSelect = { feedbackId: id, createdCommit: buildIdentity().commit, versionState: 'unknown', reviewState: 'pending', deliveryState: 'local', testedCommit: null, upstreamCommit: null,
+          evidence: data.retest ? { probe: data.retest } : {}, githubIssueNumber: null, githubUrl: null, reason: null, leaseToken: null, leaseExpiresAt: null, nextAttemptAt: now, attempts: 0, updatedAt: now };
+        context.draft.upsert('feedbackPipeline', pipeline);
+        context.write(async ownedTx => { await ownedTx.insert(feedbackPipeline).values(pipeline); });
       }
-      return { feedback: feedbackView(row), replayed: row.id !== id };
+      return { feedback: feedbackView(row), replayed: false };
     });
     if (!result.replayed) this.publish(result.feedback.id);
     // Advisory only: derived from the draft, never stored or part of the request digest.
@@ -212,17 +196,8 @@ export class FeedbackService {
     await this.available(actor);
     await this.expire();
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      const rows = owner.state.snapshot().table('feedbackItems').all();
-      return { open: rows.filter(row => row.status === 'open').length, in_progress: rows.filter(row => row.status === 'in_progress').length, blocked: rows.filter(row => row.status === 'blocked').length };
-    }
-    const rows = await this.db
-      .select({ status: feedbackItems.status, count: sql<number>`count(*)` })
-      .from(feedbackItems)
-      .where(inArray(feedbackItems.status, ['open', 'in_progress', 'blocked']))
-      .groupBy(feedbackItems.status);
-    const count = (status: string) => Number(rows.find((row) => row.status === status)?.count ?? 0);
-    return { open: count('open'), in_progress: count('in_progress'), blocked: count('blocked') };
+    const rows = owner.state.snapshot().table('feedbackItems').all();
+    return { open: rows.filter(row => row.status === 'open').length, in_progress: rows.filter(row => row.status === 'in_progress').length, blocked: rows.filter(row => row.status === 'blocked').length };
   }
 
   async list(input: unknown, actor: FeedbackActor) {
@@ -230,7 +205,7 @@ export class FeedbackService {
     const args = parseFeedback(feedbackListSchema, input);
     await this.expire();
     const owner = ownerRuntimeFor(this.db);
-    if (owner && args.status && !terminal(args.status)) {
+    if (args.status && !terminal(args.status)) {
       const snapshot = owner.state.snapshot(), priority = ['critical', 'high', 'normal', 'low'];
       const rows = snapshot.table('feedbackItems').all().filter(row => {
         const pipeline = snapshot.table('feedbackPipeline').get(row.id);
@@ -266,28 +241,17 @@ export class FeedbackService {
     const id = feedbackId(input);
     await this.expire(id);
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      const snapshot = owner.state.snapshot(), row = snapshot.table('feedbackItems').get(id) ?? (await this.db.select().from(feedbackItems).where(eq(feedbackItems.id, id)))[0];
-      if (!row) throw new NotFoundError('Feedback not found');
-      const pipeline = snapshot.table('feedbackPipeline').get(id) ?? (!snapshot.table('feedbackItems').has(id) ? (await this.db.select().from(feedbackPipeline).where(eq(feedbackPipeline.feedbackId, id)))[0] : undefined);
-      // Only requested cold history is read. Bound it to the already captured
-      // owned version so concurrent later events cannot produce a torn response.
-      const events = await this.db.select().from(feedbackEvents).where(and(eq(feedbackEvents.feedbackId, id), lte(feedbackEvents.version, row.version))).orderBy(asc(feedbackEvents.version));
-      return { feedback: { ...feedbackView(row), ...(pipeline ? { pipeline: pipelineView(pipeline) } : {}) }, events: events.map(event => ({ id: event.id, version: event.version, action: event.action, actor: event.actor, detail: event.detail, created_at: event.createdAt })) };
-    }
-    // Same transaction gives a consistent item/version and its event history.
-    return this.transaction(async (tx) => {
-      const row = await this.row(tx, id);
-      const events = await tx.select().from(feedbackEvents).where(eq(feedbackEvents.feedbackId, id)).orderBy(asc(feedbackEvents.version));
-      const [pipeline] = await tx.select().from(feedbackPipeline).where(eq(feedbackPipeline.feedbackId, id));
-      return { feedback: { ...feedbackView(row), ...(pipeline ? { pipeline: pipelineView(pipeline) } : {}) }, events: events.map((e) => ({
-        id: e.id, version: e.version, action: e.action, actor: e.actor, detail: e.detail, created_at: e.createdAt,
-      })) };
-    });
+    const snapshot = owner.state.snapshot(), row = snapshot.table('feedbackItems').get(id) ?? (await this.db.select().from(feedbackItems).where(eq(feedbackItems.id, id)))[0];
+    if (!row) throw new NotFoundError('Feedback not found');
+    const pipeline = snapshot.table('feedbackPipeline').get(id) ?? (!snapshot.table('feedbackItems').has(id) ? (await this.db.select().from(feedbackPipeline).where(eq(feedbackPipeline.feedbackId, id)))[0] : undefined);
+    // Only requested cold history is read. Bound it to the already captured
+    // owned version so concurrent later events cannot produce a torn response.
+    const events = await this.db.select().from(feedbackEvents).where(and(eq(feedbackEvents.feedbackId, id), lte(feedbackEvents.version, row.version))).orderBy(asc(feedbackEvents.version));
+    return { feedback: { ...feedbackView(row), ...(pipeline ? { pipeline: pipelineView(pipeline) } : {}) }, events: events.map(event => ({ id: event.id, version: event.version, action: event.action, actor: event.actor, detail: event.detail, created_at: event.createdAt })) };
   }
 
   private owns(row: Item, actor: FeedbackActor, token?: string): boolean {
-    return Boolean(token && row.claimTokenHash && hash(token) === row.claimTokenHash &&
+    return Boolean(token && row.claimTokenHash && sha256Hex(token) === row.claimTokenHash &&
       row.claimOwner && scope(row.claimOwner as FeedbackActor) === scope(actor) &&
       row.claimExpiresAt && row.claimExpiresAt > new Date().toISOString());
   }
@@ -300,11 +264,11 @@ export class FeedbackService {
     await this.expire(args.id);
     const result = await this.transaction(async (tx) => {
       const row = await this.row(tx, args.id);
-      const requestKey = hash(`${scope(actor)}:${args.client_request_id?.toLowerCase() ?? ''}`);
+      const requestKey = sha256Hex(`${scope(actor)}:${args.client_request_id?.toLowerCase() ?? ''}`);
       if (args.action === 'acquire') {
         if (row.status === 'in_progress') {
           if (row.claimRequestKey === requestKey && row.claimOwner && scope(row.claimOwner as FeedbackActor) === scope(actor)) {
-            const encrypted = row.claimTokenEnc ?? (ownedFeedback.getStore() ? (await tx.select({ token: feedbackItems.claimTokenEnc }).from(feedbackItems).where(eq(feedbackItems.id, row.id)))[0]?.token : null);
+            const encrypted = row.claimTokenEnc ?? ((await tx.select({ token: feedbackItems.claimTokenEnc }).from(feedbackItems).where(eq(feedbackItems.id, row.id)))[0]?.token);
             if (!encrypted) throw new ConflictError('Feedback claim response unavailable');
             return { feedback: feedbackView(row), claim_token: decrypt(encrypted, this.keyring), replayed: true };
           }
@@ -312,20 +276,20 @@ export class FeedbackService {
         }
         if (terminal(row.status)) throw new ConflictError('Reopen feedback before claiming it');
         const token = randomUUID();
-        const next = await this.change(tx, row, {
+        const next = await this.change(row, {
           status: 'in_progress', claimOwner: { ...actor, ...(args.agent_uuid ? { agent_uuid: args.agent_uuid } : {}) },
-          claimRequestKey: requestKey, claimTokenHash: hash(token), claimTokenEnc: encrypt(token, this.keyring),
+          claimRequestKey: requestKey, claimTokenHash: sha256Hex(token), claimTokenEnc: encrypt(token, this.keyring),
           claimExpiresAt: new Date(Date.now() + FEEDBACK_CLAIM_SECONDS * 1000).toISOString(),
         }, 'claimed', actor, {});
         return { feedback: feedbackView(next), claim_token: token, replayed: false };
       }
       if (args.action !== 'force_release' && !this.owns(row, actor, args.claim_token)) throw new ConflictError('Live claim token required', 'feedback_claim_lost');
       if (args.action === 'renew') {
-        const next = await this.change(tx, row, { claimExpiresAt: new Date(Date.now() + FEEDBACK_CLAIM_SECONDS * 1000).toISOString() }, 'claim_renewed', actor, {});
+        const next = await this.change(row, { claimExpiresAt: new Date(Date.now() + FEEDBACK_CLAIM_SECONDS * 1000).toISOString() }, 'claim_renewed', actor, {});
         return { feedback: feedbackView(next), claim_token: args.claim_token, replayed: false };
       }
       if (row.status !== 'in_progress') throw new ConflictError('No active claim to release');
-      const next = await this.change(tx, row, { ...clearedClaim, status: 'open' }, args.action === 'force_release' ? 'claim_force_released' : 'claim_released', actor, { reason: args.reason ?? null });
+      const next = await this.change(row, { ...clearedClaim, status: 'open' }, args.action === 'force_release' ? 'claim_force_released' : 'claim_released', actor, { reason: args.reason ?? null });
       return { feedback: feedbackView(next), replayed: false };
     });
     if (!result.replayed) this.publish(args.id);
@@ -351,10 +315,10 @@ export class FeedbackService {
       if (args.status && ['blocked', 'dismissed'].includes(args.status) && !args.reason) throw new ValidationError(`${args.status} requires reason`);
       if (args.status === 'duplicate') {
         if (!args.duplicate_of || args.duplicate_of === id) throw new ValidationError('duplicate requires another feedback ID');
-        const context = ownedFeedback.getStore();
-        const target = context ? context.draft.table('feedbackItems').get(args.duplicate_of) ?? (await tx.select({ id: feedbackItems.id, status: feedbackItems.status }).from(feedbackItems).where(eq(feedbackItems.id, args.duplicate_of)))[0] : (await tx.select({ id: feedbackItems.id, status: feedbackItems.status }).from(feedbackItems).where(eq(feedbackItems.id, args.duplicate_of)).for('update'))[0];
+        const context = activeCommand();
+        const target = context.draft.table('feedbackItems').get(args.duplicate_of) ?? (await tx.select({ id: feedbackItems.id, status: feedbackItems.status }).from(feedbackItems).where(eq(feedbackItems.id, args.duplicate_of)))[0];
         if (!target || target.status === 'duplicate') throw new ValidationError('duplicate_of must refer to an existing canonical feedback item');
-        const references = context ? context.draft.table('feedbackItems').all().filter(item => item.duplicateOf === id).slice(0, 1) : await tx.select({ id: feedbackItems.id }).from(feedbackItems).where(eq(feedbackItems.duplicateOf, id)).limit(1);
+        const references = context.draft.table('feedbackItems').all().filter(item => item.duplicateOf === id).slice(0, 1);
         if (references.length) throw new ValidationError('A canonical item referenced by duplicates cannot itself become a duplicate');
       } else if (args.duplicate_of) throw new ValidationError('duplicate_of requires status duplicate');
       const patch: Partial<Item> = {};
@@ -370,7 +334,7 @@ export class FeedbackService {
         if (args.status === 'resolved' && args.deployment === undefined && row.deployment === 'unknown') patch.deployment = 'not_deployed';
       } else if (args.resolution || args.fix_ref || args.verification || args.reason) throw new ValidationError('Outcome fields require a closing or blocked status');
       if (args.status) Object.assign(patch, clearedClaim);
-      const next = await this.change(tx, row, patch, 'updated', actor, detail);
+      const next = await this.change(row, patch, 'updated', actor, detail);
       return { feedback: feedbackView(next) };
     });
     this.publish(id);
@@ -385,7 +349,7 @@ export class FeedbackService {
    */
   private async purgeRows(tx: Tx, rows: Item[], auditType: string, actor: FeedbackActor, criteria: Record<string, unknown>) {
     const seed = rows.map((r) => r.id);
-    const context = ownedFeedback.getStore();
+    const context = activeCommand();
     const duplicates = seed.length ? await tx.select().from(feedbackItems)
       .where(inArray(feedbackItems.duplicateOf, seed)).orderBy(asc(feedbackItems.id)).for('update') : [];
     const all = [...rows, ...duplicates.filter((d) => !seed.includes(d.id))];
@@ -395,7 +359,7 @@ export class FeedbackService {
       const eventResult = await tx.delete(feedbackEvents).where(inArray(feedbackEvents.feedbackId, ids));
       events = Number(eventResult[0]?.affectedRows ?? 0);
       await tx.delete(feedbackItems).where(inArray(feedbackItems.id, ids));
-      if (context) for (const id of ids) { context.draft.remove('feedbackItems', id); context.draft.remove('feedbackPipeline', id); }
+      for (const id of ids) { context.draft.remove('feedbackItems', id); context.draft.remove('feedbackPipeline', id); }
     }
     const byStatus: Record<string, number> = {};
     for (const row of all) byStatus[row.status] = (byStatus[row.status] ?? 0) + 1;
@@ -404,8 +368,7 @@ export class FeedbackService {
       ...summary, ...criteria, admin_user_id: actor.admin_user_id ?? null,
       items: all.map((r) => ({ id: r.id, title: r.title, status: r.status, duplicate_of: r.duplicateOf })),
     } };
-    if (context) await insertOwnedAdminEvent(context, tx as never, audit);
-    else await tx.insert(adminEvents).values(audit);
+    await insertOwnedAdminEvent(context, tx as never, audit);
     return { ...summary, ids };
   }
 

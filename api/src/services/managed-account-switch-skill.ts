@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import type { ManagedSkillManifest } from './managed-skills.js';
+import { sha256Hex } from '../security/hash.js';
 
 const description =
   'Inspect the engine\'s account pool and switch this session (Claude) or the next launch (Codex, Grok, Kimi) to another account instead of stopping at one account\'s quota.';
@@ -83,7 +83,7 @@ export function buildManagedAccountSwitchSkill(updatedAt: string): ManagedSkillM
     display_name: 'Account Switch',
     description,
     manifest,
-    sha256: createHash('sha256').update(manifest).digest('hex'),
+    sha256: sha256Hex(manifest),
     updated_at: updatedAt,
     deleted_at: null,
     engine: null,

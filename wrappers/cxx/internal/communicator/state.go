@@ -19,6 +19,19 @@ const StateCapability = "control_state_v1"
 const StateLivenessCapability = "communicator_state_liveness_v1"
 const stateTransportTimeout = 45 * time.Second
 
+// ErrStateUnsupported is the one answer for a connected server that never
+// offered the control-state protocol. There is no second mode for it: polling
+// and timed leases exist only for hosts without a communicator.
+var ErrStateUnsupported = errors.New("this orchestrator server does not offer the control-state protocol this cxx needs; update the server")
+
+const stateUnsupportedCode = "control_state_unsupported"
+
+// StateRefusal is the frame a local state endpoint answers with instead of a
+// snapshot when err is ErrStateUnsupported, so the cause survives the socket.
+func StateRefusal(streamID string, err error) (StateFrame, bool) {
+	return StateFrame{Type: "state_close", Protocol: 1, StreamID: streamID, Code: stateUnsupportedCode}, errors.Is(err, ErrStateUnsupported)
+}
+
 // StateScope names the exact authority observed by a live attachment.
 type StateScope struct {
 	ReceiverGeneration string `json:"receiver_generation,omitempty"`
@@ -85,7 +98,7 @@ func DialState(ctx context.Context, base string, scope StateScope, auth StateAut
 
 func (sub StateSubscription) Dial(ctx context.Context, base string, scope StateScope, auth StateAuth) (*StateClient, error) {
 	ep := endpointFor(base)
-	if ep == nil || ep.transportDisabled() {
+	if ep == nil {
 		return nil, errors.New("control state requires communicator")
 	}
 	if err := ep.ensure(ctx); err != nil {
@@ -142,6 +155,11 @@ func (sub StateSubscription) DialSocket(ctx context.Context, socket, path string
 		ws.Close()
 		cancel()
 		return nil, err
+	}
+	if first.StreamID == open.StreamID && first.Type == "state_close" && first.Code == stateUnsupportedCode {
+		ws.Close()
+		cancel()
+		return nil, ErrStateUnsupported
 	}
 	if first.StreamID != open.StreamID || first.Type != "state_snapshot" || !validState(first) || !c.setTiming(first.Payload, time.Now(), false) {
 		ws.Close()
@@ -382,10 +400,6 @@ func (s *server) state(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	enabled := c.stateEnabled
 	c.mu.Unlock()
-	if !enabled {
-		http.Error(w, "control state unavailable", http.StatusUpgradeRequired)
-		return
-	}
 	websocket.Handler(func(ws *websocket.Conn) {
 		defer ws.Close()
 		ws.MaxPayloadBytes = maxFrameBody
@@ -395,6 +409,12 @@ func (s *server) state(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if _, err := uuid.Parse(open.StreamID); err != nil {
+			return
+		}
+		if !enabled {
+			refusal, _ := StateRefusal(open.StreamID, ErrStateUnsupported)
+			ws.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			_ = websocket.JSON.Send(ws, refusal)
 			return
 		}
 		stop := func() { ws.SetDeadline(time.Now()) }
@@ -498,11 +518,9 @@ func (c *connection) receiveState(f StateFrame) {
 	c.mu.Unlock()
 }
 
-func StateAvailable(ctx context.Context, base string) bool {
-	o, ok := OwnerStatus(ctx, base)
-	return ok && o.ControlStateProtocol == 1
-}
-
+// StateRequired reports whether this process reaches base through a
+// communicator: its sessions, leases and relays then belong to the owner's
+// connection. Without one they use heartbeats and timed leases.
 func StateRequired(base string) bool {
 	ep := endpointFor(base)
 	if ep == nil {
@@ -510,7 +528,7 @@ func StateRequired(base string) bool {
 	}
 	ep.mu.Lock()
 	defer ep.mu.Unlock()
-	return ep.anchor != nil && ep.anchor.Orchestrator.CommunicatorStateProtocol == 1
+	return ep.anchor != nil
 }
 
 func (c *StateClient) AuthorizationDeadline() time.Time {

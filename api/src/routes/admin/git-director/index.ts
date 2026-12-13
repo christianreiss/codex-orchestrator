@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RouteContext } from '../../index.js';
-import { ApiError } from '../../../http/errors.js';
+import { badRequest } from '../../../http/errors.js';
 import { AdminEventsService } from '../../../services/admin-events.js';
 import { createAgentMessagingService } from '../../../services/agent-messaging.js';
 import { GitDirectorNotifications } from '../../../services/git-director/notifications.js';
@@ -35,18 +35,6 @@ const decideSchema = z.object({
   reason: z.string().trim().max(1000).optional().nullable(),
 });
 
-function badRequest(issue: { message?: string; path?: PropertyKey[] } | undefined): ApiError {
-  const param = issue?.path?.length ? issue.path.join('.') : undefined;
-  const message = issue?.message ?? 'Invalid request body';
-  return new ApiError(param ? `${param}: ${message}` : message, {
-    status: 400,
-    code: 'invalid_request',
-    type: 'invalid_request_error',
-    param,
-    extra: param ? { param } : undefined,
-  });
-}
-
 function actor(req: FastifyRequest): number | null {
   return req.admin?.user?.id ?? null;
 }
@@ -56,7 +44,7 @@ export async function registerAdminGitDirectorRoutes(
   ctx: RouteContext,
 ): Promise<void> {
   const director = new GitDirectorService({
-    notifications: new GitDirectorNotifications(createAgentMessagingService(ctx.db, ctx.env, ctx.keyring), ctx.env.AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS),
+    notifications: new GitDirectorNotifications(createAgentMessagingService(ctx.db, ctx.env, ctx.keyring)),
     db: ctx.db,
     settings: new SettingsService(ctx.db),
     freshSeconds: ctx.env.AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS,

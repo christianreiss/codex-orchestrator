@@ -1,5 +1,4 @@
 import { OwnedPortal } from '../../../src/services/agent-portal/owned.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { claimOwnedDelivery } from '../../../src/services/agent-messaging/owned-claim.js';
 import type { Keyring } from '../../../src/security/keyring.js';
 import { randomUUID } from 'node:crypto';
@@ -38,6 +37,7 @@ import { searchOwnedKnowledge, searchOwnedMemories } from '../../../src/services
 import { scopedDatabase, protectOwnerReadHandle, authoritativeSnapshot } from '../../../src/db/fresh-read.js';
 import type { Database } from '../../../src/db/client.js';
 import type { Env } from '../../../src/env.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const close: Array<() => void> = [];
 afterEach(() => {
@@ -115,7 +115,7 @@ describe('quiet owner runtime', () => {
       versions: [{ name: 'agent_portal_enabled', version: '1' }],
       hosts: [{ id: 1, fqdn: 'fixture', status: 'active', secure: 1, engines: 'codex,claude,grok,kimi', apiKey: 'fixture-host' }],
       agentSessions: [{ id, hostId: 1, engine, endedAt: null, bindingGeneration: 1,
-        upstreamSessionId: native, bridgeTokenHash: sha256(token), hostAuthFingerprint: sha256('fixture-host'),
+        upstreamSessionId: native, bridgeTokenHash: sha256Hex(token), hostAuthFingerprint: sha256Hex('fixture-host'),
         bridgeExpiresAt: new Date(Date.now() + 3600_000).toISOString(),
         receiver: { generation, native_session_id: native,
           protocol: { codex: 'codex-queue-v1', claude: 'claude-channel-v1', grok: 'grok-acp-v1', kimi: 'kimi-hooks-v1' }[engine],
@@ -382,13 +382,13 @@ describe('quiet owner runtime', () => {
       ],
     };
     const f = runtime(seed),
-      facts = retentionFacts(f.owner.state.snapshot(), now);
+      facts = retentionFacts(f.owner.state.snapshot(), now, f.presence);
     expect([...facts.protectedAddresses]).toEqual(expect.arrayContaining(['b', 'c', 'd']));
     expect(facts.protectedScopes.has('scope')).toBe(true);
     expect(eligibleHistoryScopes(f.owner.state.snapshot(), now, facts.protectedScopes)).toEqual([]);
     const index = new RetentionDeadlineIndex();
     await index.hydrate(async () => ({ past: true, next: null }));
-    bindOwnerRetention(f.owner, index);
+    bindOwnerRetention(f.owner, index, 600_000, f.presence);
     expect(await runOwnerHistoryRetention({} as Database, f.owner, 'rooms', {} as Env)).toBe(0);
     expect(f.persistence.transaction).not.toHaveBeenCalled();
     const released = state({
@@ -397,7 +397,7 @@ describe('quiet owner runtime', () => {
       agentSchedules: [],
       agentBusMessages: [],
     });
-    expect(eligibleHistoryScopes(released, now, retentionFacts(released, now).protectedScopes)).toHaveLength(1);
+    expect(eligibleHistoryScopes(released, now, retentionFacts(released, now, f.presence).protectedScopes)).toHaveLength(1);
     const clock = readOwnerRetentionClock(
       state({ agentScopes: seed.agentScopes, agentSessions: [{ id: 'future', heartbeatAt: now }] }),
       'rooms',

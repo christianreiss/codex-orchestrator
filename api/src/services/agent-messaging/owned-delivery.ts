@@ -7,7 +7,6 @@ import { agentBusMessages, agentScheduleRuns, agentTaskResults } from '../../db/
 import { ConflictError, NotFoundError, ValidationError } from '../../http/errors.js';
 import type { Keyring } from '../../security/keyring.js';
 import { encrypt } from '../../security/secret-box.js';
-import { sha256 } from '../../security/hash.js';
 import { nowIso, isoOffsetSeconds } from '../../util/timestamp.js';
 import { wsPublisher } from '../../ws/publisher.js';
 import type { Json } from '../../control-plane/commands.js';
@@ -24,7 +23,7 @@ import { stageQueuedMessage } from '../../control-plane/state/messages.js';
 import { ownedAddress, requireOwnedMessaging } from '../../control-plane/state/messaging.js';
 import { assertOwnedHousekeeping } from '../../control-plane/state/session-lifecycle.js';
 import { scheduleQuota, scheduleQuotaGate } from '../schedules/quota-gate.js';
-import { daemonAccepting } from '../host-daemon/policy.js';
+import { daemonExecutionEnabled } from '../host-daemon/policy.js';
 import { receiverState } from '../agent-receiver-state.js';
 import { ownedReceiverReady } from '../../control-plane/streams/receiver.js';
 import {
@@ -42,6 +41,7 @@ import {
   TERMINAL_MESSAGE_STATUSES,
 } from './constants.js';
 import { taskResultSchema, taskNotAcceptedError, unknownTaskResult, type TaskResult } from './task-execution.js';
+import { sha256Hex } from '../../security/hash.js';
 
 export type OwnedMessage = StateRow<'agentBusMessages'>;
 const json = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
@@ -195,7 +195,7 @@ export async function adoptLateReceipt(
       (message.status === 'ambiguous' && message.lastErrorCode === 'relay_instance_lost'))
   )
     return { message, late: false, replaced: false };
-  if (await executionReplaced(db, ctx, message)) return { message, late: true, replaced: true };
+  if (await executionReplaced(db, message)) return { message, late: true, replaced: true };
   return {
     message: stageUpdate(ctx, 'agentBusMessages', message.id, {
       ...lease,
@@ -211,7 +211,6 @@ export async function adoptLateReceipt(
 
 async function executionReplaced(
   db: Database,
-  ctx: OwnerMutationContext,
   message: OwnedMessage,
 ): Promise<boolean> {
   if (message.kind === 'schedule') {
@@ -382,7 +381,7 @@ export function stageOwnedTaskResult(
   if (!message.workKind || !message.claimId) throw new ValidationError('Only claimed work has a task result');
   const result = taskResultSchema.parse(raw),
     body = JSON.stringify(result),
-    bodySha256 = sha256(body);
+    bodySha256 = sha256Hex(body);
   const previous = ctx.draft
     .table('agentTaskResults')
     .by('messageId', message.id)
@@ -417,7 +416,7 @@ function stageTaskReport(
       messageId: message.id,
       claimId: message.claimId!,
       status: report.status,
-      bodySha256: sha256(body),
+      bodySha256: sha256Hex(body),
       createdAt: now,
     };
   ctx.draft.upsert('agentTaskResults', row);
@@ -506,6 +505,16 @@ export function ownedFreshStartAllowed(snapshot: OwnerStateSnapshot, message: Ow
     grant.executionVersion === message.executionVersion &&
     !grant.consumedAt
   );
+}
+/**
+ * Whether a wake lost its schedule (stopped, deleted) or its run while a holder had it. No claim offers such a
+ * wake again, and a wake never expires: back in the queue it would hold up every later message to its address.
+ */
+export function ownedWakeRevoked(snapshot: Pick<OwnerStateSnapshot, 'table'>, message: Pick<OwnedMessage, 'id' | 'kind'>): boolean {
+  if (message.kind !== 'schedule') return false;
+  const run = snapshot.table('agentScheduleRuns').by('messageId', message.id)[0],
+    schedule = run && snapshot.table('agentSchedules').get(run.scheduleId);
+  return !run || run.status === 'canceled' || !schedule?.enabled || !!schedule.deletedAt;
 }
 export async function assertOwnedScheduleAcceptance(
   db: Database,
@@ -689,7 +698,7 @@ export async function acknowledgeOwnedDelivery(
         const remote = snapshot.table('hostDaemonSessions').by('addressId', message.targetAddressId)[0];
         if (relayGeneration !== null && remote?.activeMessageId === message.id) {
           const daemon = snapshot.daemons.get(remote.hostId);
-          if (!daemon || !daemonAccepting(daemon.settings))
+          if (!daemon || !daemonExecutionEnabled(daemon.settings))
             throw new ConflictError('Host daemon deadline expired or disabled', 'daemon_disabled');
         }
       }
@@ -735,8 +744,9 @@ export async function acknowledgeOwnedDelivery(
           patch = { ...shared, status: 'dead', deadAt: now, leaseUntil: null };
           break;
         case 'retry':
-          patch =
-            message.attempts >= AGENT_MESSAGING_MAX_DELIVERY_ATTEMPTS
+          patch = ownedWakeRevoked(ctx.draft, message)
+            ? { ...shared, status: 'canceled', canceledAt: now, leaseOwner: null, leaseUntil: null }
+            : message.attempts >= AGENT_MESSAGING_MAX_DELIVERY_ATTEMPTS
               ? {
                   ...shared,
                   status: 'dead',

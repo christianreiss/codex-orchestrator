@@ -1,3 +1,4 @@
+import { presetLevels } from '../../helpers/security-presets.js';
 import { describe, it, expect } from 'vitest';
 import {
   AXES,
@@ -10,7 +11,6 @@ import {
   SECURITY_LEVELS,
   SECURITY_PRESETS,
   normalizeSecurityLevels,
-  presetLevels,
   renderSecurityPolicyMarkdown,
   securityLevelEnforcement,
   stanceFor,
@@ -166,10 +166,6 @@ describe('normalizeSecurityLevels', () => {
     for (const bad of ['x', 3, []]) {
       expect(() => normalizeSecurityLevels(bad)).toThrow(ValidationError);
     }
-  });
-
-  it('rejects an unknown preset id', () => {
-    expect(() => presetLevels('nope')).toThrow(ValidationError);
   });
 });
 

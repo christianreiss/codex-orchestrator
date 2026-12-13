@@ -1,5 +1,4 @@
 import { ConflictError, ValidationError } from '../http/errors.js';
-import { sha256 } from '../security/hash.js';
 import { isEngine, type Engine } from '../util/engine.js';
 import {
   checkMemoryContent,
@@ -11,6 +10,7 @@ import {
   type Checked,
   type MemoryKeyScope,
 } from './memory-validation.js';
+import { sha256Hex } from '../security/hash.js';
 
 export const MEMORY_SCOPES = ['host', 'project', 'shared'] as const;
 export type MemoryScope = (typeof MEMORY_SCOPES)[number];
@@ -96,23 +96,6 @@ export interface ActivityPosition {
   numericId: number;
 }
 
-export interface AuditPayload {
-  actor_id: number;
-  node_id: string;
-  scope: MemoryScope;
-  record_id: number;
-  memory_id: string;
-  old_etag: string | null;
-  new_etag: string | null;
-  old_content_length: number | null;
-  content_length: number | null;
-  old_tag_count: number | null;
-  tag_count: number | null;
-  project_id?: number | null;
-  project_slug?: string | null;
-  host_id?: number | null;
-}
-
 export function memoryNodeId(scope: MemoryScope, recordId: number): string {
   return `memory:${scope}:${recordId}`;
 }
@@ -136,7 +119,7 @@ export function stableValue(value: unknown): unknown {
 }
 
 export function memoryEtagForState(state: Record<string, unknown>): string {
-  return sha256(JSON.stringify(stableValue(state)));
+  return sha256Hex(JSON.stringify(stableValue(state)));
 }
 
 export function etagForRow(row: UnifiedMemoryRow): string {
@@ -306,21 +289,6 @@ export function sameValue(a: unknown, b: unknown): boolean {
   return JSON.stringify(stableValue(a)) === JSON.stringify(stableValue(b));
 }
 
-export function readInsertId(result: unknown): number | null {
-  if (!Array.isArray(result) || !result[0] || typeof result[0] !== 'object') return null;
-  const value = (result[0] as { insertId?: unknown }).insertId;
-  return typeof value === 'number' && value > 0 ? value : null;
-}
-
-export function isDuplicateError(error: unknown): boolean {
-  for (let current: unknown = error, depth = 0; current && depth < 5; depth++) {
-    const item = current as { errno?: unknown; code?: unknown; cause?: unknown };
-    if (item.errno === 1062 || item.code === 'ER_DUP_ENTRY') return true;
-    current = item.cause;
-  }
-  return false;
-}
-
 function encodeOpaque(value: Record<string, unknown>): string {
   return Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
 }
@@ -333,20 +301,6 @@ function decodeOpaque(value: string): Record<string, unknown> {
   } catch {
     throw new ValidationError('cursor is invalid for these filters', { param: 'cursor' });
   }
-}
-
-/** Retained for callers/tests that used the original offset-cursor helper. */
-export function decodeMemoryGraphCursor(value: string, fingerprint: string): number {
-  const parsed = decodeOpaque(value);
-  if (
-    parsed['v'] !== 1 ||
-    parsed['fingerprint'] !== fingerprint ||
-    !Number.isSafeInteger(parsed['offset']) ||
-    Number(parsed['offset']) < 0
-  ) {
-    throw new ValidationError('cursor is invalid for these filters', { param: 'cursor' });
-  }
-  return Number(parsed['offset']);
 }
 
 export function encodeGraphPosition(position: GraphPosition, fingerprint: string): string {

@@ -27,7 +27,7 @@ import {
   type StoredDrain,
 } from './account-drain/store.js';
 
-export { accountDrainKey, readStoredDrain, readStoredDrains, type StoredDrain } from './account-drain/store.js';
+export { readStoredDrains } from './account-drain/store.js';
 
 /**
  * The lifecycle of an account drain: start, stop, and `settle`, which latches
@@ -411,19 +411,12 @@ export async function startAccountDrain(
   return { drain: result.drain, superseded: result.superseded };
 }
 
-/** `startAccountDrain` answering only the account's drain. */
-export async function startDrain(db: Database, input: Parameters<typeof startAccountDrain>[1]): Promise<StoredDrain> {
-  return (await startAccountDrain(db, input)).drain;
-}
-
 /** `started_by` of a drain the server started on its own (`startAutoDrain`). */
 export const AUTO_DRAIN_ACTOR = 'auto';
 /** An auto-drain starts in the last 24 hours before an account's weekly reset. */
 export const AUTO_DRAIN_WINDOW_MS = 24 * 3_600_000;
 /** An auto-drain needs this much room below 100 % in the weekly window. */
 export const AUTO_DRAIN_ROOM_POINTS = 5;
-
-export const isAutoDrain = (drain: Pick<StoredDrain, 'started_by'>) => drain.started_by === AUTO_DRAIN_ACTOR;
 
 /**
  * The account an auto-drain starts on now, or null: enabled, verified, proven

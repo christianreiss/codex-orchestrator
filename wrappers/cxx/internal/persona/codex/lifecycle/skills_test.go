@@ -208,11 +208,11 @@ func TestSyncSkillsKeepsUserSkillAndPromptDirs(t *testing.T) {
 
 func TestSkillsDigestRoundTrip(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	if got := readSkillsDigest(); got != "" {
+	if got, _ := readSkillsDigestResult(); got != "" {
 		t.Fatalf("fresh HOME should yield empty digest, got %q", got)
 	}
 	writeSkillsDigest("abc123")
-	if got := readSkillsDigest(); got != "abc123" {
+	if got, _ := readSkillsDigestResult(); got != "abc123" {
 		t.Fatalf("digest round-trip failed: got %q", got)
 	}
 }

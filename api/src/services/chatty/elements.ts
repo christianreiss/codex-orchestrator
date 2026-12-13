@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { and, eq } from 'drizzle-orm';
-import { adminUsers, coordProjects, hosts } from '../../db/schema.js';
+import { coordProjects, hosts } from '../../db/schema.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { roleHasCapability, type Capability } from '../../security/capabilities.js';
 import { visibleHost } from '../internal-hosts.js';
@@ -607,9 +607,7 @@ export const capabilityChecker = (accessLevel: string) => (capability: Capabilit
 /** The acting admin's current role; an unknown or inactive account holds nothing. */
 export async function actorAccess(c: ToolContext) {
   const owner = ownerRuntimeFor(c.db);
-  const user = owner
-    ? owner.state.snapshot().table('adminUsers').get(c.actor.userId)
-    : (await c.db.select().from(adminUsers).where(eq(adminUsers.id, c.actor.userId)).limit(1))[0];
+  const user = owner.state.snapshot().table('adminUsers').get(c.actor.userId);
   return user?.active ? capabilityChecker(user.accessLevel) : () => false;
 }
 

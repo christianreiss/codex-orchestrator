@@ -70,10 +70,6 @@ export class LoginServiceError extends Error {
     super(message);
     this.name = 'LoginServiceError';
   }
-
-  get reachable(): boolean {
-    return this.status !== 0;
-  }
 }
 
 export interface LoginRunnerClient {

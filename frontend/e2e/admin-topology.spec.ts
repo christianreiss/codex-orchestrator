@@ -1,7 +1,7 @@
 import { installOwnerUpdates } from "./owner-stream";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import type { ResidentRuntimeReport, Topology, TopologyAgent, TopologyCommunicator } from "../src/lib/api/topology";
+import type { Topology, TopologyAgent, TopologyCommunicator } from "../src/lib/api/topology";
 
 const C1 = "c1111111-1111-4111-8111-111111111111";
 const C2 = "c2222222-2222-4222-8222-222222222222";
@@ -111,7 +111,7 @@ test("draws the server, communicators and agents and says who carries whom", asy
   await expect(page.locator(`[data-node="${C1}"] .node-label--strong`)).toHaveText("web01.office.long-domain.example");
   const details = page.getByRole("complementary", { name: "Selection details" });
   await expect(details.getByRole("heading", { name: "web01.office.long-domain.example" })).toBeVisible();
-  await details.getByText("Runtime and connected agents", { exact: true }).click();
+  await details.getByText("Connected agents", { exact: true }).click();
   await expect(details.getByText("Agents on this connection (2)")).toBeVisible();
   await expect(details.getByRole("button", { name: /Raffaela/ })).toBeVisible();
   await expect(details.getByRole("button", { name: /Lisanne/ })).toHaveCount(0);
@@ -123,42 +123,6 @@ test("draws the server, communicators and agents and says who carries whom", asy
   await expect(details.getByText("Carried by")).toBeVisible();
   await expect(details.getByRole("button", { name: "Stop the process…" })).toBeDisabled();
   await expect(details.getByText(/not launched by a host daemon/)).toBeVisible();
-});
-
-test("communicator colors distinguish fresh owner modes without replacing health", async ({ page }) => {
-  const state = await fixtures(page);
-  const persistent = state.topology.communicators[0];
-  const spawned = state.topology.communicators[1];
-  spawned.process = { ...persistent.process!, instance_id: "22222222-aaaa-4aaa-8aaa-222222222222" };
-  const report = (owner: TopologyCommunicator, mode: ResidentRuntimeReport["mode"]): ResidentRuntimeReport => ({
-    sequence: 1, owner_instance_id: owner.process!.instance_id!, runtime_protocol: 1,
-    mode, managed: mode === "resident", resident_enabled: true, execution_enabled: false,
-    binary_sha256: "a".repeat(64), draining: false, local_requests: 0, legacy_clients: 0, execution: null,
-    received_at: new Date().toISOString(), age_s: 0, stale: false,
-  });
-  persistent.resident = report(persistent, "resident");
-  spawned.resident = report(spawned, "on_demand");
-  spawned.daemon_attached = true; // Attachment is not ownership evidence.
-  await open(page);
-  const first = page.locator(`[data-node="${C1}"]`);
-  const second = page.locator(`[data-node="${C2}"]`);
-  await expect(first).toHaveAttribute("data-communicator-mode", "persistent");
-  await expect(second).toHaveAttribute("data-communicator-mode", "spawned");
-  expect(await first.locator('circle[r="24"]').getAttribute("fill")).not.toBe(await second.locator('circle[r="24"]').getAttribute("fill"));
-  expect(await first.locator('circle[r="24"]').getAttribute("stroke")).toBe(await second.locator('circle[r="24"]').getAttribute("stroke"));
-  await page.screenshot({ path: test.info().outputPath("topology-communicator-colors.png"), animations: "disabled", fullPage: true });
-  await first.locator(".hit").click();
-  await expect(page.getByRole("complementary", { name: "Selection details" }).getByText("Persistent", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "List", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Communicator web01.example" })).toContainText("Persistent");
-  await expect(page.getByRole("region", { name: "Communicator app02.example" })).toContainText("Spawned");
-  persistent.resident.stale = true;
-  spawned.resident = null;
-  await page.reload();
-  await expect(page.getByRole("button", { name: "List", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Radial", exact: true }).click();
-  await expect(first).toHaveAttribute("data-communicator-mode", "unknown");
-  await expect(second).toHaveAttribute("data-communicator-mode", "unknown");
 });
 
 test("disconnecting a communicator names the target and its agents, then reports the result", async ({ page }) => {
@@ -311,43 +275,17 @@ test("a reconnect is stated only when the owner's identity proves it", async ({ 
 });
 
 
-test("owner runtime is a stale report with retained work, never exit proof", async ({ page }) => {
-  const state = await fixtures(page);
-  state.topology.communicators[0]!.resident = {
-    sequence: 1, owner_instance_id: state.topology.communicators[0]!.process!.instance_id!, runtime_protocol: 1,
-    mode: "resident", managed: true, resident_enabled: true, execution_enabled: false,
-    binary_sha256: "a".repeat(64), draining: true, local_requests: 1, legacy_clients: 2,
-    execution: { running: true, fenced: true, verified: false, workload: { accepted: 3, peer_claims: 4, children: 5, receipts: 6, writes: 0, requests: 0, legacy_clients: 0 } },
-    received_at: new Date(Date.now() - 60_000).toISOString(), age_s: 60, stale: true,
-  };
-  await open(page);
-  await page.locator(`[data-node="${C1}"] .hit`).click();
-  await page.getByText("Runtime and connected agents", { exact: true }).click();
-  const report = page.getByRole("region", { name: "Resident owner report" });
-  await expect(report).toBeVisible();
-  await expect(report).toContainText("Latest report · stale");
-  await expect(report).toContainText("Resident · draining");
-  await expect(report).toContainText("Remote startsdisabled");
-  await expect(report).toContainText("3 accepted · 5 children · 6 receipts · 4 claims");
-  await expect(report).toContainText("admission fenced · state unverified");
-  await expect(report).toContainText("not a confirmed exit");
-  await expect(report).toContainText("a".repeat(64));
-  await page.locator(`[data-node="${C2}"] .hit`).click();
-  await expect(report).toHaveCount(0); // An older owner never fabricated this report.
-});
-
-test("filters, collapses and persists preferences without inventing runtime mode", async ({ page }) => {
+test("filters, collapses and persists preferences", async ({ page }) => {
   await fixtures(page); await open(page);
-  await expect(page.locator('path[data-runtime="unknown"]')).toHaveCount(2);
   await page.locator(`[data-node="${C1}"] .hit`).click();
   await page.getByRole('button', { name: 'Collapse agents (2)' }).click();
   await expect(page.locator(`[data-node="${A1}"]`)).toHaveCount(0);
   await page.getByRole('button', { name: 'Expand agents (2)' }).click();
   await expect(page.locator(`[data-node="${A1}"]`)).toHaveCount(1);
-  await page.getByLabel('Filter runtime').selectOption('resident');
-  await expect(page.locator('[data-node]')).toHaveCount(0);
+  await page.getByLabel('Filter host').selectOption('5');
+  await expect(page.locator(`[data-node="${C1}"]`)).toHaveCount(0);
   await page.reload();
-  await expect(page.getByLabel('Filter runtime')).toHaveValue('resident');
+  await expect(page.getByLabel('Filter host')).toHaveValue('5');
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await expect(page.locator('[data-node]')).toHaveCount(5);
   await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();

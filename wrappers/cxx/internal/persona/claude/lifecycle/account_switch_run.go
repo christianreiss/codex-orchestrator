@@ -2,7 +2,6 @@ package lifecycle
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -392,8 +391,4 @@ func flushAccountAuth(ctx context.Context, client *orchestrator.Client, logger *
 // (the shared handler; Claude always switches live).
 func accountToolHandler(client *orchestrator.Client, pool *accountpool.Context) agentportal.AccountHandler {
 	return agentportal.NewAccountHandler(agentportal.AccountTools{Engine: "claude", Client: client, Pool: pool})
-}
-
-func parseSwitchTarget(raw json.RawMessage) (any, error) {
-	return agentportal.ParseAccountSwitchTarget(raw)
 }

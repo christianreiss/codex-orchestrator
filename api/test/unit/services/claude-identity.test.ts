@@ -3,7 +3,6 @@ import {
   CLAUDE_PROFILE_URL,
   claudeIdentityValue,
   lookupClaudeIdentity,
-  resolveClaudeIdentity,
   setClaudeIdentityFetch,
 } from '../../../src/services/claude-identity.js';
 
@@ -17,31 +16,21 @@ describe('Claude identity lookup', () => {
   it('asks the OAuth profile endpoint with the access token and caches the answer', async () => {
     const fetcher = vi.fn(async () => json(profile));
     setClaudeIdentityFetch(fetcher as unknown as typeof fetch);
-    const identity = await resolveClaudeIdentity('sk-ant-oat01-token');
-    expect(identity).toEqual({ accountUuid: 'acc-1', organizationUuid: 'org-1', email: 'a@example.com', organizationName: 'Org' });
-    expect(claudeIdentityValue(identity!)).toBe('acc-1:org-1');
-    await resolveClaudeIdentity('sk-ant-oat01-token');
+    const identity = { accountUuid: 'acc-1', organizationUuid: 'org-1', email: 'a@example.com', organizationName: 'Org' };
+    expect(await lookupClaudeIdentity('sk-ant-oat01-token')).toEqual({ status: 'resolved', identity });
+    expect(claudeIdentityValue(identity)).toBe('acc-1:org-1');
+    expect(await lookupClaudeIdentity('sk-ant-oat01-token')).toEqual({ status: 'resolved', identity });
     expect(fetcher).toHaveBeenCalledTimes(1);
     const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(CLAUDE_PROFILE_URL);
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer sk-ant-oat01-token');
   });
 
-  it('returns null for API keys, rejected tokens, malformed bodies and network errors', async () => {
-    const fetcher = vi.fn(async () => json({}, 401));
+  it('skips API keys and tells a refused token from a lookup that failed', async () => {
+    const fetcher = vi.fn(async () => json(profile));
     setClaudeIdentityFetch(fetcher as unknown as typeof fetch);
-    expect(await resolveClaudeIdentity('sk-ant-api03-key')).toBeNull();
+    expect(await lookupClaudeIdentity('sk-ant-api03-key')).toEqual({ status: 'skipped' });
     expect(fetcher).not.toHaveBeenCalled();
-    expect(await resolveClaudeIdentity('sk-ant-oat01-revoked')).toBeNull();
-    setClaudeIdentityFetch((async () => json({ account: { uuid: 'x' } })) as unknown as typeof fetch);
-    expect(await resolveClaudeIdentity('sk-ant-oat01-partial')).toBeNull();
-    setClaudeIdentityFetch((async () => {
-      throw new Error('offline');
-    }) as unknown as typeof fetch);
-    expect(await resolveClaudeIdentity('sk-ant-oat01-offline')).toBeNull();
-  });
-
-  it('tells a refused token from a lookup that failed', async () => {
     const answers: Record<string, () => Response | Promise<Response>> = {
       revoked: () => json({}, 401),
       forbidden: () => json({}, 403),
@@ -54,7 +43,6 @@ describe('Claude identity lookup', () => {
     };
     setClaudeIdentityFetch((async (_url: unknown, init?: { headers?: Record<string, string> }) =>
       answers[String(init?.headers?.Authorization).replace('Bearer sk-ant-oat01-', '')]!()) as unknown as typeof fetch);
-    expect(await lookupClaudeIdentity('sk-ant-api03-key')).toEqual({ status: 'skipped' });
     expect(await lookupClaudeIdentity('sk-ant-oat01-revoked')).toEqual({ status: 'unidentifiable' });
     expect(await lookupClaudeIdentity('sk-ant-oat01-forbidden')).toEqual({ status: 'unidentifiable' });
     expect(await lookupClaudeIdentity('sk-ant-oat01-limited')).toEqual({ status: 'unavailable', reason: 'http_429' });
@@ -95,7 +83,7 @@ describe('Claude identity lookup', () => {
 
   it('never calls Anthropic from tests without an injected transport', async () => {
     const spy = vi.spyOn(globalThis, 'fetch');
-    expect(await resolveClaudeIdentity('sk-ant-oat01-real-looking')).toBeNull();
+    expect(await lookupClaudeIdentity('sk-ant-oat01-real-looking')).toEqual({ status: 'skipped' });
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
   });

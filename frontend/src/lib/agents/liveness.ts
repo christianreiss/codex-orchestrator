@@ -32,12 +32,6 @@ export function liveness(agent: LivenessRow, daemon?: DaemonLink | null): Livene
   }
 }
 
-/** Only live agents and sleeping daemon sessions are listed in Current (PLAN §1.1). */
-export function isListed(agent: LivenessRow, daemon?: DaemonLink | null): boolean {
-  const value = liveness(agent, daemon);
-  return value === "live" || value === "sleeping";
-}
-
 /** The agent takes a message right now (the server's receiver readiness). */
 export function isReachable(agent: LivenessRow, daemon?: DaemonLink | null): boolean {
   return liveness(agent, daemon) === "live" && agent.relay_ready === true && !agent.read_only;

@@ -60,6 +60,15 @@ describe('indexed messaging maintenance', () => {
     ]);
     expect(messagingMaintenanceObligations(state, { ...facts, heldWorkGoneAt: () => -Infinity }).map((w) => w.dueAt)).toEqual([0, 0, 0, 0]);
   });
+  it('ends a drained conference at once, whoever chairs it, and waits for outstanding answers', () => {
+    const deadlineAt = '2026-10-25T10:00:00.000Z';
+    const conference = (id: string, ownerAdminId: number | null) => ({ id, ownerAdminId, status: 'adjourning', pin: null, deadlineAt, updatedAt: stamp });
+    const state = snapshot([], { agentBusConferences: [conference('agent', null), conference('operator', 1)], agentBusConferenceMembers: [] });
+    const drained = (pending: string[]) => messagingMaintenanceObligations(state, { ...facts, conferenceHasPendingDeliveries: (id: string) => pending.includes(id) })
+      .filter((item) => item.dueAt === 0).map((item) => item.key);
+    expect(drained([])).toEqual(['conference:drain:agent', 'conference:drain:operator']);
+    expect(drained(['operator'])).toEqual(['conference:drain:agent']);
+  });
   it.each(['queued', 'batched', 'leased', 'accepted'])('preserves %s presence notice pruning for missing, ended and replaced bindings', (status) => {
     const state = snapshot(['missing', 'ended', 'replaced', 'live'].map((targetSessionId) => ({
       id: targetSessionId, kind: 'presence_notice', ownershipMode: 'connection', status, targetSessionId, targetAddressId: targetSessionId,

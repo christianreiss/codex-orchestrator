@@ -1,4 +1,3 @@
-import { ConnectionPresence, bindOwnerPresence } from '../src/control-plane/presence.js';
 import { trackHostActivity, stopHostActivity } from '../src/control-plane/state/host-activity.js';
 import { createInsecureWindowService, insecureWindowActiveAt } from '../src/services/insecure-window.js';
 import { InsecureWindowAdminService } from '../src/services/insecure-window-admin.js';
@@ -13,34 +12,21 @@ import { projectHostDeletion, projectAdminUserDeletion } from '../src/control-pl
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyRequest } from 'fastify';
 import * as schema from '../src/db/schema.js';
-import type { Database } from '../src/db/client.js';
 import type { Env } from '../src/env.js';
-import { CommandExecutor } from '../src/control-plane/commands.js';
-import type { PersistenceTransaction } from '../src/control-plane/persistence.js';
-import { DeadlineQueue } from '../src/control-plane/deadlines.js';
-import {
-  OwnerStateSnapshot,
-  OwnerStateStore,
-  type PreparedOwnerState,
-} from '../src/control-plane/state/store.js';
-import { bindOwnerRuntime, mutateOwnerState, type OwnerRuntime } from '../src/control-plane/state/runtime.js';
-import type { StateSeed } from '../src/control-plane/state/catalog.js';
+import { mutateOwnerState } from '../src/control-plane/state/runtime.js';
 import { createHostAuthService } from '../src/services/host-auth.js';
 import { hostAuthFingerprint } from '../src/services/agent-messaging/internals.js';
 import { readFleetEngineState, setFleetEngineEnabled } from '../src/services/engine-switch.js';
 import { pruneHosts } from '../src/services/host-lifecycle.js';
 import { stageHostRegistration } from '../src/control-plane/state/host-registration.js';
 import { SettingsService } from '../src/services/settings.js';
-import { createDbFake } from './helpers/db-fake.js';
-import { sha256 } from '../src/security/hash.js';
+import { memoryOwner } from './helpers/memory-owner.js';
+import { sha256Hex } from '../src/security/hash.js';
 
 const key = 'sk-codex-owner-fixture';
-const epoch = '12345678-1234-1234-1234-123456789012';
-const queues: DeadlineQueue[] = [];
 const closes: Array<() => void> = [];
 afterEach(() => {
   for (const close of closes.splice(0)) close();
-  for (const queue of queues.splice(0)) queue.close();
 });
 function host(overrides: Record<string, unknown> = {}) {
   const now = new Date().toISOString();
@@ -70,56 +56,12 @@ function host(overrides: Record<string, unknown> = {}) {
   };
 }
 function harness(seed: Record<string, Record<string, unknown>[]> = {}) {
-  const fake = createDbFake(
-    new Map(
-      Object.entries(seed).map(([name, rows]) => [
-        (schema as unknown as Record<string, unknown>)[name],
-        structuredClone(rows),
-      ]),
-    ),
-  );
-  const db = fake as unknown as Database;
+  const { db, fake, owner: runtime, state, presence, close } = memoryOwner(seed);
   const select = vi.spyOn(fake, 'select');
-  const state = new OwnerStateStore(new OwnerStateSnapshot({ epoch, sequence: 0n }, seed as StateSeed));
-  const deadlines = new DeadlineQueue((error) => {
-    throw error;
-  });
-  queues.push(deadlines);
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(error) {
-      throw error;
-    },
-    committed() {},
-    notificationError(error) {
-      throw error;
-    },
-    persistence: {
-      async receipt() {
-        return undefined;
-      },
-      async transaction(run) {
-        await run(fake as unknown as PersistenceTransaction);
-      },
-      async record() {},
-    },
-  });
-  const runtime: OwnerRuntime = {
-    state,
-    deadlines,
-    assertOwner() {},
-    execute: (command) => executor.execute(command),
-  };
-  bindOwnerRuntime(db, runtime);
-  const presence = new ConnectionPresence((error) => {
-    throw error;
-  });
-  bindOwnerPresence(runtime, presence);
   trackHostActivity(runtime);
   closes.push(() => {
     stopHostActivity(runtime);
-    presence.close();
+    close();
   });
   const env = { AUTH_RUNNER_BYPASS_SUBNETS: '', AUTH_RUNNER_IP_BYPASS: false } as Env;
   const auth = createHostAuthService({ db, env });
@@ -160,18 +102,18 @@ describe('owned host admission and cross-domain engine suspension', () => {
     const h = harness({ hosts: [host()] });
     const current = await h.auth.authenticate(h.req(), { checkApiDisabled: true });
     expect(current.apiKeyHash).toBeNull();
-    expect(hostAuthFingerprint(current)).toBe(sha256(key));
-    expect(h.state.snapshot().hosts.get(1)?.authFingerprint).toBe(sha256(key));
-    expect(h.state.snapshot().hosts.by('credentialLookupHash', sha256(key))).toHaveLength(1);
+    expect(hostAuthFingerprint(current)).toBe(sha256Hex(key));
+    expect(h.state.snapshot().hosts.get(1)?.authFingerprint).toBe(sha256Hex(key));
+    expect(h.state.snapshot().hosts.by('credentialLookupHash', sha256Hex(key))).toHaveLength(1);
     expect(h.select).not.toHaveBeenCalled();
     expect(h.fake.updates).toHaveLength(0);
   });
 
   it('preserves hashed-host fingerprint without storing the presented key', async () => {
-    const h = harness({ hosts: [host({ apiKey: sha256(key), apiKeyHash: sha256(key) })] });
+    const h = harness({ hosts: [host({ apiKey: sha256Hex(key), apiKeyHash: sha256Hex(key) })] });
     const current = await h.auth.authenticate(h.req());
-    expect(hostAuthFingerprint(current)).toBe(sha256(sha256(key)));
-    expect(h.state.snapshot().hosts.get(1)?.authFingerprint).toBe(sha256(sha256(key)));
+    expect(hostAuthFingerprint(current)).toBe(sha256Hex(sha256Hex(key)));
+    expect(h.state.snapshot().hosts.get(1)?.authFingerprint).toBe(sha256Hex(sha256Hex(key)));
     expect(h.state.snapshot().hosts.get(1)).not.toHaveProperty('apiKey');
   });
 
@@ -330,12 +272,12 @@ describe('owned host management and configuration', () => {
     const created = await service.register({ fqdn: 'new.owner.test', secure: true, engines: ['codex'] });
     expect(created.host.id).toBeGreaterThan(0);
     expect(h.state.snapshot().hosts.get(created.host.id)?.credentialLookupHash).toBe(
-      sha256(created.apiKeyPlain),
+      sha256Hex(created.apiKeyPlain),
     );
     const rotated = await service.register({ fqdn: 'new.owner.test', secure: true, engines: ['codex'] });
     expect(rotated.apiKeyPlain).not.toBe(created.apiKeyPlain);
     expect(h.state.snapshot().hosts.get(created.host.id)?.authFingerprint).toBe(
-      sha256(sha256(rotated.apiKeyPlain)),
+      sha256Hex(sha256Hex(rotated.apiKeyPlain)),
     );
     await service.setVip(created.host.id, true);
     expect(h.state.snapshot().hosts.get(created.host.id)?.vip).toBe(1);
@@ -344,7 +286,7 @@ describe('owned host management and configuration', () => {
     expect(h.select).not.toHaveBeenCalled();
   });
   it('stores per-host agent instructions in owner state and audits only their size and digest', async () => {
-    const h = harness({ hosts: [host({ apiKey: sha256(key), apiKeyHash: sha256(key) })] });
+    const h = harness({ hosts: [host({ apiKey: sha256Hex(key), apiKeyHash: sha256Hex(key) })] });
     const service = new HostManagementService({
       db: h.db,
       env: loadTestEnv(),
@@ -364,7 +306,7 @@ describe('owned host management and configuration', () => {
     expect(JSON.parse(audit[0]!)).toEqual({
       fqdn: 'fixture.example.test',
       agents_extra_bytes: Buffer.byteLength(text),
-      agents_extra_sha256: sha256(text),
+      agents_extra_sha256: sha256Hex(text),
     });
     expect(audit[0]).not.toContain(text);
     await service.setAgentsExtra(1, '   ');
@@ -374,7 +316,7 @@ describe('owned host management and configuration', () => {
     expect(h.select).not.toHaveBeenCalled();
   });
   it('sets, audits and lifts a host secret scope in owner state, and registers new hosts with one', async () => {
-    const h = harness({ hosts: [host({ apiKey: sha256(key), apiKeyHash: sha256(key) })] });
+    const h = harness({ hosts: [host({ apiKey: sha256Hex(key), apiKeyHash: sha256Hex(key) })] });
     const service = new HostManagementService({
       db: h.db,
       env: loadTestEnv(),

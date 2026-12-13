@@ -14,6 +14,7 @@ import {
   readDbConfig,
 } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 
 describe.skipIf(!readDbConfig())('Slop worker recovery on MySQL', () => {
   let handle: Awaited<ReturnType<typeof createIsolatedTestDb>>;
@@ -29,7 +30,8 @@ describe.skipIf(!readDbConfig())('Slop worker recovery on MySQL', () => {
     const expired = new Date(Date.now() - 25 * 3600_000).toISOString();
     const [project] = await db.insert(coordProjects).values({ slug: `sweep-${randomUUID()}`, createdAt: now, updatedAt: now });
     const projectId = Number(project.insertId);
-    const service = new SlopJobsService({ db, env: { ...loadTestEnv(), DATA_ROOT: root }, keyring: testKeyring() } as RouteContext);
+    const owner = await sqlOwner(db);
+    const service = new SlopJobsService({ db: owner.db, env: { ...loadTestEnv(), DATA_ROOT: root }, keyring: testKeyring() } as RouteContext);
     const active = randomUUID(), idle = randomUUID(), orphan = randomUUID(), run = randomUUID();
     const ids = [active, idle, orphan];
     try {
@@ -53,6 +55,7 @@ describe.skipIf(!readDbConfig())('Slop worker recovery on MySQL', () => {
       await service.sweep();
       expect(await db.select().from(slopJobs).where(eq(slopJobs.id, active))).toEqual([]);
     } finally {
+      owner.close();
       await db.delete(slopRuns).where(eq(slopRuns.id, run));
       await db.delete(slopJobs).where(inArray(slopJobs.id, ids));
       await db.delete(coordProjects).where(eq(coordProjects.id, projectId));

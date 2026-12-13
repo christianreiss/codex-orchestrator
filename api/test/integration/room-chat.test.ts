@@ -3,9 +3,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq, inArray, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
-  agentBusAddresses,
   agentBusConferenceMembers,
   agentBusConferences,
   agentBusMessages,
@@ -14,34 +13,46 @@ import {
   agentSessions,
   adminUsers,
   hosts,
+  versions,
 } from '../../src/db/schema.js';
 import { runMigrations } from '../../src/db/migrator.js';
+import { bindOwnerRetention } from '../../src/services/server-retention/owner.js';
+import { ownerRuntimeFor } from '../../src/control-plane/state/runtime.js';
+import { purgeAttachments } from '../../src/services/server-retention/portal-owner.js';
+import { RetentionDeadlineIndex } from '../../src/services/server-retention/deadlines.js';
+import { maintainOwnedMessaging } from '../../src/services/agent-messaging/owned-maintenance.js';
 import { AgentMessagingService } from '../../src/services/agent-messaging.js';
 import { AgentRoomChat } from '../../src/services/agent-room-chat/index.js';
 import { decrypt, encrypt } from '../../src/security/secret-box.js';
 import { getTestDb } from '../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../helpers/test-keyring.js';
-import { markPersistentHost, persistRelayUsers } from '../helpers/persistent-host.js';
+import { markPersistentHost } from '../helpers/persistent-host.js';
+import { connectNative, removeHost } from '../helpers/native-session.js';
+import { sqlOwner, type SqlOwner } from '../helpers/test-owner.js';
 const handle = await getTestDb();
 describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, () => {
-  let bus: AgentMessagingService, service: AgentRoomChat, root: string, host: typeof hosts.$inferSelect;
+  let owner: SqlOwner, bus: AgentMessagingService, service: AgentRoomChat, root: string, host: typeof hosts.$inferSelect;
   const admin = { adminId: 987654, name: 'Room operator' };
   const rooms: string[] = [];
   const db = handle?.db as NonNullable<typeof handle>['db'];
-  const members: { sessionId: string; token: string; addressId: string }[] = [];
+  const members: { sessionId: string; token: string; addressId: string; native: Awaited<ReturnType<typeof connectNative>> }[] = [];
   beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), 'room-chat-test-'));
     await runMigrations(handle!.pool);
     const now = new Date().toISOString();
     await db.execute(
-      sql`INSERT INTO hosts (fqdn,api_key,status,secure,engines,agent_messaging_enabled,created_at,updated_at) VALUES ('ztest-room-chat.example',${'9'.repeat(64)},'active',1,'codex,claude,grok,kimi',1,${now},${now})`,
+      sql`INSERT INTO hosts (fqdn,api_key,status,secure,engines,created_at,updated_at) VALUES ('ztest-room-chat.example',${'9'.repeat(64)},'active',1,'codex,claude,grok,kimi',${now},${now})`,
     );
     host = (await db.select().from(hosts).where(eq(hosts.fqdn, 'ztest-room-chat.example')))[0]!;
     await markPersistentHost(db, host.id);
     const env = { ...loadTestEnv(), DATA_ROOT: root };
-    bus = persistRelayUsers(db, new AgentMessagingService(db, env, testKeyring()));
-    await bus.setEnabled(true);
-    service = new AgentRoomChat(db, env, testKeyring(), bus);
+    await db.insert(versions).values({ name: 'agent_messaging_enabled', version: '1', updatedAt: now }).onDuplicateKeyUpdate({ set: { version: '1' } });
+    owner = await sqlOwner(db);
+    const retention = new RetentionDeadlineIndex();
+    await retention.hydrate(async () => ({ past: false, next: null }));
+    bindOwnerRetention(owner.runtime, retention, 600_000, owner.presence);
+    bus = new AgentMessagingService(owner.db, env, testKeyring());
+    service = new AgentRoomChat(owner.db, env, testKeyring(), bus);
     for (const engine of ['codex', 'claude', 'grok', 'kimi'] as const) {
       const sessionId = randomUUID(),
         token = randomBytes(32).toString('base64url');
@@ -55,9 +66,10 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
         adapterProtocol: 'test-live-v1',
         adapterCapabilities: { test: true, execution_contract_version: 2, shared_room_chat_version: 1 },
       });
-      members.push({ sessionId, token, addressId: String((out.address as { id: string }).id) });
+      members.push({ sessionId, token, addressId: String((out.address as { id: string }).id), native: await connectNative(owner, sessionId) });
     }
   });
+  afterEach(() => { vi.useRealTimers(); });
   afterAll(async () => {
     if (rooms.length) {
       await db.execute(
@@ -80,29 +92,13 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
       }
     }
     await db.execute(sql`DELETE FROM agent_room_operations WHERE actor=${`admin:${admin.adminId}`}`);
-    if (host) {
-      const ids = members.map((m) => m.addressId);
-      if (ids.length) {
-        await db.execute(
-          sql`DELETE FROM agent_bus_messages WHERE target_address_id IN (${sql.join(
-            ids.map((id) => sql`${id}`),
-            sql`, `,
-          )})`,
-        );
-        await db.execute(
-          sql`DELETE FROM agent_bus_conversations WHERE address_b_id IN (${sql.join(
-            ids.map((id) => sql`${id}`),
-            sql`, `,
-          )})`,
-        );
-      }
-      await db.execute(sql`DELETE FROM agent_sessions WHERE host_id=${host.id}`);
-      await db.execute(sql`DELETE FROM agent_bus_addresses WHERE host_id=${host.id}`);
-      await db.execute(sql`DELETE FROM hosts WHERE id=${host.id}`);
-    }
+    owner?.close();
+    if (host) await removeHost(db, host.id);
     if (root) await rm(root, { recursive: true, force: true });
     await handle?.pool.end();
   });
+  /** Changes rows outside the service; the owner reads them as after a restart. */
+  const store = async (write: Promise<unknown>) => { await write; await owner.sync(); };
   async function create(kind: 'group' | 'conference' = 'group') {
     const out = await service.create(admin, {
       client_request_id: randomUUID(),
@@ -133,6 +129,7 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
       email: `${randomUUID()}@example.test`, passwordHash: 'x', accessLevel: level, active: 1, createdAt: now, updatedAt: now });
     const [ownerRow] = await db.insert(adminUsers).values(account('owner')).$returningId();
     const [adminRow] = await db.insert(adminUsers).values(account('admin')).$returningId();
+    await owner.sync();
     try {
       const fromOwner = await service.send({ adminId: ownerRow!.id, name: 'Display Owner' }, { room_id: id, client_request_id: randomUUID(), content: 'Agent A decides X' });
       const fromAdmin = await service.send({ adminId: adminRow!.id, name: 'Display Owner' }, { room_id: id, client_request_id: randomUUID(), content: 'Agent B decides X' });
@@ -216,7 +213,7 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
     const id = await create();
     const receiver = { generation: 'g1', probes: {}, heartbeat_at: new Date().toISOString(), delivery_timing_v1: true };
     const [previous] = await db.select({ receiver: agentSessions.receiver }).from(agentSessions).where(eq(agentSessions.id, members[0]!.sessionId));
-    await db.update(agentSessions).set({ receiver }).where(eq(agentSessions.id, members[0]!.sessionId));
+    await store(db.update(agentSessions).set({ receiver }).where(eq(agentSessions.id, members[0]!.sessionId)));
     try {
       const timings = async (eventId: string) => {
         const rows = await db.select().from(agentRoomDeliveries).where(eq(agentRoomDeliveries.eventId, eventId));
@@ -237,7 +234,7 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
       // Omitted and explicit after_turn are the same request.
       expect((await service.send(admin, { ...plain, delivery_timing: 'after_turn' })).id).toBe(later.id);
     } finally {
-      await db.update(agentSessions).set({ receiver: previous?.receiver ?? null }).where(eq(agentSessions.id, members[0]!.sessionId));
+      await store(db.update(agentSessions).set({ receiver: previous?.receiver ?? null }).where(eq(agentSessions.id, members[0]!.sessionId)));
     }
   });
   it('adds raw receipts to operator reads and the newest event and counts to the companion directory', async () => {
@@ -255,6 +252,7 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
       .update(agentBusMessages)
       .set({ status: 'accepted', acceptedAt, updatedAt })
       .where(eq(agentBusMessages.id, delivery!.messageId!));
+    await owner.sync();
     const operator = (await service.read(admin, { room_id: id })).events.find((e) => e.id === ask.id)!;
     expect(operator.deliveries).toEqual([
       { address_id: members[0]!.addressId, status: 'accepted', raw_status: 'accepted', accepted_at: acceptedAt, updated_at: updatedAt },
@@ -285,11 +283,11 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
     const id = await create();
     // Event times have one-second resolution and same-second events order by random id;
     // space the sends so their order is unambiguous.
-    const tick = () => new Promise((resolve) => setTimeout(resolve, 1100));
+    const tick = () => vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 1100 });
     const first = await service.send(admin, { room_id: id, client_request_id: randomUUID(), content: 'one' });
-    await tick();
+    tick();
     const second = await service.send(admin, { room_id: id, client_request_id: randomUUID(), content: 'two' });
-    await tick();
+    tick();
     const position = (room: { members: { id: string; read_through?: string | null }[] }, i: number) =>
       room.members.find((m) => m.id === members[i]!.addressId)?.read_through;
     // Operator reads are not agent reads.
@@ -338,7 +336,7 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
     ).rejects.toThrow();
     await service.send(admin, { room_id: id, client_request_id: randomUUID(), attachments: [fileId] });
     await service.attachments.assertReadableDraft(id, fileId, `room:agent:${members[0]!.addressId}`);
-    await service.attachments.purge();
+    await purgeAttachments(ownerRuntimeFor(service.db), service.env);
     expect((await service.attachments.info(id, fileId)).status).toBe('linked');
   });
   it('operator conferences drain outstanding deliveries, reject new rounds, then close', async () => {
@@ -362,6 +360,8 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
       content: 'Last answer',
       reply_to: event.id,
     });
+    await maintainOwnedMessaging(owner.runtime);
+    expect((await service.read(admin, { room_id: id })).room.status).toBe('adjourning');
     const deliveries = await db
       .select()
       .from(agentRoomDeliveries)
@@ -375,7 +375,8 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
           deliveries.map((d) => d.messageId!),
         ),
       );
-    await service.tick();
+    await owner.sync();
+    await maintainOwnedMessaging(owner.runtime);
     expect((await service.read(admin, { room_id: id })).room.status).toBe('adjourned');
   });
   it('closes adjourned rooms from the directory only after every retained member is offline', async () => {
@@ -389,74 +390,41 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
       });
     }
     await db.update(agentBusConferences).set({ status: 'adjourned' }).where(eq(agentBusConferences.id, id));
-    await db
+    await store(db
       .update(agentBusConferenceMembers)
       .set({ state: 'left', leftAt: new Date().toISOString() })
-      .where(eq(agentBusConferenceMembers.conferenceId, id));
-    const sessionIds = members.map((m) => m.sessionId);
-    const original = await db.select().from(agentSessions).where(inArray(agentSessions.id, sessionIds));
-    const addresses = await db
-      .select()
-      .from(agentBusAddresses)
-      .where(
-        inArray(
-          agentBusAddresses.id,
-          members.map((m) => m.addressId),
-        ),
-      );
+      .where(eq(agentBusConferenceMembers.conferenceId, id)));
     const listed = async () => (await service.list(admin)).rooms.some((r) => r.id === id);
     try {
-      await db
-        .update(agentSessions)
-        .set({ heartbeatAt: '2000-01-01T00:00:00.000Z' })
-        .where(inArray(agentSessions.id, sessionIds));
-      await db
-        .update(agentBusAddresses)
-        .set({ lastUpstreamSessionId: 'retained-native-session' })
-        .where(
-          inArray(
-            agentBusAddresses.id,
-            members.map((m) => m.addressId),
-          ),
-        );
+      for (const member of members) member.native.detach();
       expect(await listed()).toBe(false); // Resumable is offline, too.
       for (const member of members) {
         // Codex, Claude, Grok and Kimi use the same rule.
-        await db
-          .update(agentSessions)
-          .set({ heartbeatAt: new Date().toISOString(), endedAt: null })
-          .where(eq(agentSessions.id, member.sessionId));
+        member.native = await connectNative(owner, member.sessionId, member.native.instance);
         expect(await listed()).toBe(true); // Even a member already marked left counts.
-        await db
-          .update(agentSessions)
-          .set({ endedAt: new Date().toISOString() })
-          .where(eq(agentSessions.id, member.sessionId));
-        expect(await listed()).toBe(false); // A fresh heartbeat cannot revive an ended session.
+        await store(db.update(agentSessions).set({ endedAt: new Date().toISOString() }).where(eq(agentSessions.id, member.sessionId)));
+        expect(await listed()).toBe(false); // A connection that is still open cannot revive an ended session.
+        await store(db.update(agentSessions).set({ endedAt: null }).where(eq(agentSessions.id, member.sessionId)));
+        member.native.detach();
       }
       for (const status of ['open', 'adjourning']) {
-        await db.update(agentBusConferences).set({ status }).where(eq(agentBusConferences.id, id));
+        await store(db.update(agentBusConferences).set({ status }).where(eq(agentBusConferences.id, id)));
         expect(await listed()).toBe(true);
       }
-      await db
+      await store(db
         .update(agentBusConferences)
         .set({ status: 'open', deadlineAt: '2000-01-01T00:00:00.000Z' })
-        .where(eq(agentBusConferences.id, id));
+        .where(eq(agentBusConferences.id, id)));
       expect(await listed()).toBe(false); // Effective deadline adjournment agrees with room reads.
       expect((await service.read(admin, { room_id: id })).room.status).toBe('adjourned');
       expect(
         (await db.select().from(agentBusConferences).where(eq(agentBusConferences.id, id)))[0]!.status,
       ).toBe('open'); // Listing is read-only.
     } finally {
-      for (const row of original)
-        await db
-          .update(agentSessions)
-          .set({ heartbeatAt: row.heartbeatAt, endedAt: row.endedAt })
-          .where(eq(agentSessions.id, row.id));
-      for (const row of addresses)
-        await db
-          .update(agentBusAddresses)
-          .set({ lastUpstreamSessionId: row.lastUpstreamSessionId })
-          .where(eq(agentBusAddresses.id, row.id));
+      for (const member of members) {
+        member.native.detach();
+        member.native = await connectNative(owner, member.sessionId, member.native.instance);
+      }
     }
   });
   it('filters closed conferences before pagination and retains their history', async () => {
@@ -483,26 +451,9 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
       })),
     );
     // Leave an event in a room whose actual members have gone offline.
-    await db.update(agentBusConferences).set({ status: 'adjourned' }).where(eq(agentBusConferences.id, id));
-    const original = await db
-      .select()
-      .from(agentSessions)
-      .where(
-        inArray(
-          agentSessions.id,
-          members.slice(0, 2).map((m) => m.sessionId),
-        ),
-      );
+    await store(db.update(agentBusConferences).set({ status: 'adjourned' }).where(eq(agentBusConferences.id, id)));
     try {
-      await db
-        .update(agentSessions)
-        .set({ heartbeatAt: '2000-01-01T00:00:00.000Z' })
-        .where(
-          inArray(
-            agentSessions.id,
-            original.map((s) => s.id),
-          ),
-        );
+      for (const member of members.slice(0, 2)) member.native.detach();
       const page = await service.list(admin);
       expect(page.rooms.some((r) => r.id === group)).toBe(true);
       expect(page.rooms.some((r) => r.id === id || closedIds.includes(r.id))).toBe(false);
@@ -518,11 +469,7 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
       expect((await service.list(admin, 0, 'all')).has_more).toBe(true);
       expect((await service.read(admin, { room_id: id })).events.map((e) => e.id)).toContain(event.id);
     } finally {
-      for (const row of original)
-        await db
-          .update(agentSessions)
-          .set({ heartbeatAt: row.heartbeatAt })
-          .where(eq(agentSessions.id, row.id));
+      for (const member of members.slice(0, 2)) member.native = await connectNative(owner, member.sessionId, member.native.instance);
     }
   });
   it('shows native conference fanout as one shared contribution', async () => {
@@ -570,6 +517,7 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
       .update(agentSessions)
       .set({ adapterCapabilities: {} })
       .where(eq(agentSessions.id, target.sessionId));
+    await owner.sync();
     try {
       const event = await service.send(admin, {
         room_id: id,
@@ -589,6 +537,7 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
           adapterCapabilities: { test: true, execution_contract_version: 2, shared_room_chat_version: 1 },
         })
         .where(eq(agentSessions.id, target.sessionId));
+      await owner.sync();
     }
   });
   it('paginates equal timestamps without losing or duplicating events', async () => {
@@ -606,7 +555,7 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
         testKeyring(),
       ),
     }));
-    await db.insert(agentRoomEvents).values(rows);
+    await store(db.insert(agentRoomEvents).values(rows));
     const found: string[] = [];
     let before: string | undefined;
     do {

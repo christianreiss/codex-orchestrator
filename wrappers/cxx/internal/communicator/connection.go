@@ -70,7 +70,6 @@ type connection struct {
 	ready                chan struct{}
 	invalidated          func()
 	cacheInvalidated     func([]string)
-	residentChanged      func()
 	// updateAvailable wakes the updater; updateAnnounced records that the
 	// server offered the wrapper_update trigger.
 	updateAvailable func()
@@ -83,21 +82,13 @@ type connection struct {
 	accountSwitch func(string)
 	// onTerminate is set when this owner can be stopped remotely; control is
 	// true once the server announced that it may ask.
-	onTerminate  func(reason string, acked <-chan struct{})
-	preTerminate func() string
-	control      bool
+	onTerminate func(reason string, acked <-chan struct{})
+	control     bool
 	// terminateSeen remembers request ids already answered, so a repeated
 	// `terminate` is answered again but stops nothing twice.
 	terminateSeen map[string]bool
 	// runtimeID names the local namespace this owner serves (see control.go).
 	runtimeID string
-	// Reporting starts only after the negotiated identity frame was written.
-	residentSendMu    sync.Mutex
-	residentSequence  uint64
-	residentAnnounced bool
-	residentReporting bool
-	residentSending   bool
-	residentReport    func() *residentReport
 }
 
 func directTransport(cfg *config.Config) (*http.Transport, error) {
@@ -230,9 +221,6 @@ func (c *connection) receive() {
 					// one that only knows "terminate" is told nothing it cannot parse.
 					identity := announces(f.Control, controlOwnerIdentity)
 					c.control = identity
-					c.mu.Lock()
-					c.residentAnnounced = announces(f.Control, controlResidentRuntime)
-					c.mu.Unlock()
 					go c.announceCapabilities(identity)
 				}
 			}
@@ -278,10 +266,6 @@ func (c *connection) receive() {
 			// Metadata only: attached wrappers heartbeat and read the directive.
 			if c.accountSwitch != nil && (f.Engine == "claude" || f.Engine == "kimi") {
 				c.accountSwitch(f.Engine)
-			}
-		case "resident_policy_changed":
-			if c.residentChanged != nil {
-				c.residentChanged()
 			}
 		case "invalidate":
 			if c.cacheInvalidated != nil {

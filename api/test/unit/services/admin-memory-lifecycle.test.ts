@@ -1,9 +1,9 @@
 /**
  * The input gates the admin memory routes hand raw JSON to. `create()` and
  * `update()` run their per-scope allowlist, the immutable identity fields and
- * the id/key/slug alias check before opening a transaction, so a db stub that
- * throws on any property read proves both the rejection and that a rejected
- * payload never reaches a writer.
+ * the id/key/slug alias check before they submit an owner command. The owner
+ * here refuses every command, which proves both the rejection and that a
+ * rejected payload never reaches a writer.
  *
  * The unknown-field tables are spelled out per scope on purpose: deriving them
  * by subtracting the allowlist would shrink silently the moment an allowlist
@@ -14,26 +14,21 @@ import type { Database } from '../../../src/db/client.js';
 import { ValidationError } from '../../../src/http/errors.js';
 import { AdminMemoryLifecycle } from '../../../src/services/admin-memory-lifecycle.js';
 import { MEMORY_SCOPES, type MemoryScope } from '../../../src/services/admin-memory-model.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
 const ACTOR_ID = 3;
 const RECORD_ID = 41;
 
-/** Thrown in place of every db call, so "reached the writer" is observable. */
-class DbReached extends Error {}
+/** Thrown in place of every owner command, so "reached the writer" is observable. */
+class WriterReached extends Error {}
 
 function makeDb(): { db: Database; touched: string[] } {
+  const { db, owner } = memoryOwner();
   const touched: string[] = [];
-  const db = new Proxy(
-    {},
-    {
-      get(_target: object, prop: string | symbol) {
-        touched.push(String(prop));
-        return () => {
-          throw new DbReached(`db.${String(prop)} was called`);
-        };
-      },
-    },
-  ) as unknown as Database;
+  owner.execute = async (command) => {
+    touched.push(command.kind);
+    throw new WriterReached(command.kind);
+  };
   return { db, touched };
 }
 
@@ -61,8 +56,8 @@ async function expectValidation(
 
 async function expectPassedGate(call: Promise<unknown>, touched: string[]): Promise<void> {
   const error = await rejectionOf(call);
-  expect(error).toBeInstanceOf(DbReached);
-  expect(touched).toEqual(['transaction']);
+  expect(error).toBeInstanceOf(WriterReached);
+  expect(touched).toEqual([expect.stringMatching(/^admin\.memory\./)]);
 }
 
 /** Fields each scope must refuse on create, including the other scopes' fields. */

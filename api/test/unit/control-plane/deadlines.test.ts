@@ -51,20 +51,15 @@ describe('real obligation deadlines', () => {
     expect(retry).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
   });
-  it('handles clock correction and shutdown without executing a removed obligation', async () => {
+  it('runs nothing after shutdown', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
     const queue = new DeadlineQueue(vi.fn()),
       run = vi.fn();
-    queue.schedule('expiry', 1000, run);
-    vi.setSystemTime(2000);
-    queue.clockChanged();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(run).toHaveBeenCalledOnce();
     queue.schedule('later', 3000, run);
     queue.close();
     await vi.advanceTimersByTimeAsync(5000);
-    expect(run).toHaveBeenCalledOnce();
+    expect(run).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
   });
 });

@@ -316,6 +316,7 @@ describe('Codex 0.170/0.171 Guardian elastic budgeting semantics', () => {
     const row = db.tables.get(clientConfigDocuments)!.at(-1)!;
     const authored = { native_settings: elasticNative('sync', { budgeting: true, sections: { transcript_messages: limits(117101, 9000) } }) };
     row.settings = authored;
+    db.syncOwner();
     const fetched = await service.adminFetch();
     expect(fetched.settings).toEqual(authored);
     expect(fetched.revision).toBe(stored.revision);

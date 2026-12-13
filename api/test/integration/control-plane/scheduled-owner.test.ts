@@ -11,10 +11,10 @@ import { stageUpdate } from '../../../src/control-plane/state/rows.js';
 import { SchedulesService } from '../../../src/services/schedules.js';
 import { WatchdogsService } from '../../../src/services/watchdogs.js';
 import { daemonSettingsSchema } from '../../../src/services/host-daemon/policy.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { readDbConfig } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 import { installSqlBudget } from '../../helpers/sql-budget.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const config = readDbConfig();
 describe.skipIf(!config)('scheduled owner lifecycle on real MySQL', () => {
@@ -41,7 +41,7 @@ describe.skipIf(!config)('scheduled owner lifecycle on real MySQL', () => {
         .values({
           fqdn: `scheduled-${randomUUID()}.test`,
           apiKey: 'fixture-key',
-          apiKeyHash: sha256('fixture-key'),
+          apiKeyHash: sha256Hex('fixture-key'),
           secure: 1,
           status: 'active',
           engines: 'codex,claude,grok,kimi',

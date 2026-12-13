@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import type { ProviderKey } from "../../api/types";
 
 const mod: string = "./provider-key-model.ts";
-const { creditBar, creditCalibrationNotes, displayOrder, errorField, failoverOrder, formatCents, isUsable, keyErrorText, moveAmong, moveIds, ordinal, parseDollars, pinnedWhere, pinsClearedText, removalConsequence, rotationFrom, tryOrder, validateKeyValue, VERIFICATION } =
+const { creditBar, creditCalibrationNotes, displayOrder, errorField, failoverOrder, formatCents, isUsable, keyErrorText, moveAmong, ordinal, parseDollars, pinnedWhere, pinsClearedText, removalConsequence, rotationFrom, tryOrder, validateKeyValue, VERIFICATION } =
   (await import(mod)) as typeof import("./provider-key-model");
 
 const key = (id: number, sort_order: number, patch: Partial<ProviderKey> = {}): ProviderKey => ({
@@ -29,13 +29,6 @@ describe("provider key model", () => {
 
   it("orders by sort order, then id, like the forward", () => {
     assert.deepEqual(failoverOrder([key(3, 1), key(2, 0), key(1, 1)]).map((k) => k.id), [2, 1, 3]);
-  });
-
-  it("moves one id up or down and refuses the ends", () => {
-    assert.deepEqual(moveIds([1, 2, 3], 1, -1), [2, 1, 3]);
-    assert.deepEqual(moveIds([1, 2, 3], 1, 1), [1, 3, 2]);
-    assert.equal(moveIds([1, 2, 3], 0, -1), null);
-    assert.equal(moveIds([1, 2, 3], 2, 1), null);
   });
 
   it("says the next key takes over only while another usable key exists", () => {

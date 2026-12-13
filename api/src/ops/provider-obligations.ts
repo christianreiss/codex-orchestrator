@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import type { OwnerWorkObligation } from './owner-worker.js';
 import { GROK_USAGE_INTERVAL_MS } from '../services/grok-usage.js';
@@ -8,11 +7,11 @@ import { claudeUsageReadDueAt, claudeUsageReadKey, parseClaudeUsageReadState } f
 import { MATTPOCOCK_STATE_KEY } from '../services/mattpocock-skills.js';
 import { FEEDBACK_CONFIG_KEY, FEEDBACK_MODE_KEY } from '../services/feedback/contract.js';
 import type { BuildIdentity } from '../services/feedback/build-identity.js';
+import { sha256Hex } from '../security/hash.js';
 
 const enabled = (snapshot: OwnerStateSnapshot, engine: string) =>
   !['1', 'true', 'yes', 'on'].includes(snapshot.setting(`${engine}_engine_disabled`)?.toLowerCase() ?? '');
 const stamp = (value: string | null | undefined) => (value ? Date.parse(value) : NaN);
-const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 export function grokUsageObligations(snapshot: OwnerStateSnapshot): OwnerWorkObligation[] {
   if (!enabled(snapshot, 'grok')) return [];
   return snapshot.accounts
@@ -125,7 +124,7 @@ export function skillSourceObligations(snapshot: OwnerStateSnapshot): OwnerWorkO
   return [
     {
       key: 'mattpocock',
-      revision: digest(raw),
+      revision: sha256Hex(raw),
       dueAt: Number.isFinite(checked) ? checked + 6 * 60 * 60_000 : 0,
     },
   ];

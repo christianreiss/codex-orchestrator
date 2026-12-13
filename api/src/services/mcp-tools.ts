@@ -722,7 +722,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
           },
         },
       },
-      handler: async (args, host) => shared.list(args, host),
+      handler: async (args) => shared.list(args),
     });
     inputs.push({
       definition: {
@@ -740,7 +740,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
           required: ['query'],
         },
       },
-      handler: async (args, host) => shared.search(args, host),
+      handler: async (args) => shared.search(args),
     });
     inputs.push({
       definition: {
@@ -760,7 +760,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
           required: ['slug'],
         },
       },
-      handler: async (args, host) => shared.read(args, host),
+      handler: async (args) => shared.read(args),
     });
     inputs.push({
       definition: {
@@ -1010,8 +1010,8 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
         additionalProperties: false,
       },
     },
-    handler: async (args, host) =>
-      deps.projects.listProjects(host, { ...args, include_about: args['include_about'] ?? false }),
+    handler: async (args) =>
+      deps.projects.listProjects({ ...args, include_about: args['include_about'] ?? false }),
   });
   inputs.push({
     definition: {
@@ -1025,7 +1025,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
         required: ['slug'],
       },
     },
-    handler: async (args, host) => deps.projects.bootstrap(String(args['slug'] ?? ''), host),
+    handler: async (args) => deps.projects.bootstrap(String(args['slug'] ?? '')),
   });
   inputs.push({
     definition: {
@@ -1058,7 +1058,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
         required: ['slug'],
       },
     },
-    handler: async (args, host) => deps.projects.listFileSummaries(String(args['slug'] ?? ''), host),
+    handler: async (args) => deps.projects.listFileSummaries(String(args['slug'] ?? '')),
   });
   inputs.push({
     definition: {
@@ -1071,7 +1071,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
         required: ['slug'],
       },
     },
-    handler: async (args, host) => deps.projects.listNotes(String(args['slug'] ?? ''), host),
+    handler: async (args) => deps.projects.listNotes(String(args['slug'] ?? '')),
   });
   inputs.push({
     definition: {
@@ -1084,7 +1084,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
         required: ['slug'],
       },
     },
-    handler: async (args, host) => deps.projects.listFeedback(String(args['slug'] ?? ''), host),
+    handler: async (args) => deps.projects.listFeedback(String(args['slug'] ?? '')),
   });
   inputs.push({
     definition: {
@@ -1098,7 +1098,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
         required: ['slug'],
       },
     },
-    handler: async (args, host) => deps.projects.projectDetail(String(args['slug'] ?? ''), host),
+    handler: async (args) => deps.projects.projectDetail(String(args['slug'] ?? '')),
   });
   inputs.push({
     definition: {
@@ -1121,11 +1121,10 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
         required: ['slug'],
       },
     },
-    handler: async (args, host) =>
+    handler: async (args) =>
       deps.projects.listChanges(
         String(args['slug'] ?? ''),
         Number(args['since'] ?? args['since_seq'] ?? 0),
-        host,
         args,
       ),
   });
@@ -1361,7 +1360,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
         required: ['slug'],
       },
     },
-    handler: async (args, host) => {
+    handler: async (args) => {
       const slug = String(args['slug'] ?? '');
       const storedNameRaw = args['stored_name'];
       const idRaw = args['id'];
@@ -1381,7 +1380,6 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
           offset: args['offset'] === undefined ? null : Number(args['offset']),
           limit: args['limit'] === undefined ? null : Number(args['limit']),
         },
-        host,
       );
     },
   });
@@ -1442,7 +1440,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
         required: ['slug'],
       },
     },
-    handler: async (args, host) => deps.projects.listMemories(String(args['slug'] ?? ''), args, host),
+    handler: async (args) => deps.projects.listMemories(String(args['slug'] ?? ''), args),
   });
   inputs.push({
     definition: {
@@ -1458,8 +1456,8 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
         required: ['slug', 'key'],
       },
     },
-    handler: async (args, host) =>
-      deps.projects.getMemory(String(args['slug'] ?? ''), String(args['key'] ?? ''), host),
+    handler: async (args) =>
+      deps.projects.getMemory(String(args['slug'] ?? ''), String(args['key'] ?? '')),
   });
   inputs.push({
     definition: {
@@ -1543,7 +1541,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
         required: ['slug'],
       },
     },
-    handler: async (args, host) => deps.projects.searchMemories(String(args['slug'] ?? ''), args, host),
+    handler: async (args) => deps.projects.searchMemories(String(args['slug'] ?? ''), args),
   });
 
   // Project changelog -- agent-written "what changed and why" entries
@@ -1725,7 +1723,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
     handler: async (args, host, engine) => {
       const slug = String(args['slug'] ?? '');
       const sha = typeof args['sha256'] === 'string' ? args['sha256'] : null;
-      return deps.skills.retrieve(slug, sha, host, engine ?? ENGINE_CODEX);
+      return deps.skills.retrieve(slug, sha, engine ?? ENGINE_CODEX);
     },
   });
   inputs.push({
@@ -1871,7 +1869,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
       definition: {
         name: 'project_board_list',
         description:
-          'See the work and who holds it. Call this FIRST — every argument is optional, so it answers before you know anything: the compact fleet directory gives project, board_slug, column keys and counts, and your own claims. Pass `slug` for the detailed cards, holders and reclaimed history of one project. A card filter also returns detailed boards across projects. Filter with `column`, `role`, `mine` or `unclaimed`. Pass `worktree_path` and `username` so your own claims are recognised as yours; when you also pass `slug`, that counts as proof of life and keeps those claims from expiring, so polling the board of a project you are working on keeps your cards. The fleet-wide listing (no `slug`) is a pure read and renews nothing — it is the cheap call, and making it renew would mean taking a write lock on every project in the fleet to answer "what is there". `your_claims` is what you currently hold anywhere on that board; `reclaimed_recently` is what was taken back from agents that stopped without releasing, with the reason attached. Never fails when the module is off: it answers `status: "disabled"` so you can tell that apart from a board with nothing on it.',
+          'See the work and who holds it. Call this FIRST — every argument is optional, so it answers before you know anything: the compact fleet directory gives project, board_slug, column keys and counts, and your own claims. Pass `slug` for the detailed cards, and holders of one project. A card filter also returns detailed boards across projects. Filter with `column`, `role`, `mine` or `unclaimed`. Pass `worktree_path` and `username` so your own claims are recognised as yours. Listing never changes a claim. `your_claims` is what you currently hold anywhere on that board. Never fails when the module is off: it answers `status: "disabled"` so you can tell that apart from a board with nothing on it.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -1930,7 +1928,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
       definition: {
         name: 'project_card_claim',
         description:
-          'Take a card before you start working on it, declaring the role you are working in. `card` accepts the short number or the card id. Pass `worktree_path` and `username`: they are what binds the claim to your agent session, and WITHOUT them a claim you abandon stays stuck until its 30-minute TTL runs out instead of being freed the moment your session ends. With an authenticated native session, `worktree_path` must be that session\'s bound location — the `git_root` or `cwd` last set by `agent_context_update`, else the launch directory — and `username`/`engine` its own; a difference is refused as `card_identity_mismatch` naming the differing `fields`. Any later call naming this card renews the claim, so an agent that keeps working keeps its card. Pass `client_request_id` and a retry returns your original claim instead of reading as a second contender. If somebody else holds it you get `claimed: false` with their name, host and expiry — that is the board declining to record the claim, not stopping you: nothing prevents you working on it, but unclaimed work is invisible to every other agent.',
+          'Take a card before you start working on it, declaring the role you are working in. `card` accepts the short number or the card id. Pass `worktree_path` and `username`: they bind the claim to your agent session. A claim does not expire: it stays yours while your connection is down and after your session ends, until you release it or an operator frees it. With an authenticated native session, `worktree_path` must be that session\'s bound location — the `git_root` or `cwd` last set by `agent_context_update`, else the launch directory — and `username`/`engine` its own; a difference is refused as `card_identity_mismatch` naming the differing `fields`. Pass `client_request_id` and a retry returns your original claim instead of reading as a second contender. If somebody else holds it you get `claimed: false` with their name and host — that is the board declining to record the claim, not stopping you: nothing prevents you working on it, but unclaimed work is invisible to every other agent.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -1959,7 +1957,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
       definition: {
         name: 'project_card_move',
         description:
-          'Move a card to another column, naming it by column key or title. This never refuses: moving into a lane your role does not match, or past a WIP limit, still moves the card and comes back with an `advisories` list saying so, which is also recorded. Moving into the terminal lane releases your claim, because a card nobody is working on should not keep a lease that has to expire on its own. Prefer `project_card_release` when you are finishing a step — it advances the card for you.',
+          'Move a card to another column, naming it by column key or title. This never refuses: moving into a lane your role does not match, or past a WIP limit, still moves the card and comes back with an `advisories` list saying so, which is also recorded. Moving into the terminal lane releases your claim, because a card nobody is working on should not stay claimed. Prefer `project_card_release` when you are finishing a step — it advances the card for you.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -1986,7 +1984,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
       definition: {
         name: 'project_card_release',
         description:
-          'Give the card back the moment you stop working on it, rather than simply stopping — a claim you forget blocks that card for everyone until it expires. Releasing ADVANCES the card on its own, so you do not have to know what comes next. Where it lands, highest precedence first: (1) `column`, if you name one; (2) where it already is, if `resolution` is "handoff" — a handoff means somebody picks it up where it is, not that the work moved on; (3) the blocked lane, if `resolution` is "blocked", with `note` recorded as the reason; (4) the terminal lane, if `resolution` is "done"; (5) otherwise the next column this lane points at, which is what a bare release does; (6) and if this lane points nowhere, it stays put.',
+          'Give the card back the moment you stop working on it, rather than simply stopping — a claim you forget blocks that card for everyone until an operator frees it. Releasing ADVANCES the card on its own, so you do not have to know what comes next. Where it lands, highest precedence first: (1) `column`, if you name one; (2) where it already is, if `resolution` is "handoff" — a handoff means somebody picks it up where it is, not that the work moved on; (3) the blocked lane, if `resolution` is "blocked", with `note` recorded as the reason; (4) the terminal lane, if `resolution` is "done"; (5) otherwise the next column this lane points at, which is what a bare release does; (6) and if this lane points nowhere, it stays put.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -2044,7 +2042,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
       definition: {
         name: 'project_card_get',
         description:
-          'One card in full: its content, its current column, who holds it and until when, and the last twenty things that happened to it. Also the renew surface — calling it as the holder pushes your claim out again, so a long task can poll this instead of losing the card. Pass `worktree_path` and `username` for that to work.',
+          'One card in full: its content, its current column, who holds it, and the last twenty things that happened to it. Pass `worktree_path` and `username` so your own claim is recognised as yours.',
         inputSchema: {
           type: 'object',
           properties: {

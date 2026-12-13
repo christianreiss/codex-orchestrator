@@ -28,7 +28,7 @@ func TestHelpChildLeasesBlockMutationsAndServicePendingPurge(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CODEX_HOME", dir)
 	authPath := filepath.Join(dir, "auth.json")
-	if err := codex.WriteAuth(json.RawMessage(`{"tokens":{"access_token":"temporary"}}`)); err != nil {
+	if err := seedCodexAuth(json.RawMessage(`{"tokens":{"access_token":"temporary"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	insecure, err := codex.StartAuthSession(true)
@@ -89,9 +89,9 @@ func TestHelpChildLeasesBlockMutationsAndServicePendingPurge(t *testing.T) {
 		t.Fatalf("inherited session lease missing: %v", err)
 	}
 	expected, _ := codex.CurrentAuthGeneration()
-	wrote, err := codex.WriteAuthIfCurrent(json.RawMessage(`{"tokens":{"access_token":"server"}}`), expected)
-	if err != nil || !wrote {
-		t.Fatalf("guarded canonical write did not pass active child: wrote=%v err=%v", wrote, err)
+	written, err := codex.WriteAuthIfCurrentDetailed(json.RawMessage(`{"tokens":{"access_token":"server"}}`), expected)
+	if err != nil || !written.Written {
+		t.Fatalf("guarded canonical write did not pass active child: wrote=%v err=%v", written.Written, err)
 	}
 	if removed, deferred, err := codex.FinishAuthSession(insecure); err != nil || removed || !deferred {
 		t.Fatalf("insecure peer finish while help active = removed=%v deferred=%v err=%v", removed, deferred, err)
@@ -1127,28 +1127,6 @@ func TestRunSnapshotsArgv(t *testing.T) {
 // post-login credential upload: only a zero exit AND a changed, non-empty
 // auth.json digest. `codex login status` (digest unchanged) and failed logins
 // must not upload.
-func TestLoginRotatedAuth(t *testing.T) {
-	cases := []struct {
-		name          string
-		exit          int
-		before, after string
-		want          bool
-	}{
-		{"fresh login rotates", 0, "aaa", "bbb", true},
-		{"first-ever login (no prior file)", 0, "", "bbb", true},
-		{"login status leaves digest untouched", 0, "aaa", "aaa", false},
-		{"failed login never uploads", 1, "aaa", "bbb", false},
-		{"login removed the file", 0, "aaa", "", false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := loginRotatedAuth(tc.exit, tc.before, tc.after); got != tc.want {
-				t.Fatalf("loginRotatedAuth(%d, %q, %q) = %v, want %v", tc.exit, tc.before, tc.after, got, tc.want)
-			}
-		})
-	}
-}
-
 func TestSuccessfulUnchangedLoginStillUploadsForFleetVerification(t *testing.T) {
 	if !loginNeedsAuthUpload(0, "same", "same", true) {
 		t.Fatal("byte-identical explicit login did not supersede logout intent through accepted upload")
@@ -1198,22 +1176,6 @@ func TestDirectLoginDigestSnapshotSurfacesReadFailure(t *testing.T) {
 	}
 }
 
-func TestLogoutDoesNotMarkConcurrentNewerLogin(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "auth.json")
-	before := codex.AuthGeneration{Exists: true, Digest: "old"}
-	after := codex.AuthGeneration{Exists: true, Digest: "new"}
-	if err := os.WriteFile(path, []byte(`{"tokens":{"access_token":"new-login"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if logoutGenerationMayBeMarked(before, after, path) {
-		t.Fatal("concurrent usable login was marked as logged out")
-	}
-	if !logoutGenerationMayBeMarked(before, codex.AuthGeneration{}, path) {
-		t.Fatal("normal logout removal was not markable")
-	}
-}
-
 // TestSyncIsWrapperOwnedNotProfileShorthand: without this, a config.toml with a
 // [profiles.sync] section would silently turn `cdx sync` into a Codex launch.
 func TestSyncIsWrapperOwnedNotProfileShorthand(t *testing.T) {
@@ -1242,45 +1204,19 @@ func TestSyncConflictsWithOtherWrapperActions(t *testing.T) {
 func TestPostUpdateSyncArgvPreservesConfigAndPresentation(t *testing.T) {
 	cases := []struct {
 		name string
-		host bool
 		in   flags
 		want []string
 	}{
-		{"bare", false, flags{}, []string{"sync"}},
-		{"config", false, flags{configPath: "/etc/cdx.json"}, []string{"sync", "--config", "/etc/cdx.json"}},
-		{"presentation", false, flags{minimal: true, silent: true, skipBoot: true}, []string{"sync", "--minimal", "--silent", "--skip-boot"}},
-		// `cxx sync` resolves each installed engine's own config and rejects a
-		// single --config outright. Emitting one here would make the update
-		// re-exec land on an argv the host command exits 2 on — leaving the new
-		// binary installed and the content unsynced, the exact failure this
-		// whole path exists to prevent.
-		{"host form drops config", true, flags{configPath: "/etc/cdx.json", minimal: true}, []string{"sync", "--minimal"}},
+		{"bare", flags{}, []string{"sync"}},
+		{"config", flags{configPath: "/etc/cdx.json"}, []string{"sync", "--config", "/etc/cdx.json"}},
+		{"presentation", flags{minimal: true, silent: true, skipBoot: true}, []string{"sync", "--minimal", "--silent", "--skip-boot"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			previous := HostSyncAfterUpdate
-			t.Cleanup(func() { HostSyncAfterUpdate = previous })
-			HostSyncAfterUpdate = tc.host
 			if got := postUpdateSyncArgv(tc.in); !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("postUpdateSyncArgv() = %v, want %v", got, tc.want)
 			}
 		})
-	}
-}
-
-// TestHostSyncAfterUpdateSelectsHostReexecForm: a dual-engine host updated via
-// `cxx update` must sync both engines, not just the one that authenticated.
-func TestHostSyncAfterUpdateSelectsHostReexecForm(t *testing.T) {
-	previous := HostSyncAfterUpdate
-	t.Cleanup(func() { HostSyncAfterUpdate = previous })
-
-	HostSyncAfterUpdate = false
-	if got := postUpdateSyncEngine(); got != config.EngineCodex {
-		t.Fatalf("persona update engine = %q, want %q", got, config.EngineCodex)
-	}
-	HostSyncAfterUpdate = true
-	if got := postUpdateSyncEngine(); got != "" {
-		t.Fatalf("cxx update engine = %q, want the host form", got)
 	}
 }
 
@@ -1311,4 +1247,17 @@ func TestNativeHeadlessIncludesWrapperRebootExecResume(t *testing.T) {
 			t.Fatalf("nativeHeadless(%q) = %v, want %v", tc.args, got, tc.want)
 		}
 	}
+}
+
+// seedCodexAuth installs payload through the live canonical writer.
+func seedCodexAuth(payload json.RawMessage) error {
+	current, err := codex.CurrentAuthGeneration()
+	if err != nil {
+		return err
+	}
+	result, err := codex.WriteAuthIfCurrentDetailed(payload, current)
+	if err == nil && !result.Written {
+		err = errors.New("auth payload not written")
+	}
+	return err
 }

@@ -1,6 +1,6 @@
-import { eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { logs, providerAccounts, versions } from '../../db/schema.js';
+import { logs, versions } from '../../db/schema.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { persistAuditLog } from '../audit-log.js';
 import type { Engine } from '../../util/engine.js';
@@ -141,31 +141,14 @@ export function ownedDrains(state: DrainSource, engine: Engine): StoredDrain[] {
 
 export async function readStoredDrains(db: Pick<Database, 'select'>, engine: Engine): Promise<StoredDrain[]> {
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    owner.assertOwner();
-    return ownedDrains(owner.state.snapshot(), engine);
-  }
-  const accounts = await db
-    .select({ id: providerAccounts.id, merged: providerAccounts.mergedIntoAccountId })
-    .from(providerAccounts)
-    .where(eq(providerAccounts.engine, engine));
-  const ids = accounts.filter((a) => !a.merged).map((a) => a.id);
-  if (!ids.length) return [];
-  const rows = await db.select().from(versions).where(inArray(versions.name, ids.map(accountDrainKey)));
-  return rows
-    .map((row) => parseDrain(row.version, Number(row.name.slice(ACCOUNT_DRAIN_PREFIX.length))))
-    .filter((d): d is StoredDrain => !!d)
-    .sort((a, b) => a.account_id - b.account_id);
+  owner.assertOwner();
+  return ownedDrains(owner.state.snapshot(), engine);
 }
 
 export async function readStoredDrain(db: Pick<Database, 'select'>, accountId: number): Promise<StoredDrain | null> {
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    owner.assertOwner();
-    return parseDrain(owner.state.snapshot().setting(accountDrainKey(accountId)), accountId);
-  }
-  const [row] = await db.select().from(versions).where(eq(versions.name, accountDrainKey(accountId)));
-  return parseDrain(row?.version, accountId);
+  owner.assertOwner();
+  return parseDrain(owner.state.snapshot().setting(accountDrainKey(accountId)), accountId);
 }
 
 /** `effectiveReserve` of one account; reads its drain only when a reserve is configured. */
@@ -198,33 +181,22 @@ export async function writeDrain(
   const now = nowIso();
   const value = next ? JSON.stringify(next) : null;
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    owner.assertOwner();
-    return (await mutateOwnerState(owner, {
-      kind: 'provider.account.drain',
-      payload: { accountId, state: next?.state ?? null },
-      prepare({ snapshot, draft, write }) {
-        if (!same(snapshot.setting(key), accountId, expected)) return () => false;
-        if (value === null) draft.remove('versions', key);
-        else draft.upsert('versions', { name: key, version: value, updatedAt: now });
-        write(async (tx) => {
-          if (value === null) await tx.delete(versions).where(eq(versions.name, key));
-          else await tx.insert(versions).values({ name: key, version: value, updatedAt: now }).onDuplicateKeyUpdate({ set: { version: value, updatedAt: now } });
-          if (audit) await persistAuditLog(tx, { ...audit, createdAt: now });
-        });
-        return () => true;
-      },
-    })) as boolean;
-  }
-  return db.transaction(async (tx) => {
-    const [row] = await tx.select().from(versions).where(eq(versions.name, key)).for('update');
-    if (!same(row?.version, accountId, expected)) return false;
-    if (value === null) await tx.delete(versions).where(eq(versions.name, key));
-    else if (row) await tx.update(versions).set({ version: value, updatedAt: now }).where(eq(versions.name, key));
-    else await tx.insert(versions).values({ name: key, version: value, updatedAt: now });
-    if (audit) await persistAuditLog(tx, { ...audit, createdAt: now });
-    return true;
-  });
+  owner.assertOwner();
+  return (await mutateOwnerState(owner, {
+    kind: 'provider.account.drain',
+    payload: { accountId, state: next?.state ?? null },
+    prepare({ snapshot, draft, write }) {
+      if (!same(snapshot.setting(key), accountId, expected)) return () => false;
+      if (value === null) draft.remove('versions', key);
+      else draft.upsert('versions', { name: key, version: value, updatedAt: now });
+      write(async (tx) => {
+        if (value === null) await tx.delete(versions).where(eq(versions.name, key));
+        else await tx.insert(versions).values({ name: key, version: value, updatedAt: now }).onDuplicateKeyUpdate({ set: { version: value, updatedAt: now } });
+        if (audit) await persistAuditLog(tx, { ...audit, createdAt: now });
+      });
+      return () => true;
+    },
+  })) as boolean;
 }
 
 /** One drain write of `mutateEngineDrains`: the account's next value (null removes it) and its audit row. */
@@ -248,43 +220,28 @@ export async function mutateEngineDrains<T>(
 ): Promise<T> {
   const now = nowIso();
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    owner.assertOwner();
-    return (await mutateOwnerState(owner, {
-      kind: 'provider.account.drain',
-      payload: { engine },
-      prepare({ snapshot, draft, write }) {
-        const { writes, result } = decide(ownedDrains(snapshot, engine));
-        for (const w of writes) {
-          const key = accountDrainKey(w.accountId);
-          if (w.next === null) draft.remove('versions', key);
-          else draft.upsert('versions', { name: key, version: JSON.stringify(w.next), updatedAt: now });
-        }
-        if (writes.length)
-          write(async (tx) => {
-            for (const w of writes) {
-              const key = accountDrainKey(w.accountId);
-              const value = w.next ? JSON.stringify(w.next) : null;
-              if (value === null) await tx.delete(versions).where(eq(versions.name, key));
-              else await tx.insert(versions).values({ name: key, version: value, updatedAt: now }).onDuplicateKeyUpdate({ set: { version: value, updatedAt: now } });
-              if (w.audit) await persistAuditLog(tx, { ...w.audit, createdAt: now });
-            }
-          });
-        return () => result as never;
-      },
-    })) as T;
-  }
-  return db.transaction(async (tx) => {
-    // The accounts always exist: locking them serializes first-time inserts of drain keys too.
-    await tx.select({ id: providerAccounts.id }).from(providerAccounts).where(eq(providerAccounts.engine, engine)).for('update');
-    const { writes, result } = decide(await readStoredDrains(tx as unknown as Database, engine));
-    for (const w of writes) {
-      const key = accountDrainKey(w.accountId);
-      const value = w.next ? JSON.stringify(w.next) : null;
-      if (value === null) await tx.delete(versions).where(eq(versions.name, key));
-      else await tx.insert(versions).values({ name: key, version: value, updatedAt: now }).onDuplicateKeyUpdate({ set: { version: value, updatedAt: now } });
-      if (w.audit) await persistAuditLog(tx, { ...w.audit, createdAt: now });
-    }
-    return result;
-  });
+  owner.assertOwner();
+  return (await mutateOwnerState(owner, {
+    kind: 'provider.account.drain',
+    payload: { engine },
+    prepare({ snapshot, draft, write }) {
+      const { writes, result } = decide(ownedDrains(snapshot, engine));
+      for (const w of writes) {
+        const key = accountDrainKey(w.accountId);
+        if (w.next === null) draft.remove('versions', key);
+        else draft.upsert('versions', { name: key, version: JSON.stringify(w.next), updatedAt: now });
+      }
+      if (writes.length)
+        write(async (tx) => {
+          for (const w of writes) {
+            const key = accountDrainKey(w.accountId);
+            const value = w.next ? JSON.stringify(w.next) : null;
+            if (value === null) await tx.delete(versions).where(eq(versions.name, key));
+            else await tx.insert(versions).values({ name: key, version: value, updatedAt: now }).onDuplicateKeyUpdate({ set: { version: value, updatedAt: now } });
+            if (w.audit) await persistAuditLog(tx, { ...w.audit, createdAt: now });
+          }
+        });
+      return () => result as never;
+    },
+  })) as T;
 }

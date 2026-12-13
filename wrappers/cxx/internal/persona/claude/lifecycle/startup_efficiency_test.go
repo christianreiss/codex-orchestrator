@@ -159,7 +159,7 @@ func TestCanonicalBootstrapReleasesAuthLockBeforeHTTP(t *testing.T) {
 			if !scenario.unbound {
 				client.Pool = &accountpool.Context{Engine: "claude", AccountID: 7}
 			}
-			_, err, _, _, _, _, _ = bootstrap(context.Background(), client, slog.New(slog.DiscardHandler), false, path, true)
+			_, err, _, _, _, _, _ = bootstrapWithProgress(context.Background(), client, slog.New(slog.DiscardHandler), false, path, true, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -201,7 +201,7 @@ func TestCanonicalBootstrapKeepsGenerationAndLogoutGuards(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(map[string]any{"auth": map[string]any{"status": "outdated", "verification_state": "verified", "auth": newer, "canonical_digest": strings.Repeat("c", 64), "canonical_last_refresh": time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)}})
 			})
 			client.Pool = &accountpool.Context{Engine: "claude", AccountID: 7}
-			resp, err, _, _, _, _, _ := bootstrap(context.Background(), client, slog.New(slog.DiscardHandler), false, path, true)
+			resp, err, _, _, _, _, _ := bootstrapWithProgress(context.Background(), client, slog.New(slog.DiscardHandler), false, path, true, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -246,7 +246,7 @@ func TestAuthOnlyBootstrapOmitsManagedContentDigests(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"auth":{"status":"valid","verification_state":"verified"}}`)
 	})
-	_, err, _, _, _, _, _ := bootstrap(communicator.WithCachedContent(context.Background()), client, slog.New(slog.DiscardHandler), false, path, true)
+	_, err, _, _, _, _, _ := bootstrapWithProgress(communicator.WithCachedContent(context.Background()), client, slog.New(slog.DiscardHandler), false, path, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestCanonicalBootstrapArbitratesFailedServerHead(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(map[string]any{"auth": auth})
 			})
 			client.Pool = &accountpool.Context{Engine: "claude", AccountID: 7}
-			resp, err, _, _, _, _, _ := bootstrap(context.Background(), client, slog.New(slog.DiscardHandler), false, path, true)
+			resp, err, _, _, _, _, _ := bootstrapWithProgress(context.Background(), client, slog.New(slog.DiscardHandler), false, path, true, nil)
 			if err != nil || calls != 2 {
 				t.Fatalf("failed-head arbitration: requests=%d err=%v", calls, err)
 			}
@@ -328,7 +328,7 @@ func TestCanonicalBootstrapFailedHeadSurvivesArbitrationFailure(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), deadline)
 			defer cancel()
-			resp, err, _, _, _, _, _ := bootstrap(ctx, client, slog.New(slog.DiscardHandler), false, path, true)
+			resp, err, _, _, _, _, _ := bootstrapWithProgress(ctx, client, slog.New(slog.DiscardHandler), false, path, true, nil)
 			if calls.Load() < 2 || resp == nil || resp.VerificationState != "failed" {
 				t.Fatalf("lost authoritative failed head: requests=%d response=%+v err=%v", calls.Load(), resp, err)
 			}
@@ -407,7 +407,7 @@ func TestCanonicalBootstrapRetryPreservesTrustLossCleanup(t *testing.T) {
 				_, _ = io.WriteString(w, scenario.body)
 			})
 			client.Pool = &accountpool.Context{Engine: "claude", AccountID: 7}
-			resp, err, _, _, configSync, _, _ := bootstrap(context.Background(), client, slog.New(slog.DiscardHandler), false, path, true)
+			resp, err, _, _, configSync, _, _ := bootstrapWithProgress(context.Background(), client, slog.New(slog.DiscardHandler), false, path, true, nil)
 			if calls.Load() != 2 || err == nil || resp == nil || resp.VerificationState != "failed" {
 				t.Fatalf("retry lost failed verdict: requests=%d resp=%+v err=%v", calls.Load(), resp, err)
 			}

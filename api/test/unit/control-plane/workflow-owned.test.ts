@@ -4,28 +4,17 @@ import { stageUpdate } from '../../../src/control-plane/state/rows.js';
 import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as schema from '../../../src/db/schema.js';
-import { CommandExecutor } from '../../../src/control-plane/commands.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import {
-  OwnerStateSnapshot,
-  OwnerStateStore,
-  type PreparedOwnerState,
-} from '../../../src/control-plane/state/store.js';
-import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
-import { bindOwnerPresence, ConnectionPresence } from '../../../src/control-plane/presence.js';
-import { createDbFake } from '../../helpers/db-fake.js';
+import { bindOwnerRuntime } from '../../../src/control-plane/state/runtime.js';
 import { testKeyring, loadTestEnv } from '../../helpers/test-keyring.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
 import { daemonSettingsSchema } from '../../../src/services/host-daemon/policy.js';
 import { protectOwnerReadHandle, scopedDatabase } from '../../../src/db/fresh-read.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
-const queues: DeadlineQueue[] = [];
+const open: Array<() => void> = [];
 afterEach(() => {
-  queues.splice(0).forEach((q) => q.close());
+  open.splice(0).forEach((close) => close());
   vi.useRealTimers();
 });
 function harness(extra: Record<string, Record<string, unknown>[]> = {}) {
@@ -58,53 +47,9 @@ function harness(extra: Record<string, Record<string, unknown>[]> = {}) {
     versions: [{ name: 'agent_messaging_enabled', version: '1' }],
     ...extra,
   };
-  const fake = createDbFake(
-    new Map(
-      Object.entries(seed).map(([name, values]) => [
-        (schema as unknown as Record<string, unknown>)[name],
-        structuredClone(values),
-      ]),
-    ),
-  );
-  const state = new OwnerStateStore(
-    new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed as unknown as StateSeed),
-  );
-  const deadlines = new DeadlineQueue((e) => {
-    throw e;
-  });
-  queues.push(deadlines);
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(e) {
-      throw e;
-    },
-    committed() {},
-    notificationError(e) {
-      throw e;
-    },
-    persistence: {
-      async receipt() {
-        return undefined;
-      },
-      async transaction(run) {
-        await run(fake as unknown as PersistenceTransaction);
-      },
-      async record() {},
-    },
-  });
-  const runtime: OwnerRuntime = {
-    state,
-    deadlines,
-    assertOwner() {},
-    execute: (command) => executor.execute(command),
-  };
-  bindOwnerRuntime(fake, runtime);
-  const presence = new ConnectionPresence((e) => {
-    throw e;
-  });
-  bindOwnerPresence(runtime, presence);
-  const ctx = { db: fake, keyring: testKeyring(), env: loadTestEnv() } as unknown as RouteContext;
+  const { db, fake, owner: runtime, state, presence, close } = memoryOwner(seed);
+  open.push(close);
+  const ctx = { db, keyring: testKeyring(), env: loadTestEnv() } as unknown as RouteContext;
   const service = new HostDaemonService(ctx);
   return { state, runtime, presence, fake, ctx, service };
 }
@@ -265,8 +210,7 @@ describe('connection-owned workflow state', () => {
       const token = String(acquired.claim_token),
         generation = Number(acquired.claim_generation),
         task = h.state.snapshot().table('workflowRunTasks').by('runId', runId)[0]!;
-      expect(task.claimOwnershipMode).toBe('connection');
-      expect(task.claimLeaseUntil).toBeNull();
+      expect(task.claimNativeInstanceId).toEqual(expect.any(String));
       const renew = () =>
         service.mutate(
           'task_claim',

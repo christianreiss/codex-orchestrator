@@ -31,7 +31,6 @@ class AgentsView {
   layout = $state<"radial" | "list">("radial");
   status = $state("all");
   host = $state("all");
-  mode = $state("all");
   collapsed = $state(new Set<string>());
   fullscreen = $state(false);
   graph = $state<TopologyGraph>();
@@ -51,14 +50,14 @@ class AgentsView {
   view = $derived<AgentsViewName>(page.url.searchParams.get("view") === "graph" ? "graph" : "live");
   model = $derived(graphModel(this.topology.current.data, this.ghostState, this.now));
   visibleModel = $derived(
-    filterGraph(this.model, { engine: this.engine, status: this.status, host: this.host, mode: this.mode }, this.collapsed),
+    filterGraph(this.model, { engine: this.engine, status: this.status, host: this.host }, this.collapsed),
   );
   summary = $derived(summarize(this.topology.current.data));
   selectedItem = $derived(
     this.selectedId ? ([...this.model.communicators, ...this.model.agents].find((item) => item.node.id === this.selectedId) ?? null) : null,
   );
   filtersActive = $derived(
-    this.search !== "" || this.engine !== "all" || this.status !== "all" || this.host !== "all" || this.mode !== "all" || this.collapsed.size > 0,
+    this.search !== "" || this.engine !== "all" || this.status !== "all" || this.host !== "all" || this.collapsed.size > 0,
   );
 
   constructor() {
@@ -107,14 +106,13 @@ class AgentsView {
           if (typeof f.engine === "string") this.engine = f.engine;
           if (typeof f.status === "string") this.status = f.status;
           if (typeof f.host === "string") this.host = f.host;
-          if (typeof f.mode === "string") this.mode = f.mode;
         }
       } catch { /* Storage is optional. */ }
       this.#prefsLoaded = true;
     });
     $effect(() => {
       if (!this.#prefsLoaded || !this.#prefsKey) return;
-      const payload = JSON.stringify({ view: this.layout, grouping: this.grouping, filters: { engine: this.engine, status: this.status, host: this.host, mode: this.mode } });
+      const payload = JSON.stringify({ view: this.layout, grouping: this.grouping, filters: { engine: this.engine, status: this.status, host: this.host } });
       try { localStorage.setItem(this.#prefsKey, payload); } catch { /* Storage is optional. */ }
     });
   }
@@ -161,7 +159,6 @@ class AgentsView {
     this.engine = "all";
     this.status = "all";
     this.host = "all";
-    this.mode = "all";
     this.collapsed = new Set();
   }
 }

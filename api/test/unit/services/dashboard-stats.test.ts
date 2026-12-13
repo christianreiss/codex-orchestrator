@@ -1,13 +1,15 @@
 /**
  * DashboardStatsService over a recording fake: the 1..500 clamp `recentLogs`
- * puts on its limit, the descending `created_at` order both log reads rely on,
- * and `latestLog()` on an empty table. The fake applies the recorded
- * order/limit to seeded rows, so none of this needs a database.
+ * puts on its limit and the descending `created_at` order it relies on. The fake
+ * applies the recorded order/limit to seeded rows, so none of this needs a
+ * database. `latestLogAt()` reads the owner's memory, so it runs over one.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../../../src/db/client.js';
 import { logs } from '../../../src/db/schema.js';
+import { appendAuditLog } from '../../../src/services/audit-log.js';
 import { DashboardStatsService } from '../../../src/services/dashboard-stats.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
 type Row = Record<string, unknown>;
 
@@ -151,19 +153,27 @@ describe('DashboardStatsService', () => {
     });
   });
 
-  describe('latestLog', () => {
-    it('returns null when the table is empty', async () => {
-      const { db, queries } = createDb(new Map([[logs, []]]));
-      expect(await new DashboardStatsService(db).latestLog()).toBeNull();
-      expect(queries[0]?.limit).toBe(1);
+  describe('latestLogAt', () => {
+    it('is null before the first audit entry', async () => {
+      const owner = memoryOwner();
+      try {
+        expect(await new DashboardStatsService(owner.db).latestLogAt()).toBeNull();
+      } finally {
+        owner.close();
+      }
     });
 
-    it('returns the newest row', async () => {
-      const { db, queries } = createDb(new Map([[logs, LOG_ROWS]]));
-      const row = await new DashboardStatsService(db).latestLog();
-
-      expect(queries[0]?.order).toBe('created_at desc');
-      expect(row?.id).toBe(2);
+    it('is the newest entry, whatever order they were written in', async () => {
+      const owner = memoryOwner();
+      try {
+        for (const id of [1, 2, 3, 4]) {
+          const row = LOG_ROWS.find((entry) => entry['id'] === id)!;
+          await appendAuditLog(owner.db, { action: String(row['action']), createdAt: String(row['createdAt']) });
+        }
+        expect(await new DashboardStatsService(owner.db).latestLogAt()).toBe('2026-07-20T10:00:00Z');
+      } finally {
+        owner.close();
+      }
     });
   });
 });

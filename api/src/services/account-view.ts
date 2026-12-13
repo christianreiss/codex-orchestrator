@@ -202,7 +202,7 @@ export function loginUnchecked(account: AccountRow, now: number): boolean {
   return health === 'unchecked' || health === 'pending' || loginOkUnproven(account, now);
 }
 
-/** Console `IN_USE_CHECK_MAX_AGE_MS`; equals `DEFAULT_LOGIN_CHECK_MAX_AGE_MS` (account-login-health.ts), restated: no runtime imports here. */
+/** Console `IN_USE_CHECK_MAX_AGE_MS`. */
 export const IN_USE_CHECK_MAX_AGE_MS = 6 * 3_600_000 + 15 * 60_000;
 /** Console `IN_USE_EXPIRED_GRACE_MS`: how long past its access expiry a login in use stays `in_use`. */
 export const IN_USE_EXPIRED_GRACE_MS = 20 * 60_000;

@@ -2,17 +2,17 @@
  * Unit coverage for the fleet-wide shared memory service.
  *
  * What the db fake can and cannot prove, so nobody reads more into a green run
- * than is there: it has no unique index, no FULLTEXT, no ordering, and no
- * `execute`. So uniqueness, MATCH ranking and ORDER BY are asserted in
- * `test/integration/shared-memories/db.test.ts` against real MySQL; here we
- * cover validation, write/append/unchanged/conflict semantics, chunk
- * bookkeeping, read windowing, and the degraded-search fallback (with
- * `execute` monkey-patched, the same way host-projects-memories.test.ts does).
+ * than is there: it has no unique index and no foreign keys. Both are asserted
+ * in `test/integration/shared-memories/db.test.ts` against real MySQL; here we
+ * cover validation, write/append/unchanged/conflict semantics, read windowing
+ * and the search index the owner derives from the current documents.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { logs, sharedMemories, sharedMemoryChunks, sharedMemoryRevisions } from '../../../src/db/schema.js';
+import { logs, sharedMemories, sharedMemoryRevisions } from '../../../src/db/schema.js';
+import { AdminMemoriesService } from '../../../src/services/admin-memories.js';
 import { MAX_CONTENT_CHARS, SharedMemoriesService } from '../../../src/services/shared-memories.js';
 import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 import type { Host } from '../../../src/db/schema.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
 
@@ -36,7 +36,6 @@ interface DocSeed {
 function makeDb(docs: DocSeed[] = []): DbFake {
   const db = createDbFake();
   db.tables.set(logs, []);
-  db.tables.set(sharedMemoryChunks, []);
   db.tables.set(sharedMemoryRevisions, []);
   db.tables.set(
     sharedMemories,
@@ -67,10 +66,6 @@ function service(db: DbFake): SharedMemoriesService {
   return new SharedMemoriesService(db as never);
 }
 
-function chunkRowsFor(db: DbFake, memoryId: number): Array<Record<string, unknown>> {
-  return (db.tables.get(sharedMemoryChunks) ?? []).filter((r) => r['memoryId'] === memoryId);
-}
-
 /**
  * ValidationError's message is always the generic "Validation failed"; the
  * per-field detail lives in `extra.errors`, which is what a caller actually
@@ -87,7 +82,7 @@ async function fieldErrors(promise: Promise<unknown>): Promise<string> {
 }
 
 describe('SharedMemoriesService.write', () => {
-  it('creates a document, its chunks and a revision row', async () => {
+  it('creates a document and a revision row', async () => {
     const db = makeDb();
     const out = (await service(db).write(
       { slug: 'Ops.Crane', content: '# Crane\n\nDeploys are manual.', title: 'Crane deploys', tags: ['Ops', 'deploy'] },
@@ -109,7 +104,8 @@ describe('SharedMemoriesService.write', () => {
     expect(stored['sourceEngine']).toBe('codex');
     expect(stored['tagsText']).toBe('Ops deploy');
 
-    expect(chunkRowsFor(db, Number(stored['id'])).length).toBeGreaterThan(0);
+    expect(memory['chunk_count']).toBe(1);
+    // The search index is derived from the document, never stored.
     expect(db.tables.get(sharedMemoryRevisions)).toHaveLength(1);
     expect((db.tables.get(sharedMemoryRevisions) ?? [])[0]!['op']).toBe('create');
   });
@@ -152,18 +148,15 @@ describe('SharedMemoriesService.write', () => {
     expect(rows[0]!['revision']).toBe(2);
   });
 
-  it('replaces the chunk set on rewrite instead of accumulating revisions', async () => {
+  it('searches and reads only the chunks of the newest revision', async () => {
     const db = makeDb();
     await service(db).write({ slug: 'doc', content: 'alpha '.repeat(900) }, host);
-    const memoryId = Number((db.tables.get(sharedMemories) ?? [])[0]!['id']);
-    const firstCount = chunkRowsFor(db, memoryId).length;
-    expect(firstCount).toBeGreaterThan(1);
+    expect((await service(db).search({ query: 'alpha' })).count).toBeGreaterThan(1);
 
     await service(db).write({ slug: 'doc', content: 'beta' }, host);
-    const remaining = chunkRowsFor(db, memoryId);
-    expect(remaining).toHaveLength(1);
-    expect(remaining.every((r) => r['revision'] === 2)).toBe(true);
-    expect(remaining[0]!['content']).toBe('beta');
+    expect((await service(db).search({ query: 'alpha' })).matches).toEqual([]);
+    expect((await service(db).search({ query: 'beta' })).matches).toMatchObject([{ slug: 'doc', chunk: 0, chunk_count: 1 }]);
+    expect(await service(db).read({ slug: 'doc', chunk: 0 })).toMatchObject({ content: 'beta', memory: { revision: 2 } });
   });
 
   it('rejects a write whose expected_sha256 no longer matches', async () => {
@@ -188,16 +181,6 @@ describe('SharedMemoriesService.write', () => {
   it('lets only one concurrent replacement commit against the same digest', async () => {
     const db = makeDb();
     const created = await service(db).write({ slug: 'doc', content: 'v1' }, host) as { memory: { sha256: string } };
-    // db-fake does not isolate transactions. Serialize them here to model the
-    // slug lock; the MySQL suite exercises the actual database lock.
-    let pending: Promise<unknown> = Promise.resolve();
-    db.transaction = (run) => {
-      const result = pending.then(() => run(db));
-      pending = result.catch(() => undefined);
-      return result;
-    };
-    db.locks.length = 0;
-
     const results = await Promise.allSettled([
       service(db).write({ slug: 'doc', content: 'alpha', expected_sha256: created.memory.sha256 }, host, 'codex'),
       service(db).write({ slug: 'doc', content: 'beta', expected_sha256: created.memory.sha256 }, otherHost, 'grok'),
@@ -206,64 +189,40 @@ describe('SharedMemoriesService.write', () => {
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     const rejected = results.find((result) => result.status === 'rejected');
     expect(rejected?.status === 'rejected' && rejected.reason).toMatchObject({ code: 'shared_memory_conflict' });
-    expect(db.locks.filter((lock) => lock.table === sharedMemories && lock.strength === 'update')).toHaveLength(2);
     expect((db.tables.get(sharedMemories) ?? [])[0]).toMatchObject({ content: 'alpha', revision: 2 });
     expect(db.tables.get(sharedMemoryRevisions)).toHaveLength(2);
-    expect(chunkRowsFor(db, 1)).toMatchObject([{ content: 'alpha', revision: 2 }]);
+    expect((await service(db).search({ query: 'alpha beta' })).matches).toMatchObject([{ excerpt: 'alpha' }]);
   });
 
-  it('publishes changes only after a successful transaction commit', async () => {
-    const db = makeDb();
-    const publish = vi.spyOn(wsPublisher, 'publish');
-    db.transaction = async (run) => {
-      const result = await run(db);
-      expect(publish).not.toHaveBeenCalled();
-      return result;
-    };
+  it('publishes changes only after a successful commit', async () => {
+    const { db, fake, state, close } = memoryOwner();
+    const digest = () => state.snapshot().table('sharedMemories').by('slug', 'doc')[0]?.contentSha256;
+    let committed: string | undefined;
+    const publish = vi.spyOn(wsPublisher, 'publish').mockImplementation(() => { committed = digest(); });
     try {
-      await service(db).write({ slug: 'doc', content: 'body' }, host);
+      const svc = new SharedMemoriesService(db);
+      const created = await svc.write({ slug: 'doc', content: 'body' }, host) as { memory: { sha256: string } };
       expect(publish).toHaveBeenCalledTimes(1);
-      expect(publish).toHaveBeenCalledWith('shared_memory.created', { slug: 'doc', id: 1 });
+      expect(publish).toHaveBeenCalledWith('shared_memory.created', { slug: 'doc' });
+      expect(committed).toBe(created.memory.sha256);
       publish.mockClear();
-      db.transaction = async (run) => {
-        await run(db);
-        throw new Error('commit failed');
-      };
-      await expect(service(db).write({ slug: 'doc', content: 'new body' }, host)).rejects.toThrow('commit failed');
+      const failure = new Error('commit failed');
+      vi.spyOn(fake, 'insert').mockImplementationOnce(() => { throw failure; });
+      await expect(svc.write({ slug: 'doc', content: 'new body' }, host)).rejects.toBe(failure);
       expect(publish).not.toHaveBeenCalled();
+      expect(digest()).toBe(created.memory.sha256);
     } finally {
       publish.mockRestore();
+      close();
     }
-  });
-
-  it('rechecks the digest after a deadlock retry and bounds persistent deadlocks', async () => {
-    const db = makeDb();
-    const created = await service(db).write({ slug: 'doc', content: 'v1' }, host) as { memory: { sha256: string } };
-    let attempts = 0;
-    const deadlock = Object.assign(new Error('query failed'), { cause: { code: 'ER_LOCK_DEADLOCK', errno: 1213 } });
-    db.transaction = async (run) => {
-      attempts++;
-      if (attempts === 1) {
-        // Another writer wins while this transaction is selected as victim.
-        (db.tables.get(sharedMemories) ?? [])[0]!['contentSha256'] = 'winner-sha';
-        throw deadlock;
-      }
-      return run(db);
-    };
-    await expect(service(db).write({ slug: 'doc', content: 'new body', expected_sha256: created.memory.sha256 }, host))
-      .rejects.toMatchObject({ code: 'shared_memory_conflict' });
-    expect(attempts).toBe(2);
-    expect(db.tables.get(sharedMemoryRevisions)).toHaveLength(1);
-
-    attempts = 0;
-    db.transaction = async () => { attempts++; throw deadlock; };
-    await expect(service(db).write({ slug: 'doc', content: 'new body' }, host)).rejects.toBe(deadlock);
-    expect(attempts).toBe(3);
   });
 
   it('rejects expected_sha256 on a slug that does not exist yet', async () => {
     const db = makeDb();
-    await expect(service(db).write({ slug: 'nope', content: 'x', expected_sha256: 'abc' }, host)).rejects.toThrow(/current absent/);
+    await expect(service(db).write({ slug: 'nope', content: 'x', expected_sha256: 'abc' }, host)).rejects.toMatchObject({
+      status: 409, code: 'shared_memory_conflict',
+    });
+    expect(db.tables.get(sharedMemories)).toEqual([]);
   });
 
   it.each([
@@ -349,7 +308,6 @@ describe('SharedMemoriesService.replace', () => {
     const revisions = db.tables.get(sharedMemoryRevisions) ?? [];
     expect(revisions).toHaveLength(2);
     expect(revisions[1]).toMatchObject({ op: 'replace', prevContent: '# Crane\n\nRepo lives at /old/path.\nDeploys are manual.' });
-    expect(chunkRowsFor(db, Number(row['id'])).every((r) => r['revision'] === 2)).toBe(true);
     expect((out['memory'] as Record<string, unknown>)['sha256']).not.toBe(sha);
   });
 
@@ -411,7 +369,7 @@ describe('SharedMemoriesService.replace', () => {
     expect(row['tags']).toEqual(['ops', 'decided']);
     expect(row['tagsText']).toBe('ops decided');
     expect(row['metadata']).toEqual({ owner: 'sre' });
-    expect(chunkRowsFor(db, Number(row['id'])).every((r) => r['revision'] === 2)).toBe(true);
+    expect((await service(db).search({ query: 'decided' })).matches).toMatchObject([{ slug: 'doc' }]);
     expect(db.tables.get(sharedMemoryRevisions) ?? []).toHaveLength(2);
   });
 
@@ -513,17 +471,14 @@ describe('SharedMemoriesService.append', () => {
     expect((db.tables.get(sharedMemories) ?? [])[0]!['tags']).toEqual(['ops', 'incident']);
   });
 
-  it('preserves labels and metadata through the admin already-locked content-only seam', async () => {
+  it('preserves labels and metadata through the admin content-only append', async () => {
     const db = makeDb();
     await service(db).write(
       { slug: 'log', content: 'body', title: 'Incident log', summary: 'timeline', tags: ['ops'], metadata: { owner: 'sre' } },
       host,
     );
-    await new SharedMemoriesService(db as never, { publishEvents: false }).appendAlreadyLocked(
-      { slug: 'log', content: 'more' },
-      null,
-      'codex',
-    );
+    const seeded = (db.tables.get(sharedMemories) ?? [])[0]!;
+    await new AdminMemoriesService(db as never).appendShared(Number(seeded['id']), 'more', 7);
 
     const row = (db.tables.get(sharedMemories) ?? [])[0]!;
     expect(row['content']).toBe('body\n\nmore');
@@ -572,14 +527,14 @@ describe('SharedMemoriesService.append', () => {
 
 describe('SharedMemoriesService.read', () => {
   it('returns missing for an unknown slug rather than throwing', async () => {
-    const out = (await service(makeDb()).read({ slug: 'nope' }, host)) as Record<string, unknown>;
+    const out = (await service(makeDb()).read({ slug: 'nope' })) as Record<string, unknown>;
     expect(out).toMatchObject({ status: 'missing', slug: 'nope', memory: null });
   });
 
   it('returns the whole document when it fits under max_chars', async () => {
     const db = makeDb();
     await service(db).write({ slug: 'doc', content: 'short body' }, host);
-    const out = (await service(db).read({ slug: 'doc' }, host)) as Record<string, unknown>;
+    const out = (await service(db).read({ slug: 'doc' })) as Record<string, unknown>;
     expect(out['content']).toBe('short body');
     expect(out['truncated']).toBe(false);
     expect(out['next_offset']).toBeNull();
@@ -597,7 +552,7 @@ describe('SharedMemoriesService.read', () => {
     let complete = false;
     const windows: string[] = [];
     while (!complete) {
-      const page = (await service(db).read({ slug: 'big', offset, max_chars: 1000 }, host)) as {
+      const page = (await service(db).read({ slug: 'big', offset, max_chars: 1000 })) as {
         content: string;
         offset: number;
         next_offset: number | null;
@@ -625,12 +580,12 @@ describe('SharedMemoriesService.read', () => {
     const body = 'alpha '.repeat(900);
     await service(db).write({ slug: 'doc', content: body }, host);
 
-    const one = (await service(db).read({ slug: 'doc', chunk: 1, max_chars: MAX_CONTENT_CHARS }, host)) as Record<string, unknown>;
+    const one = (await service(db).read({ slug: 'doc', chunk: 1, max_chars: MAX_CONTENT_CHARS })) as Record<string, unknown>;
     expect(one['chunk_range']).toEqual({ from: 1, to: 1 });
     expect(String(one['content']).length).toBeGreaterThan(0);
     expect(body.slice(Number(one['offset']))).toContain(String(one['content']));
 
-    const range = (await service(db).read({ slug: 'doc', from_chunk: 0, to_chunk: 1, max_chars: MAX_CONTENT_CHARS }, host)) as Record<
+    const range = (await service(db).read({ slug: 'doc', from_chunk: 0, to_chunk: 1, max_chars: MAX_CONTENT_CHARS })) as Record<
       string,
       unknown
     >;
@@ -640,12 +595,12 @@ describe('SharedMemoriesService.read', () => {
   it('rejects a chunk ordinal outside the document', async () => {
     const db = makeDb();
     await service(db).write({ slug: 'doc', content: 'tiny' }, host);
-    expect(await fieldErrors(service(db).read({ slug: 'doc', chunk: 99 }, host))).toMatch(/out of range/);
+    expect(await fieldErrors(service(db).read({ slug: 'doc', chunk: 99 }))).toMatch(/out of range/);
   });
 
   it('treats a soft-deleted document as missing', async () => {
     const db = makeDb([{ slug: 'gone', content: 'body', deletedAt: '2026-07-02T00:00:00Z' }]);
-    const out = (await service(db).read({ slug: 'gone' }, host)) as Record<string, unknown>;
+    const out = (await service(db).read({ slug: 'gone' })) as Record<string, unknown>;
     expect(out['status']).toBe('missing');
   });
 });
@@ -656,7 +611,7 @@ describe('SharedMemoriesService.list', () => {
       { slug: 'a', content: 'alpha body', tags: ['ops'] },
       { slug: 'b', content: 'beta body', tags: ['ops', 'deploy'] },
     ]);
-    const out = (await service(db).list({}, host)) as { count: number; memories: Array<Record<string, unknown>> };
+    const out = (await service(db).list({})) as { count: number; memories: Array<Record<string, unknown>> };
     expect(out.count).toBe(2);
     expect(out.memories.map((m) => m['slug']).sort()).toEqual(['a', 'b']);
     expect(out.memories[0]!['preview']).toBeTruthy();
@@ -665,7 +620,7 @@ describe('SharedMemoriesService.list', () => {
 
   it('prefers the summary over the body for the preview', async () => {
     const db = makeDb([{ slug: 'a', content: 'long body text', summary: 'one-line summary' }]);
-    const out = (await service(db).list({}, host)) as { memories: Array<Record<string, unknown>> };
+    const out = (await service(db).list({})) as { memories: Array<Record<string, unknown>> };
     expect(out.memories[0]!['preview']).toBe('one-line summary');
   });
 
@@ -674,7 +629,7 @@ describe('SharedMemoriesService.list', () => {
       { slug: 'a', content: 'x', tags: ['ops', 'deploy'] },
       { slug: 'b', content: 'y', tags: ['ops'] },
     ]);
-    const out = (await service(db).list({ tags: ['ops', 'deploy'] }, host)) as { memories: Array<Record<string, unknown>> };
+    const out = (await service(db).list({ tags: ['ops', 'deploy'] })) as { memories: Array<Record<string, unknown>> };
     expect(out.memories.map((m) => m['slug'])).toEqual(['a']);
   });
 
@@ -683,153 +638,101 @@ describe('SharedMemoriesService.list', () => {
       { slug: 'live', content: 'x' },
       { slug: 'dead', content: 'y', deletedAt: '2026-07-02T00:00:00Z' },
     ]);
-    const out = (await service(db).list({}, host)) as { memories: Array<Record<string, unknown>> };
+    const out = (await service(db).list({})) as { memories: Array<Record<string, unknown>> };
     expect(out.memories.map((m) => m['slug'])).toEqual(['live']);
   });
 
   it('inlines content when asked', async () => {
     const db = makeDb([{ slug: 'a', content: 'the body' }]);
-    const out = (await service(db).list({ include_content: true }, host)) as { memories: Array<Record<string, unknown>> };
+    const out = (await service(db).list({ include_content: true })) as { memories: Array<Record<string, unknown>> };
     expect(out.memories[0]!['content']).toBe('the body');
   });
 
   it('applies offset in JS so tag filtering cannot drop matches', async () => {
-    // Seeded in the order the fake returns them: orderBy is a no-op there, so
-    // the assertion is about offset arithmetic, not about SQL ordering.
+    // Same timestamp, so the newest id comes first.
     const db = makeDb([
       { slug: 'a', content: 'x' },
       { slug: 'b', content: 'y' },
       { slug: 'c', content: 'z' },
     ]);
-    const out = (await service(db).list({ offset: 1, limit: 1 }, host)) as { memories: Array<Record<string, unknown>> };
+    const out = (await service(db).list({ offset: 1, limit: 1 })) as { memories: Array<Record<string, unknown>> };
     expect(out.memories).toHaveLength(1);
     expect(out.memories[0]!['slug']).toBe('b');
   });
 });
 
 describe('SharedMemoriesService.search', () => {
-  const ftRow = (over: Record<string, unknown> = {}) => ({
-    memory_id: 1,
-    ordinal: 0,
-    heading: 'Crane',
-    chunk_content: 'crane deploys are manual and run from the FQDN',
-    char_start: 0,
-    char_end: 45,
-    slug: 'ops.crane',
-    title: 'Crane deploys',
-    summary: null,
-    tags: ['ops'],
-    content_length: 45,
-    chunk_count: 1,
-    revision: 1,
-    updated_at: '2026-07-01T09:00:00Z',
-    score: 1.5,
-    ...over,
-  });
+  const crane = { slug: 'ops.crane', title: 'Crane deploys', content: '# Crane\n\ncrane deploys are manual and run from the FQDN', tags: ['ops'] };
 
-  it('unwraps the mysql2 [rows, fields] shape from db.execute', async () => {
-    const db = makeDb();
-    (db as unknown as { execute: () => Promise<unknown> }).execute = async () => [[ftRow()], []];
-    const out = (await service(db).search({ query: 'crane' }, host)) as {
-      degraded: boolean;
+  it('returns the matching passage with its place in the document, without a query', async () => {
+    const db = makeDb([crane, { slug: 'other', content: 'nothing here' }]);
+    await service(db).list({});
+    db.select = db.execute = () => {
+      throw new Error('search must not query');
+    };
+    const out = (await service(db).search({ query: 'crane' })) as {
       count: number;
       matches: Array<Record<string, unknown>>;
     };
 
-    expect(out.degraded).toBe(false);
     expect(out.count).toBe(1);
-    expect(out.matches[0]).toMatchObject({ slug: 'ops.crane', chunk: 0, heading: 'Crane', score: 1.5 });
+    expect(out.matches[0]).toMatchObject({ slug: 'ops.crane', chunk: 0, heading: 'Crane' });
+    expect(Number(out.matches[0]!['score'])).toBeGreaterThan(0);
     expect(out.matches[0]!['uri']).toBe('shared://ops.crane#0');
     expect(String(out.matches[0]!['excerpt'])).toContain('crane');
   });
 
   it('folds chunk hits into one entry per document in documents mode', async () => {
-    const db = makeDb();
-    (db as unknown as { execute: () => Promise<unknown> }).execute = async () => [
-      [ftRow({ ordinal: 0, score: 2 }), ftRow({ ordinal: 4, score: 5 }), ftRow({ slug: 'other', ordinal: 1, score: 1 })],
-    ];
-    const out = (await service(db).search({ query: 'crane', mode: 'documents' }, host)) as {
+    const section = (heading: string, text: string) => `## ${heading}\n\n${text}\n${'filler sentence. '.repeat(80)}`;
+    const db = makeDb([
+      { slug: 'runbook', content: [section('One', 'crane'), section('Two', 'nothing'), section('Three', 'crane crane crane crane')].join('\n\n') },
+      { slug: 'other', content: 'crane' },
+    ]);
+    const chunks = (await service(db).search({ query: 'crane' })) as { matches: Array<Record<string, unknown>> };
+    const best = chunks.matches.filter((m) => m['slug'] === 'runbook');
+    expect(best).toHaveLength(2);
+    const out = (await service(db).search({ query: 'crane', mode: 'documents' })) as {
       matches: Array<Record<string, unknown>>;
     };
 
     expect(out.matches).toHaveLength(2);
-    expect(out.matches[0]!['slug']).toBe('ops.crane');
-    expect(out.matches[0]!['score']).toBe(5);
-    expect(out.matches[0]!['uri']).toBe('shared://ops.crane');
+    expect(out.matches[0]!['slug']).toBe('runbook');
+    expect(out.matches[0]!['score']).toBe(best[0]!['score']);
+    expect(out.matches[0]!['uri']).toBe('shared://runbook');
     expect((out.matches[0]!['hits'] as unknown[]).length).toBe(2);
   });
 
-  it('AND-filters full-text hits by tag', async () => {
-    const db = makeDb();
-    (db as unknown as { execute: () => Promise<unknown> }).execute = async () => [
-      [ftRow({ tags: ['ops'] }), ftRow({ slug: 'other', tags: ['ops', 'deploy'] })],
-    ];
-    const out = (await service(db).search({ query: 'crane', tags: ['deploy'] }, host)) as {
+  it('AND-filters hits by tag', async () => {
+    const db = makeDb([crane, { ...crane, slug: 'other', tags: ['ops', 'deploy'] }]);
+    const out = (await service(db).search({ query: 'crane', tags: ['deploy'] })) as {
       matches: Array<Record<string, unknown>>;
     };
     expect(out.matches.map((m) => m['slug'])).toEqual(['other']);
   });
 
-  it('treats an empty query as a recency listing, not a degraded search', async () => {
+  it('treats an empty query as a recency listing, not a search', async () => {
     const db = makeDb([{ slug: 'a', content: 'alpha' }]);
-    // No `execute` on the fake: an empty query must never reach the FULLTEXT path.
-    const out = (await service(db).search({ query: '   ' }, host)) as {
-      degraded: boolean;
+    const out = (await service(db).search({ query: '   ' })) as {
       matches: Array<Record<string, unknown>>;
     };
-    expect(out.degraded).toBe(false);
     expect(out.matches[0]).toMatchObject({ slug: 'a', chunk: null, score: null });
   });
 
-  it('degrades to a bounded substring scan when the fulltext index is missing', async () => {
-    const db = makeDb([{ slug: 'ops.crane', content: '# Crane\n\ncrane deploys are manual', tags: ['ops'] }]);
-    (db as unknown as { execute: () => Promise<never> }).execute = async () => {
-      throw Object.assign(new Error('Failed query: SELECT ... MATCH(c.content, c.heading, c.tags_text) ...'), {
-        cause: Object.assign(new Error("Can't find FULLTEXT index matching the column list"), {
-          errno: 1191,
-          code: 'ER_FT_MATCHING_KEY_NOT_FOUND',
-        }),
-      });
-    };
-
-    const out = (await service(db).search({ query: 'deploys' }, host)) as {
-      degraded: boolean;
-      count: number;
-      matches: Array<Record<string, unknown>>;
-    };
-
-    expect(out.degraded).toBe(true);
-    expect(out.count).toBe(1);
-    expect(out.matches[0]!['slug']).toBe('ops.crane');
-    expect(out.matches[0]!['score']).toBeNull();
-  });
-
-  it('propagates unrelated query errors instead of mislabelling them degraded', async () => {
-    const db = makeDb([{ slug: 'a', content: 'body' }]);
-    (db as unknown as { execute: () => Promise<never> }).execute = async () => {
-      throw Object.assign(new Error('Failed query'), {
-        cause: Object.assign(new Error("Table 'shared_memory_chunks' doesn't exist"), { errno: 1146, code: 'ER_NO_SUCH_TABLE' }),
-      });
-    };
-    await expect(service(db).search({ query: 'body' }, host)).rejects.toThrow();
-  });
-
   it('rejects an unknown mode', async () => {
-    await expect(service(makeDb()).search({ query: 'x', mode: 'sideways' }, host)).rejects.toThrow(/Validation failed/);
+    await expect(service(makeDb()).search({ query: 'x', mode: 'sideways' })).rejects.toThrow(/Validation failed/);
   });
 });
 
 describe('SharedMemoriesService.delete', () => {
-  it('soft-deletes the document and drops its chunks', async () => {
+  it('soft-deletes the document and its search hits', async () => {
     const db = makeDb();
     await service(db).write({ slug: 'doc', content: 'body' }, host);
-    const memoryId = Number((db.tables.get(sharedMemories) ?? [])[0]!['id']);
 
     const out = (await service(db).delete({ slug: 'doc' }, host)) as Record<string, unknown>;
 
     expect(out).toMatchObject({ status: 'deleted', slug: 'doc' });
     expect((db.tables.get(sharedMemories) ?? [])[0]!['deletedAt']).toBeTruthy();
-    expect(chunkRowsFor(db, memoryId)).toHaveLength(0);
+    expect((await service(db).search({ query: 'body' })).matches).toEqual([]);
   });
 
   it('reports missing without throwing', async () => {
@@ -856,7 +759,7 @@ describe('provenance', () => {
     await service(db).write({ slug: 'from-codex', content: 'a' }, host, 'codex');
     await service(db).write({ slug: 'from-claude', content: 'b' }, otherHost, 'claude');
 
-    const out = (await service(db).list({}, host)) as { memories: Array<Record<string, unknown>> };
+    const out = (await service(db).list({})) as { memories: Array<Record<string, unknown>> };
     expect(out.memories).toHaveLength(2);
     const bySlug = Object.fromEntries(out.memories.map((m) => [m['slug'], m]));
     expect(bySlug['from-codex']!['source_engine']).toBe('codex');

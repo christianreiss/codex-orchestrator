@@ -46,7 +46,7 @@ export function hostCheckpointInterval(host: HostRow): number {
   return hostProvisioned(host) ? 6 * 3_600_000 : 5 * 60_000;
 }
 
-/** Legacy liveness expires on a timer. Only an authenticated lasting transport can hold this marker. */
+/** Hosts whose open connection is marked durably, so that a lost owner cannot prune them by mistake. */
 export function needsHostTransportGuard(host: HostRow): boolean {
   return !host.internalRole && !host.expiresAt && host.status === 'active';
 }

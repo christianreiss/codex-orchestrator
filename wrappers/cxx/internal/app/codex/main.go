@@ -62,29 +62,13 @@ var (
 	BuildDate = "unknown"
 )
 
-// HostSyncAfterUpdate makes `update` re-exec into the host-level `cxx sync`
-// (every installed engine) instead of this persona's own `cdx sync`. `cxx
-// update` authenticates the artifact request through whichever engine config
-// exists, but the binary it installs is shared, so the follow-up sync must not
-// be narrowed to that one persona. cmd/cxx sets it; nothing else may.
-var HostSyncAfterUpdate bool
-
-func postUpdateSyncEngine() string {
-	if HostSyncAfterUpdate {
-		return ""
-	}
-	return layout.EngineCodex
-}
-
 // postUpdateSyncArgv carries the operator's configuration and presentation
-// choices into the second pass. For a persona re-exec --config is not optional:
-// without it, `cdx update --config /custom.json` would re-exec into a sync that
-// loads the default config instead. The host form must not carry it — `cxx sync`
-// resolves each installed engine's own config and rejects a single path, which
-// could only ever name one of them.
+// choices into the second pass. --config is not optional: without it, `cdx
+// update --config /custom.json` would re-exec into a sync that loads the default
+// config instead.
 func postUpdateSyncArgv(f flags) []string {
 	argv := []string{"sync"}
-	if f.configPath != "" && !HostSyncAfterUpdate {
+	if f.configPath != "" {
 		argv = append(argv, "--config", f.configPath)
 	}
 	if f.minimal {
@@ -775,7 +759,7 @@ func runMode(args []string, stdout, stderr io.Writer, native bool, choices ...*q
 		// syscall.Exec never returns on success, so announce the restart first.
 		outCaps := commandCaps(ui.DetectCapsFor(stdout, theme), f.minimal)
 		fmt.Fprintln(stdout, ui.UpdateComplete(outCaps, "cdx", "wrapper", offer.Version, true))
-		if err := update.ReExecAfterUpdateAs(exe, postUpdateSyncEngine(), postUpdateSyncArgv(f)); err != nil {
+		if err := update.ReExecAfterUpdateAs(exe, layout.EngineCodex, postUpdateSyncArgv(f)); err != nil {
 			fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "cdx", "wrapper", offer.Version, err))
 			ui.Say(stderr, "cdx", ui.ToneWarn, "update", "the new wrapper is installed but managed content was not synced; run `cdx sync`")
 			return 1
@@ -1648,14 +1632,6 @@ func cmdProfile(ctx context.Context, cfg *config.Config, args []string, stderr i
 	return exit
 }
 
-// loginRotatedAuth reports whether a completed `cdx login` actually minted new
-// local credentials worth uploading: the upstream CLI exited 0 and the
-// auth.json digest changed to a non-empty value. `codex login status` and
-// aborted logins leave the digest untouched and must not trigger an upload.
-func loginRotatedAuth(exit int, beforeDigest, afterDigest string) bool {
-	return exit == 0 && afterDigest != "" && afterDigest != beforeDigest
-}
-
 func loginNeedsAuthUpload(exit int, beforeDigest, afterDigest string, logoutIntentExists bool) bool {
 	// Every successful real login must prove the resulting credential through
 	// the API/runner, even when the bytes happen to match the pre-login file.
@@ -1704,10 +1680,6 @@ func directLoginDigestSnapshot() (string, error) {
 		return "", fmt.Errorf("could not read local auth digest: %w", err)
 	}
 	return digest, nil
-}
-
-func logoutGenerationMayBeMarked(before, after codex.AuthGeneration, authPath string) bool {
-	return after == before || !after.Exists || !codex.IsValidLocalAuth(authPath)
 }
 
 // cmdAuthUpload pushes a locally-edited auth.json to the orchestrator.

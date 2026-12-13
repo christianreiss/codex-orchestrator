@@ -36,7 +36,7 @@ func TestInsecureAuthPurgesOnlyAfterLastSharedSession(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(clxDir, "credentials.json"), []byte(`{}`), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if err := WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"secret"}}`)); err != nil {
+			if err := seedAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"secret"}}`), ""); err != nil {
 				t.Fatal(err)
 			}
 			sessions := make([]*AuthSession, 2)
@@ -75,7 +75,7 @@ func TestInsecureAuthPurgesOnlyAfterLastSharedSession(t *testing.T) {
 func TestPurgeCancellationIsScopedToOneSessionRequest(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	if err := WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"temporary"}}`)); err != nil {
+	if err := seedAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"temporary"}}`), ""); err != nil {
 		t.Fatal(err)
 	}
 	first, err := StartAuthSession(true)
@@ -103,7 +103,7 @@ func TestPurgeCancellationIsScopedToOneSessionRequest(t *testing.T) {
 func TestSoleSessionCanCancelStaleConfigPurgeRequest(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	if err := WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"keep"}}`)); err != nil {
+	if err := seedAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"keep"}}`), ""); err != nil {
 		t.Fatal(err)
 	}
 	session, err := StartAuthSession(true)
@@ -125,7 +125,7 @@ func TestLogoutIntentBlocksSidecarAndCanonicalResurrection(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	payload := json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"old"}}`)
-	if err := WriteAuth(payload); err != nil {
+	if err := seedAuth(payload, ""); err != nil {
 		t.Fatal(err)
 	}
 	before, err := ReadAuthSnapshot(false)
@@ -135,14 +135,14 @@ func TestLogoutIntentBlocksSidecarAndCanonicalResurrection(t *testing.T) {
 	if err := os.Remove(before.Path); err != nil {
 		t.Fatal(err)
 	}
-	marked, err := MarkLogoutIfCurrent(before.Generation)
+	marked, err := MarkLogoutIfCurrentContext(context.Background(), before.Generation)
 	if err != nil || !marked {
-		t.Fatalf("MarkLogoutIfCurrent marked=%v err=%v", marked, err)
+		t.Fatalf("MarkLogoutIfCurrentContext marked=%v err=%v", marked, err)
 	}
 	if HasUsableAuth() {
 		t.Fatal("sidecar resurrected native logout")
 	}
-	applied, err := WriteAuthIfCurrent(payload, AuthGeneration{})
+	applied, err := WriteVerifiedServerAuthIfCurrentWithDigest(payload, "", "verified", AuthGeneration{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestLogoutIntentBlocksSidecarAndCanonicalResurrection(t *testing.T) {
 	if !HasLogoutIntent() {
 		t.Fatal("insecure purge erased explicit logout intent")
 	}
-	applied, err = WriteAuthIfCurrent(payload, AuthGeneration{})
+	applied, err = WriteVerifiedServerAuthIfCurrentWithDigest(payload, "", "verified", AuthGeneration{})
 	if err != nil || applied {
 		t.Fatalf("canonical resurrected logout after insecure purge: applied=%v err=%v", applied, err)
 	}
@@ -173,7 +173,7 @@ func TestMarkLogoutIfCurrentIgnoresCorruptionThatLeavesNativeFilePresent(t *test
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	payload := json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"old"}}`)
-	if err := WriteAuth(payload); err != nil {
+	if err := seedAuth(payload, ""); err != nil {
 		t.Fatal(err)
 	}
 	before, err := ReadAuthSnapshot(false)
@@ -186,9 +186,9 @@ func TestMarkLogoutIfCurrentIgnoresCorruptionThatLeavesNativeFilePresent(t *test
 	if err := os.WriteFile(before.Path, []byte(`not json`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	marked, err := MarkLogoutIfCurrent(before.Generation)
+	marked, err := MarkLogoutIfCurrentContext(context.Background(), before.Generation)
 	if err != nil || marked {
-		t.Fatalf("MarkLogoutIfCurrent marked=%v err=%v (corruption must not become durable logout intent)", marked, err)
+		t.Fatalf("MarkLogoutIfCurrentContext marked=%v err=%v (corruption must not become durable logout intent)", marked, err)
 	}
 	if HasLogoutIntent() {
 		t.Fatal("present-but-corrupt native file recorded as logout intent")
@@ -197,7 +197,7 @@ func TestMarkLogoutIfCurrentIgnoresCorruptionThatLeavesNativeFilePresent(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	applied, err := WriteAuthIfCurrent(payload, corrupt.Generation)
+	applied, err := WriteVerifiedServerAuthIfCurrentWithDigest(payload, "", "verified", corrupt.Generation)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestExplicitLoginClearsLogoutIntentForIdenticalCredentialDigest(t *testing.
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	payload := json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"same"}}`)
-	if err := WriteAuth(payload); err != nil {
+	if err := seedAuth(payload, ""); err != nil {
 		t.Fatal(err)
 	}
 	before, err := ReadAuthSnapshot(false)
@@ -221,7 +221,7 @@ func TestExplicitLoginClearsLogoutIntentForIdenticalCredentialDigest(t *testing.
 	if err := os.Remove(before.Path); err != nil {
 		t.Fatal(err)
 	}
-	marked, err := MarkLogoutIfCurrent(before.Generation)
+	marked, err := MarkLogoutIfCurrentContext(context.Background(), before.Generation)
 	if err != nil || !marked {
 		t.Fatalf("mark logout=%v err=%v", marked, err)
 	}
@@ -231,10 +231,11 @@ func TestExplicitLoginClearsLogoutIntentForIdenticalCredentialDigest(t *testing.
 	if !HasLogoutIntent() {
 		t.Fatal("identical digest unexpectedly cleared logout intent without explicit login")
 	}
-	login, intent, err := ReadAuthForUploadState()
+	login, intent, release, err := BeginAuthUploadState()
 	if err != nil {
 		t.Fatal(err)
 	}
+	release()
 	if cleared, err := ClearLogoutIntentIfUnchanged(login.Generation, intent); err != nil || !cleared {
 		t.Fatalf("same-digest login marker CAS cleared=%v err=%v", cleared, err)
 	}
@@ -245,7 +246,7 @@ func TestExplicitLoginClearsLogoutIntentForIdenticalCredentialDigest(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	applied, err := WriteAuthIfCurrent(payload, current.Generation)
+	applied, err := WriteVerifiedServerAuthIfCurrentWithDigest(payload, "", "verified", current.Generation)
 	if err != nil || !applied {
 		t.Fatalf("accepted explicit login not writable: applied=%v err=%v", applied, err)
 	}
@@ -261,7 +262,7 @@ func TestExplicitLogoutWithoutPriorNativeAuthStillBlocksCanonicalResurrection(t 
 	if !HasLogoutIntent() {
 		t.Fatal("explicit logout from a missing native file was not recorded")
 	}
-	applied, err := WriteAuthIfCurrent(payload, AuthGeneration{})
+	applied, err := WriteVerifiedServerAuthIfCurrentWithDigest(payload, "", "verified", AuthGeneration{})
 	if err != nil || applied {
 		t.Fatalf("canonical resurrected explicit missing-file logout: applied=%v err=%v", applied, err)
 	}
@@ -291,7 +292,7 @@ func TestAuthMaintenanceRefusesActiveSharedSession(t *testing.T) {
 func TestExplicitLogoutSessionDefersAcrossPeerWithoutChild(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	if err := WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"shared"}}`)); err != nil {
+	if err := seedAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"shared"}}`), ""); err != nil {
 		t.Fatal(err)
 	}
 	before, err := ReadAuthSnapshot(false)
@@ -382,7 +383,7 @@ func TestAuthLeasesSurviveKilledWrapperWhileNativeChildLives(t *testing.T) {
 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	if err := WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"in-use"}}`)); err != nil {
+	if err := seedAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"in-use"}}`), ""); err != nil {
 		t.Fatal(err)
 	}
 	request, err := ReadAuthSnapshot(false)
@@ -448,7 +449,7 @@ while [ ! -e "$CLX_NATIVE_RELEASE" ]; do sleep 0.01; done
 	if maintenance, err := AcquireAuthMaintenance(); !errors.Is(err, ErrAuthSessionsActive) || maintenance != nil {
 		t.Fatalf("killed wrapper dropped inherited session lease: maintenance=%v err=%v", maintenance, err)
 	}
-	applied, err := WriteAuthIfCurrent(json.RawMessage(`{"last_refresh":"2026-07-17T11:00:00Z","claudeAiOauth":{"accessToken":"replacement"}}`), request.Generation)
+	applied, err := WriteVerifiedServerAuthIfCurrentWithDigest(json.RawMessage(`{"last_refresh":"2026-07-17T11:00:00Z","claudeAiOauth":{"accessToken":"replacement"}}`), "", "verified", request.Generation)
 	if err != nil || !applied {
 		t.Fatalf("canonical write was blocked by orphaned native child: applied=%v err=%v", applied, err)
 	}
@@ -495,7 +496,7 @@ func TestExplicitLogoutDuringPeerChildRecordsUniqueIntentAndDefersNativeRemoval(
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	payload := json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"shared"}}`)
-	if err := WriteAuth(payload); err != nil {
+	if err := seedAuth(payload, ""); err != nil {
 		t.Fatal(err)
 	}
 	before, err := ReadAuthSnapshot(false)
@@ -557,7 +558,7 @@ func TestRecordExplicitLogoutJournalsBeforeNativeRemoval(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	payload := json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"keep-on-marker-failure"}}`)
-	if err := WriteAuth(payload); err != nil {
+	if err := seedAuth(payload, ""); err != nil {
 		t.Fatal(err)
 	}
 	before, err := ReadAuthSnapshot(false)
@@ -585,7 +586,7 @@ func TestRecordExplicitLogoutJournalsBeforeNativeRemoval(t *testing.T) {
 func TestFailedExplicitLogoutRestoresPreexistingIntent(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	if err := WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"same"}}`)); err != nil {
+	if err := seedAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"same"}}`), ""); err != nil {
 		t.Fatal(err)
 	}
 	before, err := ReadAuthSnapshot(false)
@@ -622,7 +623,7 @@ func TestFailedExplicitLogoutRestoresPreexistingIntent(t *testing.T) {
 func TestFinalizeForReexecConsumesSoleInsecureRequest(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	if err := WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"temporary"}}`)); err != nil {
+	if err := seedAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"temporary"}}`), ""); err != nil {
 		t.Fatal(err)
 	}
 	session, err := StartAuthSession(true)
@@ -650,7 +651,7 @@ func TestFinalizeForReexecConsumesSoleInsecureRequest(t *testing.T) {
 func TestExplicitLogoutPreservesDifferentUsableConcurrentLogin(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	if err := WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"before"}}`)); err != nil {
+	if err := seedAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"before"}}`), ""); err != nil {
 		t.Fatal(err)
 	}
 	before, err := ReadAuthSnapshot(false)

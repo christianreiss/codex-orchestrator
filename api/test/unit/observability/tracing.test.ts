@@ -12,14 +12,13 @@ const sodium = require('libsodium-wrappers') as typeof import('libsodium-wrapper
 import {
   initTracing,
   shutdownTracing,
-  tracingEnabled,
   withSpan,
   type TracingEnv,
 } from '../../../src/observability/tracing.js';
 import { Keyring } from '../../../src/security/keyring.js';
 import type { Env } from '../../../src/env.js';
 import type { Host } from '../../../src/db/schema.js';
-import type { Database } from '../../../src/db/client.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 import {
   createWrapperConfigService,
   WrapperBinaryUnavailableError,
@@ -121,47 +120,17 @@ function fakeHost(overrides: Partial<Host> = {}): Host {
   };
 }
 
-/**
- * Every SELECT returns nothing, which is a perfectly valid host: no agents
- * document, no client config, no skills. `bumpConfigVersion` then reads 0 and
- * writes 1, which is what the config_version assertions expect.
- */
-function fakeDb(): Database {
-  const chain = {
-    from: () => chain,
-    where: () => chain,
-    orderBy: () => chain,
-    for: () => chain,
-    limit: async (): Promise<unknown[]> => [],
-  };
-  const db = {
-    select: () => chain,
-    update: () => ({ set: () => ({ where: async () => {} }) }),
-    transaction: async (cb: (tx: Database) => Promise<unknown>) => cb(db as unknown as Database),
-  };
-  return db as unknown as Database;
-}
-
 function fakeBinaries(available = true): WrapperBinRegistry {
   const build: BinaryBuild = { version: '1.0.1', sha256: 'a'.repeat(64), size_bytes: 100 };
   return {
     async manifestForPlatform(): Promise<PlatformManifest | null> {
       return null;
     },
-    async currentBuild() {
-      return available ? build : null;
-    },
     async resolveCurrentBuild() {
-      return available ? { ...build, artifact: 'cxx' as const, path: '/fixtures/cxx' } : null;
+      return available ? { ...build, path: '/fixtures/cxx' } : null;
     },
     async resolveVersion() {
-      return available ? { ...build, artifact: 'cxx' as const, path: '/fixtures/cxx' } : null;
-    },
-    async latestVersion() {
-      return available ? build.version : null;
-    },
-    async binaryDescriptor() {
-      return null;
+      return available ? { ...build, path: '/fixtures/cxx' } : null;
     },
     async openBinary() {
       throw new Error('not implemented');
@@ -188,22 +157,19 @@ function fakeSigner(kid = '1'): WrapperSigner {
 
 function signingService(...signers: WrapperSigner[]): WrapperSigningKeyService {
   return {
-    async active() {
-      return signers[0] ?? null;
-    },
     async allActive() {
       return [...signers];
     },
     async available() {
       return signers.length > 0;
     },
-    invalidate() {},
   };
 }
 
 function makeService(opts: { signers?: WrapperSigner[]; binariesAvailable?: boolean } = {}) {
   return createWrapperConfigService({
-    db: fakeDb(),
+    // No agents document, client config or skills: a perfectly valid host.
+    db: memoryOwner({ hosts: [{ ...fakeHost() }] }).db,
     keyring: makeKeyring(),
     binaries: fakeBinaries(opts.binariesAvailable ?? true),
     signing: signingService(...(opts.signers ?? [fakeSigner()])),
@@ -232,11 +198,9 @@ describe('tracing — disabled by default', () => {
     // otherwise "off by default" is untestable.
     await initTracing(tracingEnv(false), { exporter });
 
-    expect(tracingEnabled()).toBe(false);
-
     const result = await makeService().bakeForHost(fakeHost(), 'codex', 'https://example.com');
 
-    expect(result.payload.config_version).toBe(1);
+    expect(result.payload.config_version).toBeGreaterThan(0);
     expect(exporter.getFinishedSpans()).toEqual([]);
   });
 
@@ -271,9 +235,8 @@ describe('tracing — enabled', () => {
   it('emits the bake span tree with non-secret attributes', async () => {
     const exporter = new InMemorySpanExporter();
     await initTracing(tracingEnv(true), { exporter });
-    expect(tracingEnabled()).toBe(true);
 
-    await makeService({ signers: [fakeSigner('1'), fakeSigner('2')] }).bakeForHost(
+    const result = await makeService({ signers: [fakeSigner('1'), fakeSigner('2')] }).bakeForHost(
       fakeHost(),
       'codex',
       'https://example.com',
@@ -282,7 +245,6 @@ describe('tracing — enabled', () => {
     const spans = exporter.getFinishedSpans();
     expect(spans.map((s) => s.name).sort()).toEqual([
       'wrapper.config.bake',
-      'wrapper.config.bump_version',
       'wrapper.config.collect',
       'wrapper.config.sign',
     ]);
@@ -292,15 +254,11 @@ describe('tracing — enabled', () => {
     expect(root.attributes['wrapper.host_id']).toBe(42);
     expect(root.attributes['wrapper.engine']).toBe('codex');
     expect(root.attributes['wrapper.schema_version']).toBe(1);
-    expect(root.attributes['wrapper.config_version']).toBe(1);
+    expect(root.attributes['wrapper.config_version']).toBe(result.payload.config_version);
     expect(root.status.code).not.toBe(SpanStatusCode.ERROR);
 
     // Every child hangs off the bake span, in the same trace.
-    for (const name of [
-      'wrapper.config.collect',
-      'wrapper.config.bump_version',
-      'wrapper.config.sign',
-    ]) {
+    for (const name of ['wrapper.config.collect', 'wrapper.config.sign']) {
       const child = byName(spans, name);
       expect(child.parentSpanContext?.spanId).toBe(root.spanContext().spanId);
       expect(child.spanContext().traceId).toBe(root.spanContext().traceId);
@@ -367,8 +325,8 @@ describe('tracing — enabled', () => {
       expect(span.status.code).toBe(SpanStatusCode.ERROR);
       expect(span.attributes['error.type']).toBe('WrapperBinaryUnavailableError');
     }
-    // The bump never ran: the fan-out threw first.
-    expect(spans.some((s) => s.name === 'wrapper.config.bump_version')).toBe(false);
+    // Nothing was signed: the fan-out threw first.
+    expect(spans.some((s) => s.name === 'wrapper.config.sign')).toBe(false);
   });
 
   it('stops recording again after shutdownTracing', async () => {
@@ -378,7 +336,6 @@ describe('tracing — enabled', () => {
     expect(exporter.getFinishedSpans().map((s) => s.name)).toEqual(['probe']);
 
     await shutdownTracing();
-    expect(tracingEnabled()).toBe(false);
 
     const after = new InMemorySpanExporter();
     // Re-init with the flag off: the process is warm, and the switch still wins.

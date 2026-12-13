@@ -102,11 +102,13 @@ func KeepFor(root, cli string) string {
 	return first
 }
 
-// Prune removes every version directory under root except keep. It is the only
-// thing that reclaims an engine prefix, so it is deliberately conservative:
+// PruneEngineResolved removes every version directory under root except the one
+// holding the CLI that resolve returns. It is the only thing that reclaims an
+// engine prefix, so it is deliberately conservative:
 //
-//   - keep == "" is a no-op. A missing or unreadable pointer means we do not
-//     know which prefix is live, and guessing would uninstall the engine.
+//   - An empty, failed or foreign resolve is a no-op. A missing or unreadable
+//     pointer means we do not know which prefix is live, and guessing would
+//     uninstall the engine.
 //   - A directory a live process still runs from is left for a later sweep.
 //     Unlinking it would break that session's lazy reads (plugins, sourcemaps,
 //     re-exec) even though its already-mapped pages survive.
@@ -118,14 +120,8 @@ func KeepFor(root, cli string) string {
 //     ipc.ErrHeld means an installer is working; skip this sweep.
 //
 // Only directories are considered; the lock files live in the same root.
-func Prune(root, keep, lockName string, logger *slog.Logger) ([]string, error) {
-	if keep == "" {
-		return nil, nil
-	}
-	return sweep(root, lockName, logger, func() (string, error) { return keep, nil }, false)
-}
-
-// PruneEngineResolved reads the published pointer under the install lock. Pressure
+//
+// It reads the published pointer under the install lock. Pressure
 // cleanup may only revisit candidates admitted by a prior maintenance sweep for
 // this same current prefix; a new publication invalidates that admission.
 func PruneEngineResolved(root, lockName string, logger *slog.Logger, resolve func() (string, error), pressure bool) ([]string, error) {

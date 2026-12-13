@@ -1,6 +1,6 @@
 import { randomUUID, randomBytes } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
-import { beforeAll, afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import {
   agentTaskResults,
   agentFreshStartGrants,
@@ -22,9 +22,9 @@ import { AgentMessagingService } from '../../../src/services/agent-messaging.js'
 import { AgentPortalService } from '../../../src/services/agent-portal.js';
 import { WatchdogsService } from '../../../src/services/watchdogs.js';
 import { SchedulesService } from '../../../src/services/schedules.js';
-import { invalidateFleetEngineState } from '../../../src/services/engine-switch.js';
 import { decrypt } from '../../../src/security/secret-box.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { messagingOwner, type MessagingOwner } from '../../helpers/messaging-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 import type { Engine } from '../../../src/util/engine.js';
 import { markPersistentHost } from '../../helpers/persistent-host.js';
@@ -32,7 +32,7 @@ const handle = await getTestDb();
 describe.skipIf(!handle)('bounded task watchdogs on MySQL', { timeout: 120000 }, () => {
   const db = handle?.db as TestDb,
     keyring = testKeyring();
-  let watchdogs: WatchdogsService;
+  let owner: MessagingOwner, watchdogs: WatchdogsService;
   let service: SchedulesService, bus: AgentMessagingService, host: typeof hosts.$inferSelect;
   const addressIds: string[] = [],
     sessionIds: string[] = [],
@@ -57,7 +57,6 @@ describe.skipIf(!handle)('bounded task watchdogs on MySQL', { timeout: 120000 },
           updatedAt: new Date().toISOString(),
         })
         .onDuplicateKeyUpdate({ set: { version: name === 'agent_messaging_enabled' ? '1' : '0' } });
-    invalidateFleetEngineState(db);
     await db.insert(hosts).values({
       fqdn: 'ztest-watchdogs.example',
       apiKey: 'e'.repeat(64),
@@ -68,12 +67,16 @@ describe.skipIf(!handle)('bounded task watchdogs on MySQL', { timeout: 120000 },
       updatedAt: new Date().toISOString(),
     });
     host = (await db.select().from(hosts).where(eq(hosts.fqdn, 'ztest-watchdogs.example')))[0]!;
+  });
+  beforeEach(async () => {
     await markPersistentHost(db, host.id, 'ztest-watchdogs');
-    bus = new AgentMessagingService(db, loadTestEnv(), keyring);
-    service = new SchedulesService(db, keyring);
-    watchdogs = new WatchdogsService(db, keyring);
+    owner = await messagingOwner(db);
+    bus = owner.connect(new AgentMessagingService(owner.db, loadTestEnv(), keyring));
+    service = new SchedulesService(owner.db, keyring);
+    watchdogs = new WatchdogsService(owner.db, keyring);
   });
   afterEach(async () => {
+    owner.close();
     if (scheduleIds.length) {
       await db.delete(agentWatchdogs).where(inArray(agentWatchdogs.scheduleId, scheduleIds));
       await db.delete(agentScheduleRuns).where(inArray(agentScheduleRuns.scheduleId, scheduleIds));
@@ -108,13 +111,11 @@ describe.skipIf(!handle)('bounded task watchdogs on MySQL', { timeout: 120000 },
         .update(versions)
         .set({ version: name === 'agent_messaging_enabled' ? '1' : '0' })
         .where(eq(versions.name, name));
-    invalidateFleetEngineState(db);
   });
   afterAll(async () => {
     if (host) await db.delete(hosts).where(eq(hosts.id, host.id));
     await db.delete(versions).where(inArray(versions.name, flags));
     for (const row of savedFlags) await db.insert(versions).values(row);
-    invalidateFleetEngineState(db);
     await handle!.pool.end();
   });
   async function agent(engine: Engine, upstreamSessionId = randomUUID(), invocationKind: 'interactive' | 'execute' | 'peer_delivery' = 'interactive') {
@@ -161,8 +162,8 @@ describe.skipIf(!handle)('bounded task watchdogs on MySQL', { timeout: 120000 },
       const a = await agent(engine), w = await enable(a);
       const finish = async () => {
         if (surface === 'messaging') return bus.finishSession(a.id, a.token, 'completed');
-        await db.update(versions).set({ version: '1' }).where(eq(versions.name, 'agent_portal_enabled'));
-        return new AgentPortalService(db, loadTestEnv(), keyring).finishAgent(a.id, a.token, { status: 'completed', watchdog_failure: 'user_stop' });
+        await owner.setting('agent_portal_enabled', '1');
+        return new AgentPortalService(owner.db, loadTestEnv(), keyring).finishAgent(a.id, a.token, { status: 'completed', watchdog_failure: 'user_stop' });
       };
       await finish();
       const stopped = await watchdogs.get(w.id);
@@ -179,10 +180,24 @@ describe.skipIf(!handle)('bounded task watchdogs on MySQL', { timeout: 120000 },
       const a = await agent(engine, randomUUID(), 'peer_delivery'), w = await enable(a);
       await bus.finishSession(a.id, a.token, 'completed');
       expect((await watchdogs.get(w.id)).status).toBe('watching');
-      await watchdogs.tick();
-      expect((await watchdogs.get(w.id)).status).toBe('recovering');
+      // A run that ended is no proof that the task stopped: nobody resumes it on that evidence.
+      await watchdogs.tick(new Date(Date.parse(w.deadline_at) - 1000));
+      expect((await watchdogs.get(w.id)).status).toBe('watching');
+      await service.tick(new Date(Date.now() + 3600000));
+      expect(await runs(scheduleIds[0]!)).toHaveLength(0);
+      await watchdogs.tick(new Date(Date.parse(w.deadline_at) + 1));
+      expect((await watchdogs.get(w.id)).status).toBe('expired');
     });
   });
+  /** A claimed wake may already run natively, so stopping leaves it with its holder; without one it ends. */
+  async function settlesUnaccepted(a: Awaited<ReturnType<typeof agent>>, messageId: string) {
+    await service.tick();
+    const status = async () => (await db.select().from(agentBusMessages).where(eq(agentBusMessages.id, messageId)))[0]!.status;
+    expect(await status()).toBe('leased');
+    await owner.loseHolder(a.id);
+    expect(await status()).toBe('canceled');
+    expect((await runs(scheduleIds[0]!))[0]!.status).toBe('canceled');
+  }
   it.each(['queued', 'leased', 'accepted'] as const)('clean finish cancels %s recovery only before durable acceptance', async (status) => {
     const a = await agent('codex'), { w, run } = await queued(a), claim = randomUUID();
     if (status !== 'queued') expect(await bus.claimForSession(a.id, a.token, claim)).toBeTruthy();
@@ -192,6 +207,7 @@ describe.skipIf(!handle)('bounded task watchdogs on MySQL', { timeout: 120000 },
     }
     await bus.finishSession(a.id, a.token, 'completed', 'user_stop');
     expect((await watchdogs.get(w.id)).status).toBe('disabled');
+    if (status === 'leased') return settlesUnaccepted(a, run.messageId!);
     expect((await db.select().from(agentBusMessages).where(eq(agentBusMessages.id, run.messageId!)))[0]!.status).toBe(status === 'accepted' ? 'accepted' : 'canceled');
     await service.tick(new Date(Date.now() + 3600000));
     expect((await runs(scheduleIds[0]!))[0]!.status).toBe(status === 'accepted' ? 'accepted' : 'canceled');
@@ -209,17 +225,16 @@ describe.skipIf(!handle)('bounded task watchdogs on MySQL', { timeout: 120000 },
     const a = await agent('codex'), w = await enable(a);
     await bus.finishSession(a.id, a.token, 'failed', 'crash');
     expect(await watchdogs.get(w.id)).toMatchObject({ status: 'recovering' });
-    await db.delete(hostDaemons).where(eq(hostDaemons.hostId, host.id));
-    try {
-      await service.tick(new Date((await watchdogs.get(w.id)).next_wake_at!));
-      expect((await runs(scheduleIds[0]!))[0]).toMatchObject({ status: 'blocked', lastError: 'schedule_host_not_persistent', messageId: null });
-      const queued = await db.select().from(agentBusMessages).where(eq(agentBusMessages.targetAddressId, a.address.id));
-      expect(queued.filter((m) => m.kind === 'schedule')).toHaveLength(0);
-      await expect(bus.registerRelay(host, { username: 'ztest-watchdogs', instanceId: randomUUID(), wrapperVersion: 'test', capabilities: { execution_contract_version: 2 } }))
-        .rejects.toMatchObject({ code: 'agent_messaging_relay_not_persistent', status: 503 });
-    } finally {
-      await markPersistentHost(db, host.id, 'ztest-watchdogs');
-    }
+    await owner.change((context) => {
+      context.draft.remove('hostDaemons', host.id);
+      context.write((tx) => tx.delete(hostDaemons).where(eq(hostDaemons.hostId, host.id)));
+    });
+    await service.tick(new Date((await watchdogs.get(w.id)).next_wake_at!));
+    expect((await runs(scheduleIds[0]!))[0]).toMatchObject({ status: 'blocked', lastError: 'schedule_host_not_persistent', messageId: null });
+    const queued = await db.select().from(agentBusMessages).where(eq(agentBusMessages.targetAddressId, a.address.id));
+    expect(queued.filter((m) => m.kind === 'schedule')).toHaveLength(0);
+    await expect(bus.registerRelay(host, { username: 'ztest-watchdogs', instanceId: randomUUID(), wrapperVersion: 'test', capabilities: { execution_contract_version: 2 } }))
+      .rejects.toMatchObject({ code: 'agent_messaging_relay_not_persistent', status: 503 });
   });
   it('honors an interrupt despite a failed process exit', async () => {
     const a = await agent('codex'), w = await enable(a);
@@ -330,10 +345,7 @@ describe.skipIf(!handle)('bounded task watchdogs on MySQL', { timeout: 120000 },
     const current = await runs(scheduleIds[0]!);
     expect(current).toHaveLength(1);
     expect(current[0]!.status).toBe('queued');
-    await db
-      .update(agentBusAddresses)
-      .set({ lastUpstreamSessionId: randomUUID() })
-      .where(eq(agentBusAddresses.id, a.address.id));
+    await owner.patch('agentBusAddresses', a.address.id, { lastUpstreamSessionId: randomUUID() });
     await watchdogs.tick();
     expect((await watchdogs.get(w.id)).last_error).toBe('native_session_changed');
     expect(
@@ -364,26 +376,24 @@ describe.skipIf(!handle)('bounded task watchdogs on MySQL', { timeout: 120000 },
     const at = (await watchdogs.get(w.id)).next_wake_at!;
     await service.tick(new Date(at));
     const [run] = await runs(scheduleIds[0]!);
-    const lastWake = new Date(Date.now() - 60000).toISOString();
-    await db
-      .update(agentBusMessages)
-      .set({ status: 'ambiguous', lastErrorCode: 'schedule_capacity', acceptedAt: lastWake })
-      .where(eq(agentBusMessages.id, run!.messageId!));
+    // The wake met the limit before it was accepted. An accepted one is never repeated (scheduled-owner unit tests).
+    await owner.patch('agentBusMessages', run!.messageId!, { status: 'ambiguous', lastErrorCode: 'schedule_capacity' });
     await service.tick(new Date(at));
     const backoff = await watchdogs.get(w.id);
     expect(backoff.recovery_status).toBe('capacity_wait');
     expect(Date.parse(backoff.next_wake_at!)).toBeGreaterThanOrEqual(Date.parse(at) + 300000);
     await service.tick(new Date(backoff.next_wake_at!));
     expect((await watchdogs.get(w.id)).recovery_count).toBe(2);
-    expect((await watchdogs.get(w.id)).last_wake_at).toBe(lastWake);
+    expect((await watchdogs.get(w.id)).last_wake_at).toBeNull();
   });
   it('protects questions; wrapper heartbeat is not progress', async () => {
     const a = await agent('codex'),
       w = await enable(a),
       now = new Date().toISOString();
-    await db
-      .insert(agentPrompts)
-      .values({ id: randomUUID(), sessionId: a.id, questionEnc: 'test', createdAt: now });
+    const id = randomUUID();
+    await db.insert(agentPrompts).values({ id, sessionId: a.id, questionEnc: 'test', createdAt: now });
+    const [prompt] = await db.select().from(agentPrompts).where(eq(agentPrompts.id, id));
+    await owner.change((context) => context.draft.upsert('agentPrompts', prompt!));
     expect((await watchdogs.snapshot(a.id, a.token)).progress_timeout_seconds).toBeNull();
     await bus.heartbeatSession(a.id, a.token, {});
     expect((await watchdogs.get(w.id)).last_progress_at).toBe(w.last_progress_at);
@@ -425,27 +435,17 @@ describe.skipIf(!handle)('bounded task watchdogs on MySQL', { timeout: 120000 },
   it('engine suspension blocks recovery', async () => {
     const a = await agent('codex'),
       w = await enable(a);
-    await db.update(versions).set({ version: '1' }).where(eq(versions.name, 'codex_engine_disabled'));
-    invalidateFleetEngineState(db);
+    await owner.setting('codex_engine_disabled', '1');
     await watchdogs.tick();
     expect((await watchdogs.get(w.id)).last_error).toBe('target_unavailable');
   });
   it('requires compatible wrappers and fences superseded session bridges', async () => {
     const a = await agent('codex');
-    await db
-      .update(agentSessions)
-      .set({ adapterCapabilities: { execution_contract_version: 2 } })
-      .where(eq(agentSessions.id, a.id));
+    await owner.patch('agentSessions', a.id, { adapterCapabilities: { execution_contract_version: 2 } });
     await expect(enable(a)).rejects.toMatchObject({ code: 'adapter_upgrade_required' });
-    await db
-      .update(agentSessions)
-      .set({ adapterCapabilities: { execution_contract_version: 2, watchdog_protocol_version: 1 } })
-      .where(eq(agentSessions.id, a.id));
+    await owner.patch('agentSessions', a.id, { adapterCapabilities: { execution_contract_version: 2, watchdog_protocol_version: 1 } });
     await enable(a);
-    await db
-      .update(agentBusAddresses)
-      .set({ currentSessionId: randomUUID() })
-      .where(eq(agentBusAddresses.id, a.address.id));
+    await owner.patch('agentBusAddresses', a.address.id, { currentSessionId: randomUUID() });
     await expect(watchdogs.snapshot(a.id, a.token)).rejects.toMatchObject({ code: 'watchdog_binding_stale' });
   });
   it('replays versioned updates without extending deadlines or dropping finish instructions', async () => {
@@ -467,10 +467,7 @@ describe.skipIf(!handle)('bounded task watchdogs on MySQL', { timeout: 120000 },
     });
     await service.tick(new Date((await watchdogs.get(w.id)).next_wake_at!));
     const [run] = await runs(scheduleIds[0]!);
-    await db
-      .update(agentBusMessages)
-      .set({ nextAttemptAt: new Date().toISOString() })
-      .where(eq(agentBusMessages.id, run!.messageId!));
+    await owner.patch('agentBusMessages', run!.messageId!, { nextAttemptAt: new Date().toISOString() });
     return { w, run: run! };
   }
   it('rejects durable recovery acceptance after a clean finish', async () => {
@@ -479,7 +476,16 @@ describe.skipIf(!handle)('bounded task watchdogs on MySQL', { timeout: 120000 },
     await bus.finishSession(a.id, a.token, 'completed');
     await expect(bus.acknowledgeSessionDelivery(a.id, a.token, run.messageId!, { claimId: claim, outcome: 'accepted' })).rejects.toThrow();
     expect((await watchdogs.get(w.id)).status).toBe('disabled');
+    await settlesUnaccepted(a, run.messageId!);
+  });
+  it('drops a wake handed back after its watchdog stopped, so later mail still arrives', async () => {
+    const sender = await agent('claude'), a = await agent('codex'), { run } = await queued(a), claim = randomUUID();
+    expect(await bus.claimForSession(a.id, a.token, claim)).toBeTruthy();
+    await watchdogs.activity(a.id, a.token, { last_progress_at: new Date().toISOString(), failure: 'user_stop' });
+    await bus.acknowledgeSessionDelivery(a.id, a.token, run.messageId!, { claimId: claim, outcome: 'retry' });
     expect((await db.select().from(agentBusMessages).where(eq(agentBusMessages.id, run.messageId!)))[0]!.status).toBe('canceled');
+    const sent = await bus.sendMessage(sender.id, sender.token, { to: a.address.address, content: 'next', clientMessageId: randomUUID() });
+    expect((await bus.claimForSession(a.id, a.token, randomUUID()))?.message_id).toBe((sent.message as { id: string }).id);
   });
   it('fences deadline between claim and durable acceptance', async () => {
     const a = await agent('codex'),
@@ -487,17 +493,13 @@ describe.skipIf(!handle)('bounded task watchdogs on MySQL', { timeout: 120000 },
       claim = randomUUID();
     const delivery = await bus.claimForSession(a.id, a.token, claim);
     expect(delivery?.target.watchdog_native_session_id).toBe(w.native_session_id);
-    await db
-      .update(agentWatchdogs)
-      .set({ deadlineAt: new Date(Date.now() - 1000).toISOString() })
-      .where(eq(agentWatchdogs.id, w.id));
+    await owner.patch('agentWatchdogs', w.id, { deadlineAt: new Date(Date.now() - 1000).toISOString() });
     await expect(
       bus.acknowledgeSessionDelivery(a.id, a.token, run.messageId!, { claimId: claim, outcome: 'accepted' }),
     ).rejects.toMatchObject({ code: 'watchdog_recovery_unavailable' });
     await watchdogs.tick();
-    expect(
-      (await db.select().from(agentBusMessages).where(eq(agentBusMessages.id, run.messageId!)))[0]!.status,
-    ).toBe('canceled');
+    expect((await watchdogs.get(w.id)).status).toBe('expired');
+    await settlesUnaccepted(a, run.messageId!);
   });
   it('keeps accepted recovery work running at expiry and accepts its final receipt', async () => {
     const a = await agent('codex'),
@@ -528,10 +530,7 @@ describe.skipIf(!handle)('bounded task watchdogs on MySQL', { timeout: 120000 },
       last_progress_at: new Date().toISOString(),
       failure: 'capacity',
     });
-    await db
-      .update(agentSessions)
-      .set({ closeRequestedAt: new Date().toISOString() })
-      .where(eq(agentSessions.id, a.id));
+    await owner.patch('agentSessions', a.id, { closeRequestedAt: new Date().toISOString() });
     await watchdogs.tick();
     expect((await watchdogs.get(w.id)).status).toBe('disabled');
   });

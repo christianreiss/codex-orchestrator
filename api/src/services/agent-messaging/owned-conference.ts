@@ -14,7 +14,6 @@ import {
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../http/errors.js';
 import type { Keyring } from '../../security/keyring.js';
 import { encrypt } from '../../security/secret-box.js';
-import { sha256 } from '../../security/hash.js';
 import { nowIso, isoOffsetSeconds } from '../../util/timestamp.js';
 import type { Json } from '../../control-plane/commands.js';
 import {
@@ -60,6 +59,7 @@ import {
 import { publicAddress, publicConferenceMember, newQueuedMessage } from './views.js';
 import { errorCodeOf, errorMessageOf } from './internals.js';
 import { wsPublisher } from '../../ws/publisher.js';
+import { sha256Hex } from '../../security/hash.js';
 
 const json = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
 const mode = (address: AgentBusAddress) => (address.currentSessionId ? 'attached' : 'headless');
@@ -781,7 +781,7 @@ export class OwnedConferences {
           roomId: conferenceId,
           actor: `agent:${address.id}`,
           requestId: eventId,
-          payloadHash: sha256(body),
+          payloadHash: sha256Hex(body),
           bodyEnc: encrypt(
             JSON.stringify({
               name: session.launchName ?? 'Conference participant',

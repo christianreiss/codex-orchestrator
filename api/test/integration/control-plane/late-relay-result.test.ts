@@ -13,9 +13,9 @@ import { stageUpdate } from '../../../src/control-plane/state/rows.js';
 import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
 import { maintainOwnedMessaging } from '../../../src/services/agent-messaging/owned-maintenance.js';
 import { daemonSettingsSchema } from '../../../src/services/host-daemon/policy.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { readDbConfig } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const config = readDbConfig();
 const succeeded = { status: 'succeeded' as const, summary: 'built and tested' };
@@ -130,7 +130,7 @@ describe.skipIf(!config)('outcome of a run reported after its worker restarted',
     const [created] = await db.insert(schema.hosts).values({
       fqdn: `late-result-${randomUUID()}.test`,
       apiKey: 'fixture-key',
-      apiKeyHash: sha256('fixture-key'),
+      apiKeyHash: sha256Hex('fixture-key'),
       secure: 1,
       status: 'active',
       engines: 'codex,claude,grok,kimi',

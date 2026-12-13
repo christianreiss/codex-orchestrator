@@ -1,29 +1,19 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
-import { CommandExecutor } from '../../../src/control-plane/commands.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import {
-  OwnerStateSnapshot,
-  OwnerStateStore,
-  type PreparedOwnerState,
-} from '../../../src/control-plane/state/store.js';
-import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import { bindOwnerRuntime, mutateOwnerState, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
-import { bindOwnerPresence, ConnectionPresence } from '../../../src/control-plane/presence.js';
+import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
 import { registerOwnedReceiver, updateOwnedReceiver } from '../../../src/control-plane/streams/receiver.js';
 import { registerOwnedRelay } from '../../../src/control-plane/streams/relay.js';
 import { ownedAddressPresence, ownedDeliveryHintContext } from '../../../src/control-plane/state/presence-notices.js';
 import { ownedHostInventory } from '../../../src/services/agent-messaging/owned-discovery.js';
 import { deliveryReceiptFields } from '../../../src/services/agent-messaging/presence-feedback.js';
 import { daemonSettingsSchema } from '../../../src/services/host-daemon/policy.js';
-import { createDbFake } from '../../helpers/db-fake.js';
 import { loadTestEnv } from '../../helpers/test-keyring.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
-const queues: DeadlineQueue[] = [];
+const open: Array<() => void> = [];
 afterEach(() => {
-  queues.splice(0).forEach((q) => q.close());
+  open.splice(0).forEach((close) => close());
   vi.useRealTimers();
 });
 
@@ -58,47 +48,8 @@ function harness(extra: Record<string, Record<string, unknown>[]> = {}) {
     versions: [{ name: 'agent_messaging_enabled', version: '1' }],
     ...extra,
   };
-  const fake = createDbFake(
-    new Map(
-      Object.entries(seed).map(([name, values]) => [
-        (schema as unknown as Record<string, unknown>)[name],
-        structuredClone(values),
-      ]),
-    ),
-  );
-  const state = new OwnerStateStore(
-    new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed as unknown as StateSeed),
-  );
-  const deadlines = new DeadlineQueue((e) => {
-    throw e;
-  });
-  queues.push(deadlines);
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(e) {
-      throw e;
-    },
-    committed() {},
-    notificationError(e) {
-      throw e;
-    },
-    persistence: {
-      async receipt() {
-        return undefined;
-      },
-      async transaction(run) {
-        await run(fake as unknown as PersistenceTransaction);
-      },
-      async record() {},
-    },
-  });
-  const runtime: OwnerRuntime = { state, deadlines, assertOwner() {}, execute: (command) => executor.execute(command) };
-  bindOwnerRuntime(fake, runtime);
-  const presence = new ConnectionPresence((e) => {
-    throw e;
-  });
-  bindOwnerPresence(runtime, presence);
+  const { fake, owner: runtime, state, presence, close } = memoryOwner(seed);
+  open.push(close);
   const host = fake.tables.get(schema.hosts)![0] as typeof schema.hosts.$inferSelect;
   const context = (addressId: string) => {
     const snapshot = state.snapshot(),

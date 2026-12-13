@@ -1,18 +1,33 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { Database } from '../../../src/db/client.js';
-import type { Keyring } from '../../../src/security/keyring.js';
+import { afterEach, describe, expect, it } from 'vitest';
 import { ProviderAccountsService } from '../../../src/services/provider-accounts.js';
-import { chatgptUsageSnapshots, claudeUsageSnapshots } from '../../../src/db/schema.js';
+import { memoryOwner, type MemoryOwner } from '../../helpers/memory-owner.js';
+import { testKeyring } from '../../helpers/test-keyring.js';
 
+const owners: MemoryOwner[] = [];
+afterEach(() => {
+  for (const owner of owners.splice(0)) owner.close();
+});
+
+/** Reads account 2. Account 3, the other engine and a failed refresh hold readings that must not be mixed in. */
 async function usage(snapshot: Record<string, unknown> | null, engine: 'codex' | 'claude' = 'codex') {
-  const query = {
-    from: vi.fn().mockReturnThis(), where: vi.fn().mockReturnThis(),
-    orderBy: vi.fn().mockReturnThis(), limit: vi.fn().mockResolvedValue(snapshot ? [snapshot] : []),
-  };
-  const reader = { select: vi.fn(() => query) } as unknown as Database;
-  const result = await new ProviderAccountsService(reader, {} as Keyring).usage(2, engine);
-  expect(query.from).toHaveBeenCalledWith(engine === 'codex' ? chatgptUsageSnapshots : claudeUsageSnapshots);
-  return result;
+  const at = new Date().toISOString();
+  const codex = { status: 'ok', fetchedAt: at, primaryUsedPercent: 91, primaryLimitSeconds: 18000, secondaryUsedPercent: 92, secondaryLimitSeconds: 604800 };
+  const claude = { fetchedAt: at, fiveHourUsedPercent: 93, sevenDayUsedPercent: 94 };
+  const own = snapshot ? [
+    // An older reading of the same account: the newest one counts.
+    { ...(engine === 'codex' ? codex : claude), id: 1, accountId: 2 },
+    { status: 'ok', ...snapshot, id: 2, accountId: 2 },
+  ] : [];
+  const h = memoryOwner({
+    chatgptUsageSnapshots: [
+      ...(engine === 'codex' ? own : [{ ...codex, id: 3, accountId: 2 }]),
+      { ...codex, id: 8, accountId: 3 },
+      { ...codex, id: 9, accountId: 2, status: 'error' },
+    ],
+    claudeUsageSnapshots: [...(engine === 'claude' ? own : [{ ...claude, id: 3, accountId: 2 }]), { ...claude, id: 8, accountId: 3 }],
+  });
+  owners.push(h);
+  return new ProviderAccountsService(h.db, testKeyring()).usage(2, engine);
 }
 
 describe('account quota window projection', () => {

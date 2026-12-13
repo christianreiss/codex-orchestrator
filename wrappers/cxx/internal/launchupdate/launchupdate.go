@@ -104,7 +104,7 @@ func attemptRepair(ctx context.Context, cfg *config.Config, stderr io.Writer) {
 
 // The on-demand owner checks for binary replacement every five seconds and
 // retires when quiet. Give it one cycle before this process enters admission.
-// A busy or resident owner follows the existing compatibility and drain paths.
+// A busy owner follows the existing compatibility and drain paths.
 func waitForOldOwner(ctx context.Context, baseURL string) {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()

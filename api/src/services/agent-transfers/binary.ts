@@ -3,9 +3,8 @@ import type { Json } from '../../control-plane/commands.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, open, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { eq } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { agentTransfers, type AgentTransfer, type Host } from '../../db/schema.js';
+import { type AgentTransfer, type Host } from '../../db/schema.js';
 import { ConflictError, ForbiddenError, ValidationError } from '../../http/errors.js';
 import { wsPublisher } from '../../ws/publisher.js';
 import {
@@ -90,7 +89,7 @@ export class BinaryTransfers {
     const result = await this.core.transaction(
       async (db) => {
         const existing = (
-          transferRows(db) ?? (await db.select().from(agentTransfers).where(eq(agentTransfers.id, input.id)))
+          transferRows(db)
         ).find((r) => r.id === input.id);
         if (existing) {
           this.owner(existing, host);

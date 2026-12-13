@@ -90,7 +90,7 @@ The board tools are the exception to that paragraph: they are registered only wh
 
 `project_todo_*` is not gated by any of that, and did not change shape when the board arrived. Migration 0026 moved every todo onto a card **and kept its id as the card number**, so `project_todo_done(4711)` resolves to the work item it always did; the todo tools now read and write cards, where `done` means the card sits in a lane flagged terminal. There is one row per work item, so the two views cannot disagree.
 
-Claims are advisory, like every other verdict this orchestrator issues about a machine it cannot see. Moving a card into a lane whose `allowed_roles` do not include yours still moves it and returns an `advisories` list; exceeding a WIP limit does the same. The only refusal is `project_card_claim` against a card somebody else holds, and it declines to *record* the claim rather than to permit the work — the reply names the holder, their host and their expiry. Claims last 30 minutes and are renewed implicitly by any call naming the card. Passing `worktree_path` and `username` binds a claim to the calling agent session, which is what lets an abandoned card be freed the moment that session ends rather than waiting out the TTL.
+Claims are advisory, like every other verdict this orchestrator issues about a machine it cannot see. Moving a card into a lane whose `allowed_roles` do not include yours still moves it and returns an `advisories` list; exceeding a WIP limit does the same. The only refusal is `project_card_claim` against a card somebody else holds, and it declines to *record* the claim rather than to permit the work — the reply names the holder, and their host. Claims have no timer. A claim belongs to the session that took it and stays until that session or an operator releases it; when the process is gone, the board shows it as `uncertain` instead of freeing it.
 
 **Work grants** (both capabilities — only when messaging is wired)
 - `agent_fresh_start_approve` — operator bearer plus host credential; authorizes one ordinary replacement session after a missing transcript.
@@ -138,7 +138,7 @@ The admin **Wake-ups** page (wake/cron; `/schedules`, in the Coordination group)
 
 ## Memory tools
 
-`McpMemoriesService` (`api/src/services/mcp-memories.ts`) backs the memory tools. Memories are scoped per host: the unique key is `(host_id, memory_key)` in the `mcp_memories` table — there is no cross-host or resource-URI namespace. `memory_search` runs a MariaDB `MATCH() AGAINST() IN NATURAL LANGUAGE MODE` full-text query over `content`/`tags_text`, then applies any tag filter in application code.
+`McpMemoriesService` (`api/src/services/mcp-memories.ts`) backs the memory tools. Memories are scoped per host: the unique key is `(host_id, memory_key)` in the `mcp_memories` table — there is no cross-host or resource-URI namespace. `memory_search` ranks the host's memories by the words they share with the query; whole words match, accents and case are ignored.
 
 Limits enforced at the service layer:
 
@@ -146,7 +146,7 @@ Limits enforced at the service layer:
 - `content`: required, 32,000 characters max.
 - `tags`: up to 32 tags, 64 characters each, case-insensitively deduplicated.
 
-Two limitations are worth knowing before you build on this surface. Host memories **cannot be enumerated over MCP**: there is no `memory_list` tool, `memory_search` marks `query` required (the tool layer rejects an empty string, so the service's own match-all branch is unreachable), and `resource_list` never lists `memory://`. A caller that does not already know a key can only guess search terms. And `memory_search` is lexical, not semantic — a query sharing no tokens with the stored text returns nothing, and the InnoDB full-text minimum token length silently drops very short terms. If you need memory a fresh agent can discover, or memory visible from more than one host, use the project-scoped store or the fleet-wide store below.
+Two limitations are worth knowing before you build on this surface. Host memories **cannot be enumerated over MCP**: there is no `memory_list` tool, `memory_search` marks `query` required (the tool layer rejects an empty string, so the service's own match-all branch is unreachable), and `resource_list` never lists `memory://`. A caller that does not already know a key can only guess search terms. And `memory_search` is lexical, not semantic — a query sharing no tokens with the stored text returns nothing. If you need memory a fresh agent can discover, or memory visible from more than one host, use the project-scoped store or the fleet-wide store below.
 
 ## Project memory tools
 
@@ -173,7 +173,7 @@ Validation matches `memory_*` (key charset and 128-char cap, 32,000-char content
 
 Use `project_memory_replace` to correct an exact, unique substring. Pass the current `memory.sha256` from `project_memory_get` as `expected_sha256`. The tool returns the new digest and preserves tags and metadata. If the digest changed, read the memory again before retrying.
 
-Search is a project-scoped `MATCH() AGAINST() IN NATURAL LANGUAGE MODE` over `content`/`tags_text` with tag filters applied in application code. If the full-text index is missing — it ships in `api/src/db/migrations/0003_add_coord_project_memories.sql`, and nothing applies migrations automatically — search falls back to a substring scan and sets `degraded: true` in the response rather than failing.
+Search covers one project and matches whole words in content and tags; accents and case are ignored. A tag filter narrows the result.
 
 ## Shared memory tools
 
@@ -182,18 +182,18 @@ Search is a project-scoped `MATCH() AGAINST() IN NATURAL LANGUAGE MODE` over `co
 | Tool | What it does |
 | --- | --- |
 | `shared_memory_list` | The discovery entry point. Needs no arguments; returns slug, title, summary, tags, size, revision and a preview for every document. Optional `prefix`, `tags`, `limit`, `offset`, `include_content`. |
-| `shared_memory_search` | Ranked passages across the whole corpus. `mode: "documents"` folds hits into one entry per document. Carries `degraded: true` when the chunk index is missing. |
+| `shared_memory_search` | Ranked passages across the whole corpus. `mode: "documents"` folds hits into one entry per document. |
 | `shared_memory_read` | A bounded window over one document — `max_chars` (default 32,000), `offset`, or a `chunk` / `from_chunk`–`to_chunk` range. `truncated` + `next_offset` let you walk a 1 MiB document without holding all of it. |
 | `shared_memory_write` | Create or replace, up to 1,048,576 characters. Before replacing an existing slug, read from offset 0 without chunk selectors through `truncated:false`, require the same `memory.sha256` on every window, and preserve all unaffected content. Never reconstruct a replacement from an excerpt, preview, chunk, or partial read. Pass the stable digest as `expected_sha256`; on conflict or a changed digest between windows, restart the complete read. |
 | `shared_memory_append` | Grow a document without reading it first. This is the multi-writer-safe path; tags are unioned rather than replaced. Creates the document when the slug is new. Append for concurrency, replace for correction — appending beside a statement that has become wrong leaves both standing. |
 | `shared_memory_replace` | Correct one fact without re-sending the body: `slug`, `old_text`, `new_text` (may be empty), `expected_sha256`, all required. The server replaces exactly one occurrence of `old_text` and stores it like `shared_memory_write` (same digest check, size limit, revision history and audit); zero or several matches fail, so include enough surrounding text. Title, summary, tags and metadata are kept. |
 | `shared_memory_delete` | Retire a document only when the whole record is invalid or superseded, not merely because one fact is stale. Soft delete: the slug stays reserved and a later write revives it; the admin delete is the hard one. |
 
-Documents are split into chunks on markdown structure — headings first, then paragraph and line boundaries — and it is the chunk, not the document, that carries the full-text index. That is what makes a search hit point at a readable passage with its heading breadcrumb (`Ops > Deploy > Crane`) instead of at a 1 MiB blob. The chunks of one revision tile their document exactly, so a chunk range is also a character range.
+Documents are split into chunks on markdown structure — headings first, then paragraph and line boundaries — and it is the chunk, not the document, that is searched. That is what makes a search hit point at a readable passage with its heading breadcrumb (`Ops > Deploy > Crane`) instead of at a 1 MiB blob. The chunks of one revision tile their document exactly, so a chunk range is also a character range.
 
 Validation: slug `^[a-z0-9][a-z0-9._:-]*$` (≤160 chars, lower-cased on write — the column collation is case-insensitive, so `Deploy` and `deploy` are one row), title ≤255, summary ≤1000, content ≤1,048,576, 32 tags of 64 characters. No reserved prefix applies.
 
-The same caveats as every other full-text search here: InnoDB's default minimum token length is 3 and the stopword list is on, so a two-character or stopword-only query matches nothing and looks identical to "no results". If the chunk index is missing — it ships in `api/src/db/migrations/0006_add_shared_memories.sql`, along with a backstop that adds it to a table `drizzle-kit push` created without it — search falls back to a bounded substring scan — the first 64 KiB of each of at most 200 documents — and sets `degraded: true`. The bound matters: unlike the project-scoped fallback, this corpus has no natural size limit, so an unbounded scan would trade a missing index for an out-of-memory. Listings never read bodies at all (they select a short prefix), which is why `resource_list` stays cheap even though every wrapper calls it on connect.
+Search matches whole words, accents and case ignored, so a query that shares no word with a document finds nothing. Listings never read bodies at all (they select a short prefix), which is why `resource_list` stays cheap even though every wrapper calls it on connect.
 
 Documents are also available as resources: `shared://{slug}` returns the body as `text/markdown`, the 50 most recently updated appear in `resource_list`, and the text-only mutation path follows the same complete-read/CAS rule described above.
 

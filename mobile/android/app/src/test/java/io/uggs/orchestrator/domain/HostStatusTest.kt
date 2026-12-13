@@ -30,10 +30,10 @@ class HostStatusTest {
     }
 
     @Test fun theFleetStatusWinsAndUnknownCodesStayVisible() {
-        val fleet = host("""{"id":3,"status":"setting_up","reasons":["migration_pending","brand_new_reason"],"engines":["codex"],"daemon":null}""")
+        val fleet = host("""{"id":3,"status":"setting_up","reasons":["installation_pending","brand_new_reason"],"engines":["codex"],"daemon":null}""")
         assertEquals(HostStatusCode.SettingUp, hostStatus(fleet))
-        assertEquals(listOf(HostReason.Migrating, HostReason.Unknown), hostReasons(fleet))
-        assertEquals(HostReason.Migrating, primaryHostReason(fleet))
+        assertEquals(listOf(HostReason.Installing, HostReason.Unknown), hostReasons(fleet))
+        assertEquals(HostReason.Installing, primaryHostReason(fleet))
         assertEquals(HostStatusCode.Unknown, host("""{"status":"teleporting"}""").status)
     }
 

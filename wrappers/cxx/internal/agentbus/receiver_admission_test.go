@@ -16,13 +16,13 @@ func TestAuditAcceptedACKResponseLossRetainsRecoveryOwnership(t *testing.T) {
 	t.Setenv("CXX_AGENT_PORTAL_ENGINE", "claude")
 	var accepted atomic.Int32
 	var delivered atomic.Int32
-	client := &sessionClient{id: "session", http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	client := &sessionClient{id: "session", socket: receiverStateSocket(t, nil, "peer"), http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		body := `{}`
 		switch {
 		case strings.HasSuffix(req.URL.Path, "/native"):
 			body = `{"native_session_id":"native"}`
 		case strings.HasSuffix(req.URL.Path, "/register"):
-			body = `{"sources":["peer"],"capabilities":{"queue_delivery_v1":true}}`
+			body = `{"sources":["peer"],"capabilities":{"control_state_protocol":1,"queue_delivery_v1":true}}`
 		case strings.HasSuffix(req.URL.Path, "/receiver/claim"):
 			body = `{"delivery":{"message_id":"work","work_kind":"request","kind":"request","content":"authorized work"}}`
 		case strings.HasSuffix(req.URL.Path, "/deliveries/work/ack"):

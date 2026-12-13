@@ -9,24 +9,27 @@ import { SlopJobsService } from '../../../src/services/slop-jobs.js';
 import { AgentTransfersService } from '../../../src/services/agent-transfers.js';
 import { getTestDb } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 
 const handle = await getTestDb();
 const host = { id: 1 } as Host;
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 describe.skipIf(!handle)('atomic slop source import on MySQL', () => {
-  let root: string, projectId: number, service: SlopJobsService;
+  let root: string, projectId: number, service: SlopJobsService, owner: SqlOwner;
   const jobIds: string[] = [];
   beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), 'slop-import-db-'));
     const at = new Date().toISOString();
     const result = await handle!.db.insert(coordProjects).values({ slug: `slop-import-${randomUUID()}`, createdAt: at, updatedAt: at });
     projectId = Number(result[0].insertId);
-    service = new SlopJobsService({ db: handle!.db, env: { ...loadTestEnv(), DATA_ROOT: root }, keyring: testKeyring() } as never);
+    owner = await sqlOwner(handle!.db);
+    service = new SlopJobsService({ db: owner.db, env: { ...loadTestEnv(), DATA_ROOT: root }, keyring: testKeyring() } as never);
     vi.spyOn(AgentTransfersService.prototype, 'getEnabled').mockResolvedValue(true);
   });
   afterAll(async () => {
     vi.restoreAllMocks();
+    owner.close();
     for (const id of jobIds) {
       await handle!.db.delete(slopRuns).where(eq(slopRuns.jobId, id));
       await handle!.db.delete(slopJobFiles).where(eq(slopJobFiles.jobId, id));

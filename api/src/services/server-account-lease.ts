@@ -9,7 +9,6 @@
  * caller must call `release()` on every path once the run is over.
  */
 import { randomUUID } from 'node:crypto';
-import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import type { Database } from '../db/client.js';
 import { ApiError, ServiceUnavailableError } from '../http/errors.js';
 import type { Engine } from '../util/engine.js';
@@ -97,7 +96,7 @@ export async function acquireServerAccount(
       throw error;
     }
     const accountId = lease.account.id;
-    const release = releaseOnce(accounts, engine, leaseId, deps.db, options.heartbeatMs ?? 30_000);
+    const release = releaseOnce(accounts, engine, leaseId);
     try {
       // The reserve first: its refusal says when the account is free again.
       await assertQuotaReserve(db, engine, accountId);
@@ -174,17 +173,11 @@ async function canonicalHead(
   return { accountId: accountId ?? null, row: loaded.row, auth: loaded.auth, release: async () => {} };
 }
 
-function releaseOnce(accounts: ProviderAccountsService, engine: Engine, leaseId: string, db: Database, heartbeatMs: number) {
-  // An owner-runtime connection lease lives until release; a SQL lease is timed and needs renewing.
-  const timer = ownerRuntimeFor(db)
-    ? undefined
-    : setInterval(() => void accounts.heartbeat(0, engine, leaseId).catch(() => {}), heartbeatMs);
-  timer?.unref();
+function releaseOnce(accounts: ProviderAccountsService, engine: Engine, leaseId: string) {
   let done: Promise<void> | null = null;
   return {
     run(): Promise<void> {
       done ??= (async () => {
-        if (timer) clearInterval(timer);
         await accounts.release(0, engine, leaseId).catch(() => {});
       })();
       return done;

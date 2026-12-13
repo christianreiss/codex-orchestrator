@@ -8,10 +8,8 @@ import { createAdminAuthService } from '../../../services/admin-auth.js';
 import { AdminAuthThrottle, type Refusal } from '../../../services/admin-auth-throttle.js';
 import { appendAuditLog } from '../../../services/audit-log.js';
 import { nowIso } from '../../../util/timestamp.js';
-import { createAdminEventsService } from '../../../services/admin-events.js';
 import { createAdminPasskeyService } from '../../../services/admin-passkey.js';
 import { createAdminPasswordService } from '../../../services/admin-password.js';
-import { createMailer } from '../../../services/mailer.js';
 import {
   DEFAULT_AUTHORIZATION_MODE,
   effectiveCapabilities,
@@ -28,11 +26,9 @@ export async function registerAdminAuthRoutes(
   ctx: RouteContext,
 ): Promise<void> {
   const { db, env } = ctx;
-  const events = createAdminEventsService(db);
   const auth = createAdminAuthService(db, env);
-  const passkeys = createAdminPasskeyService(db, env, events);
-  const mailer = createMailer(env, app.log);
-  const passwords = createAdminPasswordService(db, env, auth, events, mailer);
+  const passkeys = createAdminPasskeyService(db, env);
+  const passwords = createAdminPasswordService(db, env, auth);
 
   const clientIp = (req: FastifyRequest): string | null => req.clientIp || null;
   const userAgent = (req: FastifyRequest): string | null => {

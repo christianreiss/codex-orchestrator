@@ -36,24 +36,6 @@ export function freshBindingGeneration(now: number = Date.now()): number {
   return Math.floor(now / 1000);
 }
 
-/**
- * A lease outside any pause round that has not proven its hooks
- * (services/account-switch/pause.ts), advertises no switch mode, has reported
- * no native adoption and has no previous account.
- */
-export const NO_PAUSE = {
-  pauseCapable: 0,
-  pauseRound: null,
-  pauseDeadline: null,
-  pauseState: null,
-  pauseReportedAt: null,
-  pauseReadyAt: null,
-  switchModes: null,
-  adoptedGeneration: null,
-  adoptedAt: null,
-  previousAccountId: null,
-} as const;
-
 /** The pause of a lease as its provider stream carries it to the session (null: run). */
 export function providerPause(lease: {
   pauseRound?: string | null;

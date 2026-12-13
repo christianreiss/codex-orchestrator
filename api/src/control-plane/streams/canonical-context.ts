@@ -9,5 +9,5 @@ export function canonicalContext() {
 }
 /** The credential state this code must read: the open transaction's draft, else the owner's snapshot, else undefined (plain SQL). */
 export function canonicalState(db: object) {
-  return context.getStore()?.draft ?? ownerRuntimeFor(db)?.state.snapshot();
+  return context.getStore()?.draft ?? ownerRuntimeFor(db).state.snapshot();
 }

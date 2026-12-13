@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { addOwnerResponseProof, ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { ownedBridge } from '../control-plane/state/messaging.js';
 import type { FastifyInstance } from 'fastify';
@@ -19,6 +18,7 @@ import { resolveAuthRequestEngine } from './auth/engine-resolution.js';
 import { assertHostEngineEnabled } from '../services/host-engine-policy.js';
 import { readFleetEngineState } from '../services/engine-switch.js';
 import { ConflictError, ForbiddenError, ValidationError } from '../http/errors.js';
+import { sha256Hex } from '../security/hash.js';
 
 const schema = z
   .object({
@@ -114,7 +114,7 @@ export async function registerSyncCacheRoutes(app: FastifyInstance, ctx: RouteCo
       const nativeId = headers['x-agent-session-id'],
         nativeToken = headers['x-agent-bridge-token'];
       const owner = ownerRuntimeFor(ctx.db);
-      if (pathname === '/mcp' && nativeId && nativeToken && owner) {
+      if (pathname === '/mcp' && nativeId && nativeToken) {
         const native = ownedBridge(owner.state.snapshot(), nativeId, nativeToken).session;
         const checkNative = (snapshot: ReturnType<typeof owner.state.snapshot>) => {
           const current = ownedBridge(snapshot, nativeId, nativeToken, {
@@ -136,10 +136,10 @@ export async function registerSyncCacheRoutes(app: FastifyInstance, ctx: RouteCo
         if (pathname === '/mcp') {
           const bearer = parseBearer(headers.authorization);
           if (bearer && bearer !== headers['x-api-key']) {
-            const state = ownerRuntimeFor(ctx.db)?.state.snapshot();
+            const state = ownerRuntimeFor(ctx.db).state.snapshot();
             const token = state
-              ?.table('mcpSessionTokens')
-              .by('token', createHash('sha256').update(bearer).digest('hex'))[0];
+              .table('mcpSessionTokens')
+              .by('token', sha256Hex(bearer))[0];
             // A legacy SQL-backed caller has no push-coherent token catalogue.
             if (!token) return new Date(checkedAt).toISOString();
             deadlines.push(token.expiresAt);
@@ -223,7 +223,7 @@ export async function registerSyncCacheRoutes(app: FastifyInstance, ctx: RouteCo
               ? {
                   local_content:
                     host.secure === 1 &&
-                    !!ownerRuntimeFor(ctx.db) &&
+                    true &&
                     localContentSource(input.method, input.path, input.body, input.headers),
                   grant_until: cacheGrantUntil(),
                 }

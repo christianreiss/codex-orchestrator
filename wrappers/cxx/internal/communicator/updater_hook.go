@@ -30,14 +30,12 @@ type UpdaterEnv interface {
 	Trigger() <-chan struct{}
 	ConfigPath() string
 	Version() string
-	// Busy counts finite owner work and accepted remote execution; native
+	// Busy counts finite owner work; native
 	// sessions are checked by the updater itself (agentquiet).
 	Busy() int
-	Resident() bool
 	Report(UpdateStatus)
 	// Retire drains and ends an on-demand owner after a committed update so
-	// the next managed call starts the new binary. Residents are replaced by
-	// the root handoff instead and ignore it.
+	// the next managed call starts the new binary.
 	Retire()
 	// API is the server's newest api_version/min_api declaration (zero when
 	// absent: fail open).
@@ -48,7 +46,6 @@ type UpdaterEnv interface {
 	// RetireNow ends an on-demand owner after a below-minimum update without
 	// waiting for native agents: admission closes, in-flight finite work gets
 	// the bounded terminate drain, lease holders redial the installed binary.
-	// Residents are replaced by the root handoff instead and ignore it.
 	RetireNow(reason string)
 }
 
@@ -82,14 +79,13 @@ type ownerUpdaterEnv struct {
 func (e ownerUpdaterEnv) Trigger() <-chan struct{} { return e.s.updateTrigger }
 func (e ownerUpdaterEnv) ConfigPath() string       { return e.path }
 func (e ownerUpdaterEnv) Version() string          { return e.s.version }
-func (e ownerUpdaterEnv) Resident() bool           { return e.s.resident.Load() }
 func (e ownerUpdaterEnv) Report(st UpdateStatus) {
 	e.s.mu.Lock()
 	e.s.updateStatus = &st
 	e.s.mu.Unlock()
 }
 func (e ownerUpdaterEnv) Retire() {
-	if e.s.resident.Load() || e.s.stop == nil {
+	if e.s.stop == nil {
 		return
 	}
 	e.s.draining.Store(true)
@@ -102,24 +98,12 @@ func (e ownerUpdaterEnv) ReportAPIBackoff(b APIBackoff) {
 	e.s.mu.Unlock()
 }
 func (e ownerUpdaterEnv) RetireNow(reason string) {
-	if e.s.resident.Load() {
-		return
-	}
 	e.s.terminate(reason, nil)
 }
 func (e ownerUpdaterEnv) Busy() int {
-	busy := 0
-	if state := e.s.residentState; state != nil && state.controller != nil {
-		state.mu.Lock()
-		status := state.controller.Status()
-		state.mu.Unlock()
-		if !status.Verified || !status.Workload.Quiet() {
-			busy++
-		}
-	}
 	e.s.mu.Lock()
 	defer e.s.mu.Unlock()
-	busy += e.s.active + len(e.s.syncCalls)
+	busy := e.s.active + len(e.s.syncCalls)
 	for _, scope := range e.s.scopes {
 		if scope.running || len(scope.gate) != 0 || len(scope.authGate) != 0 {
 			busy++

@@ -106,8 +106,8 @@ func (u *commUpdater) enforceMinimum(ctx context.Context) bool {
 	now := u.now()
 	if now.Before(rec.Until) {
 		if u.apiReplacing {
-			// This owner applied the update and is being replaced (on-demand
-			// drain or the root handoff); that is not a stuck state.
+			// This owner applied the update and is draining; that is
+			// not a stuck state.
 			u.env.ReportAPIBackoff(communicator.APIBackoff{})
 			return true
 		}
@@ -183,14 +183,6 @@ func (u *commUpdater) enforceMinimum(ctx context.Context) bool {
 	u.saveAPIAttempt(rec)
 	u.apiReplacing = true
 	u.env.ReportAPIBackoff(communicator.APIBackoff{})
-	if u.env.Resident() {
-		if err := u.handoff(*target, exe); err != nil {
-			u.report("failed", target, 0, "handoff_request_failed")
-			return backoff(target, "handoff_request_failed")
-		}
-		u.report("handoff_requested", target, 0, "api_below_minimum")
-		return true
-	}
 	u.report("applied", target, 0, "api_below_minimum")
 	u.env.RetireNow("cxx API level below the server's minimum; replaced by " + target.Version)
 	return true

@@ -36,9 +36,6 @@ export type DeliveryState =
 /** S6 `delivery.reason`. */
 export type DeliveryReason = "session_ended" | "attempts_exhausted" | "refused" | "operator_inactive" | "not_delivered" | "busy" | "receiver_not_ready";
 
-/** Send errors the enqueue answers with (docs/interface-api.md › agent sessions). */
-export type SendErrorCode = "agent_offline" | "agent_queue_full" | "agent_relay_not_ready" | "agent_session_finished";
-
 /** S6 delivery object of one operator message. */
 export interface DeliveryView {
   state: DeliveryState | (string & {});

@@ -49,9 +49,8 @@ func TestIndependentRootPrewriteProtection(t *testing.T) {
 	}
 	before := snapshot()
 	for name, action := range map[string]func() error{
-		"install":              func() error { return Install(opts) },
-		"authoritative remove": func() error { return Sync(home, opts.WrapperPath, nil) },
-		"explicit remove":      func() error { return Remove(opts) },
+		"install":         func() error { return Install(opts) },
+		"explicit remove": func() error { return Remove(opts) },
 	} {
 		err := action()
 		t.Logf("%s as uid 0: %v", name, err)

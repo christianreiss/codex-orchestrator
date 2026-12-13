@@ -128,8 +128,8 @@ describe('docs/interface-db.md column catalog', () => {
     // here, so none of them is read as a column of the bullet that names it.
     expect(documented.get('versions')).not.toContain('client_available');
     expect(documented.get('logs')).not.toContain('idx_logs_host');
-    expect(documented.get('shared_memory_chunks')).toContain('char_start');
-    expect(documented.get('shared_memory_chunks')).not.toContain('content_length');
+    expect(documented.get('shared_memory_revisions')).toContain('delta_length');
+    expect(documented.get('shared_memory_revisions')).not.toContain('chunk_count');
     // The qualifying bullets are not their table's bullet.
     expect(documented.has('hosts.browseros_mcp_enabled')).toBe(false);
     expect(documented.has('auth_payloads canonical resolution')).toBe(false);

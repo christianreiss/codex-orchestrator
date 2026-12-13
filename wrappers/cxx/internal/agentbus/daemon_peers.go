@@ -14,12 +14,12 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/backoff"
 )
 
-func runDaemonPeersControlled(ctx context.Context, version string, mu *sync.Mutex, active map[string]context.CancelFunc, stderr io.Writer, controller *ResidentController) {
+func runDaemonPeers(ctx context.Context, version string, mu *sync.Mutex, active map[string]context.CancelFunc, stderr io.Writer) {
 	instanceID := newUUID()
 	logs := newPeerRelayLog(stderr)
 	retry := backoff.New(relayRetryFirst, relayRetryMax)
 	for ctx.Err() == nil {
-		configs, client, settings, err := daemonConfigWithController(ctx, controller)
+		configs, client, settings, err := daemonConfig(ctx)
 		if err != nil || !settings.Enabled || daemonLocalExpired() {
 			switch {
 			case err != nil:
@@ -39,9 +39,6 @@ func runDaemonPeersControlled(ctx context.Context, version string, mu *sync.Mute
 			continue
 		}
 		client.daemon = true
-		if controller != nil {
-			client.claimPermit = controller.permit
-		}
 		registration, err := client.register(ctx, settings.Username+":daemon", instanceID, version)
 		if err != nil {
 			logs.printf("register", "daemon peer relay registration as %s:daemon failed: %v", settings.Username, err)

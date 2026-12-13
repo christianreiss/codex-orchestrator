@@ -1,8 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import bcrypt from 'bcryptjs';
+import { adminPasskeys, adminPasswordResets, adminSessions, adminUsers, adminWebauthnChallenges } from '../../../src/db/schema.js';
 import { buildAdminTestApp } from '../../helpers/build-admin-app.js';
 import { hash as argonHash, verify as verifyPassword } from '../../../src/security/password.js';
-import { sha256 } from '../../../src/security/hash.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 describe('POST /admin/auth/login', () => {
   it('rejects unknown usernames with 401', async () => {
@@ -31,20 +32,9 @@ describe('POST /admin/auth/login', () => {
   });
 
   it('logs the user in with an argon2 hash + sets HttpOnly cookie', async () => {
-    const { app, store, env } = await buildAdminTestApp();
+    const { app, env, rows, addUser } = await buildAdminTestApp();
     const passwordHash = await argonHash('password-long-enough');
-    store.users.push({
-      id: store.nextId++,
-      name: 'Owner',
-      username: 'owner',
-      email: 'owner@example.test',
-      passwordHash,
-      accessLevel: 'owner',
-      active: 1,
-      lastLoginAt: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    });
+    addUser({ passwordHash });
     const r = await app.inject({
       method: 'POST',
       url: '/admin/auth/login',
@@ -57,26 +47,15 @@ describe('POST /admin/auth/login', () => {
     const setCookie = r.headers['set-cookie'];
     expect(String(setCookie)).toContain(env.ADMIN_SESSION_COOKIE);
     expect(String(setCookie).toLowerCase()).toContain('httponly');
-    expect(store.sessions.length).toBe(1);
+    expect(rows(adminSessions).length).toBe(1);
     await app.close();
   });
 
   it('logs the user in with a legacy bcrypt hash and rehashes to argon2', async () => {
-    const { app, store } = await buildAdminTestApp();
+    const { app, rows, addUser } = await buildAdminTestApp();
     const password = 'password-long-enough';
     const passwordHash = bcrypt.hashSync(password, 8);
-    store.users.push({
-      id: store.nextId++,
-      name: 'Owner',
-      username: 'owner',
-      email: 'owner@example.test',
-      passwordHash,
-      accessLevel: 'owner',
-      active: 1,
-      lastLoginAt: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    });
+    addUser({ passwordHash });
     const r = await app.inject({
       method: 'POST',
       url: '/admin/auth/login',
@@ -84,26 +63,15 @@ describe('POST /admin/auth/login', () => {
     });
     expect(r.statusCode).toBe(200);
     // The stored hash should have been rotated to argon2id.
-    expect(store.users[0]?.passwordHash.startsWith('$argon2id$')).toBe(true);
+    expect(rows(adminUsers)[0]?.passwordHash.startsWith('$argon2id$')).toBe(true);
     await app.close();
   });
 });
 
 describe('POST /admin/auth/login/method', () => {
   it('offers only a password while nobody has a passkey', async () => {
-    const { app, store } = await buildAdminTestApp();
-    store.users.push({
-      id: store.nextId++,
-      name: 'Owner',
-      username: 'owner',
-      email: 'owner@example.test',
-      passwordHash: 'h',
-      accessLevel: 'owner',
-      active: 1,
-      lastLoginAt: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    });
+    const { app, addUser } = await buildAdminTestApp();
+    addUser();
     const r = await app.inject({
       method: 'POST',
       url: '/admin/auth/login/method',
@@ -117,35 +85,9 @@ describe('POST /admin/auth/login/method', () => {
 
 describe('POST /admin/auth/passkey/login/options', () => {
   it('starts passkey login without a username when exactly one active user has a passkey', async () => {
-    const { app, store } = await buildAdminTestApp();
-    const now = new Date().toISOString();
-    store.users.push({
-      id: store.nextId++,
-      name: 'Owner',
-      username: 'owner',
-      email: 'owner@example.test',
-      passwordHash: 'h',
-      accessLevel: 'owner',
-      active: 1,
-      lastLoginAt: null,
-      createdAt: now,
-      updatedAt: now,
-    });
-    const credentialId = 'USCDv4btSHSqCk6MySxr7g';
-    store.passkeys.push({
-      id: store.nextId++,
-      userId: 1,
-      credentialId,
-      credentialIdHash: sha256(Buffer.from(credentialId, 'base64url')),
-      publicKeyPem: 'cose:test',
-      coseAlg: -7,
-      signCount: 0,
-      name: 'Test passkey',
-      transports: 'internal',
-      aaguid: null,
-      createdAt: now,
-      lastUsedAt: null,
-    });
+    const { app, rows, addUser, addPasskey } = await buildAdminTestApp();
+    addUser();
+    const credentialId = addPasskey(1);
 
     const r = await app.inject({
       method: 'POST',
@@ -157,27 +99,13 @@ describe('POST /admin/auth/passkey/login/options', () => {
     const body = JSON.parse(r.payload) as { challenge?: string; allowCredentials?: Array<{ id: string }> };
     expect(body.challenge).toBeTruthy();
     expect(body.allowCredentials?.[0]?.id).toBe(credentialId);
-    expect(store.challenges[0]?.userId).toBe(1);
+    expect(rows(adminWebauthnChallenges)[0]?.userId).toBe(1);
     await app.close();
   });
 
   it('keeps the username requirement when more than one active user exists', async () => {
-    const { app, store } = await buildAdminTestApp();
-    const now = new Date().toISOString();
-    for (const username of ['owner', 'second']) {
-      store.users.push({
-        id: store.nextId++,
-        name: username,
-        username,
-        email: `${username}@example.test`,
-        passwordHash: 'h',
-        accessLevel: 'owner',
-        active: 1,
-        lastLoginAt: null,
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
+    const { app, rows, addUser } = await buildAdminTestApp();
+    for (const username of ['owner', 'second']) addUser({ username });
 
     const r = await app.inject({
       method: 'POST',
@@ -188,7 +116,7 @@ describe('POST /admin/auth/passkey/login/options', () => {
     expect(r.statusCode).toBe(422);
     const body = JSON.parse(r.payload) as { code?: string };
     expect(body.code).toBe('validation_failed');
-    expect(store.challenges).toHaveLength(0);
+    expect(rows(adminWebauthnChallenges)).toHaveLength(0);
     await app.close();
   });
 });
@@ -202,47 +130,25 @@ describe('POST /admin/auth/logout', () => {
   });
 
   it('clears the session row + cookie when a valid session is present', async () => {
-    const { app, store, sessionToken } = await buildAdminTestApp();
-    store.users.push({
-      id: 1,
-      name: 'Owner',
-      username: 'owner',
-      email: 'owner@example.test',
-      passwordHash: 'h',
-      accessLevel: 'owner',
-      active: 1,
-      lastLoginAt: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    });
-    const { cookie } = sessionToken(1);
-    expect(store.sessions.length).toBe(1);
+    const { app, rows, addUser, addSession } = await buildAdminTestApp();
+    addUser();
+    const cookie = addSession(1);
+    expect(rows(adminSessions).length).toBe(1);
     const r = await app.inject({
       method: 'POST',
       url: '/admin/auth/logout',
       headers: { cookie },
     });
     expect(r.statusCode).toBe(200);
-    expect(store.sessions.length).toBe(0);
+    expect(rows(adminSessions).length).toBe(0);
     await app.close();
   });
 });
 
 describe('admin password recovery', () => {
   it('issues a reset token for a matching email address', async () => {
-    const { app, store } = await buildAdminTestApp();
-    store.users.push({
-      id: 1,
-      name: 'Owner',
-      username: 'owner',
-      email: 'owner@example.test',
-      passwordHash: 'h',
-      accessLevel: 'owner',
-      active: 1,
-      lastLoginAt: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    });
+    const { app, rows, addUser } = await buildAdminTestApp();
+    addUser();
 
     const response = await app.inject({
       method: 'POST',
@@ -251,49 +157,24 @@ describe('admin password recovery', () => {
     });
 
     expect(response.statusCode).toBe(200);
-    await vi.waitFor(() => expect(store.passwordResets).toHaveLength(1));
-    expect(store.passwordResets[0]?.userId).toBe(1);
+    await vi.waitFor(() => expect(rows(adminPasswordResets)).toHaveLength(1));
+    expect(rows(adminPasswordResets)[0]?.userId).toBe(1);
     await app.close();
   });
 
   it('consumes a reset token, updates the password, and expires existing sessions', async () => {
-    const { app, store, sessionToken } = await buildAdminTestApp();
+    const { app, rows, add, addUser, addPasskey, addSession } = await buildAdminTestApp();
     const token = 'single-use-reset-token';
-    store.users.push({
-      id: 1,
-      name: 'Owner',
-      username: 'owner',
-      email: 'owner@example.test',
-      passwordHash: await argonHash('old-password-long-enough'),
-      accessLevel: 'owner',
-      active: 1,
-      lastLoginAt: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    });
-    store.passwordResets.push({
-      id: store.nextId++,
+    addUser({ passwordHash: await argonHash('old-password-long-enough') });
+    add(adminPasswordResets, {
       userId: 1,
-      tokenHash: sha256(token),
+      tokenHash: sha256Hex(token),
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
       usedAt: null,
       createdAt: new Date().toISOString(),
     });
-    store.passkeys.push({
-      id: store.nextId++,
-      userId: 1,
-      credentialId: 'cmVjb3ZlcnktY3JlZGVudGlhbA',
-      credentialIdHash: sha256(Buffer.from('cmVjb3ZlcnktY3JlZGVudGlhbA', 'base64url')),
-      publicKeyPem: 'cose:test',
-      coseAlg: -7,
-      signCount: 0,
-      name: 'Lost passkey',
-      transports: 'internal',
-      aaguid: null,
-      createdAt: new Date().toISOString(),
-      lastUsedAt: null,
-    });
-    sessionToken(1);
+    addPasskey(1);
+    addSession(1);
 
     const response = await app.inject({
       method: 'POST',
@@ -306,10 +187,10 @@ describe('admin password recovery', () => {
     });
 
     expect(response.statusCode).toBe(200);
-    expect(store.passwordResets[0]?.usedAt).toBeTruthy();
-    expect(store.sessions).toHaveLength(0);
-    expect(store.passkeys).toHaveLength(0);
-    await expect(verifyPassword(store.users[0]!.passwordHash, 'new-password-long-enough')).resolves.toMatchObject({ ok: true });
+    expect(rows(adminPasswordResets)[0]?.usedAt).toBeTruthy();
+    expect(rows(adminSessions)).toHaveLength(0);
+    expect(rows(adminPasskeys)).toHaveLength(0);
+    await expect(verifyPassword(rows(adminUsers)[0]!.passwordHash, 'new-password-long-enough')).resolves.toMatchObject({ ok: true });
     await app.close();
   });
 });

@@ -17,6 +17,8 @@ import { randomUUID } from 'node:crypto';
 import { hashApiKey } from '../../../src/util/api-key-helpers.js';
 import { buildHostApiTestApp } from '../../helpers/build-host-api-app.js';
 import { getTestDb } from '../../helpers/test-db.js';
+import { removeHosts, seedHosts } from '../../helpers/host-rows.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { createRunnerValidationService } from '../../../src/services/runner-validation.js';
 import { createPooledAuthStoreService } from '../../../src/services/pooled-auth-store.js';
@@ -32,18 +34,20 @@ import type { RunnerClient } from '../../../src/services/runner-client.js';
 const TOKEN_EXPIRES_AT = Date.now() + 7 * 86_400_000;
 
 const handle = await getTestDb();
+const owner = handle && await sqlOwner(handle.db);
 describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
   const db = handle?.db as NonNullable<typeof handle>['db'];
+  const owned = owner?.db as typeof db;
   const keyring = testKeyring();
-  const validation = createRunnerValidationService({ db, keyring });
-  const accounts = new ProviderAccountsService(db, keyring);
-  const switches = new AccountSwitchService(db, keyring);
+  const validation = createRunnerValidationService({ db: owned, keyring });
+  const accounts = new ProviderAccountsService(owned, keyring);
+  const switches = new AccountSwitchService(owned, keyring);
   const runner: RunnerClient = {
     isConfigured: () => true,
     verify: async () => ({ ok: true, status: 'ok', reachable: true }),
     verifyClaude: async () => ({ ok: true, status: 'ok', reachable: true }),
   };
-  const store = createPooledAuthStoreService({ db, keyring, runnerValidation: validation, runner });
+  const store = createPooledAuthStoreService({ db: owned, keyring, runnerValidation: validation, runner });
   const people = ['alice', 'bob', 'carol'];
   let run = 0;
   const claude = (tag: string, minute = 0) => ({
@@ -72,6 +76,7 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
     const at = new Date().toISOString();
     const [row] = await db.insert(hosts).values({ fqdn: `pool-${randomUUID()}.test`, apiKey: key, apiKeyHash: hashApiKey(key),
       engines: 'claude', secure: secure ? 1 : 0, vip: 0, insecureEnabledUntil: until, createdAt: at, updatedAt: at });
+    await owner!.sync();
     created.push(Number(row.insertId));
     return { id: Number(row.insertId), key };
   };
@@ -95,6 +100,8 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
     await db.delete(versions).where(eq(versions.name, 'account_policy_claude'));
     await db.delete(logs).where(like(logs.action, 'provider_account.%'));
     await db.delete(logs).where(like(logs.action, 'account.%'));
+    await seedHosts(db, 1);
+    await owner!.sync();
   };
   beforeEach(async () => {
     await cleanup();
@@ -111,6 +118,8 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
   afterEach(() => setClaudeIdentityFetch(null));
   afterAll(async () => {
     await cleanup();
+    await removeHosts(db, 1);
+    owner!.close();
     await handle!.pool.end();
   });
 
@@ -156,7 +165,7 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
 
   describe('usage reports', () => {
     const report = async (key: string, body: Record<string, unknown>) => {
-      const app = await buildHostApiTestApp({ db, env, keyring });
+      const app = await buildHostApiTestApp({ db: owned, env, keyring });
       try {
         const r = await app.inject({ method: 'POST', url: '/claude/usage/report', headers: { 'x-api-key': key, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
         return { status: r.statusCode, body: JSON.parse(r.payload) as Record<string, unknown> };
@@ -198,7 +207,7 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
       const session = 'lease-banked-aaaaaaaa';
       await accounts.acquire(runs.id, 'claude', 'scope-banked-aaaaaaaa', session, 95, a);
       const send = async (body: Record<string, unknown>, key = runs.key) => {
-        const app = await buildHostApiTestApp({ db, env, keyring });
+        const app = await buildHostApiTestApp({ db: owned, env, keyring });
         try {
           const r = await app.inject({ method: 'POST', url: '/claude/banked-resets/report', headers: { 'x-api-key': key, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
           return { status: r.statusCode, body: JSON.parse(r.payload) as Record<string, unknown> };
@@ -292,7 +301,7 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
     const t0 = Date.now();
     const at = (minutes: number) => new Date(t0 + minutes * 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
     const file = (accountId: number, minutes: number, reading: { short?: [number, string]; weekly?: [number, string] }) =>
-      new ClaudeUsageService(db, accountId).store(
+      new ClaudeUsageService(owned, accountId).store(
         {
           accountId,
           hostId: 1,
@@ -370,6 +379,7 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
       await accounts.acquire(runs.id, 'claude', 'scope-usage-cccccccc', session, 95, b);
       // The scope moved to B hours ago; the old 30-minute check would no longer look.
       await db.update(providerAccountSessions).set({ boundAt: at(-240) });
+      await owner!.sync();
       const weekA = at(2 * 24 * 60);
       const weekB = at(5 * 24 * 60);
       await file(a, 0, { weekly: [91, weekA] });
@@ -402,6 +412,7 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
       expect(await target()).toEqual({ ignored: 'stale_account' });
       // ... later two accounts may simply share a reset time.
       await db.update(providerAccountSessions).set({ boundAt: at(-240) });
+      await owner!.sync();
       expect(await target()).toEqual({ accountId: b });
     });
   });
@@ -410,12 +421,13 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
     const unverify = async (id: number) => {
       const account = (await db.select().from(providerAccounts).where(eq(providerAccounts.id, id)))[0]!;
       await db.update(authPayloads).set({ verificationState: 'failed' }).where(eq(authPayloads.id, account.payloadId!));
+      await owner!.sync();
     };
 
     it('moves a scope off an account that lost its verification, onto the only usable one', async () => {
       const a = (await put('alice-1')).account_id!;
       const b = (await put('bob-1')).account_id!;
-      await writeAccountPolicy(db, 'claude', { mode: 'auto' });
+      await writeAccountPolicy(owned, 'claude', { mode: 'auto' });
       const scope = 'scope-leave-aaaaaaaa';
       const session = 'lease-leave-aaaaaaaa';
       await accounts.acquire(1, 'claude', scope, session, 95, a);
@@ -448,16 +460,16 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
   describe('a switch commit that has to be repeated', () => {
     const scope = 'scope-replay-aaaaaaa';
     const session = 'lease-replay-aaaaaaa';
-    const pending = async (hostId: number) => {
+    const pending = async (hostId: number, mode: 'connection' | 'timed' = 'connection') => {
       const a = (await put('alice-1')).account_id!;
       const b = (await put('bob-1')).account_id!;
-      await accounts.acquire(hostId, 'claude', scope, session, 95, a);
+      await accounts.acquire(hostId, 'claude', scope, session, 95, a, mode);
       const asked = await switches.requestSwitch({ hostId, engine: 'claude', scopeId: scope, target: b, reason: 'admin' });
       return { a, b, generation: asked.binding_generation };
     };
     const audits = async (action: string) => (await db.select().from(logs).where(eq(logs.action, action))).length;
     const post = async (key: string, url: string, body: Record<string, unknown>) => {
-      const app = await buildHostApiTestApp({ db, env, keyring });
+      const app = await buildHostApiTestApp({ db: owned, env, keyring });
       try {
         const r = await app.inject({ method: 'POST', url, headers: { 'x-api-key': key, 'content-type': 'application/json' }, payload: JSON.stringify({ engine: 'claude', ...body }) });
         return { status: r.statusCode, body: JSON.parse(r.payload) as Record<string, any> };
@@ -506,7 +518,7 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
 
     it('takes pause reports over the route and promises nothing to a lease that cannot pause', async () => {
       const runs = await host();
-      const { generation } = await pending(runs.id);
+      const { generation } = await pending(runs.id, 'timed');
       // A timed lease has no stream a pause could travel on: the answer carries
       // the binding, as a heartbeat does, and says nothing about pausing.
       const announced = await post(runs.key, '/auth/sessions/pause', { session_id: session, state: 'capable' });
@@ -517,8 +529,8 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
       expect((await post(runs.key, '/auth/sessions/pause', { session_id: session, state: 'paused' })).status).toBe(422);
       expect((await post(runs.key, '/auth/sessions/pause', { session_id: session, state: 'paused', round: 'short' })).status).toBe(422);
       expect((await post(runs.key, '/auth/sessions/pause', { session_id: session, state: 'failed', round: randomUUID(), reason: 7 })).status).toBe(422);
-      // Without the owner runtime there are no rounds, so no report can be stale or wrong.
-      expect((await post(runs.key, '/auth/sessions/pause', { session_id: session, state: 'paused', round: randomUUID() })).status).toBe(200);
+      // Nobody asked this scope to pause, so a report names a round that is not its own.
+      expect(await post(runs.key, '/auth/sessions/pause', { session_id: session, state: 'paused', round: randomUUID() })).toMatchObject({ status: 409, body: { code: 'account_pause_stale' } });
       // The commit accepts the field and judges it: this scope is in no round.
       const refused = await post(runs.key, '/auth/sessions/switch', { session_id: session, scope_id: scope, account_id: (await switches.sessionBinding(runs.id, 'claude', session)).account_switch!.account_id, binding_generation: generation, pause_round: randomUUID() });
       expect(refused).toMatchObject({ status: 409, body: { code: 'account_switch_pause_expired' } });
@@ -555,8 +567,8 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
       (await db.select().from(logs).where(eq(logs.action, action))).map((row) => JSON.parse(row.details ?? '{}') as Record<string, unknown>);
 
     it('audits a policy change with its author and skips a write that changes nothing', async () => {
-      await writeAccountPolicy(db, 'claude', { mode: 'manual' }, 'op@example.com');
-      await writeAccountPolicy(db, 'claude', { mode: 'manual' }, 'op@example.com');
+      await writeAccountPolicy(owned, 'claude', { mode: 'manual' }, 'op@example.com');
+      await writeAccountPolicy(owned, 'claude', { mode: 'manual' }, 'op@example.com');
       const audits = await rows('account.policy.updated');
       expect(audits).toHaveLength(1);
       expect(audits[0]).toMatchObject({ engine: 'claude', actor: 'op@example.com', before: { mode: 'auto' }, after: { mode: 'manual' } });
@@ -576,7 +588,7 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
     it('withdraws a request whose target stopped being usable or that waited a day', async () => {
       const a = (await put('alice-1')).account_id!;
       const b = (await put('bob-1')).account_id!;
-      await writeAccountPolicy(db, 'claude', { mode: 'manual' });
+      await writeAccountPolicy(owned, 'claude', { mode: 'manual' });
       await accounts.acquire(1, 'claude', scope, session, 95, a);
       const pending = async () => (await switches.sessionBinding(1, 'claude', session)).account_switch;
 
@@ -585,6 +597,7 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
       expect(await pending()).toMatchObject({ account_id: b });
       // Nobody carried it out for more than a day.
       await db.update(providerAccountSessions).set({ desiredAt: new Date(Date.now() - 25 * 3_600_000).toISOString() });
+      await owner!.sync();
       await switches.evaluate('claude');
       expect(await pending()).toBeNull();
 
@@ -601,10 +614,10 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
     it('does not advise a move while the scope is inside its dwell time', async () => {
       const a = (await put('alice-1')).account_id!;
       const b = (await put('bob-1')).account_id!;
-      await writeAccountPolicy(db, 'claude', { mode: 'auto', strategy: 'balanced', min_dwell_minutes: 30 });
+      await writeAccountPolicy(owned, 'claude', { mode: 'auto', strategy: 'balanced', min_dwell_minutes: 30 });
       const week = new Date(Date.now() + 3 * 86_400_000).toISOString();
-      await new ClaudeUsageService(db, a).store({ accountId: a, hostId: 1, source: 'test', sevenDayUsedPercent: 70, sevenDayResetsAt: week });
-      await new ClaudeUsageService(db, b).store({ accountId: b, hostId: 1, source: 'test', sevenDayUsedPercent: 5, sevenDayResetsAt: week });
+      await new ClaudeUsageService(owned, a).store({ accountId: a, hostId: 1, source: 'test', sevenDayUsedPercent: 70, sevenDayResetsAt: week });
+      await new ClaudeUsageService(owned, b).store({ accountId: b, hostId: 1, source: 'test', sevenDayUsedPercent: 5, sevenDayResetsAt: week });
       // Above the warning level (60) and below the limit, where the dwell still applies.
       const long = await switches.poolView('claude', a, 60, new Date(Date.now() - 3_600_000).toISOString());
       const fresh = await switches.poolView('claude', a, 60, new Date().toISOString());

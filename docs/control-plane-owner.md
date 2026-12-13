@@ -209,8 +209,8 @@ Admin AGENTS previews use current host metadata and private owner credential
 content for recoverability-dependent rendering. Credential bodies never enter
 shared metadata. Shared Knowledge search uses an immutable-view RAM inverted
 index; host/project memory ranking scopes documents before scoring. Unicode
-accent-normalized terms, term frequency and inverse document frequency replace
-MySQL FULLTEXT ranking; ranking is deterministic but need not match old SQL scores.
+accent-normalized terms, term frequency and inverse document frequency give a
+deterministic ranking; MySQL keeps no search index.
 
 ## Quiet command and maintenance paths
 

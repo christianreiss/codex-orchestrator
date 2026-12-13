@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../../src/db/client.js';
 import { getTestDb } from '../helpers/test-db.js';
 import { AgentMessagingService } from '../../src/services/agent-messaging.js';
 import { createWorkflowCollaboration } from '../../src/services/agent-messaging/workflows.js';
 import { loadTestEnv, testKeyring } from '../helpers/test-keyring.js';
+import { connectNative, removeHost } from '../helpers/native-session.js';
+import { sqlOwner, type SqlOwner } from '../helpers/test-owner.js';
+import { realignOwnedControl } from '../../src/control-plane/streams/native-control.js';
 import { WorkflowsService } from '../../src/services/workflows.js';
 import { SettingsService } from '../../src/services/settings.js';
 import {
@@ -29,6 +32,7 @@ import type {
   WorkflowOperation,
   WorkflowCollaboration,
 } from '../../src/services/workflows/contract.js';
+import { sha256Hex } from '../../src/security/hash.js';
 const handle = await getTestDb();
 const document = (): WorkflowDocument => ({
   schema_version: 1,
@@ -75,14 +79,22 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
   const db = handle?.db as Database;
   const keyring = testKeyring();
   let service: WorkflowsService;
-  let hostId: number;
+  let hostId: number, hostAuthFingerprint: string;
   let a: WorkflowActor, b: WorkflowActor;
   const admin: WorkflowActor = { kind: 'admin', id: `workflow-test-${randomUUID()}` };
   const workflowIds: string[] = [],
     runIds: string[] = [],
     actorIds: string[] = [];
   let originalEnabled: string | null;
-  const settings = new SettingsService(db);
+  let owner: SqlOwner, settings: SettingsService;
+  const natives = new Map<string, Awaited<ReturnType<typeof connectNative>>>();
+  /** Changes rows outside the service; the owner reads them as after a restart. */
+  const store = async (write: Promise<unknown>) => { await write; await owner.sync(); };
+  /** The agent's own process connects, again after it was gone. */
+  const connect = async (session: string) => {
+    natives.get(session)?.detach();
+    natives.set(session, await connectNative(owner, session, natives.get(session)?.instance));
+  };
   const call = (op: WorkflowOperation, body: Record<string, unknown>, actor = a): Promise<Result> =>
     service.mutate(op, { client_request_id: randomUUID(), ...body }, actor);
   async function actor(engine: string) {
@@ -101,7 +113,7 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
       invocationKind: 'interactive',
       status: 'running',
       adapterCapabilities: { workflow_protocol_version: 2 },
-      hostAuthFingerprint: 'a'.repeat(64),
+      hostAuthFingerprint,
       bridgeTokenHash: 'b'.repeat(64),
       bridgeExpiresAt: '2099-01-01T00:00:00.000Z',
       startedAt: now,
@@ -123,6 +135,8 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
       createdAt: now,
       updatedAt: now,
     });
+    await owner.sync();
+    await connect(session);
     return {
       kind: 'agent' as const,
       protocol_version: 2,
@@ -162,7 +176,7 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
   }
   async function join(runId: string, who = b) {
     const now = new Date().toISOString();
-    await db.insert(workflowRunMembers).values({
+    await store(db.insert(workflowRunMembers).values({
       id: randomUUID(),
       runId,
       agentAddressId: who.address_id!,
@@ -172,8 +186,13 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
       actor: { ...who },
       createdAt: now,
       updatedAt: now,
-    });
+    }));
   }
+  const attempts = (runId: string) => db.select().from(workflowTaskAttempts).where(eq(workflowTaskAttempts.runId, runId));
+  /** The service with messaging attached; recovery always binds the given agent. */
+  const withCollaboration = (target = a) => new WorkflowsService({ db: owner.db, settings, keyring, collaboration: {
+    lock: async () => {}, resolveTarget: async () => target, syncGroup: async () => null, invite: async () => ({ message_id: randomUUID() }),
+  } });
   async function claim(runId: string, taskId: string, who = a, version = 1) {
     return call(
       'task_claim',
@@ -235,6 +254,8 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
     return { ...x, finish };
   }
   beforeAll(async () => {
+    owner = await sqlOwner(db);
+    settings = new SettingsService(owner.db);
     originalEnabled = await settings.getRaw('workflows_enabled');
     await settings.set('workflows_enabled', '1');
     const now = new Date().toISOString(),
@@ -248,10 +269,12 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
       createdAt: now,
       updatedAt: now,
     });
-    hostId = (await db.select().from(hosts).where(eq(hosts.fqdn, fqdn)))[0]!.id;
+    const host = (await db.select().from(hosts).where(eq(hosts.fqdn, fqdn)))[0]!;
+    hostId = host.id;
+    hostAuthFingerprint = sha256Hex(host.apiKey);
     a = await actor('codex');
     b = await actor('claude');
-    service = new WorkflowsService({ db, settings, keyring, publicBaseUrl: 'https://test.example' });
+    service = new WorkflowsService({ db: owner.db, settings, keyring, publicBaseUrl: 'https://test.example' });
   });
   afterAll(async () => {
     if (runIds.length) {
@@ -279,22 +302,20 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
           );
       }
     await db.delete(workflowMutations).where(eq(workflowMutations.actorKey, `admin:${admin.id}`));
-    if (actorIds.length) await db.delete(agentBusAddresses).where(inArray(agentBusAddresses.id, actorIds));
-    if (hostId) {
-      await db.delete(agentSessions).where(eq(agentSessions.hostId, hostId));
-      await db.delete(hosts).where(eq(hosts.id, hostId));
-    }
     await settings.set('workflows_enabled', originalEnabled ?? '0');
+    owner.close();
+    if (hostId) await removeHost(db, hostId);
     await handle!.pool.end();
   });
+  afterEach(() => vi.useRealTimers());
   it('reports messaging unavailability while keeping admin preparation and cancellation usable', async () => {
     const prior = await settings.getRaw('agent_messaging_enabled');
     await settings.set('agent_messaging_enabled', '0');
     const adminService = new WorkflowsService({
-      db,
+      db: owner.db,
       settings,
       keyring,
-      collaboration: createWorkflowCollaboration(new AgentMessagingService(db, loadTestEnv(), keyring)),
+      collaboration: createWorkflowCollaboration(new AgentMessagingService(owner.db, loadTestEnv(), keyring)),
     });
     try {
       expect(await adminService.state()).toMatchObject({
@@ -429,6 +450,9 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
     await db.update(agentBusAddresses).set({ bindingGeneration: generation }).where(eq(agentBusAddresses.id, reader.address_id!));
     await db.update(agentSessions).set({ bindingGeneration: generation }).where(eq(agentSessions.id, reader.session_id!));
     await db.update(workflowRunMembers).set({ bindingGeneration: generation }).where(and(eq(workflowRunMembers.runId, run.run_id), eq(workflowRunMembers.agentAddressId, reader.address_id!)));
+    await owner.sync();
+    await realignOwnedControl(owner.runtime, reader.session_id!, natives.get(reader.session_id!)!.instance);
+    await connect(reader.session_id!);
     const rebound = { ...reader, binding_generation: generation };
     await expect(claim(run.run_id, 'a', rebound)).rejects.toMatchObject({ code: 'workflow_knowledge_required' });
     await call('run_note', receipt, rebound);
@@ -476,7 +500,7 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
     };
     const created = (await service.mutate('run_create', request, a)) as Result;
     runIds.push(created.run_id);
-    service = new WorkflowsService({ db, settings, keyring, publicBaseUrl: 'https://test.example' });
+    service = new WorkflowsService({ db: owner.db, settings, keyring, publicBaseUrl: 'https://test.example' });
     expect(await service.mutate('run_create', request, a)).toEqual(created);
     const evaluation = {
       client_request_id: randomUUID(),
@@ -488,7 +512,7 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
       evaluation: { findings: [], lessons: [], decision: 'no_change', reason: 'No changes needed' },
     };
     const finalized = await service.mutate('run_evaluate', evaluation, a);
-    service = new WorkflowsService({ db, settings, keyring, publicBaseUrl: 'https://test.example' });
+    service = new WorkflowsService({ db: owner.db, settings, keyring, publicBaseUrl: 'https://test.example' });
     expect(await service.mutate('run_evaluate', evaluation, a)).toEqual(finalized);
   });
   it('validates outcome consistency and finalizes failed, partial and canceled runs', async () => {
@@ -635,64 +659,28 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
       { code: 'workflow_idempotency_conflict' },
     );
   });
-  it('projects expiry and reconciles using exactly the visible version', async () => {
+  it('holds the claim of a lost process, however long, until the coordinator removes that member', async () => {
     const { run } = await setup();
-    const c = await claim(run.run_id, 'a');
-    await db
-      .update(workflowRunTasks)
-      .set({ claimLeaseUntil: '2000-01-01T00:00:00.000Z' })
-      .where(and(eq(workflowRunTasks.runId, run.run_id), eq(workflowRunTasks.taskId, 'a')));
-    const expired = await service.taskDetail(run.run_id, 'a');
-    expect(expired.task.status).toBe('uncertain');
-    expect(expired.task.version).toBe(c.task.version + 1);
-    await expect(result(run.run_id, 'a', c)).rejects.toMatchObject({
-      code: 'workflow_task_version_conflict',
+    await join(run.run_id);
+    const c = await claim(run.run_id, 'a', b);
+    expect(c.task.claim).toMatchObject({ owner_address_id: b.address_id, recovery: false });
+    natives.get(b.session_id!)!.detach();
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 24 * 60 * 60_000 });
+    await call('run_note', { run_id: run.run_id, kind: 'note', text: 'The other agent is silent' });
+    expect((await service.taskDetail(run.run_id, 'a')).task).toMatchObject({
+      status: 'running', version: c.task.version, claim: { owner_address_id: b.address_id },
     });
-    const recovery = await call('task_claim', {
-      run_id: run.run_id,
-      task_id: 'a',
-      expected_task_version: expired.task.version,
-      action: 'reconcile',
-      stage: 'begin',
-      reason: 'Inspect old process',
+    await expect(result(run.run_id, 'a', c, b)).rejects.toMatchObject({ code: 'workflow_claim_lost' });
+    await expect(claim(run.run_id, 'a', a, c.task.version)).rejects.toMatchObject({ code: 'workflow_task_claimed' });
+    const removal = { client_request_id: randomUUID(), run_id: run.run_id, action: 'remove', target_address_id: b.address_id,
+      expected_run_version: run.version, coordinator_generation: 1, reason: 'Its host was shut down' };
+    await withCollaboration().mutate('membership', removal, a);
+    expect((await service.taskDetail(run.run_id, 'a')).task).toMatchObject({
+      status: 'uncertain', version: c.task.version + 1, claim: null, reason: 'Its host was shut down',
     });
-    expect(recovery.task.attempt_no).toBe(1);
-    await expect(
-      call('task_claim', {
-        run_id: run.run_id,
-        task_id: 'a',
-        expected_task_version: recovery.task.version,
-        action: 'reconcile',
-        stage: 'resolve',
-        resolution: 'safe_to_retry',
-        reason: 'Unknown',
-        claim_token: recovery.claim_token,
-        claim_generation: recovery.claim_generation,
-      }),
-    ).rejects.toMatchObject({ code: 'validation_failed' });
-    const resolved = await call('task_claim', {
-      run_id: run.run_id,
-      task_id: 'a',
-      expected_task_version: recovery.task.version,
-      action: 'reconcile',
-      stage: 'resolve',
-      resolution: 'safe_to_retry',
-      reason: 'Old process gone and target clean',
-      old_execution_stopped: true,
-      evidence: [evidence('stopped')],
-      execution_host: 'test',
-      claim_token: recovery.claim_token,
-      claim_generation: recovery.claim_generation,
-    });
-    const retry = await call('task_update', {
-      run_id: run.run_id,
-      task_id: 'a',
-      expected_task_version: resolved.task.version,
-      action: 'retry',
-      reason: 'Safe to retry',
-    });
-    const next = await claim(run.run_id, 'a', a, retry.task.version);
-    expect(next.task.attempt_no).toBe(2);
+    expect((await attempts(run.run_id)).map((t) => t.status)).toEqual(['uncertain']);
+    await connect(b.session_id!);
+    await expect(result(run.run_id, 'a', c, b)).rejects.toMatchObject({ code: 'workflow_member_required' });
   });
   it('does not let dependency claims, uninvited agents or wrong tokens mutate tasks', async () => {
     const { run } = await setup();
@@ -812,12 +800,12 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
       },
     };
     await expect(call('run_evaluate', req)).rejects.toMatchObject({ code: 'workflow_coordinator_lost' });
-    await db
+    await store(db
       .update(workflowRunMembers)
       .set({ status: 'left' })
       .where(
         and(eq(workflowRunMembers.runId, run.run_id), eq(workflowRunMembers.agentAddressId, a.address_id!)),
-      );
+      ));
     const done = await call('run_evaluate', { ...req, coordinator_generation: 2 }, b);
     expect(done.status).toBe('completed');
   });
@@ -856,7 +844,7 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
   });
   it('module disabled blocks new work but permits existing completion and evaluation', async () => {
     const { run, finish } = await successRun();
-    await service.setEnabled(false, admin, randomUUID());
+    await service.mutate('state', { enabled: false, client_request_id: randomUUID() }, admin);
     try {
       await expect(setup()).rejects.toMatchObject({ code: 'workflows_disabled' });
       const out = await call('run_evaluate', {
@@ -869,7 +857,7 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
       });
       expect(out.status).toBe('completed');
     } finally {
-      await service.setEnabled(true, admin, randomUUID());
+      await service.mutate('state', { enabled: true, client_request_id: randomUUID() }, admin);
     }
   });
   it('rechecks binding before idempotent claim replay', async () => {
@@ -882,19 +870,19 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
       action: 'acquire',
     };
     await service.mutate('task_claim', req, a);
-    await db
+    await store(db
       .update(agentBusAddresses)
       .set({ bindingGeneration: 2 })
-      .where(eq(agentBusAddresses.id, a.address_id!));
+      .where(eq(agentBusAddresses.id, a.address_id!)));
     try {
       await expect(service.mutate('task_claim', req, a)).rejects.toMatchObject({
         code: 'workflow_binding_changed',
       });
     } finally {
-      await db
+      await store(db
         .update(agentBusAddresses)
         .set({ bindingGeneration: 1 })
-        .where(eq(agentBusAddresses.id, a.address_id!));
+        .where(eq(agentBusAddresses.id, a.address_id!)));
     }
   });
   it('discovers earlier bindings without inheriting membership or claim authority', async () => {
@@ -908,8 +896,10 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
       .update(agentBusAddresses)
       .set({ currentSessionId: resumed.session_id, bindingGeneration: 2 })
       .where(eq(agentBusAddresses.id, a.address_id!));
+    await owner.sync();
+    await connect(resumed.session_id);
     const collaborative = new WorkflowsService({
-      db,
+      db: owner.db,
       settings,
       keyring,
       collaboration: {
@@ -966,13 +956,11 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
       await expect(collaborative.mutate('run_control', recovery, admin)).rejects.toMatchObject({
         code: 'workflow_member_has_claims',
       });
-      await db
-        .update(workflowRunTasks)
-        .set({ claimLeaseUntil: '2000-01-01T00:00:00.000Z' })
-        .where(and(eq(workflowRunTasks.runId, run.run_id), eq(workflowRunTasks.taskId, 'b')));
-      const expired = await service.runCurrent(resumed);
-      expect(expired.stale_claims.find((t) => t.run_id === run.run_id)?.status).toBe('uncertain');
-      await collaborative.mutate('run_control', recovery, admin);
+      // Once the old process is gone its task is uncertain, not free and not done.
+      natives.get(a.session_id!)!.detach();
+      await collaborative.mutate('run_control', { ...recovery, client_request_id: randomUUID() }, admin);
+      const settled = (await service.runGet(run.run_id)) as Result;
+      expect(settled.tasks.find((t: Result) => t.task_id === 'b')).toMatchObject({ status: 'uncertain', claim: null });
       const recovered = await service.runCurrent(resumed);
       expect(recovered.stale_memberships.some((r) => r.run_id === run.run_id)).toBe(false);
       expect(recovered.stale_claims.some((t) => t.run_id === run.run_id)).toBe(false);
@@ -991,6 +979,8 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
         .update(agentBusAddresses)
         .set({ currentSessionId: a.session_id, bindingGeneration: 1 })
         .where(eq(agentBusAddresses.id, a.address_id!));
+      await owner.sync();
+      await connect(a.session_id!);
     }
   });
   it('prepared cancellation remains evaluation-pending and archive retains history', async () => {
@@ -1217,7 +1207,7 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
         communication_url: '/admin/agents',
       }),
     };
-    const collaborative = new WorkflowsService({ db, settings, keyring, collaboration: hook });
+    const collaborative = new WorkflowsService({ db: owner.db, settings, keyring, collaboration: hook });
     const { w, run } = await setup();
     const invited = (await collaborative.mutate(
       'invite',
@@ -1378,7 +1368,7 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
     const { run } = await setup(document(), false);
     await expect(call('run_control', { run_id: run.run_id, expected_run_version: run.version, action: 'configure',
       questions: [{ id: 'x', question: 'One?' }, { id: 'x', question: 'Two?' }] })).rejects.toMatchObject({ code: 'validation_failed' });
-    const recovery = new WorkflowsService({ db, settings, keyring, collaboration: {
+    const recovery = new WorkflowsService({ db: owner.db, settings, keyring, collaboration: {
       lock: async () => {}, resolveTarget: async () => a, syncGroup: async () => null, invite: async () => ({ message_id: randomUUID() }),
     } });
     const r = await recovery.mutate('run_control', { client_request_id: randomUUID(), run_id: run.run_id,
@@ -1388,14 +1378,14 @@ describe.skipIf(!handle)('durable workflows on real MySQL', { timeout: 30000 }, 
   });
   it('allows historical runs to drain with protocol 1 while fencing new preparation participation', async () => {
     const { run, w } = await setup();
-    await db.update(agentSessions).set({ adapterCapabilities: { workflow_protocol_version: 1 } }).where(eq(agentSessions.id, a.session_id!));
+    await store(db.update(agentSessions).set({ adapterCapabilities: { workflow_protocol_version: 1 } }).where(eq(agentSessions.id, a.session_id!)));
     try {
       await expect(call('run_create', { workflow_id: w.workflow_id, title: 'Old client' })).rejects.toMatchObject({ code: 'workflow_wrapper_outdated' });
       await expect(claim(run.run_id, 'a')).rejects.toMatchObject({ code: 'workflow_wrapper_outdated' });
-      await db.update(workflowRuns).set({ preparation: null }).where(eq(workflowRuns.id, run.run_id));
+      await store(db.update(workflowRuns).set({ preparation: null }).where(eq(workflowRuns.id, run.run_id)));
       expect((await claim(run.run_id, 'a')).task.status).toBe('running');
     } finally {
-      await db.update(agentSessions).set({ adapterCapabilities: { workflow_protocol_version: 2 } }).where(eq(agentSessions.id, a.session_id!));
+      await store(db.update(agentSessions).set({ adapterCapabilities: { workflow_protocol_version: 2 } }).where(eq(agentSessions.id, a.session_id!)));
     }
   });
   it('keeps the confirmed request in the final report', async () => {

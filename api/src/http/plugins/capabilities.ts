@@ -22,7 +22,7 @@
 import fp from 'fastify-plugin';
 import type { FastifyInstance, FastifyRequest, preHandlerHookHandler } from 'fastify';
 import { ForbiddenError, UnauthorizedError } from '../errors.js';
-import { capabilitiesForRole, roleHasCapability, type Capability } from '../../security/capabilities.js';
+import { roleHasCapability, type Capability } from '../../security/capabilities.js';
 import {
   DEFAULT_AUTHORIZATION_MODE,
   isAlwaysEnforced,
@@ -327,9 +327,4 @@ export function makeCapabilitiesPlugin(options: CapabilitiesPluginOptions = {}) 
     },
     { name: 'capabilities', dependencies: ['auth-admin'] },
   );
-}
-
-/** The capabilities to report to a signed-in console. */
-export function effectiveCapabilities(role: string): readonly Capability[] {
-  return capabilitiesForRole(role);
 }

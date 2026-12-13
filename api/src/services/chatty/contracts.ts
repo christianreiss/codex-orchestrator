@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { sha256Hex } from '../../security/hash.js';
 
 export const CHATTY_PROTOCOL = 1;
 /** History bound (operator decision 2026-11-29): the newest 50 archived conversations per admin, each kept 90 days after its last activity. */
@@ -112,9 +112,7 @@ export function signature(value: unknown): string {
               .map(([k, val]) => [k, stable(val)]),
           )
         : v;
-  return createHash('sha256')
-    .update(JSON.stringify(stable(value)))
-    .digest('hex');
+  return sha256Hex(JSON.stringify(stable(value)));
 }
 
 /** Never put credential-shaped fields into model context or chat events. */

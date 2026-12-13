@@ -20,6 +20,7 @@ import type { ClaudeModelsService } from '../../../src/services/claude-models.js
 import { CLAUDE_MODEL_LINES, CLAUDE_SUPPORTED_MODELS } from '../../../src/services/claude-models.js';
 import { createRunnerClaudeAdapter } from '../../../src/services/adapters/runner-claude.js';
 import { runnerWebSearchFixture } from '../../helpers/web-search-fixtures.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
 /**
  * Integration tests for /anthropic/v1/*. The Phase 2.8 routes are registered
@@ -70,7 +71,6 @@ function stubKeyResolver(): ClaudeKeyResolver {
   }
 
   return {
-    resolve,
     preHandler: async (req) => {
       req.claudeApiKey = await resolve(req);
     },
@@ -196,7 +196,7 @@ async function buildApp(opts: {
   await registerAnthropicCompatRoutes(
     app,
     {
-      db: {} as never,
+      db: memoryOwner().db,
       env: {} as never,
       keyring: {} as never,
     },

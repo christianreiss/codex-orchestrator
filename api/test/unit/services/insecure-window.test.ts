@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createDbFake } from '../../helpers/db-fake.js';
+import { storedRow } from '../../helpers/owner-rows.js';
+import { admissionInterestAt } from '../../../src/control-plane/state/admission-interest.js';
+import { requireOwnerRuntime } from '../../../src/control-plane/state/runtime.js';
 import {
   hosts,
   insecureAuthRequests,
@@ -15,15 +18,15 @@ function env(): Env {
 }
 
 function insecureHost(overrides: Partial<Host> = {}): Host {
-  return {
+  return storedRow(hosts, {
     id: 42,
     fqdn: 'stale.example.com',
+    apiKey: 'window-host-key',
+    status: 'active',
     secure: 0,
-    insecureEnabledUntil: null,
-    insecureGraceUntil: null,
     insecureWindowMinutes: 10,
     ...overrides,
-  } as Host;
+  });
 }
 
 /** A `versions` row holding the fleet-window deadline, `offsetMs` from now. */
@@ -44,7 +47,7 @@ describe('createInsecureWindowService', () => {
     const db = createDbFake(tables);
     const svc = createInsecureWindowService({ db: db as never, env: env() });
 
-    await expect(svc.enforce(host, 'store')).resolves.toBe(host);
+    await expect(svc.enforce(host, 'store')).resolves.toMatchObject({ id: 42, insecureEnabledUntil: host.insecureEnabledUntil });
     expect(db.updates).toHaveLength(0);
   });
 
@@ -111,21 +114,35 @@ describe('createInsecureWindowService', () => {
       const tables = new Map<unknown, Record<string, unknown>[]>();
       tables.set(hosts, [insecureHost() as unknown as Record<string, unknown>]);
       tables.set(insecureAuthRequests, [
-        { id: 1, hostId: 42, status: 'pending', requestIp: null, requestedAt, resolvedAt: null, updatedAt },
+        { id: 1, hostId: 42, status: 'pending', requestIp: null, requestedAt, resolvedAt: null, updatedAt, engine: 'codex' },
       ]);
       const db = createDbFake(tables);
       return { db, svc: createInsecureWindowService({ db: db as never, env: env() }) };
     }
 
-    it('stamps updated_at and the caller IP while a wrapper keeps polling', async () => {
+    it('remembers a polling wrapper in memory and leaves the stored request alone', async () => {
       const { db, svc } = withPending({ requestedMs: 10_000, seenMs: 5_000 });
 
       await expect(svc.enforce(insecureHost(), 'retrieve', '10.1.2.3')).rejects.toMatchObject({
         code: 'insecure_pending',
       });
-      const row = db.tables.get(insecureAuthRequests)?.[0];
-      expect(row).toMatchObject({ status: 'pending', requestIp: '10.1.2.3' });
-      expect(Date.now() - new Date(String(row?.updatedAt)).getTime()).toBeLessThan(2_000);
+      expect(Date.now() - admissionInterestAt(requireOwnerRuntime(db), 1)!).toBeLessThan(2_000);
+      expect(db.tables.get(insecureAuthRequests)).toMatchObject([{ id: 1, status: 'pending', requestIp: null }]);
+      expect(db.updates).toEqual([]);
+    });
+
+    it('keeps a request alive past the heartbeat limit of its stored row while the wrapper polls', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        const { db, svc } = withPending({ requestedMs: 10_000, seenMs: 5_000 });
+        for (let polls = 0; polls < 5; polls += 1) {
+          vi.setSystemTime(Date.now() + 20_000);
+          await expect(svc.enforce(insecureHost(), 'retrieve')).rejects.toMatchObject({ code: 'insecure_pending' });
+        }
+        expect(db.tables.get(insecureAuthRequests)).toMatchObject([{ id: 1, status: 'pending' }]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('expires an abandoned request without a cooldown and opens a fresh one', async () => {
@@ -251,13 +268,14 @@ describe('createInsecureWindowService', () => {
   });
 
   describe('the grace period', () => {
-    it('clamps INSECURE_GRACE_MINUTES to the 480 minute window ceiling when opening a window', async () => {
+    it('clamps INSECURE_GRACE_MINUTES to the 480 minute window ceiling when a call slides the window', async () => {
       const tables = new Map<unknown, Record<string, unknown>[]>();
-      tables.set(hosts, [insecureHost() as unknown as Record<string, unknown>]);
+      const host = insecureHost({ insecureEnabledUntil: new Date(Date.now() + 60_000) });
+      tables.set(hosts, [host as unknown as Record<string, unknown>]);
       const db = createDbFake(tables);
       const svc = createInsecureWindowService({ db: db as never, env: { INSECURE_GRACE_MINUTES: 100_000 } as Env });
 
-      await svc.openInitial(42, 10);
+      await svc.enforce(host, 'retrieve');
 
       const set = db.updates[0]!.set as { insecureEnabledUntil: Date; insecureGraceUntil: Date };
       expect(set.insecureGraceUntil.getTime() - set.insecureEnabledUntil.getTime()).toBe(480 * 60_000);

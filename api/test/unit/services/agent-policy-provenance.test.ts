@@ -5,6 +5,7 @@
  * them disagree loudly — the highlights would just quietly stop appearing. These
  * tests are what makes that disagreement fail out loud instead.
  */
+import { presetLevels } from '../../helpers/security-presets.js';
 import { describe, expect, it } from 'vitest';
 import {
   AGENT_POLICY_MODULE_IDS,
@@ -15,7 +16,6 @@ import {
 import { renderManagedAgentFeatures } from '../../../src/services/managed-agents-features.js';
 import {
   axisPolicySections,
-  presetLevels,
   renderSecurityPolicyMarkdown,
   SECURITY_AXIS_IDS,
   type SecurityLevels,

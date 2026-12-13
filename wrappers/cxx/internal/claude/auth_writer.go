@@ -105,17 +105,6 @@ func ReadAuth() (json.RawMessage, error) {
 	return snap.Raw, nil
 }
 
-// ReadAuthForUpload returns a server-store-ready copy of the authoritative
-// credentials. It persists only digest-bound generation metadata; the native
-// credential file changes only after the server accepts canonical auth.
-func ReadAuthForUpload() (json.RawMessage, string, error) {
-	snap, err := ReadAuthSnapshot(true)
-	if err != nil {
-		return nil, "", err
-	}
-	return snap.Upload, snap.Path, nil
-}
-
 // ReadAuthForUploadSnapshot returns upload bytes and the exact native-file
 // generation they came from, then releases its short auth lock. Candidate
 // stores that must order against logout use BeginAuthUploadState or
@@ -156,25 +145,6 @@ func ReadAuthForRetrieveSnapshotContext(ctx context.Context) (AuthSnapshot, erro
 		return snap, nil
 	}
 	return readAuthSnapshotLocked(paths, true)
-}
-
-// ReadAuthForUploadState atomically snapshots the stabilized native upload and
-// the exact logout marker bytes used by an explicit store operation.
-func ReadAuthForUploadState() (AuthSnapshot, LogoutIntentGeneration, error) {
-	paths, unlock, err := lockAuthFiles()
-	if err != nil {
-		return AuthSnapshot{}, LogoutIntentGeneration{}, err
-	}
-	defer unlock()
-	snap, err := readAuthSnapshotLocked(paths, true)
-	if err != nil {
-		return AuthSnapshot{}, LogoutIntentGeneration{}, err
-	}
-	intent, err := logoutIntentGenerationAt(paths.logout)
-	if err != nil {
-		return AuthSnapshot{}, LogoutIntentGeneration{}, err
-	}
-	return snap, intent, nil
 }
 
 // BeginAuthUploadState takes a linearizable auth+logout-intent snapshot for an
@@ -414,26 +384,6 @@ func readNative(path string) ([]byte, os.FileInfo, error) {
 	return raw, info, nil
 }
 
-func WriteAuth(payload json.RawMessage) error {
-	_, err := writeAuth(payload, "", nil, false, false)
-	return err
-}
-
-// WriteAuthIfCurrent applies server-returned auth when the authoritative local
-// generation still matches what the request used. On a mismatch, it may also
-// advance a prior wrapper-materialized canonical generation when the incoming
-// stable last_refresh is strictly newer. Raw native logins never have that
-// canonical provenance and therefore still win response-order races.
-func WriteAuthIfCurrent(payload json.RawMessage, expected AuthGeneration) (bool, error) {
-	return writeAuth(payload, "", &expected, false, false)
-}
-
-// WriteAuthIfCurrentWithDigest is WriteAuthIfCurrent plus the API's canonical
-// digest, which is persisted only for the matching native generation.
-func WriteAuthIfCurrentWithDigest(payload json.RawMessage, canonicalDigest string, expected AuthGeneration) (bool, error) {
-	return writeAuth(payload, canonicalDigest, &expected, false, false)
-}
-
 // WriteVerifiedServerAuthIfCurrentWithDigest applies a server canonical only
 // when its runner verification is explicit. Unlike the generic generation-CAS
 // writer, it may recover an explicit logout, but solely with native credentials
@@ -449,7 +399,8 @@ func WriteVerifiedServerAuthIfCurrentWithDigest(
 	if !strings.EqualFold(strings.TrimSpace(verificationState), "verified") {
 		return false, nil
 	}
-	return writeAuth(payload, canonicalDigest, &expected, true, false)
+	_, applied, err := writeAuthContext(context.Background(), payload, canonicalDigest, expected, true, false)
+	return applied, err
 }
 
 // WriteSessionAuthIfCurrentWithDigest adopts a verified canonical during an
@@ -459,7 +410,7 @@ func WriteSessionAuthIfCurrentWithDigest(ctx context.Context, payload json.RawMe
 	if !expected.Exists || !strings.EqualFold(strings.TrimSpace(verificationState), "verified") {
 		return AuthGeneration{}, false, nil
 	}
-	return writeAuthContext(ctx, payload, canonicalDigest, &expected, false, true)
+	return writeAuthContext(ctx, payload, canonicalDigest, expected, false, true)
 }
 
 // AdoptAuthForExplicitRecovery is used only by the deliberate recovery command.
@@ -469,7 +420,7 @@ func AdoptAuthForExplicitRecovery(ctx context.Context, payload json.RawMessage, 
 	if !expected.Exists || !strings.EqualFold(strings.TrimSpace(verificationState), "verified") || !validDigest(canonicalDigest) {
 		return AuthGeneration{}, false, errors.New("explicit recovery requires existing auth and a verified canonical digest")
 	}
-	return writeAuthContext(ctx, payload, canonicalDigest, &expected, false, true, true)
+	return writeAuthContext(ctx, payload, canonicalDigest, expected, false, true, true)
 }
 
 // AcknowledgeAuthGeneration binds an accepted upload to its canonical digest
@@ -509,12 +460,7 @@ func AcknowledgeAuthGeneration(ctx context.Context, expected AuthGeneration, can
 	return true, atomicWriteLocked(paths.generation, raw, 0o600)
 }
 
-func writeAuth(payload json.RawMessage, canonicalDigest string, expected *AuthGeneration, allowLogoutRecovery, strictExpected bool) (bool, error) {
-	_, applied, err := writeAuthContext(context.Background(), payload, canonicalDigest, expected, allowLogoutRecovery, strictExpected)
-	return applied, err
-}
-
-func writeAuthContext(ctx context.Context, payload json.RawMessage, canonicalDigest string, expected *AuthGeneration, allowLogoutRecovery, strictExpected bool, requireIdle ...bool) (AuthGeneration, bool, error) {
+func writeAuthContext(ctx context.Context, payload json.RawMessage, canonicalDigest string, expected AuthGeneration, allowLogoutRecovery, strictExpected bool, requireIdle ...bool) (AuthGeneration, bool, error) {
 	if len(payload) == 0 {
 		return AuthGeneration{}, false, errors.New("empty auth payload")
 	}
@@ -538,7 +484,7 @@ func writeAuthContext(ctx context.Context, payload json.RawMessage, canonicalDig
 	}
 	defer unlock()
 	var childLease *authChildLease
-	if expected == nil || (len(requireIdle) > 0 && requireIdle[0]) {
+	if len(requireIdle) > 0 && requireIdle[0] {
 		childLease, err = tryAcquireAuthChildWriter()
 		if err != nil {
 			return AuthGeneration{}, false, err
@@ -551,32 +497,27 @@ func writeAuthContext(ctx context.Context, payload json.RawMessage, canonicalDig
 	if err != nil {
 		return AuthGeneration{}, false, err
 	}
-	commitExpected := expected
-	if expected != nil {
-		intent, err := logoutIntentGenerationAt(paths.logout)
-		if err != nil {
-			return AuthGeneration{}, false, err
+	intent, err := logoutIntentGenerationAt(paths.logout)
+	if err != nil {
+		return AuthGeneration{}, false, err
+	}
+	if intent.Exists {
+		incomingNativeDigest := digestBytes(toWrite)
+		if !allowLogoutRecovery || !validDigest(intent.PreviousDigest) || incomingNativeDigest == intent.PreviousDigest || (intent.PreviousAccountDigest != "" && accountDigest(toWrite) == intent.PreviousAccountDigest) {
+			return AuthGeneration{}, false, nil
 		}
-		if intent.Exists {
-			incomingNativeDigest := digestBytes(toWrite)
-			if !allowLogoutRecovery || !validDigest(intent.PreviousDigest) || incomingNativeDigest == intent.PreviousDigest || (intent.PreviousAccountDigest != "" && accountDigest(toWrite) == intent.PreviousAccountDigest) {
-				return AuthGeneration{}, false, nil
-			}
+	}
+	if current != expected {
+		if strictExpected {
+			return AuthGeneration{}, false, nil
 		}
-		if current != *expected {
-			if strictExpected {
-				return AuthGeneration{}, false, nil
-			}
-			state := readGenerationState(paths.generation)
-			if state.Digest != current.Digest || !validDigest(state.CanonicalDigest) || !refreshStrictlyAfter(incomingStamp, state.LastRefresh) {
-				return AuthGeneration{}, false, nil
-			}
-			// Another response for the same request generation committed first.
-			// Advance only from that exact wrapper-materialized native generation;
-			// commitAuthPairLocked re-checks it after staging to protect a raw login.
-			permitted := current
-			commitExpected = &permitted
+		state := readGenerationState(paths.generation)
+		if state.Digest != current.Digest || !validDigest(state.CanonicalDigest) || !refreshStrictlyAfter(incomingStamp, state.LastRefresh) {
+			return AuthGeneration{}, false, nil
 		}
+		// Another response for the same request generation committed first.
+		// Advance only from that exact wrapper-materialized native generation;
+		// commitAuthPairLocked re-checks it after staging to protect a raw login.
 	}
 
 	if current.Exists {
@@ -591,11 +532,6 @@ func writeAuthContext(ctx context.Context, payload json.RawMessage, canonicalDig
 		if err != nil {
 			return AuthGeneration{}, false, err
 		}
-		// Even unconditional writes must protect extras changed while staging.
-		if commitExpected == nil {
-			observed := current
-			commitExpected = &observed
-		}
 	}
 	stamp := incomingStamp
 	if stamp == "" {
@@ -609,7 +545,7 @@ func writeAuthContext(ctx context.Context, payload json.RawMessage, canonicalDig
 	if err != nil {
 		return AuthGeneration{}, false, err
 	}
-	applied, err := commitAuthPairLocked(paths, toWrite, stateRaw, commitExpected)
+	applied, err := commitAuthPairLocked(paths, toWrite, stateRaw, current)
 	if err != nil {
 		return AuthGeneration{}, false, err
 	}
@@ -1035,7 +971,7 @@ func readGenerationState(path string) generationState {
 // first, and commits the authoritative native file last. Once ~/.claude
 // changes, the wrapper-owned companion is already in sync. A crash before the
 // final rename can only leave ignored sidecar state.
-func commitAuthPairLocked(paths authFileSet, native, state []byte, expected *AuthGeneration) (bool, error) {
+func commitAuthPairLocked(paths authFileSet, native, state []byte, expected AuthGeneration) (bool, error) {
 	claudeTmp, err := stageFile(paths.claude, native, 0o600)
 	if err != nil {
 		return false, err
@@ -1058,14 +994,12 @@ func commitAuthPairLocked(paths authFileSet, native, state []byte, expected *Aut
 	// which cannot honor the wrapper lock, to mint a new login. Re-check at the
 	// native commit point so that generation wins too; stale companion state is
 	// harmless because readers bind it to the native digest.
-	if expected != nil {
-		current, err := generationAt(paths.claude)
-		if err != nil {
-			return false, err
-		}
-		if current != *expected {
-			return false, nil
-		}
+	current, err := generationAt(paths.claude)
+	if err != nil {
+		return false, err
+	}
+	if current != expected {
+		return false, nil
 	}
 	if err := commitStaged(claudeTmp, paths.claude); err != nil {
 		return false, err
@@ -1140,7 +1074,7 @@ func syncDir(dir string) error {
 
 // WriteAssignedAccountIfCurrent uses strict CAS and holds an idle-child lease for account switches.
 func WriteAssignedAccountIfCurrent(payload json.RawMessage, digest string, expected AuthGeneration, switching bool) (bool, error) {
-	_, wrote, err := writeAuthContext(context.Background(), payload, digest, &expected, false, true, switching)
+	_, wrote, err := writeAuthContext(context.Background(), payload, digest, expected, false, true, switching)
 	return wrote, err
 }
 
@@ -1164,5 +1098,5 @@ func WriteSwitchedAccountIfCurrent(ctx context.Context, payload json.RawMessage,
 	if !expected.Exists || !strings.EqualFold(strings.TrimSpace(verificationState), "verified") {
 		return AuthGeneration{}, false, nil
 	}
-	return writeAuthContext(ctx, payload, canonicalDigest, &expected, false, true)
+	return writeAuthContext(ctx, payload, canonicalDigest, expected, false, true)
 }

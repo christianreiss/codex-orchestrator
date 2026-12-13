@@ -1,6 +1,5 @@
 import { resumeNativeFixture } from './helpers/native-resume.js';
 import { mutateOwnerState } from '../src/control-plane/state/runtime.js';
-import { captureLegacyDrainManifest, LegacyDrainRegistry } from '../src/control-plane/legacy-drain.js';
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../src/db/schema.js';
@@ -21,14 +20,14 @@ import { bindOwnerRuntime, type OwnerRuntime } from '../src/control-plane/state/
 import { AgentCoordination } from '../src/services/agent-coordination/index.js';
 import { discoverOwnedAddresses } from '../src/services/agent-messaging/owned-discovery.js';
 import type { AgentMessagingService } from '../src/services/agent-messaging.js';
-import { sha256 } from '../src/security/hash.js';
 import { decrypt } from '../src/security/secret-box.js';
-import { createDbFake } from './helpers/db-fake.js';
+import { createBareDbFake } from './helpers/db-fake.js';
 import Fastify from 'fastify';
 import { envelopePlugin } from '../src/http/plugins/envelope.js';
 import { registerAgentMessagingRoutes } from '../src/routes/agent-messaging/index.js';
 import type { RouteContext } from '../src/routes/index.js';
 import { loadTestEnv, testKeyring } from './helpers/test-keyring.js';
+import { sha256Hex } from '../src/security/hash.js';
 
 const closers: Array<() => void> = [];
 afterEach(() => {
@@ -77,8 +76,8 @@ function setup(beforeCommit: () => Promise<void> = async () => {}, peerCount = 0
         workspace: null,
         launchName: 'Fixture',
         bindingGeneration: 1,
-        bridgeTokenHash: sha256(token),
-        hostAuthFingerprint: sha256(key),
+        bridgeTokenHash: sha256Hex(token),
+        hostAuthFingerprint: sha256Hex(key),
         bridgeExpiresAt: '2099-01-01T00:00:00Z',
         heartbeatAt: now,
         endedAt: null,
@@ -95,8 +94,8 @@ function setup(beforeCommit: () => Promise<void> = async () => {}, peerCount = 0
         workspace: null,
         launchName: peer.name,
         bindingGeneration: 1,
-        bridgeTokenHash: sha256(peer.token),
-        hostAuthFingerprint: sha256(key),
+        bridgeTokenHash: sha256Hex(peer.token),
+        hostAuthFingerprint: sha256Hex(key),
         bridgeExpiresAt: '2099-01-01T00:00:00Z',
         endedAt: null,
         upstreamSessionId: null,
@@ -128,7 +127,7 @@ function setup(beforeCommit: () => Promise<void> = async () => {}, peerCount = 0
       },
     ],
   };
-  const fake = createDbFake(
+  const fake = createBareDbFake(
     new Map(
       Object.entries(seed).map(([name, rows]) => [
         (schema as unknown as Record<string, unknown>)[name],
@@ -674,7 +673,7 @@ describe('waiting claim queue', () => {
     // Reading never renews or moves a foreign claim.
     await expect(h.service.claims.status(h.sessionId, h.token, { claim_id: waiting.id, renew: true })).rejects.toThrow();
     // A room peer reads exactly what agent_context_get already shows it, minus the owner's proof.
-    const context = await h.service.context(c!.id, c!.token) as { claims: Array<{ id: string; session_id: string }> };
+    const context = await h.service.context(c!.id, c!.token);
     expect(context.claims).toEqual(expect.arrayContaining([expect.objectContaining({ id: first.id, session_id: h.sessionId })]));
     expect(await h.service.claims.status(c!.id, c!.token, { claim_id: first.id })).toMatchObject({ owned: false, owner_name: 'Fixture' });
     expect(h.state.snapshot().claims.get(waiting.id)).toMatchObject({ sessionId: b!.id, state: 'waiting' });
@@ -740,73 +739,6 @@ describe('waiting claim queue', () => {
     expect(refused[0]).toContain('Reason: slot reassigned');
   });
 });
-
-describe('captured timed claim drain', () => {
-  async function legacy(captured = true) {
-    const h = setup();
-    const acquired = await h.service.claims.acquire(h.sessionId,h.token,{client_request_id:randomUUID(),purpose:'cutover operation',resources:[{kind:'path',host_id:1,path:'/repo'}]});
-    const edit = (apply: (draft: ReturnType<typeof h.state.begin>) => void) => {
-      const draft=h.state.begin(); apply(draft); const revision=h.state.revision();
-      h.state.publish(draft.seal({...revision,sequence:revision.sequence+1n}));
-    };
-    edit(draft => {
-      const claim=draft.table('agentResourceClaims').get(acquired.id)!;
-      draft.upsert('agentResourceClaims',{...claim,ownershipMode:'timed',nativeInstanceId:null,expiresAt:new Date(Date.now()+60000).toISOString()});
-      draft.upsert('agentNativeControls',{sessionId:h.sessionId,instanceId:h.instance,bindingGeneration:1,status:'ready',updatedAt:new Date().toISOString(),requestId:null,clientMessageId:null,actorId:null});
-    });
-    const manifest=captureLegacyDrainManifest(h.state.snapshot(),Date.now(),{resourceClaimIds:captured?[acquired.id]:[],gitRegistrationIds:[]});
-    edit(draft=>draft.upsert('agentResourceClaims',{...draft.table('agentResourceClaims').get(acquired.id)!,state:'uncertain',uncertaintyReason:'owner_restart'}));
-    h.live.detach();
-    const registry=new LegacyDrainRegistry(h.owner,manifest,{session:60000,relay:60000});closers.push(()=>registry.close());
-    return {...h,acquired,edit,registry};
-  }
-  it('recovers only the captured grant and answers subsequent renewals without writes',async()=>{
-    const h=await legacy();
-    const before=h.state.snapshot().claims.get(h.acquired.id)!;
-    const recovered=await h.service.claims.status(h.sessionId,h.token,{claim_id:before.id,renew:true});
-    expect(recovered).toMatchObject({state:'active',ownership_mode:'timed',presence_source:'legacy_drain'});
-    expect(recovered.expires_at).not.toBeNull();
-    const command=vi.spyOn(h.owner,'execute');
-    for(let n=0;n<5;n++)await h.service.claims.status(h.sessionId,h.token,{claim_id:before.id,renew:true});
-    expect(command).not.toHaveBeenCalled();expect(h.select).not.toHaveBeenCalled();
-    expect(h.state.snapshot().claims.get(before.id)?.expiresAt).toBe(before.expiresAt);
-    await expect(h.service.claims.acquire(h.sessionId,h.token,{client_request_id:randomUUID(),purpose:'new legacy claim',resources:[{kind:'path',host_id:1,path:'/other'}]})).rejects.toThrow();
-    await h.service.claims.release(h.sessionId,h.token,{claim_id:before.id,outcome:'completed',reason:'operation ended'});
-    expect(h.state.snapshot().claims.get(before.id)?.state).toBe('released');
-  });
-  it('recovers a captured operation after backup exceeds the old grant TTL using fresh exact-process proof',async()=>{
-    const h=await legacy(),before=h.state.snapshot().claims.get(h.acquired.id)!;
-    const clock=vi.spyOn(Date,'now').mockReturnValue(Date.now()+120000);
-    try {
-      await expect(h.service.claims.status(h.sessionId,h.token,{claim_id:before.id,renew:true})).rejects.toThrow();
-      h.registry.renew('session',h.sessionId,h.token,{instanceId:h.instance});
-      const result=await h.service.claims.status(h.sessionId,h.token,{claim_id:before.id,renew:true});
-      expect(result.state).toBe('active');expect(Date.parse(result.expires_at!)).toBeGreaterThan(Date.now());
-      expect(h.state.snapshot().claims.get(before.id)?.expiresAt).toBe(before.expiresAt);
-      expect(h.state.snapshot().claims.get(before.id)?.ownershipMode).toBe('timed');
-    } finally { clock.mockRestore(); }
-  });
-  it('does not renew an unknown outcome or survive host revocation',async()=>{
-    const h=await legacy();
-    h.edit(draft=>draft.upsert('agentResourceClaims',{...draft.table('agentResourceClaims').get(h.acquired.id)!,uncertaintyReason:'reported_unknown'}));
-    await expect(h.service.claims.status(h.sessionId,h.token,{claim_id:h.acquired.id,renew:true})).rejects.toThrow();
-    expect(h.state.snapshot().claims.get(h.acquired.id)?.state).toBe('uncertain');
-    const revoked=await legacy();
-    revoked.edit(draft=>draft.upsert('hosts',{...draft.table('hosts').get(1)!,authFingerprint:'revoked'}));
-    await expect(revoked.service.claims.status(revoked.sessionId,revoked.token,{claim_id:revoked.acquired.id,renew:true})).rejects.toThrow();
-  });
-  it('keeps uncaptured uncertain grants excluded and rejects a changed native instance',async()=>{
-    const absent=await legacy(false);
-    await expect(absent.service.claims.status(absent.sessionId,absent.token,{claim_id:absent.acquired.id,renew:true})).rejects.toThrow();
-    expect(absent.state.snapshot().claims.get(absent.acquired.id)?.state).toBe('uncertain');
-    const h=await legacy();
-    h.edit(draft=>draft.upsert('agentNativeControls',{...draft.table('agentNativeControls').get(h.sessionId)!,instanceId:randomUUID()}));
-    await expect(h.service.claims.status(h.sessionId,h.token,{claim_id:h.acquired.id,renew:true})).rejects.toThrow();
-    await expect(h.service.claims.release(h.sessionId,h.token,{claim_id:h.acquired.id,outcome:'completed',reason:'not original process'})).rejects.toThrow();
-    expect(h.state.snapshot().claims.get(h.acquired.id)?.state).toBe('uncertain');
-  });
-});
-
 
 describe('explicit same-transcript claim continuation', () => {
   it('rejects attachment replacement while recovery persistence is in flight', async () => {

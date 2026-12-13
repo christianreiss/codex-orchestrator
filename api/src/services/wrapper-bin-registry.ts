@@ -1,38 +1,23 @@
-import { stat, readdir, readFile } from 'node:fs/promises';
+import { stat, readFile } from 'node:fs/promises';
 import { createReadStream, type ReadStream } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { ENGINE_COMMANDS, type Engine } from '../util/engine.js';
 import { isRfc3339 } from '../util/timestamp.js';
 
 /**
- * Read-only view over the canonical
- * `storage/wrapper/v2/bin/cxx/<os>-<arch>/manifest.json` artifact and the
- * historical per-engine trees beneath the same root. Manifests are cached in
- * memory by absolute path and stat identity, including atomic replacements that
- * preserve the release timestamp.
- *
- * Manifest shape (matches `storage/wrapper/v2/bin/<engine>/<os>-<arch>/manifest.json`):
+ * Read-only view over the published wrapper: one `cxx` binary per platform
+ * under `storage/wrapper/v2/bin/cxx/<os>-<arch>/`, next to the
+ * `manifest.json` that lists it:
  *
  *   {
- *     "engine": "codex",
- *     "os": "linux",
- *     "arch": "amd64",
- *     "current": "0.6.0",
- *     "builds": [
- *       {
- *         "version": "0.6.0",
- *         "sha256": "...",
- *         "size_bytes": 12345,
- *         "signature": "...",
- *         "published_at": "2026-05-12T10:00:00Z"
- *       },
- *       ...
- *     ]
+ *     "engine": "cxx", "os": "linux", "arch": "amd64", "current": "0.9.0",
+ *     "builds": [{ "version": "0.9.0", "sha256": "...", "size_bytes": 12345,
+ *                  "signature": "...", "published_at": "2026-05-12T10:00:00Z" }]
  *   }
  *
- * For platforms without a manifest file (older artifacts) `manifestForPlatform`
- * returns null.
+ * The manifest is authoritative: a file it does not list, or whose size or
+ * digest differs, is never served. Manifests are cached by path and stat
+ * identity, so an atomic replacement that keeps the timestamp is still seen.
  */
 
 export interface BinaryBuild {
@@ -51,12 +36,10 @@ export interface PlatformManifest {
   builds: BinaryBuild[];
 }
 
-/** `cxx` is an artifact identity, deliberately not an orchestrator Engine. */
-export const CXX_ARTIFACT = 'cxx' as const;
-export type WrapperArtifact = Engine | typeof CXX_ARTIFACT;
+/** Directory, file name and manifest identity of the wrapper. */
+export const CXX_ARTIFACT = 'cxx';
 
 export interface ResolvedWrapperBuild extends BinaryBuild {
-  artifact: WrapperArtifact;
   path: string;
 }
 
@@ -75,43 +58,19 @@ function fileRevision(st: Awaited<ReturnType<typeof stat>>): string {
 }
 
 export interface WrapperBinRegistry {
-  /** Returns the parsed manifest for an artifact + `os-arch` platform, or null. */
-  manifestForPlatform(
-    artifact: WrapperArtifact,
-    platform: string,
-  ): Promise<PlatformManifest | null>;
-  /** Returns the current build descriptor for engine+os+arch, or null. */
-  currentBuild(engine: Engine, os: string, arch: string): Promise<BinaryBuild | null>;
-  /** Resolves the current artifact and its exact checksum-validated file atomically. */
-  resolveCurrentBuild(
-    engine: Engine,
-    os: string,
-    arch: string,
-  ): Promise<ResolvedWrapperBuild | null>;
-  /** Resolves one exact published version without mixing artifact sources. */
-  resolveVersion(
-    engine: Engine,
-    os: string,
-    arch: string,
-    version: string,
-  ): Promise<ResolvedWrapperBuild | null>;
-  /** Returns the latest version string for engine+os+arch, or null. */
-  latestVersion(engine: Engine, os: string, arch: string): Promise<string | null>;
-  /** Returns metadata for a specific binary file, or null when absent. */
-  binaryDescriptor(
-    artifact: WrapperArtifact,
-    os: string,
-    arch: string,
-    version: string,
-  ): Promise<{ path: string; sha256?: string; size: number } | null>;
-  /** Opens a read stream for the binary file at artifact/os/arch/version. */
+  /** The manifest of an `os-arch` platform, or null when missing or invalid. */
+  manifestForPlatform(platform: string): Promise<PlatformManifest | null>;
+  /** The current build, once every platform has published that version. */
+  resolveCurrentBuild(os: string, arch: string): Promise<ResolvedWrapperBuild | null>;
+  /** One exact published version. */
+  resolveVersion(os: string, arch: string, version: string): Promise<ResolvedWrapperBuild | null>;
+  /** A read stream for one exact published version. */
   openBinary(
-    artifact: WrapperArtifact,
     os: string,
     arch: string,
     version: string,
-  ): Promise<{ stream: ReadStream; sha256?: string; size: number; fileName: string }>;
-  /** Test seam: drop the cached manifests. */
+  ): Promise<{ stream: ReadStream; sha256: string; size: number; fileName: string }>;
+  /** Drops the cached manifests and digests. */
   invalidate(): void;
 }
 
@@ -120,7 +79,6 @@ export interface WrapperBinRegistryOptions {
 }
 
 const PLATFORM_RE = /^[a-z0-9]+-[a-z0-9]+$/;
-const PLATFORM_COMPONENT_RE = /^[a-z0-9]+$/;
 const VERSION_RE = /^(?:v)?(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const SHA256_RE = /^[a-f0-9]{64}$/i;
 const MAX_VERSION_LENGTH = 128;
@@ -135,23 +93,16 @@ export const SUPPORTED_WRAPPER_PLATFORMS = [
   'freebsd-amd64',
 ] as const;
 
-export function wrapperPlatformsForVersion(version: string) {
-  return versionCompare(version, '0.9.188') < 0
-    ? SUPPORTED_WRAPPER_PLATFORMS.filter((platform) => platform !== 'freebsd-amd64')
-    : SUPPORTED_WRAPPER_PLATFORMS;
-}
-
 /** Runtime validation for untrusted on-disk wrapper publication metadata. */
 export function validatePlatformManifest(
   value: unknown,
-  artifact: WrapperArtifact,
   platform: string,
 ): PlatformManifest | null {
   if (!PLATFORM_RE.test(platform)) return null;
   const [expectedOs, expectedArch] = platform.split('-') as [string, string];
   if (!isRecord(value)) return null;
   if (
-    value.engine !== artifact ||
+    value.engine !== CXX_ARTIFACT ||
     value.os !== expectedOs ||
     value.arch !== expectedArch ||
     !isSafeVersion(value.current) ||
@@ -207,23 +158,17 @@ export function validatePlatformManifest(
 
   const current = stripVPrefix(value.current);
   if (!versions.has(current)) return null;
-  return { engine: artifact, os: expectedOs, arch: expectedArch, current, builds };
+  return { engine: CXX_ARTIFACT, os: expectedOs, arch: expectedArch, current, builds };
 }
 
 export function wrapperBinaryUrl(
   publicBaseUrl: string,
-  artifact: WrapperArtifact,
   os: string,
   arch: string,
   version: string,
 ): string {
   const base = publicBaseUrl.replace(/\/+$/, '');
-  return `${base}/wrapper/v2/bin/${artifact}/${os}-${arch}/v${stripVPrefix(version)}/${binaryName(artifact)}`;
-}
-
-function binaryName(artifact: WrapperArtifact): string {
-  if (artifact === CXX_ARTIFACT) return CXX_ARTIFACT;
-  return ENGINE_COMMANDS[artifact];
+  return `${base}/wrapper/v2/bin/${CXX_ARTIFACT}/${os}-${arch}/v${stripVPrefix(version)}/${CXX_ARTIFACT}`;
 }
 
 export function createWrapperBinRegistry(opts: WrapperBinRegistryOptions): WrapperBinRegistry {
@@ -239,265 +184,79 @@ export function createWrapperBinRegistry(opts: WrapperBinRegistryOptions): Wrapp
     }
   }
 
-  async function loadManifest(
-    path: string,
-    artifact: WrapperArtifact,
-    platform: string,
-  ): Promise<PlatformManifest | null> {
+  const platformDir = (platform: string) => join(binRoot, CXX_ARTIFACT, platform);
+
+  async function loadManifest(platform: string): Promise<PlatformManifest | null> {
+    if (!PLATFORM_RE.test(platform)) return null;
+    const path = join(platformDir(platform), 'manifest.json');
     const st = await safeStat(path);
     if (!st || !st.isFile()) return null;
     const revision = fileRevision(st);
     const cached = cache.get(path);
     if (cached && cached.revision === revision) return cached.data;
+    let data: PlatformManifest | null = null;
     try {
-      const raw = await readFile(path, 'utf8');
-      const parsed: unknown = JSON.parse(raw);
-      const validated = validatePlatformManifest(parsed, artifact, platform);
-      cache.set(path, { revision, data: validated });
-      return validated;
+      data = validatePlatformManifest(JSON.parse(await readFile(path, 'utf8')), platform);
     } catch {
-      cache.set(path, { revision, data: null });
-      return null;
+      // Unreadable or not JSON: no publication.
     }
+    cache.set(path, { revision, data });
+    return data;
   }
 
-  function platformDir(artifact: string, platform: string): string {
-    return join(binRoot, artifact, platform);
-  }
-
-  function manifestPath(artifact: string, platform: string): string {
-    return join(platformDir(artifact, platform), 'manifest.json');
-  }
-
-  function versionDir(artifact: string, platform: string, version: string): string {
-    return join(platformDir(artifact, platform), `v${stripVPrefix(version)}`);
-  }
-
-  function binaryPath(
-    artifact: WrapperArtifact,
-    os: string,
-    arch: string,
-    version: string,
-  ): string {
-    return join(versionDir(artifact, `${os}-${arch}`, version), binaryName(artifact));
-  }
-
-  async function sha256File(
-    path: string,
-    knownStat?: Awaited<ReturnType<typeof stat>>,
-  ): Promise<string | null> {
+  async function sha256File(path: string, st: Awaited<ReturnType<typeof stat>>): Promise<string | null> {
+    const revision = fileRevision(st);
+    const cached = digestCache.get(path);
+    if (cached && cached.revision === revision) return cached.sha256;
     try {
-      const st = knownStat ?? (await stat(path));
-      const revision = fileRevision(st);
-      const cached = digestCache.get(path);
-      if (cached && cached.revision === revision) {
-        return cached.sha256;
-      }
-      return await new Promise<string>((resolve, reject) => {
-        const hash = createHash('sha256');
-        const stream = createReadStream(path);
-        stream.on('error', reject);
-        stream.on('data', (chunk) => hash.update(chunk));
-        stream.on('end', () => {
-          const sha256 = hash.digest('hex');
-          digestCache.set(path, { revision, sha256 });
-          resolve(sha256);
-        });
-      });
+      const hash = createHash('sha256');
+      for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
+      const sha256 = hash.digest('hex');
+      digestCache.set(path, { revision, sha256 });
+      return sha256;
     } catch {
       return null;
     }
   }
 
-  async function fallbackBuildFromDir(
-    artifact: WrapperArtifact,
-    platform: string,
-  ): Promise<BinaryBuild | null> {
-    const dir = platformDir(artifact, platform);
-    let entries: string[];
-    try {
-      entries = await readdir(dir);
-    } catch {
-      return null;
-    }
-    const versions = entries
-      .filter((e) => /^v.+/.test(e))
-      .map((e) => e.slice(1))
-      .filter(isSafeVersion)
-      .sort(versionCompare);
-    const [os, arch] = platform.split('-') as [string, string];
-    for (const version of versions.reverse()) {
-      const descriptor = await directBinaryDescriptor(artifact, os, arch, version);
-      if (!descriptor?.sha256) continue;
-      return { version, sha256: descriptor.sha256, size_bytes: descriptor.size };
-    }
-    return null;
-  }
-
-  async function resolveArtifactCurrent(
-    artifact: WrapperArtifact,
-    os: string,
-    arch: string,
-  ): Promise<ResolvedWrapperBuild | null> {
+  async function resolveVersion(os: string, arch: string, requested: string): Promise<ResolvedWrapperBuild | null> {
     const platform = `${os}-${arch}`;
-    if (!PLATFORM_RE.test(platform)) return null;
-    const path = manifestPath(artifact, platform);
-    const manifest = await loadManifest(path, artifact, platform);
-    if (manifest) {
-      // A present manifest is authoritative. If `current` is missing,
-      // incomplete, or its bytes do not match the recorded digest, do not
-      // silently select a different version from the same tree.
-      const current = manifest.builds.find(
-        (candidate) => stripVPrefix(candidate.version) === stripVPrefix(manifest.current),
-      );
-      if (!current) return null;
-      const descriptor = await directBinaryDescriptor(artifact, os, arch, current.version);
-      if (!descriptor?.sha256) return null;
-      return {
-        ...current,
-        version: stripVPrefix(current.version),
-        sha256: descriptor.sha256,
-        size_bytes: descriptor.size,
-        artifact,
-        path: descriptor.path,
-      };
-    }
-    // A manifest file is authoritative even when malformed or unreadable.
-    // Directory scanning remains compatibility-only for trees with no
-    // manifest, never a way around invalid publication metadata.
-    if (await safeStat(path)) return null;
-    const fallback = await fallbackBuildFromDir(artifact, platform);
-    if (!fallback) return null;
-    return {
-      ...fallback,
-      artifact,
-      path: binaryPath(artifact, os, arch, fallback.version),
-    };
+    if (!PLATFORM_RE.test(platform) || !isSafeVersion(requested)) return null;
+    const version = stripVPrefix(requested);
+    const build = (await loadManifest(platform))?.builds.find((candidate) => candidate.version === version);
+    if (!build) return null;
+    const path = join(platformDir(platform), `v${version}`, CXX_ARTIFACT);
+    const st = await safeStat(path);
+    if (!st || !st.isFile() || st.size === 0 || st.size !== build.size_bytes) return null;
+    return (await sha256File(path, st)) === build.sha256 ? { ...build, path } : null;
   }
 
-  async function commonCurrentVersion(): Promise<string | null> {
-    const resolved = await Promise.all(
-      SUPPORTED_WRAPPER_PLATFORMS.map(async (platform) => {
-        if (
-          !(await loadManifest(
-            manifestPath(CXX_ARTIFACT, platform),
-            CXX_ARTIFACT,
-            platform,
-          ))
-        ) {
-          return null;
-        }
-        const [os, arch] = platform.split('-') as [string, string];
-        return resolveArtifactCurrent(CXX_ARTIFACT, os, arch);
-      }),
-    );
-    const version = resolved[0]?.version;
-    if (!version) return null;
-    return wrapperPlatformsForVersion(version).every(
-      (platform) => resolved[SUPPORTED_WRAPPER_PLATFORMS.indexOf(platform)]?.version === version,
-    ) ? version : null;
+  async function resolveCurrentBuild(os: string, arch: string): Promise<ResolvedWrapperBuild | null> {
+    const manifest = await loadManifest(`${os}-${arch}`);
+    return manifest ? resolveVersion(os, arch, manifest.current) : null;
   }
 
   return {
-    async manifestForPlatform(artifact, platform) {
-      if (!PLATFORM_RE.test(platform)) return null;
-      return loadManifest(manifestPath(artifact, platform), artifact, platform);
+    manifestForPlatform: loadManifest,
+    resolveVersion,
+
+    async resolveCurrentBuild(os, arch) {
+      const builds = await Promise.all(
+        SUPPORTED_WRAPPER_PLATFORMS.map((platform) => {
+          const [o, a] = platform.split('-') as [string, string];
+          return resolveCurrentBuild(o, a);
+        }),
+      );
+      const version = builds[0]?.version;
+      if (!version || builds.some((build) => build?.version !== version)) return null;
+      return builds[SUPPORTED_WRAPPER_PLATFORMS.findIndex((platform) => platform === `${os}-${arch}`)] ?? null;
     },
 
-    async currentBuild(engine, os, arch) {
-      const resolved = await this.resolveCurrentBuild(engine, os, arch);
-      if (!resolved) return null;
-      const { artifact: _artifact, path: _path, ...build } = resolved;
-      return build;
-    },
-
-    async resolveCurrentBuild(engine, os, arch) {
-      const platform = `${os}-${arch}`;
-      const eligibleCommonVersion = await commonCurrentVersion();
-      if (eligibleCommonVersion) {
-        const common = await resolveArtifactCurrent(CXX_ARTIFACT, os, arch);
-        if (common?.version === eligibleCommonVersion) return common;
-      }
-      if (
-        SUPPORTED_WRAPPER_PLATFORMS.includes(
-          platform as (typeof SUPPORTED_WRAPPER_PLATFORMS)[number],
-        ) &&
-        (await safeStat(join(binRoot, CXX_ARTIFACT)))
-      ) {
-        return null;
-      }
-      return resolveArtifactCurrent(engine, os, arch);
-    },
-
-    async resolveVersion(engine, os, arch, version) {
-      if (
-        !PLATFORM_COMPONENT_RE.test(os) ||
-        !PLATFORM_COMPONENT_RE.test(arch) ||
-        !isSafeVersion(version)
-      ) {
-        return null;
-      }
-      const normalizedVersion = stripVPrefix(version);
-      for (const artifact of [CXX_ARTIFACT, engine] as const) {
-        const descriptor = await directBinaryDescriptor(
-          artifact,
-          os,
-          arch,
-          normalizedVersion,
-        );
-        if (!descriptor?.sha256) continue;
-        const platform = `${os}-${arch}`;
-        const manifest = await loadManifest(
-          manifestPath(artifact, platform),
-          artifact,
-          platform,
-        );
-        const build = manifest?.builds.find(
-          (candidate) => stripVPrefix(candidate.version) === normalizedVersion,
-        );
-        return {
-          version: normalizedVersion,
-          sha256: descriptor.sha256,
-          size_bytes: descriptor.size,
-          signature: build?.signature,
-          published_at: build?.published_at,
-          artifact,
-          path: descriptor.path,
-        };
-      }
-      return null;
-    },
-
-    async latestVersion(engine, os, arch) {
-      const cur = await this.currentBuild(engine, os, arch);
-      return cur?.version ?? null;
-    },
-
-    async binaryDescriptor(artifact, os, arch, version) {
-      // Existing split URLs are immutable: if an exact historical cdx/clx
-      // artifact exists it always wins. New versions transparently fall back
-      // to the common cxx bytes so those URLs remain compatible.
-      if (artifact !== CXX_ARTIFACT) {
-        const legacy = await directBinaryDescriptor(artifact, os, arch, version);
-        if (legacy) return legacy;
-        return directBinaryDescriptor(CXX_ARTIFACT, os, arch, version);
-      }
-      return directBinaryDescriptor(CXX_ARTIFACT, os, arch, version);
-    },
-
-    async openBinary(artifact, os, arch, version) {
-      const desc = await this.binaryDescriptor(artifact, os, arch, version);
-      if (!desc) {
-        throw new BinaryNotFoundError(
-          `wrapper binary not found: ${artifact}/${os}-${arch}/v${stripVPrefix(version)}`,
-        );
-      }
-      return {
-        stream: createReadStream(desc.path),
-        sha256: desc.sha256,
-        size: desc.size,
-        fileName: binaryName(artifact),
-      };
+    async openBinary(os, arch, version) {
+      const build = await resolveVersion(os, arch, version);
+      if (!build)
+        throw new BinaryNotFoundError(`wrapper binary not found: ${CXX_ARTIFACT}/${os}-${arch}/v${stripVPrefix(version)}`);
+      return { stream: createReadStream(build.path), sha256: build.sha256, size: build.size_bytes, fileName: CXX_ARTIFACT };
     },
 
     invalidate() {
@@ -505,43 +264,6 @@ export function createWrapperBinRegistry(opts: WrapperBinRegistryOptions): Wrapp
       digestCache.clear();
     },
   };
-
-  async function directBinaryDescriptor(
-    artifact: WrapperArtifact,
-    os: string,
-    arch: string,
-    version: string,
-  ): Promise<{ path: string; sha256?: string; size: number } | null> {
-    if (
-      !PLATFORM_COMPONENT_RE.test(os) ||
-      !PLATFORM_COMPONENT_RE.test(arch) ||
-      !isSafeVersion(version)
-    ) {
-      return null;
-    }
-    const normalizedVersion = stripVPrefix(version);
-    const path = binaryPath(artifact, os, arch, normalizedVersion);
-    const st = await safeStat(path);
-    if (!st || !st.isFile() || st.size === 0) return null;
-    const platform = `${os}-${arch}`;
-    const pathToManifest = manifestPath(artifact, platform);
-    const manifest = await loadManifest(pathToManifest, artifact, platform);
-    if (!manifest && (artifact === CXX_ARTIFACT || (await safeStat(pathToManifest)))) {
-      return null;
-    }
-    const build = manifest?.builds.find(
-      (candidate) => stripVPrefix(candidate.version) === normalizedVersion,
-    );
-    // When a manifest exists it is authoritative: unlisted files and files
-    // whose size/digest differ are incomplete or corrupt publication state.
-    if (manifest && !build) return null;
-    const expectedSha = build?.sha256?.trim().toLowerCase() ?? null;
-    if (expectedSha && !/^[a-f0-9]{64}$/.test(expectedSha)) return null;
-    if (build?.size_bytes !== undefined && build.size_bytes !== st.size) return null;
-    const actualSha = await sha256File(path, st);
-    if (!actualSha || (expectedSha !== null && actualSha !== expectedSha)) return null;
-    return { path, sha256: actualSha, size: st.size };
-  }
 }
 
 export class BinaryNotFoundError extends Error {

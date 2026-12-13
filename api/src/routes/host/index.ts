@@ -35,7 +35,7 @@ import { registerHostModelDefaultsRoutes } from './model-defaults.js';
 
 /**
  * Registers /host/users, /host/lane (GET+POST), /versions, /cron/check,
- * /cron/report, /agents/retrieve, /config/retrieve.
+ * /cron/report.
  *
  * /versions is public — every other route requires a host API key. /cron/*
  * uses a slimmed-down auth that skips the insecure-window enforcement (cron
@@ -110,36 +110,15 @@ export async function registerHostRoutes(app: FastifyInstance, ctx: RouteContext
       throw new ValidationError('lane must be one of: normal or null', { param: 'lane' });
     }
     const owner=ownerRuntimeFor(ctx.db);
-    if(owner){
-      await mutateOwnerState(owner,{kind:'host.lane.set',payload:{hostId:host.id,lane:normalized},prepare(command){
-        const current=command.snapshot.hosts.get(host.id);if(!current)throw new Error('Host unavailable');
-        assertHostEngineEnabled(requestHost(current,host.apiKey),ENGINE_CODEX,ownedEngineState(command.snapshot));
-        const at=nowIso();
-        if(current.lanePreference!==normalized)stageUpdate(command,'hosts',host.id,{lanePreference:normalized,updatedAt:at});
-        command.write(tx=>persistAuditLog(tx, {hostId:host.id,action:'host.lane.set',details:JSON.stringify({fqdn:current.fqdn,lane_preference:normalized,effective_lane:normalized??'normal'}),createdAt:at}));return null;
-      }});
-      wsPublisher.publish('host.updated',{id:host.id,fqdn:host.fqdn});
-      return {lane_preference:normalized,effective_lane:normalized??'normal',host_id:host.id,fqdn:host.fqdn};
-    }
-    await ctx.db
-      .update(hostsTable)
-      .set({ lanePreference: normalized, updatedAt: nowIso() })
-      .where(eq(hostsTable.id, host.id));
-    const updated = await ctx.db.select().from(hostsTable).where(eq(hostsTable.id, host.id)).limit(1);
-    const eff = normalizeLane(updated[0]?.lanePreference ?? null) ?? 'normal';
-    await persistAuditLog(ctx.db, {
-      hostId: host.id,
-      action: 'host.lane.set',
-      details: JSON.stringify({ fqdn: host.fqdn, lane_preference: normalized, effective_lane: eff }),
-      createdAt: nowIso(),
-    });
-    wsPublisher.publish('host.updated', { id: host.id, fqdn: host.fqdn });
-    return {
-      lane_preference: normalized,
-      effective_lane: eff,
-      host_id: host.id,
-      fqdn: host.fqdn,
-    };
+    await mutateOwnerState(owner,{kind:'host.lane.set',payload:{hostId:host.id,lane:normalized},prepare(command){
+      const current=command.snapshot.hosts.get(host.id);if(!current)throw new Error('Host unavailable');
+      assertHostEngineEnabled(requestHost(current,host.apiKey),ENGINE_CODEX,ownedEngineState(command.snapshot));
+      const at=nowIso();
+      if(current.lanePreference!==normalized)stageUpdate(command,'hosts',host.id,{lanePreference:normalized,updatedAt:at});
+      command.write(tx=>persistAuditLog(tx, {hostId:host.id,action:'host.lane.set',details:JSON.stringify({fqdn:current.fqdn,lane_preference:normalized,effective_lane:normalized??'normal'}),createdAt:at}));return null;
+    }});
+    wsPublisher.publish('host.updated',{id:host.id,fqdn:host.fqdn});
+    return {lane_preference:normalized,effective_lane:normalized??'normal',host_id:host.id,fqdn:host.fqdn};
   });
 
   // POST /cron/check — slimmed auto-update probe.
@@ -185,7 +164,7 @@ export async function registerHostRoutes(app: FastifyInstance, ctx: RouteContext
     const targetWrapper = summary.wrapper_version;
 
     if (!probe && ownerRuntimeFor(ctx.db)) {
-      await mutateOwnerState(ownerRuntimeFor(ctx.db)!,{kind:'host.cron.checked',payload:{hostId:host.id,engine},prepare(command){
+      await mutateOwnerState(ownerRuntimeFor(ctx.db),{kind:'host.cron.checked',payload:{hostId:host.id,engine},prepare(command){
         const at=nowIso();stageUpdate(command,'hosts',host.id,{lastCronCheck:at,updatedAt:at});return null;
       }});
     } else if (!probe) {
@@ -289,40 +268,19 @@ export async function registerHostRoutes(app: FastifyInstance, ctx: RouteContext
       updatedAt: nowIso(),
     };
     const owner=ownerRuntimeFor(ctx.db);
-    if(owner){
-      const changed=!!((clientVersion&&previousClient!==clientVersion)||(wrapperVersion&&previousWrapper!==wrapperVersion));
-      if(!changed)return {recorded:true};
-      await mutateOwnerState(owner,{kind:'host.versions.report',payload:{hostId:host.id,engine,clientVersion,wrapperVersion},prepare(command){
-        const current=command.snapshot.hosts.get(host.id);if(!current)throw new Error('Host unavailable');
-        assertHostEngineEnabled(requestHost(current,host.apiKey),engine,ownedEngineState(command.snapshot));
-        if((!clientVersion||current[fields.clientVersion]===clientVersion)&&(!wrapperVersion||current[fields.wrapperVersion]===wrapperVersion))return null;
-        stageUpdate(command,'hosts',host.id,patch);
-        command.write(tx=>persistAuditLog(tx, {hostId:host.id,action:'cron.update_reported',details:JSON.stringify({engine,client:{reported:clientVersion},wrapper:{reported:wrapperVersion}}),createdAt:nowIso()}));return null;
-      }});
-      wsPublisher.publish('host.updated',{id:host.id,fqdn:host.fqdn,source:'cron_report'});
-      if(clientVersion&&previousClient!==clientVersion)wsPublisher.publish('host.updated',{id:host.id,fqdn:host.fqdn,field:fields.clientVersion});
-      return {recorded:true};
-    }
-    await ctx.db.update(hostsTable).set(patch).where(eq(hostsTable.id, host.id));
-    if ((clientVersion && previousClient !== clientVersion) || (wrapperVersion && previousWrapper !== wrapperVersion)) await persistAuditLog(ctx.db, {
-      hostId: host.id,
-      action: 'cron.update_reported',
-      details: JSON.stringify({ engine, client: { reported: clientVersion }, wrapper: { reported: wrapperVersion } }),
-      createdAt: nowIso(),
-    });
-    wsPublisher.publish('host.updated', { id: host.id, fqdn: host.fqdn, source: 'cron_report' });
-    // The stored CLI version selects rendered native config (Codex profile files,
-    // native-settings support). A real change is a content change for this host;
-    // the routine report above stays excluded so reports cannot loop.
-    if (clientVersion && previousClient !== clientVersion) {
-      wsPublisher.publish('host.updated', { id: host.id, fqdn: host.fqdn, field: fields.clientVersion });
-    }
-    return { recorded: true };
+    const changed=!!((clientVersion&&previousClient!==clientVersion)||(wrapperVersion&&previousWrapper!==wrapperVersion));
+    if(!changed)return {recorded:true};
+    await mutateOwnerState(owner,{kind:'host.versions.report',payload:{hostId:host.id,engine,clientVersion,wrapperVersion},prepare(command){
+      const current=command.snapshot.hosts.get(host.id);if(!current)throw new Error('Host unavailable');
+      assertHostEngineEnabled(requestHost(current,host.apiKey),engine,ownedEngineState(command.snapshot));
+      if((!clientVersion||current[fields.clientVersion]===clientVersion)&&(!wrapperVersion||current[fields.wrapperVersion]===wrapperVersion))return null;
+      stageUpdate(command,'hosts',host.id,patch);
+      command.write(tx=>persistAuditLog(tx, {hostId:host.id,action:'cron.update_reported',details:JSON.stringify({engine,client:{reported:clientVersion},wrapper:{reported:wrapperVersion}}),createdAt:nowIso()}));return null;
+    }});
+    wsPublisher.publish('host.updated',{id:host.id,fqdn:host.fqdn,source:'cron_report'});
+    if(clientVersion&&previousClient!==clientVersion)wsPublisher.publish('host.updated',{id:host.id,fqdn:host.fqdn,field:fields.clientVersion});
+    return {recorded:true};
   });
-
-  // /agents/retrieve and /config/retrieve are owned by the projects-client
-  // worktree (Phase 2.6) via its host-agents service. Registration moved
-  // there to avoid Fastify duplicate-route errors at boot.
 }
 
 function assertCodexLaneRequest(req: FastifyRequest, host: Host, fleet: FleetEngineState): void {

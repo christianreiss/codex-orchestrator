@@ -65,7 +65,6 @@ export function sameQuotaObservation(before: object, after: object): boolean {
     'updatedAt',
     'nextEligibleAt',
     'planFetchedAt',
-    'raw',
     'error',
     'primaryResetAfterSeconds',
     'secondaryResetAfterSeconds',

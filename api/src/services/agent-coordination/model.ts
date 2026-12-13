@@ -1,8 +1,8 @@
 import { posix } from 'node:path';
 import { isIP } from 'node:net';
 import { z } from 'zod';
-import { sha256 } from '../../security/hash.js';
 import { readWorkspace } from '../agent-messaging/workspace.js';
+import { sha256Hex } from '../../security/hash.js';
 
 const absolute = z
   .string()
@@ -120,7 +120,7 @@ export function repositoryIdentity(session: { hostId: number; cwd: string; works
   const w = readWorkspace(session.workspace);
   return w?.repository_key
     ? `repo:${w.repository_key}`
-    : `local:${session.hostId}:${sha256(w?.git_common_dir ?? w?.cwd ?? session.cwd)}`;
+    : `local:${session.hostId}:${sha256Hex(w?.git_common_dir ?? w?.cwd ?? session.cwd)}`;
 }
 /** Project room key of a repository identity: its bound project slug, else the identity itself. */
 export function projectScopeKey(identity: string, binding?: { projectSlug: string } | null): string {

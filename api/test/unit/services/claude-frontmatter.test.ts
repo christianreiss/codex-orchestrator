@@ -6,7 +6,6 @@ import {
   parseFrontmatter,
   validateForKind,
   normalizeKind,
-  KIND_DIRS,
 } from '../../../src/services/claude-frontmatter.js';
 import { normalizeSlug } from '../../../src/services/skill-manifest.js';
 
@@ -118,12 +117,6 @@ describe('claude-frontmatter validation + helpers', () => {
     expect(normalizeKind('commands')).toBe('command');
     expect(normalizeKind('output_styles')).toBe('output-style');
     expect(() => normalizeKind('plugins')).toThrow();
-  });
-
-  it('maps kinds to ~/.claude dirs', () => {
-    expect(KIND_DIRS.subagent).toBe('agents');
-    expect(KIND_DIRS.command).toBe('commands');
-    expect(KIND_DIRS['output-style']).toBe('output-styles');
   });
 
   it('normalizeSlug rejects path traversal', () => {

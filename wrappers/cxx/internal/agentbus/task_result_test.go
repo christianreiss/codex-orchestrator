@@ -93,7 +93,7 @@ func TestAllNativeFormatsPreserveTaskOutcome(t *testing.T) {
 			case config.EngineGrok:
 				output, _ = json.Marshal(map[string]any{"text": report, "sessionId": "native", "stopReason": "end_turn"})
 			}
-			text, _ := parseNativeOutput(engine, output)
+			text, _ := headlessEngines[engine].parse(output)
 			content, result := parseTaskOutput(text)
 			if content != "Fixture verified" || result.Status != "succeeded" {
 				t.Fatalf("%s lost report: %q %+v", engine, text, result)

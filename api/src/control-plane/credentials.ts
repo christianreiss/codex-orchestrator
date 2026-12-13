@@ -1,6 +1,5 @@
 import { ownedSessionFinishedError } from './state/owner-liveness.js';
 import { ConflictError, ForbiddenError, UnauthorizedError } from '../http/errors.js';
-import { sha256 } from '../security/hash.js';
 import { activeHostEngines } from '../services/host-engine-policy.js';
 import { messagingHostEligibleAt } from '../services/agent-messaging/eligibility.js';
 import { safeHashEqual } from '../services/agent-messaging/internals.js';
@@ -10,7 +9,7 @@ import type { ConnectionPresence, LiveAttachment } from './presence.js';
 import { mutateOwnerState, type OwnerRuntime } from './state/runtime.js';
 import { stageUpdate } from './state/rows.js';
 import { ownerSnapshotScope, type OwnerStateSnapshot } from './state/store.js';
-import { legacyDrainDeadline } from './legacy-drain.js';
+import { sha256Hex } from '../security/hash.js';
 
 type Kind = 'session' | 'relay';
 interface Proof {
@@ -137,7 +136,7 @@ export class ConnectionCredentials {
   private readonly detach: () => void;
   constructor(
     private readonly runtime: OwnerRuntime,
-    private readonly presence: ConnectionPresence,
+    presence: ConnectionPresence,
     private readonly ttl: { session: number; relay: number },
   ) {
     if (ttl.session < 1000 || ttl.relay < 1000) throw new Error('Credential TTL must be at least one second');
@@ -190,7 +189,7 @@ export class ConnectionCredentials {
       if (
         current.hostId !== input.hostId ||
         current.username !== input.username ||
-        !safeHashEqual(current.hash, sha256(input.token))
+        !safeHashEqual(current.hash, sha256Hex(input.token))
       )
         throw new UnauthorizedError('Credential renewal identity mismatch');
       if (
@@ -330,10 +329,7 @@ export function ownedCredentialDeadline(snapshot: OwnerStateSnapshot, kind: Kind
     kind === 'session'
       ? snapshot.sessions.get(id)?.bridgeExpiresAt
       : snapshot.table('agentBusRelays').get(id)?.tokenExpiresAt;
-  return Math.max(
-    bound ? bound.effective(snapshot, kind, id) : stored ? date(stored) : -Infinity,
-    legacyDrainDeadline(snapshot, kind, id) ?? -Infinity,
-  );
+  return bound ? bound.effective(snapshot, kind, id) : stored ? date(stored) : -Infinity;
 }
 export function ownerCredentials(runtime: OwnerRuntime): ConnectionCredentials {
   runtime.assertOwner();

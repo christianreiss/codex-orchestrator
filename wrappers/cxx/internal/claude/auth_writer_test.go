@@ -119,7 +119,7 @@ func TestWriteAuthCreatesParentDirForClaudeFallback(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	payload := json.RawMessage(`{"api_key":"abc"}`)
-	if err := WriteAuth(payload); err != nil {
+	if err := seedAuth(payload, ""); err != nil {
 		t.Fatalf("WriteAuth: %v", err)
 	}
 	dst := filepath.Join(home, ".claude", ".credentials.json")
@@ -136,7 +136,7 @@ func TestWriteAuthRejectsEmptyNativeOAuthRescuedOnlyByDerivedBearer(t *testing.T
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	good := json.RawMessage(`{"last_refresh":"2026-07-24T06:00:00Z","claudeAiOauth":{"accessToken":"sk-ant-oat01-good","refreshToken":"refresh-good"}}`)
-	if err := WriteAuth(good); err != nil {
+	if err := seedAuth(good, ""); err != nil {
 		t.Fatal(err)
 	}
 	snap, err := ReadAuthSnapshot(false)
@@ -158,7 +158,7 @@ func TestWriteAuthRejectsEmptyNativeOAuthRescuedOnlyByDerivedBearer(t *testing.T
 		"auths":{"api.anthropic.com":{"token":"sk-ant-oat01-stale-derived-bearer"}},
 		"claudeAiOauth":{"accessToken":"","refreshToken":""}
 	}`)
-	applied, err := WriteAuthIfCurrentWithDigest(poisoned, strings.Repeat("a", 64), snap.Generation)
+	applied, err := WriteVerifiedServerAuthIfCurrentWithDigest(poisoned, strings.Repeat("a", 64), "verified", snap.Generation)
 	if applied || !errors.Is(err, ErrUnusableServerAuth) {
 		t.Fatalf("poisoned canonical applied=%v err=%v", applied, err)
 	}
@@ -186,7 +186,7 @@ func TestWriteAuthAllowsGenuineAPIKeyFallbackBesideEmptyOAuth(t *testing.T) {
 		"auths":{"api.anthropic.com":{"token":"sk-ant-api03-genuine-key"}},
 		"claudeAiOauth":{"accessToken":"","refreshToken":""}
 	}`)
-	if err := WriteAuth(payload); err != nil {
+	if err := seedAuth(payload, ""); err != nil {
 		t.Fatal(err)
 	}
 	path, err := AuthPath()
@@ -218,26 +218,26 @@ func TestReadAuthForUploadBackfillsLastRefreshOnlyInMemory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	raw, gotPath, err := ReadAuthForUpload()
+	snap, err := ReadAuthForUploadSnapshot()
 	if err != nil {
-		t.Fatalf("ReadAuthForUpload: %v", err)
+		t.Fatalf("ReadAuthForUploadSnapshot: %v", err)
 	}
-	if gotPath != path {
-		t.Fatalf("path = %q, want %q", gotPath, path)
+	if snap.Path != path {
+		t.Fatalf("path = %q, want %q", snap.Path, path)
 	}
 	var out map[string]any
-	if err := json.Unmarshal(raw, &out); err != nil {
+	if err := json.Unmarshal(snap.Upload, &out); err != nil {
 		t.Fatalf("upload json: %v", err)
 	}
 	if out["last_refresh"] == "" {
-		t.Fatalf("last_refresh missing in upload payload: %s", raw)
+		t.Fatalf("last_refresh missing in upload payload: %s", snap.Upload)
 	}
 	onDisk, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(onDisk) != original {
-		t.Fatalf("ReadAuthForUpload mutated disk: %s", onDisk)
+		t.Fatalf("ReadAuthForUploadSnapshot mutated disk: %s", onDisk)
 	}
 }
 
@@ -424,7 +424,7 @@ func TestWriteAuthIfCurrentPreservesLoginWrittenDuringRequest(t *testing.T) {
 	if err := os.WriteFile(path, []byte(login), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	applied, err := WriteAuthIfCurrent(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"old"}}`), request.Generation)
+	applied, err := WriteVerifiedServerAuthIfCurrentWithDigest(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"old"}}`), "", "verified", request.Generation)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +477,7 @@ func TestCanonicalResponsesForSameRequestConvergeMonotonically(t *testing.T) {
 				t.Fatal(err)
 			}
 			for i, payload := range order.payloads {
-				applied, err := WriteAuthIfCurrentWithDigest(payload, strings.Repeat(string(rune('a'+i)), 64), request.Generation)
+				applied, err := WriteVerifiedServerAuthIfCurrentWithDigest(payload, strings.Repeat(string(rune('a'+i)), 64), "verified", request.Generation)
 				if err != nil || applied != order.applied[i] {
 					t.Fatalf("response %d applied=%v err=%v want=%v", i, applied, err, order.applied[i])
 				}
@@ -519,11 +519,11 @@ func TestEqualStampDifferentCanonicalResponsesFailClosedInEitherOrder(t *testing
 				return json.RawMessage(fmt.Sprintf(`{"last_refresh":"2026-07-17T08:00:00Z","claudeAiOauth":{"accessToken":%q}}`, token))
 			}
 			first := payload(order.first)
-			if applied, err := WriteAuthIfCurrentWithDigest(first, strings.Repeat("a", 64), request.Generation); err != nil || !applied {
+			if applied, err := WriteVerifiedServerAuthIfCurrentWithDigest(first, strings.Repeat("a", 64), "verified", request.Generation); err != nil || !applied {
 				t.Fatalf("first response applied=%v err=%v", applied, err)
 			}
 			second := payload(order.second)
-			if applied, err := WriteAuthIfCurrentWithDigest(second, strings.Repeat("b", 64), request.Generation); err != nil || applied {
+			if applied, err := WriteVerifiedServerAuthIfCurrentWithDigest(second, strings.Repeat("b", 64), "verified", request.Generation); err != nil || applied {
 				t.Fatalf("equal-stamp second response applied=%v err=%v", applied, err)
 			}
 			if err := BlockedCanonicalWriteError(request, second, false); err == nil || !strings.Contains(err.Error(), "ambiguous") {
@@ -584,12 +584,12 @@ func TestCanonicalResponseConvergencePreservesRawLoginAndLogout(t *testing.T) {
 				t.Fatal(err)
 			}
 			old := json.RawMessage(`{"last_refresh":"2026-07-17T08:00:00Z","claudeAiOauth":{"accessToken":"canonical-old"}}`)
-			if applied, err := WriteAuthIfCurrentWithDigest(old, strings.Repeat("a", 64), request.Generation); err != nil || !applied {
+			if applied, err := WriteVerifiedServerAuthIfCurrentWithDigest(old, strings.Repeat("a", 64), "verified", request.Generation); err != nil || !applied {
 				t.Fatalf("initial canonical applied=%v err=%v", applied, err)
 			}
 			tc.mutate(t, path)
 			newer := json.RawMessage(`{"last_refresh":"2026-07-17T09:00:00Z","claudeAiOauth":{"accessToken":"canonical-new"}}`)
-			if applied, err := WriteAuthIfCurrentWithDigest(newer, strings.Repeat("b", 64), request.Generation); err != nil || applied {
+			if applied, err := WriteVerifiedServerAuthIfCurrentWithDigest(newer, strings.Repeat("b", 64), "verified", request.Generation); err != nil || applied {
 				t.Fatalf("guarded newer response applied=%v err=%v", applied, err)
 			}
 			raw, err := os.ReadFile(path)
@@ -605,7 +605,7 @@ func TestCanonicalResponseConvergencePreservesRawLoginAndLogout(t *testing.T) {
 
 func TestBlockedCanonicalWriteRejectsExactDefinitivelyInvalidGeneration(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	if err := WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"rejected"}}`)); err != nil {
+	if err := seedAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"rejected"}}`), ""); err != nil {
 		t.Fatal(err)
 	}
 	request, err := ReadAuthForRetrieveSnapshot()
@@ -629,7 +629,7 @@ func TestBlockedCanonicalWriteRejectsExactDefinitivelyInvalidGeneration(t *testi
 
 func TestDifferentUsableLoginKeepsIntentUntilAcceptedUploadCAS(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	if err := WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"logged-out"}}`)); err != nil {
+	if err := seedAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"logged-out"}}`), ""); err != nil {
 		t.Fatal(err)
 	}
 	before, err := ReadAuthSnapshot(false)
@@ -669,7 +669,7 @@ func TestAcceptedCanonicalDigestIsReusedOnlyForMatchingNativeGeneration(t *testi
 	t.Setenv("HOME", home)
 	wantCanonical := strings.Repeat("a", 64)
 	payload := json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"accepted"}}`)
-	applied, err := WriteAuthIfCurrentWithDigest(payload, wantCanonical, AuthGeneration{})
+	applied, err := WriteVerifiedServerAuthIfCurrentWithDigest(payload, wantCanonical, "verified", AuthGeneration{})
 	if err != nil || !applied {
 		t.Fatalf("initial canonical apply=%v err=%v", applied, err)
 	}
@@ -728,7 +728,7 @@ func TestVerifiedDifferentCanonicalCanRecoverButNeverResurrectLogoutGeneration(t
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	oldPayload := json.RawMessage(`{"last_refresh":"2026-07-24T06:00:00Z","claudeAiOauth":{"accessToken":"logged-out"}}`)
-	if err := WriteAuth(oldPayload); err != nil {
+	if err := seedAuth(oldPayload, ""); err != nil {
 		t.Fatal(err)
 	}
 	old, err := ReadAuthSnapshot(false)
@@ -790,7 +790,7 @@ func TestRetrieveSnapshotKeepsInvalidGenerationWithoutOfferingCandidate(t *testi
 	if !snap.Generation.Exists || snap.Usable || len(snap.Upload) != 0 {
 		t.Fatalf("invalid retrieve snapshot = %+v", snap)
 	}
-	if _, _, err := ReadAuthForUploadState(); err == nil {
+	if _, _, _, err := BeginAuthUploadState(); err == nil {
 		t.Fatal("explicit upload accepted invalid native JSON")
 	}
 }
@@ -822,4 +822,17 @@ func TestExtractAnthropicKey(t *testing.T) {
 			}
 		})
 	}
+}
+
+// seedAuth installs payload through the live verified-canonical writer.
+func seedAuth(payload json.RawMessage, canonicalDigest string) error {
+	snap, err := ReadAuthSnapshot(false)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	applied, err := WriteVerifiedServerAuthIfCurrentWithDigest(payload, canonicalDigest, "verified", snap.Generation)
+	if err == nil && !applied {
+		err = errors.New("auth payload not written")
+	}
+	return err
 }

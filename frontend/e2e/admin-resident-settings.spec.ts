@@ -5,7 +5,6 @@ test('residence is saved independently of remote starts and survives reload', as
   let daemon = {
     host_id: 1, enabled: false, resident_enabled: false, username: 'root', default_cwd: '',
     max_parallel: 8, idle_minutes: 60, question_minutes: 1440, sessions: [],
-    residence: {requested:false,runtime_enabled:false},
     health: {state:'disabled',reasons:[],heartbeat_at:null,evaluated_at:stamp,used_slots:0,max_slots:8},
   };
   let saved: Record<string, unknown> | undefined;
@@ -20,7 +19,7 @@ test('residence is saved independently of remote starts and survives reload', as
     if (path === '/admin/hosts/1/daemon') {
       if (route.request().method() === 'PUT') {
         saved = route.request().postDataJSON();
-        daemon = {...daemon,...saved,residence:{requested:Boolean(saved?.resident_enabled),runtime_enabled:false}};
+        daemon = {...daemon,...saved};
       }
       return json(daemon);
     }
@@ -42,7 +41,6 @@ test('residence is saved independently of remote starts and survives reload', as
   await page.getByRole('button',{name:'Save settings',exact:true}).click();
   await expect.poll(()=>saved?.resident_enabled).toBe(true);
   expect(saved?.enabled).toBe(false);
-  await expect(page.getByText('Residence requested; waiting for resident service support.')).toBeVisible();
   await page.reload();
   await openAdvanced();
   await expect(residence).toBeChecked();

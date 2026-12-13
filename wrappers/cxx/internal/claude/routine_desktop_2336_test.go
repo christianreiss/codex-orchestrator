@@ -47,11 +47,11 @@ func TestRoutineDesktopAndHiddenServicesAreRefused(t *testing.T) {
 }
 
 func TestDesktopRefusalMessage(t *testing.T) {
-	_, _, err := prepareRuntimeAuthSettingsForCLI([]string{"--desktop"}, "claude")
+	_, _, _, err := prepareRuntimeAuthSettingsFile([]string{"--desktop"}, "claude")
 	if err == nil || !strings.Contains(err.Error(), "Claude Desktop") || !strings.Contains(err.Error(), "cannot inherit managed authentication/settings") {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	_, _, err = prepareRuntimeAuthSettingsForCLI([]string{"--routine", "x"}, "claude")
+	_, _, _, err = prepareRuntimeAuthSettingsFile([]string{"--routine", "x"}, "claude")
 	if err == nil || !strings.Contains(err.Error(), "--routine cannot inherit managed authentication/settings") {
 		t.Fatalf("unexpected error: %v", err)
 	}

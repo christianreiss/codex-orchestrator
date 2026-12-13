@@ -99,12 +99,12 @@ func TestStripUserMcpServersDefersWhileNativeHoldsLock(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	setUserConfigLockBudget(t, 30*time.Millisecond)
-	if !applyUserMcpServers(map[string]any{"clx": map[string]any{"url": "https://fleet.test/mcp"}}, slog.Default()) {
+	if changed, _ := applyUserMcpServersResult(map[string]any{"clx": map[string]any{"url": "https://fleet.test/mcp"}}, slog.Default()); !changed {
 		t.Fatal("managed MCP server was not applied")
 	}
 	before := readFile(t, userConfigPath())
 	holdNativeLock(t, 0)
-	if err := stripUserMcpServers(slog.Default()); !errors.Is(err, ErrUserConfigLocked) {
+	if err := stripUserMcpServersWith(slog.Default(), atomicWrite); !errors.Is(err, ErrUserConfigLocked) {
 		t.Fatalf("held lock strip = %v, want ErrUserConfigLocked", err)
 	}
 	if !bytesEqual(readFile(t, userConfigPath()), before) {

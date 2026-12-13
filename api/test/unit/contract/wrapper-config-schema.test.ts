@@ -1,7 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { getTableName, type Table } from 'drizzle-orm';
 
 import type { Host } from '../../../src/db/schema.js';
 import type { Database } from '../../../src/db/client.js';
@@ -17,6 +16,7 @@ import type {
   BinaryBuild,
   PlatformManifest,
 } from '../../../src/services/wrapper-bin-registry.js';
+import { memoryOwner, type MemoryOwner } from '../../helpers/memory-owner.js';
 
 /**
  * `wrappers/schemas/host-config-v1.json` is the declared contract for the
@@ -154,54 +154,31 @@ function fakeHost(): Host {
   };
 }
 
+let owner: MemoryOwner | undefined;
+afterEach(() => {
+  owner?.close();
+  owner = undefined;
+});
+
 /**
- * Fake DB that dispatches on the queried table, so the bake reaches its
- * fully-populated shape: both `documents` blocks non-null and a skill per
- * engine, otherwise the nested objects never get checked.
+ * Seeded so the bake reaches its fully-populated shape: both `documents` blocks
+ * non-null and a skill for every engine, otherwise the nested objects never get
+ * checked.
  */
-function fakeDb(): Database {
-  const rowsFor: Record<string, unknown[]> = {
-    hosts: [{ configVersion: 4 }],
-    agents_document_state: [{ id: 1, mode: 'active', activeDocumentId: 10, engine: 'codex' }],
-    agents_documents: [{ id: 10, sha256: 'b'.repeat(64), updatedAt: '2026-05-01T00:00:00Z' }],
-    client_config_documents: [{ id: 3, sha256: 'c'.repeat(64), updatedAt: '2026-05-01T00:00:00Z' }],
-    skills: [
-      { slug: 'codex-skill', sha256: 'd'.repeat(64), deletedAt: null, engine: 'codex' },
-      { slug: 'claude-skill', sha256: 'e'.repeat(64), deletedAt: null, engine: 'claude' },
-      { slug: 'grok-skill', sha256: 'f'.repeat(64), deletedAt: null, engine: 'grok' },
-      { slug: 'kimi-skill', sha256: 'f'.repeat(64), deletedAt: null, engine: 'kimi' },
-    ],
-  };
-
-  const chain = () => {
-    let rows: unknown[] = [];
-    const self = {
-      from(table: unknown) {
-        rows = rowsFor[getTableName(table as Table)] ?? [];
-        return self;
-      },
-      where() {
-        return self;
-      },
-      orderBy() {
-        return self;
-      },
-      for() {
-        return self;
-      },
-      async limit(n: number) {
-        return rows.slice(0, n);
-      },
-    };
-    return self;
-  };
-
-  const db = {
-    select: () => chain(),
-    update: () => ({ set: () => ({ where: async () => {} }) }),
-    transaction: async (cb: (tx: Database) => Promise<unknown>) => cb(db as unknown as Database),
-  };
-  return db as unknown as Database;
+function ownedDb(engine: Engine): Database {
+  const at = '2026-05-01T00:00:00Z';
+  const row = { engine, body: 'text', createdAt: at, updatedAt: at };
+  const skill = (id: number, name: Engine, digit: string) => ({
+    id, slug: `${name}-skill`, sha256: digit.repeat(64), manifest: 'text', deletedAt: null, engine: name, createdAt: at, updatedAt: at,
+  });
+  owner = memoryOwner({
+    hosts: [fakeHost()],
+    agentsDocumentState: [{ id: 1, engine, mode: 'active', activeDocumentId: 10, createdAt: at, updatedAt: at }],
+    agentsDocuments: [{ ...row, id: 10, sha256: 'b'.repeat(64) }],
+    clientConfigDocuments: [{ ...row, id: 3, sha256: 'c'.repeat(64) }],
+    skills: [skill(1, 'codex', 'd'), skill(2, 'claude', 'e'), skill(3, 'grok', 'f'), skill(4, 'kimi', 'f')],
+  });
+  return owner.db;
 }
 
 function fakeBinaries(): WrapperBinRegistry {
@@ -210,20 +187,11 @@ function fakeBinaries(): WrapperBinRegistry {
     async manifestForPlatform(): Promise<PlatformManifest | null> {
       return null;
     },
-    async currentBuild() {
-      return build;
-    },
     async resolveCurrentBuild() {
-      return { ...build, artifact: 'cxx', path: '/fixtures/cxx' };
+      return { ...build, path: '/fixtures/cxx' };
     },
     async resolveVersion() {
-      return { ...build, artifact: 'cxx', path: '/fixtures/cxx' };
-    },
-    async latestVersion() {
-      return '1.0.1';
-    },
-    async binaryDescriptor() {
-      return null;
+      return { ...build, path: '/fixtures/cxx' };
     },
     async openBinary() {
       throw new Error('not implemented');
@@ -240,22 +208,18 @@ function fakeSigning(): WrapperSigningKeyService {
     sign: () => Buffer.alloc(64),
   };
   return {
-    async active() {
-      return signer;
-    },
     async allActive() {
       return [signer];
     },
     async available() {
       return true;
     },
-    invalidate() {},
   };
 }
 
 async function bake(engine: Engine): Promise<WrapperConfigPayload> {
   const svc = createWrapperConfigService({
-    db: fakeDb(),
+    db: ownedDb(engine),
     // The host row carries a plaintext api_key, so nothing decrypts.
     keyring: {} as Keyring,
     binaries: fakeBinaries(),

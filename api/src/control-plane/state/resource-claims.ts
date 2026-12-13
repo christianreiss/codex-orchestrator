@@ -1,4 +1,3 @@
-import { legacyDrainFor } from '../legacy-drain.js';
 import { ownerPresence } from '../presence.js';
 import type { OwnerRuntime, OwnerMutationContext } from './runtime.js';
 import type { OwnerStateSnapshot } from './store.js';
@@ -68,7 +67,6 @@ export function claimContinuouslyHeld(
 ): boolean {
   const session = snapshot.sessions.get(claim.sessionId);
   if (!session || !ownerHostValid(snapshot, session)) return false;
-  if (claim.ownershipMode === 'timed') return Boolean(legacyDrainFor(owner)?.resourceClaim(claim.id, claim.sessionId, claim.generation));
   return Boolean(
     claim.ownershipMode === 'connection' &&
     claim.nativeInstanceId &&
@@ -112,11 +110,8 @@ function reportedActive(owner: OwnerRuntime, snapshot: OwnerStateSnapshot, claim
     ? snapshot.sessions.get(claim.sessionId)!
     : undefined;
 }
-export function ownedClaimView(claim: OwnedResourceClaim, owner?: OwnerRuntime) {
+export function ownedClaimView(claim: OwnedResourceClaim) {
   const continuedBy = claim.state === 'released' && (claim.blockers as Array<{ id: string; state: string }>).find(row => row.state === 'continued');
-  const drain = owner && claim.ownershipMode === 'timed' && legacyDrainFor(owner);
-  const deadline = drain && drain.resourceClaim(claim.id, claim.sessionId, claim.generation)
-    ? drain.protectedDeadline(claim.sessionId, claim.generation) : null;
   return {
     id: claim.id,
     session_id: claim.sessionId,
@@ -128,8 +123,8 @@ export function ownedClaimView(claim: OwnedResourceClaim, owner?: OwnerRuntime) 
     ownership_mode: claim.ownershipMode,
     native_instance_id: claim.nativeInstanceId,
     uncertainty_reason: claim.uncertaintyReason,
-    expires_at: claim.ownershipMode === 'connection' ? null : deadline === null ? claim.expiresAt : new Date(deadline).toISOString(),
-    presence_source: claim.ownershipMode === 'connection' ? 'connection' : 'legacy_drain',
+    expires_at: claim.ownershipMode === 'connection' ? null : claim.expiresAt,
+    presence_source: 'connection',
     created_at: claim.createdAt,
     isolation_available:
       claim.state === 'waiting' &&

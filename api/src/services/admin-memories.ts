@@ -4,14 +4,8 @@ import { AdminMemoryCatalog } from './admin-memory-catalog.js';
 import { AdminMemoryLifecycle } from './admin-memory-lifecycle.js';
 import type { MemoryDetail, MemoryScope } from './admin-memory-model.js';
 
-export {
-  MEMORY_SCOPES,
-  memoryEtagForState,
-  memoryNodeId,
-  parseMemoryNodeId,
-  sanitizeMemoryAuditDetails,
-} from './admin-memory-model.js';
-export type { MemoryCapabilities, MemoryDetail, MemoryScope } from './admin-memory-model.js';
+export { MEMORY_SCOPES } from './admin-memory-model.js';
+export type { MemoryScope } from './admin-memory-model.js';
 
 /** Thin public facade for the unified admin-memory API. */
 export class AdminMemoriesService {

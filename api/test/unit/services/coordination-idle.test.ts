@@ -1,84 +1,79 @@
+import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentCoordination } from '../../../src/services/agent-coordination/index.js';
-import { coordinationTickInput } from '../../../src/services/agent-coordination/idle-tick.js';
+import { SCOPE_DISPATCH_PAGE } from '../../../src/control-plane/state/scope-history.js';
 import { agentScopeEvents } from '../../../src/db/schema.js';
-import type { Database } from '../../../src/db/client.js';
+import { encrypt } from '../../../src/security/secret-box.js';
 import type { AgentMessagingService } from '../../../src/services/agent-messaging.js';
-import { createDbFake } from '../../helpers/db-fake.js';
+import { memoryOwner, persisted, type MemoryOwner } from '../../helpers/memory-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
-vi.mock('../../../src/services/agent-coordination/idle-tick.js', () => ({ coordinationTickInput: vi.fn() }));
-afterEach(() => vi.restoreAllMocks());
+const owners: MemoryOwner[] = [];
+afterEach(() => {
+  vi.restoreAllMocks();
+  for (const owner of owners.splice(0)) owner.close();
+});
 
-function fixture(events: Record<string, unknown>[] = []) {
-  const db = createDbFake(new Map([[agentScopeEvents, events]]));
-  const service = new AgentCoordination(
-    db as unknown as Database,
-    loadTestEnv(),
-    testKeyring(),
-    {} as AgentMessagingService,
-  );
-  const run = vi
-    .spyOn(service, 'run')
-    .mockImplementation(async (_id, _token, action) => action(db as never, null));
-  const reconcile = vi.spyOn(service, 'reconcile').mockResolvedValue(undefined);
-  return { db, service, run, reconcile };
+const ROOM = randomUUID();
+const now = new Date().toISOString();
+const bodyEnc = encrypt(JSON.stringify({ content: 'Build is green' }), testKeyring());
+const scopeEvent = (index: number) => ({
+  id: randomUUID(), scopeId: ROOM, sequence: index + 1, kind: 'chat', actor: 'admin:7', requestId: randomUUID(),
+  bodyEnc, dispatched: 0, createdAt: new Date(Date.UTC(2026, 0, 1) + index).toISOString(),
+});
+
+function fixture(events = 0) {
+  const memory = memoryOwner({
+    versions: ['agent_coordination_enabled', 'agent_messaging_enabled'].map((name) => ({ name, version: '1', updatedAt: now })),
+    agentScopes: [{ id: ROOM, scopeKey: 'host:1', kind: 'host', title: 'box', sequence: events, createdAt: now, oldestDispatchedAt: null }],
+    agentScopeEvents: Array.from({ length: events }, (_, index) => scopeEvent(index)),
+  });
+  owners.push(memory);
+  const execute = vi.spyOn(memory.owner, 'execute');
+  return {
+    memory,
+    service: new AgentCoordination(memory.db, loadTestEnv(), testKeyring(), {} as AgentMessagingService),
+    commands: () => execute.mock.calls.map(([command]) => command.kind),
+    stored: () => persisted(memory.fake, agentScopeEvents).filter((row) => row.dispatched === 0).length,
+    pending: () => memory.state.snapshot().table('agentScopeEvents').all().length,
+  };
 }
-const stable = {
-  fingerprint: 'same',
-  pending: false,
-  enabled: true,
-  fleet: { codex: true, claude: true, grok: true, kimi: true },
-};
 
-describe('coordination background idle certificate', () => {
-  it('drains more than one batch even when the input fingerprint is unchanged', async () => {
-    const events = Array.from({ length: 501 }, (_, i) => ({
-      id: String(i + 1),
-      scopeId: 'room',
-      sequence: i + 1,
-      dispatched: 0,
-      createdAt: '2000-01-01T00:00:00Z',
-    }));
-    const { service, reconcile } = fixture(events);
-    vi.mocked(coordinationTickInput).mockImplementation(async () => ({
-      ...stable,
-      pending: events.some((event) => event.dispatched === 0),
-    }));
-    const dispatch = vi.spyOn(service, 'dispatch').mockImplementation(async (_tx, batch) => {
-      for (const row of batch) events.find((event) => event.id === row.id)!.dispatched = 1;
+describe('coordination background tick', () => {
+  it('drains more than one page and refills its working set from the stored queue', async () => {
+    const h = fixture(SCOPE_DISPATCH_PAGE);
+    // A start loads one page; the rest of the queue is only in the database.
+    persisted(h.memory.fake, agentScopeEvents).push(scopeEvent(SCOPE_DISPATCH_PAGE));
+    await h.service.tick();
+    expect([h.stored(), h.pending()]).toEqual([1, 1]);
+    await h.service.tick();
+    expect([h.stored(), h.pending()]).toEqual([0, 0]);
+    await h.service.tick();
+    expect(h.commands()).toEqual(['coordination.events.dispatch', 'coordination.events.dispatch']);
+  });
+
+  it('runs no command while nothing is pending', async () => {
+    const h = fixture();
+    await h.service.tick();
+    await h.service.tick();
+    expect(h.commands()).toEqual([]);
+  });
+
+  it('coalesces overlapping local ticks into one dispatch', async () => {
+    const h = fixture(2);
+    await Promise.all([h.service.tick(), h.service.tick(), h.service.tick()]);
+    expect(h.commands()).toEqual(['coordination.events.dispatch']);
+    expect([h.stored(), h.pending()]).toEqual([0, 0]);
+  });
+
+  it('keeps the events pending when their transaction fails', async () => {
+    const h = fixture(2);
+    vi.spyOn(h.memory.fake, 'update').mockImplementationOnce(() => {
+      throw new Error('commit failed');
     });
-    await service.tick();
-    await service.tick();
-    await service.tick();
-    expect(dispatch.mock.calls.map((call) => call[1].length)).toEqual([500, 1]);
-    expect(reconcile).toHaveBeenCalledTimes(2);
-  });
-
-  it('coalesces overlapping local ticks so certificates cannot finish out of order', async () => {
-    const { service, run } = fixture();
-    let release!: (input: typeof stable) => void;
-    vi.mocked(coordinationTickInput)
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            release = resolve;
-          }),
-      )
-      .mockResolvedValue(stable);
-    const ticks = [service.tick(), service.tick(), service.tick()];
-    release(stable);
-    await Promise.all(ticks);
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(coordinationTickInput).toHaveBeenCalledTimes(2);
-  });
-
-  it('does not certify an unsuccessful transaction', async () => {
-    const { service, run } = fixture();
-    vi.mocked(coordinationTickInput).mockResolvedValue(stable);
-    run.mockRejectedValueOnce(new Error('commit failed'));
-    await expect(service.tick()).rejects.toThrow('commit failed');
-    await service.tick();
-    expect(run).toHaveBeenCalledTimes(2);
+    await expect(h.service.tick()).rejects.toThrow('commit failed');
+    expect([h.stored(), h.pending()]).toEqual([2, 2]);
+    await h.service.tick();
+    expect([h.stored(), h.pending()]).toEqual([0, 0]);
   });
 });

@@ -30,7 +30,8 @@ function rows(db: DbFake, table: unknown): Record<string, unknown>[] {
 }
 
 function sourceState(db: DbFake): Record<string, unknown> {
-  const row = rows(db, versions).find((candidate) => candidate.name === MATTPOCOCK_STATE_KEY);
+  // db-fake has no unique keys: each save appends a row, and the last one is the stored state.
+  const row = rows(db, versions).findLast((candidate) => candidate.name === MATTPOCOCK_STATE_KEY);
   return JSON.parse(String(row?.version ?? '{}')) as Record<string, unknown>;
 }
 
@@ -187,7 +188,6 @@ describe('MattPocockSkillsService upstream promotion', () => {
     expect(restored).toMatchObject({ enabled: true, auto_update: false, status: 'ok', revision: REVISION });
     expect(upstream.calls).toEqual([]);
     expect(rows(db, skills).filter((row) => row.sourceRevision === REVISION).every((row) => row.deletedAt === null)).toBe(true);
-    expect(db.locks.some((lock) => lock.table === versions && lock.strength === 'update')).toBe(true);
   });
 
   it('skips the bundle download when the immutable revision is unchanged', async () => {
@@ -395,26 +395,26 @@ describe('MattPocockSkillsService validation and last-known-good behavior', () =
   it('rejects a code-managed slug collision before promotion', async () => {
     const managedManifest = [
       '---',
-      'name: context',
-      'description: Must not shadow the fleet-managed context skill.',
+      'name: conference',
+      'description: Must not shadow the fleet-managed conference skill.',
       '---',
       '',
     ].join('\n');
     const db = database();
     const upstream = fixture({
-      pluginSkills: ['./skills/productivity/context'],
+      pluginSkills: ['./skills/productivity/conference'],
       rawMutator: (files) => {
-        files.set('skills/productivity/context/SKILL.md', managedManifest);
+        files.set('skills/productivity/conference/SKILL.md', managedManifest);
       },
       treeMutator: (entries) => {
         entries.push(
-          tree('skills/productivity/context'),
-          blob('skills/productivity/context/SKILL.md', managedManifest),
+          tree('skills/productivity/conference'),
+          blob('skills/productivity/conference/SKILL.md', managedManifest),
         );
       },
     });
     await expect(service(db, upstream).configure({ enabled: true })).rejects.toThrow(
-      'collides with code-managed skill: context',
+      'collides with code-managed skill: conference',
     );
     expect(rows(db, skills)).toEqual([]);
     expect(rows(db, skillFiles)).toEqual([]);

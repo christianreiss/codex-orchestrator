@@ -3,9 +3,9 @@ import { readPortalEventBodies } from '../agent-portal/cold-content.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { companionUnread, COMPANION_EVENT_TYPES } from '../../control-plane/state/companion-index.js';
 import { namedSessionTitle } from '../agent-messaging/names.js';
-import { and, eq, gt, count, inArray, sql } from 'drizzle-orm';
+import { and, eq, gt, count } from 'drizzle-orm';
 import type { RouteContext } from '../../routes/index.js';
-import { agentEvents, agentPrompts } from '../../db/schema.js';
+import { agentEvents } from '../../db/schema.js';
 import { decrypt } from '../../security/secret-box.js';
 
 export function compactSummary(value: unknown): string | null {
@@ -46,83 +46,48 @@ export async function companionPreviews(
   const physicalIds = [
     ...new Set([...sessionIds, ...[...aliases].filter(([, id]) => sessionIds.has(id)).map(([id]) => id)]),
   ];
-  const logicalId = aliases.size
-    ? sql<string>`CASE ${sql.join(
-        [...aliases].map(
-          ([physical, logical]) => sql`WHEN ${agentEvents.sessionId} = ${physical} THEN ${logical}`,
-        ),
-        sql` `,
-      )} ELSE ${agentEvents.sessionId} END`
-    : agentEvents.sessionId;
-  const markers = Object.entries(readCursors)
-    .filter(([sessionId, cursor]) => sessionIds.has(sessionId) && cursor > 0)
-    .map(([sessionId, cursor]) => sql`WHEN ${logicalId} = ${sessionId} THEN ${cursor}`);
-  const readCursor = markers.length ? sql`CASE ${sql.join(markers, sql` `)} ELSE 0 END` : sql`0`;
   const owner = ownerRuntimeFor(ctx.db);
-  owner?.assertOwner();
-  const snapshot = owner?.state.snapshot();
+  owner.assertOwner();
+  const snapshot = owner.state.snapshot();
   const ownerLatest: Array<{ id: number; sessionId: string; type: string; unread: number }> = [];
-  if (snapshot) {
-    const byLogical = new Map<
-      string,
-      Map<string, { id: number; sessionId: string; type: string; unread: number }>
-    >();
-    for (const physical of physicalIds) {
-      const index = snapshot.sessions.get(physical)?.companionEvents;
-      if (!index) continue;
-      const logical = aliases.get(physical) ?? physical,
-        types = byLogical.get(logical) ?? new Map();
-      byLogical.set(logical, types);
-      let unread = companionUnread(index, Number(readCursors[logical] ?? 0));
-      if (unread === undefined) {
-        const [historical] = await ctx.db
-          .select({ count: count() })
-          .from(agentEvents)
-          .where(
-            and(
-              eq(agentEvents.sessionId, physical),
-              eq(agentEvents.eventType, 'assistant_message'),
-              gt(agentEvents.id, Number(readCursors[logical] ?? 0)),
-            ),
-          );
-        unread = Number(historical?.count ?? 0);
-      }
-      for (const type of COMPANION_EVENT_TYPES) {
-        const id = index.heads[type];
-        if (!id) continue;
-        const previous = types.get(type);
-        types.set(type, {
-          id: Math.max(previous?.id ?? 0, id),
-          sessionId: logical,
-          type,
-          unread: (previous?.unread ?? 0) + (type === 'assistant_message' ? unread : 0),
-        });
-      }
-    }
-    for (const types of byLogical.values()) ownerLatest.push(...types.values());
-  }
-  const latest = snapshot
-    ? ownerLatest
-    : await ctx.db
-        .select({
-          id: sql<number>`MAX(${agentEvents.id})`,
-          sessionId: logicalId,
-          type: agentEvents.eventType,
-          unread: sql<number>`SUM(CASE WHEN ${agentEvents.eventType} = 'assistant_message' AND ${agentEvents.id} > ${readCursor} THEN 1 ELSE 0 END)`,
-        })
+  const byLogical = new Map<
+    string,
+    Map<string, { id: number; sessionId: string; type: string; unread: number }>
+  >();
+  for (const physical of physicalIds) {
+    const index = snapshot.sessions.get(physical)?.companionEvents;
+    if (!index) continue;
+    const logical = aliases.get(physical) ?? physical,
+      types = byLogical.get(logical) ?? new Map();
+    byLogical.set(logical, types);
+    let unread = companionUnread(index, Number(readCursors[logical] ?? 0));
+    if (unread === undefined) {
+      const [historical] = await ctx.db
+        .select({ count: count() })
         .from(agentEvents)
         .where(
           and(
-            inArray(agentEvents.sessionId, physicalIds),
-            inArray(agentEvents.eventType, [
-              'assistant_message',
-              'waiting_input',
-              'attention',
-              'session_named',
-            ]),
+            eq(agentEvents.sessionId, physical),
+            eq(agentEvents.eventType, 'assistant_message'),
+            gt(agentEvents.id, Number(readCursors[logical] ?? 0)),
           ),
-        )
-        .groupBy(logicalId, agentEvents.eventType);
+        );
+      unread = Number(historical?.count ?? 0);
+    }
+    for (const type of COMPANION_EVENT_TYPES) {
+      const id = index.heads[type];
+      if (!id) continue;
+      const previous = types.get(type);
+      types.set(type, {
+        id: Math.max(previous?.id ?? 0, id),
+        sessionId: logical,
+        type,
+        unread: (previous?.unread ?? 0) + (type === 'assistant_message' ? unread : 0),
+      });
+    }
+  }
+  for (const types of byLogical.values()) ownerLatest.push(...types.values());
+  const latest = ownerLatest;
   const unreadBySession = new Map(
     latest
       .filter((row) => row.type === 'assistant_message')
@@ -132,15 +97,10 @@ export async function companionPreviews(
     s.pending_prompt ? [String((s.pending_prompt as { id: string }).id)] : [],
   );
   const prompts = promptIds.length
-    ? snapshot
-      ? promptIds.flatMap((id) => {
+    ? promptIds.flatMap((id) => {
           const prompt = snapshot.table('agentPrompts').get(id);
           return prompt ? [{ id: prompt.id, eventId: prompt.eventId }] : [];
         })
-      : await ctx.db
-          .select({ id: agentPrompts.id, eventId: agentPrompts.eventId })
-          .from(agentPrompts)
-          .where(inArray(agentPrompts.id, promptIds))
     : [];
   const promptEvents = new Map(prompts.map((p) => [p.id, p.eventId]));
   const heads = new Map<string, Map<string, number>>();
@@ -160,9 +120,9 @@ export async function companionPreviews(
   });
   const ids = cards.flatMap(({ namedId, previewId }) => [namedId, previewId].filter((id): id is number => !!id));
   const rows = await readPortalEventBodies(ctx.db, snapshot, ids);
-  owner?.assertOwner();
-  const current = owner?.state.snapshot();
-  if (current && snapshot && current !== snapshot) {
+  owner.assertOwner();
+  const current = owner.state.snapshot();
+  if (current !== snapshot) {
     for (const id of physicalIds) {
       const was = snapshot.sessions.get(id), now = current.sessions.get(id);
       if (was?.bindingGeneration !== now?.bindingGeneration || was?.upstreamSessionId !== now?.upstreamSessionId ||

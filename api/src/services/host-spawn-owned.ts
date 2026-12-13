@@ -1,4 +1,4 @@
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { RouteContext } from '../routes/index.js';
@@ -16,8 +16,8 @@ import { daemonSettingsSchema, daemonExpired } from './host-daemon/policy.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { spawnSecretScope, type HostSpawnService, type hostSpawnSchema, type hostSpawnStatusSchema } from './host-spawn.js';
 import type { Json } from '../control-plane/commands.js';
-const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
+import { sha256Hex } from '../security/hash.js';
+const hash = (value: unknown) => sha256Hex(JSON.stringify(value));
 const now = () => new Date().toISOString();
 function caller(state: OwnerStateSnapshot, hostId: number) {
   const host = state.hosts.get(hostId);
@@ -153,7 +153,7 @@ export async function statusOwned(
         const token = command.draft
           .table('installTokens')
           .by('hostId', current.targetHostId)
-          .find((t) => t.token === tokenHash(previous.token));
+          .find((t) => t.token === sha256Hex(previous.token));
         if (token && !token.usedAt && Date.parse(token.expiresAt) > Date.now())
           throw new ConflictError('Installer is still available; retry the existing setup');
         const installer = await management(ctx).stageMintExistingOwned(command, current.targetHostId);
@@ -195,7 +195,7 @@ export async function statusOwned(
   const token = state
     .table('installTokens')
     .by('hostId', metadata.targetHostId)
-    .find((t) => t.token === tokenHash(response.installer.token));
+    .find((t) => t.token === sha256Hex(response.installer.token));
   return {
     ...response,
     installer_used: !!token?.usedAt,

@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { versions } from '../db/schema.js';
+import { sha256Hex } from '../security/hash.js';
 
 export const PROJECTS_ENABLED_FLAG = 'projects_module_enabled';
 export const MANAGED_COCO_SKILL_SLUG = 'coco';
@@ -34,9 +34,9 @@ CoCo coordination state is project-only — projects carry notes, todos, files, 
 - Avoid project_bootstrap, project_detail and project://{slug} unless you specifically want every byte a project holds. They inline every file body and every note body, which on a project carrying real artifacts is hundreds of kilobytes and can exhaust your context before you have done any work. project_summary, project_files and project_notes are the same information without the payload.
 
 Coordinated work lives on the project board, not in a list. project_summary already carries the board, so you do not need a second orientation call; use project_board_list when you want to filter (by column, role, mine, unclaimed) or to look across every project at once:
-- Claim a card with project_card_claim and the role you are working in (plan, code, review, verify, ops) BEFORE you start. Pass worktree_path and username: they bind the claim to this session, and without them a card you abandon stays stuck for half an hour instead of being freed the moment the session ends.
+- Claim a card with project_card_claim and the role you are working in (plan, code, review, verify, ops) BEFORE you start. Pass worktree_path and username: they bind the claim to this session.
 - Move it with project_card_move as it progresses, and project_card_release the moment you stop rather than simply stopping. Releasing advances the card to the next column on its own, so you do not have to know what comes next; pass resolution "blocked" with a note when you are stuck, or "handoff" to leave it where it is for somebody else.
-- Any call naming a card renews your claim, so a long task keeps its card. project_card_get is the cheapest way to do that and also shows the card's recent history.
+- A claim has no timer. It stays yours while your connection is down and even after your session ends, so release it yourself; otherwise an operator has to. project_card_get shows the card's recent history.
 - Claims and moves are advice, not locks. Nothing stops you working on a card somebody else holds — but unclaimed work is invisible to every other agent, and that is the whole cost. A move into a column your role does not cover still happens and comes back with an advisory.
 - Put the schedule on the card, not in its detail text. due_at is an RFC3339 instant and depends_on takes the card numbers this one waits on; a card whose dependencies are unfinished comes back ready false with waiting_on, and finishing them clears it with no second edit. Ordering is advice like everything else here — claiming a card that is not ready still works and tells you what is open — but a dependency written in prose is one no other agent can act on. A cycle is refused with the chain named.
 - project_create takes board_template. The default "software" lanes are plan, code, review and verify; "migration" gives discovery, plan, cutover and verify, which is the shape infrastructure work actually has. Pick it at creation: the lanes are provisioned once.
@@ -88,7 +88,7 @@ export function buildManagedCocoSkill(updatedAt: string): ManagedCocoSkill {
   const manifest = managedCocoManifest();
   return {
     slug: MANAGED_COCO_SKILL_SLUG,
-    sha256: createHash('sha256').update(manifest).digest('hex'),
+    sha256: sha256Hex(manifest),
     display_name: MANAGED_COCO_DISPLAY_NAME,
     description: MANAGED_COCO_DESCRIPTION,
     manifest,

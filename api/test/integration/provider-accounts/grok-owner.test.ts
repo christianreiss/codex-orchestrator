@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import mysql from 'mysql2/promise';
 import { drizzle } from 'drizzle-orm/mysql2';
@@ -7,6 +7,8 @@ import * as schema from '../../../src/db/schema.js';
 import { authCanonicalHeads, authEntries, authPayloads, grokAuthRefreshState, providerAccounts, providerAccountSessions, logs } from '../../../src/db/schema.js';
 import type { Database } from '../../../src/db/client.js';
 import { getTestDb, readDbConfig } from '../../helpers/test-db.js';
+import { removeHosts, seedHosts } from '../../helpers/host-rows.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { createRunnerValidationService } from '../../../src/services/runner-validation.js';
 import { createPooledAuthStoreService } from '../../../src/services/pooled-auth-store.js';
@@ -17,11 +19,13 @@ import { decrypt, encrypt } from '../../../src/security/secret-box.js';
 import type { RunnerClient, RunnerVerifyResult } from '../../../src/services/runner-client.js';
 
 const handle = await getTestDb();
+const bound = handle && await sqlOwner(handle.db);
 describe.skipIf(!handle)('Grok fenced OAuth owner on MySQL', () => {
   const db = handle?.db as Database;
+  const owned = bound?.db as typeof db;
   const keyring = testKeyring();
-  const validation = createRunnerValidationService({ db, keyring });
-  const accounts = new ProviderAccountsService(db, keyring);
+  const validation = createRunnerValidationService({ db: owned, keyring });
+  const accounts = new ProviderAccountsService(owned, keyring);
   const otherPools: mysql.Pool[] = [];
   let verdict: RunnerVerifyResult;
   let spendCount = 0;
@@ -39,7 +43,7 @@ describe.skipIf(!handle)('Grok fenced OAuth owner on MySQL', () => {
       return verdict;
     },
   };
-  const store = createPooledAuthStoreService({ db, keyring, runnerValidation: validation, runner });
+  const store = createPooledAuthStoreService({ db: owned, keyring, runnerValidation: validation, runner });
   const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
   const replacement = (tag = 'rotated', lifetime = 7200, includeRefresh = true) => ({ access_token: `fixture-${tag}-access-token-123456789`, expires_in: lifetime, ...(includeRefresh && { refresh_token: `fixture-${tag}-refresh-token-123456789` }) });
   const request: typeof fetch = async (url, init) => {
@@ -54,7 +58,7 @@ describe.skipIf(!handle)('Grok fenced OAuth owner on MySQL', () => {
     spendCount++;
     return renewal();
   };
-  const owner = (connection: Database = db) => createGrokAuthOwner({ db: connection, keyring, runner, fetchImpl: request });
+  const owner = (connection: Database = owned) => createGrokAuthOwner({ db: connection, keyring, runner, fetchImpl: request });
   const auth = (tag = 'original', lifetime = 500) => ({
     [GROK_AUTH_SCOPE]: {
       auth_mode: 'oidc', key: `fixture-${tag}-access-token-123456789`, refresh_token: `fixture-${tag}-refresh-token-123456789`,
@@ -69,13 +73,20 @@ describe.skipIf(!handle)('Grok fenced OAuth owner on MySQL', () => {
     expect(JSON.stringify(result.auth)).not.toContain('refresh_token');
     return result.account_id!;
   };
-  const lease = async (accountId: number) => {
-    await accounts.acquire(1, 'grok', 'fixture-scope', 'fixture-session', 95, accountId);
+  /** A running launch: its lease and the wrapper's stream that keeps the lease live. */
+  const attached: Array<() => void> = [];
+  const lease = async (accountId: number, mode: 'connection' | 'timed' = 'connection') => {
+    await accounts.acquire(1, 'grok', 'fixture-scope', 'fixture-session', 95, accountId, mode);
+    if (mode === 'connection')
+      attached.push(bound!.presence.attach({
+        connectionId: randomUUID(), hostId: 1, username: 'root', scope: { topic: 'provider', provider_session_id: 'fixture-session' },
+      }).detach);
     return { accountId, sourceHostId: 1, sessionId: 'fixture-session' };
   };
   const refreshState = async (accountId: number) => (await db.select().from(grokAuthRefreshState).where(eq(grokAuthRefreshState.accountId, accountId)))[0]!;
   const head = (accountId: number) => validation.resolveCanonicalPayload('grok', accountId);
   const cleanup = async () => {
+    for (const detach of attached.splice(0)) detach();
     await db.delete(grokAuthRefreshState);
     await db.delete(providerAccountSessions);
     await db.delete(authCanonicalHeads);
@@ -85,6 +96,8 @@ describe.skipIf(!handle)('Grok fenced OAuth owner on MySQL', () => {
     await db.delete(authPayloads);
     await db.delete(providerAccounts);
     await db.delete(logs);
+    await seedHosts(db, 1, 2);
+    await bound!.sync();
   };
   beforeEach(async () => {
     await cleanup();
@@ -96,18 +109,17 @@ describe.skipIf(!handle)('Grok fenced OAuth owner on MySQL', () => {
   afterAll(async () => {
     await cleanup();
     await Promise.all(otherPools.map(pool => pool.end()));
+    await removeHosts(db, 1, 2);
+    bound!.close();
     await handle!.pool.end();
   });
 
-  it('serializes two API pools and returns one successor for the same observed generation', async () => {
+  it('serializes two concurrent renewals and returns one successor for the same observed generation', async () => {
     const accountId = await enroll();
     const input = await lease(accountId);
     const base = (await head(accountId))!;
-    const pool = mysql.createPool(readDbConfig()!);
-    otherPools.push(pool);
-    const secondDb = drizzle(pool, { schema, mode: 'default' }) as Database;
     renewal = async () => { await new Promise(resolve => setTimeout(resolve, 80)); return json(replacement()); };
-    const results = await Promise.all([owner().ensureFresh({ ...input, refreshIfGeneration: base.generation! }), owner(secondDb).ensureFresh({ ...input, refreshIfGeneration: base.generation! })]);
+    const results = await Promise.all([owner().ensureFresh({ ...input, refreshIfGeneration: base.generation! }), owner().ensureFresh({ ...input, refreshIfGeneration: base.generation! })]);
     expect(spendCount).toBe(1);
     expect(results[0].canonical_generation).toBe(base.generation! + 1);
     expect(results[1].canonical_generation).toBe(results[0].canonical_generation);
@@ -145,6 +157,7 @@ describe.skipIf(!handle)('Grok fenced OAuth owner on MySQL', () => {
     const accountId = await enroll();
     const base = (await head(accountId))!;
     await db.insert(grokAuthRefreshState).values({ accountId, state: 'refreshing', attemptId: 'lost-owner', basePayloadId: base.id, baseGeneration: base.generation, startedAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString() }).onDuplicateKeyUpdate({ set: { state: 'refreshing', attemptId: 'lost-owner', responseEnc: null } });
+    await bound!.sync();
     for (let attempt = 0; attempt < 2; attempt++) await expect(owner().ensureFresh({ accountId })).rejects.toMatchObject({ code: 'grok_refresh_uncertain' });
     expect(spendCount).toBe(0);
     expect(await refreshState(accountId)).toMatchObject({ state: 'uncertain', errorCode: 'owner_lost_after_intent' });
@@ -155,6 +168,7 @@ describe.skipIf(!handle)('Grok fenced OAuth owner on MySQL', () => {
     const base = (await head(accountId))!;
     const received = new Date().toISOString();
     await db.update(grokAuthRefreshState).set({ state: 'refreshing', attemptId: 'captured-owner', basePayloadId: base.id, baseGeneration: base.generation, responseEnc: encrypt(JSON.stringify({ received_at: received, body: JSON.stringify(replacement('captured')) }), keyring) }).where(eq(grokAuthRefreshState.accountId, accountId));
+    await bound!.sync();
     const result = await owner().ensureFresh({ accountId });
     expect(result.canonical_generation).toBe(base.generation! + 1);
     expect(selectGrokCredential(result.auth, true)?.access).toBe(replacement('captured').access_token);
@@ -199,14 +213,21 @@ describe.skipIf(!handle)('Grok fenced OAuth owner on MySQL', () => {
     expect(spendCount).toBe(1);
   });
 
-  it('rejects expired or foreign sessions before reactive renewal and never revives an expired lease', async () => {
+  it('rejects expired or foreign sessions before reactive renewal and never revives an expired or abandoned lease', async () => {
     const accountId = await enroll();
-    const input = await lease(accountId);
+    const input = await lease(accountId, 'timed');
     const generation = (await head(accountId))!.generation!;
     await expect(owner().ensureFresh({ ...input, sourceHostId: 2, refreshIfGeneration: generation })).rejects.toMatchObject({ status: 404 });
     await db.update(providerAccountSessions).set({ expiresAt: new Date(Date.now() - 1).toISOString() }).where(eq(providerAccountSessions.id, input.sessionId));
+    await bound!.sync();
     await expect(owner().ensureFresh({ ...input, refreshIfGeneration: generation })).rejects.toMatchObject({ status: 404 });
     await expect(accounts.heartbeat(1, 'grok', input.sessionId)).rejects.toMatchObject({ status: 404 });
+    expect(spendCount).toBe(0);
+    // A connection-owned lease is live while the wrapper's stream is, not until a time.
+    await accounts.release(1, 'grok', input.sessionId);
+    const connected = await lease(accountId);
+    attached.pop()!();
+    await expect(owner().ensureFresh({ ...connected, refreshIfGeneration: generation })).rejects.toMatchObject({ status: 404 });
     expect(spendCount).toBe(0);
   });
 
@@ -232,6 +253,7 @@ describe.skipIf(!handle)('Grok fenced OAuth owner on MySQL', () => {
   it('rejects stale host uploads and runtime projections, and clears fencing only after a distinct verified login', async () => {
     const accountId = await enroll();
     await db.update(grokAuthRefreshState).set({ state: 'uncertain', errorCode: 'transport_outcome_unknown' }).where(eq(grokAuthRefreshState.accountId, accountId));
+    await bound!.sync();
     await expect(store.storeCandidate({ engine: 'grok', accountId, auth: auth(), sourceHostId: null, requireLastRefresh: false, logAction: 'test.grok.login' })).rejects.toMatchObject({ code: 'grok_login_required' });
     await expect(store.storeCandidate({ engine: 'grok', accountId, auth: auth('new-login', 7200), sourceHostId: 1, baseCanonicalGeneration: 0, requireLastRefresh: false, logAction: 'test.grok.login' })).rejects.toMatchObject({ code: 'grok_generation_conflict' });
     const result = await store.storeCandidate({ engine: 'grok', accountId, auth: auth('new-login', 7200), sourceHostId: null, requireLastRefresh: false, logAction: 'test.grok.login' });
@@ -251,6 +273,7 @@ describe.skipIf(!handle)('Grok fenced OAuth owner on MySQL', () => {
     ((stored.grok_auth as Record<string, Record<string, unknown>>)[GROK_AUTH_SCOPE]!).dpop_key = { kty: 'EC', d: 'fixture-proof-key' };
     const body = JSON.stringify(stored);
     await db.update(authPayloads).set({ body: encrypt(body, keyring), sha256: createHash('sha256').update(body).digest('hex') }).where(eq(authPayloads.id, row.id));
+    await bound!.sync();
     for (let attempt = 0; attempt < 2; attempt++) await expect(owner().ensureFresh({ accountId })).rejects.toMatchObject({ code: 'grok_login_required' });
     expect(spendCount).toBe(0);
     expect(await refreshState(accountId)).toMatchObject({ state: 'login_required', errorCode: 'key_bound_login' });
@@ -263,6 +286,7 @@ describe.skipIf(!handle)('Grok fenced OAuth owner on MySQL', () => {
     const next = await owner().ensureFresh(input);
     expect(next.canonical_generation).toBeGreaterThan(1);
     await db.update(grokAuthRefreshState).set({ responseEnc: encrypt('fixture-captured-response', keyring) }).where(eq(grokAuthRefreshState.accountId, accountId));
+    await bound!.sync();
     await accounts.release(1, 'grok', input.sessionId);
     expect((await accounts.get(accountId)).state).toBe('removed');
     expect(await db.select().from(grokAuthRefreshState).where(eq(grokAuthRefreshState.accountId, accountId))).toHaveLength(0);
@@ -273,9 +297,10 @@ describe.skipIf(!handle)('Grok fenced OAuth owner on MySQL', () => {
     const accountId = await enroll();
     const pool = mysql.createPool({ ...readDbConfig()!, connectionLimit: 1 });
     otherPools.push(pool);
-    const limited = drizzle(pool, { schema, mode: 'default' }) as Database;
-    expect((await owner(limited).ensureFresh({ accountId, deadlineMs: 1500 })).canonical_generation).toBeGreaterThan(1);
+    const limited = await sqlOwner(drizzle(pool, { schema, mode: 'default' }) as Database);
+    expect((await owner(limited.db).ensureFresh({ accountId, deadlineMs: 1500 })).canonical_generation).toBeGreaterThan(1);
     expect(spendCount).toBe(1);
+    limited.close();
   });
 
   it('requires the runner lifetime buffer without repeatedly spending a short-lived successor', async () => {

@@ -15,8 +15,6 @@
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINES, isEngine, type Engine } from '../util/engine.js';
 import { registryModels, type ModelEntry, type ModelTier } from './model-registry/index.js';
 
-export type { ModelTier } from './model-registry/index.js';
-
 export const MODEL_TIER_CHECK_ENABLED_KEY = 'model_tier_check_enabled';
 export const SUBAGENT_MODEL_SELECTION_ENABLED_KEY = 'subagent_model_selection_enabled';
 /** `versions` key of the operator's tier placements (JSON `ModelTierOverrides`). */

@@ -1,6 +1,5 @@
 import { ownerHistoryCandidates, readOwnerRetentionClock } from './ram.js';
 import { serverRetentionPolicy, historyRetentionHours } from './policy.js';
-import { legacyDrainFor } from '../../control-plane/legacy-drain.js';
 import { eq, sql } from 'drizzle-orm';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -216,7 +215,6 @@ async function expireReceiver(runtime: OwnerRuntime, id: string): Promise<OwnerW
     (!receiver.failure &&
       !receiver.portal_closed &&
       (presence.hasReceiver(id, session.bindingGeneration, receiver.generation) ||
-        legacyDrainFor(runtime)?.receiver(id, session.bindingGeneration, receiver.generation) ||
         Date.parse(receiver.heartbeat_at) > Date.now() - RECEIVER_FRESH_MS))
   )
     return { observed: true };
@@ -234,7 +232,6 @@ async function expireReceiver(runtime: OwnerRuntime, id: string): Promise<OwnerW
         (!latest.failure &&
           !latest.portal_closed &&
           (presence.hasReceiver(id, current.bindingGeneration, latest.generation) ||
-            legacyDrainFor(runtime)?.receiver(id, current.bindingGeneration, latest.generation) ||
             Date.parse(latest.heartbeat_at) > Date.now() - RECEIVER_FRESH_MS))
       )
         return null;

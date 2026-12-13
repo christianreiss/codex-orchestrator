@@ -195,15 +195,10 @@ func accountSegment(binding *accountpool.Context) string {
 	return segment
 }
 
-// renderStatusLine never returns an empty string: Claude Code renders
+// renderStatusLineAt never returns an empty string: Claude Code renders
 // whatever this prints verbatim, and a blank status bar reads as broken.
-// account is the optional bound-account segment (see accountSegment).
-func renderStatusLine(p statusPayload, fiveHour, sevenDay *reportWindow, account ...string) string {
-	return renderStatusLineAt(p, fiveHour, sevenDay, "", account...)
-}
-
-// renderStatusLineAt is renderStatusLine plus the cached pool pace token,
-// already checked for freshness by the caller (see freshPace).
+// account is the optional bound-account segment (see accountSegment) and pace
+// the cached pool pace token, already checked for freshness by the caller (see freshPace).
 func renderStatusLineAt(p statusPayload, fiveHour, sevenDay *reportWindow, pace string, account ...string) string {
 	var segments []string
 

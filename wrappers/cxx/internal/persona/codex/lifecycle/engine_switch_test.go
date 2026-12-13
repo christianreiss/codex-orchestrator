@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 )
@@ -27,7 +26,7 @@ func engineSwitchHost(t *testing.T, handler http.HandlerFunc, suspended ...strin
 	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(home, "run"))
 	t.Setenv("CODEX_ALLOW_FQDN_MISMATCH", "1")
-	if err := codex.WriteAuth(json.RawMessage(`{"last_refresh":"2099-01-01T00:00:00Z","tokens":{"access_token":"live"}}`)); err != nil {
+	if err := seedCodexAuth(json.RawMessage(`{"last_refresh":"2099-01-01T00:00:00Z","tokens":{"access_token":"live"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(handler)

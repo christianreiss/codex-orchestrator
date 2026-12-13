@@ -9,7 +9,7 @@ import type { StateRow } from '../control-plane/state/catalog.js';
  * spawn target may show it, and pruning never touches it. Every such surface
  * filters with `visibleHost`.
  */
-import { and, eq, isNull, type SQL } from 'drizzle-orm';
+import { isNull, type SQL } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { hosts, type Host } from '../db/schema.js';
 
@@ -29,33 +29,21 @@ export function isInternalHost(host: Pick<Host, 'internalRole'> | null | undefin
 /** Ids of every server-owned host, for filtering rows that only carry a host id. */
 export async function internalHostIds(db: Database): Promise<number[]> {
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    owner.assertOwner();
-    return owner.state
-      .snapshot()
-      .hosts.all()
-      .filter((row) => row.internalRole)
-      .map((row) => row.id);
-  }
-  const rows = await db.select({ id: hosts.id, internalRole: hosts.internalRole }).from(hosts);
-  return rows.filter((row) => row.internalRole).map((row) => row.id);
+  owner.assertOwner();
+  return owner.state
+    .snapshot()
+    .hosts.all()
+    .filter((row) => row.internalRole)
+    .map((row) => row.id);
 }
 
 export async function advisorHost(db: Database): Promise<Host | StateRow<'hosts'> | null> {
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    owner.assertOwner();
-    return (
-      owner.state
-        .snapshot()
-        .hosts.all()
-        .find((row) => row.internalRole === ADVISOR_ROLE && row.status === 'active') ?? null
-    );
-  }
-  const [row] = await db
-    .select()
-    .from(hosts)
-    .where(and(eq(hosts.internalRole, ADVISOR_ROLE), eq(hosts.status, 'active')))
-    .limit(1);
-  return row ?? null;
+  owner.assertOwner();
+  return (
+    owner.state
+      .snapshot()
+      .hosts.all()
+      .find((row) => row.internalRole === ADVISOR_ROLE && row.status === 'active') ?? null
+  );
 }

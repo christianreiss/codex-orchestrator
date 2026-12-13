@@ -49,7 +49,6 @@ import { ClientConfigService } from '../client-config.js';
 import { ClaudeArtifactsService } from '../claude-artifacts.js';
 import { AdminAuthService } from '../admin-auth.js';
 import { AdminUsersService } from '../admin-users.js';
-import { AdminEventsService } from '../admin-events.js';
 import { SecretsService } from '../secrets.js';
 import { GitDirectorService } from '../git-director.js';
 import { ProjectBoardService } from '../project-board.js';
@@ -74,8 +73,6 @@ export interface ChattyTool {
   run: (ctx: ToolContext, args: Record<string, unknown>) => Promise<unknown>;
   href?: (args: Record<string, unknown>) => string;
 }
-
-export { jsonSchema } from './tool-definition.js';
 const id = z.number().int().positive();
 const slug = z.string().min(1).max(191);
 const text = z.string().min(1).max(60000);
@@ -98,7 +95,7 @@ const board = (c: ToolContext) =>
   });
 const account = (c: ToolContext) => new ProviderAccountsService(c.db, c.keyring);
 const user = (c: ToolContext) =>
-  new AdminUsersService(c.db, new AdminAuthService(c.db, c.env), new AdminEventsService(c.db));
+  new AdminUsersService(c.db, new AdminAuthService(c.db, c.env));
 const hostSnapshot = async (c: ToolContext, a: { id: number }) =>
   modelSafe((await c.db.select().from(hosts).where(eq(hosts.id, a.id)).for('update'))[0] ?? null);
 const skillSnapshot = async (c: ToolContext, a: { slug: string }) =>

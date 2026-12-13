@@ -1,5 +1,4 @@
 import { daemonSessionNeedsOperator } from '../../services/host-daemon/standing.js';
-import { legacyDrainFor } from '../legacy-drain.js';
 import { randomUUID } from 'node:crypto';
 import { agentBusConversations, type AgentBusAddress, type AgentBusMessage } from '../../db/schema.js';
 import { ApiError } from '../../http/errors.js';
@@ -29,30 +28,23 @@ export function ownedAddressPresence(
   const session = address.currentSessionId ? snapshot.sessions.get(address.currentSessionId) : undefined;
   if (session && !session.endedAt && session.bindingGeneration === address.bindingGeneration) {
     const presence = ownerPresence(runtime),
-      legacy = legacyDrainFor(runtime),
       receiver = receiverState(session.receiver);
     if (
       receiver &&
       !receiver.failure &&
       receiver.probes.peer &&
-      (presence.hasReceiver(session.id, session.bindingGeneration, receiver.generation) ||
-        legacy?.receiver(session.id, session.bindingGeneration, receiver.generation))
+      presence.hasReceiver(session.id, session.bindingGeneration, receiver.generation)
     )
       return 'listening';
-    if (
-      presence.hasSession(session.id, session.bindingGeneration) ||
-      legacy?.session(session.id, session.bindingGeneration)
-    )
-      return 'online';
+    if (presence.hasSession(session.id, session.bindingGeneration)) return 'online';
   }
   return address.lastUpstreamSessionId ? 'resumable' : 'offline';
 }
 
-/** A host's daemon relay is connected when its active registration has a live attachment or legacy drain proof. */
+/** A host's daemon relay is connected when its active registration has a live attachment. */
 export function ownedDaemonRelayConnected(runtime: OwnerRuntime, snapshot: OwnerStateSnapshot, hostId: number): boolean {
   runtime.assertOwner();
-  const presence = ownerPresence(runtime),
-    legacy = legacyDrainFor(runtime);
+  const presence = ownerPresence(runtime);
   return snapshot
     .table('agentBusRelays')
     .by('hostId', hostId)
@@ -60,7 +52,7 @@ export function ownedDaemonRelayConnected(runtime: OwnerRuntime, snapshot: Owner
       (relay) =>
         relay.status === 'active' &&
         jsonRecord(relay.capabilities)?.host_daemon === true &&
-        (presence.hasRelay(relay.id) || (legacy?.deadline(snapshot, 'relay', relay.id) ?? 0) > Date.now()),
+        presence.hasRelay(relay.id),
     );
 }
 

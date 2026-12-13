@@ -37,6 +37,8 @@ function seedDb(snapshot: Record<string, unknown> | null = {}) {
       reverseDnsMode: null,
       ip4: null,
       ip6: null,
+      insecureEnabledUntil: null,
+      insecureGraceUntil: null,
       autoUpdateOverride: 0,
       createdAt: stamp,
       updatedAt: stamp,
@@ -50,6 +52,7 @@ function seedDb(snapshot: Record<string, unknown> | null = {}) {
       : [
           {
             id: 7,
+            accountId: null,
             hostId: 2,
             source: 'statusline',
             fiveHourUsedPercent: 0,

@@ -70,7 +70,7 @@ export async function knowledgeChecks(
       // The run row is locked during mutation, so notes and claim acquisition serialize.
       // One bounded lookup per source avoids reading the unbounded run event history.
       const state=workflowState();
-      const receipt=state&&run.status!=='completed'?[...state.table('workflowRunEvents').by('runId',run.id)].filter(r=>r.type==='note.knowledge'&&(r.detail.source as KnowledgeSource|undefined)?.knowledge_id===knowledge.id&&(r.detail.task_id==null||r.detail.task_id===taskId)&&r.actor.address_id===(actor.address_id??'')&&r.actor.session_id===(actor.session_id??'')&&r.actor.binding_generation===(actor.binding_generation??0)).sort((a,b)=>Number(b.detail.task_id===taskId)-Number(a.detail.task_id===taskId)||b.sequence-a.sequence)[0]:(await ctx.tx
+      const receipt=run.status!=='completed'?[...state.table('workflowRunEvents').by('runId',run.id)].filter(r=>r.type==='note.knowledge'&&(r.detail.source as KnowledgeSource|undefined)?.knowledge_id===knowledge.id&&(r.detail.task_id==null||r.detail.task_id===taskId)&&r.actor.address_id===(actor.address_id??'')&&r.actor.session_id===(actor.session_id??'')&&r.actor.binding_generation===(actor.binding_generation??0)).sort((a,b)=>Number(b.detail.task_id===taskId)-Number(a.detail.task_id===taskId)||b.sequence-a.sequence)[0]:(await ctx.tx
         .select()
         .from(workflowRunEvents)
         .where(

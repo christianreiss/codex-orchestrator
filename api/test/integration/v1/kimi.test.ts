@@ -5,6 +5,7 @@ import { envelopePlugin } from '../../../src/http/plugins/envelope.js';
 import { RunnerOpenAiAdapter } from '../../../src/services/adapters/runner-openai.js';
 import type { OpenAiKeyService } from '../../../src/services/openai-keys.js';
 import { ApiError } from '../../../src/http/errors.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
 async function harness(opts: { disabled?: boolean; usage?: boolean; finish?: string; cache?: number; reasoning?: number } = {}) {
   const app = Fastify();
@@ -20,7 +21,7 @@ async function harness(opts: { disabled?: boolean; usage?: boolean; finish?: str
     touch: vi.fn(),
   } as unknown as OpenAiKeyService;
   const adapter = new RunnerOpenAiAdapter({ engine: 'kimi', execUrl: 'http://runner/exec', sharedSecret: 'test', timeoutSeconds: 600, authSnapshot: snapshot });
-  await registerKimiCompatRoutes(app, { db: {} as never, keyring: {} as never, env: {} as never }, {
+  await registerKimiCompatRoutes(app, { db: memoryOwner().db, keyring: {} as never, env: {} as never }, {
     keys, adapter,
     killSwitch: {
       isDisabled: async () => opts.disabled === true,

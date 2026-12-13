@@ -94,7 +94,6 @@ export function messagingMaintenanceObligations(
       work.push(...obligation(`conference:${conference.id}`, conference.deadlineAt, conference.updatedAt));
     if (
       conference.status === 'adjourning' &&
-      conference.ownerAdminId === null &&
       !members.some((member) => member.conferenceId === conference.id && member.state === 'dispatched') &&
       !facts.conferenceHasPendingDeliveries(conference.id)
     ) {

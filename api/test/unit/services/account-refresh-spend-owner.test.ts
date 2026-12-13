@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { versions } from '../../../src/db/schema.js';
-import { ConnectionPresence, bindOwnerPresence } from '../../../src/control-plane/presence.js';
 import { memoryOwner, persisted, type MemoryOwner } from '../../helpers/memory-owner.js';
 import {
   findRefreshSpendHolders,
@@ -12,9 +11,8 @@ import {
 } from '../../../src/services/account-refresh-spend.js';
 
 /**
- * Production binds the owner runtime: the holder checks and the fence must
- * read the owner's state, and the fence write must go through an owner
- * mutation that also persists. The MySQL suite covers the unbound path.
+ * The holder checks and the fence must read the owner's state, and the fence
+ * write must go through an owner mutation that also persists.
  */
 const NOW = Date.parse('2026-11-29T12:00:00.000Z');
 const iso = (offsetMs: number) => new Date(NOW + offsetMs).toISOString();
@@ -22,10 +20,7 @@ const expiredLongAgo = iso(-2 * 3_600_000);
 const at = iso(-86_400_000);
 
 let ctx: MemoryOwner | null = null;
-let presence: ConnectionPresence | null = null;
 afterEach(() => {
-  presence?.close();
-  presence = null;
   ctx?.close();
   ctx = null;
 });
@@ -50,13 +45,9 @@ describe('refresh spend under the owner runtime', () => {
         { hostId: 8, payloadId: 41, engine: 'claude', seenDigest: 'x', seenAt: iso(-3_600_000) },
       ],
     });
-    presence = new ConnectionPresence((error) => {
-      throw error;
-    });
-    bindOwnerPresence(ctx.owner, presence);
     // Account 1: an expired timed lease, and a running session on host 7 while the owner sees no connection from it.
     expect(await findRefreshSpendHolders(ctx.db, 'claude', 1, 41, expiredLongAgo, NOW)).toEqual([]);
-    const live = presence.attach({ connectionId: randomUUID(), hostId: 7, username: 'root', scope: { topic: 'session', session_id: 's1', binding_generation: 1, native_instance_id: 'n1' } });
+    const live = ctx.presence.attach({ connectionId: randomUUID(), hostId: 7, username: 'root', scope: { topic: 'session', session_id: 's1', binding_generation: 1, native_instance_id: 'n1' } });
     expect((await findRefreshSpendHolders(ctx.db, 'claude', 1, 41, expiredLongAgo, NOW)).map((h) => h.kind)).toEqual(['agent_session']);
     live.detach();
     expect((await findRefreshSpendHolders(ctx.db, 'claude', 2, 41, expiredLongAgo, NOW)).map((h) => h.kind)).toEqual(['lease']);

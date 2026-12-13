@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../security/hash.js';
 
 /**
  * Claude OAuth credentials carry no account identity, so two different
@@ -52,9 +52,6 @@ export function claudeIdentityValue(identity: ClaudeIdentity): string {
   return `${identity.accountUuid}:${identity.organizationUuid}`;
 }
 
-function tokenKey(accessToken: string): string {
-  return createHash('sha256').update(accessToken).digest('hex');
-}
 
 function parseProfile(body: unknown): ClaudeIdentity | null {
   if (!body || typeof body !== 'object') return null;
@@ -82,7 +79,7 @@ export async function lookupClaudeIdentity(accessToken: string | null | undefine
   if (typeof accessToken !== 'string' || !accessToken.startsWith('sk-ant-oat')) return { status: 'skipped' };
   // Test suites use fabricated tokens; they opt in by injecting a transport.
   if (!fetchImpl && process.env.VITEST) return { status: 'skipped' };
-  const key = tokenKey(accessToken);
+  const key = sha256Hex(accessToken);
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < hit.ttl) return hit.lookup;
   let lookup: ClaudeIdentityLookup;
@@ -126,12 +123,6 @@ export async function lookupClaudeIdentity(accessToken: string | null | undefine
   if (cache.size >= MAX_ENTRIES) cache.delete(cache.keys().next().value as string);
   cache.set(key, { at: Date.now(), ttl, lookup });
   return lookup;
-}
-
-/** The identity behind a token, or null for every other lookup outcome. */
-export async function resolveClaudeIdentity(accessToken: string | null | undefined): Promise<ClaudeIdentity | null> {
-  const lookup = await lookupClaudeIdentity(accessToken);
-  return lookup.status === 'resolved' ? lookup.identity : null;
 }
 
 /** Access token of a Claude canonical/native payload, if present. */

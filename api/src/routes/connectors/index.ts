@@ -4,13 +4,14 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { RouteContext } from '../index.js';
 import { ConnectorStore } from '../../services/connectors/store.js';
-import { ConnectorOAuth, digest, type Grant } from '../../services/connectors/oauth.js';
+import { ConnectorOAuth, type Grant } from '../../services/connectors/oauth.js';
 import { ConnectorCatalog } from '../../services/connectors/catalog.js';
 import { providers, grantSchema, intersectScope } from '../../services/connectors/policy.js';
 import { capabilitiesForRole } from '../../security/capabilities.js';
 import { ForbiddenError } from '../../http/errors.js';
 import { raw } from '../../http/reply.js';
 import { AdminEventsService } from '../../services/admin-events.js';
+import { sha256Hex } from '../../security/hash.js';
 
 export async function registerConnectorRoutes(app: FastifyInstance, ctx: RouteContext) {
   // This module stays inert until an operator configures a public HTTPS issuer.
@@ -199,23 +200,23 @@ export async function registerConnectorRoutes(app: FastifyInstance, ctx: RouteCo
     const request = oauth.validateAuthorization(req.query as Record<string, unknown>),
       id = randomBytes(32).toString('base64url');
     await oauth.store.change('authorization_request', (c) => {
-      oauth.store.put(c, `request:${digest(id)}`, 'request', request, 600);
+      oauth.store.put(c, `request:${sha256Hex(id)}`, 'request', request, 600);
       return true;
     });
     return raw(reply).redirect(`/admin/connectors?request=${encodeURIComponent(id)}`);
   });
   app.get('/admin/connectors/consent/:id', { preHandler: app.requireAdmin }, async (req) => {
     const id = (req.params as { id: string }).id,
-      request = oauth.store.get<ReturnType<ConnectorOAuth['validateAuthorization']>>(`request:${digest(id)}`);
+      request = oauth.store.get<ReturnType<ConnectorOAuth['validateAuthorization']>>(`request:${sha256Hex(id)}`);
     if (!request) throw new ForbiddenError('Authorization request expired');
-    return { client: request.client, request: id, csrf: digest(`${req.admin!.session.tokenHash}:${id}`) };
+    return { client: request.client, request: id, csrf: sha256Hex(`${req.admin!.session.tokenHash}:${id}`) };
   });
   app.post('/admin/connectors/consent/:id', { preHandler: app.requireAdmin }, async (req) => {
     sameOrigin(req);
     const id = (req.params as { id: string }).id,
       body = z.object({ csrf: z.string(), scope: grantSchema, approve: z.boolean() }).parse(req.body),
-      key = `request:${digest(id)}`;
-    if (body.csrf !== digest(`${req.admin!.session.tokenHash}:${id}`))
+      key = `request:${sha256Hex(id)}`;
+    if (body.csrf !== sha256Hex(`${req.admin!.session.tokenHash}:${id}`))
       throw new ForbiddenError('Invalid consent token');
     const request = oauth.store.get<ReturnType<ConnectorOAuth['validateAuthorization']>>(key);
     if (!request) throw new ForbiddenError('Authorization request expired');
@@ -272,8 +273,8 @@ export async function registerConnectorRoutes(app: FastifyInstance, ctx: RouteCo
       rate(req);
       const body = z.object({ token: z.string(), client_id: z.string() }).parse(req.body);
       const t =
-        oauth.store.get<{ grantId: string; clientId: string }>(`refresh:${digest(body.token)}`) ??
-        oauth.store.get<{ grantId: string; clientId: string }>(`access:${digest(body.token)}`);
+        oauth.store.get<{ grantId: string; clientId: string }>(`refresh:${sha256Hex(body.token)}`) ??
+        oauth.store.get<{ grantId: string; clientId: string }>(`access:${sha256Hex(body.token)}`);
       if (t?.clientId === body.client_id)
         await oauth.store.change('revoke', (c) => {
           oauth.store.remove(c, `grant:${t.grantId}`);

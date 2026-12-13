@@ -160,13 +160,6 @@ describe('ApiLevelTracker', () => {
     for (let level = 1; level <= 20; level++) tracker.observe(1, level);
     expect(tracker.levelOf(1)).toBe(1);
   });
-
-  it('forget removes a host', () => {
-    const { tracker } = clocked();
-    tracker.observe(1, 2);
-    tracker.forget(1);
-    expect(tracker.levelOf(1)).toBeNull();
-  });
 });
 
 describe('observeRequestApiLevel', () => {

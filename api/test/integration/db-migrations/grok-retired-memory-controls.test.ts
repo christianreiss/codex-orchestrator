@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, onTestFinished } from 'vitest';
 import type { RowDataPacket } from 'mysql2/promise';
 import { splitSqlStatements } from '../../../src/db/migration-sql.js';
 import { ClientConfigService } from '../../../src/services/client-config.js';
 import { getTestDb } from '../../helpers/test-db.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 
 const handle = await getTestDb();
 
@@ -108,7 +109,9 @@ describe.skipIf(!handle)('Grok removed memory controls migration', () => {
       await apply();
       expect(await read(inserted[0]!)).toEqual(first);
 
-      const configs = new ClientConfigService(handle!.db);
+      const owner = await sqlOwner(handle!.db);
+      onTestFinished(() => owner.close());
+      const configs = new ClientConfigService(owner.db);
       const fetched = await configs.adminFetch('grok');
       expect(fetched.content).toBe(historicalBody);
       expect(fetched.sha256).toBe(historicalSha);

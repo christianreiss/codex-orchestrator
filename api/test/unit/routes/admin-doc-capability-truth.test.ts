@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isCapability } from '../../../src/security/capabilities.js';
+import { CAPABILITIES } from '../../../src/security/capabilities.js';
 
 /**
  * `docs/ADMIN.md` and `docs/LOGIN.md` once documented a four-role capability
@@ -117,6 +117,8 @@ const docs = DOC_NAMES.map((name) => ({
   markdown: readFileSync(join(DOCS, name), 'utf8'),
 }));
 const levels = validAccessLevels();
+
+const isCapability = (token: string) => (CAPABILITIES as readonly string[]).includes(token);
 
 describe('admin doc role and capability claims', () => {
   it('reads the docs and the source it holds them against', () => {

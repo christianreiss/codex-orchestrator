@@ -4,7 +4,6 @@ import { resolveMemoryAuditContext } from '../../../src/services/admin-memory-au
 import {
   decodeActivityPosition,
   decodeGraphPosition,
-  decodeMemoryGraphCursor,
   encodeActivityPosition,
   encodeGraphPosition,
   sanitizeMemoryAuditDetails,
@@ -106,43 +105,6 @@ describe('memory audit detail redaction', () => {
     expect(sanitizeMemoryAuditDetails({ Content: 'secret', Old_Body: 'secret', Tag_Count: 4 })).toEqual({
       Tag_Count: 4,
     });
-  });
-});
-
-describe('memory graph offset cursor', () => {
-  it('round-trips a non-negative offset for the matching fingerprint', () => {
-    expect(
-      decodeMemoryGraphCursor(encodeOpaque({ v: 1, fingerprint: FINGERPRINT, offset: 0 }), FINGERPRINT),
-    ).toBe(0);
-    expect(
-      decodeMemoryGraphCursor(encodeOpaque({ v: 1, fingerprint: FINGERPRINT, offset: 40 }), FINGERPRINT),
-    ).toBe(40);
-  });
-
-  it('rejects foreign fingerprints, wrong versions, malformed payloads and bad offsets', () => {
-    const cursor = encodeOpaque({ v: 1, fingerprint: FINGERPRINT, offset: 40 });
-    expectCursorRejection(() => decodeMemoryGraphCursor(cursor, OTHER_FINGERPRINT), 'fingerprint');
-    expectCursorRejection(
-      () =>
-        decodeMemoryGraphCursor(encodeOpaque({ v: 2, fingerprint: FINGERPRINT, offset: 40 }), FINGERPRINT),
-      'version',
-    );
-
-    for (const payload of [
-      '@@@@',
-      '',
-      Buffer.from('not json', 'utf8').toString('base64url'),
-      encodeOpaque([1, 2]),
-    ]) {
-      expectCursorRejection(() => decodeMemoryGraphCursor(payload, FINGERPRINT), `payload ${payload}`);
-    }
-
-    for (const offset of [-1, 1.5, '40', null, undefined, Number.MAX_SAFE_INTEGER + 1]) {
-      expectCursorRejection(
-        () => decodeMemoryGraphCursor(encodeOpaque({ v: 1, fingerprint: FINGERPRINT, offset }), FINGERPRINT),
-        `offset ${String(offset)}`,
-      );
-    }
   });
 });
 

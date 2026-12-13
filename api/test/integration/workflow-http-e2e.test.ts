@@ -2,7 +2,7 @@ import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq, inArray, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminUsers, agentRoomDeliveries, hosts, workflowRuns } from '../../src/db/schema.js';
@@ -16,7 +16,9 @@ import { registerMcpRoutes } from '../../src/routes/mcp/index.js';
 import { buildAppWithDb } from '../helpers/build-app.js';
 import { getTestDb } from '../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../helpers/test-keyring.js';
+import { connectNative, removeHost } from '../helpers/native-session.js';
 import { markPersistentHost } from '../helpers/persistent-host.js';
+import { sqlOwner, type SqlOwner } from '../helpers/test-owner.js';
 
 const handle = await getTestDb();
 interface Client {
@@ -58,7 +60,7 @@ type Json = Record<string, unknown>;
 describe.skipIf(!handle)('workflow across three host/engine bridges over HTTP', { timeout: 120_000 }, () => {
   const db = handle?.db as NonNullable<typeof handle>['db'];
   let app: FastifyInstance, base: string, root: string, cookie: string;
-  let adminId: number;
+  let adminId: number, owner: SqlOwner;
   const hostIds: number[] = [],
     clients: Client[] = [],
     runIds: string[] = [],
@@ -68,8 +70,8 @@ describe.skipIf(!handle)('workflow across three host/engine bridges over HTTP', 
   const env = { ...loadTestEnv(), PUBLIC_BASE_URL: 'http://workflow.test', DATA_ROOT: '' };
 
   async function start() {
-    app = await buildAppWithDb(db, { env });
-    const ctx = { db, env, keyring };
+    app = await buildAppWithDb(owner.db, { env });
+    const ctx = { db: owner.db, env, keyring };
     await registerAgentMessagingRoutes(app, ctx);
     await registerAdminWorkflowRoutes(app, ctx);
     await registerMcpRoutes(app, ctx);
@@ -140,10 +142,11 @@ describe.skipIf(!handle)('workflow across three host/engine bridges over HTTP', 
     });
     const [admin] = await db.select().from(adminUsers).where(eq(adminUsers.username, prefix));
     adminId = admin!.id;
-    const auth = new AdminAuthService(db, env);
+    owner = await sqlOwner(db);
+    const auth = new AdminAuthService(owner.db, env);
     const session = await auth.createSession(admin!, '127.0.0.1', 'workflow-e2e', 'test.workflow.session');
     cookie = `${auth.sessionCookieName()}=${session.token}`;
-    const bus = new AgentMessagingService(db, env, keyring);
+    const bus = new AgentMessagingService(owner.db, env, keyring);
     await bus.setEnabled(true);
     for (const [index, engine] of (['codex', 'claude', 'grok', 'kimi', 'codex'] as const).entries()) {
       const host = `${prefix}-${index}.example`;
@@ -165,6 +168,7 @@ describe.skipIf(!handle)('workflow across three host/engine bridges over HTTP', 
       const [row] = await db.select().from(hosts).where(eq(hosts.fqdn, host));
       hostIds.push(row!.id);
       await markPersistentHost(db, row!.id);
+      await owner.sync();
       const session = randomUUID(),
         token = randomBytes(32).toString('base64url');
       const registration = await bus.registerSession(row!, {
@@ -181,6 +185,7 @@ describe.skipIf(!handle)('workflow across three host/engine bridges over HTTP', 
           workflow_protocol_version: 2,
         },
       });
+      await connectNative(owner, session);
       clients.push({
         session,
         token,
@@ -196,6 +201,7 @@ describe.skipIf(!handle)('workflow across three host/engine bridges over HTTP', 
 
   afterAll(async () => {
     await app?.close();
+    owner?.close();
     // The database is a disposable fixture. Delete only this suite's identities
     // and runs, preserving other suites sharing the same MySQL instance.
     for (const id of runIds) {
@@ -230,16 +236,8 @@ describe.skipIf(!handle)('workflow across three host/engine bridges over HTTP', 
       await db.execute(
         sql`DELETE FROM workflow_mutations WHERE actor_key LIKE ${`agent:${client.address}:%`}`,
       );
-      await db.execute(
-        sql`DELETE FROM agent_bus_messages WHERE target_address_id=${client.address} OR sender_address_id=${client.address}`,
-      );
-      await db.execute(
-        sql`DELETE FROM agent_bus_conversations WHERE address_a_id=${client.address} OR address_b_id=${client.address}`,
-      );
-      await db.execute(sql`DELETE FROM agent_sessions WHERE id=${client.session}`);
-      await db.execute(sql`DELETE FROM agent_bus_addresses WHERE id=${client.address}`);
     }
-    if (hostIds.length) await db.delete(hosts).where(inArray(hosts.id, hostIds));
+    for (const id of hostIds) await removeHost(db, id);
     if (adminId) {
       await db.execute(sql`DELETE FROM workflow_mutations WHERE actor_key=${`admin:${adminId}`}`);
       await db.delete(adminUsers).where(eq(adminUsers.id, adminId));
@@ -407,7 +405,8 @@ describe.skipIf(!handle)('workflow across three host/engine bridges over HTTP', 
       expect(await call(client, 'task-update', body)).toEqual(saved); // Lost ACK replay, not new execution.
     }
     await app.close();
-    await start(); // New API/service instances against the same durable database.
+    await owner.sync();
+    await start(); // New API/service instances and owner state against the same durable database.
     run = await report(run.run_id);
     expect(run.report_url).toBe(url);
     const mcpReport = await mcp(c, 'tools/call', {

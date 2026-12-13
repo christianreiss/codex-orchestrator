@@ -113,7 +113,7 @@ func TestHelpChildKeepsInsecurePurgeDeferredUntilItExits(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_WRAPPER_RESTART_DEPTH", "")
-	if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"temporary"}}`)); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"temporary"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	peer, err := claude.StartAuthSession(true)
@@ -349,9 +349,7 @@ func TestInsecureStatusPurgesMaterializedAuthAfterCommand(t *testing.T) {
 	defer server.Close()
 	cfg := &config.Config{Host: config.Host{Secure: false}, Orchestrator: config.Orchestrator{BaseURL: server.URL, APIKey: "test"}}
 	var stdout, stderr bytes.Buffer
-	code := withInsecureAuthSession(cfg, &stderr, func() int {
-		return cmdStatus(context.Background(), cfg, "test", &stdout, &stderr, true)
-	})
+	code := cmdStatus(context.Background(), cfg, "test", &stdout, &stderr, true)
 	if code != 0 {
 		t.Fatalf("status code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
@@ -497,7 +495,7 @@ while [ ! -e "$CLX_TEST_RELEASE" ]; do sleep 0.01; done
 	t.Setenv("CLX_CLAUDE_BIN", bin)
 	childDone := make(chan error, 1)
 	go func() {
-		_, err := claude.Run(context.Background(), &config.Config{}, nil)
+		_, err := claude.RunWithAuthSession(context.Background(), &config.Config{}, nil, nil)
 		childDone <- err
 	}()
 	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
@@ -597,7 +595,7 @@ func TestStatusUsesAPIAuthoritativeSecurityForPurge(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
 			setStatusClaudeBin(t)
-			if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"temporary"}}`)); err != nil {
+			if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"temporary"}}`)); err != nil {
 				t.Fatal(err)
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -620,7 +618,7 @@ func TestAPISecureCancellationDoesNotErasePeerInsecurePurgeRequest(t *testing.T)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	setStatusClaudeBin(t)
-	if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"temporary"}}`)); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"temporary"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	peer, err := claude.StartAuthSession(true)
@@ -911,7 +909,7 @@ func TestConcurrentSameGenerationLogoutSurvivesExplicitUploadCAS(t *testing.T) {
 func TestExplicitLoginStoreAppliesRunnerWritebackAlongsidePeerChild(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T08:00:00Z","claudeAiOauth":{"accessToken":"explicit-login"}}`)); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-17T08:00:00Z","claudeAiOauth":{"accessToken":"explicit-login"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	ready := filepath.Join(home, "peer-ready")
@@ -984,7 +982,7 @@ func TestStandaloneLogoutRecordsIntentAndRemovesCompatibilityMirror(t *testing.T
 	if err := os.WriteFile(filepath.Join(clxDir, "credentials.json"), []byte(`{}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"logout-me"}}`)); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"logout-me"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(t.TempDir(), "claude")
@@ -1008,7 +1006,7 @@ func TestStandaloneLogoutRecordsIntentAndRemovesCompatibilityMirror(t *testing.T
 func TestExplicitLogoutDoesNotStartDestructiveCLIWhilePeerChildRuns(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"peer-in-use"}}`)); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"peer-in-use"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	peer, err := claude.StartAuthSession(false)
@@ -1090,7 +1088,7 @@ func setStatusClaudeBin(t *testing.T) {
 
 func seedSameDigestLogoutIntent(t *testing.T, payload json.RawMessage) claude.AuthSnapshot {
 	t.Helper()
-	if err := claude.WriteAuth(payload); err != nil {
+	if err := seedClaudeAuth(payload); err != nil {
 		t.Fatal(err)
 	}
 	snap, err := claude.ReadAuthSnapshot(false)
@@ -1600,45 +1598,19 @@ func TestSyncConflictsWithOtherWrapperActions(t *testing.T) {
 func TestPostUpdateSyncArgvPreservesConfigAndPresentation(t *testing.T) {
 	cases := []struct {
 		name string
-		host bool
 		in   flags
 		want []string
 	}{
-		{"bare", false, flags{}, []string{"sync"}},
-		{"config", false, flags{configPath: "/etc/clx.json"}, []string{"sync", "--config", "/etc/clx.json"}},
-		{"presentation", false, flags{minimal: true, silent: true, skipBoot: true}, []string{"sync", "--minimal", "--silent", "--skip-boot"}},
-		// `cxx sync` resolves each installed engine's own config and rejects a
-		// single --config outright. Emitting one here would make the update
-		// re-exec land on an argv the host command exits 2 on — leaving the new
-		// binary installed and the content unsynced, the exact failure this
-		// whole path exists to prevent.
-		{"host form drops config", true, flags{configPath: "/etc/clx.json", minimal: true}, []string{"sync", "--minimal"}},
+		{"bare", flags{}, []string{"sync"}},
+		{"config", flags{configPath: "/etc/clx.json"}, []string{"sync", "--config", "/etc/clx.json"}},
+		{"presentation", flags{minimal: true, silent: true, skipBoot: true}, []string{"sync", "--minimal", "--silent", "--skip-boot"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			previous := HostSyncAfterUpdate
-			t.Cleanup(func() { HostSyncAfterUpdate = previous })
-			HostSyncAfterUpdate = tc.host
 			if got := postUpdateSyncArgv(tc.in); !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("postUpdateSyncArgv() = %v, want %v", got, tc.want)
 			}
 		})
-	}
-}
-
-// TestHostSyncAfterUpdateSelectsHostReexecForm: a dual-engine host updated via
-// `cxx update` must sync both engines, not just the one that authenticated.
-func TestHostSyncAfterUpdateSelectsHostReexecForm(t *testing.T) {
-	previous := HostSyncAfterUpdate
-	t.Cleanup(func() { HostSyncAfterUpdate = previous })
-
-	HostSyncAfterUpdate = false
-	if got := postUpdateSyncEngine(); got != config.EngineClaude {
-		t.Fatalf("persona update engine = %q, want %q", got, config.EngineClaude)
-	}
-	HostSyncAfterUpdate = true
-	if got := postUpdateSyncEngine(); got != "" {
-		t.Fatalf("cxx update engine = %q, want the host form", got)
 	}
 }
 
@@ -1660,4 +1632,17 @@ func TestFormatCronResultNamesThePlatformSkip(t *testing.T) {
 	if !strings.Contains(line, "no Claude Code build for this platform") || !strings.Contains(line, "2.1.327") || strings.Contains(line, "cron: ok") {
 		t.Fatalf("line=%q", line)
 	}
+}
+
+// seedClaudeAuth installs payload through the live verified-canonical writer.
+func seedClaudeAuth(payload json.RawMessage) error {
+	snap, err := claude.ReadAuthSnapshot(false)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	applied, err := claude.WriteVerifiedServerAuthIfCurrentWithDigest(payload, "", "verified", snap.Generation)
+	if err == nil && !applied {
+		err = errors.New("auth payload not written")
+	}
+	return err
 }

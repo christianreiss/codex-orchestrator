@@ -1,5 +1,4 @@
-import { eq, gt, inArray, or } from 'drizzle-orm';
-import { agentQuotaStops, hosts, providerAccountSessions } from '../../db/schema.js';
+import { providerAccountSessions } from '../../db/schema.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { ProviderAccountsService } from '../provider-accounts.js';
 import { withAccountDrains, withPoolPositions } from '../../routes/admin/accounts/drain.js';
@@ -47,28 +46,16 @@ type Lease = Pick<typeof providerAccountSessions.$inferSelect, 'hostId' | 'engin
 /** Live leases, host FQDNs and open quota stops: metadata only, from the owner snapshot when there is one. */
 async function fleetRows(ctx: RouteContext, now: string) {
   const owner = ownerRuntimeFor(ctx.db);
-  if (owner) {
-    owner.assertOwner();
-    const state = owner.state.snapshot();
-    const leases = state.table('providerAccountSessions').all().filter((r) => r.ownershipMode === 'connection' || r.expiresAt > now);
-    const fqdns = new Map<number, string>();
-    for (const id of new Set(leases.map((r) => r.hostId))) {
-      const host = state.table('hosts').get(id);
-      if (host) fqdns.set(id, host.fqdn);
-    }
-    const stops = state.table('agentQuotaStops').all().filter((r) => r.state === 'open');
-    return { leases: leases as Lease[], fqdns, stops: stops.map((r) => r.engine) };
+  owner.assertOwner();
+  const state = owner.state.snapshot();
+  const leases = state.table('providerAccountSessions').all().filter((r) => r.ownershipMode === 'connection' || r.expiresAt > now);
+  const fqdns = new Map<number, string>();
+  for (const id of new Set(leases.map((r) => r.hostId))) {
+    const host = state.table('hosts').get(id);
+    if (host) fqdns.set(id, host.fqdn);
   }
-  const leases = (await ctx.db
-    .select()
-    .from(providerAccountSessions)
-    .where(or(eq(providerAccountSessions.ownershipMode, 'connection'), gt(providerAccountSessions.expiresAt, now)))) as Lease[];
-  const ids = [...new Set(leases.map((r) => r.hostId))].filter((id) => id > 0);
-  const fqdns = new Map<number, string>(
-    ids.length ? (await ctx.db.select({ id: hosts.id, fqdn: hosts.fqdn }).from(hosts).where(inArray(hosts.id, ids))).map((h) => [h.id, h.fqdn]) : [],
-  );
-  const stops = await ctx.db.select({ engine: agentQuotaStops.engine }).from(agentQuotaStops).where(eq(agentQuotaStops.state, 'open'));
-  return { leases, fqdns, stops: stops.map((r) => r.engine) };
+  const stops = state.table('agentQuotaStops').all().filter((r) => r.state === 'open');
+  return { leases: leases as Lease[], fqdns, stops: stops.map((r) => r.engine) };
 }
 
 function windowsOf(row: AccountRow, now: number) {

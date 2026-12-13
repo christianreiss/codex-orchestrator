@@ -92,10 +92,7 @@
      band, which leaves room for it instead of stacking it above the bar. */
   body:has(.chatty-launcher) .mobile-tabbar > ul { padding-right: 4rem; }
   .keyboard-key { @apply inline-flex min-w-5 items-center justify-center rounded border bg-background px-1 py-0.5 font-mono text-caption leading-none text-muted-foreground; }
-  .standalone-surface { background: hsl(var(--background)); }
-  .eyebrow, .section-label { @apply text-caption font-semibold uppercase tracking-[0.08em] text-muted-foreground; } /* slop-ok: the one shared label recipe */
-  .section-rule { @apply my-6 border-t border-border; }
-  .settings-workspace { @apply divide-y divide-border border-y border-border; }
+  .section-label { @apply text-caption font-semibold uppercase tracking-[0.08em] text-muted-foreground; } /* slop-ok: the one shared label recipe */
 }
 
 @media (min-width: 768px) {

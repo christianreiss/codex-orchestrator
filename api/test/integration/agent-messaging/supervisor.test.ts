@@ -59,7 +59,7 @@ describe.skipIf(!handle)('durable supervisor on isolated MySQL', () => {
   });
   it('atomically arms early capacity, reloads its budget and retains it on duplicate observation', async () => {
     const a = f.agents[0]!,
-      dogs = new WatchdogsService(handle!.db, f.keyring);
+      dogs = new WatchdogsService(f.db, f.keyring);
     await dogs.activity(a.id, f.token, { last_progress_at: f.now, failure: 'capacity' });
     const [work] = await handle!.db
       .select()

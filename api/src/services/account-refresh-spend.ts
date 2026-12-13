@@ -21,9 +21,9 @@
  *   lifts the fence.
  */
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { agentSessions, authPayloads, hostAuthStates, hosts, providerAccountSessions, versions } from '../db/schema.js';
+import { authPayloads, versions } from '../db/schema.js';
 import type { Keyring } from '../security/keyring.js';
 import { ServiceUnavailableError } from '../http/errors.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
@@ -129,30 +129,21 @@ export async function findRefreshSpendHolders(
     });
   }
   const owner = ownerRuntimeFor(db);
-  owner?.assertOwner();
-  const snapshot = owner?.state.snapshot();
+  owner.assertOwner();
+  const snapshot = owner.state.snapshot();
   const seenSince = now - HOLDER_SEEN_WINDOW_MS;
 
-  const leases = snapshot
-    ? snapshot.table('providerAccountSessions').all().filter((row) => row.accountId === accountId)
-    : await db.select().from(providerAccountSessions).where(eq(providerAccountSessions.accountId, accountId));
+  const leases = snapshot.table('providerAccountSessions').all().filter((row) => row.accountId === accountId);
   for (const lease of leases) {
     if (lease.ownershipMode === 'connection' || Date.parse(lease.expiresAt) > now)
       holders.push({ kind: 'lease', detail: `live ${lease.engine} lease on host ${lease.hostId}` });
   }
 
-  const sessions = snapshot
-    ? snapshot.table('agentSessions').all().filter((row) => row.providerAccountId === accountId && !row.endedAt)
-    : await db
-        .select({ id: agentSessions.id, hostId: agentSessions.hostId, engine: agentSessions.engine })
-        .from(agentSessions)
-        .where(and(eq(agentSessions.providerAccountId, accountId), isNull(agentSessions.endedAt)));
+  const sessions = snapshot.table('agentSessions').all().filter((row) => row.providerAccountId === accountId && !row.endedAt);
   const hostIds = [...new Set(sessions.map((row) => row.hostId))];
   if (hostIds.length) {
     const hostRows = (
-      snapshot
-        ? hostIds.map((id) => snapshot.table('hosts').get(id)).filter((row) => row !== undefined)
-        : await db.select().from(hosts).where(inArray(hosts.id, hostIds))
+      hostIds.map((id) => snapshot.table('hosts').get(id)).filter((row) => row !== undefined)
     ) as unknown as MessagingHost[];
     const presence = await hostPresenceViews(db, hostRows);
     for (const session of sessions) {
@@ -161,12 +152,7 @@ export async function findRefreshSpendHolders(
     }
   }
 
-  const fetched = snapshot
-    ? snapshot.table('hostAuthStates').all().filter((row) => row.engine === engine && row.payloadId === headPayloadId)
-    : await db
-        .select()
-        .from(hostAuthStates)
-        .where(and(eq(hostAuthStates.engine, engine), eq(hostAuthStates.payloadId, headPayloadId)));
+  const fetched = snapshot.table('hostAuthStates').all().filter((row) => row.engine === engine && row.payloadId === headPayloadId);
   for (const row of fetched) {
     const seen = Date.parse(row.seenAt);
     if (!Number.isFinite(seen) || seen > seenSince)
@@ -177,9 +163,7 @@ export async function findRefreshSpendHolders(
 
 export async function readRefreshSpendIntent(db: Database, accountId: number): Promise<RefreshSpendIntent | null> {
   const owner = ownerRuntimeFor(db);
-  const raw = owner
-    ? owner.state.snapshot().table('versions').get(refreshSpendIntentKey(accountId))?.version
-    : (await db.select({ version: versions.version }).from(versions).where(eq(versions.name, refreshSpendIntentKey(accountId))))[0]?.version;
+  const raw = owner.state.snapshot().table('versions').get(refreshSpendIntentKey(accountId))?.version;
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as RefreshSpendIntent;
@@ -193,19 +177,16 @@ export async function readRefreshSpendIntent(db: Database, accountId: number): P
 export async function writeRefreshSpendIntent(db: Database, accountId: number, intent: RefreshSpendIntent): Promise<void> {
   const row = { name: refreshSpendIntentKey(accountId), version: JSON.stringify(intent), updatedAt: intent.updated_at };
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    await mutateOwnerState(owner, {
-      kind: 'account.refresh_spend.intent',
-      payload: { account_id: accountId, state: intent.state },
-      prepare(ctx) {
-        ctx.draft.upsert('versions', row);
-        ctx.write((tx) => tx.insert(versions).values(row).onDuplicateKeyUpdate({ set: { version: row.version, updatedAt: row.updatedAt } }));
-        return null;
-      },
-    });
-    return;
-  }
-  await db.insert(versions).values(row).onDuplicateKeyUpdate({ set: { version: row.version, updatedAt: row.updatedAt } });
+  await mutateOwnerState(owner, {
+    kind: 'account.refresh_spend.intent',
+    payload: { account_id: accountId, state: intent.state },
+    prepare(ctx) {
+      ctx.draft.upsert('versions', row);
+      ctx.write((tx) => tx.insert(versions).values(row).onDuplicateKeyUpdate({ set: { version: row.version, updatedAt: row.updatedAt } }));
+      return null;
+    },
+  });
+  return;
 }
 
 /**

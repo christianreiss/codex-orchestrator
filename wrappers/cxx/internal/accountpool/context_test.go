@@ -17,6 +17,8 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
+	"github.com/google/uuid"
+	"golang.org/x/net/websocket"
 )
 
 type fakeClient struct {
@@ -80,7 +82,11 @@ func TestLeaseReleaseUsesDurableHandoffAndSynchronousFallback(t *testing.T) {
 							w.WriteHeader(http.StatusAccepted)
 							return // Local wake acknowledgement does not wait for remote release.
 						}
-						_, _ = w.Write([]byte(`{"protocol":1,"control_state_protocol":0}`))
+						if r.URL.Path == "/_comm/state" {
+							websocket.Handler(serveProviderState).ServeHTTP(w, r)
+							return
+						}
+						_, _ = w.Write([]byte(`{"protocol":1}`))
 					})}
 					go owner.Serve(listener)
 					defer owner.Close()
@@ -146,6 +152,22 @@ func TestLeaseReleaseUsesDurableHandoffAndSynchronousFallback(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+// serveProviderState attaches one provider stream and holds it open.
+func serveProviderState(ws *websocket.Conn) {
+	defer ws.Close()
+	var open communicator.StateFrame
+	if websocket.JSON.Receive(ws, &open) != nil {
+		return
+	}
+	_ = websocket.JSON.Send(ws, communicator.StateFrame{Type: "state_snapshot", Protocol: 1, StreamID: open.StreamID, OwnerEpoch: uuid.NewString(), Revision: "1", Payload: json.RawMessage(`{"ownership_mode":"connection"}`)})
+	for {
+		var frame communicator.StateFrame
+		if websocket.JSON.Receive(ws, &frame) != nil {
+			return
 		}
 	}
 }

@@ -1,10 +1,3 @@
-/**
- * Pure, deterministic renderer for the feature guidance appended to served
- * AGENTS.md / CLAUDE.md documents. Capability discovery stays in
- * HostAgentsService; this module only turns resolved feature gates into text
- * and diagnostics.
- */
-import { createHash } from 'node:crypto';
 import { AUTHENTICATED_PEER_GUIDANCE, SERVER_MESSAGE_GUIDANCE } from './agent-messaging-guidance.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, ENGINES, type Engine } from '../util/engine.js';
 import { buildManagedMemoryBlock, MANAGED_MEMORY_HEADING } from './managed-agents-memory.js';
@@ -29,6 +22,7 @@ import {
 } from './agent-response-style.js';
 import { DEFAULT_ADDRESS_FORM, normalizeAddressForm, renderAddressFormMarkdown, type AddressForm } from './agent-address-form.js';
 import { DEFAULT_GIT_COMMIT_SETTINGS, renderGitCommitGuidance, type GitCommitSettings } from './git-commit-settings.js';
+import { sha256Hex } from '../security/hash.js';
 
 
 export const MANAGED_FEATURES_START = '<!-- cxx:managed-features:start -->';
@@ -207,9 +201,6 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function sha256(value: string): string {
-  return createHash('sha256').update(value).digest('hex');
-}
 
 function countMetadata(
   state: ManagedFeatureState,
@@ -236,7 +227,7 @@ function present(
       present: true,
       reason: state.reason,
       ...countMetadata(state),
-      sha256: sha256(text),
+      sha256: sha256Hex(text),
       ...(transport === undefined ? {} : { transport }),
     },
   };
@@ -418,7 +409,7 @@ function apiKeysInChatSection(context: ManagedAgentFeatureContext): RenderedSect
  * Conference procedure lives in their managed Skills (`managed-*-skill.ts`); this
  * block keeps only the trigger, the invariants and each tool name (the liveness
  * test requires every provisioned tool to be named, verbatim or as its family,
- * unless `MANAGED_BLOCK_UNNAMED_TOOLS` records why not).
+ * unless `test/helpers/unnamed-tools.ts` records why not).
  */
 function modelTiersSection(context: ManagedAgentFeatureContext): RenderedSection | null {
   const state = context.modelTiers;
@@ -825,7 +816,7 @@ when the original request, Conference or Wake delivery requires it.
   const commitText = renderGitCommitGuidance(context.gitCommitSettings ?? DEFAULT_GIT_COMMIT_SETTINGS, context.engine);
   const gitCommitMessages: RenderedSection = {
     text: commitText,
-    metadata: { present: true, reason: 'mandatory', sha256: sha256(commitText) },
+    metadata: { present: true, reason: 'mandatory', sha256: sha256Hex(commitText) },
   };
 
   const skillsMetadata = skills?.metadata ?? absent(context.skills);
@@ -843,16 +834,16 @@ when the original request, Conference or Wake delivery requires it.
   const policySection = (text: string | null): ManagedAgentFeatureSection =>
     text === null
       ? { present: false, reason: 'not_at_this_level' }
-      : { present: true, reason: 'mandatory', sha256: sha256(text) };
+      : { present: true, reason: 'mandatory', sha256: sha256Hex(text) };
   const sections: ManagedAgentFeatureSections = {
     fleet_identity: policySection(policy.sections.fleet_identity),
     safety_floor: policySection(policy.sections.safety_floor),
     hard_stops: policySection(policy.sections.hard_stops),
     standing_authorizations: policySection(policy.sections.standing_authorizations),
     response_style: responseStyleActive
-      ? { present: true, reason: 'level_override', sha256: sha256(overrideMarkdown as string) }
+      ? { present: true, reason: 'level_override', sha256: sha256Hex(overrideMarkdown as string) }
       : { present: false, reason: overrideMarkdown === null ? 'level_0_default' : 'module_disabled' },
-    address_form: { present: true, reason: 'mandatory', sha256: sha256(addressFormMarkdown) },
+    address_form: { present: true, reason: 'mandatory', sha256: sha256Hex(addressFormMarkdown) },
     skills: skillsMetadata,
     memories: memoryMetadata,
     memory_routing: memoryMetadata,
@@ -961,9 +952,9 @@ when the original request, Conference or Wake delivery requires it.
 
   return {
     body: `${policyBlock}${middle}${tail}`,
-    managed_sha256: sha256(`${policyBlock}${managedBlock}`),
-    policy_sha256: sha256(policyBlock),
-    features_sha256: managedBlock === '' ? null : sha256(managedBlock),
+    managed_sha256: sha256Hex(`${policyBlock}${managedBlock}`),
+    policy_sha256: sha256Hex(policyBlock),
+    features_sha256: managedBlock === '' ? null : sha256Hex(managedBlock),
     sections,
     provenance,
     axis_sections: axisPolicySections(policy),

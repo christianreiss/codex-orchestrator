@@ -1,26 +1,17 @@
 import { daemonSessionDeliverable } from '../host-daemon/standing.js';
 import { addOwnerResponseProof, ownerRuntimeFor, mutateOwnerState } from '../../control-plane/state/runtime.js';
 import { stageDelete } from '../../control-plane/state/rows.js';
-import { and, asc, desc, eq, gt, inArray } from 'drizzle-orm';
+import { and, asc, desc, gt, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RouteContext } from '../../routes/index.js';
-import {
-  agentEvents,
-  companionDaemonFollows,
-  companionFollows,
-  hosts as hostsTable,
-  hostDaemons,
-  hostDaemonPortalBindings,
-  hostDaemonSessions,
-  hostDaemonOperations,
-} from '../../db/schema.js';
+import { agentEvents, companionDaemonFollows, companionFollows } from '../../db/schema.js';
 import { HostDaemonService } from '../host-daemon/service.js';
 import { activeHostEngines, assertHostEngineEnabled } from '../host-engine-policy.js';
 import { createAgentPortalService } from '../agent-portal.js';
 import { needsOperator } from '../agent-portal/owned.js';
 import { readFleetEngineState } from '../engine-switch.js';
 import { isEngine, type Engine } from '../../util/engine.js';
-import { isInternalHost, visibleHost } from '../internal-hosts.js';
+import { isInternalHost } from '../internal-hosts.js';
 import { hostPresenceViews } from '../host-presence.js';
 import { insecureWindowActive } from '../insecure-window.js';
 import { readFleetWindow } from '../insecure-fleet-window.js';
@@ -64,10 +55,8 @@ const HOST_CARD_REASONS = [
   'insecure_window_closed',
   'messaging_or_api_disabled',
 ];
-/** The fleet view (`?view=fleet`) also passes `migration_pending` through. */
-const FLEET_REASONS = [...HOST_CARD_REASONS, 'migration_pending'];
-const allowReasons = (reasons: string[], allowed: string[]) =>
-  reasons.map((reason) => (allowed.includes(reason) ? reason : 'daemon_error'));
+const allowReasons = (reasons: string[]) =>
+  reasons.map((reason) => (HOST_CARD_REASONS.includes(reason) ? reason : 'daemon_error'));
 
 export type FleetHostStatus = 'ready' | 'busy' | 'setting_up' | 'offline' | 'problem' | 'no_remote_start';
 
@@ -97,7 +86,7 @@ export function fleetHostStatus(host: {
   const has = (...codes: string[]) => host.reasons.some((reason) => codes.includes(reason));
   if (has('host_access_blocked', 'messaging_or_api_disabled', 'service_user_mismatch')) return 'problem';
   if (has('reconnecting', 'heartbeat_expired')) return host.online ? 'problem' : 'offline';
-  if (has('installation_pending', 'migration_pending')) return 'setting_up';
+  if (has('installation_pending')) return 'setting_up';
   if (has('daemon_error', 'no_engine_ready')) return 'problem';
   if (has('insecure_window_closed')) return 'no_remote_start';
   if (has('busy') || daemon.slots_free <= 0) return 'busy';
@@ -153,10 +142,8 @@ export async function withSleepingLiveness<T extends Record<string, unknown>>(ct
   }
 }
 async function overlaySleeping<T extends Record<string, unknown>>(ctx: RouteContext, sessions: T[]): Promise<T[]> {
-  const owner = ownerRuntimeFor(ctx.db); owner?.assertOwner();
-  const rows = owner
-    ? owner.state.snapshot().table('hostDaemonSessions').all()
-    : await ctx.db.select().from(hostDaemonSessions);
+  const owner = ownerRuntimeFor(ctx.db); owner.assertOwner();
+  const rows = owner.state.snapshot().table('hostDaemonSessions').all();
   const candidates = rows.filter((row) => row.sessionId && daemonSessionDeliverable(row) && row.addressId);
   if (!candidates.length) return sessions;
   const hosts = await new CompanionRemote(ctx).hosts();
@@ -191,16 +178,14 @@ export class CompanionRemote {
   }
   /** Ordinary fleet hosts: no server-owned (internal) host, no expired temporary host. */
   private async visibleHosts() {
-    const owner = ownerRuntimeFor(this.ctx.db); owner?.assertOwner();
-    const rows = owner
-      ? owner.state.snapshot().hosts.all().filter((row) => !isInternalHost(row))
-      : await this.ctx.db.select().from(hostsTable).where(visibleHost);
+    const owner = ownerRuntimeFor(this.ctx.db); owner.assertOwner();
+    const rows = owner.state.snapshot().hosts.all().filter((row) => !isInternalHost(row));
     const now = Date.now();
     return rows.filter((row) => !row.expiresAt || Date.parse(row.expiresAt) > now);
   }
   async hosts() {
-    const owner = ownerRuntimeFor(this.ctx.db); owner?.assertOwner();
-    const rows = owner ? owner.state.snapshot().table('hostDaemons').all() : await this.ctx.db.select().from(hostDaemons);
+    const owner = ownerRuntimeFor(this.ctx.db); owner.assertOwner();
+    const rows = owner.state.snapshot().table('hostDaemons').all();
     const visible = new Set((await this.visibleHosts()).map((host) => host.id));
     return Promise.all(
       rows
@@ -223,7 +208,7 @@ export class CompanionRemote {
             health: {
               ...view.health,
               used_slots: used,
-              reasons: allowReasons(view.health.reasons, HOST_CARD_REASONS),
+              reasons: allowReasons(view.health.reasons),
             },
             free_slots: Math.max(0, view.max_parallel - used),
           };
@@ -238,10 +223,10 @@ export class CompanionRemote {
    * `pendingByHost` is null when the caller may not see host-access requests.
    */
   async fleet(pendingByHost: Map<number, number> | null) {
-    const owner = ownerRuntimeFor(this.ctx.db); owner?.assertOwner();
+    const owner = ownerRuntimeFor(this.ctx.db); owner.assertOwner();
     const [rows, daemonRows, fleetEngines, fleetWindow] = await Promise.all([
       this.visibleHosts(),
-      owner ? Promise.resolve(owner.state.snapshot().table('hostDaemons').all()) : this.ctx.db.select().from(hostDaemons),
+      Promise.resolve(owner.state.snapshot().table('hostDaemons').all()),
       readFleetEngineState(this.ctx.db),
       readFleetWindow(new SettingsService(this.ctx.db)),
     ]);
@@ -267,7 +252,7 @@ export class CompanionRemote {
               if (view.enabled) {
                 const used = view.sessions.filter((s) => ['queued', 'running', 'stopping'].includes(s.status)).length;
                 const free = Math.max(0, view.max_parallel - used);
-                reasons = allowReasons(view.health.reasons, FLEET_REASONS);
+                reasons = allowReasons(view.health.reasons);
                 daemon = {
                   state: view.health.state,
                   slots_total: view.max_parallel,
@@ -307,8 +292,8 @@ export class CompanionRemote {
     };
   }
   async find(id: string, userId: number) {
-    const owner = ownerRuntimeFor(this.ctx.db); owner?.assertOwner();
-    const row = owner ? owner.state.snapshot().table('hostDaemonSessions').get(id) : (await this.ctx.db.select().from(hostDaemonSessions).where(eq(hostDaemonSessions.id, id)))[0];
+    const owner = ownerRuntimeFor(this.ctx.db); owner.assertOwner();
+    const row = owner.state.snapshot().table('hostDaemonSessions').get(id);
     if (!row) return null;
     if (row.owner !== `admin:${userId}`)
       throw new ForbiddenError('This remote conversation belongs to another operator');
@@ -326,32 +311,14 @@ export class CompanionRemote {
   }
   async hasOperation(clientId: string, userId: number) {
     const owner = ownerRuntimeFor(this.ctx.db);
-    if (owner) { owner.assertOwner(); return owner.state.snapshot().table('hostDaemonOperations').all().some(row => row.clientKey === `admin:${userId}:${clientId}`); }
-    return !!(
-      await this.ctx.db
-        .select()
-        .from(hostDaemonOperations)
-        .where(eq(hostDaemonOperations.clientKey, `admin:${userId}:${clientId}`))
-        .limit(1)
-    ).length;
+    owner.assertOwner(); return owner.state.snapshot().table('hostDaemonOperations').all().some(row => row.clientKey === `admin:${userId}:${clientId}`);
   }
   async project(userId: number, sessions: Array<Record<string, unknown>>) {
-    const owner = ownerRuntimeFor(this.ctx.db); owner?.assertOwner(); const state = owner?.state.snapshot();
-    const rows = state ? state.table('hostDaemonSessions').all().filter(row => row.owner === `admin:${userId}`) : await this.ctx.db
-      .select()
-      .from(hostDaemonSessions)
-      .where(eq(hostDaemonSessions.owner, `admin:${userId}`));
+    const owner = ownerRuntimeFor(this.ctx.db); owner.assertOwner(); const state = owner.state.snapshot();
+    const rows = state.table('hostDaemonSessions').all().filter(row => row.owner === `admin:${userId}`);
     const hosts = await this.hosts();
     const bindings = rows.length
-      ? state ? rows.flatMap(row => state.table('hostDaemonPortalBindings').by('daemonSessionId', row.id)) : await this.ctx.db
-          .select()
-          .from(hostDaemonPortalBindings)
-          .where(
-            inArray(
-              hostDaemonPortalBindings.daemonSessionId,
-              rows.map((r) => r.id),
-            ),
-          )
+      ? rows.flatMap(row => state.table('hostDaemonPortalBindings').by('daemonSessionId', row.id))
       : [];
     const byId = new Map(sessions.map((s) => [String(s.id), s]));
     const aliases = new Map(bindings.map((b) => [b.portalSessionId, b.daemonSessionId]));
@@ -419,8 +386,7 @@ export class CompanionRemote {
         preview: null,
         // S5 fields (owned path; a legacy bound session has none, so they stay absent).
         // `needs_operator` is derived again from the notices merged across all bindings.
-        ...(owner || (bound && 'needs_operator' in bound)
-          ? {
+        ...({
               needs_operator: needsOperator(
                 (bound?.pending_prompt ?? null) as Parameters<typeof needsOperator>[0],
                 notices as unknown as Parameters<typeof needsOperator>[1],
@@ -428,40 +394,34 @@ export class CompanionRemote {
               ),
               active_turn_started_at: bound?.active_turn_started_at ?? null,
               last_operator_message: bound?.last_operator_message ?? null,
-            }
-          : {}),
+            }),
       });
     }
-    if (owner && state) {
-      const verify = (current: OwnerStateSnapshot) => {
-        if (state.table('hostDaemonSessions') === current.table('hostDaemonSessions') &&
-            state.table('hostDaemonPortalBindings') === current.table('hostDaemonPortalBindings')) return;
-        for (const row of rows) {
-          const now = current.table('hostDaemonSessions').get(row.id);
-          if (!now || now.owner !== row.owner || now.sessionId !== row.sessionId ||
-              current.table('hostDaemonPortalBindings').by('daemonSessionId', row.id)
-                .some(binding => aliases.get(binding.portalSessionId) !== row.id))
-            throw new ServiceUnavailableError('Remote conversation changed. Retry the snapshot.', 'companion_snapshot_changed');
-        }
-        for (const binding of bindings) {
-          if (current.table('hostDaemonPortalBindings').get(binding.portalSessionId)?.daemonSessionId !== binding.daemonSessionId)
-            throw new ServiceUnavailableError('Remote binding changed. Retry the snapshot.', 'companion_snapshot_changed');
-        }
-      };
-      owner.assertOwner();
-      verify(owner.state.snapshot());
-      addOwnerResponseProof('companion-remote-bindings', verify);
-    }
+    const verify = (current: OwnerStateSnapshot) => {
+      if (state.table('hostDaemonSessions') === current.table('hostDaemonSessions') &&
+          state.table('hostDaemonPortalBindings') === current.table('hostDaemonPortalBindings')) return;
+      for (const row of rows) {
+        const now = current.table('hostDaemonSessions').get(row.id);
+        if (!now || now.owner !== row.owner || now.sessionId !== row.sessionId ||
+            current.table('hostDaemonPortalBindings').by('daemonSessionId', row.id)
+              .some(binding => aliases.get(binding.portalSessionId) !== row.id))
+          throw new ServiceUnavailableError('Remote conversation changed. Retry the snapshot.', 'companion_snapshot_changed');
+      }
+      for (const binding of bindings) {
+        if (current.table('hostDaemonPortalBindings').get(binding.portalSessionId)?.daemonSessionId !== binding.daemonSessionId)
+          throw new ServiceUnavailableError('Remote binding changed. Retry the snapshot.', 'companion_snapshot_changed');
+      }
+    };
+    owner.assertOwner();
+    verify(owner.state.snapshot());
+    addOwnerResponseProof('companion-remote-bindings', verify);
     return { sessions: projected, aliases };
   }
   async events(id: string, userId: number, after: number, tail: boolean) {
     const remote = await this.find(id, userId);
     if (!remote) return null;
-    const state = ownerRuntimeFor(this.ctx.db)?.state.snapshot();
-    const bindings = state ? state.table('hostDaemonPortalBindings').by('daemonSessionId', id) : await this.ctx.db
-      .select()
-      .from(hostDaemonPortalBindings)
-      .where(eq(hostDaemonPortalBindings.daemonSessionId, id));
+    const state = ownerRuntimeFor(this.ctx.db).state.snapshot();
+    const bindings = state.table('hostDaemonPortalBindings').by('daemonSessionId', id);
     if (!bindings.length) return { events: [], next_cursor: after };
     const rows = await this.ctx.db
       .select()
@@ -492,50 +452,17 @@ export class CompanionRemote {
   }
   async follow(deviceId: string, id: string, value: boolean) {
     const owner = ownerRuntimeFor(this.ctx.db);
-    if (owner) {
-      await mutateOwnerState(owner, { kind: 'companion.remote.follow', payload: { deviceId, id, value }, prepare(context) {
-        const bindings = context.draft.table('hostDaemonPortalBindings').by('daemonSessionId', id);
-        if (value) {
-          const remote = { deviceId, daemonSessionId: id }; context.draft.upsert('companionDaemonFollows', remote);
-          context.write(async tx => { await tx.insert(companionDaemonFollows).values(remote).onDuplicateKeyUpdate({ set: { daemonSessionId: id } }); });
-          for (const binding of bindings) { const row = { deviceId, sessionId: binding.portalSessionId }; context.draft.upsert('companionFollows', row); context.write(async tx => { await tx.insert(companionFollows).values(row).onDuplicateKeyUpdate({ set: { sessionId: row.sessionId } }); }); }
-        } else {
-          stageDelete(context, 'companionDaemonFollows', [deviceId, id]);
-          for (const binding of bindings) stageDelete(context, 'companionFollows', [deviceId, binding.portalSessionId]);
-        }
-        return null;
-      } }); return;
-    }
-    const bindings = await this.ctx.db
-      .select()
-      .from(hostDaemonPortalBindings)
-      .where(eq(hostDaemonPortalBindings.daemonSessionId, id));
-    if (value) {
-      await this.ctx.db
-        .insert(companionDaemonFollows)
-        .values({ deviceId, daemonSessionId: id })
-        .onDuplicateKeyUpdate({ set: { daemonSessionId: id } });
-      for (const b of bindings)
-        await this.ctx.db
-          .insert(companionFollows)
-          .values({ deviceId, sessionId: b.portalSessionId })
-          .onDuplicateKeyUpdate({ set: { sessionId: b.portalSessionId } });
-    } else {
-      await this.ctx.db
-        .delete(companionDaemonFollows)
-        .where(
-          and(eq(companionDaemonFollows.deviceId, deviceId), eq(companionDaemonFollows.daemonSessionId, id)),
-        );
-      if (bindings.length)
-        await this.ctx.db.delete(companionFollows).where(
-          and(
-            eq(companionFollows.deviceId, deviceId),
-            inArray(
-              companionFollows.sessionId,
-              bindings.map((b) => b.portalSessionId),
-            ),
-          ),
-        );
-    }
+    await mutateOwnerState(owner, { kind: 'companion.remote.follow', payload: { deviceId, id, value }, prepare(context) {
+      const bindings = context.draft.table('hostDaemonPortalBindings').by('daemonSessionId', id);
+      if (value) {
+        const remote = { deviceId, daemonSessionId: id }; context.draft.upsert('companionDaemonFollows', remote);
+        context.write(async tx => { await tx.insert(companionDaemonFollows).values(remote).onDuplicateKeyUpdate({ set: { daemonSessionId: id } }); });
+        for (const binding of bindings) { const row = { deviceId, sessionId: binding.portalSessionId }; context.draft.upsert('companionFollows', row); context.write(async tx => { await tx.insert(companionFollows).values(row).onDuplicateKeyUpdate({ set: { sessionId: row.sessionId } }); }); }
+      } else {
+        stageDelete(context, 'companionDaemonFollows', [deviceId, id]);
+        for (const binding of bindings) stageDelete(context, 'companionFollows', [deviceId, binding.portalSessionId]);
+      }
+      return null;
+    } }); return;
   }
 }

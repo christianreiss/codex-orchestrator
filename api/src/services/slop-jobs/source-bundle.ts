@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import { ConflictError, NotFoundError, ValidationError } from '../../http/errors.js';
 import { inferSlopKind, isLikelyText, normalizeSlopPath, pathsCollide, SLOP_LIMITS, type SlopFileKind } from './paths.js';
+import { sha256Hex } from '../../security/hash.js';
 
 /** Independent transport bound; decoded job and per-file limits stay unchanged. */
 export const MAX_SOURCE_BUNDLE_BYTES = 64 * 1024 * 1024;
@@ -54,7 +54,7 @@ export function parseSourceBundle(bytes: Buffer): SourceEntry[] {
     }
     total += content.length;
     if (total > SLOP_LIMITS.maxJobBytes) throw new ValidationError('bundle exceeds the job byte limit');
-    const digest = createHash('sha256').update(content).digest('hex');
+    const digest = sha256Hex(content);
     if (entry.sha256 !== undefined && (typeof entry.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(entry.sha256) || entry.sha256 !== digest))
       throw new ValidationError(`SHA-256 mismatch or invalid digest: ${path}`);
     return { path, kind, sha256: digest, sizeBytes: content.length, bytes: content };

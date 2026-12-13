@@ -9,7 +9,6 @@
 import { ADVISOR_MODEL_OPTIONS, CLAUDE_MODEL_OPTIONS, type ModelOption } from "./models.generated";
 
 export {
-  ADVISOR_MODEL_OPTIONS,
   CLAUDE_MODEL_OPTIONS,
   CODEX_MODELS,
   DEFAULT_MODELS,
@@ -17,7 +16,6 @@ export {
   KIMI_MODEL_OPTIONS,
   MODEL_EFFORTS,
   MODEL_MIN_CLI_VERSIONS,
-  type ModelEngine,
   type ModelOption,
 } from "./models.generated";
 

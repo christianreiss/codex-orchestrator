@@ -4,12 +4,12 @@ import { randomUUID } from 'node:crypto';
 import { agentScopes, agentScopeEvents, agentScopeMembers } from '../../db/schema.js';
 import type { Keyring } from '../../security/keyring.js';
 import { encrypt } from '../../security/secret-box.js';
-import { sha256 } from '../../security/hash.js';
 import { NotFoundError, ForbiddenError, ServiceUnavailableError } from '../../http/errors.js';
 import { readWorkspace, workspaceMatch } from '../../services/agent-messaging/workspace.js';
 import { projectScopeKey, repositoryIdentity } from '../../services/agent-coordination/model.js';
 import { activeHostEngines } from '../../services/host-engine-policy.js';
 import type { Engine } from '../../util/engine.js';
+import { canonicalCommand, type Json } from '../commands.js';
 import { ownerPresence } from '../presence.js';
 import type { OwnerRuntime, OwnerMutationContext } from './runtime.js';
 import type { StateRow } from './catalog.js';
@@ -17,6 +17,7 @@ import type { OwnerStateSnapshot } from './store.js';
 import { ownedBridge, ownedEngineState, ownedMessagingHost } from './messaging.js';
 import { stageUpdate } from './rows.js';
 import { stageCoordinationNotice } from './coordination-notices.js';
+import { sha256Hex } from '../../security/hash.js';
 
 export type ScopeSession = Readonly<StateRow<'agentSessions'>>;
 export function coordinationSession(
@@ -237,7 +238,9 @@ export function stageScopeReconciliation(
       }
     }
     const title = session.taskTitleNativeId === session.upstreamSessionId ? session.taskTitle : null;
-    const contextHash = sha256(JSON.stringify([session.launchName, session.workspace, title]));
+    // MySQL returns JSON keys in its own order, so the hash must not depend on it:
+    // otherwise every member looks changed after a restart.
+    const contextHash = sha256Hex(canonicalCommand([session.launchName, session.workspace as Json, title]));
     const old = ctx.draft.table('agentScopeMembers').by('sessionId', session.id);
     const desired = [];
     if (live) {

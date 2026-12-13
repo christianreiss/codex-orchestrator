@@ -16,7 +16,7 @@ const caches = new WeakMap<object, Map<string, Entry<Point>>>();
 /** Historical quotas may be deleted by retention without changing the owner working set. */
 export function invalidatePaceHistory(db: Database): void {
   const owner = ownerRuntimeFor(db);
-  if (owner) caches.delete(owner);
+  caches.delete(owner);
 }
 
 /** Keep the reading in force at the moving boundary and every later change. */
@@ -41,7 +41,6 @@ export async function paceHistory<T extends Point>(
   load: (afterId?: number) => Promise<T[]>,
 ): Promise<T[]> {
   const owner = ownerRuntimeFor(db);
-  if (!owner) return load();
   let cache = caches.get(owner);
   if (!cache) caches.set(owner, (cache = new Map()));
   let entry = cache.get(key) as Entry<T> | undefined;

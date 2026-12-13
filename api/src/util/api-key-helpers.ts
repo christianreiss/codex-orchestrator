@@ -1,14 +1,7 @@
-import { randomBytes } from 'node:crypto';
-import { sha256 } from '../security/hash.js';
-
-export function generateApiKey(prefix = 'sk-codex-'): { key: string; hash: string; prefix: string } {
-  const raw = randomBytes(32).toString('hex');
-  const key = `${prefix}${raw}`;
-  return { key, hash: sha256(key), prefix };
-}
+import { sha256Hex } from '../security/hash.js';
 
 export function hashApiKey(key: string): string {
-  return sha256(key);
+  return sha256Hex(key);
 }
 
 const BEARER_RE = /^bearer\s+(.+)$/i;

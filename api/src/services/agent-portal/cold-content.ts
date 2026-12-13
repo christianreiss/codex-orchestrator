@@ -90,10 +90,10 @@ const noticeBodies = new CiphertextRows<string, NoticeBody>();
 
 export function readPortalEventBodies(
   db: Database,
-  snapshot: OwnerStateSnapshot | undefined,
+  snapshot: OwnerStateSnapshot,
   ids: Iterable<number>,
 ) {
-  return eventBodies.read(snapshot && ownerSnapshotScope(snapshot), ids, (keys) =>
+  return eventBodies.read(ownerSnapshotScope(snapshot), ids, (keys) =>
     db
       .select({
         id: agentEvents.id,

@@ -41,7 +41,7 @@ func statusBody(body string) http.HandlerFunc {
 // starts one; anything it cannot read reports ok=false so callers proceed.
 func TestOwnerStatusReadsOnlyARunningOwner(t *testing.T) {
 	dir := testhome.SocketDir(t)
-	old := ownerSocket(t, dir, "old.sock", statusBody(`{"protocol":1,"version":"0.9.83","pid":4242,"mode":"resident","connected":true}`))
+	old := ownerSocket(t, dir, "old.sock", statusBody(`{"protocol":1,"version":"0.9.83","pid":4242,"mode":"on_demand","connected":true}`))
 	text := ownerSocket(t, dir, "text.sock", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("not json")) })
 	cases := []struct {
 		base string
@@ -51,7 +51,6 @@ func TestOwnerStatusReadsOnlyARunningOwner(t *testing.T) {
 		{"https://owner-old.example", &endpoint{base: "https://owner-old.example", socket: old}, true},
 		{"https://owner-text.example", &endpoint{base: "https://owner-text.example", socket: text}, false},
 		{"https://owner-missing.example", &endpoint{base: "https://owner-missing.example", socket: filepath.Join(dir, "missing.sock")}, false},
-		{"https://owner-runtime-only.example", &endpoint{base: "https://owner-runtime-only.example", socket: old, runtimeOnly: true}, false},
 		{"https://owner-setup.example", &endpoint{base: "https://owner-setup.example", socket: old, setupErr: os.ErrPermission}, false},
 	}
 	for _, c := range cases {
@@ -64,7 +63,7 @@ func TestOwnerStatusReadsOnlyARunningOwner(t *testing.T) {
 		if ok != c.ok {
 			t.Fatalf("%s: ok=%v owner=%+v", c.base, ok, owner)
 		}
-		if ok && (owner.Version != "0.9.83" || owner.PID != 4242 || owner.Mode != "resident") {
+		if ok && (owner.Version != "0.9.83" || owner.PID != 4242 || owner.Mode != "on_demand") {
 			t.Fatalf("%s: owner %+v", c.base, owner)
 		}
 	}
@@ -108,18 +107,17 @@ func TestDoctorWarnsAboutStaleOwner(t *testing.T) {
 			registry.Store(k, v)
 		}
 	})
-	resident := ownerSocket(t, dir, "res.sock", statusBody(`{"server":"https://stale-resident.example","version":"0.9.83","pid":4242,"mode":"resident","connected":true}`))
 	onDemand := ownerSocket(t, dir, "dem.sock", statusBody(`{"server":"https://stale-ondemand.example","version":"0.9.83","pid":77,"mode":"on_demand","connected":true}`))
-	for base, socket := range map[string]string{"https://stale-resident.example": resident, "https://stale-ondemand.example": onDemand} {
+	for base, socket := range map[string]string{"https://stale-ondemand.example": onDemand} {
 		registry.Store(base, &endpoint{base: base, socket: socket})
 		b := base
 		t.Cleanup(func() { registry.Delete(b) })
 	}
 	var out bytes.Buffer
-	if failed := statusReport(&out, "0.9.100"); failed {
+	if failed, _ := statusReportWarnings(&out, "0.9.100"); failed {
 		t.Fatalf("stale owner alone failed doctor: %s", out.String())
 	}
-	for base, want := range map[string]string{"https://stale-resident.example": "sudo cxx daemon install", "https://stale-ondemand.example": "owner PID 77"} {
+	for base, want := range map[string]string{"https://stale-ondemand.example": "owner PID 77"} {
 		line := statusLineFor(t, out.String(), base)
 		stale, _ := line["stale_owner"].(map[string]any)
 		remedy, _ := stale["remedy"].(string)
@@ -128,7 +126,7 @@ func TestDoctorWarnsAboutStaleOwner(t *testing.T) {
 		}
 	}
 	out.Reset()
-	statusReport(&out, "dev")
+	statusReportWarnings(&out, "dev")
 	if strings.Contains(out.String(), "stale_owner") {
 		t.Fatalf("unversioned build flagged an owner: %s", out.String())
 	}

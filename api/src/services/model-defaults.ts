@@ -6,7 +6,7 @@ import { DEFAULT_TIER_RESOLVER, type TierResolver } from './model-tiers.js';
 import { liveCatalogRequired } from './model-registry/index.js';
 import { readModelPolicy, applyModelPolicy, type ModelPolicy } from './model-policy.js';
 import type { Database } from '../db/client.js';
-import { ValidationError } from '../http/errors.js';
+import { ApiError, ValidationError } from '../http/errors.js';
 import {
   CLAUDE_MODEL_DEFAULT_REASONING_EFFORTS,
   CLAUDE_MODEL_REASONING_EFFORTS,
@@ -18,7 +18,6 @@ import {
 import { claudeSessionEfforts } from './claude-effort.js';
 import { CLAUDE_DEFAULT_MODEL, CLAUDE_MODEL_MIN_CLI_VERSIONS, CLAUDE_SUPPORTED_MODELS } from './claude-models.js';
 import { ClientConfigService } from './client-config.js';
-import { withClientConfigWriteLock, type ConfigWriteContext } from './client-config-lock.js';
 import { ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI, type Engine } from '../util/engine.js';
 import { GROK_CONTEXT_WINDOWS, GROK_DEFAULT_CONTEXT_WINDOW, GROK_DEFAULT_MODEL, GROK_MODEL_DEFAULT_REASONING_EFFORTS, GROK_MODEL_REASONING_EFFORTS, GROK_SUPPORTED_MODELS, normalizeGrokContextWindow } from './grok-models.js';
 import { KIMI_CONTEXT_WINDOWS, KIMI_DEFAULT_CONTEXT_WINDOW, KIMI_DEFAULT_MODEL, KIMI_MODEL_DEFAULT_REASONING_EFFORTS, KIMI_MODEL_CONTEXT_WINDOWS, KIMI_MODEL_REASONING_EFFORTS, KIMI_SUPPORTED_MODELS, normalizeKimiContextWindow } from './kimi-models.js';
@@ -276,12 +275,11 @@ function parseUpdate(
 export class ModelDefaultsService {
   private readonly clientConfig: ClientConfigService;
 
-  constructor(private readonly db: Database, private readonly configWrite?: ConfigWriteContext) {
-    this.clientConfig = new ClientConfigService(db, configWrite);
+  constructor(private readonly db: Database) {
+    this.clientConfig = new ClientConfigService(db);
   }
 
   /** Explicit Grok provisioning initializes the fleet config; reads stay read-only. */
-  /** Compose first-use defaults with the command assigning the engine. */
   stageGrokDefaults(ctx: OwnerMutationContext): void {
     if (ctx.draft.table('clientConfigDocuments').by('engine', ENGINE_GROK).length) return;
     const rendered = this.clientConfig.render({ model: GROK_DEFAULT_MODEL, reasoning_effort: GROK_MODEL_DEFAULT_REASONING_EFFORTS[GROK_DEFAULT_MODEL] }, ENGINE_GROK);
@@ -295,25 +293,15 @@ export class ModelDefaultsService {
 
   async ensureGrokDefaults(): Promise<boolean> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      if (owner.state.snapshot().table('clientConfigDocuments').by('engine', ENGINE_GROK).length) return false;
-      try {
-        await this.clientConfig.store({ settings: { model: GROK_DEFAULT_MODEL, reasoning_effort: GROK_MODEL_DEFAULT_REASONING_EFFORTS[GROK_DEFAULT_MODEL] }, expected_revision: null }, null, ENGINE_GROK);
-        return true;
-      } catch (error) {
-        if (error instanceof Error && 'code' in error && error.code === 'config_revision_conflict' && owner.state.snapshot().table('clientConfigDocuments').by('engine', ENGINE_GROK).length) return false;
-        throw error;
-      }
-    }
-    return withClientConfigWriteLock(this.db, ENGINE_GROK, async (tx, existing, context) => {
-      if (existing) return false;
-      await new ModelDefaultsService(tx, context).set(ENGINE_GROK, {
-        model: GROK_DEFAULT_MODEL,
-        reasoning_effort: GROK_MODEL_DEFAULT_REASONING_EFFORTS[GROK_DEFAULT_MODEL],
-      });
+    owner.assertOwner();
+    if (owner.state.snapshot().table('clientConfigDocuments').by('engine', ENGINE_GROK).length) return false;
+    try {
+      await this.clientConfig.store({ settings: { model: GROK_DEFAULT_MODEL, reasoning_effort: GROK_MODEL_DEFAULT_REASONING_EFFORTS[GROK_DEFAULT_MODEL] }, expected_revision: null }, null, ENGINE_GROK);
       return true;
-    });
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'config_revision_conflict' && owner.state.snapshot().table('clientConfigDocuments').by('engine', ENGINE_GROK).length) return false;
+      throw error;
+    }
   }
 
   stageKimiDefaults(ctx: OwnerMutationContext): void {
@@ -329,25 +317,15 @@ export class ModelDefaultsService {
 
   async ensureKimiDefaults(): Promise<boolean> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      if (owner.state.snapshot().table('clientConfigDocuments').by('engine', ENGINE_KIMI).length) return false;
-      try {
-        await this.clientConfig.store({ settings: { model: KIMI_DEFAULT_MODEL, reasoning_effort: KIMI_MODEL_DEFAULT_REASONING_EFFORTS[KIMI_DEFAULT_MODEL] }, expected_revision: null }, null, ENGINE_KIMI);
-        return true;
-      } catch (error) {
-        if (error instanceof Error && 'code' in error && error.code === 'config_revision_conflict' && owner.state.snapshot().table('clientConfigDocuments').by('engine', ENGINE_KIMI).length) return false;
-        throw error;
-      }
-    }
-    return withClientConfigWriteLock(this.db, ENGINE_KIMI, async (tx, existing, context) => {
-      if (existing) return false;
-      await new ModelDefaultsService(tx, context).set(ENGINE_KIMI, {
-        model: KIMI_DEFAULT_MODEL,
-        reasoning_effort: KIMI_MODEL_DEFAULT_REASONING_EFFORTS[KIMI_DEFAULT_MODEL],
-      });
+    owner.assertOwner();
+    if (owner.state.snapshot().table('clientConfigDocuments').by('engine', ENGINE_KIMI).length) return false;
+    try {
+      await this.clientConfig.store({ settings: { model: KIMI_DEFAULT_MODEL, reasoning_effort: KIMI_MODEL_DEFAULT_REASONING_EFFORTS[KIMI_DEFAULT_MODEL] }, expected_revision: null }, null, ENGINE_KIMI);
       return true;
-    });
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'config_revision_conflict' && owner.state.snapshot().table('clientConfigDocuments').by('engine', ENGINE_KIMI).length) return false;
+      throw error;
+    }
   }
 
   async get(engine: Engine): Promise<ModelDefaultsResponse> {
@@ -366,11 +344,19 @@ export class ModelDefaultsService {
   }
 
   async set(engine: Engine, input: unknown, sourceHostId: number | null = null): Promise<ModelDefaultsResponse> {
-    if (!this.configWrite && !ownerRuntimeFor(this.db)) {
-      return withClientConfigWriteLock(this.db, engine, (tx, _existing, context) =>
-        new ModelDefaultsService(tx, context).set(engine, input, sourceHostId));
-    }
     const update = parseUpdate(engine, input);
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await this.merge(engine, update, sourceHostId);
+      } catch (error) {
+        // Another save landed between the read and this one. Only the fields
+        // named here are merged, so the fresh revision can be used as well.
+        if (attempt === 5 || !(error instanceof ApiError) || error.code !== 'config_revision_conflict') throw error;
+      }
+    }
+  }
+
+  private async merge(engine: Engine, update: ReturnType<typeof parseUpdate>, sourceHostId: number | null): Promise<ModelDefaultsResponse> {
     const current = await this.clientConfig.adminFetch(engine);
     const settings: Record<string, unknown> = {
       ...asRecord(current.settings),

@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
+  RESPONSE_VERBOSITY_LEVEL_DEFINITIONS,
   RESPONSE_VERBOSITY_OUTPUT_STYLE_NAMES,
-  RESPONSE_VERBOSITY_OUTPUT_STYLE_SLUGS,
 } from '../../../src/services/agent-response-style.js';
 
 /**
@@ -24,8 +24,8 @@ import {
  * repo tied the emitted value to the seeded artifacts, which is how it drifted.
  *
  * So the names are read back out of migration 0023 (the seed that creates these
- * artifacts) and compared. A migration that renames a style, or a level added to
- * one map and not the other, fails here instead of shipping a dead setting.
+ * artifacts) and compared. A migration that renames a style, or a level without
+ * a seeded style, fails here instead of shipping a dead setting.
  */
 
 const MIGRATION = 'api/src/db/migrations/0023_seed_response_verbosity_output_styles.sql';
@@ -36,16 +36,20 @@ const seededNames = (): string[] => [
   ...new Set([...sql.matchAll(/^name:\s*(.+)$/gm)].map((m) => m[1]!.trim())),
 ];
 
+/** Artifact slugs the seed inserts, in file order. */
+const seededSlugs = (): string[] => [...sql.matchAll(/'output-style',\s*'([^']+)'/g)].map((m) => m[1]!);
+
 describe('response-verbosity outputStyle parity', () => {
   it('reads the seed it is meant to compare against', () => {
     // A renamed/moved migration would otherwise pass every assertion vacuously.
     expect(seededNames().length).toBeGreaterThanOrEqual(4);
     expect(seededNames()).toContain('Verbosity Minimal');
+    expect(seededSlugs()).toContain('verbosity-minimal');
   });
 
   it('emits frontmatter names, never slugs', () => {
     const names = Object.values(RESPONSE_VERBOSITY_OUTPUT_STYLE_NAMES);
-    const slugs = Object.values(RESPONSE_VERBOSITY_OUTPUT_STYLE_SLUGS);
+    const slugs = seededSlugs();
     expect(names.length).toBeGreaterThan(0);
     for (const name of names) {
       expect(
@@ -64,9 +68,11 @@ describe('response-verbosity outputStyle parity', () => {
     ).toEqual([]);
   });
 
-  it('keeps one name per slug, on the same levels', () => {
+  it('keeps one name per seeded style, on every level above zero', () => {
+    // Level 0 is today's text and names no style; every other level has its own.
     expect(Object.keys(RESPONSE_VERBOSITY_OUTPUT_STYLE_NAMES).sort()).toEqual(
-      Object.keys(RESPONSE_VERBOSITY_OUTPUT_STYLE_SLUGS).sort(),
+      RESPONSE_VERBOSITY_LEVEL_DEFINITIONS.filter(({ level }) => level > 0).map(({ level }) => String(level)),
     );
+    expect(new Set(Object.values(RESPONSE_VERBOSITY_OUTPUT_STYLE_NAMES)).size).toBe(seededSlugs().length);
   });
 });

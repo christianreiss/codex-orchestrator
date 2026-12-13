@@ -14,7 +14,8 @@ import type {
   OpenAiMessage,
   OpenAiGenerationParams,
 } from '../../../src/services/adapters/runner-openai.js';
-import { sha256 } from '../../../src/security/hash.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 /**
  * Integration harness for `/v1/*`. Stubs the key service and
@@ -36,7 +37,7 @@ async function buildHarness(opts: HarnessOverrides = {}): Promise<{
   const app = Fastify({ logger: false });
 
   const validKey = 'sk-cdx-' + 'a'.repeat(64);
-  const keyHash = sha256(validKey);
+  const keyHash = sha256Hex(validKey);
   const keyRecord: OpenaiApiKey = {
     id: 1,
     name: 'test',
@@ -74,7 +75,7 @@ async function buildHarness(opts: HarnessOverrides = {}): Promise<{
   await registerOpenAiCompatRoutes(
     app,
     {
-      db: {} as never,
+      db: memoryOwner().db,
       env: {} as never,
       keyring: {} as never,
     },

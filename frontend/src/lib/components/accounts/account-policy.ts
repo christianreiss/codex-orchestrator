@@ -28,13 +28,6 @@ export const STRATEGY_OPTIONS: ReadonlyArray<{ value: PolicyStrategyName; label:
   },
 ];
 
-/** The policy in a few words for group headers: "Manual" or "Automatic, Expiring first". */
-export function policySummary(policy: { mode: string; strategy: string } | null | undefined): string {
-  if (policy?.mode === "manual") return "Manual";
-  if (policy?.mode !== "auto") return "";
-  return `Automatic, ${STRATEGY_OPTIONS.find((option) => option.value === policy.strategy)?.label ?? "Balanced"}`;
-}
-
 /**
  * The saved policy as short facts for the one-line summary above the policy form:
  * ["Automatic", "Expiring first", "Soft 95 % · hard 100 %", "Dwell 15 min", "Pausing off"].

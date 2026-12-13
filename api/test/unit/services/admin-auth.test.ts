@@ -7,7 +7,10 @@
 import { describe, it, expect } from 'vitest';
 import { AdminAuthService, VALID_ACCESS_LEVELS } from '../../../src/services/admin-auth.js';
 import type { Env } from '../../../src/env.js';
-import type { AdminUser } from '../../../src/db/schema.js';
+import { adminUsers, type AdminUser } from '../../../src/db/schema.js';
+import { AdminUsersService } from '../../../src/services/admin-users.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
+import { storedRow } from '../../helpers/owner-rows.js';
 
 const envBase = {
   ADMIN_SESSION_COOKIE: 'codex_admin_session',
@@ -50,18 +53,29 @@ describe('AdminAuthService.sessionTtlSeconds', () => {
   });
 });
 
-describe('AdminAuthService.validRole', () => {
-  it('accepts every value listed in VALID_ACCESS_LEVELS', () => {
-    const svc = makeService();
-    for (const role of VALID_ACCESS_LEVELS) {
-      expect(svc.validRole(role)).toBe(true);
+describe('access levels an account can be given', () => {
+  const create = async (access_level: string) => {
+    const owner = memoryOwner({
+      adminUsers: [storedRow(adminUsers, {
+        id: 1, name: 'First', username: 'first', email: 'first@example.test', passwordHash: 'unused', accessLevel: 'owner', active: 1,
+      })],
+    });
+    try {
+      const auth = new AdminAuthService(owner.db, envBase);
+      return await new AdminUsersService(owner.db, auth).create({
+        name: 'Second', username: 'second', email: 'second@example.test', password: 'password-long-enough', access_level,
+      });
+    } finally {
+      owner.close();
     }
+  };
+
+  it.each(VALID_ACCESS_LEVELS)('accepts %s', async (role) => {
+    expect(await create(role)).toMatchObject({ username: 'second', access_level: role });
   });
 
-  it('rejects unknown roles', () => {
-    const svc = makeService();
-    expect(svc.validRole('superuser')).toBe(false);
-    expect(svc.validRole('')).toBe(false);
+  it.each(['superuser', '', 'OWNER'])('rejects the unknown level "%s"', async (role) => {
+    await expect(create(role)).rejects.toMatchObject({ status: 422, param: 'access_level' });
   });
 });
 

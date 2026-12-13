@@ -55,17 +55,19 @@ export async function hydrateOwnerState(
     const bodyColumns: Record<string, AnyMySqlColumn> = getTableColumns(schema[name]);
     for (const field of CORE_CONTENT_FIELDS[name] ?? [])
       if (bodyColumns[field]) columns[field] = bodyColumns[field];
+    // Subqueries name the outer table in full: Drizzle drops the table name of a column in a
+    // single-table select, and a bare `id` would mean the subquery's own.
     if (name === 'hosts') {
       // Legacy cleartext credentials never cross the persistence boundary.
       columns.credentialLookupHash = sql<string>`COALESCE(NULLIF(${schema.hosts.apiKeyHash}, ''), SHA2(${schema.hosts.apiKey}, 256))`;
       columns.registrationAt = sql<
         string | null
-      >`(SELECT MAX(l.created_at) FROM logs l WHERE l.host_id = ${schema.hosts.id} AND l.action IN ('host.created','host.rotated'))`;
+      >`(SELECT MAX(l.created_at) FROM logs l WHERE l.host_id = hosts.id AND l.action IN ('host.created','host.rotated'))`;
       columns.authFingerprint = sql<string>`SHA2(COALESCE(NULLIF(${schema.hosts.apiKeyHash}, ''), ${schema.hosts.apiKey}), 256)`;
     }
     if (name === 'sharedMemories') {
       columns.contentPreview = sql<string>`LEFT(${schema.sharedMemories.content},400)`;
-      columns.highestRevision = sql<number>`GREATEST(${schema.sharedMemories.revision},COALESCE((SELECT MAX(c.revision) FROM shared_memory_chunks c WHERE c.memory_id=${schema.sharedMemories.id}),0),COALESCE((SELECT MAX(r.revision) FROM shared_memory_revisions r WHERE r.memory_id=${schema.sharedMemories.id}),0))`;
+      columns.highestRevision = sql<number>`GREATEST(${schema.sharedMemories.revision},COALESCE((SELECT MAX(r.revision) FROM shared_memory_revisions r WHERE r.memory_id=shared_memories.id),0))`;
     }
     if (name === 'coordProjectNotes') {
       columns.bodyPreview = sql<string>`LEFT(${schema.coordProjectNotes.body},280)`;
@@ -129,7 +131,7 @@ export async function hydrateOwnerState(
       .select({
         roomId: r.roomId,
         adminId: r.adminId,
-        unreadCount: sql<number>`(SELECT COUNT(*) FROM agent_room_events e WHERE BINARY e.room_id=BINARY ${r.roomId} AND e.created_at>${r.readAt} AND e.actor<>CONCAT('admin:',${r.adminId}))`,
+        unreadCount: sql<number>`(SELECT COUNT(*) FROM agent_room_events e WHERE BINARY e.room_id=BINARY agent_room_reads.room_id AND e.created_at>agent_room_reads.read_at AND e.actor<>CONCAT('admin:',agent_room_reads.admin_id))`,
       })
       .from(r);
     const readMap = new Map(reads.map((row) => [row.roomId + ':' + row.adminId, Number(row.unreadCount)]));
@@ -156,7 +158,7 @@ export async function hydrateOwnerState(
       })
       .from(e)
       .where(
-        sql`(SELECT COUNT(*) FROM coord_project_events newer WHERE newer.project_id=${e.projectId} AND newer.seq>${e.seq})<20 OR (${e.entityType}='card' AND ${e.action}='claim_expired' AND (SELECT COUNT(*) FROM coord_project_events newer WHERE newer.project_id=${e.projectId} AND newer.entity_type='card' AND newer.action='claim_expired' AND newer.seq>${e.seq})<10)`,
+        sql`(SELECT COUNT(*) FROM coord_project_events newer WHERE newer.project_id=${e.projectId} AND newer.seq>${e.seq})<20`,
       );
     const projects = new Map(
       (seed.coordProjects as Array<Record<string, unknown>>).map((row) => [row.id, row]),

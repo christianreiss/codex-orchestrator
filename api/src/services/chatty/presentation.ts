@@ -42,7 +42,6 @@ export interface ChattyPreview {
   /** Exact text the operator types for a danger change (server-enforced), otherwise null. */
   confirm_text: string | null;
 }
-export type ChattyOutcome = 'approved' | 'rejected' | 'applied' | 'refused' | 'unknown';
 export type ChattyPhase = 'queued' | 'thinking' | 'tool' | 'waiting_input' | 'waiting_confirmation';
 
 /** The registry fields presentation needs; `ChattyTool` satisfies it. */

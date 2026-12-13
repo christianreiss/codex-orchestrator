@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { normalizeSettings } from '../../../src/services/config-normalizer.js';
 import {
   ClientConfigService,
@@ -14,6 +14,8 @@ import {
   CLAUDE_MANAGED_ONLY_SETTINGS,
   CLAUDE_NATIVE_SETTING_RULES,
 } from '../../../src/services/claude-native-settings-catalog.js';
+import { memoryOwner, persisted } from '../../helpers/memory-owner.js';
+import { clientConfigDocuments } from '../../../src/db/schema.js';
 
 describe('Claude 2.1.323 retired and Desktop-only settings', () => {
   it.each([{ type: 'command', command: 'must-not-run' }, false, null, 'old'])(
@@ -81,16 +83,25 @@ describe('Claude 2.1.323 retired and Desktop-only settings', () => {
       },
       body,
       sha256: sha,
+      sourceHostId: null,
+      createdAt: '2026-11-01T00:00:00Z',
       updatedAt: '2026-11-01T00:00:00Z',
     };
-    const query = { from: () => query, where: () => query, orderBy: () => query, limit: async () => [row] };
-    const result = await new ClientConfigService({ select: () => query } as never).adminFetch('claude');
+    const fetch = async () => {
+      const owner = memoryOwner({ clientConfigDocuments: [row] });
+      onTestFinished(() => owner.close());
+      const fetched = await new ClientConfigService(owner.db).adminFetch('claude');
+      // Healing is a view: neither the owner's row nor the stored one changes.
+      expect(owner.state.snapshot().table('clientConfigDocuments').get(9)?.settings).toEqual(row.settings);
+      expect(persisted(owner.fake, clientConfigDocuments)).toEqual([row]);
+      return fetched;
+    };
+    const result = await fetch();
     expect(result.validation_error).toBeUndefined();
     expect(result.settings?.native_settings).toEqual({ language: 'german' });
     expect(result).toMatchObject({ revision: '9', content: body, sha256: sha, updated_at: row.updatedAt });
-    expect(row.settings.native_settings).toHaveProperty('subagentStatusLine');
     Object.assign(row.settings.native_settings, { unknownFutureField: true });
-    const invalid = await new ClientConfigService({ select: () => query } as never).adminFetch('claude');
+    const invalid = await fetch();
     expect(invalid.validation_error?.param).toBe('native_settings.unknownFutureField');
     expect(invalid.settings).toEqual(row.settings);
     expect(invalid).toMatchObject({ revision: '9', content: body, sha256: sha });

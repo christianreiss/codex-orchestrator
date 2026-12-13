@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 )
 
@@ -89,7 +90,7 @@ func (r *ConnectionRuntime) RequireIdentity(ctx context.Context, cfg *config.Con
 			return Identity{}, identityStartupError(err)
 		}
 	}
-	if cfg.Orchestrator.CommunicatorStateProtocol == 1 {
+	if cfg.Orchestrator.CommunicatorProtocol == communicator.Protocol {
 		timer := time.NewTimer(15 * time.Second)
 		defer timer.Stop()
 		select {
@@ -97,6 +98,8 @@ func (r *ConnectionRuntime) RequireIdentity(ctx context.Context, cfg *config.Con
 			return Identity{}, ctx.Err()
 		case <-timer.C:
 			return Identity{}, fmt.Errorf("control state: authenticated owner attachment unavailable; native launch refused")
+		case <-s.stateUnsupported():
+			return Identity{}, fmt.Errorf("control state: %w; native launch refused", communicator.ErrStateUnsupported)
 		case <-s.stateNegotiated():
 		}
 		if _, _, live, _ := s.stateView(); !live {
@@ -143,7 +146,7 @@ func (r *ConnectionRuntime) RequireIdentity(ctx context.Context, cfg *config.Con
 // Only known machine codes cross this diagnostic boundary. Server bodies,
 // credential-bearing URLs and arbitrary local error text never reach the TUI;
 // the one exception is the refusal message of a known 4xx code, which tells
-// the operator why (name conflict, busy address, stale binding).
+// the operator why (busy address, stale binding).
 func identityStartupError(err error) error {
 	var apiErr *PortalError
 	if errors.As(err, &apiErr) {
@@ -156,7 +159,7 @@ func identityStartupError(err error) error {
 		}
 		known := false
 		switch apiErr.Code {
-		case "agent_name_pool_exhausted", "agent_messaging_address_busy", "agent_messaging_binding_stale", "agent_identity_conflict", "agent_resume_name_conflict", "agent_session_conflict", "agent_session_finished", "agent_messaging_lease_lost", "communicator_outcome_unknown", "agent_bridge_host_auth_changed", "engine_disabled", "session_housekeeping_busy":
+		case "agent_name_pool_exhausted", "agent_messaging_address_busy", "agent_messaging_binding_stale", "agent_identity_conflict", "agent_session_conflict", "agent_session_finished", "agent_messaging_lease_lost", "communicator_outcome_unknown", "agent_bridge_host_auth_changed", "engine_disabled", "session_housekeeping_busy":
 			code, known = apiErr.Code, true
 		}
 		detail := fmt.Sprintf("HTTP %d", apiErr.Status)

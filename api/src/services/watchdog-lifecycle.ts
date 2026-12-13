@@ -1,17 +1,5 @@
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
-import {
-  agentWatchdogs,
-  agentSchedules,
-  agentScheduleRuns,
-  agentBusMessages,
-  agentBusAddresses,
-  type AgentSession,
-} from '../db/schema.js';
-
-// The caller owns the transaction; ordinary Wake/Cron schedules are never touched.
-type WatchdogDb = Pick<Database, 'select' | 'update'>;
 export const WATCHDOG_LIVE = ['watching', 'recovering', 'capacity_wait'];
 /**
  * `auth`: the provider rejected the session's login ("Login expired", 401).
@@ -132,10 +120,8 @@ export function quotaContinueFence(
 export async function quotaContinuationPending(db: Database, addressIds: string[]): Promise<Set<string>> {
   if (!addressIds.length) return new Set();
   const owner = ownerRuntimeFor(db);
-  owner?.assertOwner();
-  const rows = owner
-    ? addressIds.flatMap((id) => owner.state.snapshot().table('agentWatchdogs').by('targetAddressId', id))
-    : await db.select().from(agentWatchdogs).where(inArray(agentWatchdogs.targetAddressId, addressIds));
+  owner.assertOwner();
+  const rows = addressIds.flatMap((id) => owner.state.snapshot().table('agentWatchdogs').by('targetAddressId', id));
   return new Set(rows.filter((row) => WATCHDOG_LIVE.includes(row.status) && quotaSwitchWatchdog(row)).map((row) => row.targetAddressId));
 }
 
@@ -144,123 +130,4 @@ export function watchdogRetryTime(now: Date, providerHint?: string) {
   return new Date(
     Math.max(now.getTime() + 300000 * (1 + Math.random() * 0.2), Number.isFinite(hint) ? hint : 0),
   ).toISOString();
-}
-
-export async function stopWatchdogLocked(
-  tx: WatchdogDb,
-  row: typeof agentWatchdogs.$inferSelect,
-  status: string,
-  reason: string,
-  now: string,
-) {
-  await tx
-    .update(agentWatchdogs)
-    .set({ status, lastError: reason, version: row.version + 1, updatedAt: now })
-    .where(eq(agentWatchdogs.id, row.id));
-  await tx
-    .update(agentSchedules)
-    .set({
-      enabled: 0,
-      nextDueAt: null,
-      pauseReason: reason,
-      version: sql`${agentSchedules.version} + 1`,
-      updatedAt: now,
-    })
-    .where(eq(agentSchedules.id, row.scheduleId));
-  const runs = await tx
-    .select()
-    .from(agentScheduleRuns)
-    .where(eq(agentScheduleRuns.scheduleId, row.scheduleId));
-  for (const run of runs) {
-    const [message] = run.messageId
-      ? await tx.select().from(agentBusMessages).where(eq(agentBusMessages.id, run.messageId)).for('update')
-      : [];
-    // Durable acceptance can precede the next schedule tick. Preserve that work.
-    if (message?.status === 'accepted' || run.status === 'accepted' || run.status === 'completed') continue;
-    if (message && ['queued', 'leased'].includes(message.status))
-      await tx
-        .update(agentBusMessages)
-        .set({ status: 'canceled', canceledAt: now, leaseOwner: null, leaseUntil: null, updatedAt: now })
-        .where(eq(agentBusMessages.id, message.id));
-    await tx
-      .update(agentScheduleRuns)
-      .set({ status: 'canceled', updatedAt: now })
-      .where(eq(agentScheduleRuns.id, run.id));
-  }
-  // Same rule as the owner path (stageRetireStoppedWatchdogSchedule).
-  await tx
-    .update(agentSchedules)
-    .set({ deletedAt: now, updatedAt: now })
-    .where(
-      and(
-        eq(agentSchedules.id, row.scheduleId),
-        isNull(agentSchedules.deletedAt),
-        sql`NOT EXISTS (SELECT 1 FROM agent_schedule_runs r WHERE BINARY r.schedule_id = BINARY ${row.scheduleId} AND r.status IN ('waiting','queued','leased','accepted','recovering','capacity_wait'))`,
-      ),
-    );
-}
-
-/** Finalize the bound watchdog before the session loses its current binding. */
-export async function finishSessionWatchdogsLocked(
-  tx: WatchdogDb,
-  session: AgentSession,
-  status: 'completed' | 'failed',
-  failure: WatchdogFailure | undefined,
-  now: string,
-) {
-  // Worker transport completion is not a task outcome. Its durable delivery ACK
-  // owns recovery, even when the native command returns zero.
-  if (session.invocationKind === 'peer_delivery' || !session.agentBusAddressId || !session.upstreamSessionId)
-    return;
-  const [target] = await tx
-    .select()
-    .from(agentBusAddresses)
-    .where(eq(agentBusAddresses.id, session.agentBusAddressId))
-    .for('update');
-  if (
-    !target ||
-    target.currentSessionId !== session.id ||
-    target.lastUpstreamSessionId !== session.upstreamSessionId ||
-    target.bindingGeneration !== session.bindingGeneration
-  )
-    return;
-  const rows = await tx
-    .select()
-    .from(agentWatchdogs)
-    .where(
-      and(
-        eq(agentWatchdogs.targetAddressId, target.id),
-        eq(agentWatchdogs.nativeSessionId, session.upstreamSessionId),
-        inArray(agentWatchdogs.status, WATCHDOG_LIVE),
-      ),
-    )
-    .for('update');
-  const cause = failure ?? (status === 'completed' ? 'user_stop' : 'crash');
-  for (const row of rows) {
-    if (row.deadlineAt <= now) {
-      await stopWatchdogLocked(tx, row, 'expired', 'deadline', now);
-    } else if (cause === 'user_stop' || cause === 'blocked' || cause === 'auth') {
-      await stopWatchdogLocked(
-        tx,
-        row,
-        cause === 'user_stop' ? 'disabled' : 'blocked',
-        cause === 'user_stop' ? 'user_stop' : cause === 'auth' ? 'auth_rejected' : 'provider_error',
-        now,
-      );
-    } else if (row.status === 'watching') {
-      const at = watchdogRetryTime(new Date(now));
-      await tx
-        .update(agentWatchdogs)
-        .set({
-          status: cause === 'capacity' ? 'capacity_wait' : 'recovering',
-          lastError: cause,
-          updatedAt: now,
-        })
-        .where(eq(agentWatchdogs.id, row.id));
-      await tx
-        .update(agentSchedules)
-        .set({ atTime: at, nextDueAt: at, updatedAt: now })
-        .where(eq(agentSchedules.id, row.scheduleId));
-    }
-  }
 }

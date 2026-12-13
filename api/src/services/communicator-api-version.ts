@@ -154,10 +154,6 @@ export class ApiLevelTracker {
     if (entry.levels.size < 8 || entry.levels.has(level)) entry.levels.set(level, at);
   }
 
-  forget(hostId: number): void {
-    this.hosts.delete(hostId);
-  }
-
   /** Lowest in-window level for a host, or null when none was stated. */
   levelOf(hostId: number): number | null {
     const entry = this.hosts.get(hostId);
@@ -173,20 +169,6 @@ export class ApiLevelTracker {
     return tallyApiLevels([...this.hosts.keys()].map((hostId) => this.levelOf(hostId)), levels);
   }
 
-  /** Test seam / admin diagnostics: host id to its lowest in-window level. */
-  entries(): Array<{ host_id: number; api_version: number | null; last_seen_ms: number }> {
-    this.prune(this.now());
-    return [...this.hosts].map(([host_id, entry]) => ({
-      host_id,
-      api_version: this.levelOf(host_id),
-      last_seen_ms: entry.lastSeen,
-    }));
-  }
-
-  clear(): void {
-    this.hosts.clear();
-  }
-
   private pruneLevels(entry: HostObservation, at: number): void {
     for (const [level, seen] of entry.levels) if (at - seen > this.windowMs) entry.levels.delete(level);
   }
@@ -196,6 +178,20 @@ export class ApiLevelTracker {
       if (at - entry.lastSeen > this.windowMs) this.hosts.delete(hostId);
       else this.pruneLevels(entry, at);
     }
+  }
+
+  clear(): void {
+    this.hosts.clear();
+  }
+
+  /** Test seam / admin diagnostics: host id to its lowest in-window level. */
+  entries(): Array<{ host_id: number; api_version: number | null; last_seen_ms: number }> {
+    this.prune(this.now());
+    return [...this.hosts].map(([host_id, entry]) => ({
+      host_id,
+      api_version: this.levelOf(host_id),
+      last_seen_ms: entry.lastSeen,
+    }));
   }
 }
 

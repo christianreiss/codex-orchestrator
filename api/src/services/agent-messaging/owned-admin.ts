@@ -15,7 +15,7 @@ import { suspendOwnedMessaging } from '../../control-plane/state/suspension.js';
 import { stageQueuedMessage } from '../../control-plane/state/messages.js';
 import { ownedAddressPresence } from '../../control-plane/state/presence-notices.js';
 import { activeHostEngines, hostEnginesList } from '../host-engine-policy.js';
-import { receiverView } from '../agent-receiver-state.js';
+import { ownedReceiverView } from '../../control-plane/streams/receiver.js';
 import { isTruthyFlagValue } from '../settings.js';
 import { messagingHostEligible, addressIneligibleReason } from './eligibility.js';
 import { normalizeAgentAlias, normalizeUuid } from './normalize.js';
@@ -84,7 +84,7 @@ export class OwnedMessagingAdmin {
             eligible = messagingHostEligible(host);
           return {
             ...publicAddress(address, host.fqdn, ownedAddressPresence(this.runtime, snapshot, address)),
-            receiver: receiverView(session?.receiver),
+            receiver: session ? ownedReceiverView(this.runtime, session) : null,
             current_session_id: address.currentSessionId,
             host_secure: host.secure === 1,
             host_status: host.status,
@@ -143,7 +143,6 @@ export class OwnedMessagingAdmin {
         )
           throw new ConflictError('Agent alias already exists', 'agent_messaging_alias_conflict');
         const next = stageUpdate(ctx, 'agentBusAddresses', id, { displayAlias: alias, updatedAt: nowIso() });
-        adminAudit(ctx, 'agent_messaging.alias', { address_id: id, alias });
         return json({ address: { ...publicAddress(next), alias } });
       },
     });
@@ -188,7 +187,6 @@ export class OwnedMessagingAdmin {
           result = suspendOwnedMessaging(ctx, address.hostId, 'address_disabled', undefined, now, id);
           stageUpdate(ctx, 'agentBusAddresses', id, { enabled: 0 });
         }
-        adminAudit(ctx, 'agent_messaging.address_enabled', { address_id: id, enabled, ...result });
         return { address_id: id, enabled, canceled: result.canceled, ambiguous: result.ambiguous };
       },
     });

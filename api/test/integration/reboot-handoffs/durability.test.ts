@@ -4,9 +4,14 @@ import { eq, sql } from 'drizzle-orm';
 import { beforeAll, afterAll, afterEach, describe, expect, it } from 'vitest';
 import { getTestDb } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { connectNative, removeHost } from '../../helpers/native-session.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
 import { AgentPortalService } from '../../../src/services/agent-portal.js';
-import { RebootHandoffs, assertNoRebootRecovery } from '../../../src/services/reboot-handoffs.js';
+import { maintainOwnedMessaging } from '../../../src/services/agent-messaging/owned-maintenance.js';
+import { RebootHandoffs } from '../../../src/services/reboot-handoffs.js';
+import { SchedulesService } from '../../../src/services/schedules.js';
+import { WatchdogsService } from '../../../src/services/watchdogs.js';
 import {
   agentRebootHandoffs,
   agentBusConversations,
@@ -29,9 +34,7 @@ const handle = await getTestDb();
 describe.skipIf(!handle)('planned reboot durable transfer', { timeout: 120000 }, () => {
   const db = handle?.db as NonNullable<typeof handle>['db'];
   const keyring = testKeyring();
-  const bus = new AgentMessagingService(db, loadTestEnv(), keyring);
-  const portal = new AgentPortalService(db, loadTestEnv(), keyring);
-  const reboots = new RebootHandoffs(db, keyring);
+  let owner: SqlOwner, bus: AgentMessagingService, portal: AgentPortalService, reboots: RebootHandoffs;
   let host: typeof hosts.$inferSelect;
   const prefix = `reboot-test-${randomUUID()}`;
   const createdHosts: number[] = [];
@@ -48,26 +51,17 @@ describe.skipIf(!handle)('planned reboot durable transfer', { timeout: 120000 },
         .insert(versions)
         .values({ name, version: '1', updatedAt: new Date().toISOString() })
         .onDuplicateKeyUpdate({ set: { version: '1' } });
+    owner = await sqlOwner(db);
+    bus = new AgentMessagingService(owner.db, loadTestEnv(), keyring);
+    portal = new AgentPortalService(owner.db, loadTestEnv(), keyring);
+    reboots = new RebootHandoffs(owner.db, keyring);
   });
   afterEach(async () => {
-    for (const id of createdHosts.splice(0)) {
-      for (const query of [
-        `DELETE FROM host_daemon_sessions WHERE host_id=${id}`,
-        `DELETE FROM agent_task_results WHERE message_id IN (SELECT id FROM agent_bus_messages WHERE target_address_id IN (SELECT id FROM agent_bus_addresses WHERE host_id=${id}))`,
-        `DELETE FROM agent_schedules WHERE target_address_id IN (SELECT id FROM agent_bus_addresses WHERE host_id=${id})`,
-        `DELETE FROM agent_reboot_handoffs WHERE host_id=${id}`,
-        `DELETE FROM agent_messages WHERE session_id IN (SELECT id FROM agent_sessions WHERE host_id=${id})`,
-        `DELETE FROM agent_events WHERE session_id IN (SELECT id FROM agent_sessions WHERE host_id=${id})`,
-        `DELETE FROM agent_bus_messages WHERE target_address_id IN (SELECT id FROM agent_bus_addresses WHERE host_id=${id})`,
-        `DELETE FROM agent_bus_conversations WHERE address_a_id IN (SELECT id FROM agent_bus_addresses WHERE host_id=${id})`,
-        `DELETE FROM agent_sessions WHERE host_id=${id}`,
-        `DELETE FROM agent_bus_addresses WHERE host_id=${id}`,
-        `DELETE FROM hosts WHERE id=${id}`,
-      ])
-        await db.execute(sql.raw(query));
-    }
+    for (const id of createdHosts.splice(0)) await removeHost(db, id);
+    await owner.sync();
   });
   afterAll(async () => {
+    owner?.close();
     await handle?.pool.end();
   });
   async function fixture(engine: Engine = 'codex') {
@@ -84,6 +78,7 @@ describe.skipIf(!handle)('planned reboot durable transfer', { timeout: 120000 },
     });
     host = (await db.select().from(hosts).where(eq(hosts.fqdn, fqdn)))[0]!;
     createdHosts.push(host.id);
+    await owner.sync();
     const input = {
       engine,
       username: 'reboot-test',
@@ -100,6 +95,7 @@ describe.skipIf(!handle)('planned reboot durable transfer', { timeout: 120000 },
       },
     };
     const registered = await bus.registerSession(host!, input);
+    const native = await connectNative(owner, input.sessionId);
     const address = registered.address as { id: string; binding_generation: number };
     const body = {
       request_id: randomUUID(),
@@ -107,7 +103,7 @@ describe.skipIf(!handle)('planned reboot durable transfer', { timeout: 120000 },
       reason: 'Test planned reboot',
       continuation: 'Verify boot and finish the original task.',
     };
-    return { input, address, body, host: host! };
+    return { input, native, address, body, host: host! };
   }
   async function accepted(f: Awaited<ReturnType<typeof fixture>>, kind: 'request' | 'schedule') {
     const now = new Date().toISOString(),
@@ -143,7 +139,9 @@ describe.skipIf(!handle)('planned reboot durable transfer', { timeout: 120000 },
       attempts: 1,
       nextAttemptAt: now,
       leaseOwner: `session:${f.input.sessionId}`,
-      leaseUntil: new Date(Date.now() + 60000).toISOString(),
+      leaseUntil: null,
+      ownershipMode: 'connection',
+      ownerInstanceId: f.native.instance,
       claimId: claim,
       targetBindingGeneration: f.address.binding_generation,
       deliverySessionId: f.input.sessionId,
@@ -153,6 +151,7 @@ describe.skipIf(!handle)('planned reboot durable transfer', { timeout: 120000 },
       createdAt: now,
       updatedAt: now,
     });
+    await owner.sync();
     return { id, claim };
   }
   for (const engine of ENGINES)
@@ -179,10 +178,11 @@ describe.skipIf(!handle)('planned reboot durable transfer', { timeout: 120000 },
         .update(agentSessions)
         .set({ activeTurnId: portalId })
         .where(eq(agentSessions.id, f.input.sessionId));
+      await owner.sync();
       await reboots.prepare(f.input.sessionId, f.input.bridgeToken, f.body);
       await reboots.arm(f.input.sessionId, f.body.request_id);
       await bus.finishSession(f.input.sessionId, f.input.bridgeToken, 'failed'); // OS shutdown is not failure of the held task.
-      await bus.maintenance();
+      await maintainOwnedMessaging(owner.runtime);
       expect(
         (await db.select().from(agentBusMessages).where(eq(agentBusMessages.id, work.id)))[0],
       ).toMatchObject({ status: 'reboot_hold', claimId: work.claim, executionVersion: 7 });
@@ -193,8 +193,10 @@ describe.skipIf(!handle)('planned reboot durable transfer', { timeout: 120000 },
         rebootRequestId: f.body.request_id,
         rebootBootId: randomUUID(),
       };
+      f.native.detach();
       await bus.registerSession(f.host, next);
       await bus.registerSession(f.host, next); // lost registration response
+      await connectNative(owner, next.sessionId);
       const restore = await reboots.restore(next.sessionId);
       expect(restore.peer).toHaveLength(2);
       expect(restore.portal?.message_id).toBe(portalId);
@@ -279,6 +281,7 @@ describe.skipIf(!handle)('planned reboot durable transfer', { timeout: 120000 },
       createdAt: now,
       updatedAt: now,
     });
+    await owner.sync();
     await expect(reboots.prepare(f.input.sessionId, f.input.bridgeToken, f.body)).rejects.toThrow(
       /competing/,
     );
@@ -286,8 +289,21 @@ describe.skipIf(!handle)('planned reboot durable transfer', { timeout: 120000 },
       await db.select().from(agentRebootHandoffs).where(eq(agentRebootHandoffs.hostId, f.host.id)),
     ).toHaveLength(0);
     await db.delete(agentSchedules).where(eq(agentSchedules.id, id));
+    await owner.sync();
     await reboots.prepare(f.input.sessionId, f.input.bridgeToken, f.body);
-    await expect(assertNoRebootRecovery(db, f.address.id)).rejects.toThrow();
+    const target = `agent:${f.address.id}`;
+    await expect(
+      new SchedulesService(owner.db, keyring).create(
+        { name: 'recover', target, prompt: 'resume', kind: 'interval', interval_minutes: 5, persistent: true, progress_timeout_seconds: 600 },
+        'test',
+      ),
+    ).rejects.toMatchObject({ code: 'reboot_recovery_active' });
+    await expect(
+      new WatchdogsService(owner.db, keyring).enable(
+        { target, task_key: 'recover', continuation: 'resume', duration_seconds: 3600, progress_timeout_seconds: 600 },
+        'test',
+      ),
+    ).rejects.toMatchObject({ code: 'reboot_handoff_conflict' });
   });
   it('refuses same boot and canceled work without binding a new launch', async () => {
     const f = await fixture(),
@@ -305,6 +321,7 @@ describe.skipIf(!handle)('planned reboot durable transfer', { timeout: 120000 },
       .update(agentBusMessages)
       .set({ cancelRequestedAt: new Date().toISOString() })
       .where(eq(agentBusMessages.id, work.id));
+    await owner.sync();
     await expect(bus.registerSession(f.host, { ...next, rebootBootId: randomUUID() })).rejects.toThrow(
       /canceled/,
     );
@@ -319,7 +336,8 @@ describe.skipIf(!handle)('planned reboot durable transfer', { timeout: 120000 },
       .update(agentRebootHandoffs)
       .set({ expiresAt: '2000-01-01T00:00:00.000Z' })
       .where(eq(agentRebootHandoffs.id, f.body.request_id));
-    await bus.maintenance();
+    await owner.sync();
+    await maintainOwnedMessaging(owner.runtime);
     expect(
       (await db.select().from(agentBusMessages).where(eq(agentBusMessages.id, work.id)))[0],
     ).toMatchObject({ status: 'ambiguous', taskResultStatus: null });
@@ -351,6 +369,7 @@ describe.skipIf(!handle)('planned reboot durable transfer', { timeout: 120000 },
       .update(agentSessions)
       .set({ activeTurnId: messageId })
       .where(eq(agentSessions.id, f.input.sessionId));
+    await owner.sync();
     await reboots.prepare(f.input.sessionId, f.input.bridgeToken, f.body);
     await reboots.arm(f.input.sessionId, f.body.request_id);
     await reboots.finish(f.host.id, f.body.request_id, true);
@@ -394,6 +413,7 @@ describe.skipIf(!handle)('planned reboot durable transfer', { timeout: 120000 },
         createdAt: now,
         updatedAt: now,
       });
+      await owner.sync();
       await reboots.prepare(f.input.sessionId, f.input.bridgeToken, f.body);
       await reboots.arm(f.input.sessionId, f.body.request_id);
       if (outcome === 'expired') {

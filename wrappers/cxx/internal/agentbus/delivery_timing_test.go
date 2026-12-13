@@ -406,7 +406,7 @@ func TestBusyReceiverClaimsOnlyImmediateAndPreservesWork(t *testing.T) {
 		}
 	})
 	t.Setenv("CXX_CODEX_SOCKET", socket)
-	client := &sessionClient{id: "session", http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	client := &sessionClient{id: "session", socket: receiverStateSocket(t, nil, "peer"), http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		body := `{}`
 		switch {
 		case strings.HasSuffix(req.URL.Path, "/register"):
@@ -419,7 +419,7 @@ func TestBusyReceiverClaimsOnlyImmediateAndPreservesWork(t *testing.T) {
 			if caps["immediate_claim_notice_v1"] != true {
 				t.Error("immediate claim notice capability not advertised")
 			}
-			body = `{"sources":["peer"],"capabilities":{"delivery_timing_v1":true,"queue_delivery_v1":true}}`
+			body = `{"sources":["peer"],"capabilities":{"control_state_protocol":1,"delivery_timing_v1":true,"queue_delivery_v1":true}}`
 		case strings.HasSuffix(req.URL.Path, "/receiver/claim"):
 			claims.Add(1)
 			var request map[string]any

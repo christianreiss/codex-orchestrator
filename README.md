@@ -829,7 +829,7 @@ Start with the [documentation index](docs/README.md) for current guides, contrac
 | [`OVERVIEW.md`](docs/OVERVIEW.md) | Architecture, auth flow, sync pipeline, code map |
 | [`SECURITY.md`](docs/SECURITY.md) | Threat model, encryption, roles, insecure-host rules |
 | [`LOGIN.md`](docs/LOGIN.md) | Console login, passkeys, roles and capabilities |
-| [`API.md`](docs/API.md) | Full HTTP API reference |
+| [`interface-api.md`](docs/interface-api.md) | Full HTTP API reference |
 | [`MCP.md`](docs/MCP.md) | MCP server tools and resources |
 | [`CONFIG_BUILDER.md`](docs/CONFIG_BUILDER.md) | Fleet `config.toml` builder |
 | [`ADMIN.md`](docs/ADMIN.md) | Admin console guide and capability matrix |

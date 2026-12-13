@@ -38,27 +38,6 @@ export interface ManagedSkillManifest {
 }
 
 /**
- * `context` is retired (its manifest is no longer built or served); only the
- * slug reservation remains. See `listManagedSkills` and `ops/retire-context-skill.ts`.
- */
-export const MANAGED_CONTEXT_SKILL_SLUG = 'context';
-
-export function isManagedContextSlug(slug: string): boolean {
-  return slug.trim().toLowerCase() === MANAGED_CONTEXT_SKILL_SLUG;
-}
-
-/**
- * `roles` is retired together with agent roles (2026-12-11). Like `context`,
- * only the slug reservation remains, so the admin store/delete paths keep
- * refusing it and no stored row can start serving under the old name.
- */
-export const MANAGED_ROLES_SKILL_SLUG = 'roles';
-
-export function isManagedRolesSlug(slug: string): boolean {
-  return slug.trim().toLowerCase() === MANAGED_ROLES_SKILL_SLUG;
-}
-
-/**
  * Stable stand-in for a row timestamp. Managed skills have no row, and a moving
  * value would make every sync look like a change; clients compare `sha256`.
  */
@@ -69,11 +48,9 @@ export function isManagedSkillSlug(slug: string): boolean {
   return (
     isManagedWorkflowSlug(slug) || isManagedWatchdogSlug(slug) || isManagedWakeCronSlug(slug)
     || isManagedCocoSlug(slug)
-    || isManagedContextSlug(slug)
     || isManagedAfkSlug(slug)
     || isManagedConferenceSlug(slug)
     || isManagedSkillManagerSlug(slug)
-    || isManagedRolesSlug(slug)
     || isManagedRebootSafeSlug(slug)
     || isManagedAccountSwitchSlug(slug)
   );
@@ -81,18 +58,6 @@ export function isManagedSkillSlug(slug: string): boolean {
 
 /**
  * Every managed skill currently served. `coco` is gated on the Projects module.
- *
- * `context` is RETIRED and deliberately absent. Its memory doctrine — add,
- * update, delete — now lives in the always-on managed AGENTS.md/CLAUDE.md block
- * (managed-agents-memory.ts), because a skill only loads when it is invoked and
- * this one was invoked exactly once in 9354 sessions, to test itself. Its project
- * bootstrap and substrate-routing halves moved to `#coco`.
- *
- * It stays in `isManagedSkillSlug` on purpose: that keeps the slug reserved so
- * the admin store/delete paths still refuse it, and — critically — the shadowing
- * in host-skills.ts is computed from THIS list, so an un-reserved slug with a
- * surviving `skills` row would start serving that row to the fleet. See
- * retireManagedContextRow().
  */
 export async function listManagedSkills(db: Database): Promise<ManagedSkillManifest[]> {
   const out: ManagedSkillManifest[] = [buildManagedWakeCronSkill(MANAGED_UPDATED_AT),buildManagedWatchdogSkill(MANAGED_UPDATED_AT)];

@@ -6,7 +6,8 @@ import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
 import { acquireOwnedProvider } from '../../../src/control-plane/streams/provider-leases.js';
 import { AccountSwitchService, poolPosition } from '../../../src/services/account-switch.js';
 import { DEFAULT_ACCOUNT_POLICY, readAccountPolicy } from '../../../src/services/account-policy.js';
-import { readStoredDrain, startDrain } from '../../../src/services/account-drain.js';
+import { startAccountDrain } from '../../../src/services/account-drain.js';
+import { readStoredDrain } from '../../../src/services/account-drain/store.js';
 import { poolContinuePossible, poolMoveTargets, poolQuotaState, quotaRecoveryGate } from '../../../src/services/quota-pool.js';
 import { proveAccountLive, type AccountLiveProofDeps, type LiveProofResult } from '../../../src/services/account-live-proof.js';
 import { accountUsable, proofInput, accountProof } from '../../../src/services/account-proof.js';
@@ -321,7 +322,7 @@ describe('an operator request made while a policy pass runs', () => {
     const f = busyPool();
     const pass = new AccountSwitchService(f.db, f.keyring);
     await pass.evaluate('claude');
-    await startDrain(f.db, {
+    await startAccountDrain(f.db, {
       engine: 'claude', accountId: 2, account: (await pass.pool('claude')).find((a) => a.id === 2),
       policy: await readAccountPolicy(f.db, 'claude'), limitPercent: 95, actor: 'operator@example.test',
     });
@@ -411,11 +412,11 @@ describe('drain start', () => {
       engine: 'claude' as const, accountId: 2, account: (await switches.pool('claude')).find((a) => a.id === 2),
       policy: await readAccountPolicy(f.db, 'claude'), limitPercent: 95, actor: 'operator@example.test', ...(prove ? { prove } : {}),
     });
-    await expect(startDrain(f.db, await input())).rejects.toMatchObject({ status: 409, code: 'account_drain_target_unproven' });
-    await expect(startDrain(f.db, await input(async () => ({ ok: false, code: 'unavailable', reason: 'runner down' })))).rejects.toMatchObject({
+    await expect(startAccountDrain(f.db, await input())).rejects.toMatchObject({ status: 409, code: 'account_drain_target_unproven' });
+    await expect(startAccountDrain(f.db, await input(async () => ({ ok: false, code: 'unavailable', reason: 'runner down' })))).rejects.toMatchObject({
       status: 409, code: 'account_drain_target_unproven', extra: { live_check: 'unavailable' },
     });
-    expect(await startDrain(f.db, await input(async () => ({ ok: true, code: 'proven' })))).toMatchObject({ account_id: 2, state: 'active' });
+    expect(await startAccountDrain(f.db, await input(async () => ({ ok: true, code: 'proven' })))).toMatchObject({ drain: { account_id: 2, state: 'active' } });
   });
 
   it('leaves the running drain of another account alone when an unproven start is refused', async () => {
@@ -426,8 +427,8 @@ describe('drain start', () => {
       policy: await readAccountPolicy(f.db, 'claude'), limitPercent: 95, actor: 'operator@example.test',
       prove: async (): Promise<LiveProofResult> => ({ ok: false, code: 'unavailable', reason: 'runner down' }),
     });
-    expect(await startDrain(f.db, await input(1))).toMatchObject({ account_id: 1, state: 'active' });
-    await expect(startDrain(f.db, await input(2))).rejects.toMatchObject({ code: 'account_drain_target_unproven' });
+    expect(await startAccountDrain(f.db, await input(1))).toMatchObject({ drain: { account_id: 1, state: 'active' } });
+    await expect(startAccountDrain(f.db, await input(2))).rejects.toMatchObject({ code: 'account_drain_target_unproven' });
     expect(await readStoredDrain(f.db, 1)).toMatchObject({ state: 'active', ended_reason: null });
     expect(await readStoredDrain(f.db, 2)).toBeNull();
   });
@@ -552,7 +553,7 @@ describe('the 2026-11-29 incident replayed', () => {
       code: 'account_switch_target_unproven', extra: { proof_gap: 'access_expired', live_check: 'unverifiable' },
     });
     await expect(
-      startDrain(f.db, {
+      startAccountDrain(f.db, {
         engine: 'claude', accountId: 1, account: (await switches.pool('claude')).find((a) => a.id === 1), policy: await readAccountPolicy(f.db, 'claude'),
         limitPercent: 95, actor: 'operator@example.test', prove: () => switches.proveTarget('claude', 1, 'admin', null, 'drain_target'),
       }),

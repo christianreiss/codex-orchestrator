@@ -9,24 +9,15 @@ import { intersectScope } from '../../../src/services/connectors/policy.js';
 import { connectorWorkAllowed, connectorMessageAllowed } from '../../../src/services/connectors/work.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import * as schema from '../../../src/db/schema.js';
-import { CommandExecutor } from '../../../src/control-plane/commands.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import {
-  OwnerStateSnapshot,
-  OwnerStateStore,
-  type PreparedOwnerState,
-} from '../../../src/control-plane/state/store.js';
+import { OwnerStateSnapshot } from '../../../src/control-plane/state/store.js';
 import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
-import { createDbFake } from '../../helpers/db-fake.js';
 import { ConnectorStore } from '../../../src/services/connectors/store.js';
 import { ConnectorOAuth } from '../../../src/services/connectors/oauth.js';
 import { allowed, targetAllowed, grantSchema } from '../../../src/services/connectors/policy.js';
-const queues: DeadlineQueue[] = [];
+import { memoryOwner } from '../../helpers/memory-owner.js';
+const open: Array<() => void> = [];
 afterEach(() => {
-  queues.splice(0).forEach((q) => q.close());
+  open.splice(0).forEach((close) => close());
   vi.useRealTimers();
 });
 function harness(rows: Record<string, Record<string, unknown>[]> = {}) {
@@ -47,50 +38,9 @@ function harness(rows: Record<string, Record<string, unknown>[]> = {}) {
     authPayloads: [{ id: 1, engine: 'codex', accountId: 1, verificationState: 'verified' }],
     ...rows,
   };
-  const db = createDbFake(
-    new Map(
-      Object.entries(seed).map(([name, values]) => [
-        (schema as unknown as Record<string, unknown>)[name],
-        structuredClone(values),
-      ]),
-    ),
-  );
-  const state = new OwnerStateStore(
-    new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed as unknown as StateSeed),
-  );
-  const deadlines = new DeadlineQueue((e) => {
-    throw e;
-  });
-  queues.push(deadlines);
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(e) {
-      throw e;
-    },
-    committed() {},
-    notificationError(e) {
-      throw e;
-    },
-    persistence: {
-      async receipt() {
-        return undefined;
-      },
-      async transaction(run) {
-        await run(db as unknown as PersistenceTransaction);
-      },
-      async record() {},
-    },
-  });
-  const owner: OwnerRuntime = {
-    state,
-    deadlines,
-    assertOwner() {},
-    execute: (command) => executor.execute(command),
-  };
-
-  bindOwnerRuntime(db as unknown as import('../../../src/db/client.js').Database, owner);
-  return { owner, state, db: db as unknown as import('../../../src/db/client.js').Database };
+  const memory = memoryOwner(seed);
+  open.push(memory.close);
+  return memory;
 }
 
 async function setup() {

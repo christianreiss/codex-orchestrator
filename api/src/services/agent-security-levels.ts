@@ -693,14 +693,6 @@ export function normalizeSecurityLevels(input: unknown): SecurityLevels {
   return out;
 }
 
-/** Resolve a preset id to its vector. Unknown ids are a validation error. */
-export function presetLevels(presetId: unknown): SecurityLevels {
-  if (typeof presetId !== 'string' || !PRESET_BY_ID.has(presetId)) {
-    throw new ValidationError(`unknown security preset: ${String(presetId)}`, { param: 'preset' });
-  }
-  return { ...PRESET_BY_ID.get(presetId)!.levels };
-}
-
 // ────────────────────────────────────────────────────────────────────────────
 // Prose projection
 // ────────────────────────────────────────────────────────────────────────────

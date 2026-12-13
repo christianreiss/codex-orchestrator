@@ -1,31 +1,35 @@
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
-import { eq, or } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { eq, sql } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   hosts,
-  hostDaemons,
   hostDaemonSessions,
   versions,
   agentBusMessages,
-  agentBusConversations,
-  agentSessions,
-  agentBusAddresses,
   agentBusRelays,
 } from '../../../src/db/schema.js';
 import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
-import { createAgentPortalService } from '../../../src/services/agent-portal.js';
+import { createAgentPortalService, type AgentPortalService } from '../../../src/services/agent-portal.js';
 import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
 import { daemonSettingsSchema } from '../../../src/services/host-daemon/policy.js';
 import { getTestDb } from '../../helpers/test-db.js';
+import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
+import { stageUpdate } from '../../../src/control-plane/state/rows.js';
+import type { OwnedTableName } from '../../../src/control-plane/state/catalog.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { connectNative, connectRelay, removeHost } from '../../helpers/native-session.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 
-// An operator turning the host daemon off (or a timed deadline/migration fence) must cut
+// An operator turning the host daemon off (or a timed deadline) must cut
 // an already-registered daemon relay off at its next heartbeat or claim, not only when its
 // 15-minute token lapses. Accepted work keeps the relay alive until it has drained.
 const handle = await getTestDb();
 describe.skipIf(!handle)('daemon relay acceptance gate with MySQL', () => {
   let id: number, service: HostDaemonService, messaging: AgentMessagingService, generation: string;
-  const portal = handle ? createAgentPortalService(handle.db, loadTestEnv(), testKeyring()) : null!;
+  let owner: SqlOwner, portal: AgentPortalService, daemon: { detach(): void };
+  /** Changes a stored row the way another owner command would: memory and MySQL together. */
+  const patch = (table: OwnedTableName, key: string | number, set: Record<string, unknown>) =>
+    mutateOwnerState(owner.runtime, { kind: 'test.patch', payload: {}, prepare(ctx) { stageUpdate(ctx, table, key, set); return null; } });
   beforeAll(async () => {
     const stamp = new Date().toISOString(),
       fqdn = `daemon-relay-gate-${randomUUID()}.test`;
@@ -47,40 +51,39 @@ describe.skipIf(!handle)('daemon relay acceptance gate with MySQL', () => {
     id = (await handle!.db.select().from(hosts).where(eq(hosts.fqdn, fqdn)))[0]!.id;
     await handle!.db
       .insert(versions)
-      .values({ name: 'agent_messaging_enabled', version: '1', updatedAt: stamp })
-      .onDuplicateKeyUpdate({ set: { version: '1' } });
-    service = new HostDaemonService({ db: handle!.db, env: loadTestEnv(), keyring: testKeyring() });
-    messaging = new AgentMessagingService(handle!.db, loadTestEnv(), testKeyring());
-    await portal.setEnabled(true);
+      .values(['agent_messaging_enabled', 'agent_portal_enabled'].map((name) => ({ name, version: '1', updatedAt: stamp })))
+      .onDuplicateKeyUpdate({ set: { version: sql`VALUES(version)` } });
+    owner = await sqlOwner(handle!.db);
+    service = new HostDaemonService({ db: owner.db, env: loadTestEnv(), keyring: testKeyring() });
+    messaging = new AgentMessagingService(owner.db, loadTestEnv(), testKeyring());
+    portal = createAgentPortalService(owner.db, loadTestEnv(), testKeyring());
   });
   beforeEach(async () => {
-    await handle!.db.delete(hostDaemonSessions).where(eq(hostDaemonSessions.hostId, id));
-    await handle!.db.delete(hostDaemons).where(eq(hostDaemons.hostId, id));
     await service.configure(id, daemonSettingsSchema.parse({ enabled: true }));
+    const instance = randomUUID();
     generation = (
       await service.connect(id, {
-        instance_id: randomUUID(),
+        instance_id: instance,
         username: 'root',
         version: 'fixture',
         engines: ['codex', 'claude', 'grok', 'kimi'],
         error: null,
       })
     ).generation;
+    daemon = owner.presence.attach({ connectionId: randomUUID(), hostId: id, username: 'root', scope: { topic: 'daemon', native_instance_id: instance } });
   });
   afterEach(async () => {
-    const addresses = await handle!.db.select().from(agentBusAddresses).where(eq(agentBusAddresses.hostId, id));
-    for (const address of addresses) {
-      await handle!.db.delete(agentBusMessages).where(or(eq(agentBusMessages.targetAddressId, address.id), eq(agentBusMessages.senderAddressId, address.id)));
-      await handle!.db.delete(agentBusConversations).where(or(eq(agentBusConversations.addressAId, address.id), eq(agentBusConversations.addressBId, address.id)));
-    }
-    await handle!.db.delete(agentBusRelays).where(eq(agentBusRelays.hostId, id));
-    await handle!.db.delete(agentSessions).where(eq(agentSessions.hostId, id));
-    await handle!.db.delete(agentBusAddresses).where(eq(agentBusAddresses.hostId, id));
+    vi.useRealTimers();
+    daemon.detach();
+    await handle!.db.delete(hostDaemonSessions).where(eq(hostDaemonSessions.hostId, id));
+    const kept = (await handle!.db.select().from(hosts).where(eq(hosts.id, id)))[0]!;
+    await removeHost(handle!.db, id);
+    await handle!.db.insert(hosts).values(kept);
+    await owner.sync();
   });
   afterAll(async () => {
-    await handle!.db.delete(hostDaemonSessions).where(eq(hostDaemonSessions.hostId, id));
-    await handle!.db.delete(hostDaemons).where(eq(hostDaemons.hostId, id));
-    await handle!.db.delete(hosts).where(eq(hosts.id, id));
+    owner?.close();
+    await removeHost(handle!.db, id);
     await handle!.pool.end();
   });
 
@@ -92,6 +95,7 @@ describe.skipIf(!handle)('daemon relay acceptance gate with MySQL', () => {
       wrapperVersion: 'fixture',
       capabilities: { host_daemon: true, execution_contract_version: 2 },
     });
+    connectRelay(owner, String(relay.relay_id));
     return { relayId: String(relay.relay_id), token: String(relay.relay_token) };
   };
   const actor = async (username: string, engine: 'codex' | 'claude' | 'grok' | 'kimi' = 'codex') => {
@@ -108,7 +112,8 @@ describe.skipIf(!handle)('daemon relay acceptance gate with MySQL', () => {
       adapterProtocol: 'test-live-v1',
       adapterCapabilities: { execution_contract_version: 2 },
     });
-    return { sessionId, token, address: registered.address as { id: string; address: string } };
+    const native = await connectNative(owner, sessionId);
+    return { sessionId, token, native, address: registered.address as { id: string; address: string } };
   };
   /** An idle remote-start session bound to a dormant mailbox with one queued peer message. */
   const idleRemoteSessionWithMail = async (engine: 'codex' | 'claude' | 'grok' | 'kimi' = 'codex', request = false) => {
@@ -121,10 +126,8 @@ describe.skipIf(!handle)('daemon relay acceptance gate with MySQL', () => {
     await service.complete(id, op.operation_id, op.claim_id, { status: 'completed', reply: 'Idle' });
     const sender = await actor('fixture-sender'),
       target = await actor('root', engine);
-    await handle!.db
-      .update(hostDaemonSessions)
-      .set({ addressId: target.address.id, sessionId: target.sessionId })
-      .where(eq(hostDaemonSessions.id, op.session_id));
+    await patch('hostDaemonSessions', op.session_id, { addressId: target.address.id, sessionId: target.sessionId });
+    target.native.detach();
     await messaging.finishSession(target.sessionId, target.token, 'completed');
     await messaging.sendMessage(sender.sessionId, sender.token, {
       to: target.address.address,
@@ -132,6 +135,8 @@ describe.skipIf(!handle)('daemon relay acceptance gate with MySQL', () => {
       kind: request ? 'request' : 'message',
       clientMessageId: randomUUID(),
     });
+    // Stored due times carry no milliseconds, so a message is due from the next full second on.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 1000 });
     return { sessionId: op.session_id, target };
   };
 
@@ -163,16 +168,16 @@ describe.skipIf(!handle)('daemon relay acceptance gate with MySQL', () => {
     await expect(messaging.registerSession(await host(), { ...registration, deliveryClaimId: randomUUID() }))
       .rejects.toMatchObject({ code: 'agent_messaging_lease_lost' });
     const [storedRelay] = await handle!.db.select().from(agentBusRelays).where(eq(agentBusRelays.id, relay.relayId));
-    for (const patch of [
+    for (const change of [
       { generation: storedRelay!.generation + 1 },
       { capabilities: { host_daemon: false } },
       { username: 'root:daemon:daemon' },
     ]) {
-      await handle!.db.update(agentBusRelays).set(patch).where(eq(agentBusRelays.id, relay.relayId));
+      await patch('agentBusRelays', relay.relayId, change);
       await expect(messaging.registerSession(await host(), registration))
         .rejects.toMatchObject({ code: 'agent_messaging_lease_lost' });
-      await handle!.db.update(agentBusRelays).set({ generation: storedRelay!.generation,
-        capabilities: storedRelay!.capabilities, username: storedRelay!.username }).where(eq(agentBusRelays.id, relay.relayId));
+      await patch('agentBusRelays', relay.relayId, { generation: storedRelay!.generation,
+        capabilities: storedRelay!.capabilities, username: storedRelay!.username });
     }
     const registered = await messaging.registerSession(await host(), registration);
     expect(registered.address).toMatchObject({ id: target.address.id, username: 'root',
@@ -193,19 +198,19 @@ describe.skipIf(!handle)('daemon relay acceptance gate with MySQL', () => {
       upstreamSessionId: String(delivery.target.upstream_session_id) };
     await expect(messaging.replyFromRelayDelivery(relay.relayId, relay.token, delivery.message_id,
       { ...result, claimId: randomUUID() })).rejects.toMatchObject({ code: 'agent_messaging_lease_lost' });
-    await handle!.db.update(agentBusRelays).set({ generation: storedRelay!.generation + 1 }).where(eq(agentBusRelays.id, relay.relayId));
-    await expect(messaging.replyFromRelayDelivery(relay.relayId, relay.token, delivery.message_id, result))
-      .rejects.toMatchObject({ code: 'agent_messaging_lease_lost' });
-    await handle!.db.update(agentBusRelays).set({ generation: storedRelay!.generation }).where(eq(agentBusRelays.id, relay.relayId));
-    await handle!.db.update(agentBusRelays).set({ username: 'root:daemon:daemon' }).where(eq(agentBusRelays.id, relay.relayId));
+    await patch('agentBusRelays', relay.relayId, { username: 'root:daemon:daemon' });
     await expect(messaging.replyFromRelayDelivery(relay.relayId, relay.token, delivery.message_id, result))
       .rejects.toMatchObject({ code: 'agent_messaging_relay_target_mismatch' });
-    await handle!.db.update(agentBusRelays).set({ username: storedRelay!.username }).where(eq(agentBusRelays.id, relay.relayId));
+    await patch('agentBusRelays', relay.relayId, { username: storedRelay!.username });
     const reply = await messaging.replyFromRelayDelivery(relay.relayId, relay.token, delivery.message_id, result);
     expect(reply.created).toBe(true);
     expect((await messaging.replyFromRelayDelivery(relay.relayId, relay.token, delivery.message_id, result)).created).toBe(false);
     await expect(messaging.replyFromRelayDelivery(relay.relayId, relay.token, delivery.message_id,
       { ...result, taskResult: { status: 'failed', summary: 'Changed result' } })).rejects.toMatchObject({ code: 'agent_task_result_conflict' });
+    // The next process of the same relay reports from its journal under the same claim and reads the stored result back.
+    await patch('agentBusRelays', relay.relayId, { generation: storedRelay!.generation + 1 });
+    expect((await messaging.replyFromRelayDelivery(relay.relayId, relay.token, delivery.message_id, result)).created).toBe(false);
+    await patch('agentBusRelays', relay.relayId, { generation: storedRelay!.generation });
     await messaging.acknowledgeRelayDelivery(relay.relayId, relay.token, delivery.message_id,
       { claimId, outcome: 'completed', upstreamSessionId: String(delivery.target.upstream_session_id) });
     const [stored] = await handle!.db.select().from(agentBusMessages).where(eq(agentBusMessages.id, delivery.message_id));
@@ -217,7 +222,7 @@ describe.skipIf(!handle)('daemon relay acceptance gate with MySQL', () => {
       .rejects.toMatchObject({ code: 'agent_messaging_binding_stale' });
   });
 
-  it.each(['new_binding', 'failed', 'admin_close', 'expired', 'unrelated_session'] as const)('does not publish a finished child result after %s', async (mode) => {
+  it.each(['new_binding', 'failed', 'admin_close', 'unrelated_session'] as const)('does not publish a finished child result after %s', async (mode) => {
     const { target } = await idleRemoteSessionWithMail('codex', true);
     const relay = await registerDaemonRelay(), claimId = randomUUID();
     const delivery = await messaging.claimForRelay(relay.relayId, relay.token, claimId);
@@ -231,9 +236,8 @@ describe.skipIf(!handle)('daemon relay acceptance gate with MySQL', () => {
       deliveryMessageId: delivery.message_id, deliveryClaimId: claimId };
     await messaging.registerSession(await host(), registration);
     await portal.registerAgent(await host(), registration);
-    if (mode === 'expired') await handle!.db.update(agentBusMessages).set({ leaseUntil: '2000-01-01T00:00:00Z' }).where(eq(agentBusMessages.id, delivery.message_id));
-    if (mode === 'unrelated_session') await handle!.db.update(agentBusMessages).set({ deliverySessionId: target.sessionId }).where(eq(agentBusMessages.id, delivery.message_id));
-    if (mode === 'admin_close') await handle!.db.update(agentSessions).set({ closeRequestedAt: new Date().toISOString() }).where(eq(agentSessions.id, sessionId));
+    if (mode === 'unrelated_session') await patch('agentBusMessages', delivery.message_id, { deliverySessionId: target.sessionId });
+    if (mode === 'admin_close') await patch('agentSessions', sessionId, { closeRequestedAt: new Date().toISOString() });
     await portal.finishAgent(sessionId, bridgeToken, { status: mode === 'failed' ? 'failed' : 'completed' });
     if (mode === 'new_binding') await messaging.registerSession(await host(), { ...registration,
       sessionId: randomUUID(), bridgeToken: randomBytes(32).toString('base64url'),
@@ -247,14 +251,32 @@ describe.skipIf(!handle)('daemon relay acceptance gate with MySQL', () => {
     expect(stored).toMatchObject({ status: 'accepted', taskResultStatus: null });
   });
 
+  it('publishes the result of an accepted turn however long it took while the relay stays connected', async () => {
+    await idleRemoteSessionWithMail('codex', true);
+    const relay = await registerDaemonRelay(), claimId = randomUUID();
+    const delivery = (await messaging.claimForRelay(relay.relayId, relay.token, claimId))!;
+    await messaging.acknowledgeRelayDelivery(relay.relayId, relay.token, delivery.message_id, { claimId, outcome: 'accepted' });
+    const [accepted] = await handle!.db.select().from(agentBusMessages).where(eq(agentBusMessages.id, delivery.message_id));
+    expect(accepted).toMatchObject({ status: 'accepted', ownershipMode: 'connection', leaseUntil: null });
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    const reply = await messaging.replyFromRelayDelivery(relay.relayId, relay.token, delivery.message_id, { claimId,
+      content: 'Done after ten minutes', clientMessageId: randomUUID(), taskResult: { status: 'succeeded', summary: 'Long turn' } });
+    expect(reply.created).toBe(true);
+    const [stored] = await handle!.db.select().from(agentBusMessages).where(eq(agentBusMessages.id, delivery.message_id));
+    expect(stored).toMatchObject({ status: 'completed', taskResultStatus: 'succeeded' });
+  });
+
   it('retains exact ordinary relay user ownership after shared Portal finish', async () => {
     const sender = await actor('fixture-sender'), target = await actor('root');
+    target.native.detach();
     await messaging.finishSession(target.sessionId, target.token, 'completed');
     const sent = await messaging.sendMessage(sender.sessionId, sender.token, {
       to: target.address.address, kind: 'request', content: 'Ordinary relay probe', clientMessageId: randomUUID(),
     });
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 1000 });
     const relay = await messaging.registerRelay(await host(), { username: 'root', instanceId: randomUUID(),
       wrapperVersion: 'fixture', capabilities: { execution_contract_version: 2 } });
+    connectRelay(owner, String(relay.relay_id));
     const relayId = String(relay.relay_id), relayToken = String(relay.relay_token), claimId = randomUUID();
     const delivery = await messaging.claimForRelay(relayId, relayToken, claimId);
     expect(delivery?.message_id).toBe((sent.message as { id: string }).id);
@@ -271,10 +293,10 @@ describe.skipIf(!handle)('daemon relay acceptance gate with MySQL', () => {
     await portal.finishAgent(sessionId, bridgeToken, { status: 'completed' });
     const result = { claimId, content: 'Ordinary result', clientMessageId: randomUUID(),
       taskResult: { status: 'succeeded' as const, summary: 'Ordinary native result' } };
-    await handle!.db.update(agentBusRelays).set({ capabilities: { host_daemon: true } }).where(eq(agentBusRelays.id, relayId));
+    await patch('agentBusRelays', relayId, { capabilities: { host_daemon: true } });
     await expect(messaging.replyFromRelayDelivery(relayId, relayToken, delivery.message_id, result))
       .rejects.toMatchObject({ code: 'agent_messaging_relay_target_mismatch' });
-    await handle!.db.update(agentBusRelays).set({ capabilities: { execution_contract_version: 2 } }).where(eq(agentBusRelays.id, relayId));
+    await patch('agentBusRelays', relayId, { capabilities: { execution_contract_version: 2 } });
     expect((await messaging.replyFromRelayDelivery(relayId, relayToken, delivery.message_id, result)).created).toBe(true);
   });
 
@@ -292,23 +314,36 @@ describe.skipIf(!handle)('daemon relay acceptance gate with MySQL', () => {
     await expect(messaging.heartbeatRelay(relay.relayId, relay.token)).resolves.toMatchObject({ enabled: true });
   });
 
-  it('refuses an idle daemon relay after a timed deadline or under a migration fence', async () => {
+  it('refuses an idle daemon relay after a timed deadline', async () => {
     const relay = await registerDaemonRelay();
-    const [row] = await handle!.db.select().from(hostDaemons).where(eq(hostDaemons.hostId, id));
-    await handle!.db
-      .update(hostDaemons)
-      .set({ settings: { ...row!.settings, expires_at: new Date(Date.now() - 1000).toISOString() } })
-      .where(eq(hostDaemons.hostId, id));
+    const row = owner.runtime.state.snapshot().daemons.get(id);
+    await patch('hostDaemons', id, { settings: { ...row!.settings, expires_at: new Date(Date.now() - 1000).toISOString() } });
     await expect(messaging.heartbeatRelay(relay.relayId, relay.token)).rejects.toMatchObject({ status: 403, message: 'Daemon relay is not enabled' });
-    await handle!.db.update(hostDaemons).set({ settings: row!.settings }).where(eq(hostDaemons.hostId, id));
-    const requestId = randomUUID();
-    await service.migration(id, requestId, 'fence');
     await expect(messaging.claimForRelay(relay.relayId, relay.token, randomUUID())).rejects.toMatchObject({
       status: 403,
       message: 'Daemon relay is not enabled',
     });
-    await service.migration(id, requestId, 'release');
+    await patch('hostDaemons', id, { settings: row!.settings });
     await expect(messaging.heartbeatRelay(relay.relayId, relay.token)).resolves.toMatchObject({ enabled: true });
+  });
+
+  it('refuses to accept a leased peer message after the deadline and keeps its claim', async () => {
+    await idleRemoteSessionWithMail();
+    const relay = await registerDaemonRelay();
+    const delivery = await messaging.claimForRelay(relay.relayId, relay.token, randomUUID());
+    if (!delivery) throw new Error('Peer fixture was not leased');
+    const accept = () =>
+      messaging.acknowledgeRelayDelivery(relay.relayId, relay.token, delivery.message_id, {
+        claimId: delivery.claim_id,
+        outcome: 'accepted',
+      });
+    const row = owner.runtime.state.snapshot().daemons.get(id);
+    await patch('hostDaemons', id, { settings: { ...row!.settings, expires_at: new Date(Date.now() - 1000).toISOString() } });
+    await expect(accept()).rejects.toMatchObject({ code: 'daemon_disabled' });
+    const [stored] = await handle!.db.select().from(agentBusMessages).where(eq(agentBusMessages.id, delivery.message_id));
+    expect(stored).toMatchObject({ status: 'leased', claimId: delivery.claim_id });
+    await patch('hostDaemons', id, { settings: row!.settings });
+    await expect(accept()).resolves.toMatchObject({ message: { id: delivery.message_id, status: 'accepted' } });
   });
 
   it('keeps a draining daemon relay alive until its leased work is finished, without new work', async () => {
@@ -328,10 +363,8 @@ describe.skipIf(!handle)('daemon relay acceptance gate with MySQL', () => {
         errorCode: 'fixture_drained',
       }),
     ).resolves.toBeTruthy();
-    await handle!.db
-      .update(hostDaemonSessions)
-      .set({ status: 'closed', activeMessageId: null })
-      .where(eq(hostDaemonSessions.addressId, target.address.id));
+    const slot = owner.runtime.state.snapshot().table('hostDaemonSessions').all().find((row) => row.addressId === target.address.id)!;
+    await patch('hostDaemonSessions', slot.id, { status: 'closed', activeMessageId: null });
     await expect(messaging.heartbeatRelay(relay.relayId, relay.token)).rejects.toMatchObject({ status: 403, message: 'Daemon relay is not enabled' });
   });
 });

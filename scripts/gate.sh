@@ -104,7 +104,6 @@ gate_runner() {
     failed+=(runner)
   fi
   check "media worker events" media-worker python3 -m unittest test_job_events
-  check "quiet-check sampling" . python3 scripts/test-quiet-check.py
 }
 
 [[ ${#suites[@]} -gt 0 ]] || echo "[gate] no suite depends on the changed paths"

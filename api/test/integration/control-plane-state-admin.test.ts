@@ -20,11 +20,10 @@ import { resolveOwnerAdmin } from '../../src/control-plane/state/admission.js';
 import { AdminAuthService } from '../../src/services/admin-auth.js';
 import { AdminUsersService } from '../../src/services/admin-users.js';
 import { AdminPasswordService } from '../../src/services/admin-password.js';
-import type { AdminEventsService } from '../../src/services/admin-events.js';
 import type { Mailer } from '../../src/services/mailer.js';
 import type { Env } from '../../src/env.js';
-import { sha256 } from '../../src/security/hash.js';
 import { ConnectionPresence, bindOwnerPresence } from '../../src/control-plane/presence.js';
+import { sha256Hex } from '../../src/security/hash.js';
 
 const handle = await getTestDb();
 describe.skipIf(!handle)('owner admin lifecycle against real MySQL', () => {
@@ -81,11 +80,10 @@ describe.skipIf(!handle)('owner admin lifecycle against real MySQL', () => {
           throw error;
         }),
       );
-      const events = { record: vi.fn() } as unknown as AdminEventsService;
       const mailer = { send: vi.fn() } as unknown as Mailer;
       const auth = new AdminAuthService(handle!.db, env);
-      const service = new AdminUsersService(handle!.db, auth, events);
-      const password = new AdminPasswordService(handle!.db, env, auth, events, mailer);
+      const service = new AdminUsersService(handle!.db, auth);
+      const password = new AdminPasswordService(handle!.db, env, auth);
       const first = await service.create({
         name: 'Owner fixture',
         username: `owner-${suffix}`,
@@ -103,7 +101,7 @@ describe.skipIf(!handle)('owner admin lifecycle against real MySQL', () => {
       });
       users.push(second.id);
       const authenticated = await auth.login(first.username, 'fixture-password-long', null, null);
-      expect(resolveOwnerAdmin(handle!.db, sha256(authenticated.token))?.user.id).toBe(first.id);
+      expect(resolveOwnerAdmin(handle!.db, sha256Hex(authenticated.token))?.user.id).toBe(first.id);
       expect(store.snapshot().table('adminUsers').get(first.id)).not.toHaveProperty('passwordHash');
       await password.requestReset(first.username);
       const intent = effects.find((effect) => effect.kind === 'admin.password.reset.email');
@@ -119,13 +117,13 @@ describe.skipIf(!handle)('owner admin lifecycle against real MySQL', () => {
       expect(storedEffect?.payloadEnc).toMatch(/^sbox:v1:/);
       expect(storedEffect?.payloadEnc).not.toContain(token!);
       await password.applyReset(token!, 'replacement-password-long', 'replacement-password-long');
-      expect(resolveOwnerAdmin(handle!.db, sha256(authenticated.token))).toBeNull();
+      expect(resolveOwnerAdmin(handle!.db, sha256Hex(authenticated.token))).toBeNull();
       await expect(
         password.applyReset(token!, 'replacement-password-long', 'replacement-password-long'),
       ).rejects.toThrow('invalid or expired');
       const next = await auth.login(first.username, 'replacement-password-long', null, null);
       await service.update(first.id, { active: false });
-      expect(resolveOwnerAdmin(handle!.db, sha256(next.token))).toBeNull();
+      expect(resolveOwnerAdmin(handle!.db, sha256Hex(next.token))).toBeNull();
       expect(
         await handle!.db.select().from(schema.adminSessions).where(eq(schema.adminSessions.userId, first.id)),
       ).toHaveLength(0);
@@ -148,7 +146,7 @@ describe.skipIf(!handle)('owner admin lifecycle against real MySQL', () => {
       });
       hosts.push(createdHost.host.id);
       expect(store.snapshot().hosts.get(createdHost.host.id)?.credentialLookupHash).toBe(
-        sha256(createdHost.apiKeyPlain),
+        sha256Hex(createdHost.apiKeyPlain),
       );
       await windowAdmin.disable(createdHost.host.id);
       await expect(
@@ -174,12 +172,12 @@ describe.skipIf(!handle)('owner admin lifecycle against real MySQL', () => {
         engines: ['codex'],
       });
       expect(store.snapshot().hosts.get(createdHost.host.id)?.authFingerprint).toBe(
-        sha256(sha256(rotatedHost.apiKeyPlain)),
+        sha256Hex(sha256Hex(rotatedHost.apiKeyPlain)),
       );
       expect(
         (await handle!.db.select().from(schema.hosts).where(eq(schema.hosts.id, createdHost.host.id)))[0]
           ?.apiKeyHash,
-      ).toBe(sha256(rotatedHost.apiKeyPlain));
+      ).toBe(sha256Hex(rotatedHost.apiKeyPlain));
       await executor.drain();
       await owner.close();
       const replacement = new ControlPlaneOwnership(handle!.pool, testDatabaseName());

@@ -70,7 +70,7 @@ for (const width of [320, 1440]) {
     await page.getByRole("button", { name: "Groups", exact: true }).click();
   });
 
-  test(`board dates retain their label and reading order at ${width}px`, async ({ page }) => {
+  test(`board claim and due date keep their label at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await installFixtures(page, (path) => {
       if (path !== "/admin/projects/fleet-console/board") return undefined;
@@ -82,26 +82,8 @@ for (const width of [320, 1440]) {
     await page.goto("/admin/projects/fleet-console/board");
     const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Capture baseline", exact: true }) });
     await card.scrollIntoViewIfNeeded();
-    const claim = card.getByText(/^code · chris on crane\.example · expires/);
-    await expect(claim).toBeVisible();
-
-    // A flex item for the date can put its first line above the preceding
-    // "expires" label. Check rendered reading order, including wrapped badges.
-    const expiryOrder = await claim.evaluate((element) => {
-      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-      let text: Node | null;
-      while ((text = walker.nextNode())) {
-        const offset = text.textContent?.indexOf("expires") ?? -1;
-        if (offset < 0) continue;
-        const label = document.createRange();
-        label.setStart(text, offset);
-        label.setEnd(text, offset + "expires".length);
-        const date = element.querySelector("time")!;
-        return { labelTop: label.getBoundingClientRect().top, dateTop: date.getClientRects()[0].top };
-      }
-      throw new Error("Claim expiry label was not rendered");
-    });
-    expect(expiryOrder.dateTop).toBeGreaterThanOrEqual(expiryOrder.labelTop - 1);
+    // Claims have no expiry: the badge names the role and the holder, and whether it is connected.
+    await expect(card.getByText(/^code · chris on crane\.example/)).toBeVisible();
 
     const due = card.getByText(/^due /);
     const dueSpacing = await due.evaluate((element) => {

@@ -1433,8 +1433,7 @@ test("project peer views keep records dense, readable, and inspectable", async (
   // A lane says which role it expects, and shows the holder of a claimed card —
   // the two things the board exists to make visible that a todo list could not.
   await expect(page.getByText("expects code", { exact: true })).toBeVisible();
-  await expect(page.getByText(/code · chris on crane\.example/)).toBeVisible();
-  await expect(page.getByText(/Claim reclaimed/)).toBeVisible();
+  await expect(page.getByText(/code · chris on crane\.example · not connected/)).toBeVisible();
 
   // Notes and files share one Documents list; the old URLs keep their filter.
   await page.goto("/admin/projects/fleet-console/notes");

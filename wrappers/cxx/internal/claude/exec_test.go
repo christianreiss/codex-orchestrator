@@ -29,7 +29,7 @@ func TestRunCaptureRefusesFQDNMismatch(t *testing.T) {
 	t.Setenv("CLX_CLAUDE_BIN", dummy)
 	cfg := &config.Config{}
 	cfg.Host.FQDN = "totally-different-host.invalid.example.org"
-	exit, _, err := RunCapture(context.Background(), cfg, []string{"--version"})
+	exit, _, err := RunCaptureWithAuthSession(context.Background(), cfg, []string{"--version"}, nil)
 	if err == nil || exit == 0 {
 		t.Fatalf("expected refusal, got exit=%d err=%v", exit, err)
 	}
@@ -55,7 +55,7 @@ while [ ! -e "$CLX_TEST_RELEASE" ]; do sleep 0.01; done
 	}
 	t.Setenv("CLX_CLAUDE_BIN", bin)
 	old := json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"old"}}`)
-	if err := WriteAuth(old); err != nil {
+	if err := seedAuth(old, ""); err != nil {
 		t.Fatal(err)
 	}
 	before, err := ReadAuthSnapshot(false)
@@ -64,7 +64,7 @@ while [ ! -e "$CLX_TEST_RELEASE" ]; do sleep 0.01; done
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, _, err := RunCapture(context.Background(), &config.Config{}, nil)
+		_, _, err := RunCaptureWithAuthSession(context.Background(), &config.Config{}, nil, nil)
 		done <- err
 	}()
 	deadline := time.Now().Add(3 * time.Second)
@@ -78,7 +78,7 @@ while [ ! -e "$CLX_TEST_RELEASE" ]; do sleep 0.01; done
 		time.Sleep(10 * time.Millisecond)
 	}
 	newer := json.RawMessage(`{"last_refresh":"2026-07-17T11:00:00Z","claudeAiOauth":{"accessToken":"new"}}`)
-	applied, err := WriteAuthIfCurrent(newer, before.Generation)
+	applied, err := WriteVerifiedServerAuthIfCurrentWithDigest(newer, "", "verified", before.Generation)
 	if err != nil || !applied {
 		t.Fatalf("write during active child applied=%v err=%v", applied, err)
 	}
@@ -93,7 +93,7 @@ while [ ! -e "$CLX_TEST_RELEASE" ]; do sleep 0.01; done
 		t.Fatal(err)
 	}
 	newest := json.RawMessage(`{"last_refresh":"2026-07-17T12:00:00Z","claudeAiOauth":{"accessToken":"newest"}}`)
-	applied, err = WriteAuthIfCurrent(newest, current.Generation)
+	applied, err = WriteVerifiedServerAuthIfCurrentWithDigest(newest, "", "verified", current.Generation)
 	if err != nil || !applied {
 		t.Fatalf("write after child wait applied=%v err=%v", applied, err)
 	}

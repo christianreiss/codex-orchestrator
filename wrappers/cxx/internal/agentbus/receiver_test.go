@@ -3,6 +3,7 @@ package agentbus
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"golang.org/x/net/websocket"
 	"net"
@@ -21,35 +22,31 @@ import (
 
 type rewriteTransport struct{ server *httptest.Server }
 
-func TestReceiverHeartbeatGateIsNegotiatedAndBounded(t *testing.T) {
+func TestReceiverClaimGateIsBounded(t *testing.T) {
 	r := &autoReceiver{}
 	r.setGate("thread_active")
 	r.mu.Lock()
 	r.gateSince = time.Now().Add(-8 * 24 * time.Hour)
 	r.mu.Unlock()
-	legacy := r.heartbeatRequest("generation", false)
-	if len(legacy) != 1 || legacy["generation"] != "generation" {
-		t.Fatalf("strict legacy heartbeat changed: %+v", legacy)
-	}
-	gate := r.heartbeatRequest("generation", true)["claim_gate"].(map[string]any)
+	gate := r.claimGate()
 	if gate["state"] != "thread_active" || gate["seconds"] != 604800 {
 		t.Fatalf("unbounded gate: %+v", gate)
 	}
 	r.setGate("thread_private-native-content")
-	gate = r.heartbeatRequest("generation", true)["claim_gate"].(map[string]any)
+	gate = r.claimGate()
 	if gate["state"] != "thread_other" {
 		t.Fatalf("forwarded native status content: %+v", gate)
 	}
 	r.setGate("open")
-	gate = r.heartbeatRequest("generation", true)["claim_gate"].(map[string]any)
+	gate = r.claimGate()
 	if gate["state"] != "open" || gate["seconds"] != 0 {
 		t.Fatalf("open gate: %+v", gate)
 	}
 }
 
-func TestReceiverNegotiatesGateWithoutBreakingStrictOlderServers(t *testing.T) {
-	for _, serverVersion := range []string{"current", "previous", "legacy"} {
-		t.Run(serverVersion, func(t *testing.T) {
+func TestReceiverPublishesItsGateAndNeverRepeatsARefusedRegistration(t *testing.T) {
+	for _, refused := range []bool{false, true} {
+		t.Run(fmt.Sprintf("refused=%v", refused), func(t *testing.T) {
 			t.Setenv("CXX_AGENT_PORTAL_ENGINE", "codex")
 			t.Setenv("CODEX_HOME", t.TempDir())
 			socket, methods := fakeCodexAppServer(t, func(method string, _ map[string]any) nativeAnswer {
@@ -66,8 +63,7 @@ func TestReceiverNegotiatesGateWithoutBreakingStrictOlderServers(t *testing.T) {
 			t.Setenv("CXX_CODEX_SOCKET", socket)
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			var registrations, heartbeats atomic.Int32
-			generation := ""
+			var registrations atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				var body map[string]any
 				_ = json.NewDecoder(req.Body).Decode(&body)
@@ -75,50 +71,40 @@ func TestReceiverNegotiatesGateWithoutBreakingStrictOlderServers(t *testing.T) {
 				switch path.Base(req.URL.Path) {
 				case "register":
 					registrations.Add(1)
-					if generation != "" && generation != body["generation"] {
-						t.Error("compatibility retry changed generation")
+					caps, _ := body["capabilities"].(map[string]any)
+					for _, name := range []string{"claim_gate_v1", "queue_delivery_v1", "peer_batch_v1"} {
+						if caps[name] != true {
+							t.Errorf("registration lacks %s: %v", name, caps)
+						}
 					}
-					generation, _ = body["generation"].(string)
-					caps, hasCaps := body["capabilities"].(map[string]any)
-					if serverVersion == "previous" && caps["claim_gate_v1"] != nil || serverVersion == "legacy" && hasCaps {
+					if refused {
 						w.WriteHeader(http.StatusUnprocessableEntity)
-						_, _ = w.Write([]byte(`{}`))
 						return
 					}
-					if serverVersion != "legacy" && (caps["queue_delivery_v1"] != true || caps["peer_batch_v1"] != true) {
-						t.Error("discarded compatible queue capabilities")
-					}
-					_ = json.NewEncoder(w).Encode(map[string]any{"sources": []string{"peer"}, "capabilities": map[string]any{"claim_gate_v1": serverVersion == "current"}})
+					_, _ = w.Write([]byte(`{"sources":["peer"],"capabilities":{"control_state_protocol":1}}`))
 					return
 				case "heartbeat":
-					heartbeats.Add(1)
-					if _, hasGate := body["claim_gate"]; hasGate != (serverVersion == "current") {
-						t.Errorf("heartbeat violated negotiated schema: %+v", body)
-					}
-					if serverVersion != "current" && len(body) != 1 {
-						t.Errorf("strict older heartbeat: %+v", body)
-					}
-					if serverVersion != "current" {
-						cancel()
-					} else if gate, ok := body["claim_gate"].(map[string]any); ok && gate["state"] == "thread_active" {
-						cancel()
-					}
+					t.Error("receiver sent an HTTP heartbeat")
 				case "claim":
 					t.Error("active native thread claimed a message")
 				}
 				_, _ = w.Write([]byte(`{}`))
 			}))
 			defer server.Close()
-			client := &sessionClient{id: "session", http: &http.Client{Transport: rewriteTransport{server}}}
+			var gate atomic.Value
+			state := receiverStateSocket(t, func(current string) { gate.Store(current); cancel() }, "peer")
+			client := &sessionClient{id: "session", socket: state, http: &http.Client{Transport: rewriteTransport{server}}}
 			r := &autoReceiver{client: client, tracker: newChannelTracker(client), pace: receiverPace{heartbeat: 100 * time.Millisecond, poll: 20 * time.Millisecond}}
-			_ = r.connection(ctx)
-			wantRegistrations := map[string]int32{"current": 1, "previous": 2, "legacy": 3}[serverVersion]
-			wantHeartbeats := int32(1)
-			if serverVersion == "current" {
-				wantHeartbeats = 2
+			err := r.connection(ctx)
+			if registrations.Load() != 1 {
+				t.Fatalf("registered %d times", registrations.Load())
 			}
-			if registrations.Load() != wantRegistrations || heartbeats.Load() != wantHeartbeats {
-				t.Fatalf("registration/heartbeat attempts = %d/%d", registrations.Load(), heartbeats.Load())
+			var refusal *APIError
+			if refused && (!errors.As(err, &refusal) || refusal.Status != http.StatusUnprocessableEntity || gate.Load() != nil) {
+				t.Fatalf("refused registration: gate=%v err=%v", gate.Load(), err)
+			}
+			if !refused && gate.Load() != "thread_active" {
+				t.Fatalf("published gate = %v: %v", gate.Load(), err)
 			}
 			for _, method := range methods() {
 				if method == "turn/start" || method == "thread/queue/add" {
@@ -154,7 +140,7 @@ func TestCodexReceiverNamesSessionBeforeFirstUserMessage(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch path.Base(req.URL.Path) {
 		case "register":
-			_, _ = w.Write([]byte(`{"sources":["peer"]}`))
+			_, _ = w.Write([]byte(`{"sources":["peer"],"capabilities":{"control_state_protocol":1}}`))
 		case "self":
 			_, _ = w.Write([]byte(`{"name":"Lynn","session_id":"launch","native_session_id":"native","engine":"codex"}`))
 		default:
@@ -162,7 +148,7 @@ func TestCodexReceiverNamesSessionBeforeFirstUserMessage(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client := &sessionClient{id: "launch", http: &http.Client{Transport: rewriteTransport{server}}}
+	client := &sessionClient{id: "launch", socket: receiverStateSocket(t, nil, "peer"), http: &http.Client{Transport: rewriteTransport{server}}}
 	r := &autoReceiver{client: client, tracker: newChannelTracker(client)}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -367,15 +353,23 @@ func TestReceiverDeliversNextMessageOnceHeldDeliveryIsReleased(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var claims, delivered atomic.Int32
+	socket, change, _ := receiverSourceStream(t, []string{"peer"})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(req.Body).Decode(&body)
 		out := map[string]any{}
 		switch path.Base(req.URL.Path) {
 		case "ack":
 			out["message"] = map[string]any{"status": "accepted"}
+			if body["outcome"] == "completed" {
+				// A finished delivery leaves the owner's open work: new revision.
+				change([]string{"peer"})
+			}
 		case "native":
 			out["native_session_id"] = "native"
 		case "register":
 			out["sources"] = []string{"peer"}
+			out["capabilities"] = map[string]any{"control_state_protocol": 1}
 		case "claim":
 			// Only the first two claims carry a message; the rest find the queue empty.
 			if n := claims.Add(1); n <= 2 {
@@ -387,7 +381,7 @@ func TestReceiverDeliversNextMessageOnceHeldDeliveryIsReleased(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(out)
 	}))
 	defer server.Close()
-	c := &sessionClient{id: "session", http: &http.Client{Transport: rewriteTransport{server: server}}}
+	c := &sessionClient{id: "session", socket: socket, http: &http.Client{Transport: rewriteTransport{server: server}}}
 	tracker := newChannelTracker(c)
 	r := &autoReceiver{client: c, tracker: tracker, pace: receiverPace{poll: 50 * time.Millisecond}}
 	tracker.receiver = r
@@ -613,7 +607,7 @@ func TestReceiverHealthAndReconnectsDoNotDeliverChatProbes(t *testing.T) {
 				generations := map[string]bool{}
 				for attempt := 0; attempt < 2; attempt++ {
 					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-					var heartbeats atomic.Int32
+					var gates atomic.Int32
 					var claims atomic.Int32
 					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 						var args map[string]any
@@ -631,11 +625,7 @@ func TestReceiverHealthAndReconnectsDoNotDeliverChatProbes(t *testing.T) {
 							}
 							generations[generation] = true
 							out["sources"] = []string{"peer", "portal"}
-						case "heartbeat":
-							// Kimi has no claim loop to end on: its background work is the heartbeat.
-							if heartbeats.Add(1) == 2 && engine == "kimi" {
-								cancel()
-							}
+							out["capabilities"] = map[string]any{"control_state_protocol": 1}
 						case "claim":
 							if legacyProbe {
 								out["probe"] = map[string]any{"id": "old", "nonce": "old"}
@@ -653,7 +643,14 @@ func TestReceiverHealthAndReconnectsDoNotDeliverChatProbes(t *testing.T) {
 						}
 						_ = json.NewEncoder(w).Encode(out)
 					}))
-					c := &sessionClient{id: "session", http: &http.Client{Transport: rewriteTransport{server: server}}}
+					socket := receiverStateSocket(t, func(string) {
+						gates.Add(1)
+						// Kimi has no claim loop to end on: let its health checks run a while.
+						if engine == "kimi" {
+							time.AfterFunc(200*time.Millisecond, cancel)
+						}
+					}, "peer", "portal")
+					c := &sessionClient{id: "session", socket: socket, http: &http.Client{Transport: rewriteTransport{server: server}}}
 					r := &autoReceiver{client: c, tracker: newChannelTracker(c), pace: receiverPace{poll: 20 * time.Millisecond}}
 					if engine == "kimi" {
 						r.pace.heartbeat = 20 * time.Millisecond
@@ -668,11 +665,15 @@ func TestReceiverHealthAndReconnectsDoNotDeliverChatProbes(t *testing.T) {
 					if engine != "kimi" && !legacyProbe && claims.Load() != 2 {
 						t.Fatalf("sources not polled: %v", err)
 					}
-					if engine == "kimi" && (claims.Load() != 0 || heartbeats.Load() < 2) {
-						t.Fatalf("kimi background loop: claims=%d heartbeats=%d: %v", claims.Load(), heartbeats.Load(), err)
+					if engine == "kimi" && claims.Load() != 0 {
+						t.Fatalf("kimi background loop claimed %d times: %v", claims.Load(), err)
 					}
-					if heartbeats.Load() == 0 {
-						t.Fatal("no background heartbeat")
+					// The stream's reader may lag behind a connection that ended at once.
+					for wait := time.Now().Add(5 * time.Second); gates.Load() == 0 && time.Now().Before(wait); {
+						time.Sleep(time.Millisecond)
+					}
+					if gates.Load() == 0 {
+						t.Fatal("receiver published no gate")
 					}
 				}
 				if nativeDeliveries.Load() != 0 {

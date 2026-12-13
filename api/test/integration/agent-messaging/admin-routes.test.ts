@@ -13,7 +13,8 @@ import { requestIdPlugin } from '../../../src/http/plugins/request-id.js';
 import { registerAgentMessagingRoutes } from '../../../src/routes/agent-messaging/index.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { encrypt } from '../../../src/security/secret-box.js';
-import { wsPublisher } from '../../../src/ws/publisher.js';
+import { ownerRuntimeFor } from '../../../src/control-plane/state/runtime.js';
+import { publishOwnerStateChanges, wsPublisher } from '../../../src/ws/publisher.js';
 import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
@@ -23,16 +24,40 @@ const PLAINTEXT = 'private agent message';
 const CONVERSATION_ID = '33333333-3333-4333-8333-333333333333';
 const OTHER_CONVERSATION_ID = '44444444-4444-4444-8444-444444444444';
 const OTHER_MESSAGE_ID = '55555555-5555-4555-8555-555555555555';
+const RESULT_ID = '88888888-8888-4888-8888-888888888888';
 const keyring = testKeyring();
 const apps: Array<ReturnType<typeof Fastify>> = [];
 
+const UNSET_MESSAGE_COLUMNS = [
+  'replyToMessageId', 'redriveOfMessageId', 'senderName', 'targetName', 'requestedTarget', 'senderSessionId',
+  'targetSessionId', 'presenceNoticeKey', 'coalesceKey', 'relatedWorkId', 'forwardedMessageId', 'forwardedEnc',
+  'connectorGrantId', 'eventFirstAt', 'eventLastAt', 'digestId', 'supersededById', 'presentedAt', 'workKind',
+  'taskResultStatus', 'leaseOwner', 'leaseUntil', 'claimId', 'ownerInstanceId', 'relayGeneration',
+  'targetBindingGeneration', 'deliverySessionId', 'deliveryUpstreamSessionId', 'quotaEmulationWait', 'lastErrorCode',
+  'lastErrorEnc', 'cancelRequestedAt', 'acceptedAt', 'ambiguousAt', 'deadAt', 'expiredAt', 'canceledAt',
+];
+/** A delivered message as the table holds it. */
+function storedMessage(row: { id: string; content: string; conversationId?: string; senderAddressId?: string; targetAddressId?: string; kind?: string; createdAt?: string; dispatchOrder?: number }) {
+  const { content, createdAt = '2026-07-31T00:00:01.000Z', ...rest } = row;
+  return {
+    dispatchOrder: 1, conversationId: CONVERSATION_ID, sequence: 1, senderAddressId: ADDRESS_ID, targetAddressId: ADDRESS_ID,
+    sourceEngine: 'codex', targetEngine: 'codex', kind: 'message', deliveryClass: 'information', deliveryTiming: 'after_turn',
+    awaitingPresence: 0, eventCount: 1, executionContractVersion: 1, executionVersion: 1, ownershipMode: 'connection',
+    contentEnc: encrypt(content, keyring), contentBytes: Buffer.byteLength(content), clientMessageId: row.id,
+    status: 'completed', attempts: 1, nextAttemptAt: createdAt, expiresAt: '2026-08-31T00:00:00.000Z', completedAt: createdAt,
+    ...Object.fromEntries(UNSET_MESSAGE_COLUMNS.map((name) => [name, null])),
+    createdAt, updatedAt: createdAt, ...rest,
+  };
+}
+
 function seedDb(): DbFake {
   const db = createDbFake();
-  db.tables.set(agentBusMessages, [{ id: MESSAGE_ID, contentEnc: encrypt(PLAINTEXT, keyring) }]);
+  db.tables.set(agentBusMessages, [storedMessage({ id: MESSAGE_ID, content: PLAINTEXT })]);
   db.tables.set(agentBusAddresses, [
     {
       id: ADDRESS_ID,
       address: 'agent:test-address',
+      launchName: null,
       displayAlias: null,
       hostId: 7,
       engine: 'codex',
@@ -112,11 +137,11 @@ describe('Agent Messaging admin route presentation', () => {
   it('reads a conversation transcript with decoded bodies and one audit row per read', async () => {
     const db = seedDb();
     db.tables.set(agentBusMessages, [
-      { id: MESSAGE_ID, conversationId: CONVERSATION_ID, sequence: 1, senderAddressId: ADDRESS_ID, targetAddressId: ADDRESS_ID, kind: 'message', status: 'completed', createdAt: '2026-07-31T00:00:01.000Z', contentEnc: encrypt(PLAINTEXT, keyring) },
-      { id: OTHER_MESSAGE_ID, conversationId: OTHER_CONVERSATION_ID, sequence: 1, senderAddressId: ADDRESS_ID, targetAddressId: ADDRESS_ID, kind: 'message', status: 'completed', createdAt: '2026-07-31T00:00:02.000Z', contentEnc: encrypt('other conversation', keyring) },
+      storedMessage({ id: MESSAGE_ID, conversationId: CONVERSATION_ID, senderAddressId: ADDRESS_ID, targetAddressId: ADDRESS_ID, kind: 'message', createdAt: '2026-07-31T00:00:01.000Z', content: PLAINTEXT }),
+      storedMessage({ id: OTHER_MESSAGE_ID, dispatchOrder: 2, conversationId: OTHER_CONVERSATION_ID, senderAddressId: ADDRESS_ID, targetAddressId: ADDRESS_ID, kind: 'message', createdAt: '2026-07-31T00:00:02.000Z', content: 'other conversation' }),
     ]);
     db.tables.set(agentTaskResults, [
-      { messageId: MESSAGE_ID, claimId: 'claim-1', createdAt: '2026-07-31T00:00:03.000Z', bodyEnc: encrypt(JSON.stringify({ status: 'succeeded', summary: 'done' }), keyring) },
+      { id: RESULT_ID, messageId: MESSAGE_ID, claimId: 'claim-1', status: 'succeeded', bodySha256: 'b'.repeat(64), createdAt: '2026-07-31T00:00:03.000Z', bodyEnc: encrypt(JSON.stringify({ status: 'succeeded', summary: 'done' }), keyring) },
     ]);
     const { app } = await buildApp(db);
     const observed: string[] = [];
@@ -172,23 +197,24 @@ describe('Agent Messaging admin route presentation', () => {
     });
     db.tables.set(agentBusAddresses, [address(SERVER, null, 'server'), address(ALISSA, 'Alissa'), address(MARIETTA, 'Marietta', 'codex')]);
     const conversation = (id: string, a: string, b: string, at: string) => ({
-      id, addressAId: a, addressBId: b, status: 'open', nextSequence: 2, createdAt: at, lastActivityAt: at, canceledAt: null, canceledBy: null, cancelReason: null,
+      id, addressAId: a, addressBId: b, createdByAddressId: a, status: 'open', nextSequence: 2, createdAt: at, lastActivityAt: at, canceledAt: null, canceledBy: null, cancelReason: null, updatedAt: at,
     });
     db.tables.set(agentBusConversations, [
       conversation(CONVERSATION_ID, ALISSA, MARIETTA, '2026-07-31T00:00:03.000Z'),
       conversation(OTHER_CONVERSATION_ID, SERVER, MARIETTA, '2026-07-31T00:00:02.000Z'),
     ]);
     db.tables.set(agentBusMessages, [
-      { id: MESSAGE_ID, conversationId: CONVERSATION_ID, sequence: 1, senderAddressId: MARIETTA, targetAddressId: ALISSA, kind: 'message', status: 'completed', createdAt: '2026-07-31T00:00:03.000Z', contentEnc: encrypt(PLAINTEXT, keyring) },
-      { id: OTHER_MESSAGE_ID, conversationId: OTHER_CONVERSATION_ID, sequence: 1, senderAddressId: SERVER, targetAddressId: MARIETTA, kind: 'notice', status: 'completed', createdAt: '2026-07-31T00:00:02.000Z', contentEnc: encrypt('lease expired', keyring) },
+      storedMessage({ id: MESSAGE_ID, conversationId: CONVERSATION_ID, senderAddressId: MARIETTA, targetAddressId: ALISSA, kind: 'message', createdAt: '2026-07-31T00:00:03.000Z', content: PLAINTEXT }),
+      storedMessage({ id: OTHER_MESSAGE_ID, dispatchOrder: 2, conversationId: OTHER_CONVERSATION_ID, senderAddressId: SERVER, targetAddressId: MARIETTA, kind: 'notice', createdAt: '2026-07-31T00:00:02.000Z', content: 'lease expired' }),
     ]);
     const { app } = await buildApp(db);
     const ids = async (url: string) => ((await app.inject({ method: 'GET', url })).json().conversations as Array<{ id: string }>).map((c) => c.id);
 
     expect(await ids('/admin/agent-messaging/conversations')).toEqual([CONVERSATION_ID]);
     expect(await ids('/admin/agent-messaging/conversations?include_service=1')).toEqual([CONVERSATION_ID, OTHER_CONVERSATION_ID]);
-    // The DB fake cannot evaluate `or(...)`, so the either-side match is covered by the
-    // matcher unit test; here only the no-match short circuit.
+    // Either side of a conversation matches the filter.
+    expect(await ids('/admin/agent-messaging/conversations?participant=alissa')).toEqual([CONVERSATION_ID]);
+    expect(await ids('/admin/agent-messaging/conversations?participant=marietta&include_service=1')).toEqual([CONVERSATION_ID, OTHER_CONVERSATION_ID]);
     expect(await ids('/admin/agent-messaging/conversations?participant=nobody')).toEqual([]);
 
     const read = async (payload: Record<string, unknown>) =>
@@ -199,12 +225,11 @@ describe('Agent Messaging admin route presentation', () => {
     expect(await read({ conversation_id: OTHER_CONVERSATION_ID })).toEqual([OTHER_MESSAGE_ID]);
   });
 
-  it('keeps the service event as the single live event while persisting the route audit', async () => {
+  it('announces an alias once, as a state change of the owner, while persisting the route audit', async () => {
     const { app, db } = await buildApp();
-    const observed: string[] = [];
-    const unsubscribe = wsPublisher.subscribe((event) => {
-      if (event.type === 'agent_messaging.address.changed') observed.push(event.type);
-    });
+    const observed: unknown[] = [];
+    const unsubscribe = wsPublisher.subscribe((event) => observed.push([event.type, event.payload]));
+    const stopOwnerEvents = publishOwnerStateChanges(ownerRuntimeFor(db as never)!);
 
     try {
       const response = await app.inject({
@@ -214,7 +239,11 @@ describe('Agent Messaging admin route presentation', () => {
       });
 
       expect(response.statusCode).toBe(200);
-      expect(observed).toEqual(['agent_messaging.address.changed']);
+      // The console rereads by table (frontend/src/lib/ws/events.ts), so the route's audit must not go out as well.
+      expect(observed).toEqual([
+        ['control_state.changed', { tables: ['agentBusAddresses'], authorization_mode_changed: false }],
+      ]);
+      expect(db.tables.get(agentBusAddresses)![0]).toMatchObject({ displayAlias: 'agent:build' });
       expect(db.tables.get(adminEvents)).toEqual([
         expect.objectContaining({
           type: 'agent_messaging.address.changed',
@@ -222,6 +251,7 @@ describe('Agent Messaging admin route presentation', () => {
         }),
       ]);
     } finally {
+      stopOwnerEvents();
       unsubscribe();
     }
   });

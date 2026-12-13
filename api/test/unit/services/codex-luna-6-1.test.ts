@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ModelDefaultsService, modelDefaultsCatalog, modelLaunchCatalog } from '../../../src/services/model-defaults.js';
 import { applyModelPolicy, buildModelPolicy } from '../../../src/services/model-policy.js';
-import { buildModelList, resolveRequestedModel } from '../../../src/services/openai-models.js';
+import { resolveRequestedModel } from '../../../src/services/openai-models.js';
 import { createGatewayBackends } from '../../../src/services/gateway-backends.js';
 import { LEGACY_MODEL_UPGRADES, normalizeSupportedModel } from '../../../src/services/config-normalizer.js';
 import { buildModelTierTable, modelTier } from '../../../src/services/model-tiers.js';
@@ -59,7 +59,6 @@ describe('unverified GPT-6.1 Luna', () => {
   });
 
   it('stays out of the gateway and the Model Class Check', async () => {
-    expect(buildModelList().data.map((entry) => entry.id)).not.toContain(model);
     expect(() => resolveRequestedModel(model)).toThrow(/Unsupported model/);
     const backend = createGatewayBackends({ db: createDbFake() as never, env: {} as never, keyring: {} as never }).get('codex');
     expect((await backend.models.catalog()).map((entry) => entry.id)).not.toContain(model);

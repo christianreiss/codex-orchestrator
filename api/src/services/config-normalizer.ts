@@ -1,42 +1,14 @@
-/**
- * Port of src/Services/ConfigNormalizer.php (the essential subset). This
- * service exposes the constants the legacy admin config form relies on
- * (supported models, reasoning efforts, personalities) and produces a
- * normalized settings object that the TOML renderer in `client-config.ts`
- * consumes. The shape preserves the legacy section order:
- *
- *   model / model_provider / local_provider / profile / personality /
- *   approval_policy / sandbox_mode / web_search / model_reasoning_effort /
- *   model_reasoning_summary / model_verbosity / model_supports_reasoning_summaries /
- *   model_context_window / model_max_output_tokens / notify
- *
- * followed by section tables: [features], [notice], [security],
- * [sandbox_workspace_write], [shell_environment_policy], [[profiles]],
- * [[mcp_servers]].
- *
- * That field order is still the accepted-input/normalized shape, but as of
- * codex-cli 0.156.1 (reproduced live, 2026-09-23) it is no longer what
- * `client-config.ts`'s `renderToml` writes verbatim: `local_provider` is
- * rendered as `oss_provider` (upstream rename), `profile` is never rendered
- * at top level (a literal `profile = "…"` is now a hard boot error, not a
- * warning — kept here only for `applyHostModelOverrides`' internal profile
- * routing), and `model_supports_reasoning_summaries` /
- * `model_max_output_tokens` are accepted for ingest but dropped from every
- * render (top-level and per-profile) — codex-cli reports both `ignored`
- * everywhere. See `renderToml` for the exact skip/rename lists.
- */
-
-import { createHash } from 'node:crypto';
 import { ValidationError } from '../http/errors.js';
 import { CODEX_RETIRED_FEATURE_KEYS, codexRetiredFeatureMessage, normalizeCodexNativeSettings, normalizeStoredCodexNativeSettings, validateCodexFeatureDocument, validateCodexMcpOAuthSemantics, type CodexApprovalPolicy } from './codex-native-settings.js';
 import { CODEX_WEB_SEARCH_VALUES, type CodexWebSearch } from './agent-security-levels.js';
-import { CLAUDE_LEGACY_MODEL_UPGRADES as CLAUDE_MODEL_UPGRADES, CLAUDE_MODEL_REASONING_EFFORTS, CLAUDE_MODEL_ENV_KEYS, CLAUDE_SUPPORTED_MODELS, claudeCanonicalModelId, normalizeClaudeModelReference } from './claude-models.js';
+import { CLAUDE_MODEL_REASONING_EFFORTS, CLAUDE_MODEL_ENV_KEYS, CLAUDE_SUPPORTED_MODELS, claudeCanonicalModelId, normalizeClaudeModelReference } from './claude-models.js';
 import { claudeSettingsFastModeDeprecated } from './claude-fast-mode.js';
 import { normalizeStoredClaudeNativeSettings } from './claude-native-settings.js';
 import { DEFAULT_CODEX_MODEL, DEFAULT_CODEX_REASONING_EFFORT, LEGACY_MODEL_UPGRADES } from './codex-model-upgrades.js';
 import { MODEL_REASONING_EFFORTS, CODEX_MODEL_DEFAULT_REASONING_EFFORTS } from './codex-model-capabilities.js';
 import { acceptedModelIds, CLAUDE_ADVISOR_ALIAS_NAMES, CLAUDE_ADVISOR_ALIASES, claudeAdvisorRanks } from './model-registry/index.js';
-export { DEFAULT_CODEX_MODEL, DEFAULT_CODEX_REASONING_EFFORT, FORCE_UPGRADE_MODEL, FORCE_UPGRADE_REASONING_EFFORT, LEGACY_MODEL_UPGRADES } from './codex-model-upgrades.js';
+import { sha256Hex } from '../security/hash.js';
+export { DEFAULT_CODEX_MODEL, LEGACY_MODEL_UPGRADES } from './codex-model-upgrades.js';
 
 /**
  * Codex model ids the fleet accepts, in picker order, from the fleet model
@@ -45,10 +17,6 @@ export { DEFAULT_CODEX_MODEL, DEFAULT_CODEX_REASONING_EFFORT, FORCE_UPGRADE_MODE
  * official deprecation/retirement evidence.
  */
 export const SUPPORTED_MODELS: readonly string[] = acceptedModelIds('codex');
-
-// Stored and request-side selections use one migration map so a deprecated ID
-// cannot survive one render path or migrate to a model the gateway rejects.
-export const CLAUDE_LEGACY_MODEL_UPGRADES: Readonly<Record<string, string>> = CLAUDE_MODEL_UPGRADES;
 
 /**
  * Own-property lookup into the upgrade maps above. Model ids arrive from clients
@@ -580,16 +548,6 @@ function advisorRank(model: string | null): number | undefined {
   return modelEntry(CLAUDE_ADVISOR_RANKS, resolved);
 }
 
-/**
- * Whether `advisorModel` can actually advise a session running `model`.
- * Unknown ids on either side return true — the CLI's own gates bail open when a
- * rank is missing (`if (r === void 0 || o === void 0) return !0`), so a model
- * this table has not learned about yet must not be rejected here either.
- */
-export function claudeAdvisorPairIsValid(model: unknown, advisorModel: unknown): boolean {
-  return claudeAdvisorRankProblem(model, advisorModel) === null;
-}
-
 /** Why the native rank gates would skip this advisor, or null when they would not (unknown ranks pass). */
 export function claudeAdvisorRankProblem(model: unknown, advisorModel: unknown): string | null {
   const advisor = normalizeString(advisorModel);
@@ -761,7 +719,7 @@ export function normalizeClaudeHooks(value: unknown): Record<string, unknown> | 
  */
 export function settingsHash(value: unknown): string {
   const sorted = sortKeysDeep(value);
-  return createHash('sha256').update(JSON.stringify(sorted)).digest('hex');
+  return sha256Hex(JSON.stringify(sorted));
 }
 
 function sortKeysDeep(value: unknown): unknown {

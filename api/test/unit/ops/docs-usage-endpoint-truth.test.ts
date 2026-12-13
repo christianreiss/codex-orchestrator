@@ -155,7 +155,7 @@ describe('docs/USAGE.md endpoint reference', () => {
     // Params, shell variables and query strings normalize away.
     expect(paths).toContain('/install/:param'); // `…/install/<token>`
     expect(paths).toContain('/admin/hosts/:param/installer'); // `$BASE_URL/…/$HOST_ID/…`
-    expect(paths).toContain('/wrapper/v2/bin/:param/:param/v:param/:param');
+    expect(paths).toContain('/wrapper/v2/bin/cxx/:param/v:param/cxx');
     expect(documented.some((entry) => entry.method === 'DELETE' && entry.path === '/auth')).toBe(
       true,
     ); // `DELETE /auth?force=1&engine=codex`
@@ -188,7 +188,7 @@ describe('docs/USAGE.md endpoint reference', () => {
 
   it('credits wrapper self-update to the versioned v2 binary route', () => {
     const paragraphs = usage.split(/\n\s*\n/);
-    const update = paragraphs.filter((paragraph) => paragraph.includes('`/wrapper/v2/bin/{artifact}/{platform}/v{version}/{binary}`'));
+    const update = paragraphs.filter((paragraph) => paragraph.includes('`/wrapper/v2/bin/cxx/{platform}/v{version}/cxx`'));
     expect(update.length).toBeGreaterThan(0);
     expect(update.some((paragraph) => paragraph.includes('auto-updates'))).toBe(true);
 

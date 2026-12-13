@@ -676,12 +676,9 @@ func (s *server) syncLoop(ctx context.Context) {
 			}
 		}
 		connected := s.conn != nil || s.fallback
-		stateOwned := false
-		if s.conn != nil {
-			s.conn.mu.Lock()
-			stateOwned = s.conn.stateEnabled
-			s.conn.mu.Unlock()
-		}
+		// The server pushes every change over the control connection; timed
+		// passes cover only a host whose signed config has none.
+		pushed := s.conn != nil
 		s.mu.Unlock()
 		// Local signed policy can change while the upstream is unavailable.
 		// Install watches before the network gate; they never force a DB refresh.
@@ -751,14 +748,14 @@ func (s *server) syncLoop(ctx context.Context) {
 			// deadline and cause another pass, never disappear behind an in-flight flag.
 			if authDue {
 				state.nextAuth = time.Now().Add(authResyncEvery)
-				if stateOwned {
+				if pushed {
 					state.nextAuth = time.Now().Add(100 * 365 * 24 * time.Hour)
 				}
 				state.lastFile = digest
 			}
 			if contentDue {
 				state.nextContent = time.Now().Add(5 * time.Minute)
-				if stateOwned {
+				if pushed {
 					state.nextContent = time.Now().Add(100 * 365 * 24 * time.Hour)
 				}
 			}
@@ -972,7 +969,6 @@ func (s *server) syncPlanLocked() syncPlan {
 // Platforms without a file watcher still inspect local files, without forcing
 // successful auth/content scopes to query the owner again.
 func (s *server) nextSyncWake(watching bool) (time.Duration, bool) {
-	// Prepared handoffs deliberately retain their fences until journal recovery.
 	// An overdue deadline cannot advance while draining; do not hot-loop on it.
 	if s.draining.Load() {
 		return 0, false

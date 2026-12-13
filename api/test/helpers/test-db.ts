@@ -107,7 +107,7 @@ export const isolatedDbSetupTimeoutMs = 600_000;
 export const isolatedDbTeardownTimeoutMs = 180_000;
 
 /** For suites that need private database-wide state or a separately booted owner. */
-export async function createIsolatedTestDb(purpose: 'names' | 'recovery' | 'slop' | 'connector' | 'work') {
+export async function createIsolatedTestDb(purpose: 'names' | 'recovery' | 'slop' | 'connector' | 'work' | 'keys') {
   const config = readDbConfig();
   if (!config) throw new Error('isolated MySQL tests require TEST_USE_DB=1 and a test database');
   loadTestEnv();

@@ -91,7 +91,7 @@ func TestNegotiatedReceiverClaimsCoordinationWhileHoldingWork(t *testing.T) {
 				t.Error("receiver did not advertise queue capability")
 			}
 			out["sources"] = []string{"peer"}
-			out["capabilities"] = map[string]any{"queue_delivery_v1": true}
+			out["capabilities"] = map[string]any{"control_state_protocol": 1, "queue_delivery_v1": true}
 		case "claim":
 			if n := claims.Add(1); n == 1 {
 				infoOnly.Store(body["informational_only"] == true)
@@ -101,7 +101,7 @@ func TestNegotiatedReceiverClaimsCoordinationWhileHoldingWork(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(out)
 	}))
 	defer server.Close()
-	c := &sessionClient{id: "session", http: &http.Client{Transport: rewriteTransport{server: server}}}
+	c := &sessionClient{id: "session", socket: receiverStateSocket(t, nil, "peer"), http: &http.Client{Transport: rewriteTransport{server: server}}}
 	tracker := newChannelTracker(c)
 	tracker.track(ctx, "work", "work-claim", map[string]any{"work_kind": "request"})
 	r := &autoReceiver{client: c, tracker: tracker}
@@ -119,70 +119,7 @@ func TestNegotiatedReceiverClaimsCoordinationWhileHoldingWork(t *testing.T) {
 	}
 }
 
-func TestQueueCapabilityFallsBackOnlyAfterExplicitOldServerRejection(t *testing.T) {
-	t.Setenv("CXX_AGENT_PORTAL_ENGINE", "claude")
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	var registrations, delivered atomic.Int32
-	var firstGeneration atomic.Value
-	claimed := make(chan bool, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		var body map[string]any
-		_ = json.NewDecoder(req.Body).Decode(&body)
-		out := map[string]any{}
-		switch path.Base(req.URL.Path) {
-		case "native":
-			out["native_session_id"] = "native"
-		case "register":
-			if registrations.Add(1) == 1 {
-				firstGeneration.Store(body["generation"])
-				if body["capabilities"] == nil {
-					t.Error("missing negotiation")
-				}
-			}
-			if body["generation"] != firstGeneration.Load() {
-				t.Error("fallback changed identity")
-			}
-			if body["capabilities"] != nil {
-				// A strict pre-capabilities server rejects both the new optional
-				// gate advertisement and the older queue-only retry.
-				w.WriteHeader(http.StatusBadRequest)
-				_, _ = w.Write([]byte(`{"message":"unknown capabilities field"}`))
-				return
-			}
-			out["sources"] = []string{"peer"}
-		case "claim":
-			select {
-			case claimed <- body["informational_only"] == nil:
-			default:
-			}
-		}
-		_ = json.NewEncoder(w).Encode(out)
-	}))
-	defer server.Close()
-	c := &sessionClient{id: "session", http: &http.Client{Transport: rewriteTransport{server: server}}}
-	tracker := newChannelTracker(c)
-	r := &autoReceiver{client: c, tracker: tracker}
-	tracker.receiver = r
-	r.output = &mcpWriter{w: receiverHealthWriter{r: r, deliveries: &delivered}}
-	done := make(chan error, 1)
-	go func() { done <- r.connection(ctx) }()
-	select {
-	case compatible := <-claimed:
-		if !compatible {
-			t.Error("legacy claim included unsupported queue metadata")
-		}
-	case <-ctx.Done():
-		t.Error("legacy receiver did not claim")
-	}
-	cancel()
-	<-done
-	if registrations.Load() != 3 || r.coordinationEnabled() {
-		t.Fatal("legacy receiver incorrectly negotiated smart delivery")
-	}
-}
-
-func TestQueueNegotiationNeverRetriesAnAmbiguousRegistrationAsLegacy(t *testing.T) {
+func TestAmbiguousReceiverRegistrationIsNotRepeated(t *testing.T) {
 	t.Setenv("CXX_AGENT_PORTAL_ENGINE", "claude")
 	var registrations, delivered atomic.Int32
 	c := &sessionClient{id: "session", http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {

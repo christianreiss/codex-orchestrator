@@ -6,12 +6,13 @@ import {
 } from '../../control-plane/state/runtime.js';
 import { stageUpdate } from '../../control-plane/state/rows.js';
 import { stageEndNames } from '../../control-plane/state/names.js';
+import { stageRoomChange } from '../../control-plane/state/room-heads.js';
 import { wsPublisher } from '../../ws/publisher.js';
 import { holderGoneAt, relayHolderGoneAt } from '../../control-plane/state/owner-liveness.js';
-import { legacyDrainFor } from '../../control-plane/legacy-drain.js';
 import { daemonExecutionEnabled } from '../host-daemon/policy.js';
 import { SERVER_ADDRESS_ID } from './groups.js';
 import { AGENT_MESSAGING_MAX_DELIVERY_ATTEMPTS } from './constants.js';
+import { ownedWakeRevoked } from './owned-delivery.js';
 
 type OwnedBusMessage = ReturnType<OwnerStateSnapshot['messages']['all']>[number];
 /**
@@ -36,10 +37,9 @@ export function heldWorkGoneAt(
 ): number | null {
   if (!['leased', 'accepted'].includes(message.status) || !message.leaseOwner) return null;
   if (message.leaseOwner.startsWith('relay:'))
-    return relayHolderGoneAt(runtime, snapshot, message.leaseOwner, message.ownerInstanceId, message.claimId);
+    return relayHolderGoneAt(runtime, snapshot, message.leaseOwner, message.ownerInstanceId);
   if (!message.leaseOwner.startsWith('session:') || message.ownershipMode !== 'connection') return null;
   const sessionId = message.leaseOwner.slice(8);
-  if (message.claimId && legacyDrainFor(runtime)?.existingClaim('session', sessionId, message.claimId)) return null;
   return holderGoneAt(runtime, snapshot, sessionId);
 }
 function heldWorkDue(runtime: OwnerRuntime, snapshot: OwnerStateSnapshot, now: number): boolean {
@@ -113,7 +113,6 @@ function due(snapshot: OwnerStateSnapshot, now: string): boolean {
         (row.pin && row.pinExpiresAt && row.pinExpiresAt <= now) ||
         (row.status !== 'adjourned' && row.deadlineAt <= now) ||
         (row.status === 'adjourning' &&
-          row.ownerAdminId === null &&
           !snapshot
             .table('agentBusConferenceMembers')
             .by('conferenceId', row.id)
@@ -169,11 +168,11 @@ export function stageExpiredReboots(ctx: OwnerMutationContext, now: string): voi
  * lease identity, as a revoked conversation does; an explicit late task result
  * still records. Neither transfers the work to the successor.
  */
-function stageHolderLost(
+export function stageHolderLost(
   ctx: OwnerMutationContext,
   message: OwnedBusMessage,
   now: string,
-  counts: { expired: number; retried: number; dead: number; ambiguous: number },
+  counts: { expired: number; retried: number; dead: number; ambiguous: number } = { expired: 0, retried: 0, dead: 0, ambiguous: 0 },
 ): void {
   const code = message.leaseOwner?.startsWith('session:') ? 'session_holder_lost' : 'relay_instance_lost';
   let status: string;
@@ -201,6 +200,16 @@ function stageHolderLost(
       updatedAt: now,
     });
     counts.expired++;
+  } else if (ownedWakeRevoked(ctx.draft, message)) {
+    status = 'canceled';
+    stageUpdate(ctx, 'agentBusMessages', message.id, {
+      status,
+      canceledAt: now,
+      leaseOwner: null,
+      leaseUntil: null,
+      lastErrorCode: code,
+      updatedAt: now,
+    });
   } else if (message.attempts >= AGENT_MESSAGING_MAX_DELIVERY_ATTEMPTS) {
     status = 'dead';
     stageUpdate(ctx, 'agentBusMessages', message.id, {
@@ -381,7 +390,6 @@ export async function maintainOwnedMessaging(runtime: OwnerRuntime): Promise<Rec
       for (const conference of ctx.draft.table('agentBusConferences').all()) {
         if (
           conference.status !== 'adjourning' ||
-          conference.ownerAdminId !== null ||
           ctx.draft
             .table('agentBusConferenceMembers')
             .by('conferenceId', conference.id)
@@ -396,7 +404,9 @@ export async function maintainOwnedMessaging(runtime: OwnerRuntime): Promise<Rec
           pinExpiresAt: null,
           updatedAt: now,
         });
-        for (const member of ctx.draft.table('agentBusConferenceMembers').by('conferenceId', conference.id))
+        // An operator's conference keeps its roster, as when it closes at once.
+        if (conference.ownerAdminId !== null) stageRoomChange(ctx, conference.id, 'status', null, now);
+        else for (const member of ctx.draft.table('agentBusConferenceMembers').by('conferenceId', conference.id))
           if (member.state !== 'left')
             stageUpdate(ctx, 'agentBusConferenceMembers', member.id, {
               state: 'left',

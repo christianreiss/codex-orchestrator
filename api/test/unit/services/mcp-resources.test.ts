@@ -179,7 +179,7 @@ function makeStubProjects(): {
       if (idx >= 0) list.splice(idx, 1);
       return { project: slug, status: idx >= 0 ? 'deleted' : 'missing', id: key };
     },
-    searchMemories: async (slug: string) => ({ project: slug, query: '', count: 0, degraded: false, matches: [] }),
+    searchMemories: async (slug: string) => ({ project: slug, query: '', count: 0, matches: [] }),
   } as unknown as HostProjectsService;
 
   return { service, seedFile, seedMemory };

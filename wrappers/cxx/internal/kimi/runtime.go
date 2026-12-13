@@ -395,10 +395,6 @@ func (r *Runtime) Refresh(ctx context.Context) error {
 // sessionNotFoundRecheck is the production policy; tests substitute a fake clock.
 var sessionNotFoundRecheck communicator.RecheckPolicy
 
-// SessionNotFound reports the server's 404 "Account session not found", which a
-// connection-mode lease answers while its provider attachment is redialing.
-func SessionNotFound(err error) bool { return nativeengine.SessionNotFound(err) }
-
 // RefreshConfirmed is Refresh for the session's readiness loop. A 404 is
 // re-checked (communicator.NotFoundRechecks times, NotFoundRecheckSpacing apart)
 // before it is returned, so FatalAuthError sees it only when it persisted. Any

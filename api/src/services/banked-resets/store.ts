@@ -1,6 +1,5 @@
-import { eq, inArray } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { providerAccounts, providerBankedResets, versions } from '../../db/schema.js';
+import { providerBankedResets, versions } from '../../db/schema.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { persistAuditLog } from '../audit-log.js';
 import type { BankedResetGrant, BankedResetKind, BankedResetStatus } from './claude.js';
@@ -55,33 +54,15 @@ export async function readBankedResets(
   const reads = new Map<number, BankedResetReadState>();
   if (ids && !ids.length) return { rows: [], reads };
   const owner = ownerRuntimeFor(reader as Database);
-  if (owner) {
-    const snapshot = owner.state.snapshot();
-    const table = snapshot.table('providerBankedResets');
-    const rows = ids ? ids.flatMap((id) => [...table.by('accountId', id)]) : [...table.all()];
-    const versionsTable = snapshot.table('versions');
-    for (const id of ids ?? [...new Set(rows.map((r) => r.accountId))]) {
-      const state = parseBankedResetReadState(versionsTable.get(bankedResetReadKey(id))?.version);
-      if (state) reads.set(id, state);
-    }
-    return { rows: rows.map((r) => observedGrant(r as BankedResetRow, reads.get(r.accountId))), reads };
+  const snapshot = owner.state.snapshot();
+  const table = snapshot.table('providerBankedResets');
+  const rows = ids ? ids.flatMap((id) => [...table.by('accountId', id)]) : [...table.all()];
+  const versionsTable = snapshot.table('versions');
+  for (const id of ids ?? [...new Set(rows.map((r) => r.accountId))]) {
+    const state = parseBankedResetReadState(versionsTable.get(bankedResetReadKey(id))?.version);
+    if (state) reads.set(id, state);
   }
-  const rows = await reader
-    .select()
-    .from(providerBankedResets)
-    .where(ids ? inArray(providerBankedResets.accountId, ids) : undefined);
-  const keyIds = ids ?? [...new Set(rows.map((r) => r.accountId))];
-  if (keyIds.length) {
-    const stored = await reader
-      .select({ name: versions.name, version: versions.version })
-      .from(versions)
-      .where(inArray(versions.name, keyIds.map(bankedResetReadKey)));
-    for (const row of stored) {
-      const state = parseBankedResetReadState(row.version);
-      if (state) reads.set(Number(row.name.slice('banked_resets_read:'.length)), state);
-    }
-  }
-  return { rows: rows.map((r) => observedGrant(r, reads.get(r.accountId))), reads };
+  return { rows: rows.map((r) => observedGrant(r as BankedResetRow, reads.get(r.accountId))), reads };
 }
 
 export interface BankedResetSpend {
@@ -254,33 +235,21 @@ export async function applyBankedResetReading(
     for (const line of auditRows(next.spent)) await persistAuditLog(tx, line);
   }
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    let result: ApplyBankedResetsResult = unchanged;
-    await mutateOwnerState(owner, {
-      kind: 'usage.banked_resets',
-      payload: { account_id: accountId, engine, source, eligible: status.eligible, grants: status.grants.length },
-      prepare(ctx) {
-        const priorRows = [...ctx.snapshot.table('providerBankedResets').by('accountId', accountId)] as BankedResetRow[];
-        const priorState = parseBankedResetReadState(ctx.snapshot.table('versions').get(bankedResetReadKey(accountId))?.version);
-        const next = plan(priorRows, priorState);
-        if (!next) { result = stale; return null; }
-        result = { spent: next.spent, added: next.added, changed: next.changed };
-        ctx.draft.upsert('versions', stateRow(next.state));
-        for (const row of next.rows) ctx.draft.upsert('providerBankedResets', row);
-        ctx.write((tx) => persist(tx, next));
-        return null;
-      },
-    });
-    return result;
-  }
-
-  return db.transaction(async (tx) => {
-    await tx.select({ id: providerAccounts.id }).from(providerAccounts).where(eq(providerAccounts.id, accountId)).for('update');
-    const prior = await tx.select().from(providerBankedResets).where(eq(providerBankedResets.accountId, accountId));
-    const [priorRaw] = await tx.select({ version: versions.version }).from(versions).where(eq(versions.name, bankedResetReadKey(accountId)));
-    const next = plan(prior, parseBankedResetReadState(priorRaw?.version));
-    if (!next) return stale;
-    await persist(tx, next);
-    return { spent: next.spent, added: next.added, changed: next.changed };
+  let result: ApplyBankedResetsResult = unchanged;
+  await mutateOwnerState(owner, {
+    kind: 'usage.banked_resets',
+    payload: { account_id: accountId, engine, source, eligible: status.eligible, grants: status.grants.length },
+    prepare(ctx) {
+      const priorRows = [...ctx.snapshot.table('providerBankedResets').by('accountId', accountId)] as BankedResetRow[];
+      const priorState = parseBankedResetReadState(ctx.snapshot.table('versions').get(bankedResetReadKey(accountId))?.version);
+      const next = plan(priorRows, priorState);
+      if (!next) { result = stale; return null; }
+      result = { spent: next.spent, added: next.added, changed: next.changed };
+      ctx.draft.upsert('versions', stateRow(next.state));
+      for (const row of next.rows) ctx.draft.upsert('providerBankedResets', row);
+      ctx.write((tx) => persist(tx, next));
+      return null;
+    },
   });
+  return result;
 }

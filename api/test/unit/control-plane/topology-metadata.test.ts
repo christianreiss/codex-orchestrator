@@ -10,8 +10,8 @@ import { AgentPortalService } from '../../../src/services/agent-portal.js';
 import { TopologyService } from '../../../src/services/topology/service.js';
 import { CommunicatorRegistry } from '../../../src/services/topology/communicator-registry.js';
 import { loadSessionWork } from '../../../src/services/agent-session-work.js';
-import { sha256 } from '../../../src/services/git-director.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -58,7 +58,7 @@ describe('owned topology and session work metadata', () => {
           {
             id: 'tree',
             hostId: 1,
-            worktreeHash: sha256('/work'),
+            worktreeHash: sha256Hex('/work'),
             worktreePath: '/work',
             status: 'active',
             task: 'Before',

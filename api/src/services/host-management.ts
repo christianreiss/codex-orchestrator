@@ -10,7 +10,6 @@ import { adminAudit } from '../control-plane/state/admin.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { isTruthyFlagValue } from './settings.js';
 import type { Json } from '../control-plane/commands.js';
-import { pruneHosts } from './host-lifecycle.js';
 import { normalizeHostAgentsExtra, summarizeHostAgentsExtra } from './host-agents-extra.js';
 import { normalizeSecretScope } from './secret-scope.js';
 /**
@@ -27,7 +26,6 @@ import type { Env } from '../env.js';
 import { hosts, installTokens, hostAuthDigests} from '../db/schema.js';
 import type { Host } from '../db/schema.js';
 import { decryptOrNull, encrypt as sboxEncrypt } from '../security/secret-box.js';
-import { sha256 } from '../security/hash.js';
 import { nowIso, isoOffsetSeconds } from '../util/timestamp.js';
 import { ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI, ENGINES, ENGINE_LABELS, isEngine, type Engine } from '../util/engine.js';
 import { normalizeGrokEffort, normalizeGrokModel } from './grok-models.js';
@@ -50,8 +48,7 @@ import {
   SUPPORTED_MODELS,
 } from './config-normalizer.js';
 import { coerceCodexVersionToMinimum, GROK_MIN_CLIENT_VERSION, KIMI_MIN_CLIENT_VERSION, isSemanticVersion, isSupportedGrokVersion, isSupportedKimiVersion } from './client-versions.js';
-import { suspendAgentMessagingRuntimeLocked } from './agent-messaging.js';
-import { revokeHostMcpSessionsLocked, stageRevokeHostMcpSessions } from './mcp-session.js';
+import { stageRevokeHostMcpSessions } from './mcp-session.js';
 import {
   clampInsecureMinutes,
   computeGraceUntil,
@@ -63,6 +60,7 @@ import {
 import { ModelDefaultsService } from './model-defaults.js';
 import { readFleetEngineState } from './engine-switch.js';
 import { fleetEngineConflictError, type FleetEngineState } from './host-engine-policy.js';
+import { sha256Hex } from '../security/hash.js';
 
 // ────────────────────────────────────────────────────────────────────────────
 // Constants (mirrored from legacy PHP)
@@ -74,7 +72,6 @@ export {
   DEFAULT_INSECURE_WINDOW_MINUTES,
   MAX_INSECURE_WINDOW_MINUTES,
   MIN_INSECURE_WINDOW_MINUTES,
-  PROVISIONING_WINDOW_MINUTES,
 };
 export const QUICK_REGISTER_TTL_SECONDS = 7200;
 export const INSTALL_TOKEN_TTL_SECONDS_DEFAULT = 1800;
@@ -139,14 +136,6 @@ export function installerCommand(url: string, curlInsecure: boolean): string {
     : `curl -fsSL ${url} | sh`;
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Semantic version validation (used by codex/claude version overrides)
-// ────────────────────────────────────────────────────────────────────────────
-
-// Re-exported so the version-override call sites here and the fleet-wide lock
-// in /admin/settings validate the same admin input against one validator.
-export { isSemanticVersion };
-
 export function normalizeSemver(input: string): string {
   let v = input.trim();
   if (v.startsWith('v') || v.startsWith('V')) v = v.slice(1);
@@ -156,17 +145,6 @@ export function normalizeSemver(input: string): string {
 // ────────────────────────────────────────────────────────────────────────────
 // Duplicate-key detection (register() TOCTOU on the `fqdn` unique index)
 // ────────────────────────────────────────────────────────────────────────────
-
-function isDuplicateFqdnError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const e = err as { code?: unknown; errno?: unknown; message?: unknown; sqlMessage?: unknown };
-  const isDupEntry = e.code === 'ER_DUP_ENTRY' || e.errno === 1062;
-  if (!isDupEntry) return false;
-  const msg = `${typeof e.sqlMessage === 'string' ? e.sqlMessage : ''} ${
-    typeof e.message === 'string' ? e.message : ''
-  }`.toLowerCase();
-  return msg.includes('fqdn');
-}
 
 // ────────────────────────────────────────────────────────────────────────────
 // Service
@@ -225,16 +203,13 @@ export class HostManagementService {
   get keyring(): Keyring {
     return this.opts.keyring;
   }
-  get events(): AdminEventsWriter {
-    return this.opts.events;
-  }
 
   private ownedFleet(ctx: OwnerMutationContext): FleetEngineState {
     return Object.fromEntries(ENGINES.map(engine => [engine, !isTruthyFlagValue(ctx.draft.table('versions').get(`${engine}_engine_disabled`)?.version)])) as FleetEngineState;
   }
 
   private async patchOwned(id: number, patch: Partial<Host> | ((host: ManagedHost) => Partial<Host>), action: string, details: Record<string, unknown>, expected?: ManagedHost): Promise<ManagedHost> {
-    const owner = ownerRuntimeFor(this.db)!;
+    const owner = ownerRuntimeFor(this.db);
     await mutateOwnerState(owner, { kind: action, payload: { id, details: JSON.parse(JSON.stringify(details)) as Json }, prepare: ctx => {
       const current = ctx.draft.table('hosts').get(id);
       if (!current) throw new NotFoundError('Host not found', 'host_not_found');
@@ -260,7 +235,7 @@ export class HostManagementService {
     const baseUrl = this.resolveInstallerBaseUrl(); const expiresAt = isoOffsetSeconds(INSTALL_TOKEN_TTL_SECONDS_DEFAULT);
     for (const old of ctx.draft.table('installTokens').by('hostId', host.id)) ctx.draft.remove('installTokens', old.id);
     ctx.write(async tx => tx.delete(installTokens).where(eq(installTokens.hostId, host.id)));
-    const values = { token: sha256(token), tokenEnc: sboxEncrypt(token, this.keyring), hostId: host.id, apiKey: sha256(apiKeyPlain), apiKeyEnc: sboxEncrypt(apiKeyPlain, this.keyring), fqdn: host.fqdn, baseUrl, engine: installerEngine, expiresAt, usedAt: null, createdAt: nowIso() };
+    const values = { token: sha256Hex(token), tokenEnc: sboxEncrypt(token, this.keyring), hostId: host.id, apiKey: sha256Hex(apiKeyPlain), apiKeyEnc: sboxEncrypt(apiKeyPlain, this.keyring), fqdn: host.fqdn, baseUrl, engine: installerEngine, expiresAt, usedAt: null, createdAt: nowIso() };
     ctx.write(async tx => {
       const result = await tx.insert(installTokens).values(values); const id = Number(result[0]?.insertId);
       if (!Number.isSafeInteger(id) || id < 1) throw new Error('Installer insert returned no identity');
@@ -276,7 +251,7 @@ export class HostManagementService {
   stageRegisterOwned(ctx: OwnerMutationContext, req: RegisterRequest, options: {createOnly?: boolean}, completed: (result: {host: ManagedHost; apiKeyPlain: string; installer: InstallerInfo}) => void): void {
     const fqdn = req.fqdn.trim();
     const apiKeyPlain = `sk-codex-${randomBytes(32).toString('hex')}`;
-    const apiKeyHash = sha256(apiKeyPlain), apiKeyEnc = sboxEncrypt(apiKeyPlain, this.keyring), token = randomUUID();
+    const apiKeyHash = sha256Hex(apiKeyPlain), apiKeyEnc = sboxEncrypt(apiKeyPlain, this.keyring), token = randomUUID();
     let hostId = 0; let installer!: InstallerInfo; let created = false;
     const optional: Partial<Host> = {};
     if (typeof req.vip === 'boolean') optional.vip = req.vip ? 1 : 0;
@@ -295,7 +270,7 @@ export class HostManagementService {
       assertEnginesAddable(engines, previous ? parseEnginesInput(previous.engines, [ENGINE_CODEX]) : [], fleet);
       if (!engines.some(engine => fleet[engine])) throw fleetEngineConflictError(engines[0] ?? ENGINE_CODEX);
       if (engines.includes(ENGINE_GROK)) new ModelDefaultsService(this.db).stageGrokDefaults(ctx);
-if (engines.includes(ENGINE_KIMI)) new ModelDefaultsService(this.db).stageKimiDefaults(ctx);
+      if (engines.includes(ENGINE_KIMI)) new ModelDefaultsService(this.db).stageKimiDefaults(ctx);
       const now = nowIso(); const secure = req.secure ?? (previous ? previous.secure === 1 : true);
       const patch: Partial<Host> = { ...optional, apiKey: apiKeyHash, apiKeyHash, apiKeyEnc, secure: secure ? 1 : 0, engines: serializeEngines(engines), updatedAt: now };
       if (!secure) {
@@ -331,13 +306,15 @@ if (engines.includes(ENGINE_KIMI)) new ModelDefaultsService(this.db).stageKimiDe
   }
 
   private async registerOwned(req: RegisterRequest, options: { createOnly?: boolean }): Promise<{ host: ManagedHost; apiKeyPlain: string; installer: InstallerInfo }> {
-    const owner = ownerRuntimeFor(this.db)!;
+    const owner = ownerRuntimeFor(this.db);
+    let created = false;
     const result = await mutateOwnerState(owner, { kind: 'host.register', responseAuthorization:'commit', payload: { request: JSON.parse(JSON.stringify(req)) as Json, createOnly: options.createOnly ?? false }, prepare: ctx => {
       let result!: {host: ManagedHost; apiKeyPlain: string; installer: InstallerInfo};
+      created = ctx.draft.table('hosts').by('fqdn', req.fqdn.trim()).length === 0;
       this.stageRegisterOwned(ctx, req, options, value => { result = value; });
       return () => JSON.parse(JSON.stringify(result)) as Json;
     } }) as unknown as {host: ManagedHost; apiKeyPlain: string; installer: InstallerInfo};
-    wsPublisher.publish('host.updated', { id: result.host.id, fqdn: result.host.fqdn });
+    wsPublisher.publish(created ? 'host.created' : 'host.updated', { id: result.host.id, fqdn: result.host.fqdn });
     return result;
   }
 
@@ -346,7 +323,7 @@ if (engines.includes(ENGINE_KIMI)) new ModelDefaultsService(this.db).stageKimiDe
     if (!host) throw new NotFoundError('Host not found', 'host_not_found');
     const [credential] = await this.db.select({ apiKey: hosts.apiKey, apiKeyEnc: hosts.apiKeyEnc }).from(hosts).where(eq(hosts.id, id)).limit(1);
     const apiKey = decryptOrNull(credential?.apiKeyEnc ?? null, this.keyring) ?? (credential?.apiKey && !/^[a-f0-9]{64}$/.test(credential.apiKey) ? credential.apiKey : null);
-    if (!apiKey || host.credentialLookupHash !== sha256(apiKey)) throw new ConflictError('Host credential unavailable or changed', 'host_changed');
+    if (!apiKey || host.credentialLookupHash !== sha256Hex(apiKey)) throw new ConflictError('Host credential unavailable or changed', 'host_changed');
     return this.stageInstaller(ctx, host, apiKey, parseEnginesInput(host.engines, [ENGINE_CODEX]), randomUUID());
   }
 
@@ -354,16 +331,12 @@ if (engines.includes(ENGINE_KIMI)) new ModelDefaultsService(this.db).stageKimiDe
 
   async findById(id: number): Promise<ManagedHost | null> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) { owner.assertOwner(); return owner.state.snapshot().hosts.get(id) ?? null; }
-    const rows = await this.db.select().from(hosts).where(eq(hosts.id, id)).limit(1);
-    return rows[0] ?? null;
+    owner.assertOwner(); return owner.state.snapshot().hosts.get(id) ?? null;
   }
 
   async findByFqdn(fqdn: string): Promise<ManagedHost | null> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) { owner.assertOwner(); return owner.state.snapshot().hosts.by('fqdn', fqdn)[0] ?? null; }
-    const rows = await this.db.select().from(hosts).where(eq(hosts.fqdn, fqdn)).limit(1);
-    return rows[0] ?? null;
+    owner.assertOwner(); return owner.state.snapshot().hosts.by('fqdn', fqdn)[0] ?? null;
   }
 
   async requireById(id: number): Promise<ManagedHost> {
@@ -376,18 +349,10 @@ if (engines.includes(ENGINE_KIMI)) new ModelDefaultsService(this.db).stageKimiDe
 
   async writeLog(hostId: number | null, action: string, details: Record<string, unknown>): Promise<void> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      await mutateOwnerState(owner, { kind: 'host.audit', payload: { hostId, action }, prepare(ctx) {
-        ctx.write(async tx => persistAuditLog(tx, { hostId, action, details: JSON.stringify(details), createdAt: nowIso() })); return null;
-      } });
-      return;
-    }
-    await persistAuditLog(this.db, {
-      hostId: hostId ?? null,
-      action,
-      details: Object.keys(details).length ? JSON.stringify(details) : null,
-      createdAt: nowIso(),
-    });
+    await mutateOwnerState(owner, { kind: 'host.audit', payload: { hostId, action }, prepare(ctx) {
+      ctx.write(async tx => persistAuditLog(tx, { hostId, action, details: JSON.stringify(details), createdAt: nowIso() })); return null;
+    } });
+    return;
   }
 
   // ────────── Register / Quick register ──────────
@@ -398,186 +363,7 @@ if (engines.includes(ENGINE_KIMI)) new ModelDefaultsService(this.db).stageKimiDe
   ): Promise<{ host: ManagedHost; apiKeyPlain: string; installer: InstallerInfo }> {
     const fqdn = (req.fqdn ?? '').trim();
     if (!fqdn) throw new ValidationError('fqdn is required', { param: 'fqdn' });
-    if (ownerRuntimeFor(this.db)) return this.registerOwned(req, options);
-
-    const existing = await this.findByFqdn(fqdn);
-    if (existing && options.createOnly) {
-      throw new ConflictError(`Host "${fqdn}" is already registered`, 'host_fqdn_conflict');
-    }
-
-    // When re-registering/rotating an already-known host, an omitted
-    // secure/engines field means "keep what's there", not "reset to the
-    // global default" — otherwise every API-key rotation on an existing host
-    // would silently downgrade its engines and flip it back to secure=1.
-    let secure = req.secure ?? (existing ? existing.secure === 1 : true);
-    const initialEngines =
-      req.engines && req.engines.length
-        ? req.engines
-        : existing
-          ? parseEnginesInput(existing.engines, [ENGINE_CODEX])
-          : parseEnginesInput(this.env.DEFAULT_HOST_ENGINES, [ENGINE_CODEX]);
-    let engines = initialEngines.length ? initialEngines : [ENGINE_CODEX];
-    // A fleet-disabled engine cannot be newly assigned. The configured default
-    // set just drops it; an explicit request for it is refused.
-    const fleet = await readFleetEngineState(this.db);
-    if (!(req.engines && req.engines.length) && !existing) {
-      const usable = engines.filter((engine) => fleet[engine]);
-      if (usable.length > 0) engines = usable;
-    }
-    assertEnginesAddable(engines, existing ? parseEnginesInput(existing.engines, [ENGINE_CODEX]) : [], fleet);
-
-    const apiKeyPlain = `sk-codex-${randomBytes(32).toString('hex')}`;
-    const apiKeyHash = sha256(apiKeyPlain);
-    const apiKeyEnc = sboxEncrypt(apiKeyPlain, this.keyring);
-    const now = nowIso();
-
-    let host: ManagedHost;
-
-    if (existing) {
-      await this.db.transaction(async (tx) => {
-        const rows = await tx.select().from(hosts).where(eq(hosts.id, existing.id)).limit(1).for('update');
-        const locked = rows[0];
-        if (!locked) throw new NotFoundError('Host not found', 'host_not_found');
-        // Re-registration rotates the credential which authenticates every
-        // bridge and relay. Fence the old generation in the same transaction as
-        // the new host key; otherwise accepted native work can outlive its
-        // credential and sit uncertain until lease maintenance catches up.
-        await suspendAgentMessagingRuntimeLocked(tx, locked.id, 'host_auth_rotated');
-        await revokeHostMcpSessionsLocked(tx, locked.id);
-        secure = req.secure ?? locked.secure === 1;
-        const lockedEngines =
-          req.engines && req.engines.length
-            ? req.engines
-            : parseEnginesInput(locked.engines, [ENGINE_CODEX]);
-        engines = lockedEngines.length ? lockedEngines : [ENGINE_CODEX];
-        assertEnginesAddable(engines, parseEnginesInput(locked.engines, [ENGINE_CODEX]), await readFleetEngineState(tx));
-        await tx
-          .update(hosts)
-          .set({
-            apiKey: apiKeyHash,
-            apiKeyHash,
-            apiKeyEnc,
-            secure: secure ? 1 : 0,
-            engines: serializeEngines(engines),
-            updatedAt: now,
-          })
-          .where(eq(hosts.id, locked.id));
-      });
-      host = (await this.findById(existing.id))!;
-      await this.writeLog(existing.id, 'register', {
-        result: 'rotated',
-        engines: serializeEngines(engines),
-      });
-    } else {
-      try {
-        await this.db.insert(hosts).values({
-          fqdn,
-          apiKey: apiKeyHash,
-          apiKeyHash,
-          apiKeyEnc,
-          status: 'active',
-          secure: secure ? 1 : 0,
-          engines: serializeEngines(engines),
-          ...(req.secret_scope !== undefined
-            ? { secretScope: req.secret_scope === null ? null : [...req.secret_scope] }
-            : {}),
-          createdAt: now,
-          updatedAt: now,
-        });
-      } catch (err) {
-        if (isDuplicateFqdnError(err)) {
-          throw new ConflictError(`Host "${fqdn}" is already registered`, 'host_fqdn_conflict');
-        }
-        throw err;
-      }
-      host = (await this.findByFqdn(fqdn))!;
-      await this.writeLog(host.id, 'register', {
-        result: 'created',
-        engines: serializeEngines(engines),
-      });
-    }
-
-    if (engines.includes(ENGINE_GROK)) {
-      await new ModelDefaultsService(this.db).ensureGrokDefaults();
-    }
-if (engines.includes(ENGINE_KIMI)) {
-      await new ModelDefaultsService(this.db).ensureKimiDefaults();
-    }
-
-    // Open the initial insecure window for newly-provisioned insecure hosts.
-    if (!secure) {
-      const provisioningMinutes = clampInsecureMinutes(
-        req.duration_minutes ?? PROVISIONING_WINDOW_MINUTES,
-        PROVISIONING_WINDOW_MINUTES,
-      );
-      const storedMinutes = clampInsecureMinutes(
-        req.duration_minutes ?? DEFAULT_INSECURE_WINDOW_MINUTES,
-        DEFAULT_INSECURE_WINDOW_MINUTES,
-      );
-      const enabledUntil = new Date(Date.now() + provisioningMinutes * 60_000);
-      const graceMinutes = clampInsecureMinutes(this.env.INSECURE_GRACE_MINUTES, 60);
-      const grace = computeGraceUntil(enabledUntil, storedMinutes, graceMinutes);
-      await this.db
-        .update(hosts)
-        .set({
-          insecureEnabledUntil: enabledUntil,
-          insecureSessionRenewalBlocked: 0,
-          insecureGraceUntil: grace,
-          insecureWindowMinutes: storedMinutes,
-          updatedAt: nowIso(),
-        })
-        .where(eq(hosts.id, host.id));
-      await this.writeLog(host.id, 'auth.insecure.initial_window', {
-        enabled_until: enabledUntil.toISOString(),
-        window_minutes: provisioningMinutes,
-        stored_window_minutes: storedMinutes,
-      });
-      host = (await this.findById(host.id))!;
-    }
-
-    // Apply optional toggles (vip, temporary, curl_insecure, reverse_dns_mode)
-    const patch: Partial<Host> = {};
-    if (typeof req.vip === 'boolean') patch.vip = req.vip ? 1 : 0;
-    if (typeof req.temporary === 'boolean') {
-      patch.expiresAt = req.temporary ? isoOffsetSeconds(QUICK_REGISTER_TTL_SECONDS) : null;
-    }
-    if (typeof req.curl_insecure === 'boolean') patch.curlInsecure = req.curl_insecure ? 1 : 0;
-    if (req.reverse_dns_mode) {
-      const mode = parseReverseDnsModeInput(req.reverse_dns_mode);
-      if (mode === null) {
-        throw new ValidationError('reverse_dns_mode must be one of: global, enabled, disabled', {
-          param: 'reverse_dns_mode',
-        });
-      }
-      patch.reverseDnsMode = modeStringToTinyint(mode);
-    }
-    if (Object.keys(patch).length > 0) {
-      await this.db
-        .update(hosts)
-        .set({ ...patch, updatedAt: nowIso() })
-        .where(eq(hosts.id, host.id));
-      host = (await this.findById(host.id))!;
-    }
-
-    const installer = await this.issueInstallerToken(host, apiKeyPlain, engines);
-
-    await this.events.appendAndPublish(
-      existing ? 'host.updated' : 'host.created',
-      {
-        host_id: host.id,
-        fqdn: host.fqdn,
-        engines: host.engines,
-        secure: host.secure === 1,
-      },
-      {
-        hostId: host.id,
-        wsType: existing ? 'host.updated' : 'host.created',
-        wsPayload: { id: host.id, fqdn: host.fqdn },
-      },
-    );
-
-    await pruneHosts(this.db);
-    return { host, apiKeyPlain, installer };
+    return this.registerOwned(req, options);
   }
 
   async quickRegister(
@@ -640,90 +426,35 @@ if (engines.includes(ENGINE_KIMI)) {
     }
     const engines = union.length ? union : [ENGINE_CODEX];
     assertEnginesAddable(engines, currentEngines, await readFleetEngineState(this.db));
-    if (engines.includes(ENGINE_GROK) && !ownerRuntimeFor(this.db)) {
-      await new ModelDefaultsService(this.db).ensureGrokDefaults();
-    }
-if (engines.includes(ENGINE_KIMI) && !ownerRuntimeFor(this.db)) {
-      await new ModelDefaultsService(this.db).ensureKimiDefaults();
-    }
     const enginesChanged = serializeEngines(engines) !== serializeEngines(currentEngines);
     const curlInsecureChanged =
       typeof options.curlInsecure === 'boolean' && (host.curlInsecure === 1) !== options.curlInsecure;
 
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      const token = randomUUID(); let installer!: InstallerInfo;
-      await mutateOwnerState(owner, { kind: 'host.installer.mint', payload: { id, engines, curlInsecure: options.curlInsecure ?? null }, prepare: ctx => {
-        const current = ctx.draft.table('hosts').get(id);
-        if (!current) throw new NotFoundError('Host not found', 'host_not_found');
-        if (current.credentialLookupHash !== sha256(apiKeyPlain) || current.engines !== host.engines) throw new ConflictError('Host changed; retry installer mint', 'host_changed');
-        assertEnginesAddable(engines, parseEnginesInput(current.engines, [ENGINE_CODEX]), this.ownedFleet(ctx));
-        const patch: Partial<Host> = { updatedAt: nowIso() };
-        if (enginesChanged) patch.engines = serializeEngines(engines);
-        if (curlInsecureChanged) patch.curlInsecure = options.curlInsecure ? 1 : 0;
-        const updated = { ...current, ...patch };
-        if (enginesChanged || curlInsecureChanged) {
-          ctx.draft.upsert('hosts', updated);
-          ctx.write(async tx => tx.update(hosts).set(patch).where(eq(hosts.id, id)));
-          if (enginesChanged) ctx.write(async tx => persistAuditLog(tx, { hostId: id, action: 'admin.host.engines_added', details: JSON.stringify({ fqdn: current.fqdn, previous: serializeEngines(currentEngines), engines: serializeEngines(engines) }), createdAt: nowIso() }));
-          if (curlInsecureChanged) ctx.write(async tx => persistAuditLog(tx, { hostId: id, action: 'admin.host.curl_insecure', details: JSON.stringify({ fqdn: current.fqdn, curl_insecure: options.curlInsecure, source: 'installer_mint' }), createdAt: nowIso() }));
-        }
-        if (engines.includes(ENGINE_GROK)) new ModelDefaultsService(this.db).stageGrokDefaults(ctx);
-if (engines.includes(ENGINE_KIMI)) new ModelDefaultsService(this.db).stageKimiDefaults(ctx);
-        installer = this.stageInstaller(ctx, updated, apiKeyPlain, engines, token, additionalEngines);
-        adminAudit(ctx, 'host.installer.minted', { host_id: id, fqdn: current.fqdn, engines: serializeEngines(engines), installer_mode: installer.mode, expires_at: installer.expires_at, engines_changed: enginesChanged, curl_insecure: updated.curlInsecure === 1 }, nowIso(), id);
-        return null;
-      } });
-      host = await this.requireById(id);
-      wsPublisher.publish('host.updated', { id, fqdn: host.fqdn });
-      return { host, installer };
-    }
-
-    if (enginesChanged || curlInsecureChanged) {
+    const token = randomUUID(); let installer!: InstallerInfo;
+    await mutateOwnerState(owner, { kind: 'host.installer.mint', payload: { id, engines, curlInsecure: options.curlInsecure ?? null }, prepare: ctx => {
+      const current = ctx.draft.table('hosts').get(id);
+      if (!current) throw new NotFoundError('Host not found', 'host_not_found');
+      if (current.credentialLookupHash !== sha256Hex(apiKeyPlain) || current.engines !== host.engines) throw new ConflictError('Host changed; retry installer mint', 'host_changed');
+      assertEnginesAddable(engines, parseEnginesInput(current.engines, [ENGINE_CODEX]), this.ownedFleet(ctx));
       const patch: Partial<Host> = { updatedAt: nowIso() };
       if (enginesChanged) patch.engines = serializeEngines(engines);
       if (curlInsecureChanged) patch.curlInsecure = options.curlInsecure ? 1 : 0;
-      await this.db
-        .update(hosts)
-        .set(patch)
-        .where(eq(hosts.id, host.id));
-      host = (await this.findById(host.id))!;
-      if (enginesChanged) {
-        await this.writeLog(host.id, 'admin.host.engines_added', {
-          fqdn: host.fqdn,
-          previous: serializeEngines(currentEngines),
-          engines: serializeEngines(engines),
-        });
+      const updated = { ...current, ...patch };
+      if (enginesChanged || curlInsecureChanged) {
+        ctx.draft.upsert('hosts', updated);
+        ctx.write(async tx => tx.update(hosts).set(patch).where(eq(hosts.id, id)));
+        if (enginesChanged) ctx.write(async tx => persistAuditLog(tx, { hostId: id, action: 'admin.host.engines_added', details: JSON.stringify({ fqdn: current.fqdn, previous: serializeEngines(currentEngines), engines: serializeEngines(engines) }), createdAt: nowIso() }));
+        if (curlInsecureChanged) ctx.write(async tx => persistAuditLog(tx, { hostId: id, action: 'admin.host.curl_insecure', details: JSON.stringify({ fqdn: current.fqdn, curl_insecure: options.curlInsecure, source: 'installer_mint' }), createdAt: nowIso() }));
       }
-      if (curlInsecureChanged) {
-        await this.writeLog(host.id, 'admin.host.curl_insecure', {
-          fqdn: host.fqdn,
-          curl_insecure: options.curlInsecure,
-          source: 'installer_mint',
-        });
-      }
-    }
-
-    const installer = await this.issueInstallerToken(host, apiKeyPlain, engines, additionalEngines);
-
-    await this.events.appendAndPublish(
-      'host.installer.minted',
-      {
-        host_id: host.id,
-        fqdn: host.fqdn,
-        engines: serializeEngines(engines),
-        installer_mode: installer.mode,
-        expires_at: installer.expires_at,
-        engines_changed: enginesChanged,
-        curl_insecure: host.curlInsecure === 1,
-      },
-      {
-        hostId: host.id,
-        wsType: 'host.updated',
-        wsPayload: { id: host.id, fqdn: host.fqdn },
-      },
-    );
-
+      if (engines.includes(ENGINE_GROK)) new ModelDefaultsService(this.db).stageGrokDefaults(ctx);
+      if (engines.includes(ENGINE_KIMI)) new ModelDefaultsService(this.db).stageKimiDefaults(ctx);
+      installer = this.stageInstaller(ctx, updated, apiKeyPlain, engines, token, additionalEngines);
+      adminAudit(ctx, 'host.installer.minted', { host_id: id, fqdn: current.fqdn, engines: serializeEngines(engines), installer_mode: installer.mode, expires_at: installer.expires_at, engines_changed: enginesChanged, curl_insecure: updated.curlInsecure === 1 }, nowIso(), id);
+      return null;
+    } });
+    host = await this.requireById(id);
+    wsPublisher.publish('host.updated', { id, fqdn: host.fqdn });
     return { host, installer };
   }
 
@@ -739,87 +470,6 @@ if (engines.includes(ENGINE_KIMI)) new ModelDefaultsService(this.db).stageKimiDe
   }
 
   // ────────── Installer tokens ──────────
-
-  private async issueInstallerToken(
-    host: ManagedHost,
-    apiKeyPlain: string,
-    engines: Engine[],
-    requestedEngines?: Engine[],
-  ): Promise<InstallerInfo> {
-    const baseUrl = this.resolveInstallerBaseUrl();
-    const ttl = INSTALL_TOKEN_TTL_SECONDS_DEFAULT;
-    const expiresAt = isoOffsetSeconds(ttl);
-
-    const token = randomUUID();
-    // Schema column is CHAR(64), the legacy code stores sha256 of the token in
-    // `token` and the encrypted real token in `token_enc`.
-    const tokenHash = sha256(token);
-    const tokenEnc = sboxEncrypt(token, this.keyring);
-    const apiKeyHash = sha256(apiKeyPlain);
-    const apiKeyEnc = sboxEncrypt(apiKeyPlain, this.keyring);
-    const mode = installerModeForEngines(engines);
-    // The installer SCRIPT targets a single engine. When the operator explicitly
-    // asks to install ONE engine (the host-detail "Codex"/"Claude" buttons send
-    // [codex] / [claude]), honour that choice; otherwise default to codex-when-
-    // present. Without this, adding Claude to an existing codex host always
-    // emitted a codex installer — there was no supported way to install the
-    // second engine on a dual-engine host. `mode` still reflects the host's full
-    // engine set (the union), so the displayed label is unchanged.
-    // ...and never for an engine switched off fleet-wide: the installer route
-    // would refuse it anyway, after the operator had already copied it.
-    const fleet = await readFleetEngineState(this.db);
-    const installable = engines.filter((engine) => fleet[engine]);
-    if (requestedEngines && requestedEngines.length === 1 && !fleet[requestedEngines[0]!]) {
-      throw fleetEngineConflictError(requestedEngines[0]!);
-    }
-    if (installable.length === 0) throw fleetEngineConflictError(engines[0] ?? ENGINE_CODEX);
-    const installerEngine: Engine =
-      requestedEngines && requestedEngines.length === 1
-        ? requestedEngines[0]!
-        : installable.includes(ENGINE_CODEX)
-          ? ENGINE_CODEX
-          : installable[0]!;
-
-    // Validate and build all token material before replacing an earlier token.
-    // The host lock serializes minting against assignment changes/deletion.
-    await this.db.transaction(async (tx) => {
-      const [current] = await tx.select().from(hosts).where(eq(hosts.id, host.id)).limit(1).for('update');
-      if (!current) throw new NotFoundError('Host not found', 'host_not_found');
-      if (current.engines !== host.engines || (current.apiKeyHash || sha256(current.apiKey)) !== apiKeyHash) {
-        throw new ConflictError('Host changed; retry installer minting', 'host_changed');
-      }
-      await tx.delete(installTokens).where(eq(installTokens.hostId, host.id));
-      await tx.insert(installTokens).values({
-        token: tokenHash,
-        tokenEnc,
-        hostId: host.id,
-        apiKey: apiKeyHash,
-        apiKeyEnc,
-        fqdn: host.fqdn,
-        baseUrl,
-        engine: installerEngine,
-        expiresAt,
-        createdAt: nowIso(),
-      });
-    });
-
-    await this.writeLog(host.id, 'admin.install_token.create', {
-      fqdn: host.fqdn,
-      expires_at: expiresAt,
-      installer_mode: mode,
-      token: `${token.slice(0, 8)}…`,
-    });
-
-    const url = `${baseUrl.replace(/\/+$/, '')}/install/${token}`;
-    return {
-      token,
-      mode,
-      label: installerModeLabel(mode),
-      url,
-      command: installerCommand(url, host.curlInsecure === 1),
-      expires_at: expiresAt,
-    };
-  }
 
   private resolveInstallerBaseUrl(): string {
     const candidate = this.env.PUBLIC_BASE_URL ?? this.env.CODEX_SYNC_BASE_URL;
@@ -840,40 +490,23 @@ if (engines.includes(ENGINE_KIMI)) new ModelDefaultsService(this.db).stageKimiDe
   async delete(id: number): Promise<{ host: ManagedHost }> {
     const host = await this.requireById(id);
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      await mutateOwnerState(owner, { kind: 'host.delete', payload: { id }, prepare(ctx) {
-        const current = ctx.draft.table('hosts').get(id);
-        if (!current) throw new NotFoundError('Host not found', 'host_not_found');
-        suspendOwnedMessaging(ctx, id, 'host_inactive');
-        for (const table of ['installTokens', 'hostAuthDigests'] as const) {
-          for (const row of ctx.draft.table(table).by('hostId', id)) ctx.draft.removeRow(table, row);
-        }
-        projectHostDeletion(ctx.draft, id);
-        ctx.draft.remove('hosts', id);
-        ctx.write(async tx => persistAuditLog(tx, { hostId: null, action: 'admin.host.delete', details: JSON.stringify({ host_id: id, fqdn: current.fqdn }), createdAt: nowIso() }));
-        ctx.write(async tx => tx.delete(installTokens).where(eq(installTokens.hostId, id)));
-        ctx.write(async tx => tx.delete(hostAuthDigests).where(eq(hostAuthDigests.hostId, id)));
-        ctx.write(async tx => tx.delete(hosts).where(eq(hosts.id, id)));
-        adminAudit(ctx, 'host.deleted', { host_id: id, fqdn: current.fqdn });
-        return null;
-      } });
-      wsPublisher.publish('host.deleted', { id, fqdn: host.fqdn });
-      return { host };
-    }
-    await this.writeLog(id, 'admin.host.delete', { fqdn: host.fqdn });
-    // FK cascades take care of children where defined; explicit digest cleanup
-    // matches the legacy controller for safety.
-    await this.db.transaction(async (tx) => {
-      await suspendAgentMessagingRuntimeLocked(tx, id, 'host_inactive');
-      await tx.delete(installTokens).where(eq(installTokens.hostId, id));
-      await tx.delete(hostAuthDigests).where(eq(hostAuthDigests.hostId, id));
-      await tx.delete(hosts).where(eq(hosts.id, id));
-    });
-    await this.events.appendAndPublish(
-      'host.deleted',
-      { host_id: id, fqdn: host.fqdn },
-      { hostId: null, wsType: 'host.deleted', wsPayload: { id, fqdn: host.fqdn } },
-    );
+    await mutateOwnerState(owner, { kind: 'host.delete', payload: { id }, prepare(ctx) {
+      const current = ctx.draft.table('hosts').get(id);
+      if (!current) throw new NotFoundError('Host not found', 'host_not_found');
+      suspendOwnedMessaging(ctx, id, 'host_inactive');
+      for (const table of ['installTokens', 'hostAuthDigests'] as const) {
+        for (const row of ctx.draft.table(table).by('hostId', id)) ctx.draft.removeRow(table, row);
+      }
+      projectHostDeletion(ctx.draft, id);
+      ctx.draft.remove('hosts', id);
+      ctx.write(async tx => persistAuditLog(tx, { hostId: null, action: 'admin.host.delete', details: JSON.stringify({ host_id: id, fqdn: current.fqdn }), createdAt: nowIso() }));
+      ctx.write(async tx => tx.delete(installTokens).where(eq(installTokens.hostId, id)));
+      ctx.write(async tx => tx.delete(hostAuthDigests).where(eq(hostAuthDigests.hostId, id)));
+      ctx.write(async tx => tx.delete(hosts).where(eq(hosts.id, id)));
+      adminAudit(ctx, 'host.deleted', { host_id: id, fqdn: current.fqdn });
+      return null;
+    } });
+    wsPublisher.publish('host.deleted', { id, fqdn: host.fqdn });
     return { host };
   }
 
@@ -886,44 +519,21 @@ if (engines.includes(ENGINE_KIMI)) new ModelDefaultsService(this.db).stageKimiDe
     const host = await this.requireById(id);
     const previousIp4 = host.ip4 ?? null;
     const previousIp6 = host.ip6 ?? null;
-    if (ownerRuntimeFor(this.db)) return this.patchOwned(id, { ip4: null, ip6: null, updatedAt: nowIso() }, 'admin.host.ip_binding_released', {
+    return this.patchOwned(id, { ip4: null, ip6: null, updatedAt: nowIso() }, 'admin.host.ip_binding_released', {
       fqdn: host.fqdn,
       previous_ip4: previousIp4,
       previous_ip6: previousIp6,
     }, host);
-    await this.db
-      .update(hosts)
-      .set({ ip4: null, ip6: null, updatedAt: nowIso() })
-      .where(eq(hosts.id, id));
-    await this.writeLog(id, 'admin.host.ip_binding_released', {
-      fqdn: host.fqdn,
-      previous_ip4: previousIp4,
-      previous_ip6: previousIp6,
-    });
-    return await this.publishUpdate(id, host.fqdn, {
-      action: 'release_ip_binding',
-      previous_ip4: previousIp4,
-      previous_ip6: previousIp6,
-    });
   }
 
   // ────────── Toggles ──────────
 
   async setRoaming(id: number, allow: boolean): Promise<ManagedHost> {
     const host = await this.requireById(id);
-    if (ownerRuntimeFor(this.db)) return this.patchOwned(id, { allowRoamingIps: allow ? 1 : 0, updatedAt: nowIso() }, 'admin.host.roaming', {
+    return this.patchOwned(id, { allowRoamingIps: allow ? 1 : 0, updatedAt: nowIso() }, 'admin.host.roaming', {
       fqdn: host.fqdn,
       allow_roaming: allow,
     }, host);
-    await this.db
-      .update(hosts)
-      .set({ allowRoamingIps: allow ? 1 : 0, updatedAt: nowIso() })
-      .where(eq(hosts.id, id));
-    await this.writeLog(id, 'admin.host.roaming', {
-      fqdn: host.fqdn,
-      allow_roaming: allow,
-    });
-    return await this.publishUpdate(id, host.fqdn, { allow_roaming_ips: allow });
   }
 
   async setSecure(id: number, secure: boolean, graceMinutes?: number | null): Promise<ManagedHost> {
@@ -946,57 +556,31 @@ if (engines.includes(ENGINE_KIMI)) new ModelDefaultsService(this.db).stageKimiDe
     // Demoting a host to insecure no longer suspends Agent Messaging. Insecure
     // is not disqualifying, only window-bounded: in-flight work stays queued
     // and resumes when an operator reopens the window, or expires on its TTL.
-    if (ownerRuntimeFor(this.db)) return this.patchOwned(id, patch, 'admin.host.secure', { fqdn: host.fqdn, secure }, host);
-    await this.db.transaction(async (tx) => {
-      await tx.update(hosts).set(patch).where(eq(hosts.id, id));
-    });
-    await this.writeLog(id, 'admin.host.secure', { fqdn: host.fqdn, secure });
-    return await this.publishUpdate(id, host.fqdn, { secure });
+    return this.patchOwned(id, patch, 'admin.host.secure', { fqdn: host.fqdn, secure }, host);
   }
 
   async setVip(id: number, vip: boolean): Promise<ManagedHost> {
     const host = await this.requireById(id);
-    if (ownerRuntimeFor(this.db)) return this.patchOwned(id, { vip: vip ? 1 : 0, updatedAt: nowIso() }, 'admin.host.vip', { fqdn: host.fqdn, vip }, host);
-    await this.db
-      .update(hosts)
-      .set({ vip: vip ? 1 : 0, updatedAt: nowIso() })
-      .where(eq(hosts.id, id));
-    await this.writeLog(id, 'admin.host.vip', { fqdn: host.fqdn, vip });
-    return await this.publishUpdate(id, host.fqdn, { vip });
+    return this.patchOwned(id, { vip: vip ? 1 : 0, updatedAt: nowIso() }, 'admin.host.vip', { fqdn: host.fqdn, vip }, host);
   }
 
   async setAutoUpdateOverride(id: number, override: boolean | null): Promise<ManagedHost> {
     const host = await this.requireById(id);
     const value = override === null ? null : override ? 1 : 0;
-    if (ownerRuntimeFor(this.db)) return this.patchOwned(id, { autoUpdateOverride: value, updatedAt: nowIso() }, 'admin.host.auto_update', { fqdn: host.fqdn, override }, host);
-    await this.db
-      .update(hosts)
-      .set({ autoUpdateOverride: value, updatedAt: nowIso() })
-      .where(eq(hosts.id, id));
-    await this.writeLog(id, 'admin.host.auto_update', { fqdn: host.fqdn, override });
-    return await this.publishUpdate(id, host.fqdn, { auto_update_override: override });
+    return this.patchOwned(id, { autoUpdateOverride: value, updatedAt: nowIso() }, 'admin.host.auto_update', { fqdn: host.fqdn, override }, host);
   }
 
   async setCurlInsecure(id: number, allow: boolean): Promise<ManagedHost> {
     const host = await this.requireById(id);
-    if (ownerRuntimeFor(this.db)) return this.patchOwned(id, { curlInsecure: allow ? 1 : 0, updatedAt: nowIso() }, 'admin.host.curl_insecure', {
+    return this.patchOwned(id, { curlInsecure: allow ? 1 : 0, updatedAt: nowIso() }, 'admin.host.curl_insecure', {
       fqdn: host.fqdn,
       curl_insecure: allow,
     }, host);
-    await this.db
-      .update(hosts)
-      .set({ curlInsecure: allow ? 1 : 0, updatedAt: nowIso() })
-      .where(eq(hosts.id, id));
-    await this.writeLog(id, 'admin.host.curl_insecure', {
-      fqdn: host.fqdn,
-      curl_insecure: allow,
-    });
-    return await this.publishUpdate(id, host.fqdn, { curl_insecure: allow });
   }
 
   async setBrowserOsMcp(id: number, enabled: boolean): Promise<ManagedHost> {
     const host = await this.requireById(id);
-    if (ownerRuntimeFor(this.db)) return this.patchOwned(id, {
+    return this.patchOwned(id, {
         browserosMcpEnabled: enabled ? 1 : 0,
         configVersion: Number(host.configVersion ?? 0) + 1,
         updatedAt: nowIso(),
@@ -1004,19 +588,6 @@ if (engines.includes(ENGINE_KIMI)) new ModelDefaultsService(this.db).stageKimiDe
       fqdn: host.fqdn,
       browseros_mcp_enabled: enabled,
     }, host);
-    await this.db
-      .update(hosts)
-      .set({
-        browserosMcpEnabled: enabled ? 1 : 0,
-        configVersion: Number(host.configVersion ?? 0) + 1,
-        updatedAt: nowIso(),
-      })
-      .where(eq(hosts.id, id));
-    await this.writeLog(id, 'admin.host.browseros_mcp', {
-      fqdn: host.fqdn,
-      browseros_mcp_enabled: enabled,
-    });
-    return await this.publishUpdate(id, host.fqdn, { browseros_mcp_enabled: enabled });
   }
 
   async setEngines(id: number, enginesIn: Engine[]): Promise<ManagedHost> {
@@ -1036,69 +607,34 @@ if (engines.includes(ENGINE_KIMI)) {
     }
     const disabled = ENGINES.filter((engine) => !engines.includes(engine));
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      await mutateOwnerState(owner, { kind: 'host.engines.set', payload: { id, engines }, prepare: ctx => {
-        const current = ctx.draft.table('hosts').get(id);
-        if (!current) throw new NotFoundError('Host not found', 'host_not_found');
-        previous = serializeEngines(parseEnginesInput(current.engines, [ENGINE_CODEX]));
-        assertEnginesAddable(engines, parseEnginesInput(current.engines, [ENGINE_CODEX]), this.ownedFleet(ctx));
-        if (disabled.length) suspendOwnedMessaging(ctx, id, 'engine_disabled', disabled);
-        if (previous !== next) {
-          for (const row of ctx.draft.table('installTokens').by('hostId', id)) ctx.draft.removeRow('installTokens', row);
-          const patch = { engines: next, updatedAt: nowIso() };
-          ctx.draft.upsert('hosts', { ...current, ...patch });
-          ctx.write(async tx => tx.delete(installTokens).where(eq(installTokens.hostId, id)));
-          ctx.write(async tx => tx.update(hosts).set(patch).where(eq(hosts.id, id)));
-          ctx.write(async tx => persistAuditLog(tx, { hostId: id, action: 'admin.host.engines', details: JSON.stringify({ fqdn: current.fqdn, previous, engines: next }), createdAt: nowIso() }));
-        }
-        adminAudit(ctx, 'host.updated', { host_id: id, fqdn: current.fqdn, previous_engines: previous, engines: next }, nowIso(), id);
-        return null;
-      } });
-      wsPublisher.publish('host.updated', { id, fqdn: host.fqdn });
-      return this.requireById(id);
-    }
-    await this.db.transaction(async (tx) => {
-      const [current] = await tx.select().from(hosts).where(eq(hosts.id, id)).limit(1).for('update');
+    await mutateOwnerState(owner, { kind: 'host.engines.set', payload: { id, engines }, prepare: ctx => {
+      const current = ctx.draft.table('hosts').get(id);
       if (!current) throw new NotFoundError('Host not found', 'host_not_found');
       previous = serializeEngines(parseEnginesInput(current.engines, [ENGINE_CODEX]));
-      assertEnginesAddable(engines, parseEnginesInput(current.engines, [ENGINE_CODEX]), await readFleetEngineState(tx));
-      if (disabled.length > 0) {
-        await suspendAgentMessagingRuntimeLocked(tx, id, 'engine_disabled', disabled);
+      assertEnginesAddable(engines, parseEnginesInput(current.engines, [ENGINE_CODEX]), this.ownedFleet(ctx));
+      if (disabled.length) suspendOwnedMessaging(ctx, id, 'engine_disabled', disabled);
+      if (previous !== next) {
+        for (const row of ctx.draft.table('installTokens').by('hostId', id)) ctx.draft.removeRow('installTokens', row);
+        const patch = { engines: next, updatedAt: nowIso() };
+        ctx.draft.upsert('hosts', { ...current, ...patch });
+        ctx.write(async tx => tx.delete(installTokens).where(eq(installTokens.hostId, id)));
+        ctx.write(async tx => tx.update(hosts).set(patch).where(eq(hosts.id, id)));
+        ctx.write(async tx => persistAuditLog(tx, { hostId: id, action: 'admin.host.engines', details: JSON.stringify({ fqdn: current.fqdn, previous, engines: next }), createdAt: nowIso() }));
       }
-      if (next !== previous) {
-        await tx.delete(installTokens).where(eq(installTokens.hostId, id));
-        await tx
-          .update(hosts)
-          .set({ engines: next, updatedAt: nowIso() })
-          .where(eq(hosts.id, id));
-      }
-    });
-    if (next !== previous) {
-      await this.writeLog(id, 'admin.host.engines', {
-        fqdn: host.fqdn,
-        previous,
-        engines: next,
-      });
-    }
-    return await this.publishUpdate(id, host.fqdn, {
-      previous_engines: previous,
-      engines: next,
-    });
+      adminAudit(ctx, 'host.updated', { host_id: id, fqdn: current.fqdn, previous_engines: previous, engines: next }, nowIso(), id);
+      return null;
+    } });
+    wsPublisher.publish('host.updated', { id, fqdn: host.fqdn });
+    return this.requireById(id);
   }
 
   async setReverseDnsMode(id: number, mode: ReverseDnsModeInput): Promise<ManagedHost> {
     const host = await this.requireById(id);
     const value = modeStringToTinyint(mode);
-    if (ownerRuntimeFor(this.db)) return this.patchOwned(id, { reverseDnsMode: value, updatedAt: nowIso() }, 'admin.host.reverse_dns', {
+    return this.patchOwned(id, { reverseDnsMode: value, updatedAt: nowIso() }, 'admin.host.reverse_dns', {
       fqdn: host.fqdn,
       reverse_dns_mode: mode,
     }, host);
-    await this.db.update(hosts).set({ reverseDnsMode: value, updatedAt: nowIso() }).where(eq(hosts.id, id));
-    await this.writeLog(id, 'admin.host.reverse_dns', {
-      fqdn: host.fqdn,
-      reverse_dns_mode: mode,
-    });
-    return await this.publishUpdate(id, host.fqdn, { reverse_dns_mode: mode });
   }
 
   // ────────── Overrides (model / codex / claude / agents) ──────────
@@ -1189,7 +725,7 @@ if (payload.kimi_reasoning_effort_override !== undefined) {
       if (value && !effort) throw new ValidationError('Unsupported Kimi reasoning effort override', { param: 'kimi_reasoning_effort_override' });
       patch.kimiReasoningEffortOverride = effort;
     }
-    if (ownerRuntimeFor(this.db)) return this.patchOwned(id, patch, 'admin.host.model_overrides', {
+    return this.patchOwned(id, patch, 'admin.host.model_overrides', {
       fqdn: host.fqdn,
       model_override: patch.modelOverride ?? host.modelOverride ?? null,
       reasoning_effort_override: patch.reasoningEffortOverride ?? host.reasoningEffortOverride ?? null,
@@ -1199,18 +735,6 @@ if (payload.kimi_reasoning_effort_override !== undefined) {
       ...(payload.grok_reasoning_effort_override !== undefined ? { grok_reasoning_effort_override: patch.grokReasoningEffortOverride } : {}),
       ...(payload.kimi_reasoning_effort_override !== undefined ? { kimi_reasoning_effort_override: patch.kimiReasoningEffortOverride } : {}),
     }, host);
-    await this.db.update(hosts).set(patch).where(eq(hosts.id, id));
-    await this.writeLog(id, 'admin.host.model_overrides', {
-      fqdn: host.fqdn,
-      model_override: patch.modelOverride ?? host.modelOverride ?? null,
-      reasoning_effort_override: patch.reasoningEffortOverride ?? host.reasoningEffortOverride ?? null,
-      ...(payload.includeClaudeOverride ? { claude_model_override: patch.claudeModelOverride ?? null } : {}),
-      ...(payload.grok_model_override !== undefined ? { grok_model_override: patch.grokModelOverride } : {}),
-      ...(payload.kimi_model_override !== undefined ? { kimi_model_override: patch.kimiModelOverride } : {}),
-      ...(payload.grok_reasoning_effort_override !== undefined ? { grok_reasoning_effort_override: patch.grokReasoningEffortOverride } : {}),
-      ...(payload.kimi_reasoning_effort_override !== undefined ? { kimi_reasoning_effort_override: patch.kimiReasoningEffortOverride } : {}),
-    });
-    return await this.publishUpdate(id, host.fqdn, { model_overrides_changed: true });
   }
 
   async setCodexVersionOverride(id: number, selection: string | null): Promise<ManagedHost> {
@@ -1227,19 +751,10 @@ if (payload.kimi_reasoning_effort_override !== undefined) {
       // get a config.toml its CLI refuses.
       stored = coerceCodexVersionToMinimum(normalized);
     }
-    if (ownerRuntimeFor(this.db)) return this.patchOwned(id, { clientVersionOverride: stored, updatedAt: nowIso() }, 'admin.host.client_version_override', {
+    return this.patchOwned(id, { clientVersionOverride: stored, updatedAt: nowIso() }, 'admin.host.client_version_override', {
       fqdn: host.fqdn,
       client_version_override: stored,
     }, host);
-    await this.db
-      .update(hosts)
-      .set({ clientVersionOverride: stored, updatedAt: nowIso() })
-      .where(eq(hosts.id, id));
-    await this.writeLog(id, 'admin.host.client_version_override', {
-      fqdn: host.fqdn,
-      client_version_override: stored,
-    });
-    return await this.publishUpdate(id, host.fqdn, { client_version_override: stored });
   }
 
   async setClaudeVersionOverride(id: number, selection: string | null): Promise<ManagedHost> {
@@ -1254,21 +769,10 @@ if (payload.kimi_reasoning_effort_override !== undefined) {
       }
       stored = normalized;
     }
-    if (ownerRuntimeFor(this.db)) return this.patchOwned(id, { claudeClientVersionOverride: stored, updatedAt: nowIso() }, 'admin.host.claude_client_version_override', {
+    return this.patchOwned(id, { claudeClientVersionOverride: stored, updatedAt: nowIso() }, 'admin.host.claude_client_version_override', {
       fqdn: host.fqdn,
       claude_client_version_override: stored,
     }, host);
-    await this.db
-      .update(hosts)
-      .set({ claudeClientVersionOverride: stored, updatedAt: nowIso() })
-      .where(eq(hosts.id, id));
-    await this.writeLog(id, 'admin.host.claude_client_version_override', {
-      fqdn: host.fqdn,
-      claude_client_version_override: stored,
-    });
-    return await this.publishUpdate(id, host.fqdn, {
-      claude_client_version_override: stored,
-    });
   }
 
   async setGrokVersionOverride(id: number, selection: string | null): Promise<ManagedHost> {
@@ -1276,20 +780,14 @@ if (payload.kimi_reasoning_effort_override !== undefined) {
     const stored = selection === null ? null : normalizeSemver(selection);
     if (stored !== null && !isSemanticVersion(stored)) throw new ValidationError(`selection must be a semantic version like ${GROK_MIN_CLIENT_VERSION}`, { param: 'selection' });
     if (stored !== null && !isSupportedGrokVersion(stored)) throw new ValidationError(`Grok requires version ${GROK_MIN_CLIENT_VERSION} or later`, { param: 'selection' });
-    if (ownerRuntimeFor(this.db)) return this.patchOwned(id, { grokClientVersionOverride: stored, updatedAt: nowIso() }, 'admin.host.grok_client_version_override', { fqdn: host.fqdn, grok_client_version_override: stored }, host);
-    await this.db.update(hosts).set({ grokClientVersionOverride: stored, updatedAt: nowIso() }).where(eq(hosts.id, id));
-    await this.writeLog(id, 'admin.host.grok_client_version_override', { fqdn: host.fqdn, grok_client_version_override: stored });
-    return this.publishUpdate(id, host.fqdn, { grok_client_version_override: stored });
+    return this.patchOwned(id, { grokClientVersionOverride: stored, updatedAt: nowIso() }, 'admin.host.grok_client_version_override', { fqdn: host.fqdn, grok_client_version_override: stored }, host);
   }
 async setKimiVersionOverride(id: number, selection: string | null): Promise<ManagedHost> {
     const host = await this.requireById(id);
     const stored = selection === null ? null : normalizeSemver(selection);
     if (stored !== null && !isSemanticVersion(stored)) throw new ValidationError(`selection must be a semantic version like ${KIMI_MIN_CLIENT_VERSION}`, { param: 'selection' });
     if (stored !== null && !isSupportedKimiVersion(stored)) throw new ValidationError(`Kimi requires version ${KIMI_MIN_CLIENT_VERSION} or later`, { param: 'selection' });
-    if (ownerRuntimeFor(this.db)) return this.patchOwned(id, { kimiClientVersionOverride: stored, updatedAt: nowIso() }, 'admin.host.kimi_client_version_override', { fqdn: host.fqdn, kimi_client_version_override: stored }, host);
-    await this.db.update(hosts).set({ kimiClientVersionOverride: stored, updatedAt: nowIso() }).where(eq(hosts.id, id));
-    await this.writeLog(id, 'admin.host.kimi_client_version_override', { fqdn: host.fqdn, kimi_client_version_override: stored });
-    return this.publishUpdate(id, host.fqdn, { kimi_client_version_override: stored });
+    return this.patchOwned(id, { kimiClientVersionOverride: stored, updatedAt: nowIso() }, 'admin.host.kimi_client_version_override', { fqdn: host.fqdn, kimi_client_version_override: stored }, host);
   }
 
   async setAgentsDocumentOverride(id: number, selection: string | number | null): Promise<ManagedHost> {
@@ -1304,19 +802,10 @@ async setKimiVersionOverride(id: number, selection: string | null): Promise<Mana
       }
       stored = num;
     }
-    if (ownerRuntimeFor(this.db)) return this.patchOwned(id, { agentsDocumentIdOverride: stored, updatedAt: nowIso() }, 'admin.host.agents_version_override', {
+    return this.patchOwned(id, { agentsDocumentIdOverride: stored, updatedAt: nowIso() }, 'admin.host.agents_version_override', {
       fqdn: host.fqdn,
       agents_document_id_override: stored,
     }, host);
-    await this.db
-      .update(hosts)
-      .set({ agentsDocumentIdOverride: stored, updatedAt: nowIso() })
-      .where(eq(hosts.id, id));
-    await this.writeLog(id, 'admin.host.agents_version_override', {
-      fqdn: host.fqdn,
-      agents_document_id_override: stored,
-    });
-    return await this.publishUpdate(id, host.fqdn, { agents_document_id_override: stored });
   }
 
   /**
@@ -1331,11 +820,7 @@ async setKimiVersionOverride(id: number, selection: string | null): Promise<Mana
     const details = stored === null
       ? { fqdn: host.fqdn, cleared: true }
       : { fqdn: host.fqdn, agents_extra_bytes: summary.size_bytes, agents_extra_sha256: summary.sha256 };
-    if (ownerRuntimeFor(this.db)) return this.patchOwned(id, { agentsExtra: stored, updatedAt: nowIso() }, 'admin.host.agents_extra', details, host);
-    await this.db.update(hosts).set({ agentsExtra: stored, updatedAt: nowIso() }).where(eq(hosts.id, id));
-    await this.writeLog(id, 'admin.host.agents_extra', details);
-    const { fqdn: _fqdn, ...payload } = details;
-    return await this.publishUpdate(id, host.fqdn, payload);
+    return this.patchOwned(id, { agentsExtra: stored, updatedAt: nowIso() }, 'admin.host.agents_extra', details, host);
   }
 
   /**
@@ -1348,22 +833,7 @@ async setKimiVersionOverride(id: number, selection: string | null): Promise<Mana
     const scope = normalizeSecretScope(raw, 'scope');
     const stored = scope === null ? null : [...scope];
     const details = { fqdn: host.fqdn, secret_scope: stored };
-    if (ownerRuntimeFor(this.db))
-      return this.patchOwned(id, { secretScope: stored, updatedAt: nowIso() }, 'admin.host.secret_scope', details, host);
-    await this.db.update(hosts).set({ secretScope: stored, updatedAt: nowIso() }).where(eq(hosts.id, id));
-    await this.writeLog(id, 'admin.host.secret_scope', details);
-    return await this.publishUpdate(id, host.fqdn, { secret_scope: stored });
+    return this.patchOwned(id, { secretScope: stored, updatedAt: nowIso() }, 'admin.host.secret_scope', details, host);
   }
 
-  // ────────── Helper ──────────
-
-  private async publishUpdate(id: number, fqdn: string, payload: Record<string, unknown>): Promise<ManagedHost> {
-    const fresh = (await this.findById(id))!;
-    await this.events.appendAndPublish(
-      'host.updated',
-      { host_id: id, fqdn, ...payload },
-      { hostId: id, wsType: 'host.updated', wsPayload: { id, fqdn } },
-    );
-    return fresh;
-  }
 }

@@ -13,7 +13,6 @@ import { AgentRoomChat } from '../../src/services/agent-room-chat/index.js';
 import { createWorkflowCollaboration } from '../../src/services/agent-messaging/workflows.js';
 import { createWorkflowsService, registerWorkflowBridgeRoutes } from '../../src/routes/agent-messaging/workflows.js';
 import type { RouteContext } from '../../src/routes/index.js';
-import { assertWorkflowAttachmentWrite } from '../../src/services/workflow-run-group.js';
 import { SettingsService } from '../../src/services/settings.js';
 import { ApiError } from '../../src/http/errors.js';
 import { McpToolsRegistry } from '../../src/services/mcp-tools.js';
@@ -22,7 +21,11 @@ import type { WorkflowActor } from '../../src/services/workflows/contract.js';
 import { decrypt } from '../../src/security/secret-box.js';
 import { getTestDb } from '../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../helpers/test-keyring.js';
-import { markPersistentHost, persistRelayUsers } from '../helpers/persistent-host.js';
+import { connectNative, removeHost } from '../helpers/native-session.js';
+import { markPersistentHost } from '../helpers/persistent-host.js';
+import { sqlOwner, type SqlOwner } from '../helpers/test-owner.js';
+import { workflowInsert, workflowState, workflowPatch, workflowTransaction } from '../../src/services/workflows/owner.js';
+import type { WorkflowTx } from '../../src/services/workflows/contract.js';
 
 const handle = await getTestDb();
 describe.skipIf(!handle)('workflow collaboration transport with MySQL', { timeout: 120000 }, () => {
@@ -30,32 +33,45 @@ describe.skipIf(!handle)('workflow collaboration transport with MySQL', { timeou
   const runId = randomUUID(), admin = { adminId: 8675309, name: 'Workflow operator' };
   const peers: { hostId: number; sessionId: string; token: string; addressId: string; actor: WorkflowActor }[] = [];
   const bridgeRuns: string[] = [], workflowIds: string[] = [];
-  let bus: AgentMessagingService, chat: AgentRoomChat, collaboration: ReturnType<typeof createWorkflowCollaboration>, root: string, groupId: string;
+  let control: SqlOwner, bus: AgentMessagingService, chat: AgentRoomChat, collaboration: ReturnType<typeof createWorkflowCollaboration>, root: string, groupId: string;
   const roomActor = (i: number) => ({ sessionId: peers[i]!.sessionId, token: peers[i]!.token });
+  const refused = { status: 403, message: 'Workflow participant binding required' };
   const active = () => peers.slice(0, 3).map(p => p.actor);
-  const txn = <T>(fn: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<T>) => db.transaction(async tx => { await collaboration.lock(tx, peers[0]!.actor); return fn(tx); });
+  /** One owner command of a run, as the workflow service issues it. */
+  const txn = <T>(fn: (tx: WorkflowTx) => Promise<T>) => workflowTransaction<T>(control.db, 'transport_test', {}, async tx => { await collaboration.lock(tx, peers[0]!.actor); return (await fn(tx)) ?? (null as T); });
+  /** Changes rows outside the services; the owner reads them as after a restart. */
+  const store = async (write: PromiseLike<unknown>) => { await write; await control.sync(); };
+  const patchMember = async (tx: WorkflowTx, addressId: string, status: string) => {
+    const [row] = await db.select().from(workflowRunMembers).where(and(eq(workflowRunMembers.runId, runId), eq(workflowRunMembers.agentAddressId, addressId)));
+    await workflowPatch(tx, 'workflowRunMembers', row!.id, { status });
+  };
   beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), 'workflow-transport-'));
     await runMigrations(handle!.pool);
     const env = { ...loadTestEnv(), DATA_ROOT: root };
-    bus = persistRelayUsers(db, new AgentMessagingService(db, env, testKeyring()));
+    control = await sqlOwner(db);
+    await new SettingsService(control.db).setFlag('workflows_enabled', true);
+    bus = new AgentMessagingService(control.db, env, testKeyring());
     await bus.setEnabled(true);
-    chat = new AgentRoomChat(db, env, testKeyring(), bus);
+    chat = new AgentRoomChat(control.db, env, testKeyring(), bus);
     collaboration = createWorkflowCollaboration(bus, 'https://workflow.example');
     for (const [index, engine] of ['codex', 'claude', 'grok', 'kimi', 'codex'].entries()) {
       const now = new Date().toISOString(), fqdn = `ztest-workflow-transport-${index}.example`;
-      await db.execute(sql`INSERT INTO hosts (fqdn,api_key,status,secure,engines,wrapper_version,agent_messaging_enabled,created_at,updated_at) VALUES (${fqdn},${randomBytes(32).toString('hex')},'active',1,${engine},'0.9.111',1,${now},${now})`);
+      await db.execute(sql`INSERT INTO hosts (fqdn,api_key,status,secure,engines,wrapper_version,created_at,updated_at) VALUES (${fqdn},${randomBytes(32).toString('hex')},'active',1,${engine},'0.9.111',${now},${now})`);
       const host = (await db.select().from(hosts).where(eq(hosts.fqdn, fqdn)))[0]!;
       await markPersistentHost(db, host.id);
+      await control.sync();
       const sessionId = randomUUID(), token = randomBytes(32).toString('base64url');
       const registered = await bus.registerSession(host, { engine: engine as 'codex' | 'claude' | 'grok' | 'kimi', username: 'workflow-test', cwd: `/tmp/workflow-${index}`, sessionId, bridgeToken: token, invocationKind: 'interactive', adapterProtocol: 'workflow-test-v1', adapterCapabilities: { workflow_protocol_version: 2, shared_room_chat_version: 1, execution_contract_version: 2 } });
       const addressId = String((registered.address as { id: string }).id);
-      const actor = await db.transaction(tx => collaboration.resolveTarget(tx, addressId));
+      const actor = await workflowTransaction(control.db, 'transport_test', {}, tx => collaboration.resolveTarget(tx, addressId));
+      await connectNative(control, sessionId);
       peers.push({ hostId: host.id, sessionId, token, addressId, actor });
     }
     const now = new Date().toISOString();
     await db.insert(workflowRuns).values({ id: runId, workflowId: randomUUID(), workflowVersionId: randomUUID(), workflowVersion: 1, workflowSha256: '0'.repeat(64), title: 'Transport acceptance', inputs: {}, status: 'running', actor: { ...peers[0]!.actor }, createdAt: now, updatedAt: now });
     for (const p of peers.slice(0, 3)) await db.insert(workflowRunMembers).values({ id: randomUUID(), runId, agentAddressId: p.addressId, sessionId: p.sessionId, bindingGeneration: p.actor.binding_generation!, status: 'active', actor: { ...p.actor }, createdAt: now, updatedAt: now });
+    await control.sync();
   });
   afterAll(async () => {
     const moreRooms = bridgeRuns.length ? await db.select({ id: workflowRuns.communicationGroupId }).from(workflowRuns).where(inArray(workflowRuns.id, bridgeRuns)) : [];
@@ -77,14 +93,8 @@ describe.skipIf(!handle)('workflow collaboration transport with MySQL', { timeou
     }
     await db.delete(workflowRunMembers).where(eq(workflowRunMembers.runId, runId));
     await db.delete(workflowRuns).where(eq(workflowRuns.id, runId));
-    const ids = peers.map(p => p.addressId), hostIds = peers.map(p => p.hostId);
-    if (ids.length) {
-      await db.delete(agentBusMessages).where(inArray(agentBusMessages.targetAddressId, ids));
-      await db.execute(sql`DELETE FROM agent_bus_conversations WHERE address_b_id IN (${sql.join(ids.map(id => sql`${id}`), sql`, `)})`);
-      await db.delete(agentSessions).where(inArray(agentSessions.hostId, hostIds));
-      await db.delete(agentBusAddresses).where(inArray(agentBusAddresses.id, ids));
-      await db.delete(hosts).where(inArray(hosts.id, hostIds));
-    }
+    control?.close();
+    for (const p of peers) await removeHost(db, p.hostId);
     if (root) await rm(root, { recursive: true, force: true });
     await handle?.pool.end();
   });
@@ -101,9 +111,9 @@ describe.skipIf(!handle)('workflow collaboration transport with MySQL', { timeou
   it('creates exactly one managed group for concurrent second/third accepts and synchronizes members', async () => {
     expect(await txn(tx => collaboration.syncGroup(tx, { run_id: runId, group_id: null, members: active().slice(0, 1), closed: false }))).toBeNull();
     const sync = () => txn(async tx => {
-      const [run] = await tx.select().from(workflowRuns).where(eq(workflowRuns.id, runId)).for('update');
+      const run = workflowState()!.table('workflowRuns').get(runId);
       const group = await collaboration.syncGroup(tx, { run_id: runId, group_id: run!.communicationGroupId, members: active(), closed: false });
-      await tx.update(workflowRuns).set({ communicationGroupId: group!.group_id, communication: group }).where(eq(workflowRuns.id, runId));
+      await workflowPatch(tx, 'workflowRuns', runId, { communicationGroupId: group!.group_id, communication: { ...group! } });
       return group!;
     });
     const [a, b] = await Promise.all([sync(), sync()]);
@@ -118,10 +128,10 @@ describe.skipIf(!handle)('workflow collaboration transport with MySQL', { timeou
     await expect(bus.unsubscribe(peers[0]!.sessionId, peers[0]!.token, topic)).rejects.toMatchObject({ code: 'workflow_group_managed' });
     await expect(bus.deleteAdminGroup(`workflow-run-${runId}`)).rejects.toMatchObject({ code: 'workflow_group_managed' });
     await expect(chat.manage(admin, { client_request_id: randomUUID(), room_id: groupId, action: 'invite', address_id: peers[3]!.addressId })).rejects.toMatchObject({ code: 'workflow_group_managed' });
-    await db.insert(agentBusSubscriptions).values({ id: randomUUID(), topic, subscriberAddressId: peers[3]!.addressId, createdAt: new Date().toISOString() });
-    await expect(chat.read(roomActor(3), { room_id: groupId })).rejects.toMatchObject({ code: 'workflow_member_required' });
-    await expect(chat.access(roomActor(3), groupId, true)).rejects.toMatchObject({ code: 'workflow_member_required' });
-    await db.delete(agentBusSubscriptions).where(and(eq(agentBusSubscriptions.topic, topic), eq(agentBusSubscriptions.subscriberAddressId, peers[3]!.addressId)));
+    await store(db.insert(agentBusSubscriptions).values({ id: randomUUID(), topic, subscriberAddressId: peers[3]!.addressId, createdAt: new Date().toISOString() }));
+    await expect(chat.read(roomActor(3), { room_id: groupId })).rejects.toMatchObject(refused);
+    await expect(chat.access(roomActor(3), groupId, true)).rejects.toMatchObject(refused);
+    await store(db.delete(agentBusSubscriptions).where(and(eq(agentBusSubscriptions.topic, topic), eq(agentBusSubscriptions.subscriberAddressId, peers[3]!.addressId))));
   });
   it('delivers targeted participant questions and keeps replies passive without ping-pong', async () => {
     const question = await chat.send(roomActor(0), { client_request_id: randomUUID(), room_id: groupId, content: 'What did host B observe?', recipients: [peers[1]!.addressId] });
@@ -136,45 +146,40 @@ describe.skipIf(!handle)('workflow collaboration transport with MySQL', { timeou
     await expect(chat.send(roomActor(0), { client_request_id: randomUUID(), room_id: groupId, content: 'self', recipients: [peers[0]!.addressId] })).rejects.toThrow('other participants');
     await expect(chat.send(roomActor(0), { client_request_id: randomUUID(), room_id: groupId, content: 'all', ask_all: true })).rejects.toThrow('Only an operator');
   });
-  it('refreshes attachment access after a completed run under MySQL repeatable-read', async () => {
-    const owner = (await chat.access(roomActor(0), groupId, true)).owner;
-    let ready!: () => void, proceed!: () => void;
-    const observed = new Promise<void>(resolve => { ready = resolve; });
-    const continueWrite = new Promise<void>(resolve => { proceed = resolve; });
-    const staleWrite = db.transaction(async tx => {
-      const [before] = await tx.select().from(workflowRuns).where(eq(workflowRuns.id, runId));
-      expect(before!.status).toBe('running'); ready();
-      await continueWrite;
-      await assertWorkflowAttachmentWrite(tx, groupId, owner);
-    });
-    await observed;
-    await txn(tx => tx.update(workflowRuns).set({ status: 'completed' }).where(eq(workflowRuns.id, runId)));
-    proceed();
-    await expect(staleWrite).rejects.toMatchObject({ code: 'workflow_group_closed' });
-    await txn(tx => tx.update(workflowRuns).set({ status: 'running' }).where(eq(workflowRuns.id, runId)));
+  it('refuses the rest of an upload once its run completed', async () => {
+    const { owner } = await chat.access(roomActor(0), groupId, true), id = randomUUID();
+    await chat.attachments.create(groupId, owner, { id, name: 'half.txt', mime_type: 'text/plain', size_bytes: 4 });
+    await txn(tx => workflowPatch(tx, 'workflowRuns', runId, { status: 'completed' }));
+    await expect(chat.attachments.put(groupId, owner, id, 0, Buffer.from('test').toString('base64'))).rejects.toMatchObject({ code: 'workflow_group_closed' });
+    await txn(tx => workflowPatch(tx, 'workflowRuns', runId, { status: 'running' }));
+    await chat.attachments.put(groupId, owner, id, 0, Buffer.from('test').toString('base64'));
+    await txn(tx => workflowPatch(tx, 'workflowRuns', runId, { status: 'completed' }));
+    await expect(chat.attachments.seal(groupId, owner, id)).rejects.toMatchObject({ code: 'workflow_group_closed' });
+    await txn(tx => workflowPatch(tx, 'workflowRuns', runId, { status: 'running' }));
   });
   it('rolls back membership and group changes when a participant subscription limit is reached', async () => {
     const peer = peers[3]!, reserved = Array.from({ length: 64 }, () => ({ id: randomUUID(), topic: `agent:${randomUUID()}`, subscriberAddressId: peer.addressId, createdAt: new Date().toISOString() }));
-    await db.insert(agentBusSubscriptions).values(reserved);
+    await store(db.insert(agentBusSubscriptions).values(reserved));
     try {
       await expect(txn(async tx => {
         const now = new Date().toISOString();
-        await tx.insert(workflowRunMembers).values({ id: randomUUID(), runId, agentAddressId: peer.addressId, sessionId: peer.sessionId, bindingGeneration: peer.actor.binding_generation!, status: 'active', actor: { ...peer.actor }, createdAt: now, updatedAt: now });
+        await workflowInsert(tx, 'workflowRunMembers', { id: randomUUID(), runId, agentAddressId: peer.addressId, sessionId: peer.sessionId, bindingGeneration: peer.actor.binding_generation!, status: 'active', actor: { ...peer.actor }, createdAt: now, updatedAt: now });
         await collaboration.syncGroup(tx, { run_id: runId, group_id: groupId, members: peers.map(p => p.actor), closed: false });
       })).rejects.toMatchObject({ code: 'agent_messaging_subscription_limit' });
       expect(await db.select().from(workflowRunMembers).where(and(eq(workflowRunMembers.runId, runId), eq(workflowRunMembers.agentAddressId, peer.addressId)))).toHaveLength(0);
       expect(await db.select().from(agentBusSubscriptions).where(eq(agentBusSubscriptions.topic, `group:workflow-run-${runId}`))).toHaveLength(3);
-    } finally { await db.delete(agentBusSubscriptions).where(inArray(agentBusSubscriptions.id, reserved.map(r => r.id))); }
+      expect(control.runtime.state.snapshot().table('workflowRunMembers').by('agentAddressId', peer.addressId)).toHaveLength(0);
+    } finally { await store(db.delete(agentBusSubscriptions).where(inArray(agentBusSubscriptions.id, reserved.map(r => r.id)))); }
   });
   it('fences stale run chat bindings even when the native session ID stays the same', async () => {
-    await db.update(agentBusAddresses).set({ bindingGeneration: peers[0]!.actor.binding_generation! + 1 }).where(eq(agentBusAddresses.id, peers[0]!.addressId));
+    await store(db.update(agentBusAddresses).set({ bindingGeneration: peers[0]!.actor.binding_generation! + 1 }).where(eq(agentBusAddresses.id, peers[0]!.addressId)));
     try {
-      await expect(chat.send(roomActor(0), { client_request_id: randomUUID(), room_id: groupId, content: 'stale' })).rejects.toMatchObject({ code: 'workflow_member_required' });
+      await expect(chat.send(roomActor(0), { client_request_id: randomUUID(), room_id: groupId, content: 'stale' })).rejects.toMatchObject({ status: 403, message: 'Agent binding changed' });
       await expect(chat.send(roomActor(1), { client_request_id: randomUUID(), room_id: groupId, content: 'stale recipient', recipients: [peers[0]!.addressId] })).rejects.toThrow('active participants');
-    } finally { await db.update(agentBusAddresses).set({ bindingGeneration: peers[0]!.actor.binding_generation! }).where(eq(agentBusAddresses.id, peers[0]!.addressId)); }
+    } finally { await store(db.update(agentBusAddresses).set({ bindingGeneration: peers[0]!.actor.binding_generation! }).where(eq(agentBusAddresses.id, peers[0]!.addressId))); }
   });
   it('cancels across three recipients with stable distinct IDs and tolerates an unavailable member', async () => {
-    await db.update(agentSessions).set({ endedAt: new Date().toISOString() }).where(eq(agentSessions.id, peers[3]!.sessionId));
+    await store(db.update(agentSessions).set({ endedAt: new Date().toISOString() }).where(eq(agentSessions.id, peers[3]!.sessionId)));
     const input = { actor: { kind: 'admin' as const, id: '42' }, run_id: runId, members: peers.map(p => p.actor), reason: 'Stop new work', client_request_id: randomUUID() };
     const receipts = await txn(tx => collaboration.notifyCancel!(tx, input));
     expect(receipts).toMatchObject({ deliveries: expect.any(Array), skipped: expect.any(Array) });
@@ -186,11 +191,10 @@ describe.skipIf(!handle)('workflow collaboration transport with MySQL', { timeou
   it('uses authenticated bridge actors for A→B→C invites, replays lost ACKs and serves the read-only catalog', async () => {
     const app = Fastify();
     app.setErrorHandler((error, _req, reply) => reply.code(error instanceof ApiError ? error.status : error instanceof ZodError ? 422 : 500).send({ code: error instanceof ApiError ? error.code : 'validation_failed', message: error instanceof Error ? error.message : 'Request failed' }));
-    const workflows = createWorkflowsService({ db, env: { ...loadTestEnv(), PUBLIC_BASE_URL: 'https://workflow.example' }, keyring: testKeyring() } as RouteContext, bus);
+    const workflows = createWorkflowsService({ db: control.db, env: { ...loadTestEnv(), PUBLIC_BASE_URL: 'https://workflow.example' }, keyring: testKeyring() } as RouteContext, bus);
     registerWorkflowBridgeRoutes(app, workflows, bus);
     const call = (i: number, suffix: string, body: Record<string, unknown>) => app.inject({ method: 'POST', url: `/host/agent-sessions/${peers[i]!.sessionId}/agent-messaging/workflows/${suffix}`, headers: { 'x-agent-bridge-token': peers[i]!.token }, payload: body });
     try {
-      await new SettingsService(db).setFlag('workflows_enabled', true);
       const document = { schema_version: 1, title: 'Transport workflow', summary: 'Cross-engine collaboration', goal: { statement: 'Inspect evidence', success_criteria: [{ id: 'verified', text: 'Evidence verified' }] }, inputs: [], knowledge: [], tasks: [{ id: 'inspect', title: 'Inspect', instructions: 'Inspect the evidence', acceptance_criteria: ['Evidence verified'], depends_on: [], knowledge_ids: [] }] };
       const create = { client_request_id: randomUUID(), slug: `transport-${randomUUID().slice(0, 8)}`, document, reason: 'Transport acceptance' };
       const first = await call(0, 'create', create); expect(first.statusCode, first.body).toBe(200);
@@ -223,12 +227,12 @@ describe.skipIf(!handle)('workflow collaboration transport with MySQL', { timeou
       const content = await resources.read(`workflow://${create.slug}@1`, {} as never);
       expect(JSON.parse(content.contents[0]!.text!).document).toEqual(document);
       const current = await call(1, 'run-current', {}); expect(current.statusCode, current.body).toBe(200); expect(current.body).toContain(id);
-      await db.update(hosts).set({ wrapperVersion: '0.9.110' }).where(eq(hosts.id, peers[0]!.hostId));
+      await store(db.update(hosts).set({ wrapperVersion: '0.9.110' }).where(eq(hosts.id, peers[0]!.hostId)));
       expect((await call(0, 'run-note', { client_request_id: randomUUID(), run_id: id, kind: 'note', text: 'outdated' })).json().code).toBe('workflow_wrapper_outdated');
-      await db.update(hosts).set({ wrapperVersion: '0.9.111' }).where(eq(hosts.id, peers[0]!.hostId));
-      await db.update(agentBusAddresses).set({ bindingGeneration: peers[0]!.actor.binding_generation! + 1 }).where(eq(agentBusAddresses.id, peers[0]!.addressId));
+      await store(db.update(hosts).set({ wrapperVersion: '0.9.111' }).where(eq(hosts.id, peers[0]!.hostId)));
+      await store(db.update(agentBusAddresses).set({ bindingGeneration: peers[0]!.actor.binding_generation! + 1 }).where(eq(agentBusAddresses.id, peers[0]!.addressId)));
       expect((await call(0, 'run-note', { client_request_id: randomUUID(), run_id: id, kind: 'note', text: 'stale binding' })).statusCode).toBeGreaterThanOrEqual(400);
-      await db.update(agentBusAddresses).set({ bindingGeneration: peers[0]!.actor.binding_generation! }).where(eq(agentBusAddresses.id, peers[0]!.addressId));
+      await store(db.update(agentBusAddresses).set({ bindingGeneration: peers[0]!.actor.binding_generation! }).where(eq(agentBusAddresses.id, peers[0]!.addressId)));
     } finally { await app.close(); }
   });
   it('retains historical access after leave and closure, while fencing chat/publication/uploads', async () => {
@@ -239,18 +243,18 @@ describe.skipIf(!handle)('workflow collaboration transport with MySQL', { timeou
     await chat.attachments.seal(groupId, owner, attachmentId);
     await chat.send(roomActor(1), { client_request_id: randomUUID(), room_id: groupId, attachments: [attachmentId] });
     await txn(async tx => {
-      await tx.update(workflowRunMembers).set({ status: 'left' }).where(and(eq(workflowRunMembers.runId, runId), eq(workflowRunMembers.agentAddressId, peers[1]!.addressId)));
+      await patchMember(tx, peers[1]!.addressId, 'left');
       await collaboration.syncGroup(tx, { run_id: runId, group_id: groupId, members: [peers[0]!.actor, peers[2]!.actor], closed: false });
     });
     expect((await chat.read(roomActor(1), { room_id: groupId })).room.workflow_run_id).toBe(runId);
-    await expect(chat.send(roomActor(1), { client_request_id: randomUUID(), room_id: groupId, content: 'late' })).rejects.toMatchObject({ code: 'workflow_member_required' });
+    await expect(chat.send(roomActor(1), { client_request_id: randomUUID(), room_id: groupId, content: 'late' })).rejects.toMatchObject(refused);
     await expect(chat.attachments.create(groupId, owner, { id: randomUUID(), name: 'late', mime_type: 'text/plain', size_bytes: 4 })).rejects.toMatchObject({ code: 'workflow_member_required' });
-    await txn(async tx => { await tx.update(workflowRuns).set({ status: 'completed' }).where(eq(workflowRuns.id, runId)); await collaboration.syncGroup(tx, { run_id: runId, group_id: groupId, members: active(), closed: true }); });
+    await txn(async tx => { await workflowPatch(tx, 'workflowRuns', runId, { status: 'completed' }); await collaboration.syncGroup(tx, { run_id: runId, group_id: groupId, members: active(), closed: true }); });
     expect((await chat.read(roomActor(1), { room_id: groupId })).room.status).toBe('closed');
     expect((await chat.list(roomActor(1), 0, 'history')).rooms.some(r => r.id === groupId)).toBe(true);
     expect((await chat.list(roomActor(1), 0, 'active')).rooms.some(r => r.id === groupId)).toBe(false);
     expect(await chat.attachments.download(groupId, attachmentId)).toMatchObject({ status: 'linked' });
-    await expect(chat.access(roomActor(0), groupId, true)).rejects.toMatchObject({ code: 'workflow_group_closed' });
+    await expect(chat.access(roomActor(0), groupId, true)).rejects.toMatchObject({ status: 409, message: 'Workflow run is closed' });
     expect(await db.select().from(agentBusSubscriptions).where(eq(agentBusSubscriptions.topic, `group:workflow-run-${runId}`))).toHaveLength(0);
   });
 });

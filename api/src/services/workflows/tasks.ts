@@ -11,7 +11,6 @@ import {
   clearClaim,
   event,
   expect,
-  leaseUntil,
   member,
   mergeAttemptEvidence,
   mutable,
@@ -30,7 +29,7 @@ async function target(ctx: Session, run: Run, id: string) {
   if (run.status === 'evaluating')
     throw new ConflictError('Execution ended; tasks are immutable', 'workflow_execution_ended');
   assertPreparationReady(run);
-  const list = await tasks(ctx, run);
+  const list = await tasks(run);
   const t = list.find((t) => t.taskId === id);
   if (!t) throw new NotFoundError('Task not found', 'workflow_task_not_found');
   return { t, list };
@@ -38,7 +37,7 @@ async function target(ctx: Session, run: Run, id: string) {
 async function executable(ctx: Session, run: Run, t: Task, list: Task[]) {
   if (run.status !== 'running' || run.cancelRequested)
     throw new ConflictError('Run does not allow new work', 'workflow_run_not_running');
-  const document = await pinned(ctx, run);
+  const document = await pinned(run);
   for (const dependency of document.tasks.find((d) => d.id === t.taskId)!.depends_on) {
     const dep = list.find((t) => t.taskId === dependency)!;
     if (dep.status !== 'succeeded' && !(dep.status === 'skipped' && dep.skipReason === 'not_applicable'))
@@ -57,7 +56,7 @@ async function finishAttempt(
   t: Task,
   patch: Partial<typeof workflowTaskAttempts.$inferSelect>,
 ) {
-  for(const attempt of workflowState()?.table('workflowTaskAttempts').by('runId',run.id)??[])if(attempt.taskId===t.taskId&&attempt.attemptNo===t.attemptNo)patchWorkflowRow('workflowTaskAttempts',attempt.id,patch);
+  for(const attempt of workflowState().table('workflowTaskAttempts').by('runId',run.id)??[])if(attempt.taskId===t.taskId&&attempt.attemptNo===t.attemptNo)patchWorkflowRow('workflowTaskAttempts',attempt.id,patch);
   await ctx.tx
     .update(workflowTaskAttempts)
     .set(patch)
@@ -100,8 +99,7 @@ export async function taskClaim(ctx: Session, run: Run, input: MutationInput<'ta
     });
   } else if (input.action === 'renew') {
     checkClaim(ctx, t, input.claim_token, input.claim_generation, !!t.claimRecovery);
-    if(t.claimOwnershipMode==='connection')return taskView(t,ctx.now);
-    await patchTask(ctx, t, { claimLeaseUntil: leaseUntil(ctx.now) });
+    return taskView(t);
   } else if (input.action === 'release') {
     checkClaim(ctx, t, input.claim_token, input.claim_generation, !!t.claimRecovery);
     await patchTask(ctx, t, { ...clearClaim, status: 'uncertain', reason: input.reason });
@@ -162,7 +160,7 @@ export async function taskClaim(ctx: Session, run: Run, input: MutationInput<'ta
     claim_generation: t.claimGeneration,
   });
   return {
-    ...taskView(t, ctx.now),
+    ...taskView(t),
     ...(token ? { claim_token: token, claim_generation: t.claimGeneration } : {}),
   };
 }
@@ -213,5 +211,5 @@ export async function taskUpdate(ctx: Session, run: Run, input: MutationInput<'t
     status: t.status,
     reason: input.action === 'result' ? input.summary : input.reason,
   });
-  return taskView(t, ctx.now);
+  return taskView(t);
 }

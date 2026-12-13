@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { companionBaseUrl } from '../../../src/services/companion/devices.js';
-import { notificationKind } from '../../../src/services/companion/push.js';
+import { notificationKind } from '../../../src/services/companion/summary.js';
 
 describe('companion boundaries', () => {
   it('only pairs against a canonical HTTPS origin', () => {

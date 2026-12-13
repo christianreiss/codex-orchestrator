@@ -197,9 +197,10 @@ empty disposable MySQL before shipping it.
 `test/integration/db-migrations/schema-parity.test.ts` builds the database from the
 baseline plus every migration and compares tables, column types, nullability and
 indexes with `schema.ts` in both directions. An index declared only in the mirror
-fails there. Its exception list names each deliberate difference with a reason.
+fails there. Columns and tables that wait for their drop in the next release are
+listed in `test/helpers/retired-columns.ts`.
 
-The mirror includes some foreign keys; others and FULLTEXT indexes still come
+The mirror includes some foreign keys; others still come
 from migrations, including the 0003 and 0006 backstops. Baseline regeneration is
 not a migration and does not rename constraints on an existing deployment.
 
@@ -216,5 +217,5 @@ not a migration and does not rename constraints on an existing deployment.
 - `--init-schema` provisions; it never repairs. A database that is populated but
   wrong is an operator problem, not something the installer will overwrite.
 - Do not use `drizzle-kit push` against a real database. It reconciles the mirror
-  without the migration ledger or the historical FULLTEXT and foreign-key
+  without the migration ledger or the foreign-key
   backstops in migrations 0003 and 0006.

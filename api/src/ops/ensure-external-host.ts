@@ -8,10 +8,10 @@ import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { hosts } from '../db/schema.js';
-import { sha256 } from '../security/hash.js';
 import { nowIso } from '../util/timestamp.js';
 import { ENGINE_EXTERNAL } from '../util/engine.js';
 import { EXTERNAL_FQDN, EXTERNAL_ROLE } from '../services/internal-hosts.js';
+import { sha256Hex } from '../security/hash.js';
 
 export async function ensureExternalHost(db: Database): Promise<{ status: 'created' | 'present'; host_id: number }> {
   const [existing] = await db.select().from(hosts).where(eq(hosts.internalRole, EXTERNAL_ROLE)).limit(1);
@@ -27,7 +27,7 @@ export async function ensureExternalHost(db: Database): Promise<{ status: 'creat
   // The host key is never used: external clients authenticate with their own
   // keys. It only has to be unique, so it is random and immediately forgotten.
   const throwaway = `sk-external-${randomBytes(32).toString('hex')}`;
-  const hash = sha256(throwaway);
+  const hash = sha256Hex(throwaway);
   const now = nowIso();
   await db.insert(hosts).values({
     fqdn: EXTERNAL_FQDN,

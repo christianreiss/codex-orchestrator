@@ -88,7 +88,7 @@ func TestSessionWriterCannotCreateMissingAuth(t *testing.T) {
 func TestSessionAuthOperationsCancelBehindUploadLease(t *testing.T) {
 	t.Setenv("CODEX_HOME", t.TempDir())
 	payload := json.RawMessage(`{"last_refresh":"2026-08-08T11:00:00Z","tokens":{"access_token":"canonical"}}`)
-	if err := WriteAuth(payload); err != nil {
+	if _, err := WriteAuthIfCurrentDetailed(payload, AuthGeneration{}); err != nil {
 		t.Fatal(err)
 	}
 	expected, _ := CurrentAuthGeneration()

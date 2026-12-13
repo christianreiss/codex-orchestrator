@@ -56,11 +56,11 @@ export class OwnedChattyStore {
   sessionRow(userId: number, snapshot = this.owner.state.snapshot()): Session {
     const row = snapshot.table('chattySessions').get(userId);
     if (!row) throw new NotFoundError('Chatty session not found');
-    return { ...row, summaryEnc: null };
+    return row;
   }
   async session(userId: number) {
     const row = this.owner.state.snapshot().table('chattySessions').get(userId);
-    if (row) return { ...row, summaryEnc: null };
+    if (row) return row;
     await mutateOwnerState(this.owner, {
       kind: 'chatty.session',
       payload: { userId },
@@ -73,7 +73,6 @@ export class OwnedChattyStore {
             generation: 1,
             selection: { engine: null, model: null },
             seenAvailable: 0,
-            summaryEnc: null,
             updatedAt: new Date().toISOString(),
           };
           c.draft.upsert('chattySessions', row);
@@ -360,7 +359,6 @@ export class OwnedChattyStore {
         generation = session.generation + 1;
         stageUpdate(c, 'chattySessions', userId, {
           generation,
-          summaryEnc: null,
           updatedAt: new Date().toISOString(),
         });
         c.draft.upsert('chattySessions', { ...c.draft.table('chattySessions').get(userId)!, eventCursor: 0 });
@@ -455,7 +453,7 @@ export class OwnedChattyStore {
     return result;
   }
   private advance(c: OwnerMutationContext, userId: number, generation: number) {
-    stageUpdate(c, 'chattySessions', userId, { generation, summaryEnc: null, updatedAt: new Date().toISOString() });
+    stageUpdate(c, 'chattySessions', userId, { generation, updatedAt: new Date().toISOString() });
     c.draft.upsert('chattySessions', { ...c.draft.table('chattySessions').get(userId)!, eventCursor: 0 });
   }
   private retire(c: OwnerMutationContext, session: Session, text: string) {

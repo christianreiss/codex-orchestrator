@@ -6,9 +6,8 @@ import { registerInstallRoutes } from '../install/index.js';
 import { registerSyncCacheRoutes } from '../sync-cache.js';
 
 /**
- * Single entrypoint for the host-api worktree (Phase 2.1 of BACKEND-redo).
- * Wires the wrapper-facing /auth, /sync/*, /host/*, /versions, /cron/*,
- * /agents/retrieve, /config/retrieve, /install* and /seed/auth/* routes. The integration step calls this from src/routes/index.ts.
+ * The wrapper-facing /auth, /sync/*, /host/*, /versions, /cron/*,
+ * /install* and /seed/auth/* routes.
  */
 export async function registerHostApiRoutes(app: FastifyInstance, ctx: RouteContext): Promise<void> {
   await registerAuthRoutes(app, ctx);

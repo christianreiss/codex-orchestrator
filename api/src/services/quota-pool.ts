@@ -1,6 +1,5 @@
-import { and, eq, gt, or } from 'drizzle-orm';
 import type { PersistenceTransaction } from '../control-plane/persistence.js';
-import { authPayloads, claudeUsageSnapshots, grokAuthRefreshState, kimiAuthRefreshState, providerAccounts, providerAccountSessions } from '../db/schema.js';
+import { providerAccountSessions } from '../db/schema.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import type { Engine } from '../util/engine.js';
 import {
@@ -75,11 +74,9 @@ export interface PoolQuotaState {
  */
 export async function poolQuotaState(db: PersistenceTransaction, engine: Engine, now = Date.now()): Promise<PoolQuotaState> {
   const owner = ownerRuntimeFor(db);
-  owner?.assertOwner();
-  const state = owner?.state.snapshot();
-  const rows = state
-    ? state.accounts.by('engine', engine)
-    : await db.select().from(providerAccounts).where(eq(providerAccounts.engine, engine));
+  owner.assertOwner();
+  const state = owner.state.snapshot();
+  const rows = state.accounts.by('engine', engine);
   const policy = await readAccountPolicy(db, engine);
   const drains = await readStoredDrains(db, engine);
   const limit = (await readQuotaLimits(db)).limitPercent;
@@ -91,17 +88,9 @@ export async function poolQuotaState(db: PersistenceTransaction, engine: Engine,
     if (!snapshot) continue;
     const payload = !row.payloadId
       ? undefined
-      : state
-        ? state.table('authPayloads').get(row.payloadId)
-        : (await db.select().from(authPayloads).where(eq(authPayloads.id, row.payloadId)))[0];
+      : state.table('authPayloads').get(row.payloadId);
     const verification = payload?.verificationState;
-    const refresh = state
-      ? ownedRefreshState(state, row)
-      : engine === 'grok'
-        ? ((await db.select({ state: grokAuthRefreshState.state }).from(grokAuthRefreshState).where(eq(grokAuthRefreshState.accountId, row.id)))[0]?.state ?? null)
-        : engine === 'kimi'
-          ? ((await db.select({ state: kimiAuthRefreshState.state }).from(kimiAuthRefreshState).where(eq(kimiAuthRefreshState.accountId, row.id)))[0]?.state ?? null)
-          : null;
+    const refresh = ownedRefreshState(state, row);
     const measured = snapshot.windows.filter((w) => w.source !== 'emulated');
     const window = (kind: 'short' | 'long') => measured.find((w) => w.kind === kind);
     const exhausted = snapshot.unlimited ? null : await readQuotaExhaustion(db, row.id, now);
@@ -180,13 +169,8 @@ export async function continueLeases(db: PersistenceTransaction, engine: Engine,
   if (!scope.leaseId) return null;
   const now = new Date().toISOString();
   const owner = ownerRuntimeFor(db);
-  owner?.assertOwner();
-  const rows = owner
-    ? owner.state.snapshot().table('providerAccountSessions').all().filter((r) => r.hostId === scope.hostId && r.engine === engine)
-    : await db
-        .select()
-        .from(providerAccountSessions)
-        .where(and(eq(providerAccountSessions.hostId, scope.hostId), eq(providerAccountSessions.engine, engine), or(eq(providerAccountSessions.ownershipMode, 'connection'), gt(providerAccountSessions.expiresAt, now))));
+  owner.assertOwner();
+  const rows = owner.state.snapshot().table('providerAccountSessions').all().filter((r) => r.hostId === scope.hostId && r.engine === engine);
   const live = rows.filter((r) => liveLease(r as Lease, now)) as Lease[];
   const lease = live.find((r) => r.id === scope.leaseId);
   return lease ? { lease, scope: live.filter((r) => r.scopeId === lease.scopeId), host: live } : null;
@@ -303,9 +287,7 @@ export async function continueAdoption(db: PersistenceTransaction, engine: Engin
 /** A Claude statusline reading of the host filed under `accountId` after `since`: the session's CLI answers on that login. */
 async function usageFiledSince(db: PersistenceTransaction, hostId: number, accountId: number, since: number): Promise<boolean> {
   const owner = ownerRuntimeFor(db);
-  const rows = owner
-    ? owner.state.snapshot().table('claudeUsageSnapshots').by('accountId', accountId)
-    : await db.select().from(claudeUsageSnapshots).where(and(eq(claudeUsageSnapshots.accountId, accountId), eq(claudeUsageSnapshots.hostId, hostId)));
+  const rows = owner.state.snapshot().table('claudeUsageSnapshots').by('accountId', accountId);
   return rows.some((r) => r.hostId === hostId && Date.parse(r.createdAt) > since);
 }
 

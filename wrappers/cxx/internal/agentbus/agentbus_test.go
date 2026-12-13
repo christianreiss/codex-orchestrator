@@ -1,6 +1,7 @@
 package agentbus
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -23,10 +24,6 @@ import (
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return fn(req) }
-
-type failingWriter struct{}
-
-func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("write failed") }
 
 type recordedRequest struct {
 	path string
@@ -665,98 +662,6 @@ func TestAgentTaskResultStaysPinnedAfterAck404(t *testing.T) {
 	}
 }
 
-func TestClaudeChannelAcceptsThenCompletesOnlyAfterCorrelatedReply(t *testing.T) {
-	const messageID = "11111111-1111-4111-8111-111111111111"
-	const conversationID = "22222222-2222-4222-8222-222222222222"
-	requests := []recordedRequest{}
-	client := &sessionClient{id: "33333333-3333-4333-8333-333333333333"}
-	client.http = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		raw, _ := io.ReadAll(req.Body)
-		var body map[string]any
-		_ = json.Unmarshal(raw, &body)
-		requests = append(requests, recordedRequest{path: req.URL.Path, body: body})
-		payload := map[string]any{}
-		if strings.HasSuffix(req.URL.Path, "/ack") {
-			payload["message"] = map[string]any{"status": body["outcome"]}
-		}
-		if strings.HasSuffix(req.URL.Path, "/deliveries/claim") {
-			payload["delivery"] = map[string]any{
-				"message_id": messageID, "conversation_id": conversationID,
-				"content": "  preserve peer whitespace  ",
-				"sender":  map[string]any{"address": "agent:sender"},
-			}
-		}
-		encoded, _ := json.Marshal(payload)
-		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(encoded))}, nil
-	})}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	state := newChannelTracker(client)
-	var notification bytes.Buffer
-	if err := channelPumpOnce(ctx, client, &mcpWriter{w: &notification}, state); err != nil {
-		t.Fatalf("channel pump: %v", err)
-	}
-	if !strings.Contains(notification.String(), `"content":"  preserve peer whitespace  "`) {
-		t.Fatalf("channel notification changed content: %s", notification.String())
-	}
-	if got := ackOutcomes(requests); len(got) != 1 || got[0] != "accepted" {
-		t.Fatalf("outcomes before reply = %v", got)
-	}
-	if _, err := callMCPTool(ctx, client, state, "agent_reply", map[string]any{
-		"message_id": messageID,
-		"content":    "reply",
-	}); err != nil {
-		t.Fatalf("agent_reply: %v", err)
-	}
-	if got := ackOutcomes(requests); len(got) != 2 || got[0] != "accepted" || got[1] != "completed" {
-		t.Fatalf("outcomes after reply = %v", got)
-	}
-	var replyClientID string
-	for _, req := range requests {
-		if strings.HasSuffix(req.path, "/reply") {
-			replyClientID, _ = req.body["client_message_id"].(string)
-		}
-	}
-	if replyClientID == "" {
-		t.Fatal("channel reply omitted stable client_message_id")
-	}
-}
-
-func TestClaudeChannelWriteFailureIsAmbiguous(t *testing.T) {
-	const messageID = "11111111-1111-4111-8111-111111111111"
-	requests := []recordedRequest{}
-	client := &sessionClient{id: "33333333-3333-4333-8333-333333333333"}
-	client.http = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		raw, _ := io.ReadAll(req.Body)
-		var body map[string]any
-		_ = json.Unmarshal(raw, &body)
-		requests = append(requests, recordedRequest{path: req.URL.Path, body: body})
-		payload := map[string]any{}
-		if strings.HasSuffix(req.URL.Path, "/ack") {
-			payload["message"] = map[string]any{"status": body["outcome"]}
-		}
-		if strings.HasSuffix(req.URL.Path, "/deliveries/claim") {
-			payload["delivery"] = map[string]any{
-				"message_id":      messageID,
-				"conversation_id": "22222222-2222-4222-8222-222222222222",
-				"content":         "peer text",
-				"sender":          map[string]any{"address": "agent:sender"},
-			}
-		}
-		encoded, _ := json.Marshal(payload)
-		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(encoded))}, nil
-	})}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := channelPumpOnce(ctx, client, &mcpWriter{w: failingWriter{}}, newChannelTracker(client)); err == nil {
-		t.Fatal("channel writer failure was ignored")
-	}
-	got := ackOutcomes(requests)
-	if !reflect.DeepEqual(got, []string{"accepted", "ambiguous"}) {
-		t.Fatalf("writer failure outcomes = %v", got)
-	}
-}
-
 func TestClaudeChannelCapabilityNeverRelaysPermissions(t *testing.T) {
 	response := handleMCPRequest(context.Background(), nil, mcpRequest{
 		JSONRPC: "2.0", ID: json.RawMessage(`1`), Method: "initialize",
@@ -777,68 +682,61 @@ func TestClaudeChannelCapabilityNeverRelaysPermissions(t *testing.T) {
 	}
 }
 
-func TestClaudeChannelActivatesOnlyAfterInitializedNotification(t *testing.T) {
-	newClient := func(requests *[]recordedRequest, mu *sync.Mutex) *sessionClient {
-		client := &sessionClient{id: "33333333-3333-4333-8333-333333333333"}
-		client.http = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-			raw, _ := io.ReadAll(req.Body)
-			var body map[string]any
-			_ = json.Unmarshal(raw, &body)
-			mu.Lock()
-			*requests = append(*requests, recordedRequest{path: req.URL.Path, body: body})
-			mu.Unlock()
-			if strings.HasSuffix(req.URL.Path, "/deliveries/claim") {
-				<-req.Context().Done()
-				return nil, req.Context().Err()
-			}
-			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"message":{"status":"accepted"}}`))}, nil
-		})}
-		return client
-	}
-
-	initialize := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}` + "\n"
-	var before []recordedRequest
-	var beforeMu sync.Mutex
-	if err := runMCPProtocol(newClient(&before, &beforeMu), true, strings.NewReader(initialize), io.Discard, io.Discard); err != nil {
-		t.Fatalf("MCP initialize: %v", err)
-	}
-	beforeMu.Lock()
-	beforeCount := len(before)
-	beforeMu.Unlock()
-	if beforeCount != 0 {
-		t.Fatalf("channel bound before initialized notification: %+v", before)
-	}
-
-	initialized := initialize + `{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n"
-	var after []recordedRequest
-	var afterMu sync.Mutex
-	if err := runMCPProtocol(newClient(&after, &afterMu), true, strings.NewReader(initialized), io.Discard, io.Discard); err != nil {
-		t.Fatalf("MCP initialized notification: %v", err)
-	}
-	afterMu.Lock()
-	defer afterMu.Unlock()
-	var receiveStates []bool
-	for _, request := range after {
-		if strings.HasSuffix(request.path, "/bind") {
-			receiveStates = append(receiveStates, request.body["receive_capable"] == true)
+// The automatic receiver writes channel notifications, so it must not register
+// before the client confirmed the handshake.
+func TestAutomaticReceiverStartsOnlyAfterInitializedNotification(t *testing.T) {
+	t.Setenv("CXX_AGENT_PORTAL_ENGINE", "claude")
+	requested := make(chan string, 64)
+	client := &sessionClient{id: "33333333-3333-4333-8333-333333333333", http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		select {
+		case requested <- req.URL.Path:
+		default:
 		}
+		return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+	})}}
+	input, lines := io.Pipe()
+	answers, output := io.Pipe()
+	done := make(chan error, 1)
+	go func() { done <- runMCPProtocol(client, true, input, output, io.Discard, true) }()
+	received := make(chan string, 64)
+	go func() {
+		scanner := bufio.NewScanner(answers)
+		for scanner.Scan() {
+			received <- scanner.Text()
+		}
+	}()
+	io.WriteString(lines, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`+"\n")
+	select {
+	case line := <-received:
+		if !strings.Contains(line, "claude/channel") {
+			t.Fatalf("first frame is not the initialize answer: %s", line)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("initialize was not answered")
 	}
-	if !reflect.DeepEqual(receiveStates, []bool{true, false}) {
-		t.Fatalf("channel bind states = %v, requests=%+v", receiveStates, after)
+	select {
+	case line := <-received:
+		t.Fatalf("receiver wrote before initialized: %s", line)
+	case path := <-requested:
+		t.Fatalf("receiver called %s before initialized", path)
+	case <-time.After(150 * time.Millisecond):
+	}
+	io.WriteString(lines, `{"jsonrpc":"2.0","method":"notifications/initialized"}`+"\n")
+	select {
+	case <-received: // the receiver's silent ping
+	case <-requested:
+	case <-time.After(5 * time.Second):
+		t.Fatal("receiver did not start after initialized")
+	}
+	lines.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestChannelPreviewRequiresSignedClaudePolicyShape(t *testing.T) {
-	cfg := &config.Config{Engine: config.EngineClaude, AgentMessaging: config.AgentMessaging{Enabled: true, ChannelPreviewEnabled: true}}
-	if !channelPreviewAllowed(config.EngineClaude, cfg) {
-		t.Fatal("enabled Claude Channel policy was rejected")
-	}
-	if channelPreviewAllowed(config.EngineCodex, cfg) {
-		t.Fatal("Codex lifecycle was allowed to activate Claude Channel")
-	}
-	cfg.AgentMessaging.ChannelPreviewEnabled = false
-	if channelPreviewAllowed(config.EngineClaude, cfg) {
-		t.Fatal("disabled Channel preview policy was ignored")
+func TestMCPCommandRefusesTheRemovedChannelFlag(t *testing.T) {
+	if err := runMCPCommand([]string{"--channel"}, strings.NewReader(""), io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "unknown mcp argument") {
+		t.Fatalf("--channel: %v", err)
 	}
 }
 
@@ -1095,7 +993,7 @@ func TestTailBufferRetainsFinalCodexEvent(t *testing.T) {
 	if strings.Contains(output.String(), strings.Repeat("x", 512)) {
 		t.Fatal("tail buffer retained the discarded prefix")
 	}
-	reply, _ := parseNativeOutput(config.EngineCodex, output.Bytes())
+	reply, _ := headlessEngines[config.EngineCodex].parse(output.Bytes())
 	if reply != "final reply" {
 		t.Fatalf("final reply = %q, buffer=%q", reply, output.String())
 	}

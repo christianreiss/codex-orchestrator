@@ -1,28 +1,27 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   agentBusAddresses,
   agentBusConferenceMembers,
   agentBusConferences,
   agentBusMessages,
-  agentSessions,
   hosts,
 } from '../../../src/db/schema.js';
 import { runMigrations } from '../../../src/db/migrator.js';
 import type { Env } from '../../../src/env.js';
-import {
-  AGENT_MESSAGING_CONFERENCE_MEMBER_MESSAGE_CAP,
-  AGENT_MESSAGING_ENABLED_KEY,
-  AgentMessagingService,
-  releaseAgentMessagingBindingsLocked,
-  suspendAgentMessagingRuntimeLocked,
-} from '../../../src/services/agent-messaging.js';
+import { maintainOwnedMessaging } from '../../../src/services/agent-messaging/owned-maintenance.js';
+import { AGENT_MESSAGING_ENABLED_KEY, AgentMessagingService } from '../../../src/services/agent-messaging.js';
+import { AGENT_MESSAGING_CONFERENCE_MEMBER_MESSAGE_CAP } from '../../../src/services/agent-messaging/constants.js';
+import { suspendOwnedMessaging } from '../../../src/control-plane/state/suspension.js';
+import { AgentReceiverService } from '../../../src/services/agent-receiver.js';
+import { decrypt } from '../../../src/security/secret-box.js';
 import type { Engine } from '../../../src/util/engine.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { messagingOwner, type MessagingOwner } from '../../helpers/messaging-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
-import { markPersistentHost, persistRelayUsers } from '../../helpers/persistent-host.js';
+import { markPersistentHost } from '../../helpers/persistent-host.js';
 
 const PREFIX = 'ztest-agent-conf';
 const HOST_FQDN = `${PREFIX}.example`;
@@ -34,12 +33,17 @@ interface AgentIdentity {
   bridgeToken: string;
   address: string;
   addressId: string;
+  generation: string;
 }
+
+const PROTOCOLS = { codex: 'codex-queue-v1', claude: 'claude-channel-v1', grok: 'grok-acp-v1', kimi: 'kimi-hooks-v1' } as const;
 
 describe.skipIf(!handle)('conferences against a real database', { timeout: 120_000 }, () => {
   let db: TestDb;
   let env: Env;
   let service: AgentMessagingService;
+  let receivers: AgentReceiverService;
+  let owner: MessagingOwner;
   let host: typeof hosts.$inferSelect;
 
   const exec = async (query: string) => await db.execute(sql.raw(query));
@@ -70,15 +74,14 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
     const now = new Date().toISOString();
     await exec(
       `INSERT INTO hosts (
-         fqdn, api_key, status, secure, engines, agent_messaging_enabled, created_at, updated_at
+         fqdn, api_key, status, secure, engines, created_at, updated_at
        ) VALUES (
-         '${HOST_FQDN}', '${HOST_KEY}', 'active', 1, 'codex,claude,grok,kimi', 1, '${now}', '${now}'
+         '${HOST_FQDN}', '${HOST_KEY}', 'active', 1, 'codex,claude,grok,kimi', '${now}', '${now}'
        )`,
     );
     host = (await db.select().from(hosts).where(eq(hosts.fqdn, HOST_FQDN)).limit(1))[0]!;
     await markPersistentHost(db, host.id);
     env = { ...loadTestEnv(), AGENT_PORTAL_BRIDGE_TTL_SECONDS: 900 } as Env;
-    service = persistRelayUsers(db, new AgentMessagingService(db, env, testKeyring()));
   });
 
   beforeEach(async () => {
@@ -88,9 +91,15 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
        VALUES ('${AGENT_MESSAGING_ENABLED_KEY}', '1', '2026-08-04T00:00:00.000Z')
        ON DUPLICATE KEY UPDATE version = '1', updated_at = VALUES(updated_at)`,
     );
+    owner = await messagingOwner(db);
+    service = owner.connect(new AgentMessagingService(owner.db, env, testKeyring()), { persistRelayUsers: true });
+    receivers = owner.connect(new AgentReceiverService(owner.db, env, testKeyring()));
   });
 
-  afterEach(cleanup);
+  afterEach(async () => {
+    owner.close();
+    await cleanup();
+  });
 
   afterAll(async () => {
     await cleanup();
@@ -103,22 +112,32 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
     await handle?.pool.end();
   });
 
+  /** An agent with a live receiver: a chair must be listening before anyone can join. */
   async function register(engine: Engine, label: string, cwd?: string): Promise<AgentIdentity> {
-    const sessionId = randomUUID();
+    const sessionId = randomUUID(), generation = randomUUID();
+    const native = engine === 'kimi' ? `session_${randomUUID()}` : randomUUID();
     const bridgeToken = randomBytes(32).toString('base64url');
     const result = await service.registerSession(host, {
       engine,
       username: `${PREFIX}-${label}`,
       cwd: cwd ?? `/tmp/${PREFIX}/${label}`,
       invocationKind: 'interactive',
+      upstreamSessionId: native,
       sessionId,
       bridgeToken,
       adapterProtocol: 'test-live-v1',
       adapterCapabilities: { test: true, execution_contract_version: 2 },
     });
+    await receivers.register(sessionId, bridgeToken, { generation, protocol: PROTOCOLS[engine as keyof typeof PROTOCOLS], native_session_id: native });
     const address = result.address as Record<string, unknown>;
-    return { sessionId, bridgeToken, address: String(address.address), addressId: String(address.id) };
+    return { sessionId, bridgeToken, generation, address: String(address.address), addressId: String(address.id) };
   }
+
+  const claim = (agent: AgentIdentity, claimId: string) =>
+    service.claimForSession(agent.sessionId, agent.bridgeToken, claimId, agent.generation);
+
+  const patchMember = async (conferenceId: string, addressId: string, values: Partial<typeof agentBusConferenceMembers.$inferSelect>) =>
+    owner.patch('agentBusConferenceMembers', (await memberRow(conferenceId, addressId))!.id, values);
 
   const memberRow = async (conferenceId: string, addressId: string) =>
     (
@@ -139,7 +158,7 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
 
   async function replyToTask(target: AgentIdentity, messageId: string, reply: { content: string; clientMessageId: string }) {
     const claimId = randomUUID();
-    const delivery = await service.claimForSession(target.sessionId, target.bridgeToken, claimId);
+    const delivery = await claim(target, claimId);
     expect(delivery?.message_id).toBe(messageId);
     await service.acknowledgeSessionDelivery(target.sessionId, target.bridgeToken, messageId, {
       claimId, outcome: 'accepted',
@@ -168,13 +187,11 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
     const { chair, conferenceId } = await room();
     const invitee = await register('grok', 'invitee');
     await service.inviteToConference(chair.sessionId, chair.bridgeToken, { conferenceId, to: [invitee.address] });
-    const detail = await service.getAdminConference(conferenceId);
-    expect(detail.members.find((member) => member.address_id === invitee.addressId)).toMatchObject({ state: 'invited', joined_at: null });
+    expect(await memberRow(conferenceId, invitee.addressId)).toMatchObject({ state: 'invited', joinedAt: null });
     await expect(service.conferenceDispatch(chair.sessionId, chair.bridgeToken, { conferenceId, to: invitee.address, task: 'too early' })).rejects.toMatchObject({ code: 'agent_messaging_conference_not_joined' });
     await expect(service.conferenceSay(invitee.sessionId, invitee.bridgeToken, { conferenceId, content: 'too early' })).rejects.toMatchObject({ code: 'agent_messaging_conference_not_joined' });
     await service.joinConference(invitee.sessionId, invitee.bridgeToken, { conferenceId, purpose: 'joined now' });
-    const joined = await service.getAdminConference(conferenceId);
-    expect(joined.members.find((member) => member.address_id === invitee.addressId)).toMatchObject({ state: 'seated', joined_at: expect.any(String), purpose: 'joined now' });
+    expect(await memberRow(conferenceId, invitee.addressId)).toMatchObject({ state: 'seated', joinedAt: expect.any(String), purpose: 'joined now' });
   });
 
   it('does not charge the invitee for the invitation it never chose to receive', async () => {
@@ -237,23 +254,21 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
         });
         const messageId = String(dispatched.message_id), claimId = randomUUID();
         if (phase !== 'queued') {
-          const delivery = await service.claimForSession(target.sessionId, target.bridgeToken, claimId);
+          const delivery = await claim(target, claimId);
           expect(delivery?.message_id).toBe(messageId);
           if (phase === 'accepted') await service.acknowledgeSessionDelivery(target.sessionId, target.bridgeToken,
             messageId, { claimId, outcome: 'accepted' });
         }
         // Existing historical rows retain their old long expiry; admission must
         // consult the room independently, including already-leased deliveries.
-        await db.update(agentBusMessages).set({ expiresAt: '2099-01-01T00:00:00Z' })
-          .where(eq(agentBusMessages.id, messageId));
-        await db.update(agentBusConferences).set({ deadlineAt: '2000-01-01T00:00:00Z', status: 'adjourning' })
-          .where(eq(agentBusConferences.id, conferenceId));
+        await owner.patch('agentBusMessages', messageId, { expiresAt: '2099-01-01T00:00:00Z' });
+        await owner.patch('agentBusConferences', conferenceId, { deadlineAt: '2000-01-01T00:00:00Z', status: 'adjourning' });
         if (phase === 'queued') {
-          expect(await service.claimForSession(target.sessionId, target.bridgeToken, claimId)).toBeNull();
+          expect(await claim(target, claimId)).toBeNull();
           const independent = await service.sendMessage(chair.sessionId, chair.bridgeToken, {
             to: target.address, content: 'unrelated fresh work', kind: 'request', clientMessageId: randomUUID(),
           });
-          const next = await service.claimForSession(target.sessionId, target.bridgeToken, randomUUID());
+          const next = await claim(target, randomUUID());
           expect(next?.message_id).toBe((independent.message as { id: string }).id);
         } else if (phase === 'leased') {
           await expect(service.acknowledgeSessionDelivery(target.sessionId, target.bridgeToken,
@@ -271,7 +286,7 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
   it('caps the dispatch grace deadline at the room deadline', async () => {
     const { chair, one, conferenceId } = await room();
     const roomDeadline = new Date(Date.now() + 120_000).toISOString();
-    await db.update(agentBusConferences).set({ deadlineAt: roomDeadline }).where(eq(agentBusConferences.id, conferenceId));
+    await owner.patch('agentBusConferences', conferenceId, { deadlineAt: roomDeadline });
     const dispatched = await service.conferenceDispatch(chair.sessionId, chair.bridgeToken, { conferenceId, to: one.address, task: 'short room', etaSeconds: 120 });
     expect(dispatched).toMatchObject({ eta_seconds: 120, grace_seconds: 900, dispatch_deadline_at: roomDeadline });
     expect((await memberRow(conferenceId, one.addressId))?.dispatchDeadlineAt).toBe(roomDeadline);
@@ -287,8 +302,8 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
         conferenceId, to: one.address, task: 'estimate check', etaSeconds: eta,
       });
       expect(dispatched).toMatchObject({ eta_seconds: header, grace_seconds: grace });
-      const revealed = await service.revealAdminConferenceMessages(conferenceId, [String(dispatched.message_id)]);
-      expect(String(revealed.messages[0]?.content)).toMatch(new RegExp(`^CONF/1 TASK conference=${conferenceId} eta=${header} `));
+      const [task] = await db.select().from(agentBusMessages).where(eq(agentBusMessages.id, String(dispatched.message_id)));
+      expect(decrypt(task!.contentEnc, testKeyring())).toMatch(new RegExp(`^CONF/1 TASK conference=${conferenceId} eta=${header} `));
       const deadline = Date.parse(String((await memberRow(conferenceId, one.addressId))?.dispatchDeadlineAt));
       expect(deadline).toBeGreaterThanOrEqual(before + grace * 1000 - 1000);
       expect(deadline).toBeLessThanOrEqual(Date.now() + grace * 1000 + 1000);
@@ -317,45 +332,6 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
     await expect(service.conferenceDispatch(chair.sessionId, chair.bridgeToken, {
       conferenceId, to: one.address, task: 'must not overlap',
     })).rejects.toMatchObject({ code: 'agent_messaging_conference_member_busy' });
-  });
-
-  it('inspects four members, ordinary replies and paginated transcript without changing delivery state', async () => {
-    const { chair, one, conferenceId, pin } = await room();
-    const third = await register('codex', 'three');
-    await service.joinConference(third.sessionId, third.bridgeToken, { pin, purpose: 'third worker' });
-    const task = await service.conferenceDispatch(chair.sessionId, chair.bridgeToken, { conferenceId, to: one.address, task: 'private task' });
-    let detail = await service.getAdminConference(conferenceId);
-    expect(detail.members).toHaveLength(4);
-    expect(detail.members.find((m) => m.address_id === one.addressId)).toMatchObject({ state: 'dispatched', dispatch_status: 'queued' });
-    await replyToTask(one, String(task.message_id), { content: 'private ordinary report', clientMessageId: randomUUID() });
-    detail = await service.getAdminConference(conferenceId);
-    expect(detail.members.find((m) => m.address_id === one.addressId)).toMatchObject({ state: 'seated' });
-    const listing = await service.listAdminConferences({ status: 'open' });
-    expect(listing.conferences.find((r) => r.id === conferenceId)).toMatchObject({ member_count: 4, total_members: 4, chair: { engine: 'claude' } });
-    const before = await db.select().from(agentBusMessages);
-    const latest = await service.listAdminConferenceMessages(conferenceId, { limit: 2 });
-    expect(latest.messages).toHaveLength(2);
-    expect(latest.has_more).toBe(true);
-    expect(JSON.stringify(latest)).not.toContain('private ordinary report');
-    expect(JSON.stringify(latest)).not.toContain('contentEnc');
-    const older = await service.listAdminConferenceMessages(conferenceId, { before: latest.oldest_cursor!, limit: 100 });
-    const newer = await service.listAdminConferenceMessages(conferenceId, { after: older.newest_cursor!, limit: 1 });
-    expect(newer.messages[0]?.dispatch_order).toBe(latest.oldest_cursor);
-    expect(newer.has_more).toBe(true);
-    const all = [...older.messages, ...latest.messages];
-    expect(new Set(all.map((m) => m.id)).size).toBe(all.length);
-    const revealed = await service.revealAdminConferenceMessages(conferenceId, latest.messages.map((m) => String(m.id)));
-    expect(revealed.messages.some((m) => m.content === 'private ordinary report')).toBe(true);
-    expect(await db.select().from(agentBusMessages)).toEqual(before);
-    const otherChair = await register('codex', 'other-chair');
-    const other = await service.openConference(otherChair.sessionId, otherChair.bridgeToken, {});
-    expect((await service.listAdminConferenceMessages(String(other.conference_id))).messages).toEqual([]);
-    await expect(service.revealAdminConferenceMessages(String(other.conference_id), [String(task.message_id)])).rejects.toMatchObject({ code: 'agent_messaging_message_not_found' });
-    await expect(service.getAdminConference(randomUUID())).rejects.toMatchObject({ code: 'agent_messaging_conference_not_found' });
-    await service.adjournConference(chair.sessionId, chair.bridgeToken, { conferenceId, reason: 'inspection complete' });
-    expect((await service.listAdminConferences({ status: 'open' })).conferences.some((r) => r.id === conferenceId)).toBe(false);
-    expect((await service.getAdminConference(conferenceId)).members).toHaveLength(4);
-    expect((await service.listAdminConferences({ status: 'adjourned' })).conferences.find((r) => r.id === conferenceId)).toMatchObject({ adjourn_reason: 'inspection complete' });
   });
 
   it('opens a room, tells the chair its own address, and mints a four-digit PIN', async () => {
@@ -478,9 +454,7 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
 
     // Make the member genuinely headless: no attached wrapper, so the relay is
     // allowed to claim for it and it will never call a tool of its own.
-    await db.transaction(async (tx) => {
-      await releaseAgentMessagingBindingsLocked(tx, [one.sessionId]);
-    });
+    await service.finishSession(one.sessionId, one.bridgeToken, 'completed');
     const relay = await service.registerRelay(host, {
       username: `${PREFIX}-one`,
       instanceId: randomUUID(),
@@ -495,20 +469,20 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
     });
     expect((await memberRow(conferenceId, one.addressId))?.state).toBe('dispatched');
 
-    const claim = randomUUID();
-    const claimed = await service.claimForRelay(String(relay.relay_id), String(relay.relay_token), claim);
+    const claimId = randomUUID();
+    const claimed = await service.claimForRelay(String(relay.relay_id), String(relay.relay_token), claimId);
     expect(claimed).not.toBeNull();
     expect(String((claimed as unknown as Record<string, unknown>).message_id)).toBe(String(dispatched.message_id));
 
     // A headless member never calls agent_reply: the relay correlates its final
     // output and posts it here. Hooking only the tool path would leave every
     // headless member stuck in `dispatched` forever.
-    await service.acknowledgeRelayDelivery(String(relay.relay_id),String(relay.relay_token),String(dispatched.message_id),{claimId:claim,outcome:'accepted'});
+    await service.acknowledgeRelayDelivery(String(relay.relay_id),String(relay.relay_token),String(dispatched.message_id),{claimId,outcome:'accepted'});
     await service.replyFromRelayDelivery(
       String(relay.relay_id),
       String(relay.relay_token),
       String(dispatched.message_id),
-      { claimId: claim, content: 'applied 09:12Z', clientMessageId: randomUUID() },
+      { claimId, content: 'applied 09:12Z', clientMessageId: randomUUID() },
     );
 
     // Deliberately no maintenance() call. The sweep would return this member to
@@ -530,11 +504,8 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
 
     // A headless run that dies burns its delivery attempts without ever
     // touching the member row, so only the sweep can free the floor.
-    await exec(
-      `UPDATE agent_bus_conference_members SET dispatch_deadline_at = '2000-01-01T00:00:00.000Z'
-        WHERE conference_id = '${conferenceId}' AND address_id = '${one.addressId}'`,
-    );
-    const swept = await service.maintenance();
+    await patchMember(conferenceId, one.addressId, { dispatchDeadlineAt: '2000-01-01T00:00:00.000Z' });
+    const swept = await maintainOwnedMessaging(owner.runtime);
 
     expect(swept.dispatches_expired).toBeGreaterThanOrEqual(1);
     const member = await memberRow(conferenceId, one.addressId);
@@ -547,7 +518,7 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
     const { chair, one, two, conferenceId } = await room();
 
     // Take one member out from under the fan-out mid-flight.
-    await exec(`UPDATE agent_bus_addresses SET enabled = 0 WHERE id = '${two.addressId}'`);
+    await owner.patch('agentBusAddresses', two.addressId, { enabled: 0 });
     const said = await service.conferenceSay(chair.sessionId, chair.bridgeToken, {
       conferenceId,
       content: 'agenda',
@@ -612,18 +583,16 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
       content: 'finished',
       clientMessageId: randomUUID(),
     });
-    await service.maintenance();
+    await maintainOwnedMessaging(owner.runtime);
 
     expect((await conferenceRow(conferenceId))?.status).toBe('adjourned');
   });
 
   it('adjourns overdue rooms and releases their PINs', async () => {
     const { conferenceId } = await room();
-    await exec(
-      `UPDATE agent_bus_conferences SET deadline_at = '2000-01-01T00:00:00.000Z' WHERE id = '${conferenceId}'`,
-    );
+    await owner.patch('agentBusConferences', conferenceId, { deadlineAt: '2000-01-01T00:00:00.000Z' });
 
-    const swept = await service.maintenance();
+    const swept = await maintainOwnedMessaging(owner.runtime);
     expect(swept.conferences_adjourned).toBeGreaterThanOrEqual(1);
     const row = await conferenceRow(conferenceId);
     expect(row?.status).toBe('adjourned');
@@ -684,11 +653,7 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
 
   it('closes the spoke when a member spends its budget, instead of letting it run', async () => {
     const { chair, one, conferenceId } = await room();
-    await exec(
-      `UPDATE agent_bus_conference_members
-          SET message_count = ${AGENT_MESSAGING_CONFERENCE_MEMBER_MESSAGE_CAP - 2}
-        WHERE conference_id = '${conferenceId}' AND address_id = '${one.addressId}'`,
-    );
+    await patchMember(conferenceId, one.addressId, { messageCount: AGENT_MESSAGING_CONFERENCE_MEMBER_MESSAGE_CAP - 2 });
     const dispatched = await service.conferenceDispatch(chair.sessionId, chair.bridgeToken, {
       conferenceId,
       to: one.address,
@@ -725,11 +690,7 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
    */
   it('stops on the number it advertises, whichever path spends the last message', async () => {
     const { chair, one, conferenceId } = await room();
-    await exec(
-      `UPDATE agent_bus_conference_members
-          SET message_count = ${AGENT_MESSAGING_CONFERENCE_MEMBER_MESSAGE_CAP - 1}
-        WHERE conference_id = '${conferenceId}' AND address_id = '${one.addressId}'`,
-    );
+    await patchMember(conferenceId, one.addressId, { messageCount: AGENT_MESSAGING_CONFERENCE_MEMBER_MESSAGE_CAP - 1 });
 
     // A conference send is what spends the final message here, not a reply.
     const said = await service.conferenceSay(chair.sessionId, chair.bridgeToken, {
@@ -765,9 +726,7 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
   it('adjourns open rooms when the host stops being eligible', async () => {
     const { conferenceId } = await room();
 
-    await db.transaction(async (tx) => {
-      await suspendAgentMessagingRuntimeLocked(tx, host.id, 'host_inactive');
-    });
+    await owner.change((context) => void suspendOwnedMessaging(context, host.id, 'host_inactive'));
 
     const row = await conferenceRow(conferenceId);
     // Left open, a room whose chair is gone still holds a PIN and still admits
@@ -776,28 +735,25 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
     expect(row?.pin).toBeNull();
   });
 
-  it.each(['codex', 'claude', 'grok', 'kimi'] as const)('refuses a %s chair without fresh listening presence and permits retry after recovery', async (engine) => {
+  it.each(['codex', 'claude', 'grok', 'kimi'] as const)('refuses a %s chair without a live receiver and permits retry after recovery', async (engine) => {
     const chair = await register(engine, 'chair');
     const member = await register('claude', 'new-member');
     const opened = await service.openConference(chair.sessionId, chair.bridgeToken, {});
     const pin = String(opened.pin);
     const conferenceId = String(opened.conference_id);
-    await db.update(agentBusAddresses).set({ receiveHeartbeatAt: '1970-01-01T00:00:00Z' })
-      .where(eq(agentBusAddresses.id, chair.addressId));
-    await db.update(agentSessions).set({ receiver: null }).where(eq(agentSessions.id, chair.sessionId));
+    owner.detach(chair.sessionId, 'receiver');
     await expect(service.joinConference(member.sessionId, member.bridgeToken, { pin })).rejects.toMatchObject({
       code: 'agent_messaging_conference_chair_not_listening',
     });
     expect(await memberRow(conferenceId, member.addressId)).toBeUndefined();
     expect((await conferenceRow(conferenceId))!.pin).toBe(pin);
-    // Receiver alone cannot make a dead wrapper live.
-    await db.update(agentBusAddresses).set({ receiveHeartbeatAt: new Date().toISOString() })
-      .where(eq(agentBusAddresses.id, chair.addressId));
-    await db.update(agentSessions).set({ heartbeatAt: '1970-01-01T00:00:00Z' }).where(eq(agentSessions.id, chair.sessionId));
+    // A wrapper that reconnects its session has not started to listen yet.
+    owner.detach(chair.sessionId);
+    await owner.attachSession(chair.sessionId);
     await expect(service.joinConference(member.sessionId, member.bridgeToken, { pin })).rejects.toMatchObject({
       code: 'agent_messaging_conference_chair_not_listening',
     });
-    await db.update(agentSessions).set({ heartbeatAt: new Date().toISOString() }).where(eq(agentSessions.id, chair.sessionId));
+    owner.attachReceiver(chair.sessionId);
     await service.joinConference(member.sessionId, member.bridgeToken, { pin });
     expect((await memberRow(conferenceId, member.addressId))!.state).toBe('seated');
     await service.finishSession(chair.sessionId, chair.bridgeToken, 'completed');
@@ -844,21 +800,15 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
       expect(roster.members as unknown[]).toHaveLength(7);
     });
 
-    it('turns a lost race on the rendezvous key into a join, not a second room', async () => {
+    it('joins the room of a caller that was queued just ahead, not a second one', async () => {
       const winner = await register('claude', 'race-winner', SHARED);
       const loser = await register('codex', 'race-loser', SHARED);
-      const first = await openOrJoin(winner, 'race');
-      // The loser looked before the winner committed: its lookup finds nothing, so
-      // its INSERT hits the unique key. The retry must find the winner and join.
-      const coordinator = (service as unknown as { conference: { findRendezvousRoomLocked: (...args: unknown[]) => Promise<unknown> } }).conference;
-      const lookup = vi.spyOn(coordinator, 'findRendezvousRoomLocked').mockImplementationOnce(async () => null);
-      try {
-        const answer = await openOrJoin(loser, 'race');
-        expect(answer).toMatchObject({ conference_id: first.conference_id, joined: true, role: 'participant', pin: null });
-        expect(lookup).toHaveBeenCalledTimes(2);
-      } finally {
-        lookup.mockRestore();
-      }
+      const release = await owner.hold();
+      const answers = [openOrJoin(winner, 'race'), openOrJoin(loser, 'race')];
+      await release();
+      const [first, second] = await Promise.all(answers);
+      expect(first).toMatchObject({ joined: false, role: 'owner' });
+      expect(second).toMatchObject({ conference_id: first!.conference_id, joined: true, role: 'participant', pin: null });
       expect(await openRooms()).toHaveLength(1);
     });
 
@@ -933,8 +883,7 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
       const chair = await register('claude', 'deaf-chair', SHARED);
       const peer = await register('claude', 'deaf-peer', SHARED);
       await openOrJoin(chair, 'deaf');
-      await db.update(agentBusAddresses).set({ receiveHeartbeatAt: '1970-01-01T00:00:00Z' }).where(eq(agentBusAddresses.id, chair.addressId));
-      await db.update(agentSessions).set({ receiver: null }).where(eq(agentSessions.id, chair.sessionId));
+      owner.detach(chair.sessionId, 'receiver');
       await expect(openOrJoin(peer, 'deaf')).rejects.toMatchObject({ code: 'agent_messaging_conference_chair_not_listening' });
       expect(await openRooms()).toHaveLength(1);
     });
@@ -950,7 +899,7 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
       const chair2 = await register('codex', 'again-chair-2', SHARED);
       expect((await openOrJoin(chair2, 'again')).conference_id).toBe(second.conference_id);
       // An expired room frees its key too, even though nothing adjourned it explicitly.
-      await db.update(agentBusConferences).set({ deadlineAt: '2000-01-01T00:00:00.000Z' }).where(eq(agentBusConferences.id, String(second.conference_id)));
+      await owner.patch('agentBusConferences', String(second.conference_id), { deadlineAt: '2000-01-01T00:00:00.000Z' });
       const third = await register('claude', 'again-third', SHARED);
       expect((await openOrJoin(third, 'again')).conference_id).not.toBe(second.conference_id);
     });

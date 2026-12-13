@@ -25,6 +25,8 @@ func TestManagedRequestAllowedAccountRoutes(t *testing.T) {
 		"/auth/sessions/switchx",
 		"/auth/sessions/switch/../../admin",
 		"/admin/accounts",
+		"/agents/retrieve",
+		"/config/retrieve",
 	} {
 		if managedRequestAllowed(httptest.NewRequest("GET", path, nil)) {
 			t.Errorf("%s must be refused", path)

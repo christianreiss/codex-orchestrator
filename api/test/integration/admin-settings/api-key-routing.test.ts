@@ -10,9 +10,9 @@ import { registerAdminKimiRoutes } from '../../../src/routes/admin/kimi/index.js
 import { registerAdminGrokRoutes } from '../../../src/routes/admin/grok/index.js';
 import { createClaudeKeyResolver } from '../../../src/services/claude-key-resolver.js';
 import { OpenAiKeyService } from '../../../src/services/openai-keys.js';
-import { sha256 } from '../../../src/security/hash.js';
-import type { FastifyRequest } from 'fastify';
+import Fastify from 'fastify';
 import type { RouteContext } from '../../../src/routes/index.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const require = createRequire(import.meta.url);
 const sodium = require('libsodium-wrappers') as typeof import('libsodium-wrappers');
@@ -29,6 +29,15 @@ async function harness() {
   return { app, db, ctx };
 }
 
+/** Who `/anthropic/v1` takes a key for: the resolver's preHandler on a real request. */
+async function claudeKeyContext(keys: OpenAiKeyService, key: string) {
+  const app = Fastify();
+  try {
+    app.get('/', { preHandler: createClaudeKeyResolver(keys).preHandler }, async (req) => req.claudeApiKey);
+    return (await app.inject({ url: '/', headers: { 'x-api-key': key } })).json();
+  } finally { await app.close(); }
+}
+
 describe('per-key engine creation across API formats', () => {
   for (const namespace of ['openai', 'claude', 'grok', 'kimi']) {
     it(`${namespace}: persists the assigned engine in creation, listing and authentication`, async () => {
@@ -41,15 +50,15 @@ describe('per-key engine creation across API formats', () => {
         if (namespace === 'kimi') expect(body.key).toMatch(/^sk-ckx-[a-f0-9]{64}$/);
         const stored = db.tables.get(openaiApiKeys)![0]!;
         expect(stored).toMatchObject({ backendEngine: 'claude', engine: namespace === 'openai' ? 'codex' : namespace });
-        expect(stored.keyHash).toBe(sha256(body.key));
+        expect(stored.keyHash).toBe(sha256Hex(body.key));
         const list = await app.inject(`/admin/${namespace}/keys`);
         expect(list.json().data[0]).toMatchObject({ backend_engine: 'claude' });
         expect(list.body).not.toContain(body.key);
         if (namespace === 'claude') {
-          const resolved = await createClaudeKeyResolver(new OpenAiKeyService({ db: ctx.db, keyring: ctx.keyring })).resolve({ headers: { 'x-api-key': body.key } } as unknown as FastifyRequest);
+          const resolved = await claudeKeyContext(new OpenAiKeyService({ db: ctx.db }), body.key);
           expect(resolved.backendEngine).toBe('claude');
         } else {
-          const resolved = await new OpenAiKeyService({ db: ctx.db, keyring: ctx.keyring }).findActiveByBearer(body.key, namespace === 'openai' ? 'codex' : namespace as 'grok' | 'kimi');
+          const resolved = await new OpenAiKeyService({ db: ctx.db }).findActiveByBearer(body.key, namespace === 'openai' ? 'codex' : namespace as 'grok' | 'kimi');
           expect(resolved?.backendEngine).toBe('claude');
         }
       } finally { await app.close(); }

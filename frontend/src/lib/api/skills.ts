@@ -37,4 +37,4 @@ export const skillsApi = {
   },
 };
 
-export type { Skill, SkillDetail, SkillListResponse, SkillStoreResult, SkillGenerateResult, SkillAssistResult };
+export type { SkillDetail, SkillListResponse, SkillStoreResult, SkillGenerateResult, SkillAssistResult };

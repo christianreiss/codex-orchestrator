@@ -137,21 +137,6 @@ func TestForwardedDeliveryIsQuotedContextInEveryLane(t *testing.T) {
 	if listened["forwarded_message_id"] != forwardedOriginalID || forwarded["content"] != "several-kilobyte specification" || !strings.Contains(stringArg(listened, "forwarded_guidance"), guidance) {
 		t.Fatalf("listen result = %v", listened)
 	}
-
-	// The Claude channel carries flat meta and points at agent_message_get.
-	channelClient := forwardClient(nil, forwardedDelivery())
-	var notification bytes.Buffer
-	if err := channelPumpOnce(t.Context(), channelClient, &mcpWriter{w: &notification}, newChannelTracker(channelClient)); err != nil {
-		t.Fatalf("channel pump: %v", err)
-	}
-	for _, want := range []string{`"forwarded_message_id":"` + forwardedOriginalID + `"`, `"forwarded_sender":"agent:author"`, `"forwarded_created_at":"2026-12-03T13:00:00Z"`, "agent_message_get"} {
-		if !strings.Contains(notification.String(), want) {
-			t.Fatalf("channel notification lacks %s: %s", want, notification.String())
-		}
-	}
-	if strings.Contains(notification.String(), "several-kilobyte specification") {
-		t.Fatalf("channel content mixed the forwarded body into free text: %s", notification.String())
-	}
 }
 
 // Batch and digest entries carry only the original's id, which the recipient

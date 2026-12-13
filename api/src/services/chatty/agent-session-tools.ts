@@ -1,12 +1,8 @@
-import { createHash } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { agentNativeControls, agentSessions, hostDaemonPortalBindings, hosts } from '../../db/schema.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import { ConflictError, NotFoundError, ServiceUnavailableError } from '../../http/errors.js';
 import { createAgentPortalService } from '../agent-portal.js';
-import { visibleHost } from '../internal-hosts.js';
 import { NativeStopService } from '../native-stop.js';
 import { listQuotaStops } from '../quota-stops.js';
 import { createStartersReader } from '../../routes/admin/chatty/starters.js';
@@ -15,6 +11,7 @@ import { actorAccess } from './elements.js';
 import { needsOperatorListed } from './needs-you.js';
 import { define } from './tool-definition.js';
 import type { ChattyTool, ToolContext } from './tools.js';
+import { sha256Hex } from '../../security/hash.js';
 
 /**
  * Read tools for "why is my agent stuck" (operator decision 2026-11-29): session
@@ -192,30 +189,7 @@ export function ownerStopIdentity(s: OwnerStateSnapshot, id: string): StopIdenti
 }
 async function stopIdentity(c: ToolContext, id: string): Promise<StopIdentity | null> {
   const owner = ownerRuntimeFor(c.db);
-  if (owner) return ownerStopIdentity(owner.state.snapshot(), id);
-  const [row] = await c.db
-    .select({ session: agentSessions, fqdn: hosts.fqdn, control: agentNativeControls })
-    .from(agentSessions)
-    .innerJoin(hosts, eq(hosts.id, agentSessions.hostId))
-    .leftJoin(agentNativeControls, eq(agentNativeControls.sessionId, agentSessions.id))
-    .where(and(eq(agentSessions.id, id), visibleHost));
-  if (!row) return null;
-  const daemon = await c.db
-    .select({ id: hostDaemonPortalBindings.portalSessionId })
-    .from(hostDaemonPortalBindings)
-    .where(eq(hostDaemonPortalBindings.portalSessionId, id))
-    .limit(1);
-  return {
-    id,
-    display_name: row.session.launchName ?? `session ${id.slice(0, 8)}`,
-    host: row.fqdn,
-    engine: row.session.engine,
-    ended: !!row.session.endedAt,
-    instance_id: row.control?.instanceId ?? null,
-    binding_generation: row.control?.bindingGeneration ?? null,
-    stop_requested: !!row.control?.requestId,
-    daemon_managed: daemon.length > 0,
-  };
+  return ownerStopIdentity(owner.state.snapshot(), id);
 }
 /** The stop target, or a refusal in words before any card is shown. */
 async function stoppable(c: ToolContext, id: string): Promise<StopIdentity> {
@@ -231,7 +205,7 @@ async function stoppable(c: ToolContext, id: string): Promise<StopIdentity> {
 }
 /** One stable request ID per (operator, session, process binding): a retry replays, never stops a successor. */
 export function stopRequestId(userId: number, target: Pick<StopIdentity, 'id' | 'instance_id' | 'binding_generation'>) {
-  const h = createHash('sha256').update(`chatty-native-stop:${userId}:${target.id}:${target.instance_id}:${target.binding_generation}`).digest('hex');
+  const h = sha256Hex(`chatty-native-stop:${userId}:${target.id}:${target.instance_id}:${target.binding_generation}`);
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 

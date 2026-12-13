@@ -37,8 +37,6 @@ export interface ClaudeApiKeyContext {
 }
 
 export interface ClaudeKeyResolver {
-  /** Strict resolver used by `requireClaudeApiKey` below. */
-  resolve(req: FastifyRequest): Promise<ClaudeApiKeyContext>;
   /** Fastify preHandler that decorates `req.claudeApiKey`. */
   preHandler: preHandlerHookHandler;
 }
@@ -125,5 +123,5 @@ export function createClaudeKeyResolver(
     req.claudeApiKey = await resolve(req);
   };
 
-  return { resolve, preHandler };
+  return { preHandler };
 }

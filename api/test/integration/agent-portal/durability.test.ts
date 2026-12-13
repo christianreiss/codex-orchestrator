@@ -20,8 +20,11 @@ import {
   AgentPortalService,
   type PortalActor,
 } from '../../../src/services/agent-portal.js';
+import { realignOwnedControl } from '../../../src/control-plane/streams/native-control.js';
+import { connectNative } from '../../helpers/native-session.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 
 const PREFIX = 'ztest-agent-portal';
 const HOST_FQDN = `${PREFIX}.example`;
@@ -35,11 +38,13 @@ interface World {
   actor: PortalActor;
   sessionId: string;
   bridgeToken: string;
+  native: Awaited<ReturnType<typeof connectNative>>;
 }
 
 describe.skipIf(!handle)('agent portal durability against a real database', { timeout: 120_000 }, () => {
   let db: TestDb;
   let env: Env;
+  let owner: SqlOwner;
   let host: typeof hosts.$inferSelect;
 
   const exec = async (query: string) => await db.execute(sql.raw(query));
@@ -56,6 +61,7 @@ describe.skipIf(!handle)('agent portal durability against a real database', { ti
     await exec(`DELETE FROM agent_events WHERE session_id IN (
       SELECT id FROM agent_sessions WHERE host_id = ${host?.id ?? 0}
     )`);
+    await exec(`DELETE FROM agent_native_controls WHERE session_id IN (SELECT id FROM agent_sessions WHERE host_id = ${host?.id ?? 0})`);
     await exec(`DELETE FROM agent_sessions WHERE host_id = ${host?.id ?? 0}`);
     await exec(`DELETE FROM admin_users WHERE username LIKE '${PREFIX}%'`);
     await exec(
@@ -85,9 +91,11 @@ describe.skipIf(!handle)('agent portal durability against a real database', { ti
 
   beforeEach(async () => {
     await cleanup();
+    owner = await sqlOwner(db);
   });
 
   afterEach(async () => {
+    owner.close();
     await cleanup();
   });
 
@@ -98,12 +106,13 @@ describe.skipIf(!handle)('agent portal durability against a real database', { ti
   });
 
   async function makeWorld(label: string = randomUUID()): Promise<World> {
-    const service = new AgentPortalService(db, env, testKeyring());
+    const service = new AgentPortalService(owner.db, env, testKeyring());
     await service.setEnabled(true);
     const username = `${PREFIX}-${label}`;
     const now = new Date().toISOString();
     await db.insert(adminUsers).values({ name: username, username, email: `${username}@example.test`, passwordHash: 'x', accessLevel: 'owner', active: 1, createdAt: now, updatedAt: now });
     const [user] = await db.select().from(adminUsers).where(eq(adminUsers.username, username));
+    await owner.sync();
     const actor: PortalActor = { kind: 'admin', user: { id: user!.id, displayName: username } };
     const registered = await service.registerAgent(host, {
       engine: 'codex',
@@ -125,6 +134,7 @@ describe.skipIf(!handle)('agent portal durability against a real database', { ti
       actor,
       sessionId: registered.session_id,
       bridgeToken: registered.bridge_token,
+      native: await connectNative(owner, registered.session_id),
     };
   }
 
@@ -137,13 +147,13 @@ describe.skipIf(!handle)('agent portal durability against a real database', { ti
       const first = await send();
       expect(first).toMatchObject({ type: 'assistant_message', payload: { important: true, text: event.payload.summary } });
       expect((await send()).cursor).toBe(first.cursor);
-      expect((await world.service.listAgents()).find(a => a.id === world.sessionId)).toMatchObject({ attention: null, notices: [] });
+      expect(((await world.service.listAgentsSnapshot()).sessions).find(a => a.id === world.sessionId)).toMatchObject({ attention: null, notices: [] });
       expect(await db.select().from(agentChatNotices).where(eq(agentChatNotices.id, event.payload.notice_id))).toHaveLength(0);
     });
     it.each(['buttons','text','both'])('enforces %s answers and preserves stable choice values', async mode => {
       const world=await makeWorld(); const promptId=randomUUID();
       await world.service.addAgentEvent(world.sessionId,world.bridgeToken,{ clientEventId:randomUUID(),type:'waiting_input',source:'engine',payload:{question:'Proceed?',prompt_id:promptId,answer_mode:mode,choices:[{label:'Proceed now',value:'proceed'}]} });
-      const snapshot=(await world.service.listAgents()).find(a=>a.id===world.sessionId)!;
+      const snapshot=((await world.service.listAgentsSnapshot()).sessions).find(a=>a.id===world.sessionId)!;
       expect(snapshot.pending_prompt).toMatchObject({answer_mode:mode,choices:[{label:'Proceed now',value:'proceed'}]});
       expect(snapshot.attention).toBeNull();
       if(mode==='buttons') await expect(world.service.answerPrompt(world.actor,{sessionId:world.sessionId,promptId,clientMessageId:randomUUID(),answer:'arbitrary'})).rejects.toThrow();
@@ -158,15 +168,15 @@ describe.skipIf(!handle)('agent portal durability against a real database', { ti
       const world=await makeWorld();const directory=await mkdtemp(join(tmpdir(),'chat-attachments-'));
       const originalRoot=env.DATA_ROOT;env.DATA_ROOT=directory;
       try {
-        const store=new ChatAttachments(db,testKeyring(),directory);const id=randomUUID();const owner=`admin:${world.userId}`;
-        await store.create(world.sessionId,owner,{id,name:'sample.txt',mime_type:'text/plain',size_bytes:6});
-        await store.put(world.sessionId,owner,id,0,Buffer.from('abc').toString('base64'));
-        const resumed=new ChatAttachments(db,testKeyring(),directory);
-        await resumed.put(world.sessionId,owner,id,0,Buffer.from('abc').toString('base64'));
-        await expect(resumed.put(world.sessionId,owner,id,0,Buffer.from('xyz').toString('base64'))).rejects.toThrow('differ');
+        const store=new ChatAttachments(owner.db,testKeyring(),directory);const id=randomUUID();const uploader=`admin:${world.userId}`;
+        await store.create(world.sessionId,uploader,{id,name:'sample.txt',mime_type:'text/plain',size_bytes:6});
+        await store.put(world.sessionId,uploader,id,0,Buffer.from('abc').toString('base64'));
+        const resumed=new ChatAttachments(owner.db,testKeyring(),directory);
+        await resumed.put(world.sessionId,uploader,id,0,Buffer.from('abc').toString('base64'));
+        await expect(resumed.put(world.sessionId,uploader,id,0,Buffer.from('xyz').toString('base64'))).rejects.toThrow('differ');
         // Simulate an fs write succeeding partially before its DB transaction commits.
         await writeFile(resumed.path(id),'d',{flag:'a'});
-        await resumed.put(world.sessionId,owner,id,3,Buffer.from('def').toString('base64'));await resumed.seal(world.sessionId,owner,id);
+        await resumed.put(world.sessionId,uploader,id,3,Buffer.from('def').toString('base64'));await resumed.seal(world.sessionId,uploader,id);
         const sendId=randomUUID(); const result=await world.service.enqueueMessage(world.actor,{sessionId:world.sessionId,clientMessageId:sendId,content:'',metadata:{attachments:[id]}});
         const retry=await world.service.enqueueMessage(world.actor,{sessionId:world.sessionId,clientMessageId:sendId,content:'',metadata:{attachments:[id]}});expect(retry.message_id).toBe(result.message_id);
         await expect(world.service.addAgentEvent(world.sessionId,world.bridgeToken,{clientEventId:randomUUID(),source:'engine',type:'assistant_message',payload:{text:'',attachments:[id]}})).rejects.toThrow('another sender');
@@ -175,7 +185,7 @@ describe.skipIf(!handle)('agent portal durability against a real database', { ti
         const claimed=await world.service.claimMessage(world.sessionId,world.bridgeToken,randomUUID());expect(claimed?.metadata?.attachments).toEqual([id]);
         await expect(resumed.info(randomUUID(),id)).rejects.toThrow();
         const events=await world.service.listEvents(world.sessionId,0,250);expect(events.events.filter(e=>e.type==='user_message')).toHaveLength(1);
-        await expect(world.service.enqueueMessage(world.actor,{sessionId:world.sessionId,clientMessageId:sendId,content:'',metadata:{attachments:[id],reply_to:1}})).rejects.toThrow('metadata differs');
+        await expect(world.service.enqueueMessage(world.actor,{sessionId:world.sessionId,clientMessageId:sendId,content:'',metadata:{attachments:[id],reply_to:1}})).rejects.toMatchObject({code:'client_message_id_conflict'});
       } finally {env.DATA_ROOT=originalRoot;await rm(directory,{recursive:true,force:true});}
     });
   });
@@ -204,13 +214,14 @@ describe.skipIf(!handle)('agent portal durability against a real database', { ti
   }
 
   const agentOf = async (world: World) =>
-    (await world.service.listAgents()).find((agent) => agent['id'] === world.sessionId)!;
+    ((await world.service.listAgentsSnapshot()).sessions).find((agent) => agent['id'] === world.sessionId)!;
 
   const backdateHeartbeat = async (sessionId: string, secondsAgo: number) => {
     await db
       .update(agentSessions)
       .set({ heartbeatAt: new Date(Date.now() - secondsAgo * 1000).toISOString() })
       .where(eq(agentSessions.id, sessionId));
+    await owner.sync();
   };
 
   const raiseAttention = async (world: World, summary: string) => {
@@ -223,9 +234,9 @@ describe.skipIf(!handle)('agent portal durability against a real database', { ti
   };
 
   // `status` is written once by registerAgent and never updated, because the
-  // wrapper heartbeats with an empty status forever. Every case below asserts it
-  // stays 'active' so the compatibility field is pinned and the reason `presence`
-  // exists stays documented in the suite.
+  // wrapper heartbeats with an empty status forever. The connected cases below
+  // assert it stays 'active' so the compatibility field is pinned and the reason
+  // `presence` exists stays documented in the suite.
   describe('presence is derived, because status is not a liveness signal', () => {
     it('reports listening while an #afk relay is polling', async () => {
       const world = await makeWorld();
@@ -247,21 +258,28 @@ describe.skipIf(!handle)('agent portal durability against a real database', { ti
         invocationKind: 'interactive',
       });
       if (!registered.enabled) throw new Error('portal unexpectedly disabled');
-      const agents = await world.service.listAgents();
+      await connectNative(owner, registered.session_id);
+      const agents = (await world.service.listAgentsSnapshot()).sessions;
       const fresh = agents.find((agent) => agent['id'] === registered.session_id)!;
       expect(fresh).toMatchObject({ presence: 'idle', relay_ready: false, status: 'active' });
     });
 
-    it('reports offline once the heartbeat goes stale', async () => {
+    it('reports offline once the connection is gone, however fresh the heartbeat', async () => {
       const world = await makeWorld();
-      await backdateHeartbeat(world.sessionId, 120);
-      expect(await agentOf(world)).toMatchObject({ presence: 'offline', relay_ready: false });
+      world.native.detach();
+      expect(await agentOf(world)).toMatchObject({ presence: 'offline', relay_ready: false, liveness: 'offline' });
     });
 
-    it('lets ended win over a stale heartbeat', async () => {
+    it('stays listening on a live connection, however old the heartbeat', async () => {
+      const world = await makeWorld();
+      await backdateHeartbeat(world.sessionId, 120);
+      expect(await agentOf(world)).toMatchObject({ presence: 'listening', relay_ready: true });
+    });
+
+    it('lets ended win over a lost connection', async () => {
       const world = await makeWorld();
       await world.service.finishAgent(world.sessionId, world.bridgeToken, { status: 'completed' }, world.host.id);
-      await backdateHeartbeat(world.sessionId, 120);
+      world.native.detach();
       expect(await agentOf(world)).toMatchObject({ presence: 'ended', read_only: true });
     });
   });
@@ -310,6 +328,7 @@ describe.skipIf(!handle)('agent portal durability against a real database', { ti
     it('leaves last_event_at and attention null for a session with no events', async () => {
       const world = await makeWorld();
       await db.delete(agentEvents).where(eq(agentEvents.sessionId, world.sessionId));
+      await owner.sync();
       expect(await agentOf(world)).toMatchObject({ last_event_at: null, attention: null });
     });
   });
@@ -426,7 +445,7 @@ describe.skipIf(!handle)('agent portal durability against a real database', { ti
     it('refuses a cooperative close when no relay is open', async () => {
       const world = await makeWorld();
       await world.service.heartbeatAgent(world.sessionId, world.bridgeToken, { relayAction: 'close' }, world.host.id);
-      await expect(requestClose(world)).rejects.toMatchObject({ code: 'agent_relay_unavailable' });
+      await expect(requestClose(world)).rejects.toMatchObject({ code: 'agent_relay_not_ready' });
     });
 
     it('raises attention when the close note dies undelivered', async () => {
@@ -436,10 +455,11 @@ describe.skipIf(!handle)('agent portal durability against a real database', { ti
         .update(agentMessages)
         .set({ attempts: 12 })
         .where(and(eq(agentMessages.sessionId, world.sessionId), eq(agentMessages.kind, 'close')));
+      await owner.sync();
 
       await world.service.claimMessage(world.sessionId, world.bridgeToken, randomUUID(), world.host.id);
 
-      expect(await closeRow(world.sessionId)).toMatchObject({ status: 'dead' });
+      expect(await closeRow(world.sessionId)).toMatchObject({ status: 'canceled', terminalReason: 'attempts_exhausted' });
       expect(await agentOf(world)).toMatchObject({
         attention: { summary: expect.stringContaining('Force end') },
       });
@@ -451,10 +471,10 @@ describe.skipIf(!handle)('agent portal durability against a real database', { ti
       await world.service.forceClose(world.actor, { sessionId: world.sessionId, clientMessageId, note });
 
     // The whole point of the fallback: it must not depend on the agent.
-    it('ends a session whose heartbeat is stale and relay is shut', async () => {
+    it('ends a session that is disconnected and whose relay is shut', async () => {
       const world = await makeWorld();
       await world.service.heartbeatAgent(world.sessionId, world.bridgeToken, { relayAction: 'close' }, world.host.id);
-      await backdateHeartbeat(world.sessionId, 300);
+      world.native.detach();
 
       const result = await forceClose(world, 'ending this');
       expect(result).toMatchObject({ forced: true, already_ended: false, status: 'completed' });
@@ -577,7 +597,7 @@ describe.skipIf(!handle)('agent portal durability against a real database', { ti
     expect(events).toHaveLength(1);
   });
 
-  it('redelivers an active lease to the same claim id without incrementing attempts', async () => {
+  it('redelivers an active lease to the same claim id, and to another one only after it was returned', async () => {
     const world = await makeWorld();
     const queued = await world.service.enqueueMessage(world.actor, {
       sessionId: world.sessionId,
@@ -594,9 +614,14 @@ describe.skipIf(!handle)('agent portal durability against a real database', { ti
     expect(first).toMatchObject({ attempts: 1, lease_owner: claimA });
     expect(blocked).toBeNull();
 
-    await db.update(agentMessages).set({ leaseUntil: '1970-01-01T00:00:00.000Z' }).where(
+    const returned = { messageId: String(queued['message_id']), leaseOwner: claimA, outcome: 'retry' as const, error: 'busy' };
+    await world.service.acknowledgeMessage(world.sessionId, world.bridgeToken, returned, world.host.id);
+    expect(await world.service.claimMessage(world.sessionId, world.bridgeToken, claimB, world.host.id)).toBeNull();
+    // Skip the retry backoff.
+    await db.update(agentMessages).set({ nextAttemptAt: '1970-01-01T00:00:00.000Z' }).where(
       eq(agentMessages.messageId, String(queued['message_id'])),
     );
+    await owner.sync();
     const reclaimed = await world.service.claimMessage(world.sessionId, world.bridgeToken, claimB, world.host.id);
     expect(reclaimed).toMatchObject({
       message_id: queued['message_id'],
@@ -651,17 +676,20 @@ describe.skipIf(!handle)('agent portal durability against a real database', { ti
     await expect(report({ ...working, clientEventId: randomUUID() })).rejects.toMatchObject({ code: 'agent_message_not_active' });
   });
 
-  it('rejects Portal acceptance after the claim lease expires before maintenance', async () => {
+  it('rejects Portal acceptance for a claim of an earlier native process', async () => {
     const world = await makeWorld();
     const queued = await world.service.enqueueMessage(world.actor, {
       sessionId: world.sessionId, clientMessageId: randomUUID(), content: 'do not start stale work',
     });
     const claim = await world.service.claimMessage(world.sessionId, world.bridgeToken, randomUUID(), world.host.id);
-    await db.update(agentMessages).set({ leaseUntil: '1970-01-01T00:00:00.000Z' })
-      .where(eq(agentMessages.messageId, String(queued.message_id)));
+    const stored = async () => (await db.select().from(agentMessages).where(eq(agentMessages.messageId, String(queued.message_id))))[0]!;
+    // The lease belongs to the process that claimed it, not to a point in time.
+    expect(await stored()).toMatchObject({ status: 'leased', leaseUntil: null, ownershipMode: 'connection', ownerInstanceId: world.native.instance });
+    await realignOwnedControl(owner.runtime, world.sessionId, randomUUID());
     await expect(world.service.acknowledgeMessage(world.sessionId, world.bridgeToken, {
       messageId: String(queued.message_id), leaseOwner: claim!.lease_owner, outcome: 'accepted', upstreamId: 'stale',
     }, world.host.id)).rejects.toMatchObject({ code: 'agent_message_lease_lost' });
+    expect(await stored()).toMatchObject({ status: 'leased', acceptedAt: null });
     const [session] = await db.select().from(agentSessions).where(eq(agentSessions.id, world.sessionId));
     expect(session!.activeTurnId).toBeNull();
     expect(await db.select().from(agentEvents).where(and(eq(agentEvents.sessionId, world.sessionId), eq(agentEvents.eventType, 'message_accepted'))))

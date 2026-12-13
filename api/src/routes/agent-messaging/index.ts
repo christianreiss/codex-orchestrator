@@ -11,7 +11,6 @@ import { z } from 'zod';
 import { ForbiddenError, ValidationError } from '../../http/errors.js';
 import { clientGone } from '../../http/long-poll.js';
 import { relayLongPoll } from '../../http/relay-long-poll.js';
-import { sha256 } from '../../security/hash.js';
 import { createAdminEventsService } from '../../services/admin-events.js';
 import {
   createAgentMessagingService,
@@ -24,6 +23,7 @@ import type { ExplicitClaimBlocker } from '../../services/agent-messaging/owned-
 import { adminSpaHtmlPreHandler } from '../admin/pages/static.js';
 import type { RouteContext } from '../index.js';
 import { registerAgentGroupRoutes } from './groups.js';
+import { sha256Hex } from '../../security/hash.js';
 
 // RFC 1035 length plus room for one trailing root dot.
 const fqdnSchema = z.string().trim().min(1).max(254);
@@ -128,7 +128,7 @@ export async function registerAgentMessagingRoutes(
       await events.record(
         {
           type: 'agent_messaging.address.changed',
-          payload: { address_id: id, enabled: body.enabled, admin_user_id: actor(req) },
+          payload: { ...result, admin_user_id: actor(req) },
         },
         { broadcast: false },
       );
@@ -609,7 +609,7 @@ export async function registerAgentMessagingRoutes(
       () => clientGone(reply),
       reply.raw,
       // Daemon slots poll with one credential; only an idle answer for that exact credential is shared.
-      { key: `${id}:${sha256(token)}`, check: () => messaging.relayIdle(id, token) },
+      { key: `${id}:${sha256Hex(token)}`, check: () => messaging.relayIdle(id, token) },
     );
     return { delivery };
   });

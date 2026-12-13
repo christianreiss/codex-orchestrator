@@ -1,3 +1,4 @@
+import { presetLevels } from '../../helpers/security-presets.js';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
@@ -12,7 +13,6 @@ import {
 } from '../../../src/services/client-config.js';
 import { DEFAULT_CLAUDE_PERMISSION_MODE, normalizeSettings } from '../../../src/services/config-normalizer.js';
 import { ENGINE_CLAUDE, ENGINE_GROK } from '../../../src/util/engine.js';
-import { presetLevels } from '../../../src/services/agent-security-levels.js';
 
 describe('client-config: renderToml', () => {
   it('renders root scalars in the legacy order', () => {

@@ -12,8 +12,8 @@ import {
 } from './policy.js';
 import { UnauthorizedError, ForbiddenError } from '../../http/errors.js';
 import { setOwnerRequestPrincipal } from '../../control-plane/state/runtime.js';
+import { sha256Hex } from '../../security/hash.js';
 
-export const digest = (s: string) => createHash('sha256').update(s).digest('hex');
 const token = () => randomBytes(32).toString('base64url');
 export interface Client {
   id: string;
@@ -74,7 +74,7 @@ export class ConnectorOAuth {
     return next;
   }
   client(id: string): Client {
-    const c = this.store.get<Client>(`client:${digest(id)}`);
+    const c = this.store.get<Client>(`client:${sha256Hex(id)}`);
     if (!c) throw new UnauthorizedError('Unknown OAuth client');
     this.enabled(c.provider);
     return c;
@@ -103,7 +103,7 @@ export class ConnectorOAuth {
     };
     await this.store.change('register', (ctx) => {
       this.enabled(provider, ctx.snapshot);
-      this.store.put(ctx, `client:${digest(client.id)}`, 'client', client);
+      this.store.put(ctx, `client:${sha256Hex(client.id)}`, 'client', client);
       return true;
     });
     return client;
@@ -122,7 +122,7 @@ export class ConnectorOAuth {
     if (!provider || u.search || u.hash || u.username || u.password)
       throw new ForbiddenError('Unsupported published OAuth client identity');
     this.enabled(provider);
-    const cached = this.store.get<Client>(`client:${digest(id)}`);
+    const cached = this.store.get<Client>(`client:${sha256Hex(id)}`);
     if (cached) return cached;
     const response = await fetch(id, {
       redirect: 'error',
@@ -174,7 +174,7 @@ export class ConnectorOAuth {
     };
     await this.store.change('published_client', (ctx) => {
       this.enabled(provider, ctx.snapshot);
-      this.store.put(ctx, `client:${digest(id)}`, 'client', client, 3600);
+      this.store.put(ctx, `client:${sha256Hex(id)}`, 'client', client, 3600);
       return true;
     });
     return client;
@@ -243,7 +243,7 @@ export class ConnectorOAuth {
       );
       this.store.put(
         ctx,
-        `code:${digest(code)}`,
+        `code:${sha256Hex(code)}`,
         'code',
         {
           clientId: request.clientId,
@@ -291,7 +291,7 @@ export class ConnectorOAuth {
     const result = await this.store.change('exchange', (ctx) => {
       let grantId: string;
       if (b.grant_type === 'authorization_code') {
-        const key = `code:${digest(b.code ?? '')}`,
+        const key = `code:${sha256Hex(b.code ?? '')}`,
           c = this.store.get<Code>(key, ctx.snapshot);
         if (
           !c ||
@@ -305,7 +305,7 @@ export class ConnectorOAuth {
         this.store.remove(ctx, key);
         grantId = c.grantId;
       } else {
-        const key = `refresh:${digest(b.refresh_token ?? '')}`,
+        const key = `refresh:${sha256Hex(b.refresh_token ?? '')}`,
           t = this.store.get<Token>(key, ctx.snapshot);
         if (!t || t.clientId !== b.client_id || t.resource !== b.resource)
           throw new UnauthorizedError('Invalid refresh token');
@@ -318,8 +318,8 @@ export class ConnectorOAuth {
       }
       this.authority(grantId, ctx.snapshot);
       const body = { grantId, clientId: b.client_id, resource: b.resource };
-      this.store.put(ctx, `access:${digest(access)}`, 'access', body, 900);
-      this.store.put(ctx, `refresh:${digest(refresh)}`, 'refresh', body, 30 * 86400);
+      this.store.put(ctx, `access:${sha256Hex(access)}`, 'access', body, 900);
+      this.store.put(ctx, `refresh:${sha256Hex(refresh)}`, 'refresh', body, 30 * 86400);
       return true;
     });
     if (!result) throw new UnauthorizedError('Refresh token reuse revoked the connection');
@@ -332,14 +332,14 @@ export class ConnectorOAuth {
     };
   }
   authenticate(bearer: string) {
-    const t = this.store.get<Token>(`access:${digest(bearer)}`);
+    const t = this.store.get<Token>(`access:${sha256Hex(bearer)}`);
     if (!t || t.resource !== `${this.issuer}/connectors/mcp`)
       throw new UnauthorizedError('Invalid connector token');
     const initial = this.authority(t.grantId);
     setOwnerRequestPrincipal({
       principal: `connector:${initial.grant.id}`,
       revalidate: (snapshot) => {
-        if (!this.store.get(`access:${digest(bearer)}`, snapshot))
+        if (!this.store.get(`access:${sha256Hex(bearer)}`, snapshot))
           throw new UnauthorizedError('Token expired');
         const current = this.authority(t.grantId, snapshot);
         if (JSON.stringify(current) !== JSON.stringify(initial))

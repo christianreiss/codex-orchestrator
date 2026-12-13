@@ -4,16 +4,14 @@ import { daemonSweepObligations } from '../control-plane/streams/daemon-deadline
 import { ownerRuntimeFor, withOwnerRequestScope, setOwnerRequestPrincipal } from '../control-plane/state/runtime.js';
 import { StreamAuthorization } from '../control-plane/streams/authorization.js';
 import { canonicalCommand } from '../control-plane/commands.js';
-import { asc, eq, inArray } from 'drizzle-orm';
 import { registerWebsocketTransport } from '../ws/transport.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RouteContext } from './index.js';
-import { hosts, hostDaemons, versions } from '../db/schema.js';
 import { HostDaemonService } from '../services/host-daemon/service.js';
 import { AdvisorService } from '../services/advisor.js';
 import { internalHostIds, isInternalHost } from '../services/internal-hosts.js';
-import { daemonSettingsSchema, daemonStartSchema, daemonAccepting, daemonExecutionEnabled } from '../services/host-daemon/policy.js';
+import { daemonSettingsSchema, daemonStartSchema, daemonExecutionEnabled } from '../services/host-daemon/policy.js';
 import { createHostAuthService } from '../services/host-auth.js';
 import { DAEMON_PERMISSION_MODES, PLAN_APPROVED_PROMPT } from '../services/host-daemon/permission-mode.js';
 import { createAgentMessagingService } from '../services/agent-messaging.js';
@@ -51,8 +49,8 @@ export async function registerHostDaemonRoutes(app: FastifyInstance, ctx: RouteC
   };
   app.get('/admin/host-daemons', { preHandler: app.requireAdmin }, async () => {
     const hidden = await internalHostIds(ctx.db);
-    const runtime=ownerRuntimeFor(ctx.db);runtime?.assertOwner();
-    const rows = (runtime?runtime.state.snapshot().daemons.all():await ctx.db.select().from(hostDaemons)).filter((row) => !hidden.includes(row.hostId));
+    const runtime=ownerRuntimeFor(ctx.db);runtime.assertOwner();
+    const rows = (runtime.state.snapshot().daemons.all()).filter((row) => !hidden.includes(row.hostId));
     return { hosts: await Promise.all(rows.map((row) => service.view(row.hostId))) };
   });
   // The advisor's server-owned host is managed by the stack, never by an admin.
@@ -130,8 +128,7 @@ export async function registerHostDaemonRoutes(app: FastifyInstance, ctx: RouteC
     }).strict().parse(req.body);
     if (host.secure !== 1 || !session.agentBusAddressId)
       throw new ForbiddenError('An authenticated agent on a secure host is required', 'secure_host_required');
-    const opened = ownerRuntimeFor(ctx.db)
-      ? await new InsecureWindowAdminService({ db: ctx.db, env: ctx.env, events: makeAdminEventsWriter(ctx.db) }).enable(
+    const opened = await new InsecureWindowAdminService({ db: ctx.db, env: ctx.env, events: makeAdminEventsWriter(ctx.db) }).enable(
         body.host_id, body.duration_minutes ?? null,
         { host_id: host.id, agent_address: `agent:${session.agentBusAddressId}`, session_id: session.id },
         snapshot => authorizeAgentInsecureEnable(snapshot, {
@@ -139,20 +136,7 @@ export async function registerHostDaemonRoutes(app: FastifyInstance, ctx: RouteC
           bindingGeneration: session.bindingGeneration, hostId: host.id,
           addressId: session.agentBusAddressId!, targetHostId: body.host_id,
         }),
-      )
-      : await ctx.db.transaction(async (tx) => {
-      const locked = await tx.select().from(hosts)
-        .where(inArray(hosts.id, [host.id, body.host_id])).orderBy(asc(hosts.id)).for('update');
-      const caller = locked.find((h) => h.id === host.id), target = locked.find((h) => h.id === body.host_id);
-      if (!caller || caller.secure !== 1 || caller.status !== 'active')
-        throw new ForbiddenError('An active secure host is required', 'secure_host_required');
-      if (!target || target.status !== 'active') throw new ForbiddenError('Target host is inactive');
-      const db = tx as unknown as RouteContext['db'];
-      const insecure = new InsecureWindowAdminService({ db, env: ctx.env, events: makeAdminEventsWriter(db) });
-      return insecure.enable(body.host_id, body.duration_minutes ?? null, {
-        host_id: host.id, agent_address: `agent:${session.agentBusAddressId}`, session_id: session.id,
-      });
-    });
+      );
     return { host_id: opened.id, enabled_until: opened.insecureEnabledUntil, window_minutes: opened.insecureWindowMinutes };
   });
   app.post('/host/agent-sessions/:sessionId/agent-messaging/spawn', async (req) => {
@@ -164,8 +148,8 @@ export async function registerHostDaemonRoutes(app: FastifyInstance, ctx: RouteC
     const body = z.object({ session_id: z.guid().optional() }).strict().parse(req.body);
     if (body.session_id) return service.session(body.session_id, actor);
     const hidden = await internalHostIds(ctx.db);
-    const runtime=ownerRuntimeFor(ctx.db);runtime?.assertOwner();
-    const rows = runtime?runtime.state.snapshot().daemons.all():await ctx.db.select().from(hostDaemons);
+    const runtime=ownerRuntimeFor(ctx.db);runtime.assertOwner();
+    const rows = runtime.state.snapshot().daemons.all();
     return {
       hosts: await Promise.all(
         rows
@@ -212,17 +196,8 @@ export async function registerHostDaemonRoutes(app: FastifyInstance, ctx: RouteC
     const settings = (await service.settings(host.id)).settings;
     return {
       ...settings,
-      enabled: daemonAccepting(settings),
-      execution_requested: daemonExecutionEnabled(settings),
+      enabled: daemonExecutionEnabled(settings),
     };
-  });
-  app.post('/host/daemon/migration', async (req) => {
-    const host = await auth.authenticate(req);
-    const body = z
-      .object({ request_id: z.guid(), command: z.enum(['fence', 'status', 'release']) })
-      .strict()
-      .parse(req.body);
-    return service.migration(host.id, body.request_id, body.command);
   });
   app.get(
     '/host/daemon/connect',
@@ -234,28 +209,7 @@ export async function registerHostDaemonRoutes(app: FastifyInstance, ctx: RouteC
     },
     (socket, req) => attachHostDaemonSocket(socket, req, ctx),
   );
-  if(ownerRuntimeFor(ctx.db)){
-    startOwnerWorker(app,ctx.db,{name:'daemon-sweep',tables:['hostDaemons','hostDaemonSessions','hostDaemonOperations','agentPrompts','agentBusMessages'],select:(snapshot,now)=>daemonSweepObligations(snapshot,now,ctx.env.AGENT_PORTAL_RETENTION_HOURS),run:async work=>{await service.sweep(Number(work.key));},error:err=>app.log.warn({err},'daemon sweep failed')});
-  } else {
-  const timer = setInterval(() => {
-    void ctx.db
-      .select()
-      .from(hostDaemons)
-      .then(async (rows) => {
-        for (const row of rows) {
-          await service.sweep(row.hostId);
-          service.changed(row.hostId);
-        }
-      })
-      .catch((err) => app.log.warn({ err }, 'daemon sweep failed'));
-    // Sweeps enforce 10-minute queue and hour-scale retention deadlines; every
-    // 15 s they re-read every daemon's sessions for nothing (2026-10-23).
-  }, 60_000);
-  timer.unref();
-  app.addHook('onClose', async () => {
-    clearInterval(timer);
-  });
-  }
+  startOwnerWorker(app,ctx.db,{name:'daemon-sweep',tables:['hostDaemons','hostDaemonSessions','hostDaemonOperations','agentPrompts','agentBusMessages'],select:(snapshot)=>daemonSweepObligations(snapshot,ctx.env.AGENT_PORTAL_RETENTION_HOURS),run:async work=>{await service.sweep(Number(work.key));},error:err=>app.log.warn({err},'daemon sweep failed')});
 }
 
 
@@ -274,7 +228,7 @@ export function attachHostDaemonSocket(socket: DaemonSocket, req: FastifyRequest
   let deadline:ReturnType<typeof setTimeout>|undefined;
   const authorize=async()=>{
     if(guard){guard.host();setOwnerRequestPrincipal({principal:`host:${guard.hostId}`,revalidate:snapshot=>{guard!.host(snapshot);}});return req.authHost!;}
-    const host=await auth.authenticate(req);if(runtime)guard=new StreamAuthorization(runtime,host.id,host);return host;
+    const host=await auth.authenticate(req);guard=new StreamAuthorization(runtime,host.id,host);return host;
   };
 
       let hostID = 0,
@@ -314,10 +268,10 @@ export function attachHostDaemonSocket(socket: DaemonSocket, req: FastifyRequest
           'host_id' in payload && payload.host_id === hostID) poll();
       });
       // Queue events wake the poll at once; this only reconciles a lost event.
-      const timer = runtime ? undefined : setInterval(poll, 60_000);
+      const timer = undefined;
       let fingerprint='';
       const ownerChanged=()=>{
-        if(closed||!runtime||!hostID)return;
+        if(closed||false||!hostID)return;
         try {
           const authorized=guard?.host();clearTimeout(deadline);
           if(authorized?.deadline!=null){deadline=setTimeout(ownerChanged,Math.min(2147483647,Math.max(0,authorized.deadline-Date.now())));deadline.unref();}
@@ -331,7 +285,7 @@ export function attachHostDaemonSocket(socket: DaemonSocket, req: FastifyRequest
           if(next!==fingerprint){fingerprint=next;poll();}
         } catch {socket.close(1008,'Authorization changed');}
       };
-      const stopOwner=runtime?.state.subscribe(ownerChanged);
+      const stopOwner=runtime.state.subscribe(ownerChanged);
       socket.on('message', (raw: { toString(): string }) => {
         chain = chain
           .then(() => withOwnerRequestScope(async () => {
@@ -343,7 +297,7 @@ export function attachHostDaemonSocket(socket: DaemonSocket, req: FastifyRequest
               })
               .parse(JSON.parse(raw.toString()));
             try {
-              const kill=runtime?{version:runtime.state.snapshot().setting('api_disabled')}:(await ctx.db.select().from(versions).where(eq(versions.name,'api_disabled')))[0];
+              const kill={version:runtime.state.snapshot().setting('api_disabled')};
               if (kill?.version === '1') {
                 socket.close(1008, 'API disabled');
                 return;
@@ -380,7 +334,7 @@ export function attachHostDaemonSocket(socket: DaemonSocket, req: FastifyRequest
                       active_sessions: z.array(z.guid()).max(64).default([]),
                     })
                     .parse(msg.payload);
-                  result = await service.heartbeat(host.id, generation, body.engines, body.error, body.active_sessions);
+                  result = await service.heartbeat(host.id, generation, body.engines, body.error);
                 } else if (msg.type === 'accept') {
                   result = await service.accept(
                     host.id,

@@ -17,7 +17,7 @@
  * DATA_ROOT/slop/blobs/<aa>/<sha256>; run workspaces under
  * DATA_ROOT/slop/runs/<run-id>/ and are removed when the run ends.
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, stat, writeFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { and, asc, desc, eq, inArray, isNull, lt, notExists, sql } from 'drizzle-orm';
@@ -48,9 +48,9 @@ import { parseReviewReply, reviewQuestion, stripReviewBlock } from './slop-jobs/
 import { slopAdvisorEvents } from './slop-jobs/advisor-hook.js';
 import { MAX_SOURCE_BUNDLE_BYTES, parseSourceBundle, planFileUpdates, type FileUpdate } from './slop-jobs/source-bundle.js';
 import { SLOP_JOBS_ENABLED_FLAG } from './slop-jobs-tool-names.js';
+import { sha256Hex } from '../security/hash.js';
 
 const now = () => new Date().toISOString();
-const sha256 = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
 const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const TERMINAL = ['completed', 'incomplete', 'failed'] as const;
@@ -127,7 +127,7 @@ export class SlopJobsService {
   }
 
   private async storeBlob(data: Buffer): Promise<string> {
-    const digest = sha256(data);
+    const digest = sha256Hex(data);
     const path = this.blobPath(digest);
     try {
       await stat(path);
@@ -152,9 +152,6 @@ export class SlopJobsService {
    */
   private async write<T>(operation: (tx: PersistenceTransaction) => Promise<T>): Promise<T> {
     const runtime = ownerRuntimeFor(this.ctx.db);
-    if (!runtime) {
-      return this.ctx.db.transaction((tx) => operation(tx as unknown as PersistenceTransaction));
-    }
     let committed!: T;
     await mutateOwnerState(runtime, {
       kind: 'slop_jobs.write',
@@ -197,33 +194,18 @@ export class SlopJobsService {
     if (!slug) throw new ValidationError('project is required', { param: 'project' });
     if (!SLUG_RE.test(slug)) throw new ValidationError('project must be a project slug', { param: 'project' });
     const owner = ownerRuntimeFor(this.ctx.db);
-    if (owner) {
-      const row = owner.state
-        .snapshot()
-        .table('coordProjects')
-        .all()
-        .find((p) => p.slug === slug);
-      if (row) return { id: Number(row.id), slug: row.slug };
-    } else {
-      const [row] = await this.ctx.db
-        .select({ id: coordProjects.id, slug: coordProjects.slug })
-        .from(coordProjects)
-        .where(eq(coordProjects.slug, slug))
-        .limit(1);
-      if (row) return row;
-    }
+    const row = owner.state
+      .snapshot()
+      .table('coordProjects')
+      .all()
+      .find((p) => p.slug === slug);
+    if (row) return { id: Number(row.id), slug: row.slug };
     throw new NotFoundError('Project not found', 'project_not_found');
   }
 
   private async projectSlug(projectId: number): Promise<string | null> {
     const owner = ownerRuntimeFor(this.ctx.db);
-    if (owner) return owner.state.snapshot().table('coordProjects').get(projectId)?.slug ?? null;
-    const [row] = await this.ctx.db
-      .select({ slug: coordProjects.slug })
-      .from(coordProjects)
-      .where(eq(coordProjects.id, projectId))
-      .limit(1);
-    return row?.slug ?? null;
+    return owner.state.snapshot().table('coordProjects').get(projectId)?.slug ?? null;
   }
 
   private async job(jobIdRaw: unknown, touch = true): Promise<SlopJob> {
@@ -396,7 +378,7 @@ export class SlopJobsService {
         throw new ValidationError('a11y files must be JSON exports ({tool, findings[]})');
       }
     }
-    const digest = sha256(bytes);
+    const digest = sha256Hex(bytes);
     const [file] = await this.commitFiles(job.id, host, [{ path, kind, sha256: digest, sizeBytes: bytes.length, bytes }]);
     if (!file!.unchanged) this.publish(await this.projectSlug(job.projectId), job.id, 'file_uploaded');
     return { path, rev: file!.rev, kind, sha256: digest, size_bytes: bytes.length, ...(file!.unchanged ? { unchanged: true } : { previous_rev: file!.previous_rev }) };
@@ -454,7 +436,7 @@ export class SlopJobsService {
       offset = chunk.next_offset;
     }
     const bytes = Buffer.concat(parts);
-    if (bytes.length !== info.size_bytes || sha256(bytes) !== info.content_sha256)
+    if (bytes.length !== info.size_bytes || sha256Hex(bytes) !== info.content_sha256)
       throw new ValidationError('source transfer size or SHA-256 mismatch');
     const entries = parseSourceBundle(bytes);
     const files = await this.commitFiles(job.id, host, entries);
@@ -1023,16 +1005,11 @@ export class SlopJobsService {
     }
     const owner = ownerRuntimeFor(this.ctx.db);
     let orphans: { id: string }[] = [];
-    if (owner) {
-      const jobProjects = await this.ctx.db.selectDistinct({ id: slopJobs.projectId }).from(slopJobs);
-      const projects = owner.state.snapshot().table('coordProjects');
-      const missing = jobProjects.filter((row) => !projects.get(row.id)).slice(0, 200);
-      if (missing.length) orphans = await this.ctx.db.select({ id: slopJobs.id }).from(slopJobs)
-        .where(inArray(slopJobs.projectId, missing.map((row) => row.id))).limit(200);
-    } else {
-      orphans = await this.ctx.db.select({ id: slopJobs.id }).from(slopJobs)
-        .leftJoin(coordProjects, eq(slopJobs.projectId, coordProjects.id)).where(isNull(coordProjects.id)).limit(200);
-    }
+    const jobProjects = await this.ctx.db.selectDistinct({ id: slopJobs.projectId }).from(slopJobs);
+    const projects = owner.state.snapshot().table('coordProjects');
+    const missing = jobProjects.filter((row) => !projects.get(row.id)).slice(0, 200);
+    if (missing.length) orphans = await this.ctx.db.select({ id: slopJobs.id }).from(slopJobs)
+      .where(inArray(slopJobs.projectId, missing.map((row) => row.id))).limit(200);
     for (const job of orphans) await this.purge(job.id);
     // Run directories without a live run (crash between purge steps).
     try {
@@ -1160,7 +1137,7 @@ export function startSlopJobsWorker(
   function tick() {
     timer = undefined;
     try {
-      ownerRuntimeFor(ctx.db)?.assertOwner();
+      ownerRuntimeFor(ctx.db).assertOwner();
     } catch {
       return;
     }

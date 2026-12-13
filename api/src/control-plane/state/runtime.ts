@@ -199,12 +199,13 @@ export function bindOwnerRuntime(handle: object, runtime: OwnerRuntime): void {
   bindings.set(handle, runtime);
   protectOwnerReadHandle(handle);
 }
-export function ownerRuntimeFor(handle: object): OwnerRuntime | undefined {
-  return bindings.get(handle);
+export function ownerRuntimeFor(handle: object): OwnerRuntime {
+  const owner = bindings.get(handle);
+  if (!owner) throw new Error('Control-plane owner is not bound');
+  return owner;
 }
 export function requireOwnerRuntime(handle: object): OwnerRuntime {
   const owner = ownerRuntimeFor(handle);
-  if (!owner) throw new Error('Control-plane owner is not bound');
   owner.assertOwner();
   return owner;
 }

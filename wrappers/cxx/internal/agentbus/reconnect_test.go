@@ -55,9 +55,6 @@ func TestReconnectLoopsHonourTheServersHint(t *testing.T) {
 			r.output = &mcpWriter{w: io.Discard}
 			r.run(ctx, io.Discard)
 		},
-		"channel pump": func(ctx context.Context) {
-			runChannelPump(ctx, client, &mcpWriter{w: io.Discard}, io.Discard, newChannelTracker(client))
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

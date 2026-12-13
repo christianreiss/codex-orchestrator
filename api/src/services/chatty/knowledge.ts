@@ -20,9 +20,9 @@ export interface KnowledgeBundle {
 // Current guides only: dated audits, design proposals and rollout evidence are
 // historical context, not the product contract Chatty should answer from.
 const GUIDES = new Set([
-  'README', 'OVERVIEW', 'API', 'ADMIN', 'INSTALL', 'USAGE', 'LOGIN', 'SECURITY',
+  'README', 'OVERVIEW', 'ADMIN', 'INSTALL', 'USAGE', 'LOGIN', 'SECURITY',
   'MCP', 'CONFIG_BUILDER', 'NATIVE_CONFIG_SCOPES', 'auth-runner', 'auth-resilience',
-  'chatty', 'wrapper-v2-architecture', 'communicator', 'communicator-resident-runtime',
+  'chatty', 'wrapper-v2-architecture', 'communicator',
   'agent-chat', 'agent-supervisor', 'smart-queue', 'android-companion', 'agent-coordination',
   'agent-messaging-timing', 'workflows', 'file-transfers',
   'control-plane-owner', 'owner-cutover', 'host-runtime-policy', 'reboot-resume',

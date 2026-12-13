@@ -7,7 +7,7 @@
    * link picks the tab that holds it, and the retired `?tab=provider-keys` opens
    * its provider tab. A provider whose engine is switched off has no tab (INT-1).
    */
-  import { onMount, tick, untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { base } from "$app/paths";
   import { page } from "$app/state";
@@ -18,7 +18,7 @@
   import RoutingPanel from "$lib/components/api-keys/RoutingPanel.svelte";
   import ProviderKeysPanel from "$lib/components/provider-keys/ProviderKeysPanel.svelte";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import { scrollToAnchor } from "$lib/utils/anchor";
+  import { followHash } from "$lib/utils/follow-hash.svelte";
   import {
     API_KEYS_TAB_LABEL,
     LEGACY_PROVIDER_TAB,
@@ -65,30 +65,9 @@
     void goto(tabHref("keys"), { noScroll: true }).then(() => tick()).then(() => document.getElementById("api-keys")?.scrollIntoView({ block: "start" }));
   }
 
-  let followedHash = "";
-
-  async function follow(hash: string) {
-    followedHash = hash;
+  followHash(async (hash) => {
     const tab = apiKeysTabForHash(hash);
     if (tab && tab !== current) await goto(tabHref(tab, hash), { replaceState: true, noScroll: true, keepFocus: true });
-    const id = decodeURIComponent(hash.replace(/^#/, ""));
-    if (!id) return;
-    await tick();
-    // A lazily mounted tab renders its rows after the first paint and pushes the target down.
-    scrollToAnchor(id);
-  }
-
-  // A client-side navigation (a link to another tab's section) changes the hash without `hashchange`.
-  $effect(() => {
-    const hash = page.url.hash;
-    untrack(() => { if (hash && hash !== followedHash) void follow(hash); });
-  });
-
-  onMount(() => {
-    void follow(location.hash);
-    const onHash = () => void follow(location.hash);
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
   });
 </script>
 

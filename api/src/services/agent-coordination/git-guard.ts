@@ -2,16 +2,8 @@ import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { claimContinuouslyHeld } from '../../control-plane/state/resource-claims.js';
 import { coordinationPresent } from '../../control-plane/state/coordination.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
-import { eq, inArray } from 'drizzle-orm';
 import { posix } from 'node:path';
-import {
-  agentBusAddresses,
-  agentResourceClaims,
-  agentSessions,
-  versions,
-  type GitClone,
-  type GitWorktree,
-} from '../../db/schema.js';
+import { type GitClone, type GitWorktree } from '../../db/schema.js';
 import { ConflictError } from '../../http/errors.js';
 import type { AgentMessagingDb } from '../agent-messaging/types.js';
 import { overlaps, type Resource } from './model.js';
@@ -19,34 +11,18 @@ import { CLAIM_RECOVERY_GUIDANCE } from './recovery-guidance.js';
 
 /** Same ordering as scope transactions: bus gate before clone/worktree rows. */
 export async function lockClaimGate(tx: AgentMessagingDb) {
-  const owner=ownerRuntimeFor(tx);if(owner){owner.assertOwner();return;}
-  await tx
-    .select({ version: versions.version })
-    .from(versions)
-    .where(eq(versions.name, 'agent_messaging_enabled'))
-    .limit(1)
-    .for('update');
+  const owner=ownerRuntimeFor(tx);owner.assertOwner();return;
 }
 
 /** Launch name and agent address of each claim owner session; nothing else. */
-async function claimOwners(tx: AgentMessagingDb, snapshot: OwnerStateSnapshot | undefined, sessionIds: string[]) {
+async function claimOwners(snapshot: OwnerStateSnapshot, sessionIds: string[]) {
   const ids = [...new Set(sessionIds)];
   const owners = new Map<string, { name: string | null; address: string | null }>();
-  if (snapshot) {
-    for (const id of ids) {
-      const session = snapshot.sessions.get(id);
-      const address = session?.agentBusAddressId ? snapshot.addresses.get(session.agentBusAddressId) : undefined;
-      owners.set(id, { name: session?.launchName ?? null, address: address?.address ?? null });
-    }
-    return owners;
+  for (const id of ids) {
+    const session = snapshot.sessions.get(id);
+    const address = session?.agentBusAddressId ? snapshot.addresses.get(session.agentBusAddressId) : undefined;
+    owners.set(id, { name: session?.launchName ?? null, address: address?.address ?? null });
   }
-  const sessions = ids.length ? await tx.select({ id: agentSessions.id, launchName: agentSessions.launchName,
-    agentBusAddressId: agentSessions.agentBusAddressId }).from(agentSessions).where(inArray(agentSessions.id, ids)) : [];
-  const addressIds = sessions.flatMap((s) => (s.agentBusAddressId ? [s.agentBusAddressId] : []));
-  const addresses = addressIds.length ? await tx.select({ id: agentBusAddresses.id, address: agentBusAddresses.address })
-    .from(agentBusAddresses).where(inArray(agentBusAddresses.id, addressIds)) : [];
-  for (const s of sessions)
-    owners.set(s.id, { name: s.launchName ?? null, address: addresses.find((a) => a.id === s.agentBusAddressId)?.address ?? null });
   return owners;
 }
 
@@ -84,31 +60,25 @@ export async function guardGitMutation(
   worktree: GitWorktree,
   branch: string,
   paths: string[],
-  composed?: OwnerStateSnapshot,
+  composed: OwnerStateSnapshot,
 ) {
-  const owner=ownerRuntimeFor(tx),snapshot=owner?(composed??owner.state.snapshot()):undefined;
-  owner?.assertOwner();
-  const flag=snapshot?snapshot.settings.get('agent_coordination_enabled'):(await tx.select().from(versions).where(eq(versions.name,'agent_coordination_enabled')))[0];
-  const held = snapshot?snapshot.claims.all().filter(row=>HELD_STATES.includes(row.state)):await tx
-    .select()
-    .from(agentResourceClaims)
-    .where(inArray(agentResourceClaims.state, HELD_STATES));
+  const owner=ownerRuntimeFor(tx),snapshot=(composed);
+  owner.assertOwner();
+  const flag=snapshot.settings.get('agent_coordination_enabled');
+  const held = snapshot.claims.all().filter(row=>HELD_STATES.includes(row.state));
   if (flag?.version !== '1' && held.length === 0 && !worktree.agentSessionId) return;
   const sessions = worktree.agentBusAddressId
-    ? snapshot?snapshot.sessions.by('agentBusAddressId',worktree.agentBusAddressId):await tx
-        .select()
-        .from(agentSessions)
-        .where(eq(agentSessions.agentBusAddressId, worktree.agentBusAddressId))
+    ? snapshot.sessions.by('agentBusAddressId',worktree.agentBusAddressId)
     : [];
   const session = sessions.find(
     (s) =>
-      !s.endedAt && (!owner || coordinationPresent(owner,s)) && (!worktree.agentSessionId || s.id === worktree.agentSessionId && s.bindingGeneration === worktree.agentBindingGeneration) && (s.adapterCapabilities as Record<string, unknown> | null)?.scope_protocol_version === 1,
+      !s.endedAt && (coordinationPresent(owner,s)) && (!worktree.agentSessionId || s.id === worktree.agentSessionId && s.bindingGeneration === worktree.agentBindingGeneration) && (s.adapterCapabilities as Record<string, unknown> | null)?.scope_protocol_version === 1,
   );
   const remoteBinding = sessions.find((s) => s.id === worktree.agentSessionId && s.hostId !== clone.hostId);
   if (remoteBinding && !session)
     throw new ConflictError('Registered session binding is no longer live; re-register from the current managed launch', 'git_remote_binding_stale');
   const resources = mutationResources(clone, worktree, branch, paths);
-  const liveClaim=(claim: typeof held[number])=>owner&&snapshot?claimContinuouslyHeld(owner,snapshot,claim):Date.parse(claim.expiresAt)>Date.now();
+  const liveClaim=(claim: typeof held[number])=>claimContinuouslyHeld(owner,snapshot,claim);
   const conflicts = claimsTouchingMerge(held, clone, worktree, branch, paths).filter(
     (c) =>
       !session ||
@@ -140,7 +110,7 @@ export async function guardGitMutation(
   if (conflicts.length) {
     // Name each owner the same way a waiting acquire does (owner_name/owner_address),
     // so the caller can coordinate without guessing who holds the claim.
-    const owners = await claimOwners(tx, snapshot, conflicts.map((c) => c.sessionId));
+    const owners = await claimOwners(snapshot, conflicts.map((c) => c.sessionId));
     throw new ConflictError(
       'Resources are reserved or uncertain; coordinate with owners before merging: ' +
         conflicts.map((c) => {

@@ -213,8 +213,6 @@ export interface RateBasis {
 }
 /** The production basis: three days, half the weight every 12 h back. */
 export const WEIGHTED_RATE: RateBasis = { lookback_ms: LONG_LOOKBACK_MS, half_life_ms: PACE_HALF_LIFE_MS };
-/** The flat 24 h basis of the first design (worked examples in docs/reports/quota-pace-design.md). */
-export const FLAT_24H_RATE: RateBasis = { lookback_ms: 24 * HOUR_MS, half_life_ms: null };
 
 export interface WindowPace {
   used_percent: number;

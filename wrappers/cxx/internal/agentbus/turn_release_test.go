@@ -465,15 +465,23 @@ func TestReceiverDeliversNextMessageAfterTurnEndRelease(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var claims, delivered atomic.Int32
+	socket, change, _ := receiverSourceStream(t, []string{"peer"})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(req.Body).Decode(&body)
 		out := map[string]any{}
 		switch path.Base(req.URL.Path) {
 		case "ack":
 			out["message"] = map[string]any{"status": "accepted"}
+			if body["outcome"] == "completed" {
+				// A finished delivery leaves the owner's open work: new revision.
+				change([]string{"peer"})
+			}
 		case "native":
 			out["native_session_id"] = "native"
 		case "register":
 			out["sources"] = []string{"peer"}
+			out["capabilities"] = map[string]any{"control_state_protocol": 1}
 		case "claim":
 			if n := claims.Add(1); n <= 2 {
 				out["delivery"] = map[string]any{"message_id": fmt.Sprintf("m%d", n), "kind": "reply", "content": "noted"}
@@ -482,7 +490,7 @@ func TestReceiverDeliversNextMessageAfterTurnEndRelease(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(out)
 	}))
 	defer server.Close()
-	c := &sessionClient{id: "session", http: &http.Client{Transport: rewriteTransport{server: server}}}
+	c := &sessionClient{id: "session", socket: socket, http: &http.Client{Transport: rewriteTransport{server: server}}}
 	tracker := newChannelTracker(c)
 	r := &autoReceiver{client: c, tracker: tracker, pace: receiverPace{poll: 50 * time.Millisecond}}
 	tracker.receiver = r

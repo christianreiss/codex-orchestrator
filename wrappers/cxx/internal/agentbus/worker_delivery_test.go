@@ -81,7 +81,7 @@ func TestNativeOutputRejectsFailedTurns(t *testing.T) {
 		{config.EngineGrok, `{"text":"Partial response","stopReason":"max_tokens","sessionId":"s"}`},
 		{config.EngineGrok, `{"text":"Partial response","stopReason":"max_turn_requests","sessionId":"s"}`},
 	} {
-		if reply, _ := parseNativeOutput(tc.engine, []byte(tc.output)); reply != "" {
+		if reply, _ := headlessEngines[tc.engine].parse([]byte(tc.output)); reply != "" {
 			t.Fatalf("%s failure was published as success: %q", tc.engine, reply)
 		}
 	}

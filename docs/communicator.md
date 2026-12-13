@@ -113,10 +113,7 @@ queue in the same state revision. Directory Remove/Rename events invalidate
 local watch coverage, and unused watches are removed. Missing coverage retains
 the existing bounded fallback until event watches are installed again.
 
-A prepared resident handoff keeps its durable safety fence until journal
-recovery commits that same handoff; it does not automatically reopen admission.
-While fenced, overdue sync timers are disarmed rather than spinning. Refused
-handoffs wake the scheduler after restoring its previous admission state.
+While an owner drains, overdue sync timers are disarmed rather than spinning.
 
 An exact HTTP 401 `agent_bridge_expired` on the native MCP broker can occur
 after a mutation as well as before dispatch. The broker repairs registration
@@ -245,10 +242,13 @@ Owner-mode signed configs also select `communicator_state_protocol:1`; the API
 honors actual authenticated attachments when an old cached config omitted the
 capability declaration. It still refuses detached or wrong-generation execution.
 
-Resident owners load policy once and wake on policy pushes, reconnect, genuine
-authorization deadlines or actual queued work. They do not poll daemon config
-every five seconds. Transport ping/pong, real provider refresh deadlines and
-bounded error retry remain separate from business polling.
+The wrapper uses control state whenever the signed config enables the communicator.
+Sessions, receivers, relays, the daemon and provider leases then belong to the owner's
+connection, and there is no second mode: if the connected server's `ready` does not
+announce `control_state_v1`, each of them ends with "this orchestrator server does not
+offer the control-state protocol this cxx needs; update the server". Heartbeats, polling
+and timed provider leases are the mode of a host whose signed config has no communicator.
+Ordinary tunnelled requests, downloads and self-update do not need control state.
 
 ### Server-confirmed RAM cache (cxx 0.9.122, protocol 2)
 
@@ -412,7 +412,7 @@ the same version and SHA-256, and it refuses downgrades.
 2. It waits until **no agent is running** for the OS user. Every managed
    native launch (local, remote-daemon or legacy) holds its engine's shared
    housekeeping lock for the native child's whole life; the owner's finite
-   workers and resident execution workload count too.
+   workers count too.
 3. It then applies through the ordinary `cxx update`, which installs from the
    staged copy, updates the provider CLIs and syncs.
 4. An on-demand owner retires afterwards, so the next managed call starts the
@@ -432,9 +432,7 @@ deferred.
 
 `status` reports `update.state`: `current`, `idle` (with a reason), `staged`,
 `waiting_for_quiet` (with an `agents` count), `applying`, `applied`,
-`handoff_requested`, `requires_root` or `failed`. `doctor` fails on `failed`.
-Resident replacement is described in
-[runtime, migration and acceptance](communicator-resident-runtime.md#unprivileged-update-handoff).
+`requires_root` or `failed`. `doctor` fails on `failed`.
 
 ## API level and server minimum (pending release)
 
@@ -443,13 +441,11 @@ Every cxx binary carries a compile-time protocol level, `communicator.APIVersion
 when the wire contract between cxx and the orchestrator changes incompatibly. The binary
 sends it as `X-Cxx-Api: <int>` on every request to the orchestrator (persona clients,
 signed-config refresh, artifact downloads, the communicator's WebSocket upgrade and its
-direct reads, the agent daemon, portal, transfers, housekeeping). The `hello` frame adds
-`api_version` only once the server declared a level on an earlier `ready` of the same
-owner: older servers parse `hello` strictly and would refuse the unknown key. A refused
-handshake drops the field again, so a rolled-back server reconnects on the next attempt.
+direct reads, the agent daemon, portal, transfers, housekeeping). The `hello` frame carries
+it as `api_version`.
 
 Since 2026-12-12 the server ignores unknown fields in `hello`, `capabilities`, `heartbeat`
-(including its scope and auth objects), `resident_status`, `terminate_ack`, request envelopes and `state_*`
+(including its scope and auth objects), `terminate_ack`, request envelopes and `state_*`
 frames with their volatile updates. Known fields are still checked, and a wrong value or a
 failed authorization still closes the connection.
 
@@ -472,7 +468,7 @@ The immediate replacement is the one deliberate exception to "a version mismatch
 never stops sessions": it is logged to `serve.log` as an operator-requested exception
 with the number of agents online. It stays graceful: an on-demand owner closes admission,
 grants in-flight finite work the bounded terminate drain and exits; lease holders redial
-and start the installed binary. A resident owner requests the existing root handoff. A
+and start the installed binary. A
 shared or root-owned install still reports `requires_root`.
 
 An immediate attempt that cannot raise the level backs off exponentially (1 minute,
@@ -496,47 +492,6 @@ to their API row and warn below the minimum.
 The policy runs inside the push-triggered updater, so it is enforced only where the
 signed `orchestrator.communicator_update_protocol: 1` is present; without it the owner
 still reports `api`, and the scheduled cron update path is unchanged.
-
-## Resident owner reporting (cxx 0.9.80)
-
-With the default-off signed `orchestrator.communicator_runtime_protocol: 1`,
-the owner sends diagnostics only to a server advertising `resident_runtime`
-alongside `terminate` and `owner_identity` in `ready.control`. Its existing
-`capabilities` frame stays unchanged and precedes the new `resident_status`
-frame. Old servers receive their exact legacy frames. Reports are scheduled
-after the existing 15-second heartbeat, which continues rechecking host
-authorization. Reports add no separate authorization/database read.
-
-Reports carry the exact `owner_instance_id`, a per-connection increasing
-`sequence`, mode (`on_demand` or `resident`), service management, requested
-residence, effective execution policy, the running executable's SHA-256,
-draining, local request/legacy-client counts and bounded controller workload.
-They omit errors, credentials, paths and native session contents. An unreadable
-executable digest suppresses reporting; it never changes execution policy.
-
-Malformed, unknown-version or mismatched diagnostic reports are ignored
-without publishing or closing the shared control connection. Heartbeats,
-request relay and targeted terminate remain available. The registry accepts a
-report only after that connection announced the same process instance. Earlier sequences cannot replace a newer report even if
-processing or future asynchronous work completes out of order. Identity changes and unregister
-clear the report; reconnect requires a new report and never inherits one by
-host, username or runtime namespace. These fields do not link successors or
-prove safe handoff, account admission, native-child survival or process exit.
-`/_comm/status` remains available during draining.
-
-Diagnostic collection runs outside the heartbeat loop, coalesced to one
-outstanding sample per owner even across reconnects. Samples taking longer
-than two seconds are omitted, so stalled I/O cannot continually refresh old
-state. Report writes have a two-second deadline. Receipt scanning releases the
-controller admission mutex; snapshot rebinds or permit changes invalidate an
-in-flight sample, and observed permits remain conservative until the next
-stable scan. Migration readiness still requires fresh verified quiet state.
-
-Live topology shows the latest report with its server receipt time, marks it
-stale after 45 seconds independently of unrelated connection traffic, and keeps
-termination evidence explicitly separate. Residence can be requested while
-remote starts are disabled, or execution can remain running/fenced to drain
-accepted work after policy disables new starts.
 
 ## Operation
 
@@ -587,8 +542,7 @@ returns no JSON gets `"running":false` with `"error"`, the searched `"runtime_di
 example `sudo` without `XDG_RUNTIME_DIR` and no `/run/user/<uid>`) a `"hint"` names the
 `XDG_RUNTIME_DIR` to retry with. From cxx 0.9.107, when the owner's `version` is a release older
 than the `cxx` running `status`/`doctor`, its line also carries `"stale_owner":
-{"current_version", "remedy"}`: `sudo cxx daemon install` for a `resident` owner
-(it refreshes `/usr/local/lib/cxx-daemon/cxx`). For an on-demand owner, allow native
+{"current_version", "remedy"}`: allow native
 sessions and finite work to finish so the replaced-executable quiet gate below
 can retire it. If an older owner remains, coordinate its restart only after
 verifying there are no native sessions or in-flight work across the whole owner.
@@ -603,8 +557,8 @@ is `owner` when the owner reports `executable_replaced_at` itself, and
 `installed_binary_mtime` otherwise: an owner that predates that field is exactly the
 one that cannot be asked for it, so status uses the modification time of the `cxx`
 running it (the newest install) as a lower bound, and the text says "at least". Without
-a readable or plausible time the four fields are omitted; nothing is estimated for a
-resident owner or one whose executable was not replaced. `retire_blocked_by.native_sessions`
+a readable or plausible time the four fields are omitted; nothing is estimated for an
+owner whose executable was not replaced. `retire_blocked_by.native_sessions`
 repeats the engines the owner named. After one hour the entry carries `long_stale: true`
 and `warning`, one sentence naming the owner PID, both versions, the duration, what
 keeps the owner from retiring and the safe remedy (end those native sessions; the owner
@@ -663,7 +617,7 @@ sync worker or scope pass is in flight and no native agent runs for the OS user
 (the updater's quiet gate, probed at most every 30 s), the owner closes admission,
 drains in-flight work for up to the terminate bound and exits. Lease holders redial
 and start the installed binary; a request refused while draining is a definitive
-"not sent". Residents are replaced by the root handoff instead. From cxx 0.9.220 a
+"not sent". From cxx 0.9.220 a
 replaced owner that has to wait also reports `executable_replaced_at` (when it first
 saw the replacement, to the five-second supervise tick) and, after a failed quiet
 probe, `retire_blocked_by: {"native_sessions": [engines], "checked_at"}` with the
@@ -822,9 +776,7 @@ before a session read the previous one keeps the earlier kinds. Notices expire
 after 24 hours and never signal, restart or count as native adoption.
 
 Idle hosts have no owner to receive the push once the on-demand owner idles out.
-They converge at the next launch or nightly `cxx cron run --due`, unless the
-resident runtime keeps content scopes alive (see
-[communicator-resident-runtime.md](communicator-resident-runtime.md)).
+They converge at the next launch or nightly `cxx cron run --due`.
 
 ## Protocol and failure handling
 
@@ -861,10 +813,10 @@ stream (wrapper artifacts under `/wrapper/v2/bin/`, `/wrapper/v2/download*`,
 paths) on every equivalent path form, so the router never buffers a binary or attachment
 for a control frame. One frame is answered rather than refused: cxx 0.9.71–0.9.74 owners
 route only paths containing `/download` or `/attachments/` (or ending in `/stream`) to HTTPS,
-so their self-update `GET /wrapper/v2/bin/{artifact}/{os-arch}/v{version}/{binary}` arrives
+so their self-update `GET /wrapper/v2/bin/cxx/{os-arch}/v{version}/cxx` arrives
 as a frame, and those owners have no fallback for a refusal. The server answers exactly that
 `GET` (no query, strict segments) with a 307 to the relative
-`../../../../download/{artifact}/{os-arch}/v{version}/{binary}`, which resolves on the same
+`../../../../download/cxx/{os-arch}/v{version}/cxx`, which resolves on the same
 origin and base-URL prefix to the exact-version `/wrapper/v2/download/...` alias. The updater
 follows it through the same owner (keeping `X-API-Key`, since the host is unchanged), the
 owner fetches it over direct HTTPS, and the updater's SHA-256 check against the cron-supplied
@@ -1144,10 +1096,7 @@ communicators connected to it and the agent sessions each one carries. The view 
 the connection set of the API process that answers, never a fleet-wide inference.
 Communicator labels show the full FQDN, without a username prefix or hostname
 shortening, and retain any runtime suffix used to distinguish connections.
-Node fill and icon color show the fresh reported owner mode: blue for persistent
-(`resident`), purple for spawned (`on_demand`), neutral gray when missing or stale.
-The ring and connection line continue to show health. List and detail views name
-the mode; requested residence and attached daemon channels do not classify it.
+The ring and connection line of a communicator show its health.
 
 Connection lines keep their screen width while zooming: 4 px from server to
 communicator, 3 px to carried agents and 2.5 px to direct agents. Selecting a path
@@ -1475,17 +1424,9 @@ The signed config's target version does not stand in for the running version.
 Older clients without the header retain the stored-version behavior; old and
 non-release callers still fail the existing communicator version gate.
 
-## Resident communicator workstream
+## Topology workspace and native stops (0.9.85)
 
-From cxx 0.9.80 the independent, default-off signed `communicator_runtime_protocol: 1` provides
-`cxx communicator run` as the persistent owner for transport, content sync and
-the existing remote execution controller. Residence and remote starts have
-separate settings; native auth/account locks and engine-specific refresh ownership
-remain in their existing lifecycles. See [runtime, migration and acceptance](communicator-resident-runtime.md).
-
-### Topology workspace and native stops (0.9.85)
-
-The topology inspector opens technical fields on demand. Chat and Spawn reuse the Clients workspace; filters and collapsing change only presentation and never infer a parent. Server edges use solid/dashed/dotted patterns for reported resident/on-demand/unknown mode; stale reports remain visibly stale. Color represents connection health independently of mode.
+The topology inspector opens technical fields on demand. Chat and Spawn reuse the Clients workspace; filters and collapsing change only presentation and never infer a parent. Color represents connection health.
 
 Native-session process stop is a separate session-bridge protocol, not a communicator terminate frame. It binds to the wrapper's random process instance and the session binding generation and uses the negotiated state stream independently of model turns (only captured legacy processes retain polling during drain). Only the process-owning supervisor signals the native child (TERM, then KILL after five seconds). A communicator restart cannot retarget a stop. The wrapper's exit receipt is distinct from a transport close or a server-side record close. See the API contract for receipt and recovery semantics.
 

@@ -1,35 +1,47 @@
-import type { Database } from '../../../src/db/client.js';
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
-import { ResourceClaims } from '../../../src/services/agent-coordination/claims.js';
-import type { AgentCoordination } from '../../../src/services/agent-coordination/index.js';
-import { agentResourceClaims, hosts } from '../../../src/db/schema.js';
-import { createDbFake } from '../../helpers/db-fake.js';
+import { afterEach, describe, expect, it } from 'vitest';
+import { AgentCoordination } from '../../../src/services/agent-coordination/index.js';
+import { agentResourceClaims } from '../../../src/db/schema.js';
+import type { AgentMessagingService } from '../../../src/services/agent-messaging.js';
+import { memoryOwner, persisted, type MemoryOwner } from '../../helpers/memory-owner.js';
+import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { sha256Hex } from '../../../src/security/hash.js';
+
+const TOKEN = 'fixture-token';
+const owners: MemoryOwner[] = [];
+afterEach(() => {
+  for (const owner of owners.splice(0)) owner.close();
+});
+/** One connected session of `engine` on host 32, and a second host 77. */
 const fixture = (engine: string) => {
   const id = randomUUID(),
-    db = createDbFake(
-      new Map([
-        [
-          hosts,
-          [
-            { id: 32, internalRole: null },
-            { id: 77, internalRole: null },
-          ],
-        ],
-      ]),
-    ) as unknown as Database;
-  const core = {
-    db,
-    protocol: () => 1,
-    present: () => false,
-    reconcile: vi.fn(async () => {}),
-    run: vi.fn(
-      async (_id: string, _token: string, action: (tx: unknown, session: unknown) => Promise<unknown>) =>
-        action(db, { id, hostId: 32, engine, bindingGeneration: 1 }),
-    ),
-    event: vi.fn(),
-  };
-  return { id, db, service: new ResourceClaims(core as unknown as AgentCoordination) };
+    address = randomUUID(),
+    now = new Date().toISOString(),
+    host = { status: 'active', secure: 1, engines: 'codex,claude,grok,kimi', apiKey: 'fixture-host', apiKeyHash: null, internalRole: null, expiresAt: null };
+  const memory = memoryOwner({
+    hosts: [
+      { id: 32, fqdn: 'local.example.test', ...host },
+      { id: 77, fqdn: 'other.example.test', ...host },
+    ],
+    versions: ['agent_messaging_enabled', 'agent_coordination_enabled'].map((name) => ({ name, version: '1', updatedAt: now })),
+    agentSessions: [{
+      id, hostId: 32, engine, username: 'fixture', cwd: '/srv', workspace: null, launchName: 'Fixture', status: 'active',
+      agentBusAddressId: address, bindingGeneration: 1, bridgeTokenHash: sha256Hex(TOKEN), hostAuthFingerprint: sha256Hex('fixture-host'),
+      bridgeExpiresAt: '2099-01-01T00:00:00Z', heartbeatAt: now, startedAt: now, endedAt: null, expiresAt: null,
+      adapterCapabilities: { scope_protocol_version: 1 },
+    }],
+    agentBusAddresses: [{
+      id: address, address: `agent:${address}`, hostId: 32, engine, username: 'fixture', launchName: 'Fixture',
+      currentSessionId: id, bindingGeneration: 1, enabled: 1, archivedAt: null,
+    }],
+  });
+  owners.push(memory);
+  memory.presence.attach({
+    connectionId: randomUUID(), hostId: 32, username: 'fixture',
+    scope: { topic: 'session', session_id: id, binding_generation: 1, native_instance_id: randomUUID() },
+  });
+  const coordination = new AgentCoordination(memory.db, loadTestEnv(), testKeyring(), {} as AgentMessagingService);
+  return { id, claims: () => persisted(memory.fake, agentResourceClaims), service: coordination.claims };
 };
 const resource = (kind: string) =>
   kind === 'path'
@@ -46,15 +58,15 @@ describe('authenticated current-host resource defaults', () => {
           client_request_id = randomUUID(),
           r = resource(kind),
           input = { client_request_id, purpose: 'local default contract', resources: [r] };
-        const first = await f.service.acquire(f.id, 'fixture-token', input);
+        const first = await f.service.acquire(f.id, TOKEN, input);
         expect(first.resources).toEqual([{ ...r, host_id: 32 }]);
-        const retry = await f.service.acquire(f.id, 'fixture-token', {
+        const retry = await f.service.acquire(f.id, TOKEN, {
           ...input,
           resources: [{ ...r, host_id: 32 }],
         });
         expect(retry.id).toBe(first.id);
         expect(input.resources).toEqual([r]);
-        expect((await f.db.select().from(agentResourceClaims)).length).toBe(1);
+        expect(f.claims()).toMatchObject([{ id: first.id, resources: [{ ...r, host_id: 32 }] }]);
       }
     },
   );
@@ -62,7 +74,7 @@ describe('authenticated current-host resource defaults', () => {
     '%s keeps explicit fleet targets and remote targets distinct',
     async (engine) => {
       const f = fixture(engine);
-      const out = await f.service.acquire(f.id, 'fixture-token', {
+      const out = await f.service.acquire(f.id, TOKEN, {
         client_request_id: randomUUID(),
         purpose: 'explicit targets',
         resources: [
@@ -81,13 +93,13 @@ describe('authenticated current-host resource defaults', () => {
     async (host_id) => {
       const f = fixture('codex');
       await expect(
-        f.service.acquire(f.id, 'fixture-token', {
+        f.service.acquire(f.id, TOKEN, {
           client_request_id: randomUUID(),
           purpose: 'invalid host',
           resources: [{ kind: 'path', host_id, path: '/tmp/invalid' }],
         }),
       ).rejects.toThrow();
-      expect(await f.db.select().from(agentResourceClaims)).toEqual([]);
+      expect(f.claims()).toEqual([]);
     },
   );
 });

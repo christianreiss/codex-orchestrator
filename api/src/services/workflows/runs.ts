@@ -1,9 +1,5 @@
 import {workflowState,workflowInsert,workflowPatch} from './owner.js';
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
-import {
-  workflowVersions,
-} from '../../db/schema.js';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../http/errors.js';
 import {
   validateInputs,
@@ -19,13 +15,13 @@ import {
   assertPreparationReady,
   agentRecord,
   coordinator,
+  abandonClaim,
+  claimConnected,
   coordinatorOwnership,
   knownEvidence,
   definition,
   event,
   expect,
-  expired,
-  leaseUntil,
   member,
   members,
   mutable,
@@ -39,12 +35,12 @@ import {
 } from './store.js';
 export async function createRun(ctx: Session, input: MutationInput<'run_create'>) {
   requireWorkflowProtocol(ctx.actor);
-  const workflow = await definition(ctx.tx, input.workflow_id, true);
+  const workflow = await definition(input.workflow_id);
   if (workflow.status !== 'active')
     throw new ConflictError('Archived workflows cannot start runs', 'workflow_archived');
   const number = input.version === 'latest' ? workflow.currentVersion : input.version;
   const state=workflowState();
-  const v=state?state.table('workflowVersions').by('workflowId',workflow.id).find(r=>r.version===number):(await ctx.tx.select().from(workflowVersions).where(and(eq(workflowVersions.workflowId,workflow.id),eq(workflowVersions.version,number))))[0];
+  const v=state.table('workflowVersions').by('workflowId',workflow.id).find(r=>r.version===number);
   if (!v) throw new NotFoundError('Workflow version not found', 'workflow_version_not_found');
   const doc = v.document as WorkflowDocument;
   const agent = ctx.actor.kind === 'agent';
@@ -64,7 +60,9 @@ export async function createRun(ctx: Session, input: MutationInput<'run_create'>
     eventSequence: 0,
     coordinatorAddressId: agent ? ctx.actor.address_id! : null,
     coordinatorGeneration: agent ? 1 : 0,
-    ... (agent?coordinatorOwnership(ctx):{coordinatorOwnershipMode:'timed',coordinatorSessionId:null,coordinatorBindingGeneration:null,coordinatorNativeInstanceId:null,coordinatorLeaseUntil:null}),
+    ...(agent
+      ? coordinatorOwnership(ctx)
+      : { coordinatorSessionId: null, coordinatorBindingGeneration: null, coordinatorNativeInstanceId: null }),
     cancelRequested: 0,
     communicationGroupId: null,
     communication: null,
@@ -107,7 +105,7 @@ export async function runControl(
     if (run.status !== 'pending')
       throw new ConflictError('Only pending runs may be configured', 'workflow_run_not_pending');
     if (ctx.actor.kind === 'agent') await member(ctx, run);
-    const doc = await pinned(ctx, run);
+    const doc = await pinned(run);
     if (input.questions && new Set(input.questions.map(q => q.id)).size !== input.questions.length)
       throw new ValidationError('Question IDs must be unique', { param: 'questions' });
     if (input.questions && !run.preparation)
@@ -124,7 +122,7 @@ export async function runControl(
     if (ctx.actor.kind === 'agent') await coordinator(ctx, run, input.coordinator_generation);
     const preparation = run.preparation;
     if (input.action === 'present_summary') {
-      const doc = await pinned(ctx, run);
+      const doc = await pinned(run);
       const inputs = validateInputs(doc, run.inputs);
       if (preparation.questions.some(q => !q.answer?.trim()))
         throw new ValidationError('Answer every open follow-up question first', { param: 'questions' });
@@ -141,7 +139,7 @@ export async function runControl(
       if (ctx.actor.kind === 'admin' && run.coordinatorAddressId) {
         if (!collaboration?.notifyStart)
           throw new ConflictError('Could not queue the start message. Messaging is unavailable; confirmation was not saved. Retry when messaging is available.', 'workflow_collaboration_unavailable');
-        const target = (await members(ctx, run)).find(m => m.agentAddressId === run.coordinatorAddressId && m.status === 'active');
+        const target = (await members(run)).find(m => m.agentAddressId === run.coordinatorAddressId && m.status === 'active');
         if (!target) throw new ConflictError('Assign an active coordinator before confirming.', 'workflow_member_required');
         const receipt = await collaboration.notifyStart(ctx.tx, {
           actor: ctx.actor, target: { ...target.actor, kind: 'agent', id: target.agentAddressId,
@@ -178,13 +176,7 @@ export async function runControl(
         await coordinator(ctx, run, input.coordinator_generation);
         await patchRun(ctx, run, { status: 'running', startedAt: ctx.now });
       } else {
-        if (run.coordinatorOwnershipMode==='connection'||!expired(run.coordinatorLeaseUntil, ctx.now))
-          throw new ConflictError('Coordinator lease remains valid', 'workflow_coordinator_claimed');
-        await patchRun(ctx, run, {
-          coordinatorAddressId: ctx.actor.address_id!,
-          coordinatorGeneration: run.coordinatorGeneration + 1,
-          ...coordinatorOwnership(ctx),
-        });
+        throw new ConflictError('The run already has a coordinator', 'workflow_coordinator_claimed');
       }
     }
   } else if (input.action === 'coordinator_recover') {
@@ -193,16 +185,18 @@ export async function runControl(
     if (!collaboration)
       throw new ConflictError('Messaging is unavailable', 'workflow_collaboration_unavailable');
     const target = await collaboration.resolveTarget(ctx.tx, input.target_address_id);
-    const old = (await members(ctx, run)).find((m) => m.agentAddressId === target.address_id);
+    const old = (await members(run)).find((m) => m.agentAddressId === target.address_id);
     if (
       old?.status === 'active' &&
       (old.sessionId !== target.session_id || old.bindingGeneration !== target.binding_generation)
     ) {
-      if ((await tasks(ctx, run)).some((t) => t.claimOwnerAddressId === target.address_id))
+      const held = (await tasks(run)).filter((t) => t.claimOwnerAddressId === target.address_id);
+      if (held.some(claimConnected))
         throw new ConflictError(
-          'Resolve earlier binding claims before recovery',
+          'The earlier process of this agent is still connected and holds a claim',
           'workflow_member_has_claims',
         );
+      for (const t of held) await abandonClaim(ctx, run, t, input.reason);
       await workflowPatch(ctx.tx,'workflowRunMembers',old.id,{status:'removed',reason:input.reason,updatedAt:ctx.now});
     }
     await addMember(ctx, run, target, input.reason);
@@ -220,11 +214,9 @@ export async function runControl(
       input.coordinator_generation,
       ['pause', 'resume', 'block', 'request_cancel'].includes(input.action),
     );
-    if(input.action==='coordinator_renew'&&run.coordinatorOwnershipMode==='connection')return run;
-    if (input.action === 'coordinator_renew')
-      await patchRun(ctx, run, { coordinatorLeaseUntil: leaseUntil(ctx.now) });
-    else if (input.action === 'coordinator_transfer') {
-      const target = (await members(ctx, run)).find(
+    if (input.action === 'coordinator_renew') return run;
+    if (input.action === 'coordinator_transfer') {
+      const target = (await members(run)).find(
         (m) => m.agentAddressId === input.target_address_id && m.status === 'active',
       );
       if (!target)
@@ -257,13 +249,13 @@ export async function runControl(
           cancelDeliveries = await collaboration.notifyCancel(ctx.tx, {
             actor: ctx.actor,
             run_id: run.id,
-            members: (await members(ctx, run))
+            members: (await members(run))
               .filter((m) => m.status === 'active')
               .map((m) => m.actor as unknown as WorkflowActor),
             reason: input.reason,
             client_request_id: input.client_request_id,
           });
-        else if ((await tasks(ctx, run)).some((t) => t.claimOwnerAddressId))
+        else if ((await tasks(run)).some((t) => t.claimOwnerAddressId))
           throw new ConflictError(
             'Cancellation notification adapter is unavailable',
             'workflow_collaboration_unavailable',
@@ -285,7 +277,7 @@ export async function runControl(
 export async function runNote(ctx: Session, run: Run, input: MutationInput<'run_note'>) {
   mutable(run);
   await member(ctx, run);
-  const doc = await pinned(ctx, run);
+  const doc = await pinned(run);
   const evidenceSet = await knownEvidence(ctx, run);
   if (input.task_id && !doc.tasks.some((t) => t.id === input.task_id))
     throw new NotFoundError('Task not found', 'workflow_task_not_found');
@@ -307,8 +299,8 @@ export async function finishRun(ctx: Session, run: Run, input: MutationInput<'ru
   expect(run.version, input.expected_run_version, 'workflow_run_version_conflict');
   if (!['pending', 'running', 'paused', 'blocked'].includes(run.status))
     throw new ConflictError('Work already finished', 'workflow_execution_ended');
-  const doc = await pinned(ctx, run);
-  const list = await tasks(ctx, run);
+  const doc = await pinned(run);
+  const list = await tasks(run);
   if (list.some((t) => t.status === 'running' || t.claimOwnerAddressId))
     throw new ConflictError(
       'Known running attempts or recovery claims must finish first',
@@ -390,8 +382,8 @@ export async function prepareCancel(ctx: Session, run: Run, input: MutationInput
 
 async function cancelPending(ctx: Session, run: Run, reason: string, eventType: string) {
   const input = { reason };
-  const doc = await pinned(ctx, run);
-  for (const t of await tasks(ctx, run))
+  const doc = await pinned(run);
+  for (const t of await tasks(run))
     await patchTask(ctx, t, { status: 'skipped', skipReason: 'run_ended', reason: input.reason });
   await patchRun(ctx, run, {
     status: 'evaluating',

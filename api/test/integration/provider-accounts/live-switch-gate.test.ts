@@ -5,6 +5,7 @@ import * as schema from '../../../src/db/schema.js';
 import { authCanonicalHeads, authEntries, authPayloads, grokAuthRefreshState, hosts, logs, providerAccounts, providerAccountSessions, versions } from '../../../src/db/schema.js';
 import type { Database } from '../../../src/db/client.js';
 import { getTestDb } from '../../helpers/test-db.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { buildHostApiTestApp } from '../../helpers/build-host-api-app.js';
 import { hashApiKey } from '../../../src/util/api-key-helpers.js';
@@ -18,15 +19,17 @@ import { GROK_AUTH_SCOPE, GROK_OIDC_CLIENT_ID, GROK_OIDC_ISSUER } from '../../..
 import type { RunnerClient, RunnerVerifyResult } from '../../../src/services/runner-client.js';
 
 const handle = await getTestDb();
+const owner = handle && await sqlOwner(handle.db);
 describe.skipIf(!handle)('per-engine live-switching gate over the host routes (MySQL)', () => {
   const db = handle?.db as Database;
+  const owned = owner?.db as typeof db;
   const keyring = testKeyring();
-  const validation = createRunnerValidationService({ db, keyring });
-  const accounts = new ProviderAccountsService(db, keyring);
-  const switches = new AccountSwitchService(db, keyring);
+  const validation = createRunnerValidationService({ db: owned, keyring });
+  const accounts = new ProviderAccountsService(owned, keyring);
+  const switches = new AccountSwitchService(owned, keyring);
   const verified: RunnerVerifyResult = { ok: true, status: 'ok', reachable: true, definitive: true };
   const runner: RunnerClient = { isConfigured: () => true, verify: async () => verified, verifyClaude: async () => verified, verifyGrok: async () => verified };
-  const store = createPooledAuthStoreService({ db, keyring, runnerValidation: validation, runner });
+  const store = createPooledAuthStoreService({ db: owned, keyring, runnerValidation: validation, runner });
   const env = { INSTALLATION_ID: 'live-switch-gate', ENCRYPTION_ACTIVE_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
     PUBLIC_BASE_URL: 'https://fleet.test', STATIC_ROOT: '', INSECURE_GRACE_MINUTES: 60 } as Parameters<typeof buildHostApiTestApp>[0]['env'];
   const created: number[] = [];
@@ -44,11 +47,12 @@ describe.skipIf(!handle)('per-engine live-switching gate over the host routes (M
     const at = new Date().toISOString();
     const [row] = await db.insert(hosts).values({ fqdn: `gate-${randomUUID()}.test`, apiKey: key, apiKeyHash: hashApiKey(key),
       engines: 'grok,codex', secure: 1, vip: 0, createdAt: at, updatedAt: at });
+    await owner!.sync();
     created.push(Number(row.insertId));
     return { id: Number(row.insertId), key };
   };
   const post = async (key: string, url: string, body: Record<string, unknown>) => {
-    const app = await buildHostApiTestApp({ db, env, keyring });
+    const app = await buildHostApiTestApp({ db: owned, env, keyring });
     try {
       const r = await app.inject({ method: 'POST', url, headers: { 'x-api-key': key, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
       return { status: r.statusCode, body: JSON.parse(r.payload) as Record<string, any>, raw: r.payload };
@@ -70,10 +74,12 @@ describe.skipIf(!handle)('per-engine live-switching gate over the host routes (M
       await db.delete(hosts).where(inArray(hosts.id, created.splice(0)));
     }
     await db.delete(schema.chatgptUsageSnapshots);
+    await owner!.sync();
   };
   beforeEach(cleanup);
   afterAll(async () => {
     await cleanup();
+    owner!.close();
     await handle!.pool.end();
   });
   const scope = 'gate-scope-aaaaaaaaaaaa';
@@ -84,6 +90,7 @@ describe.skipIf(!handle)('per-engine live-switching gate over the host routes (M
     await enroll('two');
     const runs = await host();
     await db.insert(versions).values({ name: liveSwitchKey('grok'), version: '0', updatedAt: new Date().toISOString() });
+    await owner!.sync();
     const acquired = await post(runs.key, '/auth/sessions', { engine: 'grok', scope_id: scope, session_id: session, account_id: a, switch_modes: ['live'] });
     expect(acquired.status).toBe(200);
     expect(acquired.body).not.toHaveProperty('binding_generation');
@@ -99,6 +106,7 @@ describe.skipIf(!handle)('per-engine live-switching gate over the host routes (M
     const b = await enroll('two');
     const runs = await host();
     await db.insert(versions).values({ name: liveSwitchKey('grok'), version: '1', updatedAt: new Date().toISOString() });
+    await owner!.sync();
     const acquired = await post(runs.key, '/auth/sessions', { engine: 'grok', scope_id: scope, session_id: session, account_id: a, switch_modes: ['live'] });
     expect(acquired.status).toBe(200);
     expect(acquired.body.binding_generation).toEqual(expect.any(Number));
@@ -123,6 +131,7 @@ describe.skipIf(!handle)('per-engine live-switching gate over the host routes (M
     const c = await enroll('three');
     const runs = await host();
     await db.insert(versions).values({ name: liveSwitchKey('grok'), version: '1', updatedAt: new Date().toISOString() });
+    await owner!.sync();
     expect((await post(runs.key, '/auth/sessions', { engine: 'grok', scope_id: scope, session_id: session, account_id: a, switch_modes: ['live'] })).status).toBe(200);
     const asked = await switches.requestSwitch({ hostId: runs.id, engine: 'grok', scopeId: scope, target: b, reason: 'admin' });
     const committed = await post(runs.key, '/auth/sessions/switch', { engine: 'grok', session_id: session, scope_id: scope, account_id: b, binding_generation: asked.binding_generation });
@@ -130,10 +139,11 @@ describe.skipIf(!handle)('per-engine live-switching gate over the host routes (M
     const [row] = await db.select().from(providerAccountSessions).where(eq(providerAccountSessions.id, session));
     expect(row).toMatchObject({ accountId: b, previousAccountId: a });
     // The refusal of the turn that ran on A arrives after the switch (a replayed observation).
-    expect(await recordQuotaExhaustion(db, { engine: 'grok', accountId: a, hostId: runs.id, sessionId: session })).toMatchObject({ host_id: runs.id });
+    expect(await recordQuotaExhaustion(owned, { engine: 'grok', accountId: a, hostId: runs.id, sessionId: session })).toMatchObject({ host_id: runs.id });
     // An account this host never ran on concludes nothing.
-    expect(await recordQuotaExhaustion(db, { engine: 'grok', accountId: c, hostId: runs.id, sessionId: session })).toBeNull();
+    expect(await recordQuotaExhaustion(owned, { engine: 'grok', accountId: c, hostId: runs.id, sessionId: session })).toBeNull();
     await db.delete(versions).where(eq(versions.name, `account_quota_exhausted_${a}`));
+    await owner!.sync();
   });
 
   it('records a native adoption report with its evidence, idempotently, and refuses a binding the scope does not have', async () => {
@@ -160,6 +170,7 @@ describe.skipIf(!handle)('per-engine live-switching gate over the host routes (M
     const b = await enroll('two');
     const runs = await host();
     await db.insert(versions).values({ name: liveSwitchKey('grok'), version: '1', updatedAt: new Date().toISOString() });
+    await owner!.sync();
     const first = await post(runs.key, '/auth/sessions', { engine: 'grok', scope_id: scope, session_id: session, account_id: a, switch_modes: ['live'] });
     expect(first).toMatchObject({ status: 200, body: { modes_restate: true, adoption_report: true } });
     const sibling = 'gate-session-bbbbbbbbbb';
@@ -199,6 +210,7 @@ describe.skipIf(!handle)('per-engine live-switching gate over the host routes (M
         accountId: id, usedPercent: id === a ? 86 : 12, periodType: 'weekly',
         periodResetsAt: resetsAt, fetchedAt, checkedAt: fetchedAt,
       })));
+      await owner!.sync();
       vi.stubGlobal('fetch', vi.fn(async (url: string | URL) => {
         const target = String(url);
         if (target.includes('.well-known')) return new Response(JSON.stringify({ issuer: GROK_OIDC_ISSUER, token_endpoint: `${GROK_OIDC_ISSUER}/oauth2/token` }), { status: 200 });

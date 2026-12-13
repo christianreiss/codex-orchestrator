@@ -6,7 +6,6 @@
  * status must describe that pool, not the pointer. The scenarios run the real
  * runner validation over the database fake; only the runner verdict is faked.
  */
-import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +13,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authCanonicalHeads, authPayloads, providerAccounts } from '../../../src/db/schema.js';
 import type { Database } from '../../../src/db/client.js';
 import type { Env } from '../../../src/env.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { Keyring } from '../../../src/security/keyring.js';
 import { encrypt } from '../../../src/security/secret-box.js';
 import {
@@ -24,12 +22,10 @@ import {
   type CanonicalPayloadRow,
 } from '../../../src/services/runner-validation.js';
 import { SetupStatusService } from '../../../src/services/setup-status.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
-import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
 import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 import { fakeAuthStore, makeRunnerProxy, readyRunnerEnv } from '../../helpers/runner-proxy-factory.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const keyring = Keyring.fromEnv({ ENCRYPTION_ACTIVE_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' } as never);
 
@@ -46,7 +42,7 @@ function payload(id: number, accountId: number, state: 'verified' | 'failed', st
     accountId,
     engine: 'codex',
     lastRefresh: stamp,
-    sha256: sha256(body),
+    sha256: sha256Hex(body),
     body: encrypt(body, keyring),
     sourceHostId: null,
     createdAt: stamp,
@@ -58,7 +54,7 @@ function payload(id: number, accountId: number, state: 'verified' | 'failed', st
 }
 
 function account(id: number, state: 'enabled' | 'paused') {
-  return { id, engine: 'codex', label: `ChatGPT ${id}`, state, payloadId: id, mergedIntoAccountId: null };
+  return { id, engine: 'codex', label: `ChatGPT ${id}`, state, payloadId: id, mergedIntoAccountId: null, generation: id, createdAt: '2026-11-01T08:00:00Z', updatedAt: '2026-11-01T08:00:00Z' };
 }
 
 /** Account 1 created the head; account 2 joined later. */
@@ -73,12 +69,12 @@ function pool(first: { state: 'enabled' | 'paused'; verification: 'verified' | '
           ...(second ? [payload(2, 2, 'verified', '2026-11-02T08:00:00Z')] : []),
         ],
       ],
-      [authCanonicalHeads, [{ engine: 'codex', payloadId: 1, generation: 1 }]],
+      [authCanonicalHeads, [{ engine: 'codex', payloadId: 1, generation: 1, updatedAt: '2026-11-01T08:00:00Z' }]],
     ]),
   );
 }
 
-function runner(db: DbFake, onVerify?: (input: unknown) => void) {
+function runner(db: DbFake | Database, onVerify?: (input: unknown) => void) {
   const database = db as unknown as Database;
   return makeRunnerProxy(readyRunnerEnv(), {
     runnerValidation: createRunnerValidationService({ db: database, keyring }),
@@ -101,7 +97,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function setupCodexAuth(db: DbFake): Promise<boolean> {
+async function setupCodexAuth(db: DbFake | Database): Promise<boolean> {
   const env = { MIGRATIONS_DIR: dir, DATA_ROOT: dir, PUBLIC_BASE_URL: 'https://o.example' } as Env;
   return (await new SetupStatusService(db as unknown as Database, env, keyring).status()).canonical_auth.codex;
 }
@@ -130,9 +126,9 @@ describe('admin auth surfaces describe the account pool (API-AUTH-02)', () => {
     expect(await setupCodexAuth(db)).toBe(true);
   });
 
-  // Production reads owner RAM. A removed account keeps its payload rows with
-  // the body cleared (drainOwnedProviders); the head still points at one.
-  it('reads past a removed head account in owner state', async () => {
+  // A removed account keeps its payload rows with the body cleared
+  // (drainOwnedProviders); the head still points at one.
+  it('reads past a removed head account', async () => {
     const removed = { ...payload(1, 1, 'failed', '2026-11-01T08:00:00Z'), body: null, verificationReason: 'account removed' };
     const seed = {
       providerAccounts: [
@@ -141,26 +137,15 @@ describe('admin auth surfaces describe the account pool (API-AUTH-02)', () => {
       ],
       authPayloads: [removed, payload(2, 2, 'verified', '2026-11-02T08:00:00Z')],
       authCanonicalHeads: [{ engine: 'codex', payloadId: 1, generation: 1, updatedAt: '2026-11-01T08:00:00Z' }],
-    } as unknown as StateSeed;
-    const db = createDbFake();
-    const runtime = {
-      state: new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed)),
-      deadlines: new DeadlineQueue((error) => { throw error; }),
-      assertOwner() {},
-      execute: () => { throw new Error('read-only scenario'); },
-    } as unknown as OwnerRuntime;
-    bindOwnerRuntime(db as unknown as Database, runtime);
+    };
+    const { db } = memoryOwner(seed);
     const verified: Array<{ row: { id: number } }> = [];
-    try {
-      expect(await runner(db, (input) => verified.push(input as { row: { id: number } })).run({}, 'codex')).toMatchObject({
-        status: 'ok',
-        payload_id: 2,
-      });
-      expect(verified.map((input) => input.row.id)).toEqual([2]);
-      expect(await setupCodexAuth(db)).toBe(true);
-    } finally {
-      runtime.deadlines.close();
-    }
+    expect(await runner(db, (input) => verified.push(input as { row: { id: number } })).run({}, 'codex')).toMatchObject({
+      status: 'ok',
+      payload_id: 2,
+    });
+    expect(verified.map((input) => input.row.id)).toEqual([2]);
+    expect(await setupCodexAuth(db)).toBe(true);
   });
 
   it('reports no usable auth when the only verified credential belongs to a paused account', async () => {

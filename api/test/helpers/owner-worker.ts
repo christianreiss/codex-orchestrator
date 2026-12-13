@@ -33,7 +33,6 @@ export async function ownerWorkerFixture(seed: StateSeed = {}) {
     run,
     retention,
     facts: {
-      relayConnected: () => false,
       heldWorkGoneAt: () => null,
       sessionConnected: () => false,
       receiverConnected: () => false,

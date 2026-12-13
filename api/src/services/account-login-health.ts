@@ -27,7 +27,6 @@ export type LoginHealth = 'ok' | 'unchecked' | 'rejected' | 'failed' | 'pending'
 
 /** The verification worker re-checks a healthy head at most every 6 h (AUTH_RUNNER_VERIFY_MAX_INTERVAL_SECONDS). */
 export const LOGIN_CHECK_GRACE_MS = 15 * 60_000;
-export const DEFAULT_LOGIN_CHECK_MAX_AGE_MS = 21_600_000 + LOGIN_CHECK_GRACE_MS;
 
 export interface LoginHealthInput extends Omit<ProofInput, 'state'> {
   /** The account has a credential head at all. */

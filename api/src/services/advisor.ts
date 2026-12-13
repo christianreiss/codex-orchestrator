@@ -19,30 +19,22 @@ import { wsPublisher } from '../ws/publisher.js';
  * explicit close; delivery of each answer lives in `advisor-delivery.ts`.
  */
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RouteContext } from '../routes/index.js';
-import {
-  advisorSessions,
-  agentBusAddresses,
-  hostDaemons,
-  hostDaemonSessions,
-  hostDaemonOperations,
-  type Host,
-  type AgentSession,
-} from '../db/schema.js';
+import { advisorSessions, hostDaemonOperations, type Host, type AgentSession } from '../db/schema.js';
 import { ApiError, ConflictError, ForbiddenError, NotFoundError } from '../http/errors.js';
 import { decrypt } from '../security/secret-box.js';
 import { ENGINES, type Engine } from '../util/engine.js';
 import { SettingsService, isTruthyFlagValue } from './settings.js';
 import { AGENT_MESSAGING_ENABLED_KEY } from './agent-messaging/constants.js';
 import { HostDaemonService } from './host-daemon/service.js';
-import { daemonAccepting } from './host-daemon/policy.js';
+import { daemonExecutionEnabled } from './host-daemon/policy.js';
 import { activeHostEngines } from './host-engine-policy.js';
 import { ENGINE_DISABLED_FLAGS, readFleetEngineState, type FleetEngineState } from './engine-switch.js';
 import type { Database } from '../db/client.js';
 import { advisorHost } from './internal-hosts.js';
-import { buildModelPolicy, modelPolicyKey, readModelPolicy } from './model-policy.js';
+import { buildModelPolicy, modelPolicyKey } from './model-policy.js';
 import { buildModelTierTable, MODEL_TIER_OVERRIDES_KEY, modelTier, tierResolver } from './model-tiers.js';
 import { ADVISOR_KINDS, advisorFailureDiagnostic, type AdvisorKind } from './advisor-delivery.js';
 import { compareWrapperVersions, highestVersion } from './wrapper-rollout.js';
@@ -135,11 +127,9 @@ export async function advisorConfigured(db: Database): Promise<{ enabled: boolea
   if (!(await new SettingsService(db).getFlag(AGENT_MESSAGING_ENABLED_KEY, false)))
     return { enabled: false, reason: 'agent_messaging_disabled' };
   const owner = ownerRuntimeFor(db);
-  owner?.assertOwner();
-  const daemon = owner
-    ? owner.state.snapshot().daemons.get(host.id)
-    : (await db.select().from(hostDaemons).where(eq(hostDaemons.hostId, host.id)).limit(1))[0];
-  if (!daemon || !daemonAccepting(daemon.settings))
+  owner.assertOwner();
+  const daemon = owner.state.snapshot().daemons.get(host.id);
+  if (!daemon || !daemonExecutionEnabled(daemon.settings))
     return { enabled: false, reason: 'advisor_daemon_disabled' };
   if (!activeHostEngines(host.engines, await readFleetEngineState(db)).length)
     return { enabled: false, reason: 'advisor_engine_unavailable' };
@@ -204,10 +194,8 @@ ${question}${transferIds.length ? `\n\nAttached transfers: ${transferIds.join(',
 }
 
 export class AdvisorService {
-  private readonly settingsStore: SettingsService;
   private readonly daemon: HostDaemonService;
   constructor(private readonly ctx: RouteContext) {
-    this.settingsStore = new SettingsService(ctx.db);
     this.daemon = new HostDaemonService(ctx);
   }
 
@@ -218,7 +206,7 @@ export class AdvisorService {
    * same list the managed Model Class Check offers.
    */
   async availability(
-    policySnapshot = ownerRuntimeFor(this.ctx.db)?.state.snapshot(),
+    policySnapshot = ownerRuntimeFor(this.ctx.db).state.snapshot(),
   ): Promise<AdvisorAvailability & { host_id: number | null }> {
     const result = (
       enabled: boolean,
@@ -237,36 +225,28 @@ export class AdvisorService {
     const host = await advisorHost(this.ctx.db);
     if (!host) return result(false, 'advisor_host_missing');
     if (
-      !(policySnapshot
-        ? isTruthyFlagValue(policySnapshot.setting(AGENT_MESSAGING_ENABLED_KEY))
-        : await this.settingsStore.getFlag(AGENT_MESSAGING_ENABLED_KEY, false))
+      !(isTruthyFlagValue(policySnapshot.setting(AGENT_MESSAGING_ENABLED_KEY)))
     )
       return result(false, 'agent_messaging_disabled', {}, host.id);
     const view = await this.daemon.view(host.id);
     if (!view.enabled) return result(false, 'advisor_daemon_disabled', {}, host.id);
     if (view.health.state === 'red') return result(false, 'advisor_daemon_unhealthy', {}, host.id);
-    const fleetState = policySnapshot
-      ? (Object.fromEntries(
+    const fleetState = (Object.fromEntries(
           ENGINES.map((engine) => [
             engine,
             !isTruthyFlagValue(policySnapshot.setting(ENGINE_DISABLED_FLAGS[engine])),
           ]),
-        ) as FleetEngineState)
-      : await readFleetEngineState(this.ctx.db);
+        ) as FleetEngineState);
     const active = activeHostEngines(host.engines, fleetState);
     const engines = ENGINES.filter((engine) => active.includes(engine) && view.engines.includes(engine));
     if (!engines.length) return result(false, 'advisor_engine_unavailable', {}, host.id);
     const tiers = tierResolver(
-      policySnapshot
-        ? policySnapshot.setting(MODEL_TIER_OVERRIDES_KEY)
-        : await this.settingsStore.getRaw(MODEL_TIER_OVERRIDES_KEY).catch(() => null),
+      policySnapshot.setting(MODEL_TIER_OVERRIDES_KEY),
     );
     const models: AdvisorAvailability['models'] = [];
     const byEngine: Partial<Record<Engine, string[]>> = {};
     for (const engine of engines) {
-      const policy = policySnapshot
-        ? ownedModelPolicy(policySnapshot, engine)
-        : await readModelPolicy(this.ctx.db, engine);
+      const policy = ownedModelPolicy(policySnapshot, engine);
       byEngine[engine] = policy.latest_models.filter(
         (model) => !(policy.disabled_models ?? []).includes(model),
       );
@@ -321,87 +301,7 @@ export class AdvisorService {
   }
 
   private async open(caller: AdvisorCaller, callerId: string, input: AdvisorAsk) {
-    if (ownerRuntimeFor(this.ctx.db)) return this.openOwned(caller, callerId, input);
-    const clientKey = `${callerId}:${input.client_message_id}`;
-    const [prior] = await this.ctx.db
-      .select()
-      .from(advisorSessions)
-      .where(eq(advisorSessions.clientKey, clientKey));
-    if (prior) return this.view(prior);
-    const availability = await this.availability();
-    if (!availability.enabled)
-      throw new ForbiddenError(
-        `Fleet Advisor is unavailable (${availability.reason})`,
-        'advisor_unavailable',
-      );
-    const hostId = availability.host_id!;
-    const choice = this.choose(availability, input);
-    const [self] = await this.ctx.db
-      .select({ id: hostDaemonSessions.id })
-      .from(hostDaemonSessions)
-      .where(and(eq(hostDaemonSessions.addressId, callerId), eq(hostDaemonSessions.hostId, hostId)))
-      .limit(1);
-    if (self) throw new ForbiddenError('An advisor cannot open another advisor', 'advisor_recursion');
-    const config = await this.daemon.settings(hostId);
-    const busy = await this.ctx.db
-      .select({ id: hostDaemonSessions.id })
-      .from(hostDaemonSessions)
-      .where(
-        and(
-          eq(hostDaemonSessions.hostId, hostId),
-          inArray(hostDaemonSessions.status, ['queued', 'running', 'stopping']),
-        ),
-      );
-    if (busy.length >= config.settings.max_parallel)
-      throw new ConflictError('All advisor slots are busy; retry shortly', 'advisor_busy');
-    const [address] = await this.ctx.db
-      .select()
-      .from(agentBusAddresses)
-      .where(eq(agentBusAddresses.id, callerId));
-    const callerName = address?.launchName ?? `agent:${callerId}`;
-    const started = await this.daemon.start(
-      {
-        host_id: hostId,
-        engine: choice.engine,
-        title: `Advisor (${input.kind}) for ${callerName}`.slice(0, 160),
-        prompt: rolePrompt({
-          callerName,
-          callerAddress: `agent:${callerId}`,
-          callerEngine: address?.engine ?? 'unknown',
-          callerHost: caller.host.fqdn,
-          advisorEngine: choice.engine,
-          advisorModel: choice.model,
-          models: availability.models,
-          kind: input.kind,
-          question: input.question,
-          transferIds: input.transfer_ids ?? [],
-        }),
-        client_message_id: input.client_message_id,
-      },
-      `agent:${callerId}`,
-      undefined,
-      { internal: true, model: choice.model },
-    );
-    await this.ctx.db
-      .insert(advisorSessions)
-      .values({
-        id: randomUUID(),
-        callerAddressId: callerId,
-        clientKey,
-        daemonSessionId: started.session_id,
-        hostId,
-        kind: input.kind,
-        status: 'starting',
-        turns: 0,
-        createdAt: now(),
-        updatedAt: now(),
-      })
-      .onDuplicateKeyUpdate({ set: { clientKey } });
-    const [row] = await this.ctx.db
-      .select()
-      .from(advisorSessions)
-      .where(eq(advisorSessions.clientKey, clientKey));
-    return this.view(row!);
+    return this.openOwned(caller, callerId, input);
   }
 
   private async openOwned(
@@ -409,7 +309,7 @@ export class AdvisorService {
     callerId: string,
     input: AdvisorAsk,
   ) {
-    const owner = ownerRuntimeFor(this.ctx.db)!;
+    const owner = ownerRuntimeFor(this.ctx.db);
     owner.assertOwner();
     const clientKey = `${callerId}:${input.client_message_id}`;
     const prior = owner.state
@@ -503,7 +403,7 @@ export class AdvisorService {
     return this.view(await this.owned(callerId, result.id));
   }
   private async viewOwned(row: StateRow<'advisorSessions'>) {
-    const owner = ownerRuntimeFor(this.ctx.db)!;
+    const owner = ownerRuntimeFor(this.ctx.db);
     owner.assertOwner();
     const snapshot = owner.state.snapshot(),
       daemon = snapshot.table('hostDaemonSessions').get(row.daemonSessionId);
@@ -551,15 +451,8 @@ export class AdvisorService {
 
   private async owned(callerId: string, id: string) {
     const owner = ownerRuntimeFor(this.ctx.db);
-    if (owner) {
-      owner.assertOwner();
-      const row = owner.state.snapshot().table('advisorSessions').get(id);
-      if (!row) throw new NotFoundError('Advisor session not found');
-      if (row.callerAddressId !== callerId)
-        throw new ForbiddenError('Only the agent that opened this advisor may use it');
-      return row;
-    }
-    const [row] = await this.ctx.db.select().from(advisorSessions).where(eq(advisorSessions.id, id));
+    owner.assertOwner();
+    const row = owner.state.snapshot().table('advisorSessions').get(id);
     if (!row) throw new NotFoundError('Advisor session not found');
     if (row.callerAddressId !== callerId)
       throw new ForbiddenError('Only the agent that opened this advisor may use it');
@@ -572,8 +465,7 @@ export class AdvisorService {
       throw new ConflictError('Advisor session is closed; open a new one', 'advisor_closed');
     try {
       const owner = ownerRuntimeFor(this.ctx.db);
-      const turn = owner
-        ? await new DaemonOperations(this.ctx, owner).turn(
+      const turn = await new DaemonOperations(this.ctx, owner).turn(
             row.daemonSessionId,
             followUpPrompt(row.turns + 1, row.kind, input.question, input.transfer_ids ?? []),
             input.client_message_id,
@@ -588,12 +480,6 @@ export class AdvisorService {
               )
                 throw new ConflictError('Advisor session is closed; open a new one', 'advisor_closed');
             },
-          )
-        : await this.daemon.turn(
-            row.daemonSessionId,
-            followUpPrompt(row.turns + 1, row.kind, input.question, input.transfer_ids ?? []),
-            input.client_message_id,
-            `agent:${callerId}`,
           );
       return { ...(await this.view(row)), operation_id: turn.operation_id, asked: true };
     } catch (error) {
@@ -616,49 +502,28 @@ export class AdvisorService {
   async closeFor(callerId: string, advisorSessionId: string) {
     const row = await this.owned(callerId, advisorSessionId);
     const owner = ownerRuntimeFor(this.ctx.db);
-    if (owner) {
-      await mutateOwnerState(owner, {
-        kind: 'advisor.close',
-        payload: { id: row.id, callerId },
-        prepare: (c) => {
-          const current = c.draft.table('advisorSessions').get(row.id);
-          if (!current || current.callerAddressId !== callerId)
-            throw new ForbiddenError('Only the agent that opened this advisor may use it');
-          if (current.status === 'closed') return null;
-          stageUpdate(c, 'advisorSessions', row.id, { closeReason: 'done', updatedAt: now() });
-          new DaemonOperations(this.ctx, owner).stageStop(
-            c,
-            row.daemonSessionId,
-            `agent:${callerId}`,
-            undefined,
-            `advisor:${row.id}`,
-          );
-          stageUpdate(c, 'advisorSessions', row.id, { status: 'closed', closedAt: now(), updatedAt: now() });
-          return null;
-        },
-      });
-      wsPublisher.publish('host.daemon.changed', { host_id: row.hostId });
-      return { ...(await this.view(await this.owned(callerId, row.id))), closed: true };
-    }
-    if (row.status !== 'closed') {
-      await this.ctx.db
-        .update(advisorSessions)
-        .set({ closeReason: 'done', updatedAt: now() })
-        .where(eq(advisorSessions.id, row.id));
-      await this.daemon.stop(row.daemonSessionId, `agent:${callerId}`, undefined, `advisor:${row.id}`);
-      // A daemon session that had already ended skips the stop hook; close the row directly.
-      await this.ctx.db
-        .update(advisorSessions)
-        .set({ status: 'closed', closedAt: now(), updatedAt: now() })
-        .where(
-          and(
-            eq(advisorSessions.id, row.id),
-            inArray(advisorSessions.status, ['starting', 'open', 'failed']),
-          ),
+    await mutateOwnerState(owner, {
+      kind: 'advisor.close',
+      payload: { id: row.id, callerId },
+      prepare: (c) => {
+        const current = c.draft.table('advisorSessions').get(row.id);
+        if (!current || current.callerAddressId !== callerId)
+          throw new ForbiddenError('Only the agent that opened this advisor may use it');
+        if (current.status === 'closed') return null;
+        stageUpdate(c, 'advisorSessions', row.id, { closeReason: 'done', updatedAt: now() });
+        new DaemonOperations(this.ctx, owner).stageStop(
+          c,
+          row.daemonSessionId,
+          `agent:${callerId}`,
+          undefined,
+          `advisor:${row.id}`,
         );
-    }
-    const [closed] = await this.ctx.db.select().from(advisorSessions).where(eq(advisorSessions.id, row.id));
-    return { ...(await this.view(closed!)), closed: true };
+        stageUpdate(c, 'advisorSessions', row.id, { status: 'closed', closedAt: now(), updatedAt: now() });
+        return null;
+      },
+    });
+    wsPublisher.publish('host.daemon.changed', { host_id: row.hostId });
+    return { ...(await this.view(await this.owned(callerId, row.id))), closed: true };
   }
 
   async status(caller: AdvisorCaller, body: unknown) {
@@ -669,21 +534,14 @@ export class AdvisorService {
     const callerId = this.callerAddress(caller);
     if (input.advisor_session_id) return this.statusFor(callerId, input.advisor_session_id);
     const owner = ownerRuntimeFor(this.ctx.db);
-    owner?.assertOwner();
-    const rows = owner
-      ? owner.state
+    owner.assertOwner();
+    const rows = owner.state
           .snapshot()
           .table('advisorSessions')
           .all()
           .filter((row) => row.callerAddressId === callerId)
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-          .slice(0, 20)
-      : await this.ctx.db
-          .select()
-          .from(advisorSessions)
-          .where(eq(advisorSessions.callerAddressId, callerId))
-          .orderBy(desc(advisorSessions.createdAt))
-          .limit(20);
+          .slice(0, 20);
     return {
       availability: await this.availability(),
       advisors: await Promise.all(rows.map((row) => this.view(row))),
@@ -696,47 +554,6 @@ export class AdvisorService {
   }
 
   private async view(row: typeof advisorSessions.$inferSelect | StateRow<'advisorSessions'>) {
-    const owner = ownerRuntimeFor(this.ctx.db);
-    if (owner) return this.viewOwned(row);
-    const legacy = row as typeof advisorSessions.$inferSelect;
-    const [daemon] = await this.ctx.db
-      .select()
-      .from(hostDaemonSessions)
-      .where(eq(hostDaemonSessions.id, row.daemonSessionId));
-    const status = advisorViewStatus(row.status, daemon);
-    const [operation, previous] = await this.ctx.db
-      .select({ status: hostDaemonOperations.status, resultEnc: hostDaemonOperations.resultEnc, createdAt: hostDaemonOperations.createdAt })
-      .from(hostDaemonOperations)
-      .where(eq(hostDaemonOperations.sessionId, row.daemonSessionId))
-      .orderBy(desc(hostDaemonOperations.createdAt))
-      .limit(2);
-    const latest = previous?.createdAt === operation?.createdAt ? undefined : operation;
-    let diagnostic: AdvisorDiagnostic = advisorStartupDiagnostic(latest, row.turns, daemon?.addressId);
-    if (status === 'failed' || status === 'closed') {
-      // UUID order cannot establish which turn was last at a tied timestamp.
-      if (operation?.resultEnc && (!previous || previous.createdAt !== operation.createdAt)) {
-        try {
-          diagnostic = advisorFailureDiagnostic(JSON.parse(decrypt(operation.resultEnc, this.ctx.keyring))) ?? diagnostic;
-        } catch {
-          /* Missing or legacy evidence never becomes a fabricated diagnostic. */
-        }
-      }
-    }
-    return {
-      advisor_session_id: row.id,
-      kind: row.kind,
-      status,
-      busy: daemon ? ['queued', 'running', 'stopping'].includes(daemon.status) : false,
-      turns: row.turns,
-      advisor_address: daemon?.addressId ? `agent:${daemon.addressId}` : null,
-      conversation_id: row.conversationId,
-      verdict: legacy.verdictEnc
-        ? (JSON.parse(decrypt(legacy.verdictEnc, this.ctx.keyring)) as unknown)
-        : null,
-      close_reason: row.closeReason,
-      diagnostic,
-      created_at: row.createdAt,
-      closed_at: row.closedAt,
-    };
+    return this.viewOwned(row);
   }
 }

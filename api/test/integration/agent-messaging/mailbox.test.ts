@@ -10,7 +10,9 @@ import {
   AgentMessagingService,
 } from '../../../src/services/agent-messaging.js';
 import type { Engine } from '../../../src/util/engine.js';
+import { maintainOwnedMessaging } from '../../../src/services/agent-messaging/owned-maintenance.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { messagingOwner, type MessagingOwner } from '../../helpers/messaging-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
 const PREFIX = 'ztest-agent-mailbox';
@@ -37,6 +39,7 @@ describe.skipIf(!handle)('mailbox peek against a real database', { timeout: 120_
   let db: TestDb;
   let env: Env;
   let service: AgentMessagingService;
+  let owner: MessagingOwner;
   let host: typeof hosts.$inferSelect;
 
   const exec = async (query: string) => await db.execute(sql.raw(query));
@@ -66,14 +69,13 @@ describe.skipIf(!handle)('mailbox peek against a real database', { timeout: 120_
     const now = new Date().toISOString();
     await exec(
       `INSERT INTO hosts (
-         fqdn, api_key, status, secure, engines, agent_messaging_enabled, created_at, updated_at
+         fqdn, api_key, status, secure, engines, created_at, updated_at
        ) VALUES (
-         '${HOST_FQDN}', '${HOST_KEY}', 'active', 1, 'codex,claude,grok,kimi', 1, '${now}', '${now}'
+         '${HOST_FQDN}', '${HOST_KEY}', 'active', 1, 'codex,claude,grok,kimi', '${now}', '${now}'
        )`,
     );
     host = (await db.select().from(hosts).where(eq(hosts.fqdn, HOST_FQDN)).limit(1))[0]!;
     env = { ...loadTestEnv(), AGENT_PORTAL_BRIDGE_TTL_SECONDS: 900 } as Env;
-    service = new AgentMessagingService(db, env, testKeyring());
   });
 
   beforeEach(async () => {
@@ -83,9 +85,14 @@ describe.skipIf(!handle)('mailbox peek against a real database', { timeout: 120_
        VALUES ('${AGENT_MESSAGING_ENABLED_KEY}', '1', '2026-08-04T00:00:00.000Z')
        ON DUPLICATE KEY UPDATE version = '1', updated_at = VALUES(updated_at)`,
     );
+    owner = await messagingOwner(db);
+    service = owner.connect(new AgentMessagingService(owner.db, env, testKeyring()));
   });
 
-  afterEach(cleanup);
+  afterEach(async () => {
+    owner.close();
+    await cleanup();
+  });
 
   afterAll(async () => {
     await cleanup();
@@ -121,10 +128,12 @@ describe.skipIf(!handle)('mailbox peek against a real database', { timeout: 120_
     const [inserted] = await db.insert(adminUsers).values({ name: 'Operator', username: randomUUID(), email: `${randomUUID()}@fixture.test`, passwordHash: 'fixture', accessLevel: 'owner', active: 1, createdAt: now, updatedAt: now });
     const adminId = Number(inserted.insertId);
     await db.insert(versions).values({ name: 'agent_portal_enabled', version: '1', updatedAt: now }).onDuplicateKeyUpdate({ set: { version: '1' } });
+    await owner.sync();
     const messageId = randomUUID();
     try {
       await db.insert(agentMessages).values({ sessionId: target.sessionId, messageId, adminUserId: adminId,
         clientMessageId: randomUUID(), contentEnc: 'PRIVATE PORTAL BODY', status: 'queued', nextAttemptAt: now, createdAt: now, updatedAt: now });
+      await owner.sync();
       const before = await db.select().from(agentMessages).where(eq(agentMessages.messageId, messageId));
       for (let n = 0; n < 2; n++) {
         const box = await service.peekMailbox(target.sessionId, target.bridgeToken);
@@ -133,10 +142,11 @@ describe.skipIf(!handle)('mailbox peek against a real database', { timeout: 120_
         expect(JSON.stringify(box)).not.toContain('PRIVATE PORTAL BODY');
       }
       expect(await db.select().from(agentMessages).where(eq(agentMessages.messageId, messageId))).toEqual(before);
-      await db.update(adminUsers).set({ active: 0 }).where(eq(adminUsers.id, adminId));
+      await owner.patch('adminUsers', adminId, { active: 0 });
       expect((await service.peekMailbox(target.sessionId, target.bridgeToken)).pending).toEqual([]);
-      await db.update(adminUsers).set({ active: 1 }).where(eq(adminUsers.id, adminId));
+      await owner.patch('adminUsers', adminId, { active: 1 });
       await db.update(agentMessages).set({ status: 'accepted' }).where(eq(agentMessages.messageId, messageId));
+      await owner.sync();
       expect((await service.peekMailbox(target.sessionId, target.bridgeToken)).pending).toEqual([]);
     } finally {
       await db.delete(agentMessages).where(eq(agentMessages.messageId, messageId));
@@ -216,7 +226,8 @@ describe.skipIf(!handle)('mailbox peek against a real database', { timeout: 120_
     const messageId = String((sent.message as Record<string, unknown>).id);
 
     await exec(`UPDATE agent_bus_messages SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = '${messageId}'`);
-    await service.maintenance();
+    await owner.sync();
+    await maintainOwnedMessaging(owner.runtime);
 
     const box = await service.peekMailbox(target.sessionId, target.bridgeToken);
     expect(box.pending).toHaveLength(0);
@@ -246,8 +257,7 @@ describe.skipIf(!handle)('mailbox peek against a real database', { timeout: 120_
       });
       const id = String((sent.message as Record<string, unknown>).id);
       if (kind === 'message' && deliveryClass === 'information') call = id;
-      await db.update(agentBusMessages).set({ kind, deliveryClass, status: 'expired', expiredAt: new Date().toISOString() })
-        .where(eq(agentBusMessages.id, id));
+      await owner.patch('agentBusMessages', id, { kind, deliveryClass, status: 'expired', expiredAt: new Date().toISOString() });
     }
     expect(call).not.toBe('');
     const box = await service.peekMailbox(target.sessionId, target.bridgeToken);
@@ -270,8 +280,7 @@ describe.skipIf(!handle)('mailbox peek against a real database', { timeout: 120_
       const sent = await service.sendMessage(caller.sessionId, caller.bridgeToken, {
         to: target.address, content: `missed ${i}`, clientMessageId: randomUUID(),
       });
-      await db.update(agentBusMessages).set({ status: 'expired', expiredAt: new Date().toISOString() })
-        .where(eq(agentBusMessages.id, String((sent.message as Record<string, unknown>).id)));
+      await owner.patch('agentBusMessages', String((sent.message as Record<string, unknown>).id), { status: 'expired', expiredAt: new Date().toISOString() });
     }
     const sent = await service.sendMessage(caller.sessionId, caller.bridgeToken, {
       to: target.address, content: 'waiting now', clientMessageId: randomUUID(),

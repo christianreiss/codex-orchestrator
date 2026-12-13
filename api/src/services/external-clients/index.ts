@@ -16,7 +16,7 @@ import { wsPublisher } from '../../ws/publisher.js';
 import { ENGINE_EXTERNAL } from '../../util/engine.js';
 import { repositoryKeyForRemote } from '../agent-messaging/workspace.js';
 import { writeExternalClients } from './write.js';
-import { ExternalBridge, ExternalCallError, ADAPTER_PROTOCOL, stripExternalHeader } from './bridge.js';
+import { ExternalBridge, ExternalCallError, stripExternalHeader } from './bridge.js';
 import { EXTERNAL_KEY_PREFIX, hashExternalKey, newExternalKey } from './keys.js';
 import { setExternalRoomEntry } from './room-index.js';
 import { SERVER_ADDRESS_ID } from '../agent-messaging/groups.js';
@@ -28,7 +28,7 @@ import {
   type ExternalTrust,
 } from './normalize.js';
 
-export { ExternalCallError, ADAPTER_PROTOCOL };
+export { ExternalCallError };
 
 export interface ExternalClientView {
   id: string;

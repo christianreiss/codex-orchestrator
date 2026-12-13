@@ -18,9 +18,9 @@ import type { Json } from '../control-plane/commands.js';
  * there is no ownership ledger to maintain and revocation is one UPDATE that
  * takes effect on the next read.
  */
-import { and, asc, eq, isNull, like, or, type SQL } from 'drizzle-orm';
+import { isNull, like, or, type SQL } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { adminEvents, secrets, versions, type Host, type Secret } from '../db/schema.js';
+import { secrets, versions, type Host, type Secret } from '../db/schema.js';
 import type { Keyring } from '../security/keyring.js';
 import { encrypt as encryptSecret, decryptOrNull } from '../security/secret-box.js';
 import { parseTags, sortedLowercase } from './memory-tags.js';
@@ -40,28 +40,6 @@ const DEFAULT_LIST_LIMIT = 500;
 const DEFAULT_SEARCH_LIMIT = 50;
 const SEARCH_QUERY_MAX = 1000;
 const SEARCH_TERMS_MAX = 32;
-
-/**
- * The column set every metadata read selects. `valueEnc` is absent by
- * construction, and that absence is the entire guarantee: `db.select()` with no
- * argument returns the whole row, so forgetting this object is the single most
- * likely way ciphertext reaches a list response. `loadEnvelope()` is the only
- * function in this file that names `valueEnc`, and exactly two public methods
- * call it. `tagsText` is a search denormalization and is not part of the DTO.
- */
-const METADATA_COLUMNS = {
-  id: secrets.id,
-  slug: secrets.slug,
-  name: secrets.name,
-  description: secrets.description,
-  sourceHostId: secrets.sourceHostId,
-  sourceEngine: secrets.sourceEngine,
-  tags: secrets.tags,
-  createdAt: secrets.createdAt,
-  updatedAt: secrets.updatedAt,
-  lastRotatedAt: secrets.lastRotatedAt,
-  deletedAt: secrets.deletedAt,
-} as const;
 
 /** Everything about a secret except the secret. Nothing here decrypts. */
 export interface SecretMetadata {
@@ -260,26 +238,18 @@ export class SecretsService {
   /** Read the `secrets_module_enabled` flag. Absent row means disabled. */
   private snapshot() {
     const owner = ownerRuntimeFor(this.deps.db);
-    owner?.assertOwner();
-    return owner?.state.snapshot();
+    owner.assertOwner();
+    return owner.state.snapshot();
   }
 
   async getEnabled(): Promise<boolean> {
     const state = this.snapshot();
-    if (state) return state.setting(SECRETS_ENABLED_FLAG) === '1';
-    const rows = await this.deps.db
-      .select()
-      .from(versions)
-      .where(eq(versions.name, SECRETS_ENABLED_FLAG))
-      .limit(1);
-    // db-fake ignores WHERE, so re-check the name rather than trusting row 0.
-    return rows.find((row) => row.name === SECRETS_ENABLED_FLAG)?.version === '1';
+    return state.setting(SECRETS_ENABLED_FLAG) === '1';
   }
 
   async adminState(): Promise<SecretsModuleState> {
     const state = this.snapshot();
-    if (state)
-      return {
+    return {
         enabled: state.setting(SECRETS_ENABLED_FLAG) === '1',
         updated_at: state.settings.get(SECRETS_ENABLED_FLAG)?.updatedAt ?? null,
         count: state
@@ -287,60 +257,28 @@ export class SecretsService {
           .all()
           .filter((row) => !row.deletedAt).length,
       };
-    const rows = await this.deps.db
-      .select()
-      .from(versions)
-      .where(eq(versions.name, SECRETS_ENABLED_FLAG))
-      .limit(1);
-    const row = rows.find((candidate) => candidate.name === SECRETS_ENABLED_FLAG);
-    return {
-      enabled: row?.version === '1',
-      updated_at: row?.updatedAt ?? null,
-      count: await this.availableCount(),
-    };
   }
 
   async setEnabled(enabled: boolean): Promise<SecretsModuleState> {
     const owner = ownerRuntimeFor(this.deps.db);
-    if (owner) {
-      await mutateOwnerState(owner, {
-        kind: 'secrets.enabled',
-        payload: { enabled },
-        prepare: (ctx) => {
-          const row = { name: SECRETS_ENABLED_FLAG, version: enabled ? '1' : '0', updatedAt: nowIso() };
-          ctx.draft.upsert('versions', row);
-          ctx.write(async (tx) =>
-            tx
-              .insert(versions)
-              .values(row)
-              .onDuplicateKeyUpdate({ set: { version: row.version, updatedAt: row.updatedAt } }),
-          );
-          adminAudit(ctx, 'secrets.enabled', { enabled });
-          return null;
-        },
-      });
-      wsPublisher.publish('settings.changed', { kind: 'secrets_module', enabled });
-      return this.adminState();
-    }
-
-    const now = nowIso();
-    const existing = await this.deps.db
-      .select()
-      .from(versions)
-      .where(eq(versions.name, SECRETS_ENABLED_FLAG))
-      .limit(1);
-    if (existing.find((row) => row.name === SECRETS_ENABLED_FLAG)) {
-      await this.deps.db
-        .update(versions)
-        .set({ version: enabled ? '1' : '0', updatedAt: now })
-        .where(eq(versions.name, SECRETS_ENABLED_FLAG));
-    } else {
-      await this.deps.db
-        .insert(versions)
-        .values({ name: SECRETS_ENABLED_FLAG, version: enabled ? '1' : '0', updatedAt: now });
-    }
+    await mutateOwnerState(owner, {
+      kind: 'secrets.enabled',
+      payload: { enabled },
+      prepare: (ctx) => {
+        const row = { name: SECRETS_ENABLED_FLAG, version: enabled ? '1' : '0', updatedAt: nowIso() };
+        ctx.draft.upsert('versions', row);
+        ctx.write(async (tx) =>
+          tx
+            .insert(versions)
+            .values(row)
+            .onDuplicateKeyUpdate({ set: { version: row.version, updatedAt: row.updatedAt } }),
+        );
+        adminAudit(ctx, 'secrets.enabled', { enabled });
+        return null;
+      },
+    });
     wsPublisher.publish('settings.changed', { kind: 'secrets_module', enabled });
-    return await this.adminState();
+    return this.adminState();
   }
 
   /**
@@ -350,16 +288,10 @@ export class SecretsService {
    */
   async availableCount(): Promise<number> {
     const state = this.snapshot();
-    if (state)
-      return state
+    return state
         .table('secrets')
         .all()
         .filter((row) => !row.deletedAt).length;
-    const rows = await this.deps.db
-      .select({ deletedAt: secrets.deletedAt })
-      .from(secrets)
-      .where(isNull(secrets.deletedAt));
-    return rows.filter((row) => !row.deletedAt).length;
   }
 
   // ── metadata surface — never decrypts, never selects value_enc ─────────────
@@ -369,12 +301,7 @@ export class SecretsService {
     if (!opts.includeDeleted) conditions.push(isNull(secrets.deletedAt));
 
     const rows =
-      this.snapshot()?.table('secrets').all() ??
-      (await this.deps.db
-        .select(METADATA_COLUMNS)
-        .from(secrets)
-        .where(conditions.length > 0 ? and(...conditions) : undefined)
-        .orderBy(asc(secrets.slug)));
+      this.snapshot().table('secrets').all();
 
     // Re-check deletion for test doubles that do not evaluate SQL predicates.
     return rows
@@ -387,11 +314,9 @@ export class SecretsService {
 
   /**
    * AND of whitespace-separated substrings over slug, name, description and
-   * tags, ranked by matching field count then slug. Deliberately not
-   * FULLTEXT: this corpus is tens of rows, and MySQL's default
-   * `innodb_ft_min_token_size = 3` plus its stopword list would make
-   * `secret_search("db")` return nothing with no error — indistinguishable from
-   * "no such credential", the worst possible answer from a discovery surface.
+   * tags, ranked by matching field count then slug.A two-letter
+   * term such as `db` has to match: "no such credential" is the worst wrong
+   * answer of a discovery surface.
    * An empty query degrades to a listing.
    */
   async search(query: string, opts: ListOptions = {}): Promise<SecretMetadata[]> {
@@ -419,12 +344,7 @@ export class SecretsService {
     }
 
     const rows =
-      this.snapshot()?.table('secrets').all() ??
-      (await this.deps.db
-        .select(METADATA_COLUMNS)
-        .from(secrets)
-        .where(and(...conditions))
-        .orderBy(asc(secrets.slug)));
+      this.snapshot().table('secrets').all();
 
     // Same reasoning as list(): re-apply in process so the fake can prove it.
     return rows
@@ -440,24 +360,8 @@ export class SecretsService {
 
   async findById(id: number, opts: { includeDeleted?: boolean } = {}): Promise<SecretMetadata | null> {
     const rows =
-      this.snapshot()?.table('secrets').all() ??
-      (await this.deps.db.select(METADATA_COLUMNS).from(secrets).where(eq(secrets.id, id)).limit(1));
+      this.snapshot().table('secrets').all();
     const row = rows.find((candidate) => candidate.id === id);
-    if (!row) return null;
-    if (!opts.includeDeleted && row.deletedAt) return null;
-    return toMetadata(row);
-  }
-
-  async findBySlug(slug: string, opts: ListOptions = {}): Promise<SecretMetadata | null> {
-    const normalized = this.normalizeSlug(slug);
-    const rows =
-      this.snapshot()?.table('secrets').all() ??
-      (await this.deps.db
-        .select(METADATA_COLUMNS)
-        .from(secrets)
-        .where(eq(secrets.slug, normalized))
-        .limit(1));
-    const row = rows.find((candidate) => candidate.slug === normalized);
     if (!row) return null;
     if (!opts.includeDeleted && row.deletedAt) return null;
     return toMetadata(row);
@@ -519,82 +423,49 @@ export class SecretsService {
       throw new NotFoundError('The fleet secrets store is disabled', 'secrets_disabled');
     }
     const owner = ownerRuntimeFor(this.deps.db);
-    if (owner) {
-      let saved: SecretMetadata | undefined,
-        status: 'created' | 'rotated' | 'unchanged' = 'created';
-      const slug = this.normalizeSlug(input.slug);
-      await mutateOwnerState(owner, {
-        kind: 'secret.host.store',
-        payload: { slug, hostId: host.id },
-        authorize: (state) => {
-          if (state.setting(SECRETS_ENABLED_FLAG) !== '1')
-            throw new NotFoundError('The fleet secrets store is disabled', 'secrets_disabled');
-        },
-        prepare: async (ctx) => {
-          this.assertInScope(ownedHostScope(ctx.snapshot, host), slug);
-          const existing = ctx.snapshot.table('secrets').by('slug', slug)[0];
-          if (existing) this.assertOwned(existing, host, slug);
-          if (existing && !existing.deletedAt) {
-            const loaded = await this.loadEnvelope(
-              eq(secrets.id, existing.id),
-              (row) => row.id === existing.id,
-            );
-            if (!loaded) throw new NotFoundError('Secret missing');
-            const patch = await this.buildRotation(loaded, input, engine);
-            saved = toMetadata(stageUpdate(ctx, 'secrets', existing.id, patch.values));
-            status = patch.rotated ? 'rotated' : 'unchanged';
-          } else {
-            const now = nowIso(),
-              values = this.createValues(
-                { ...input, name: createName(input), slug, sourceHostId: host.id, sourceEngine: engine },
-                now,
-              );
-            if (existing) saved = toMetadata(stageUpdate(ctx, 'secrets', existing.id, values));
-            else
-              ctx.write(async (tx) => {
-                const row = { ...values, createdAt: now },
-                  inserted = await tx.insert(secrets).values(row);
-                const next = { id: Number(inserted[0].insertId), ...row };
-                ctx.draft.upsert('secrets', next);
-                saved = toMetadata(next);
-              });
-          }
-          adminAudit(ctx, 'secret.stored', () => ({ slug, status }), nowIso(), host.id);
-          return () => ({ secret: toSecretListing(saved!, host.id), status }) as unknown as Json;
-        },
-      });
-      return { secret: toSecretListing(saved!, host.id), status };
-    }
+    let saved: SecretMetadata | undefined,
+      status: 'created' | 'rotated' | 'unchanged' = 'created';
     const slug = this.normalizeSlug(input.slug);
-    this.assertInScope(host.secretScope, slug);
-    const existing = await this.loadEnvelope(eq(secrets.slug, slug), (row) => row.slug === slug);
-
-    if (existing && !existing.deletedAt) {
-      this.assertOwned(existing, host, slug);
-      const patch = await this.buildRotation(existing, input, engine);
-      await this.deps.db.update(secrets).set(patch.values).where(eq(secrets.id, existing.id));
-      const updated = await this.findById(existing.id);
-      if (!updated) throw new Error('Failed to persist secret');
-      return {
-        secret: toSecretListing(updated, host.id),
-        status: patch.rotated ? 'rotated' : 'unchanged',
-      };
-    }
-    if (existing?.deletedAt) {
-      // A soft-deleted row still holds the slug. Reviving is a create, so the
-      // ownership check still applies — a host must not adopt another host's
-      // retired slug and inherit whatever an agent already learned about it.
-      this.assertOwned(existing, host, slug);
-    }
-
-    const created = await this.create({
-      ...input,
-      name: createName(input),
-      slug,
-      sourceHostId: host.id,
-      sourceEngine: engine,
+    await mutateOwnerState(owner, {
+      kind: 'secret.host.store',
+      payload: { slug, hostId: host.id },
+      authorize: (state) => {
+        if (state.setting(SECRETS_ENABLED_FLAG) !== '1')
+          throw new NotFoundError('The fleet secrets store is disabled', 'secrets_disabled');
+      },
+      prepare: async (ctx) => {
+        this.assertInScope(ownedHostScope(ctx.snapshot, host), slug);
+        const existing = ctx.snapshot.table('secrets').by('slug', slug)[0];
+        if (existing) this.assertOwned(existing, host, slug);
+        if (existing && !existing.deletedAt) {
+          const loaded = await this.loadEnvelope(
+            (row) => row.id === existing.id,
+          );
+          if (!loaded) throw new NotFoundError('Secret missing');
+          const patch = await this.buildRotation(loaded, input, engine);
+          saved = toMetadata(stageUpdate(ctx, 'secrets', existing.id, patch.values));
+          status = patch.rotated ? 'rotated' : 'unchanged';
+        } else {
+          const now = nowIso(),
+            values = this.createValues(
+              { ...input, name: createName(input), slug, sourceHostId: host.id, sourceEngine: engine },
+              now,
+            );
+          if (existing) saved = toMetadata(stageUpdate(ctx, 'secrets', existing.id, values));
+          else
+            ctx.write(async (tx) => {
+              const row = { ...values, createdAt: now },
+                inserted = await tx.insert(secrets).values(row);
+              const next = { id: Number(inserted[0].insertId), ...row };
+              ctx.draft.upsert('secrets', next);
+              saved = toMetadata(next);
+            });
+        }
+        adminAudit(ctx, 'secret.stored', () => ({ slug, status }), nowIso(), host.id);
+        return () => ({ secret: toSecretListing(saved!, host.id), status }) as unknown as Json;
+      },
     });
-    return { secret: toSecretListing(created, host.id), status: 'created' };
+    return { secret: toSecretListing(saved!, host.id), status };
   }
 
   /** Soft-delete a secret this host owns. Takes effect on the next read. */
@@ -607,33 +478,22 @@ export class SecretsService {
       throw new NotFoundError('The fleet secrets store is disabled', 'secrets_disabled');
     }
     const owner = ownerRuntimeFor(this.deps.db);
-    if (owner) {
-      const normalized = this.normalizeSlug(slug);
-      await mutateOwnerState(owner, {
-        kind: 'secret.host.delete',
-        payload: { slug: normalized, hostId: host.id },
-        prepare: (ctx) => {
-          if (ctx.snapshot.setting(SECRETS_ENABLED_FLAG) !== '1')
-            throw new NotFoundError('The fleet secrets store is disabled', 'secrets_disabled');
-          this.assertInScope(ownedHostScope(ctx.snapshot, host), normalized);
-          const row = ctx.snapshot.table('secrets').by('slug', normalized)[0];
-          if (!row || row.deletedAt) throw new NotFoundError('Secret not found', 'secret_not_found');
-          this.assertOwned(row, host, normalized);
-          stageUpdate(ctx, 'secrets', row.id, { deletedAt: nowIso(), updatedAt: nowIso() });
-          adminAudit(ctx, 'secret.deleted', { slug: normalized }, nowIso(), host.id);
-          return null;
-        },
-      });
-      return { slug: normalized, status: 'deleted' };
-    }
     const normalized = this.normalizeSlug(slug);
-    this.assertInScope(host.secretScope, normalized);
-    const existing = await this.loadEnvelope(eq(secrets.slug, normalized), (row) => row.slug === normalized);
-    if (!existing || existing.deletedAt) {
-      throw new NotFoundError(`No secret with slug '${normalized}'`, 'secret_not_found');
-    }
-    this.assertOwned(existing, host, normalized);
-    await this.softDelete(existing.id);
+    await mutateOwnerState(owner, {
+      kind: 'secret.host.delete',
+      payload: { slug: normalized, hostId: host.id },
+      prepare: (ctx) => {
+        if (ctx.snapshot.setting(SECRETS_ENABLED_FLAG) !== '1')
+          throw new NotFoundError('The fleet secrets store is disabled', 'secrets_disabled');
+        this.assertInScope(ownedHostScope(ctx.snapshot, host), normalized);
+        const row = ctx.snapshot.table('secrets').by('slug', normalized)[0];
+        if (!row || row.deletedAt) throw new NotFoundError('Secret not found', 'secret_not_found');
+        this.assertOwned(row, host, normalized);
+        stageUpdate(ctx, 'secrets', row.id, { deletedAt: nowIso(), updatedAt: nowIso() });
+        adminAudit(ctx, 'secret.deleted', { slug: normalized }, nowIso(), host.id);
+        return null;
+      },
+    });
     return { slug: normalized, status: 'deleted' };
   }
 
@@ -689,7 +549,7 @@ export class SecretsService {
     host: Host | null,
     engine: Engine | null,
   ): Promise<{ secret: SecretMetadata; value: string }> {
-    const owner = ownerRuntimeFor(this.deps.db)!;
+    const owner = ownerRuntimeFor(this.deps.db);
     let revealed: { secret: SecretMetadata; value: string } | undefined,
       failure: string | null = null;
     await mutateOwnerState(owner, {
@@ -706,7 +566,6 @@ export class SecretsService {
         else if (!row || row.deletedAt) failure = 'not_found';
         else {
           const loaded = await this.loadEnvelope(
-            eq(secrets.id, row.id),
             (candidate) => candidate.id === row.id,
           );
           if (!loaded || loaded.deletedAt)
@@ -749,16 +608,7 @@ export class SecretsService {
 
   /** Admin reveal, behind `requireSecretMutationRole`. */
   async revealById(id: number): Promise<{ secret: SecretMetadata; value: string }> {
-    if (ownerRuntimeFor(this.deps.db)) return this.readOwnedSecret({ id }, null, null);
-    const loaded = await this.loadEnvelope(eq(secrets.id, id), (row) => row.id === id);
-    if (!loaded || loaded.deletedAt) {
-      throw new NotFoundError('No such secret', 'secret_not_found');
-    }
-    const value = decryptOrNull(loaded.valueEnc, this.requireKeyring());
-    if (value === null) {
-      throw new ConflictError('Secret cannot be decrypted with the current keyring', 'secret_undecryptable');
-    }
-    return { secret: toMetadata(loaded), value };
+    return this.readOwnedSecret({ id }, null, null);
   }
 
   /** A credential read (including misses) is audited before plaintext is returned.
@@ -767,63 +617,14 @@ export class SecretsService {
    */
   async getForHost(slug: string, host: Host, engine: Engine | null): Promise<SecretPayload> {
     const normalized = this.normalizeSlug(slug);
-    if (ownerRuntimeFor(this.deps.db)) {
-      const { secret, value } = await this.readOwnedSecret({ slug: normalized }, host, engine);
-      return {
-        slug: secret.slug,
-        name: secret.name,
-        description: secret.description,
-        value,
-        tags: secret.tags,
-        last_rotated_at: secret.lastRotatedAt,
-      };
-    }
-    const audit = async (success: boolean, message: string | null): Promise<void> => {
-      // No credential leaves the service until its minimal security audit commits.
-      await this.deps.db.insert(adminEvents).values({
-        type: 'secret.read',
-        hostId: host.id,
-        createdAt: nowIso(),
-        payload: { slug: normalized, success, error_code: message, engine },
-      });
-    };
-
-    if (!(await this.getEnabled())) {
-      await audit(false, 'secrets_disabled');
-      throw new NotFoundError('The fleet secrets store is disabled', 'secrets_disabled');
-    }
-
-    if (!secretInScope(parseSecretScope(host.secretScope), normalized)) {
-      await audit(false, 'out_of_scope');
-      throw outOfScopeError(normalized);
-    }
-
-    const loaded = await this.loadEnvelope(eq(secrets.slug, normalized), (row) => row.slug === normalized);
-    if (!loaded || loaded.deletedAt) {
-      await audit(false, 'not_found');
-      throw new NotFoundError(`No secret with slug '${normalized}'`, 'secret_not_found');
-    }
-
-    const value = decryptOrNull(loaded.valueEnc, this.requireKeyring());
-    if (value === null) {
-      // Envelope present but undecryptable: a rotated-away key. Never fall back
-      // to returning the envelope; decryptOrNull's plaintext passthrough only
-      // applies to non-envelope legacy rows, which this NOT NULL column never
-      // holds.
-      await audit(false, 'decrypt_failed');
-      throw new ConflictError('Secret cannot be decrypted with the current keyring', 'secret_undecryptable');
-    }
-
-    await audit(true, null); // awaited, unguarded: no trail, no secret.
-
-    const metadata = toMetadata(loaded);
+    const { secret, value } = await this.readOwnedSecret({ slug: normalized }, host, engine);
     return {
-      slug: metadata.slug,
-      name: metadata.name,
-      description: metadata.description,
+      slug: secret.slug,
+      name: secret.name,
+      description: secret.description,
       value,
-      tags: metadata.tags,
-      last_rotated_at: metadata.lastRotatedAt,
+      tags: secret.tags,
+      last_rotated_at: secret.lastRotatedAt,
     };
   }
 
@@ -852,85 +653,31 @@ export class SecretsService {
   }
   async create(input: CreateSecretInput): Promise<SecretMetadata> {
     const owner = ownerRuntimeFor(this.deps.db);
-    if (owner) {
-      let saved: SecretMetadata | undefined;
-      const slug = this.normalizeSlug(input.slug);
-      await mutateOwnerState(owner, {
-        kind: 'secret.create',
-        payload: { slug },
-        prepare: (ctx) => {
-          const prior = ctx.snapshot.table('secrets').by('slug', slug)[0];
-          if (prior && !prior.deletedAt)
-            throw new ConflictError(`A secret with slug '${slug}' already exists`, 'secret_slug_taken');
-          const now = nowIso(),
-            values = this.createValues(input, now);
-          if (prior) saved = toMetadata(stageUpdate(ctx, 'secrets', prior.id, values));
-          else
-            ctx.write(async (tx) => {
-              const row = { ...values, createdAt: now },
-                inserted = await tx.insert(secrets).values(row);
-              const next = { id: Number(inserted[0].insertId), ...row };
-              ctx.draft.upsert('secrets', next);
-              saved = toMetadata(next);
-            });
-          adminAudit(ctx, 'secret.created', { slug });
-          return () => saved as unknown as Json;
-        },
-      });
-      return saved!;
-    }
-
+    let saved: SecretMetadata | undefined;
     const slug = this.normalizeSlug(input.slug);
-    const name = typeof input.name === 'string' ? input.name.trim() : '';
-    if (name === '') throw new ValidationError('name is required', { param: 'name' });
-    if (typeof input.value !== 'string' || input.value === '') {
-      throw new ValidationError('value is required', { param: 'value' });
-    }
-
-    // A soft-deleted row still holds the slug (uniq_secrets_slug is on slug
-    // alone), so a create against it is a revive-and-rotate rather than a
-    // duplicate-key error the operator can do nothing about.
-    const priorRows = await this.deps.db
-      .select({ id: secrets.id, slug: secrets.slug, deletedAt: secrets.deletedAt })
-      .from(secrets)
-      .where(eq(secrets.slug, slug))
-      .limit(1);
-    const prior = priorRows.find((row) => row.slug === slug);
-    if (prior && !prior.deletedAt) {
-      throw new ConflictError(`A secret with slug '${slug}' already exists`, 'secret_slug_taken');
-    }
-
-    const now = nowIso();
-    const tags = sortedLowercase(this.normalizeTags(input.tags));
-    const values = {
-      slug,
-      name,
-      description: input.description?.trim() || null,
-      valueEnc: encryptSecret(input.value, this.requireKeyring()),
-      sourceHostId: input.sourceHostId ?? null,
-      sourceEngine: input.sourceEngine ?? null,
-      tags,
-      tagsText: tags.join(' ') || null,
-      updatedAt: now,
-      lastRotatedAt: now,
-      deletedAt: null,
-    };
-
-    if (prior) {
-      await this.deps.db.update(secrets).set(values).where(eq(secrets.id, prior.id));
-      const revived = await this.findById(prior.id);
-      if (!revived) throw new Error('Failed to persist secret');
-      return revived;
-    }
-
-    const result = await this.deps.db.insert(secrets).values({ ...values, createdAt: now });
-    const insertId = (result as unknown as [{ insertId?: number }])[0]?.insertId;
-    const record =
-      typeof insertId === 'number' && insertId > 0
-        ? await this.findById(insertId)
-        : await this.findBySlug(slug);
-    if (!record) throw new Error('Failed to persist secret');
-    return record;
+    await mutateOwnerState(owner, {
+      kind: 'secret.create',
+      payload: { slug },
+      prepare: (ctx) => {
+        const prior = ctx.snapshot.table('secrets').by('slug', slug)[0];
+        if (prior && !prior.deletedAt)
+          throw new ConflictError(`A secret with slug '${slug}' already exists`, 'secret_slug_taken');
+        const now = nowIso(),
+          values = this.createValues(input, now);
+        if (prior) saved = toMetadata(stageUpdate(ctx, 'secrets', prior.id, values));
+        else
+          ctx.write(async (tx) => {
+            const row = { ...values, createdAt: now },
+              inserted = await tx.insert(secrets).values(row);
+            const next = { id: Number(inserted[0].insertId), ...row };
+            ctx.draft.upsert('secrets', next);
+            saved = toMetadata(next);
+          });
+        adminAudit(ctx, 'secret.created', { slug });
+        return () => saved as unknown as Json;
+      },
+    });
+    return saved!;
   }
 
   async update(
@@ -938,8 +685,8 @@ export class SecretsService {
     input: UpdateSecretInput,
   ): Promise<{ secret: SecretMetadata; rotated: boolean } | null> {
     const owner = ownerRuntimeFor(this.deps.db),
-      expected = owner?.state.snapshot().table('secrets').get(id);
-    const loaded = await this.loadEnvelope(eq(secrets.id, id), (row) => row.id === id);
+      expected = owner.state.snapshot().table('secrets').get(id);
+    const loaded = await this.loadEnvelope((row) => row.id === id);
     if (!loaded || loaded.deletedAt) return null;
 
     const now = nowIso();
@@ -976,21 +723,19 @@ export class SecretsService {
     // Slug is intentionally immutable: it is the lookup key agents hold, and a
     // rename would silently break every agent that learned it. Delete + create.
 
-    if (owner) {
-      await mutateOwnerState(owner, {
-        kind: 'secret.update',
-        payload: { id },
-        authorize: (state) => {
-          if (state.table('secrets').get(id) !== expected)
-            throw new ConflictError('Secret changed during update', 'secret_changed');
-        },
-        prepare: (ctx) => {
-          stageUpdate(ctx, 'secrets', id, patch);
-          adminAudit(ctx, 'secret.updated', { id, rotated });
-          return null;
-        },
-      });
-    } else await this.deps.db.update(secrets).set(patch).where(eq(secrets.id, id));
+    await mutateOwnerState(owner, {
+      kind: 'secret.update',
+      payload: { id },
+      authorize: (state) => {
+        if (state.table('secrets').get(id) !== expected)
+          throw new ConflictError('Secret changed during update', 'secret_changed');
+      },
+      prepare: (ctx) => {
+        stageUpdate(ctx, 'secrets', id, patch);
+        adminAudit(ctx, 'secret.updated', { id, rotated });
+        return null;
+      },
+    });
     const secret = await this.findById(id);
     if (!secret) throw new Error('Failed to persist secret');
     return { secret, rotated };
@@ -998,27 +743,19 @@ export class SecretsService {
 
   async softDelete(id: number): Promise<SecretMetadata | null> {
     const owner = ownerRuntimeFor(this.deps.db);
-    if (owner) {
-      let result: SecretMetadata | null = null;
-      await mutateOwnerState(owner, {
-        kind: 'secret.delete',
-        payload: { id },
-        prepare: (ctx) => {
-          const row = ctx.snapshot.table('secrets').get(id);
-          if (!row || row.deletedAt) return null;
-          result = toMetadata(stageUpdate(ctx, 'secrets', id, { deletedAt: nowIso(), updatedAt: nowIso() }));
-          adminAudit(ctx, 'secret.deleted', { id });
-          return result as unknown as Json;
-        },
-      });
-      return result;
-    }
-
-    const existing = await this.findById(id);
-    if (!existing) return null;
-    const now = nowIso();
-    await this.deps.db.update(secrets).set({ deletedAt: now, updatedAt: now }).where(eq(secrets.id, id));
-    return this.findById(id, { includeDeleted: true });
+    let result: SecretMetadata | null = null;
+    await mutateOwnerState(owner, {
+      kind: 'secret.delete',
+      payload: { id },
+      prepare: (ctx) => {
+        const row = ctx.snapshot.table('secrets').get(id);
+        if (!row || row.deletedAt) return null;
+        result = toMetadata(stageUpdate(ctx, 'secrets', id, { deletedAt: nowIso(), updatedAt: nowIso() }));
+        adminAudit(ctx, 'secret.deleted', { id });
+        return result as unknown as Json;
+      },
+    });
+    return result;
   }
 
   // ── private ───────────────────────────────────────────────────────────────
@@ -1027,12 +764,10 @@ export class SecretsService {
    * The ONLY place `valueEnc` is selected. Keep the call sites countable: two
    * decrypting methods plus `update`, which needs the old envelope to decide
    * whether the value really changed.
-   *
-   * `match` re-checks the predicate in process because `db-fake` ignores WHERE.
    */
-  private async loadEnvelope(where: SQL, match: (row: Secret) => boolean): Promise<Secret | null> {
+  private async loadEnvelope(match: (row: Secret) => boolean): Promise<Secret | null> {
     const owner = ownerRuntimeFor(this.deps.db);
-    if (owner) {
+    {
       owner.assertOwner();
       const state = owner.state.snapshot();
       const row = state
@@ -1044,8 +779,6 @@ export class SecretsService {
       if (typeof valueEnc !== 'string') throw new Error('Current secret envelope missing from owner state');
       return { ...row, valueEnc };
     }
-    const rows = await this.deps.db.select().from(secrets).where(where).limit(1);
-    return rows.find(match) ?? null;
   }
 
   private requireKeyring(): Keyring {

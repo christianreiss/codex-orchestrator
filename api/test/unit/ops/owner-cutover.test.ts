@@ -28,7 +28,7 @@ function fixture(failure = '', inheritedCheckoutLock = false) {
   writeFileSync(
     join(dir, 'bin', 'docker'),
     `#!/usr/bin/env python3
-import os,sys,json,datetime
+import os,sys,json
 from pathlib import Path
 p=Path(os.environ['FIXTURE']); a=sys.argv[1:]
 with open(p/'calls','a') as f: f.write(' '.join(a)+'\\n')
@@ -37,15 +37,11 @@ elif a[0]=='ps':
  if os.environ['FAILURE']=='discovery': sys.exit(8)
  if 'label=com.docker.compose.service=api' in a and not (p/'stopped').exists(): print('previous-api')
 elif a[0]=='inspect': print('sha256:old' if '--format' in a else json.dumps([{'Mounts':[{'Destination':'/app/storage','Source':str(p/('wrong-store' if os.environ['FAILURE']=='mismatch' else 'store'))}], 'Config':{'Env':['PRIVATE_TEST_VALUE=private-container']}}]))
-elif a[0]=='stop': (p/'stopped').touch()
+elif a[0]=='stop':
+ if os.environ['FAILURE']=='drain': sys.exit(9)
+ if os.environ['FAILURE']!='survivor': (p/'stopped').touch()
 elif a[0]=='start': (p/'resumed').touch()
 elif a[0]=='exec':
- if '--unbuffered' in a[-1]:
-  for line in sys.stdin:
-   if 'SELECT JSON_OBJECT' in line: print(json.dumps({'database':'test','tables':0}),flush=True)
-   elif 'DATE_FORMAT' in line: print(datetime.datetime.now(datetime.timezone.utc).isoformat().replace('+00:00','Z'),flush=True)
-   elif 'UNLOCK TABLES' in line: break
-  sys.exit(9 if os.environ['FAILURE']=='drain' else 0)
  if 'SUM(data_length + index_length)' in a[-1]: print('4096'); sys.exit(0)
  if os.environ['FAILURE']=='dump' and 'mysqldump' in a[-1]: sys.exit(9)
  print('CREATE DATABASE test;')
@@ -147,6 +143,12 @@ assert lock.read_bytes()==b'preserve existing inode'
   it('resumes the previous writer if quiescing fails, including conditional callers', () => {
     const { result, calls } = fixture('drain');
     expect(result.status).not.toBe(0);
+    expect(calls).toContain('start previous-api');
+  });
+  it('fails and resumes the writer if one is still running after the stop', () => {
+    const { result, calls } = fixture('survivor');
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('a previous api writer is still running');
     expect(calls).toContain('start previous-api');
   });
   it('rejects a changed storage target before stopping the old API', () => {

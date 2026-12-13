@@ -134,17 +134,11 @@ export function fakeAuthStore(
 }
 
 export function recordingSeedTokens(): SeedTokenStore & {
-  purged: string[];
   issued: SeedTokenGrant[];
 } {
-  const purged: string[] = [];
   const issued: SeedTokenGrant[] = [];
   return {
-    purged,
     issued,
-    async purgeExpired(before: string) {
-      purged.push(before);
-    },
     async issue(grant: SeedTokenGrant) {
       issued.push(grant);
     },

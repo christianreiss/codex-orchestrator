@@ -1,11 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
-import { sql } from 'drizzle-orm';
-import { MySqlDialect } from 'drizzle-orm/mysql-core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ConnectionPresence } from '../../../src/control-plane/presence.js';
 import { EntityView, OwnerStateSnapshot } from '../../../src/control-plane/state/store.js';
 import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
 import { hasOwnerHistoryWork, ownerHistoryCandidates } from '../../../src/services/server-retention/ram.js';
-import { protectedAddress, protectedSession } from '../../../src/services/server-retention/guards.js';
 
 const old = '2026-01-01T00:00:00.000Z',
   cutoff = '2026-06-01T00:00:00.000Z',
@@ -13,6 +11,16 @@ const old = '2026-01-01T00:00:00.000Z',
 const snapshot = (seed: Record<string, unknown[]>) =>
   new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 1n }, seed as unknown as StateSeed);
 const address = (id: string) => ({ id, hostId: 1, lastSeenAt: old, currentSessionId: null, enabled: 1 });
+
+/** No receiver is connected, so only the stored rows decide. */
+let presence = disconnected();
+function disconnected() {
+  return new ConnectionPresence((error) => { throw error; });
+}
+afterEach(() => {
+  presence.close();
+  presence = disconnected();
+});
 
 describe('owner history candidates', () => {
   it('keeps addresses that a conversation, conference or member still references', () => {
@@ -25,8 +33,8 @@ describe('owner history candidates', () => {
       agentBusConferences: [{ id: conference, ownerAddressId: owner, status: 'open' }],
       agentBusConferenceMembers: [{ id: randomUUID(), conferenceId: conference, addressId: member, conversationId: null }],
     });
-    expect(ownerHistoryCandidates(state, cutoff, now).addresses().map((a) => a.id)).toEqual([free]);
-    expect(hasOwnerHistoryWork(state, 'addresses', cutoff, now)).toBe(true);
+    expect(ownerHistoryCandidates(state, cutoff, now, presence).addresses().map((a) => a.id)).toEqual([free]);
+    expect(hasOwnerHistoryWork(state, 'addresses', cutoff, now, presence)).toBe(true);
   });
 
   it('protects a relay holding leased work and a conversation in use', () => {
@@ -46,7 +54,7 @@ describe('owner history candidates', () => {
       agentBusConferences: [{ id: conference, ownerAddressId: null, status: 'open' }],
       agentBusConferenceMembers: [{ id: randomUUID(), conferenceId: conference, addressId: randomUUID(), conversationId: conferenced }],
     });
-    const candidates = ownerHistoryCandidates(state, cutoff, now, undefined, false);
+    const candidates = ownerHistoryCandidates(state, cutoff, now, presence, false);
     expect(candidates.relays().map((r) => r.id)).toEqual([idle]);
     // The accepted message holds its own conversation (`heldConversations`); only the idle one goes.
     expect(candidates.conversations().map((c) => c.id)).toEqual([idleConversation]);
@@ -70,7 +78,7 @@ describe('owner history candidates', () => {
         { id: randomUUID(), status: 'ambiguous', taskResultStatus: null, senderAddressId: other, targetAddressId: randomUUID(), conversationId: otherThread, createdAt: old },
       ],
     });
-    const candidates = ownerHistoryCandidates(state, cutoff, now, undefined, false);
+    const candidates = ownerHistoryCandidates(state, cutoff, now, presence, false);
     // pendingThread: held message. agentThread: `agent` has a live hold. oldThread: free although the server is busy.
     expect(candidates.conversations().map((c) => c.id)).toEqual([oldThread]);
     // The addresses themselves stay protected as before.
@@ -93,7 +101,7 @@ describe('owner history candidates', () => {
     });
     const all = vi.spyOn(EntityView.prototype, 'all');
     try {
-      expect(hasOwnerHistoryWork(state, 'addresses', cutoff, now)).toBe(false);
+      expect(hasOwnerHistoryWork(state, 'addresses', cutoff, now, presence)).toBe(false);
       const conversationReads = all.mock.contexts.filter((view) => (view as EntityView<'agentBusConversations'>).name === 'agentBusConversations').length;
       expect(conversationReads).toBe(1);
     } finally {
@@ -116,8 +124,8 @@ describe('owner history candidates', () => {
         claim(live, 'released', old),
       ],
     });
-    expect(ownerHistoryCandidates(state, cutoff, now).claims().map((c) => c.id)).toEqual([due.id]);
-    expect(hasOwnerHistoryWork(state, 'portal', cutoff, now)).toBe(true);
+    expect(ownerHistoryCandidates(state, cutoff, now, presence).claims().map((c) => c.id)).toEqual([due.id]);
+    expect(hasOwnerHistoryWork(state, 'portal', cutoff, now, presence)).toBe(true);
   });
 
   describe('settled-uncertain bus messages', () => {
@@ -160,35 +168,22 @@ describe('owner history candidates', () => {
       ['a completed task whose result is unknown', { status: 'completed', taskResultStatus: 'unknown' }],
     ])('keeps %s and its delivery session, not every ended session of its addresses', (_, message) => {
       const { state, conversation, unrelated, delivery, senderSession, scope } = fixture(message);
-      const candidates = ownerHistoryCandidates(state, cutoff, now, undefined, false);
+      const candidates = ownerHistoryCandidates(state, cutoff, now, presence, false);
       expect(candidates.portal().map((s) => s.id).sort()).toEqual([unrelated, senderSession].sort());
       expect(candidates.facts.protectedSessions.has(delivery)).toBe(true);
       // The message stays: its conversation and both addresses are still held.
       expect(candidates.conversations().map((c) => c.id)).not.toContain(conversation);
       expect(candidates.addresses()).toEqual([]);
       expect(candidates.facts.protectedScopes.has(scope)).toBe(false);
-      expect(hasOwnerHistoryWork(state, 'portal', cutoff, now)).toBe(true);
+      expect(hasOwnerHistoryWork(state, 'portal', cutoff, now, presence)).toBe(true);
     });
 
     it.each(['queued', 'accepted'])('still pins every session of the addresses while the message is %s', (status) => {
       const { state, conversation, scope } = fixture({ status, taskResultStatus: null });
-      const candidates = ownerHistoryCandidates(state, cutoff, now, undefined, false);
+      const candidates = ownerHistoryCandidates(state, cutoff, now, presence, false);
       expect(candidates.portal()).toEqual([]);
       expect(candidates.conversations().map((c) => c.id)).not.toContain(conversation);
       expect(candidates.facts.protectedScopes.has(scope)).toBe(true);
-    });
-
-    it('splits the legacy SQL guard the same way', () => {
-      const dialect = new MySqlDialect();
-      const busClause = (statement: ReturnType<typeof sql>) =>
-        dialect.sqlToQuery(statement).sql.match(/FROM agent_bus_messages m WHERE[^\n]*/)![0];
-      const address = busClause(protectedAddress(sql`a.id`));
-      const sessionGuard = busClause(protectedSession(sql`s.id`, sql`s.agent_bus_address_id`));
-      expect(address).toContain("'ambiguous'");
-      expect(address).toContain("task_result_status='unknown'");
-      expect(sessionGuard).toContain("'accepted'");
-      expect(sessionGuard).not.toContain("'ambiguous'");
-      expect(sessionGuard).not.toContain('task_result_status');
     });
   });
 });

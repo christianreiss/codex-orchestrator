@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChattyInference } from '../../../src/services/chatty/inference.js';
 import { DEFAULT_SETTINGS } from '../../../src/services/chatty/contracts.js';
 import { ServiceUnavailableError } from '../../../src/http/errors.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
 const f = vi.hoisted(() => ({
   release: vi.fn(),
@@ -54,13 +55,22 @@ vi.mock('../../../src/services/grok-auth-owner.js', () => ({
 }));
 vi.mock('../../../src/services/runner-client.js', () => ({ createRunnerClient: () => ({}) }));
 
-function setup(responses: Response[]) {
-  const candidates = [
-    { id: 1, engine: 'codex' },
-    { id: 2, engine: 'claude' },
-    { id: 3, engine: 'grok' },
-  ];
-  const db = { select: () => ({ from: () => ({ innerJoin: () => ({ where: async () => candidates }) }) }) };
+const at = '2026-12-12T00:00:00Z';
+/** One enabled account with a verified login per engine. */
+const pool = (credential: object) => ({
+  providerAccounts: ['codex', 'claude', 'grok'].map((engine, i) => ({
+    id: i + 1, engine, label: engine, identityKey: engine, state: 'enabled', payloadId: i + 1, generation: 1,
+    reservePercent: 0, createdAt: at, updatedAt: at,
+  })),
+  authPayloads: ['codex', 'claude', 'grok'].map((engine, i) => ({
+    id: i + 1, accountId: i + 1, engine, lastRefresh: at, sha256: 'a'.repeat(64), createdAt: at, generation: 1,
+    verificationState: 'verified', sourceKind: 'host', credentialKind: `${engine}_oauth`, accessExpiresAt: '2099-01-01T00:00:00Z',
+    ...credential,
+  })),
+});
+
+function setup(responses: Response[], credential: object = {}) {
+  const { db } = memoryOwner(pool(credential));
   const request = vi.fn(async (url: string | URL | Request, _options?: RequestInit) =>
     String(url).endsWith('/capabilities')
       ? Response.json({ protocol: 1, engines: ['codex', 'claude', 'grok', 'kimi'] })
@@ -138,9 +148,12 @@ describe('Chatty provider protocol and selection', () => {
     expect(f.release).toHaveBeenCalledTimes(1);
   });
   it('requires a usable canonical payload and never treats a gateway key as upstream access', async () => {
-    f.canonical.mockResolvedValue(null);
-    const { inference } = setup([]);
-    expect((await inference.availability(DEFAULT_SETTINGS)).every((e) => !e.ready)).toBe(true);
+    const { inference } = setup([], { credentialKind: null, accessExpiresAt: null });
+    expect((await inference.availability(DEFAULT_SETTINGS)).map((e) => [e.engine, e.ready, e.reason])).toEqual(
+      DEFAULT_SETTINGS.engine_order.map((engine) => [
+        engine, false, engine === 'kimi' ? 'verified_account_required' : 'canonical_auth_unavailable',
+      ]),
+    );
     expect(f.acquire).not.toHaveBeenCalled();
   });
   it('uses the Grok refresh owner and sends only its runtime projection', async () => {
@@ -151,11 +164,7 @@ describe('Chatty provider protocol and selection', () => {
     expect(JSON.parse(String(body)).auth_json).toEqual({ access_token: 'grok-access-only' });
   });
   it('does not advertise a verified but expired access token as ready', async () => {
-    const payload = Buffer.from(JSON.stringify({ exp: Date.parse('2020-01-01') / 1000 })).toString(
-      'base64url',
-    );
-    f.auth.mockReturnValue({ tokens: { access_token: `e30.${payload}.signature` } });
-    const { inference } = setup([]);
+    const { inference } = setup([], { accessExpiresAt: '2020-01-01T00:00:00Z' });
     expect(
       (await inference.availability(DEFAULT_SETTINGS)).find((engine) => engine.engine === 'codex'),
     ).toMatchObject({ ready: false, reason: 'credential_expired' });

@@ -24,18 +24,11 @@ import (
 
 func Command(args []string, in io.Reader, out, stderr io.Writer, version string) int {
 	if clihelp.Requested(args) {
-		fmt.Fprintln(out, "Usage: cxx communicator status|doctor|mcp ENGINE|install|start|stop|uninstall|run|rollback")
+		fmt.Fprintln(out, "Usage: cxx communicator status|doctor|mcp ENGINE")
 		return 0
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer cancel()
-	if len(args) > 0 && args[0] == "migration" {
-		if err := residentManagement(ctx, args[1:], out); err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		return 0
-	}
 	if len(args) == 3 && args[0] == "serve" && args[1] == "--config" {
 		if err := serve(ctx, args[2], version); err != nil {
 			fmt.Fprintln(stderr, err)
@@ -474,18 +467,12 @@ func canonicalRPCNumber(raw string) (string, bool) {
 	return digits + "e" + strconv.FormatInt(exp+offset, 10), true
 }
 
-// statusReport writes one JSON line per configured endpoint, and always at
-// least one line: a status that prints nothing reads as success to an
+// statusReportWarnings writes one JSON line per configured endpoint, and always
+// at least one line: a status that prints nothing reads as success to an
 // operator. It reports whether any endpoint is unhealthy. An owner older than
 // this cxx (version) gets a stale_owner warning with its remedy; it still runs,
-// so the warning alone does not fail doctor.
-func statusReport(out io.Writer, version string) bool {
-	failed, _ := statusReportWarnings(out, version)
-	return failed
-}
-
-// statusReportWarnings also returns, for stderr, one sentence per owner that
-// has been stale for long (see staleOwner).
+// so the warning alone does not fail doctor. The returned warnings, for stderr,
+// are one sentence per owner that has been stale for long (see staleOwner).
 func statusReportWarnings(out io.Writer, version string) (failed bool, warnings []string) {
 	enc := json.NewEncoder(out)
 	count := 0
@@ -538,9 +525,6 @@ func statusReportWarnings(out io.Writer, version string) (failed bool, warnings 
 			}
 		}
 		enc.Encode(status)
-		if status["resident_error"] != "" && status["resident_error"] != nil {
-			failed = true
-		}
 		if status["connected"] != true && status["https_fallback"] != true {
 			failed = true
 		}

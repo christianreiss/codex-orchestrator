@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 )
 
@@ -145,8 +146,8 @@ var directive = accountpool.SwitchDirective{AccountID: 7, BindingGeneration: 4, 
 func TestPerformAccountSwitchFlushesBeforeCommitAndWrite(t *testing.T) {
 	r := &switchRecorder{}
 	pool := &fakeSwitchPool{pending: &directive}
-	outcome, _, err := performAccountSwitch(context.Background(), r.deps(pool), directive)
-	if err != nil || outcome != switchDone {
+	outcome, _, err := r.deps(pool).supervisor().Perform(context.Background(), directive)
+	if err != nil || outcome != accountpool.SwitchDone {
 		t.Fatalf("outcome=%v err=%v", outcome, err)
 	}
 	if got := filterSteps(r.steps); got != "flush,pause,commit,write:ok,apply,resume,done" {
@@ -159,22 +160,22 @@ func TestPerformAccountSwitchFlushesBeforeCommitAndWrite(t *testing.T) {
 
 func TestPerformAccountSwitchWaitsForTurnBoundary(t *testing.T) {
 	r := &switchRecorder{idle: []bool{false}}
-	outcome, _, _ := performAccountSwitch(context.Background(), r.deps(&fakeSwitchPool{}), directive)
-	if outcome != switchRetry || filterSteps(r.steps) != "" {
+	outcome, _, _ := r.deps(&fakeSwitchPool{}).supervisor().Perform(context.Background(), directive)
+	if outcome != accountpool.SwitchRetry || filterSteps(r.steps) != "" {
 		t.Fatalf("busy turn: %v %v", outcome, r.steps)
 	}
 	// A turn that starts during the flush defers the commit.
 	r = &switchRecorder{idle: []bool{true, false}}
-	outcome, _, _ = performAccountSwitch(context.Background(), r.deps(&fakeSwitchPool{}), directive)
-	if outcome != switchRetry || filterSteps(r.steps) != "flush" {
+	outcome, _, _ = r.deps(&fakeSwitchPool{}).supervisor().Perform(context.Background(), directive)
+	if outcome != accountpool.SwitchRetry || filterSteps(r.steps) != "flush" {
 		t.Fatalf("turn during flush: %v %v", outcome, r.steps)
 	}
 }
 
 func TestPerformAccountSwitchNeverCommitsUnflushedRotation(t *testing.T) {
 	r := &switchRecorder{flushErr: errors.New("upload failed")}
-	outcome, _, err := performAccountSwitch(context.Background(), r.deps(&fakeSwitchPool{}), directive)
-	if outcome != switchRetry || err == nil || strings.Contains(filterSteps(r.steps), "commit") {
+	outcome, _, err := r.deps(&fakeSwitchPool{}).supervisor().Perform(context.Background(), directive)
+	if outcome != accountpool.SwitchRetry || err == nil || strings.Contains(filterSteps(r.steps), "commit") {
 		t.Fatalf("flush failure: %v %v %v", outcome, err, r.steps)
 	}
 }
@@ -182,8 +183,8 @@ func TestPerformAccountSwitchNeverCommitsUnflushedRotation(t *testing.T) {
 func TestPerformAccountSwitchDropsStaleDirective(t *testing.T) {
 	r := &switchRecorder{commitErr: codedErr("account_switch_stale")}
 	pool := &fakeSwitchPool{pending: &directive}
-	outcome, _, _ := performAccountSwitch(context.Background(), r.deps(pool), directive)
-	if outcome != switchDropped || pool.pending != nil || len(pool.dropped) != 1 {
+	outcome, _, _ := r.deps(pool).supervisor().Perform(context.Background(), directive)
+	if outcome != accountpool.SwitchDropped || pool.pending != nil || len(pool.dropped) != 1 {
 		t.Fatalf("stale: %v %+v", outcome, pool)
 	}
 	if got := filterSteps(r.steps); got != "flush,pause,commit,resume" {
@@ -191,16 +192,16 @@ func TestPerformAccountSwitchDropsStaleDirective(t *testing.T) {
 	}
 	r = &switchRecorder{commitErr: errors.New("gateway timeout")}
 	pool = &fakeSwitchPool{pending: &directive}
-	outcome, _, _ = performAccountSwitch(context.Background(), r.deps(pool), directive)
-	if outcome != switchRetry || pool.pending == nil {
+	outcome, _, _ = r.deps(pool).supervisor().Perform(context.Background(), directive)
+	if outcome != accountpool.SwitchRetry || pool.pending == nil {
 		t.Fatalf("transient commit failure dropped directive: %v", outcome)
 	}
 }
 
 func TestPerformAccountSwitchReflushesAfterCASMissAndWaitsOnBusyTurn(t *testing.T) {
 	r := &switchRecorder{writeSeq: []string{"busy", "cas", "ok"}}
-	outcome, _, err := performAccountSwitch(context.Background(), r.deps(&fakeSwitchPool{}), directive)
-	if err != nil || outcome != switchDone {
+	outcome, _, err := r.deps(&fakeSwitchPool{}).supervisor().Perform(context.Background(), directive)
+	if err != nil || outcome != accountpool.SwitchDone {
 		t.Fatalf("outcome=%v err=%v", outcome, err)
 	}
 	if got := filterSteps(r.steps); got != "flush,pause,commit,write:busy,write:cas,matches,flush,write:ok,apply,resume,done" {
@@ -209,15 +210,15 @@ func TestPerformAccountSwitchReflushesAfterCASMissAndWaitsOnBusyTurn(t *testing.
 }
 
 func TestCommittedSwitchKeepsSyncPausedUntilWritten(t *testing.T) {
-	cas := make([]string, accountSwitchWrites)
+	cas := make([]string, accountpool.SwitchWriteAttempts)
 	for i := range cas {
 		cas[i] = "cas"
 	}
 	r := &switchRecorder{writeSeq: append(cas, "ok")}
 	pool := &fakeSwitchPool{pending: &directive}
 	deps := r.deps(pool)
-	outcome, committed, err := performAccountSwitch(context.Background(), deps, directive)
-	if outcome != switchIncomplete || committed == nil || err == nil {
+	outcome, committed, err := deps.supervisor().Perform(context.Background(), directive)
+	if outcome != accountpool.SwitchIncomplete || committed == nil || err == nil {
 		t.Fatalf("first attempt: %v %v %v", outcome, committed, err)
 	}
 	got := filterSteps(r.steps)
@@ -227,8 +228,8 @@ func TestCommittedSwitchKeepsSyncPausedUntilWritten(t *testing.T) {
 		t.Fatalf("incomplete order: %s", got)
 	}
 	r.steps = nil
-	outcome, committed, err = finishAccountSwitch(context.Background(), deps, committed)
-	if outcome != switchDone || committed != nil || err != nil {
+	outcome, committed, err = deps.supervisor().Finish(context.Background(), committed)
+	if outcome != accountpool.SwitchDone || committed != nil || err != nil {
 		t.Fatalf("retry: %v %v %v", outcome, committed, err)
 	}
 	// A retry first looks whether the head is already in the file.
@@ -241,11 +242,11 @@ func TestCommittedSwitchKeepsSyncPausedUntilWritten(t *testing.T) {
 	deps.write = func(context.Context, *accountpool.LeaseResponse, claude.AuthGeneration) (claude.AuthGeneration, bool, error) {
 		return claude.AuthGeneration{}, false, nil
 	}
-	c := &committedSwitch{res: &accountpool.LeaseResponse{AccountID: 7}, directive: directive, applied: true, attempts: accountSwitchFinishTries - 1}
+	c := &accountpool.CommittedSwitch[claude.AuthGeneration]{Res: &accountpool.LeaseResponse{AccountID: 7}, Directive: directive, Applied: true, Attempts: accountpool.SwitchFinishTries - 1}
 	r.flag = true
-	outcome, committed, _ = finishAccountSwitch(context.Background(), deps, c)
+	outcome, committed, _ = deps.supervisor().Finish(context.Background(), c)
 	// The server hears about it and the flag stays, so a later poll tries again.
-	if outcome != switchIncomplete || committed != nil || !strings.HasSuffix(filterSteps(r.steps), "resume,report") || strings.Contains(filterSteps(r.steps), "done") || !r.flag {
+	if outcome != accountpool.SwitchIncomplete || committed != nil || !strings.HasSuffix(filterSteps(r.steps), "resume,report") || strings.Contains(filterSteps(r.steps), "done") || !r.flag {
 		t.Fatalf("give up: %v %v %v flag=%v", outcome, committed, r.steps, r.flag)
 	}
 }
@@ -277,13 +278,13 @@ func TestRunAccountSwitcherPerformsPendingDirective(t *testing.T) {
 
 func TestParseSwitchTarget(t *testing.T) {
 	for raw, want := range map[string]any{`{"target":"auto"}`: "auto", `{"target":7}`: int64(7)} {
-		got, err := parseSwitchTarget(json.RawMessage(raw))
+		got, err := agentportal.ParseAccountSwitchTarget(json.RawMessage(raw))
 		if err != nil || got != want {
 			t.Fatalf("%s: %v %v", raw, got, err)
 		}
 	}
 	for _, raw := range []string{`{}`, `{"target":"best"}`, `{"target":0}`, `{"target":1.5}`, `{"target":"fixture"}`} {
-		if _, err := parseSwitchTarget(json.RawMessage(raw)); err == nil {
+		if _, err := agentportal.ParseAccountSwitchTarget(json.RawMessage(raw)); err == nil {
 			t.Fatalf("accepted %s", raw)
 		}
 	}

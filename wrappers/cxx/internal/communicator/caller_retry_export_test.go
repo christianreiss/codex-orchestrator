@@ -23,7 +23,7 @@ func SetCallerStateRequired(t *testing.T, base string) {
 	ep := endpointFor(base)
 	ep.mu.Lock()
 	previous := ep.anchor
-	ep.anchor = &config.Config{Orchestrator: config.Orchestrator{CommunicatorStateProtocol: 1}}
+	ep.anchor = &config.Config{Orchestrator: config.Orchestrator{CommunicatorProtocol: Protocol}}
 	ep.mu.Unlock()
 	t.Cleanup(func() { ep.mu.Lock(); ep.anchor = previous; ep.mu.Unlock() })
 }

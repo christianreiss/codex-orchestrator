@@ -8,7 +8,7 @@ import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtim
  * Every mutation publishes a `settings.changed` WS event.
  */
 
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { versions } from '../db/schema.js';
 import { wsPublisher } from '../ws/publisher.js';
@@ -51,38 +51,20 @@ export class SettingsService {
   /** Shared identity for concurrent cache work across services backed by the same settings. */
   get storageScope(): object {
     const owner = ownerRuntimeFor(this.db);
-    owner?.assertOwner();
-    return owner ?? this.db;
+    owner.assertOwner();
+    return owner;
   }
 
   async getRaw(key: string): Promise<string | null> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) { owner.assertOwner(); return owner.state.snapshot().setting(key); }
-    const rows = await this.db
-      .select({ version: versions.version, updatedAt: versions.updatedAt })
-      .from(versions)
-      .where(eq(versions.name, key))
-      .limit(1);
-    const row = rows[0];
-    if (!row) return null;
-    return row.version ?? null;
+    owner.assertOwner(); return owner.state.snapshot().setting(key);
   }
 
   async getWithMeta(key: string): Promise<{ value: string | null; updatedAt: string | null }> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      const row = owner.state.snapshot().settings.get(key);
-      return { value: row?.version ?? null, updatedAt: row?.updatedAt ?? null };
-    }
-    const rows = await this.db
-      .select({ version: versions.version, updatedAt: versions.updatedAt })
-      .from(versions)
-      .where(eq(versions.name, key))
-      .limit(1);
-    const row = rows[0];
-    if (!row) return { value: null, updatedAt: null };
-    return { value: row.version ?? null, updatedAt: row.updatedAt ?? null };
+    owner.assertOwner();
+    const row = owner.state.snapshot().settings.get(key);
+    return { value: row?.version ?? null, updatedAt: row?.updatedAt ?? null };
   }
 
   async getFlag(key: string, defaultValue = false): Promise<boolean> {
@@ -108,46 +90,19 @@ export class SettingsService {
 
   async set(key: string, value: string, options: { publish?: boolean } = {}): Promise<void> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      if (owner.state.snapshot().setting(key) === value) return;
-      await mutateOwnerState(owner, {
-        kind: 'settings.set', payload: { key, value },
-        prepare({ draft, write }) {
-          const row = { name: key, version: value, updatedAt: nowIso() };
-          draft.upsert('versions', row);
-          write(async tx => tx.insert(versions).values(row).onDuplicateKeyUpdate({ set: { version: value, updatedAt: row.updatedAt } }));
-          return null;
-        },
-      });
-      if (options.publish !== false) wsPublisher.publish('settings.changed', { key });
-      return;
-    }
-    const now = nowIso();
-    const existing = await this.db
-      .select({ name: versions.name })
-      .from(versions)
-      .where(eq(versions.name, key))
-      .limit(1);
-    if (existing.length > 0) {
-      await this.db
-        .update(versions)
-        .set({ version: value, updatedAt: now })
-        .where(eq(versions.name, key));
-    } else {
-      try {
-        await this.db.insert(versions).values({ name: key, version: value, updatedAt: now });
-      } catch {
-        // Race: another writer beat us. Retry as update.
-        await this.db
-          .update(versions)
-          .set({ version: value, updatedAt: now })
-          .where(eq(versions.name, key));
-      }
-    }
-    if (options.publish !== false) {
-      wsPublisher.publish('settings.changed', { key });
-    }
+    owner.assertOwner();
+    if (owner.state.snapshot().setting(key) === value) return;
+    await mutateOwnerState(owner, {
+      kind: 'settings.set', payload: { key, value },
+      prepare({ draft, write }) {
+        const row = { name: key, version: value, updatedAt: nowIso() };
+        draft.upsert('versions', row);
+        write(async tx => tx.insert(versions).values(row).onDuplicateKeyUpdate({ set: { version: value, updatedAt: row.updatedAt } }));
+        return null;
+      },
+    });
+    if (options.publish !== false) wsPublisher.publish('settings.changed', { key });
+    return;
   }
 
   async setFlag(key: string, value: boolean, options?: { publish?: boolean }): Promise<void> {
@@ -160,64 +115,17 @@ export class SettingsService {
 
   async delete(key: string, options: { publish?: boolean } = {}): Promise<void> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      if (!owner.state.snapshot().settings.has(key)) return;
-      await mutateOwnerState(owner, {
-        kind: 'settings.delete', payload: { key },
-        prepare({ draft, write }) {
-          draft.remove('versions', key);
-          write(async tx => tx.delete(versions).where(eq(versions.name, key)));
-          return null;
-        },
-      });
-      if (options.publish !== false) wsPublisher.publish('settings.changed', { key });
-      return;
-    }
-    await this.db.delete(versions).where(eq(versions.name, key));
-    if (options.publish !== false) {
-      wsPublisher.publish('settings.changed', { key });
-    }
-  }
-
-  /**
-   * Compare-and-delete: removes the key only if it still holds `expected`.
-   * Returns true when this caller is the one that removed it.
-   *
-   * The insecure fleet window uses this to elect a single closer. Two sweepers
-   * can observe the same lapsed deadline, and an unconditional delete would let
-   * the loser wipe a *fresh* window an operator opened in between, leaving every
-   * host row carrying a deadline with no key left to close it.
-   */
-  async deleteIf(
-    key: string,
-    expected: string,
-    options: { publish?: boolean } = {},
-  ): Promise<boolean> {
-    const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      if (owner.state.snapshot().setting(key) !== expected) return false;
-      const removed = await mutateOwnerState(owner, {
-        kind: 'settings.deleteIf', payload: { key, expected },
-        prepare({ draft, write }) {
-          if (draft.table('versions').get(key)?.version !== expected) return false;
-          draft.remove('versions', key);
-          write(async tx => tx.delete(versions).where(eq(versions.name, key)));
-          return true;
-        },
-      });
-      if (removed && options.publish !== false) wsPublisher.publish('settings.changed', { key });
-      return removed === true;
-    }
-    const result = await this.db
-      .delete(versions)
-      .where(and(eq(versions.name, key), eq(versions.version, expected)));
-    // mysql2 returns [{ affectedRows }]; the count is what elects the winner.
-    const removed = Number((result as Array<{ affectedRows?: number }>)[0]?.affectedRows ?? 0) > 0;
-    if (removed && options.publish !== false) {
-      wsPublisher.publish('settings.changed', { key });
-    }
-    return removed;
+    owner.assertOwner();
+    if (!owner.state.snapshot().settings.has(key)) return;
+    await mutateOwnerState(owner, {
+      kind: 'settings.delete', payload: { key },
+      prepare({ draft, write }) {
+        draft.remove('versions', key);
+        write(async tx => tx.delete(versions).where(eq(versions.name, key)));
+        return null;
+      },
+    });
+    if (options.publish !== false) wsPublisher.publish('settings.changed', { key });
+    return;
   }
 }

@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { HostClaudeArtifactsService } from '../../../src/services/host-claude-artifacts.js';
-import { RESPONSE_VERBOSITY_OUTPUT_STYLE_SLUGS } from '../../../src/services/agent-response-style.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 
 const MIGRATION = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -81,7 +81,6 @@ describe.skipIf(!handle)('Claude artifacts migration against a real database', (
     ).map((row) => row['INDEX_NAME']);
     expect(indexes).toEqual([
       'idx_claude_artifacts_engine',
-      'idx_claude_artifacts_kind',
       'idx_claude_artifacts_updated_at',
       'PRIMARY',
       'uq_claude_artifacts_kind_slug',
@@ -90,24 +89,22 @@ describe.skipIf(!handle)('Claude artifacts migration against a real database', (
 
   // The bootstrap bundle used to be empty on a fresh database. Migration 0023
   // seeds one output-style document per non-zero response-verbosity level, and
-  // `client-config.ts` points Claude Code's `outputStyle` at one of those slugs
+  // `client-config.ts` points Claude Code's `outputStyle` at one of them
   // -- so the wrapper has to receive the documents before it can select one.
   // Asserted on slugs, not bodies: the seeded text is data owned by the
   // migration, not by this test.
   it('bundles the seeded response-verbosity output styles for a bootstrapping host', async () => {
-    const bundle = await new HostClaudeArtifactsService(db).bundle(
-      { id: 0 } as never,
-      'claude',
-      {},
+    const owner = await sqlOwner(db);
+    onTestFinished(() => owner.close());
+    const bundle = await new HostClaudeArtifactsService(owner.db).bundle('claude', {}
     );
 
     expect(bundle.subagent).toEqual([]);
     expect(bundle.command).toEqual([]);
 
-    const seeded = Object.values(RESPONSE_VERBOSITY_OUTPUT_STYLE_SLUGS)
-      .filter((slug): slug is string => typeof slug === 'string')
-      .sort();
-    expect(bundle['output-style'].map((entry) => entry.slug)).toEqual(seeded);
+    expect(bundle['output-style'].map((entry) => entry.slug)).toEqual([
+      'verbosity-brief', 'verbosity-concise', 'verbosity-minimal', 'verbosity-trimmed',
+    ]);
     for (const entry of bundle['output-style']) {
       // A host with no digests knows none of them yet, so every one carries content.
       expect(entry.status).toBe('updated');

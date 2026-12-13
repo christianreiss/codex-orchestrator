@@ -30,8 +30,10 @@ import {
   TRANSFER_STATUS_LIVE,
   TRANSFER_STATUS_UPLOADING,
 } from '../../../src/services/agent-transfers.js';
+import { SettingsService } from '../../../src/services/settings.js';
+import { stageUpdate } from '../../../src/control-plane/state/rows.js';
+import { mutateOwnerState, requireOwnerRuntime } from '../../../src/control-plane/state/runtime.js';
 import { agentTransferEvents, agentTransfers, type Host } from '../../../src/db/schema.js';
-import type { Database } from '../../../src/db/client.js';
 
 /**
  * A behavioural fake, not the shared `db-fake`: that one only *records* updates,
@@ -45,17 +47,14 @@ import type { Database } from '../../../src/db/client.js';
  * fake anything about SQL, and a predicate over some other column would simply
  * match nothing rather than silently matching everything.
  */
-import {
-  createTransferDb as createDb,
-  createTransferSettings as createSettings,
-} from '../../helpers/transfer-store.js';
+import { createTransferDb as createDb } from '../../helpers/transfer-store.js';
 type Row = Record<string, unknown>;
 
 const HOST = { id: 7 } as Host;
 
 let dataRoot: string;
 let db: ReturnType<typeof createDb>;
-let settings: ReturnType<typeof createSettings>;
+let settings: SettingsService;
 let service: AgentTransfersService;
 
 function transferRows(): Row[] {
@@ -78,10 +77,23 @@ async function put(overrides: Record<string, unknown> = {}) {
   );
 }
 
+/** Moves a stored deadline into the past instead of waiting for it. */
+async function expire(id: string): Promise<void> {
+  await mutateOwnerState(requireOwnerRuntime(db), {
+    kind: 'test.expire_transfer',
+    payload: {},
+    prepare(ctx) {
+      stageUpdate(ctx, 'agentTransfers', id, { expiresAt: '2000-01-01T00:00:00Z' });
+      return null;
+    },
+  });
+}
+
 beforeEach(async () => {
   dataRoot = await mkdtemp(join(tmpdir(), 'transfers-test-'));
   db = createDb();
-  settings = createSettings({ [TRANSFERS_ENABLED_FLAG]: '1' });
+  settings = new SettingsService(db);
+  await settings.setFlag(TRANSFERS_ENABLED_FLAG, true, { publish: false });
   service = new AgentTransfersService({ db, settings, dataRoot });
 });
 
@@ -169,23 +181,23 @@ describe('put', () => {
   });
 
   it('rejects a file over the per-file cap', async () => {
-    settings.store.set('transfers_max_file_bytes', '4');
+    await settings.set('transfers_max_file_bytes', '4');
     await expect(put()).rejects.toThrow(/per-file limit/);
   });
 
   it('rejects an upload that would overrun the pool quota, naming the cap', async () => {
-    settings.store.set('transfers_quota_bytes', '5');
+    await settings.set('transfers_quota_bytes', '5');
     await expect(put()).rejects.toThrow(/pool is full/);
   });
 
   it('refuses a declared total over the per-file cap before storing a byte', async () => {
-    settings.store.set('transfers_max_file_bytes', '100');
+    await settings.set('transfers_max_file_bytes', '100');
     await expect(put({ final: false, expected_size_bytes: 101 })).rejects.toThrow(/per-file limit/);
     expect(transferRows()).toHaveLength(0);
   });
 
   it('refuses a declared total the free pool cannot hold', async () => {
-    settings.store.set('transfers_quota_bytes', '100');
+    await settings.set('transfers_quota_bytes', '100');
     await expect(put({ final: false, expected_size_bytes: 101 })).rejects.toThrow(/pool is full/);
     expect(transferRows()).toHaveLength(0);
   });
@@ -195,7 +207,7 @@ describe('put', () => {
   });
 
   it('accepts a declared total that fits', async () => {
-    settings.store.set('transfers_max_file_bytes', '100');
+    await settings.set('transfers_max_file_bytes', '100');
     const result = await put({ final: false, expected_size_bytes: 100 });
     expect(result.complete).toBe(false);
   });
@@ -214,7 +226,7 @@ describe('chunked put', () => {
       () =>
         ({
           set: () => ({ where: () => Promise.reject(new Error('database connection lost')) }),
-        }) as unknown as ReturnType<Database['update']>,
+        }) as unknown as ReturnType<typeof db.update>,
     );
     await expect(service.put(input, HOST)).rejects.toThrow('database connection lost');
     update.mockRestore();
@@ -274,6 +286,15 @@ describe('chunked put', () => {
     expect(['AAAABBBBCCCC', 'AAAACCCCBBBB']).toContain(
       await readFile(join(dataRoot, 'transfers', id.slice(0, 2), id), 'utf8'),
     );
+  });
+
+  it('takes no more chunks after the deadline, even before the expiry worker has run', async () => {
+    const first = await put({ final: false });
+    await expire(first.transfer.id);
+    await expect(
+      service.put({ id: first.transfer.id, content_b64: Buffer.from('X').toString('base64') }, HOST),
+    ).rejects.toThrow(/is expired and no longer accepts chunks/);
+    await expect(service.get(first.transfer.id)).rejects.toThrow(/is expired/);
   });
 
   it('rejects a missing committed prefix instead of sealing a truncated file', async () => {
@@ -402,19 +423,23 @@ describe('sweepExpired', () => {
     expect(await service.sweepExpired()).toEqual({ expired: 0, bytes_freed: 0 });
   });
 
-  it('runs on read, so an expired file is never served between timer ticks', async () => {
+  it('never serves an expired file, even before the expiry worker has run', async () => {
     const created = await put({ ttl_seconds: 60 });
-    // Reach into the row rather than waiting: the deadline is the only input.
-    transferRows()[0]!['expiresAt'] = new Date(Date.now() - 1000).toISOString();
-    await expect(service.get(created.transfer.id)).rejects.toThrow(/expired and its bytes are gone/);
+    await expire(created.transfer.id);
+    await expect(service.get(created.transfer.id)).rejects.toThrow(/is expired and its bytes are gone/);
+    await expect(service.openDownload(created.transfer.id, { kind: 'agent', hostId: 8, label: null })).rejects.toThrow(
+      /is expired and its bytes are gone/,
+    );
     expect(await service.list()).toHaveLength(0);
   });
 
   it('frees quota, so a full pool recovers without anyone deleting anything', async () => {
-    settings.store.set('transfers_quota_bytes', '15');
+    await settings.set('transfers_quota_bytes', '15');
     const created = await put({ ttl_seconds: 60 });
     await expect(put()).rejects.toThrow(/pool is full/);
-    transferRows()[0]!['expiresAt'] = new Date(Date.now() - 1000).toISOString();
+    await expire(created.transfer.id);
+    // The worker runs this at the stored deadline.
+    await service.sweepExpired();
     await expect(put()).resolves.toBeTruthy();
     expect(created.transfer.id).not.toBe(transferRows()[1]!['id']);
   });
@@ -501,8 +526,8 @@ describe('module state', () => {
   });
 
   it('discovers the configured caps and the pool actually left', async () => {
-    settings.store.set('transfers_max_file_bytes', '50');
-    settings.store.set('transfers_quota_bytes', '100');
+    await settings.set('transfers_max_file_bytes', '50');
+    await settings.set('transfers_quota_bytes', '100');
     await put(); // 11 bytes
     const d = await service.discovery();
     expect(d.max_file_bytes).toBe(50);
@@ -511,12 +536,13 @@ describe('module state', () => {
     expect(d.remaining_bytes).toBe(89);
     // The tighter of the two is what fits right now.
     expect(d.max_upload_bytes).toBe(50);
-    settings.store.set('transfers_quota_bytes', '60');
+    await settings.set('transfers_quota_bytes', '60');
     expect((await service.discovery()).max_upload_bytes).toBe(49);
   });
 
   it('defaults to off, so enabling is always a deliberate act', async () => {
-    const fresh = new AgentTransfersService({ db, settings: createSettings(), dataRoot });
+    const freshDb = createDb();
+    const fresh = new AgentTransfersService({ db: freshDb, settings: new SettingsService(freshDb), dataRoot });
     expect(await fresh.getEnabled()).toBe(false);
   });
 
@@ -656,7 +682,7 @@ describe('binary uploads', () => {
   });
 
   it('reserves optional quotas before bytes arrive, including competing uploads', async () => {
-    settings.store.set('transfers_quota_bytes', '10');
+    await settings.set('transfers_quota_bytes', '10');
     const results = await Promise.allSettled([
       service.createBinary(input(), HOST),
       service.createBinary(input(), HOST),
@@ -702,7 +728,7 @@ describe('binary uploads', () => {
     const source = Readable.from(
       (async function* () {
         yield data.subarray(0, 2);
-        transferRows()[0]!['expiresAt'] = '2000-01-01T00:00:00Z';
+        await expire(metadata.id);
         yield data.subarray(2);
       })(),
     );

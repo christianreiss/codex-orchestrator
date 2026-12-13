@@ -12,17 +12,8 @@
  * `test/integration/git-director/`.
  */
 import { describe, expect, it } from 'vitest';
-import {
-  GitDirectorService,
-  normalizeJudgeVerdict,
-  normalizePath,
-  normalizeRemote,
-  overlappingPaths,
-  peerDeclarationOverlap,
-  reportedShaProblem,
-  resolveVerdict,
-  summarizeCloneEntry,
-} from '../../../src/services/git-director.js';
+import { GitDirectorService, normalizeJudgeVerdict, normalizePath, overlappingPaths, peerDeclarationOverlap, reportedShaProblem, resolveVerdict, summarizeCloneEntry } from '../../../src/services/git-director.js';
+import { normalizeRemote } from '../../../src/services/git-director/remote-normalization.js';
 import type { Host } from '../../../src/db/schema.js';
 import { parseJudgeReply } from '../../../src/services/git-director-judge.js';
 

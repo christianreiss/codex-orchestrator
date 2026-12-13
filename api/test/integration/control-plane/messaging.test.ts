@@ -25,8 +25,8 @@ import { stageSessionFinish } from '../../../src/control-plane/state/session-lif
 import { stageUpdate } from '../../../src/control-plane/state/rows.js';
 import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
 import { claimOwnedDelivery } from '../../../src/services/agent-messaging/owned-claim.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { ENGINES } from '../../../src/util/engine.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const handle = await getTestDb();
 describe.skipIf(!handle)('owned messaging lifecycle on MySQL', () => {
@@ -53,7 +53,7 @@ describe.skipIf(!handle)('owned messaging lifecycle on MySQL', () => {
     const [inserted] = await handle!.db.insert(schema.hosts).values({
       fqdn: `messaging-${suffix}.test`,
       apiKey: 'fixture-host-key',
-      apiKeyHash: sha256('fixture-host-key'),
+      apiKeyHash: sha256Hex('fixture-host-key'),
       secure: 1,
       status: 'active',
       engines: ENGINES.join(','),

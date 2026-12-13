@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { conferenceRendezvousKey, isRendezvousRaceError } from '../../../../src/services/agent-messaging/conference-protocol.js';
+import { conferenceRendezvousKey } from '../../../../src/services/agent-messaging/conference-protocol.js';
 import { normalizeConferenceTopicKey } from '../../../../src/services/agent-messaging/normalize.js';
 import { repositoryIdentity } from '../../../../src/services/agent-coordination/model.js';
 import { buildManagedConferenceSkill } from '../../../../src/services/managed-conference-skill.js';
@@ -29,14 +29,6 @@ describe('conference rendezvous key', () => {
     expect(repositoryIdentity(base)).toBe(repositoryIdentity({ ...base }));
     expect(repositoryIdentity({ ...base, cwd: '/work/b' })).not.toBe(repositoryIdentity(base));
     expect(repositoryIdentity({ ...base, hostId: 8 })).not.toBe(repositoryIdentity(base));
-  });
-
-  it('recognizes lost races, including through a driver wrapper', () => {
-    expect(isRendezvousRaceError({ code: 'ER_DUP_ENTRY' })).toBe(true);
-    expect(isRendezvousRaceError({ errno: 1213 })).toBe(true);
-    expect(isRendezvousRaceError(Object.assign(new Error('Failed query'), { cause: { errno: 1062 } }))).toBe(true);
-    expect(isRendezvousRaceError(new Error('boom'))).toBe(false);
-    expect(isRendezvousRaceError(null)).toBe(false);
   });
 
   it('teaches the skill to use the atomic form instead of check-then-open', () => {

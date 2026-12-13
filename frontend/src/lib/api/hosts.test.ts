@@ -63,7 +63,6 @@ const {
   hostHasRequiredAuth,
   hostLastSeen,
   hostLastSeenMs,
-  hostLatestRefresh,
   hostMatchesFilter,
   hostStatusKind,
   hostStatusLabel,
@@ -277,39 +276,6 @@ describe("hostEngines", () => {
   it("is empty when neither carries an engine", () => {
     assert.deepEqual(hostEngines({ engines_list: [], engines: "" }), []);
     assert.deepEqual(hostEngines({ engines_list: [], engines: "   " }), []);
-  });
-});
-
-describe("hostLatestRefresh", () => {
-  const codex = "2026-07-20T08:00:00.000Z";
-  const claude = "2026-07-21T08:00:00.000Z";
-
-  it("picks the newer of the two mint times", () => {
-    assert.equal(hostLatestRefresh({ last_refresh: codex, claude_last_refresh: claude }), claude);
-    assert.equal(hostLatestRefresh({ last_refresh: claude, claude_last_refresh: codex }), claude);
-  });
-
-  it("breaks a tie towards codex and hands back the original string form", () => {
-    const offset = "2026-07-20T10:00:00+02:00";
-    assert.equal(
-      hostLatestRefresh({ last_refresh: offset, claude_last_refresh: codex }),
-      offset,
-      "same instant written differently still resolves to the codex spelling",
-    );
-    assert.equal(
-      hostLatestRefresh({ last_refresh: claude, claude_last_refresh: null }),
-      claude,
-      "the stored string is returned verbatim, not a re-serialized date",
-    );
-  });
-
-  it("falls through to claude when only it parses", () => {
-    assert.equal(hostLatestRefresh({ last_refresh: "never", claude_last_refresh: claude }), claude);
-  });
-
-  it("is null when neither parses", () => {
-    assert.equal(hostLatestRefresh({ last_refresh: null, claude_last_refresh: null }), null);
-    assert.equal(hostLatestRefresh({ last_refresh: "never", claude_last_refresh: "" }), null);
   });
 });
 
@@ -547,7 +513,6 @@ describe("Grok host integration", () => {
   it("recognizes Grok-only authentication and refresh telemetry", () => {
     assert.equal(hostHasRequiredAuth(grok()), true);
     assert.equal(hostHasRequiredAuth({ ...grok(), grok_canonical_digest: null }), false);
-    assert.equal(hostLatestRefresh(grok()), iso(NOW));
     assert.equal(hostLastSeenMs({ ...grok(), last_contact_at: iso(NOW - 86400000) }), NOW - 86400000);
     assert.deepEqual(hostCxxWrapperState(grok()), { display: "0.8.0", drift: false });
   });
@@ -579,7 +544,6 @@ describe("Kimi Code host integration", () => {
   it("recognizes Kimi Code-only authentication and refresh telemetry", () => {
     assert.equal(hostHasRequiredAuth(kimi()), true);
     assert.equal(hostHasRequiredAuth({ ...kimi(), kimi_canonical_digest: null }), false);
-    assert.equal(hostLatestRefresh(kimi()), iso(NOW));
     assert.equal(hostLastSeenMs({ ...kimi(), last_contact_at: iso(NOW - 86400000) }), NOW - 86400000);
     assert.deepEqual(hostCxxWrapperState(kimi()), { display: "0.8.0", drift: false });
   });

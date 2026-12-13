@@ -37,7 +37,6 @@
   });
 
   const columns = $derived($boardQuery.data?.columns ?? []);
-  const reclaimed = $derived($boardQuery.data?.reclaimed_recently ?? []);
 
   function refresh() {
     void qc.invalidateQueries({ queryKey: projectKeys.board(slug) });
@@ -123,19 +122,6 @@
     {#if $moveMut.isError}<p role="alert" class="text-body-sm text-destructive">Could not move the card: {$moveMut.error.message}</p>{/if}
     {#if $releaseMut.isError}<p role="alert" class="text-body-sm text-destructive">Could not release the claim: {$releaseMut.error.message}</p>{/if}
 
-    {#if reclaimed.length > 0}
-      <Section title="Recently reclaimed" description="Claims the board took back because the agent holding them stopped without releasing.">
-        <ul class="space-y-1 text-body-sm">
-          {#each reclaimed as card (card.id)}
-            <li>
-              <span class="font-mono">#{card.number}</span>
-              {card.title} — {card.reason}
-              {#if card.released_at}<span class="text-muted-foreground"> (<Timestamp value={card.released_at} />)</span>{/if}
-            </li>
-          {/each}
-        </ul>
-      </Section>
-    {/if}
   {/if}
 </div>
 

@@ -9,10 +9,10 @@ import { ownedBridge, ownedRelay } from '../../../src/control-plane/state/messag
 import { heartbeatOwnedRelay } from '../../../src/control-plane/streams/relay.js';
 import type { OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
 import type { StateRow, StateSeed } from '../../../src/control-plane/state/catalog.js';
-import { sha256 } from '../../../src/security/hash.js';
 import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
 import * as schema from '../../../src/db/schema.js';
-import { createDbFake } from '../../helpers/db-fake.js';
+import { createBareDbFake } from '../../helpers/db-fake.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 afterEach(() => vi.useRealTimers());
 function harness(options: { expired?: boolean; insecureUntil?: number } = {}) {
@@ -37,9 +37,9 @@ function harness(options: { expired?: boolean; insecureUntil?: number } = {}) {
         reverseDnsMode: 0,
       } as StateRow<'hosts'>,
     ],
-    agentBusRelays: [{ id, hostId: 1, username: 'root', status: 'active', tokenHash: sha256(token),
+    agentBusRelays: [{ id, hostId: 1, username: 'root', status: 'active', tokenHash: sha256Hex(token),
       tokenExpiresAt: new Date(options.expired ? -1 : 900_000).toISOString(),
-      hostAuthFingerprint: sha256('a'.repeat(64)), generation: 1, instanceId: randomUUID(),
+      hostAuthFingerprint: sha256Hex('a'.repeat(64)), generation: 1, instanceId: randomUUID(),
       stopRequestedAt: null, stoppedAt: null } as StateRow<'agentBusRelays'>],
     agentSessions: [
       {
@@ -48,9 +48,9 @@ function harness(options: { expired?: boolean; insecureUntil?: number } = {}) {
         username: 'root',
         engine: 'codex',
         status: 'active',
-        bridgeTokenHash: sha256(token),
+        bridgeTokenHash: sha256Hex(token),
         bridgeExpiresAt: new Date(options.expired ? -1 : 900_000).toISOString(),
-        hostAuthFingerprint: sha256('a'.repeat(64)),
+        hostAuthFingerprint: sha256Hex('a'.repeat(64)),
         bindingGeneration: 1,
         agentBusAddressId: null,
         endedAt: null,
@@ -58,7 +58,7 @@ function harness(options: { expired?: boolean; insecureUntil?: number } = {}) {
       } as StateRow<'agentSessions'>,
     ],
   };
-  const fake = createDbFake(
+  const fake = createBareDbFake(
     new Map(
       Object.entries(seed).map(([name, rows]) => [
         (schema as unknown as Record<string, unknown>)[name],
@@ -180,7 +180,7 @@ describe('connection-derived credential validity', () => {
       draft.upsert('agentSessions', { ...session, bindingGeneration: session.bindingGeneration + 1 });
       expect(() => ownedBridge(draft.view(), f.id, f.token)).toThrow('expired');
       const rotated = f.state.begin();
-      rotated.upsert('agentSessions', { ...session, bridgeTokenHash: sha256('rotated') });
+      rotated.upsert('agentSessions', { ...session, bridgeTokenHash: sha256Hex('rotated') });
       expect(() => ownedBridge(rotated.view(), f.id, 'rotated')).toThrow('expired');
     } finally { f.close(); }
   });
@@ -268,7 +268,9 @@ describe('connection-derived credential validity', () => {
     const f = harness({ insecureUntil: 120_000 });
     f.attach();
     await vi.advanceTimersByTimeAsync(120_000);
-    expect(() => ownedBridge(f.state.snapshot(), f.id, f.token)).toThrow('eligible host');
+    expect(() => ownedBridge(f.state.snapshot(), f.id, f.token)).toThrow(
+      expect.objectContaining({ code: 'agent_messaging_insecure_window_closed' }),
+    );
     expect(f.update).not.toHaveBeenCalled();
     expect(f.deadlines.size()).toBe(0);
     f.close();
@@ -289,7 +291,7 @@ describe('connection-derived credential validity', () => {
     f.attach();
     const draft = f.state.begin(),
       session = f.state.snapshot().sessions.get(f.id)!;
-    draft.upsert('agentSessions', { ...session, bridgeTokenHash: sha256('replacement') });
+    draft.upsert('agentSessions', { ...session, bridgeTokenHash: sha256Hex('replacement') });
     f.state.publish(draft.seal({ ...f.state.revision(), sequence: 1n }));
     expect(() => ownedBridge(f.state.snapshot(), f.id, f.token)).toThrow('Invalid agent bridge');
     expect(f.deadlines.size()).toBe(0);

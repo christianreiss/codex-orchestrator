@@ -64,12 +64,12 @@ describe('/admin/engines', () => {
     expect(db.tables.get(versions)).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: 'claude_engine_disabled', version: '1' }),
     ]));
-    // One unconditional configVersion bump: every host re-bakes its signed config.
-    const bumps = db.updates.filter((u) => u.table === hosts && u.where === undefined && 'configVersion' in u.set);
-    expect(bumps).toHaveLength(1);
+    // One configVersion bump per host, whatever it carries: every host re-bakes its signed config.
+    expect(db.tables.get(hosts)!.map((row) => row.configVersion)).toEqual([1, 1]);
     const audit = db.inserts.filter((i) => i.table === logs).map((i) => i.values as { action: string; details: string });
-    expect(audit).toEqual([expect.objectContaining({ action: 'admin.engine.state' })]);
-    expect(JSON.parse(audit[0]!.details)).toEqual({ engine: 'claude', enabled: false, previous: true, actor: 'ops', hosts_suspended: 1 });
+    // The host that carried the engine also loses its running messaging, which has an entry of its own.
+    expect(audit.map((row) => row.action).sort()).toEqual(['admin.engine.state', 'messaging.runtime.suspended']);
+    expect(JSON.parse(audit.find((row) => row.action === 'admin.engine.state')!.details)).toEqual({ engine: 'claude', enabled: false, previous: true, actor: 'ops', hosts_suspended: 1 });
     expect(publish).toHaveBeenCalledWith('engine.state.changed', { engine: 'claude', enabled: false });
     expect(publish).toHaveBeenCalledWith('settings.changed', { key: 'claude_engine_disabled' });
 

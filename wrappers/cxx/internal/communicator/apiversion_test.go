@@ -122,8 +122,8 @@ func TestObserveAPIReplacesOnReadyAndRefinesOnHeartbeat(t *testing.T) {
 		}
 	}
 	s.observeAPI(APILevels{Server: 2, Min: 1}, true)
-	if s.apiSnapshot() != (APILevels{Server: 2, Min: 1}) || !s.apiHello.Load() || !drain() {
-		t.Fatal("a ready declaration must be stored, enable the hello field and wake the updater")
+	if s.apiSnapshot() != (APILevels{Server: 2, Min: 1}) || !drain() {
+		t.Fatal("a ready declaration must be stored and wake the updater")
 	}
 	s.observeAPI(APILevels{}, false)
 	if s.apiSnapshot() != (APILevels{Server: 2, Min: 1}) || drain() {
@@ -139,7 +139,7 @@ func TestObserveAPIReplacesOnReadyAndRefinesOnHeartbeat(t *testing.T) {
 	}
 	// A rolled-back server's ready frame clears the stale minimum (fail open).
 	s.observeAPI(APILevels{}, true)
-	if s.apiSnapshot().Declared() || s.apiHello.Load() || !drain() {
+	if s.apiSnapshot().Declared() || !drain() {
 		t.Fatal("an authoritative frame without fields must clear the declaration")
 	}
 }
@@ -231,7 +231,7 @@ func TestOwnerStatusCarriesTheAPIBlock(t *testing.T) {
 	}
 }
 
-// statusReportFor runs statusReport against one stub owner answering status.
+// statusReportFor runs statusReportWarnings against one stub owner answering status.
 func statusReportFor(t *testing.T, status map[string]any) bool {
 	t.Helper()
 	dir := testhome.SocketDir(t)
@@ -248,7 +248,7 @@ func statusReportFor(t *testing.T, status map[string]any) bool {
 	body, _ := json.Marshal(status)
 	registry.Store(base, &endpoint{base: base, socket: ownerSocket(t, dir, "o.sock", statusBody(string(body)))})
 	var out bytes.Buffer
-	failed := statusReport(&out, "dev")
+	failed, _ := statusReportWarnings(&out, "dev")
 	if line := statusLineFor(t, out.String(), base); line["api"] == nil {
 		t.Fatalf("api block missing from status: %s", out.String())
 	}

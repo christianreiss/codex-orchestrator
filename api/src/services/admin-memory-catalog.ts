@@ -3,7 +3,6 @@ import { and, desc, eq, isNull, like, lt, or, sql, type AnyColumn, type SQL } fr
 import type { Database } from '../db/client.js';
 import { coordProjectMemories, coordProjects, hosts, mcpMemories, sharedMemories } from '../db/schema.js';
 import { NotFoundError, ValidationError } from '../http/errors.js';
-import { sha256 } from '../security/hash.js';
 import { parseTags } from './memory-tags.js';
 import {
   MEMORY_SCOPES,
@@ -22,6 +21,7 @@ import {
   type MemoryScope,
   type UnifiedMemoryRow,
 } from './admin-memory-model.js';
+import { sha256Hex } from '../security/hash.js';
 
 const SCOPE_ORDER = new Map<MemoryScope, number>(MEMORY_SCOPES.map((scope, index) => [scope, index]));
 export const MEMORY_FACET_LIMIT = 200;
@@ -377,7 +377,7 @@ export class AdminMemoryCatalog {
         : normalizeEngine(input['engine']);
     const limitRaw = Number(input['limit'] ?? 500);
     const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(2000, Math.trunc(limitRaw))) : 500;
-    const fingerprint = sha256(
+    const fingerprint = sha256Hex(
       JSON.stringify(stableValue({ scopes, tags, q, hostId, projectSlug, engine, limit })),
     ).slice(0, 16);
     const position =

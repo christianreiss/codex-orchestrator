@@ -6,14 +6,12 @@
 import { describe, it, expect } from 'vitest';
 import { AdminUsersService } from '../../../src/services/admin-users.js';
 import { AdminAuthService } from '../../../src/services/admin-auth.js';
-import { AdminEventsService } from '../../../src/services/admin-events.js';
 import type { Database } from '../../../src/db/client.js';
 import type { Env } from '../../../src/env.js';
 
 function makeService(): AdminUsersService {
   const auth = new AdminAuthService({} as Database, {} as Env);
-  const events = new AdminEventsService({} as Database);
-  return new AdminUsersService({} as Database, auth, events);
+  return new AdminUsersService({} as Database, auth);
 }
 
 describe('AdminUsersService normalizers (via create input pre-validation)', () => {

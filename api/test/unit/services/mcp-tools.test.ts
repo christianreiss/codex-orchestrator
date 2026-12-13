@@ -58,7 +58,7 @@ const skillStoreCalls: Array<{ payload: Record<string, unknown>; host: Host }> =
 const skillDeleteCalls: Array<{ slug: string; host: Host }> = [];
 
 const stubProjects = {
-  listProjects: async (_host: Host, args: Record<string, unknown> = {}) => {
+  listProjects: async (args: Record<string, unknown> = {}) => {
     projectListCalls.push(args);
     return { projects: [] };
   },
@@ -119,7 +119,7 @@ const stubProjects = {
   deleteMemory: async (slug: string, key: string) => ({ project: slug, status: 'deleted', id: key }),
   searchMemories: async (slug: string, payload: Record<string, unknown>) => {
     memorySearchCalls.push({ slug, payload });
-    return { project: slug, query: payload['query'] ?? '', count: 0, degraded: false, matches: [] };
+    return { project: slug, query: payload['query'] ?? '', count: 0, matches: [] };
   },
 } as unknown as HostProjectsService;
 
@@ -158,7 +158,7 @@ const stubSharedMemories = {
   },
   search: async (args: Record<string, unknown>) => {
     sharedCalls.push({ method: 'search', args, engine: undefined });
-    return { status: 'ok', count: 0, degraded: false, matches: [] };
+    return { status: 'ok', count: 0, matches: [] };
   },
   read: async (args: Record<string, unknown>) => {
     sharedCalls.push({ method: 'read', args, engine: undefined });

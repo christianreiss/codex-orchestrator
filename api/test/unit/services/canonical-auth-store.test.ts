@@ -10,13 +10,15 @@ import type {
   RunnerVerifyInput,
   RunnerVerifyResult,
 } from '../../../src/services/runner-client.js';
-import { authCanonicalHeads, authEntries, authPayloads, hostAuthStates } from '../../../src/db/schema.js';
+import { authCanonicalHeads, authEntries, authPayloads, hostAuthStates, hosts } from '../../../src/db/schema.js';
 import { decryptOrNull, encrypt } from '../../../src/security/secret-box.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { Keyring } from '../../../src/security/keyring.js';
+import { patchCanonicalPayload } from '../../../src/control-plane/streams/canonical-state.js';
+import { ownerRuntimeFor } from '../../../src/control-plane/state/runtime.js';
 import { createDbFake } from '../../helpers/db-fake.js';
 import { runAuthVerificationWorkerTick } from '../../../src/ops/auth-verification-worker.js';
 import { credentialMetadata, inspectCredential } from '../../../src/services/auth-generation.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 function makeKeyring(): Keyring {
   return Keyring.fromEnv({
@@ -62,7 +64,7 @@ const CLAUDE_CANONICAL_AUTH = {
   },
 };
 const CLAUDE_CANONICAL_BODY = JSON.stringify(CLAUDE_CANONICAL_AUTH);
-const CLAUDE_CANONICAL_DIGEST = sha256(CLAUDE_CANONICAL_BODY);
+const CLAUDE_CANONICAL_DIGEST = sha256Hex(CLAUDE_CANONICAL_BODY);
 
 const CODEX_AUTH = {
   last_refresh: '2026-05-20T09:00:00Z',
@@ -70,11 +72,15 @@ const CODEX_AUTH = {
   tokens: { access_token: 'sk-openai-base-token', refresh_token: 'r1' },
 };
 
+/** The stored row of the host that uploads, which the store stamps with the canonical it was given. */
+const hostRow = (id: number) => ({ id, fqdn: `upload-${id}.test`, status: 'active', engines: 'codex,claude' });
+
 function makeStore(client: RunnerClient, seedState = 'pending') {
   const db = createDbFake();
   db.tables.set(authPayloads, [
     {
       id: 1,
+      accountId: null,
       lastRefresh: CLAUDE_AUTH.last_refresh,
       sha256: CLAUDE_CANONICAL_DIGEST,
       sourceHostId: null,
@@ -207,7 +213,7 @@ describe('CanonicalAuthStoreService', () => {
   });
 
   it('rejects an internally older host OAuth generation before runner verification', async () => {
-    const db = createDbFake();
+    const db = createDbFake(new Map([[hosts, [hostRow(42)]]]));
     db.tables.set(authPayloads, []);
     db.tables.set(authEntries, []);
     const keyring = makeKeyring();
@@ -259,27 +265,21 @@ describe('CanonicalAuthStoreService', () => {
     expect(live.calls()).toBe(beforeOlder);
   });
 
-  it('touches first-seen host auth state with one atomic upsert', async () => {
-    let upserts = 0;
-    const db = {
-      insert(table: unknown) {
-        expect(table).toBe(hostAuthStates);
-        return {
-          values() {
-            return {
-              async onDuplicateKeyUpdate() {
-                upserts += 1;
-              },
-            };
-          },
-        };
-      },
-    };
+  it('keeps one host auth state when first-seen touches race, holding the last one', async () => {
+    const db = createDbFake(new Map([[hosts, [hostRow(1)]]]));
     await Promise.all([
       touchHostAuthState(db as never, 1, 10, 'a'.repeat(64), 'codex'),
       touchHostAuthState(db as never, 1, 11, 'b'.repeat(64), 'codex'),
     ]);
-    expect(upserts).toBe(2);
+    const states = () => ownerRuntimeFor(db)!.state.snapshot().table('hostAuthStates').all();
+    expect(states()).toEqual([
+      { hostId: 1, engine: 'codex', payloadId: 11, seenDigest: 'b'.repeat(64), seenAt: expect.any(String) },
+    ]);
+    expect(db.tables.get(hostAuthStates)!.at(-1)).toMatchObject({ hostId: 1, payloadId: 11, seenDigest: 'b'.repeat(64) });
+    // An unchanged observation is not stored again.
+    const stored = db.tables.get(hostAuthStates)!.length;
+    await touchHostAuthState(db as never, 1, 11, 'b'.repeat(64), 'codex');
+    expect(db.tables.get(hostAuthStates)).toHaveLength(stored);
   });
 
   it.each([
@@ -651,6 +651,7 @@ describe('CanonicalAuthStoreService', () => {
     const digest = validation.calculateDigest(body);
     const row = {
       id: 1,
+      accountId: null,
       lastRefresh: CLAUDE_AUTH.last_refresh,
       sha256: digest,
       sourceHostId: null,
@@ -1046,6 +1047,7 @@ describe('CanonicalAuthStoreService', () => {
       const metadata = credentialMetadata(inspectCredential(winner, 'claude')!, keyring.active());
       db.tables.get(authPayloads)!.push({
         id: 2,
+        accountId: null,
         lastRefresh: winnerSource.last_refresh,
         sha256: validation.calculateDigest(body),
         sourceHostId: 99,
@@ -1066,6 +1068,7 @@ describe('CanonicalAuthStoreService', () => {
           updatedAt: winnerSource.last_refresh,
         },
       ]);
+      db.syncOwner();
       return {
         ok: false,
         status: 'fail',
@@ -1448,6 +1451,7 @@ describe('CanonicalAuthStoreService', () => {
       db.tables.set(authPayloads, [
         {
           id: 1,
+          accountId: null,
           lastRefresh: current.last_refresh,
           sha256: validation.calculateDigest(encoded),
           sourceHostId: null,
@@ -1457,8 +1461,10 @@ describe('CanonicalAuthStoreService', () => {
           verificationCheckedAt: current.last_refresh,
           verificationReason: null,
           engine,
+          generation: 1,
         },
       ]);
+      db.tables.set(authCanonicalHeads, [{ engine, payloadId: 1, generation: 1, updatedAt: current.last_refresh }]);
       const svc = createCanonicalAuthStoreService({
         db: db as never,
         keyring,
@@ -1496,6 +1502,7 @@ describe('CanonicalAuthStoreService', () => {
     db.tables.set(authPayloads, [
       {
         id: 1,
+        accountId: null,
         lastRefresh: CLAUDE_AUTH.last_refresh,
         sha256: validation.calculateDigest(encoded),
         sourceHostId: null,
@@ -1505,8 +1512,10 @@ describe('CanonicalAuthStoreService', () => {
         verificationCheckedAt: CLAUDE_AUTH.last_refresh,
         verificationReason: null,
         engine: 'claude',
+        generation: 1,
       },
     ]);
+    db.tables.set(authCanonicalHeads, [{ engine: 'claude', payloadId: 1, generation: 1, updatedAt: CLAUDE_AUTH.last_refresh }]);
     const svc = createCanonicalAuthStoreService({
       db: db as never,
       keyring,
@@ -1570,6 +1579,7 @@ describe('CanonicalAuthStoreService', () => {
       db.tables.set(authPayloads, [
         {
           id: 1,
+          accountId: null,
           lastRefresh: ceilingStamp,
           sha256: validation.calculateDigest(encoded),
           sourceHostId: null,
@@ -1579,8 +1589,10 @@ describe('CanonicalAuthStoreService', () => {
           verificationCheckedAt: ceilingStamp,
           verificationReason: null,
           engine: 'codex',
+          generation: 1,
         },
       ]);
+      db.tables.set(authCanonicalHeads, [{ engine: 'codex', payloadId: 1, generation: 1, updatedAt: ceilingStamp }]);
       const svc = createCanonicalAuthStoreService({
         db: db as never,
         keyring,
@@ -1625,6 +1637,7 @@ describe('CanonicalAuthStoreService', () => {
     db.tables.set(authPayloads, [
       {
         id: 1,
+        accountId: null,
         lastRefresh: CODEX_AUTH.last_refresh,
         sha256: digest,
         sourceHostId: null,
@@ -1754,6 +1767,7 @@ describe('CanonicalAuthStoreService', () => {
     db.tables.set(authPayloads, [
       {
         id: 1,
+        accountId: null,
         lastRefresh: '2026-07-17T09:00:00Z',
         sha256: validation.calculateDigest(failedBody),
         sourceHostId: null,
@@ -1793,7 +1807,7 @@ describe('CanonicalAuthStoreService', () => {
   });
 
   it('live-verifies historical local credentials to repair a failed explicit head', async () => {
-    const db = createDbFake();
+    const db = createDbFake(new Map([[hosts, [hostRow(42)]]]));
     db.tables.set(authPayloads, []);
     db.tables.set(authEntries, []);
     const keyring = makeKeyring();
@@ -1833,8 +1847,11 @@ describe('CanonicalAuthStoreService', () => {
       requireLastRefresh: true,
       logAction: 'auth.store',
     });
-    db.tables.get(authPayloads)![1]!.verificationState = 'failed';
-    db.tables.get(authPayloads)![1]!.verificationReason = 'provider rejected token';
+    const failedHead = db.tables.get(authPayloads)![1]!;
+    await patchCanonicalPayload(db as never, failedHead.id as number, {
+      verificationState: 'failed',
+      verificationReason: 'provider rejected token',
+    });
 
     const repaired = await svc.storeCandidate({
       auth: { ...historical, last_refresh: '2026-05-20T11:00:00Z' },
@@ -1869,6 +1886,7 @@ describe('CanonicalAuthStoreService', () => {
     db.tables.set(authPayloads, [
       {
         id: 1,
+        accountId: null,
         lastRefresh: '2026-07-17T09:00:00Z',
         sha256: validation.calculateDigest(failedBody),
         sourceHostId: null,
@@ -1925,6 +1943,7 @@ describe('CanonicalAuthStoreService', () => {
     db.tables.set(authPayloads, [
       {
         id: 1,
+        accountId: null,
         lastRefresh: pendingSource.last_refresh,
         sha256: validation.calculateDigest(pendingBody),
         sourceHostId: null,
@@ -2466,6 +2485,7 @@ describe('ensureServedVerification (launch-gate proof)', () => {
     db.tables.set(authPayloads, [
       {
         id: 1,
+        accountId: null,
         lastRefresh: CLAUDE_AUTH.last_refresh,
         sha256: digest,
         sourceHostId: null,
@@ -2475,8 +2495,10 @@ describe('ensureServedVerification (launch-gate proof)', () => {
         verificationCheckedAt: '2026-01-01T00:00:00Z',
         verificationReason: null,
         engine: 'claude',
+        generation: 1,
       },
     ]);
+    db.tables.set(authCanonicalHeads, [{ engine: 'claude', payloadId: 1, generation: 1, updatedAt: CLAUDE_AUTH.last_refresh }]);
     const r = countingRunner({
       ok: true,
       status: 'ok',
@@ -2530,6 +2552,7 @@ describe('ensureServedVerification (launch-gate proof)', () => {
     db.tables.set(authPayloads, [
       {
         id: 1,
+        accountId: null,
         lastRefresh: CODEX_AUTH.last_refresh,
         sha256: digest,
         sourceHostId: null,
@@ -2618,6 +2641,7 @@ describe('ensureServedVerification (launch-gate proof)', () => {
     const checkedAt = new Date().toISOString();
     const rawRow = {
       id: 1,
+      accountId: null,
       lastRefresh: CLAUDE_AUTH.last_refresh,
       sha256: digest,
       sourceHostId: null,
@@ -2704,6 +2728,7 @@ describe('ensureServedVerification (launch-gate proof)', () => {
     const checkedAt = new Date().toISOString();
     const brokenRow = {
       id: 1,
+      accountId: null,
       lastRefresh: CODEX_AUTH.last_refresh,
       sha256: digest,
       sourceHostId: null,
@@ -2829,7 +2854,7 @@ describe('claude expired-access probe gates', () => {
     state: 'verified' | 'failed',
     reason: string | null = null,
   ) {
-    const db = createDbFake();
+    const db = createDbFake(new Map([[hosts, [hostRow(7)]]]));
     db.tables.set(authEntries, []);
     const keyring = makeKeyring();
     const validation = createRunnerValidationService({ db: db as never, keyring });
@@ -2846,6 +2871,7 @@ describe('claude expired-access probe gates', () => {
     db.tables.set(authPayloads, [
       {
         id: 1,
+        accountId: null,
         lastRefresh: String(source.last_refresh),
         sha256: digest,
         sourceHostId: null,
@@ -3083,7 +3109,7 @@ describe('codex expired-access probe gates', () => {
   }
 
   function seedCodexCanonical(source: Record<string, unknown>, state: 'verified' | 'failed') {
-    const db = createDbFake();
+    const db = createDbFake(new Map([[hosts, [hostRow(7)]]]));
     db.tables.set(authEntries, []);
     const keyring = makeKeyring();
     const validation = createRunnerValidationService({ db: db as never, keyring });
@@ -3100,6 +3126,7 @@ describe('codex expired-access probe gates', () => {
     db.tables.set(authPayloads, [
       {
         id: 1,
+        accountId: null,
         lastRefresh: String(source.last_refresh),
         sha256: digest,
         sourceHostId: null,

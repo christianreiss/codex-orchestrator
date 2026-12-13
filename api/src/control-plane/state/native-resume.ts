@@ -1,3 +1,4 @@
+import { sessionKeepsBinding } from './messaging.js';
 import { ownerPresence } from '../presence.js';
 import type { OwnerRuntime } from './runtime.js';
 import type { OwnerStateSnapshot } from './store.js';
@@ -50,10 +51,7 @@ export function resumedNativeAttachment(
     const address = snapshot.addresses.get(current.agentBusAddressId);
     if (
       !address ||
-      address.enabled !== 1 ||
-      address.archivedAt ||
-      address.currentSessionId !== current.id ||
-      address.bindingGeneration !== current.bindingGeneration ||
+      !sessionKeepsBinding(snapshot, current) ||
       (previous.id !== current.id && address.lastUpstreamSessionId !== current.upstreamSessionId)
     )
       return undefined;

@@ -16,8 +16,8 @@ import { bindOwnerRuntime, mutateOwnerState, type OwnerRuntime } from '../../../
 import { registerOwnedMessagingSession } from '../../../src/control-plane/state/session-registration.js';
 import { stageUpdate } from '../../../src/control-plane/state/rows.js';
 import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { ENGINES } from '../../../src/util/engine.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 /**
  * Open-or-join on the control-plane owner path, which is what production runs.
@@ -46,7 +46,7 @@ describe.skipIf(!handle)('conference open-or-join on the owner runtime', () => {
     const [inserted] = await handle!.db.insert(schema.hosts).values({
       fqdn: `conf-rdv-${suffix}.test`,
       apiKey: 'fixture-host-key',
-      apiKeyHash: sha256('fixture-host-key'),
+      apiKeyHash: sha256Hex('fixture-host-key'),
       secure: 1,
       status: 'active',
       engines: ENGINES.join(','),

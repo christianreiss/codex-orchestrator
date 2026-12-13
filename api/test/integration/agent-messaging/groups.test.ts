@@ -3,7 +3,6 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   agentBusAddresses,
-  agentSessions,
   agentBusSubscriptions,
   agentBusMessages,
   agentBusPublications,
@@ -20,10 +19,10 @@ import {
   SERVER_ADDRESS_ID,
   SERVER_PUBLICATION_TOPIC,
 } from '../../../src/services/agent-messaging/groups.js';
-import { invalidateFleetEngineState } from '../../../src/services/engine-switch.js';
 import { decrypt } from '../../../src/security/secret-box.js';
 import type { Engine } from '../../../src/util/engine.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { messagingOwner, type MessagingOwner } from '../../helpers/messaging-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
 const handle = await getTestDb();
@@ -39,6 +38,7 @@ interface Identity {
 describe.skipIf(!handle)('persistent opt-in publications against MySQL', { timeout: 120_000 }, () => {
   let db: TestDb;
   let service: AgentMessagingService;
+  let owner: MessagingOwner;
   let host: typeof hosts.$inferSelect;
   const keyring = testKeyring();
   const cleanup = async () => {
@@ -70,7 +70,6 @@ describe.skipIf(!handle)('persistent opt-in publications against MySQL', { timeo
     await db.execute(sql.raw(`DELETE FROM logs WHERE host_id=${host.id}`));
     for (const engine of ENGINES)
       await db.delete(versions).where(eq(versions.name, `${engine}_engine_disabled`));
-    invalidateFleetEngineState(db);
   };
   beforeAll(async () => {
     db = handle!.db;
@@ -93,11 +92,6 @@ describe.skipIf(!handle)('persistent opt-in publications against MySQL', { timeo
         .from(hosts)
         .where(eq(hosts.fqdn, `${PREFIX}.example`))
     )[0]!;
-    service = new AgentMessagingService(
-      db,
-      { ...loadTestEnv(), AGENT_PORTAL_BRIDGE_TTL_SECONDS: 900 } as Env,
-      keyring,
-    );
   });
   beforeEach(async () => {
     await cleanup();
@@ -105,8 +99,17 @@ describe.skipIf(!handle)('persistent opt-in publications against MySQL', { timeo
       .insert(versions)
       .values({ name: 'agent_messaging_enabled', version: '1', updatedAt: new Date().toISOString() })
       .onDuplicateKeyUpdate({ set: { version: '1' } });
+    owner = await messagingOwner(db);
+    service = owner.connect(new AgentMessagingService(
+      owner.db,
+      { ...loadTestEnv(), AGENT_PORTAL_BRIDGE_TTL_SECONDS: 900 } as Env,
+      keyring,
+    ));
   });
-  afterEach(cleanup);
+  afterEach(async () => {
+    owner.close();
+    await cleanup();
+  });
   afterAll(async () => {
     await cleanup();
     if (host) await db.delete(hosts).where(eq(hosts.id, host.id));
@@ -150,8 +153,8 @@ describe.skipIf(!handle)('persistent opt-in publications against MySQL', { timeo
     it(`${engine}: publication timing persists and reports mixed receiver capability per recipient`, async () => {
       const sender = await register(engine, 'timing-sender'), capable = await register('codex', 'timing-capable');
       const legacy = await register('grok', 'timing-legacy'), topic = await group([sender, capable, legacy]);
-      await db.update(agentSessions).set({ receiver: { generation: randomUUID(), heartbeat_at: new Date().toISOString(),
-        probes: { peer: {} }, delivery_timing_v1: true } }).where(eq(agentSessions.id, capable.sessionId));
+      await owner.patch('agentSessions', capable.sessionId, { receiver: { generation: randomUUID(), heartbeat_at: new Date().toISOString(),
+        probes: { peer: {} }, delivery_timing_v1: true } });
       const input = { topic, content: 'publish during current turn', clientMessageId: randomUUID(), deliveryTiming: 'immediate' as const };
       const result = await service.publish(sender.sessionId, sender.token, input);
       expect(result.requested_delivery_timing).toBe('immediate');
@@ -403,10 +406,7 @@ describe.skipIf(!handle)('persistent opt-in publications against MySQL', { timeo
     const slug = `${PREFIX}-delete-retired`;
     await service.createGroup(creator.sessionId, creator.token, { slug, title: 'Retired member' });
     await service.subscribe(retired.sessionId, retired.token, `group:${slug}`);
-    await db
-      .update(agentBusAddresses)
-      .set({ archivedAt: new Date().toISOString() })
-      .where(eq(agentBusAddresses.id, retired.addressId));
+    await owner.patch('agentBusAddresses', retired.addressId, { archivedAt: new Date().toISOString() });
     expect(await service.deleteGroup(creator.sessionId, creator.token, slug)).toMatchObject({
       deleted: true,
       unsubscribed: false,
@@ -455,7 +455,7 @@ describe.skipIf(!handle)('persistent opt-in publications against MySQL', { timeo
         content: 'not a portal reply',
         clientMessageId: randomUUID(),
       }),
-    ).rejects.toMatchObject({ code: 'agent_messaging_address_not_found' });
+    ).rejects.toMatchObject({ code: 'agent_messaging_host_ineligible' });
     expect(JSON.stringify(await service.listAdminSubscriptions())).not.toContain('server news');
     expect(JSON.stringify(await service.listAdminGroups())).not.toContain('server news');
     expect(JSON.stringify(await db.select().from(agentBusPublications))).not.toContain('server news');
@@ -506,7 +506,7 @@ describe.skipIf(!handle)('persistent opt-in publications against MySQL', { timeo
     await db
       .insert(versions)
       .values({ name: 'grok_engine_disabled', version: '1', updatedAt: new Date().toISOString() });
-    invalidateFleetEngineState(db);
+    await owner.sync();
     const result = await service.publish(sender.sessionId, sender.token, {
       topic,
       content: 'durable',
@@ -529,6 +529,7 @@ describe.skipIf(!handle)('persistent opt-in publications against MySQL', { timeo
     ).rejects.toMatchObject({ code: 'engine_disabled' });
     await service.unsubscribe(sender.sessionId, sender.token, grok.address);
     await db.update(versions).set({ version: '0' }).where(eq(versions.name, 'agent_messaging_enabled'));
+    await owner.sync();
     await expect(
       service.publishAdmin({ topic, content: 'disabled', clientMessageId: randomUUID() }),
     ).rejects.toMatchObject({ code: 'agent_messaging_disabled' });
@@ -659,25 +660,20 @@ describe.skipIf(!handle)('persistent opt-in publications against MySQL', { timeo
       service.subscribe(first.sessionId, first.token, SERVER_PUBLICATION_TOPIC),
     ).rejects.toMatchObject({ code: 'agent_messaging_subscription_limit' });
     // Disabled, suspended and offline identities keep their deliberate opt-in.
-    await db
-      .update(agentBusAddresses)
-      .set({ enabled: 0 })
-      .where(eq(agentBusAddresses.id, agents[1]!.addressId));
+    await owner.patch('agentBusAddresses', agents[1]!.addressId, { enabled: 0 });
     await service.finishSession(agents[4]!.sessionId, agents[4]!.token, 'completed');
     await db
       .insert(versions)
       .values({ name: 'grok_engine_disabled', version: '1', updatedAt: new Date().toISOString() });
-    invalidateFleetEngineState(db);
+    await owner.sync();
     await expect(service.subscribe(overflow.sessionId, overflow.token, topic)).rejects.toMatchObject({
       code: 'agent_messaging_subscription_limit',
     });
 
     // Permanent retirement reclaims group membership and follows of the feed.
-    await db
-      .update(agentBusAddresses)
-      .set({ archivedAt: new Date().toISOString() })
-      .where(eq(agentBusAddresses.id, agents[2]!.addressId));
+    await owner.patch('agentBusAddresses', agents[2]!.addressId, { archivedAt: new Date().toISOString() });
     await db.delete(agentBusAddresses).where(eq(agentBusAddresses.id, agents[3]!.addressId));
+    await owner.sync();
     expect(await service.subscribe(overflow.sessionId, overflow.token, topic)).toMatchObject({
       changed: true,
     });
@@ -715,10 +711,7 @@ describe.skipIf(!handle)('persistent opt-in publications against MySQL', { timeo
       await db.select().from(agentBusAddresses).where(eq(agentBusAddresses.id, SERVER_ADDRESS_ID))
     )[0]!;
     try {
-      await db
-        .update(agentBusAddresses)
-        .set({ enabled: 0 })
-        .where(eq(agentBusAddresses.id, SERVER_ADDRESS_ID));
+      await owner.patch('agentBusAddresses', SERVER_ADDRESS_ID, { enabled: 0 });
       await expect(
         service.publishAdmin({
           topic: SERVER_PUBLICATION_TOPIC,
@@ -726,10 +719,7 @@ describe.skipIf(!handle)('persistent opt-in publications against MySQL', { timeo
           clientMessageId: randomUUID(),
         }),
       ).rejects.toMatchObject({ code: 'agent_messaging_server_identity_conflict' });
-      await db
-        .update(agentBusAddresses)
-        .set({ enabled: 1, archivedAt: new Date().toISOString() })
-        .where(eq(agentBusAddresses.id, SERVER_ADDRESS_ID));
+      await owner.patch('agentBusAddresses', SERVER_ADDRESS_ID, { enabled: 1, archivedAt: new Date().toISOString() });
       await expect(
         service.publishAdmin({
           topic: SERVER_PUBLICATION_TOPIC,
@@ -738,10 +728,7 @@ describe.skipIf(!handle)('persistent opt-in publications against MySQL', { timeo
         }),
       ).rejects.toMatchObject({ code: 'agent_messaging_server_identity_conflict' });
     } finally {
-      await db
-        .update(agentBusAddresses)
-        .set({ enabled: before.enabled, archivedAt: before.archivedAt })
-        .where(eq(agentBusAddresses.id, SERVER_ADDRESS_ID));
+      await owner.patch('agentBusAddresses', SERVER_ADDRESS_ID, { enabled: before.enabled, archivedAt: before.archivedAt });
     }
   });
 
@@ -758,6 +745,7 @@ describe.skipIf(!handle)('persistent opt-in publications against MySQL', { timeo
       createdAt: now,
       updatedAt: now,
     });
+    await owner.sync();
     const retiredHost = (await db.select().from(hosts).where(eq(hosts.fqdn, fqdn)))[0]!;
     let addressId: string | undefined;
     try {
@@ -778,6 +766,7 @@ describe.skipIf(!handle)('persistent opt-in publications against MySQL', { timeo
       await service.subscribe(sessionId, token, topic);
       await service.subscribe(subscriber.sessionId, subscriber.token, address.address);
       await db.delete(hosts).where(eq(hosts.id, retiredHost.id));
+      await owner.sync();
       await service.subscribe(subscriber.sessionId, subscriber.token, SERVER_PUBLICATION_TOPIC);
       expect(
         (await service.subscriptions(subscriber.sessionId, subscriber.token)).subscriptions.map(
@@ -791,8 +780,11 @@ describe.skipIf(!handle)('persistent opt-in publications against MySQL', { timeo
       ).toEqual([subscriber.addressId]);
     } finally {
       if (addressId) await db.delete(agentBusAddresses).where(eq(agentBusAddresses.id, addressId));
+      await owner.sync();
       await db.execute(sql`DELETE FROM agent_sessions WHERE host_id=${retiredHost.id}`);
+      await owner.sync();
       await db.delete(hosts).where(eq(hosts.id, retiredHost.id));
+      await owner.sync();
     }
   });
 });

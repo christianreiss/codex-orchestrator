@@ -221,11 +221,6 @@ func checkMCP(hints *[]string) ui.DoctorRow {
 	return ui.DoctorRow{Label: "MCP", Tone: ui.ToneWarn, Value: "no mcpServers.clx block"}
 }
 
-func checkAPI(ctx context.Context, cfg *config.Config) (ui.DoctorRow, ui.DoctorRow, ui.Tone, string) {
-	api, latency, tone, detail, _ := probeAPI(ctx, cfg)
-	return api, latency, tone, detail
-}
-
 // doctorPool is the optional "Accounts" row of a multi-account pool.
 type doctorPool struct {
 	row  ui.DoctorRow

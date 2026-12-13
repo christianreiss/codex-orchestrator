@@ -78,12 +78,13 @@ export function stageExpireAnswerPrompts(
     });
   }
 }
+/** An offered instruction stays: its hand-over may have begun, and a late receipt settles it. */
 export function stageCancelSessionPending(
   context: OwnerMutationContext,
   sessionId: string,
   now: string,
   keyring: Keyring,
-  options: { keepLeasedClose?: boolean; keepOpenPrompts?: boolean; reason?: TerminalReason } = {},
+  options: { keepOpenPrompts?: boolean; reason?: TerminalReason } = {},
 ): void {
   const pending = context.draft
     .table('agentMessages')

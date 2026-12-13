@@ -4,7 +4,6 @@ import type { RouteContext } from '../../index.js';
 import { ok } from '../../../http/reply.js';
 import { NotFoundError, UnauthorizedError, ValidationError } from '../../../http/errors.js';
 import { createAdminAuthService } from '../../../services/admin-auth.js';
-import { createAdminEventsService } from '../../../services/admin-events.js';
 import { createAdminUsersService } from '../../../services/admin-users.js';
 import { adminSpaHtmlPreHandler } from '../pages/static.js';
 
@@ -18,9 +17,8 @@ export async function registerAdminUsersRoutes(
   ctx: RouteContext,
 ): Promise<void> {
   const adminSpa = adminSpaHtmlPreHandler(ctx);
-  const events = createAdminEventsService(ctx.db);
   const auth = createAdminAuthService(ctx.db, ctx.env);
-  const users = createAdminUsersService(ctx.db, auth, events);
+  const users = createAdminUsersService(ctx.db, auth);
 
   // Allow the very first user (bootstrap) to be created without a session.
   // Once any admin exists, fall through to the standard session guard.

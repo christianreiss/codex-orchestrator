@@ -1,10 +1,11 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { NotFoundError, ServiceUnavailableError } from '../http/errors.js';
 import type { Engine } from '../util/engine.js';
 import { RTK_VERSION } from './rtk.js';
+import { sha256Hex } from '../security/hash.js';
 
 const base = `https://github.com/rtk-ai/rtk/releases/download/v${RTK_VERSION}`;
 export const RTK_ARTIFACTS = {
@@ -55,7 +56,6 @@ export function createRtkArtifactCache(parent = tmpdir()) {
   };
 }
 const pending = new Map<string, Promise<Buffer>>();
-const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 export async function loadRtkArtifact(root: string, platform: string, version: string): Promise<Buffer> {
   if (version !== RTK_VERSION) throw new NotFoundError('Unknown RTK version');
   const artifact = RTK_ARTIFACTS[platform.replace('-', '/') as keyof typeof RTK_ARTIFACTS];
@@ -66,7 +66,7 @@ export async function loadRtkArtifact(root: string, platform: string, version: s
   const operation = (async () => {
     try {
       const bytes = await readFile(path);
-      if (digest(bytes) === artifact.sha256) return bytes;
+      if (sha256Hex(bytes) === artifact.sha256) return bytes;
     } catch {
       /* Missing cache is fetched below. */
     }
@@ -88,7 +88,7 @@ export async function loadRtkArtifact(root: string, platform: string, version: s
         chunks.push(Buffer.from(chunk));
       }
       const bytes = Buffer.concat(chunks);
-      if (digest(bytes) !== artifact.sha256) throw new Error('RTK artifact digest mismatch');
+      if (sha256Hex(bytes) !== artifact.sha256) throw new Error('RTK artifact digest mismatch');
       await mkdir(join(root, RTK_VERSION), { recursive: true, mode: 0o700 });
       const temporary = `${path}.${randomUUID()}.tmp`;
       try {

@@ -70,10 +70,10 @@ A hash mismatch leaves the partial file unpublished: discard it and restart.
 ## Troubleshooting: HTTP 413 from an old communicator owner
 
 Transfer requests go through the running local communicator owner, which may be
-older than the `cxx` that issues them: a resident service runs its own root-owned
-copy (`/usr/local/lib/cxx-daemon/cxx`) that `cxx update` does not replace until
-the update handoff is installed, and an on-demand owner keeps running its old
-image while leases or native agents keep it busy. An owner older than 0.9.93
+older than the `cxx` that issues them: an owner started by the host daemon runs
+the daemon's root-owned copy (`/usr/local/lib/cxx-daemon/cxx`), which only
+`sudo cxx daemon install` replaces, and any owner keeps running its old image
+while leases or native agents keep it busy. An owner older than 0.9.93
 (commit cdc9e6b9) buffers every request body and refuses anything over 8 MiB
 with a plain-text HTTP 413, so every 16 MiB upload chunk fails. Before the fix
 the CLI printed only `transfer HTTP 413: ` and left an `uploading` record at
@@ -85,17 +85,13 @@ request, never starting an owner) before hashing the file. When the owner
 reports a release older than 0.9.93 and the file exceeds 8 MiB, it exits 1
 before any journal or server record exists, naming the owner's version and PID.
 With `--json`, stdout gets `{error, outcome: "not_started", owner_version,
-owner_pid, owner_mode, required_version, remedy}`. The remedy depends on the
-owner's `mode`:
-
-- `resident`: refresh the service copy from the installed `cxx` and restart it
-  with `sudo cxx daemon install`. (`cxx communicator stop` only runs
-  `systemctl stop cxx-daemon.service` and does not refresh the copy.)
-- `on_demand`: allow native sessions and finite work to finish. A replaced owner
-  retires when quiet; the next managed call starts the installed `cxx`. If an older
-  owner remains, coordinate its restart only after verifying no native sessions
-  or in-flight work across the whole owner. Its version alone does not prove that
-  it is safe to interrupt.
+owner_pid, owner_mode, required_version, remedy}`. The remedy is to
+allow native sessions and finite work to finish. A replaced owner retires when
+quiet; the next managed call starts the installed `cxx`. If an older owner
+remains, coordinate its restart only after verifying no native sessions or
+in-flight work across the whole owner. Its version alone does not prove that it
+is safe to interrupt. If it runs from `/usr/local/lib/cxx-daemon/cxx`, refresh
+the daemon's copy with `sudo cxx daemon install`.
 
 Smaller files, unversioned (`dev`) owners and owners whose status cannot be read
 (none running, direct HTTPS) proceed unchanged. Downloads are not checked: they

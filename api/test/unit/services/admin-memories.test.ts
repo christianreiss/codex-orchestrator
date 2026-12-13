@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { decodeMemoryGraphCursor } from '../../../src/services/admin-memory-model.js';
-import {
-  memoryEtagForState,
-  memoryNodeId,
-  parseMemoryNodeId,
-  sanitizeMemoryAuditDetails,
-} from '../../../src/services/admin-memories.js';
+import { memoryEtagForState } from '../../../src/services/admin-memory-model.js';
+import { memoryNodeId } from '../../../src/services/admin-memory-model.js';
+import { parseMemoryNodeId } from '../../../src/services/admin-memory-model.js';
+import { sanitizeMemoryAuditDetails } from '../../../src/services/admin-memory-model.js';
 import { resolveMemoryAuditContext } from '../../../src/services/admin-memory-audit.js';
 import { boundedFacetItems, MEMORY_FACET_LIMIT } from '../../../src/services/admin-memory-catalog.js';
 import { decodeGraphPosition, encodeGraphPosition } from '../../../src/services/admin-memory-model.js';
@@ -39,16 +36,6 @@ describe('AdminMemoriesService public helpers', () => {
     expect(reordered).toBe(a);
     expect(changedBody).not.toBe(a);
     expect(changedTags).not.toBe(a);
-  });
-
-  it('rejects a cursor copied to different filters', () => {
-    const cursor = Buffer.from(
-      JSON.stringify({ v: 1, offset: 25, fingerprint: 'filters-a' }),
-      'utf8',
-    ).toString('base64url');
-    expect(decodeMemoryGraphCursor(cursor, 'filters-a')).toBe(25);
-    expect(() => decodeMemoryGraphCursor(cursor, 'filters-b')).toThrow(/cursor is invalid/);
-    expect(() => decodeMemoryGraphCursor('not-json', 'filters-a')).toThrow(/cursor is invalid/);
   });
 
   it('round-trips the bounded graph keyset cursor', () => {

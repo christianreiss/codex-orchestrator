@@ -8,28 +8,10 @@ import {
   createClaudeModelsService,
   normalizeClaudeModelReference,
 } from '../../../src/services/claude-models.js';
-import type { Database } from '../../../src/db/client.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
-/**
- * Stub Database that pretends `versions` has no `claude_models_disabled` row
- * (i.e. all models enabled). The service is exercised at a unit level — no
- * MySQL connection is opened. Real integration coverage lives elsewhere once
- * the contract suite lands.
- */
-function fakeDb(): Database {
-  const fluent = (rows: unknown[]) => ({
-    from: () => fluent(rows),
-    where: () => fluent(rows),
-    limit: async () => rows,
-    orderBy: () => fluent(rows),
-  });
-  return {
-    select: () => fluent([]),
-    insert: () => ({ values: async () => undefined }),
-    update: () => ({ set: () => ({ where: async () => undefined }) }),
-    delete: () => ({ where: async () => undefined }),
-  } as unknown as Database;
-}
+/** No settings stored: every model enabled, no saved default. */
+const fakeDb = () => memoryOwner().db;
 
 describe('claude-models', () => {
   it('exposes a non-empty static catalog and a sane default', () => {

@@ -2,12 +2,10 @@ import { persistAuditLog } from './audit-log.js';
 import { resumedNativeAttachment } from '../control-plane/state/native-resume.js';
 import { GIT_RECOVERY_GUIDANCE } from './agent-coordination/recovery-guidance.js';
 import { normalizeRemote } from './git-director/remote-normalization.js';
-export { normalizeRemote } from './git-director/remote-normalization.js';
-import { legacyDrainFor } from '../control-plane/legacy-drain.js';
 import { currentNativePrincipal, withNativePrincipal } from '../control-plane/state/native-principal.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { getTableColumns } from 'drizzle-orm';
-import type { AnyMySqlTable, AnyMySqlColumn } from 'drizzle-orm/mysql-core';
+import type { AnyMySqlTable } from 'drizzle-orm/mysql-core';
 import { mutateOwnerState, ownerRuntimeFor, type OwnerMutationContext } from '../control-plane/state/runtime.js';
 import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
@@ -15,7 +13,7 @@ import { claimContinuouslyHeld, nativeClaimAttachment } from '../control-plane/s
 import type { Resource } from './agent-coordination/model.js';
 import { bindingReleasable, holderAttached } from '../control-plane/state/owner-liveness.js';
 import { activeHostEngines } from './host-engine-policy.js';
-import { ownedMessagingHost, ownedEngineState, ownedBridge } from '../control-plane/state/messaging.js';
+import { ownedMessagingHost, ownedEngineState, ownedNativeSession, sessionKeepsBinding } from '../control-plane/state/messaging.js';
 import type { Json } from '../control-plane/commands.js';
 import { adminAudit } from '../control-plane/state/admin.js';
 import { versions } from '../db/schema.js';
@@ -50,28 +48,25 @@ import { claimsTouchingMerge, lockClaimGate, guardGitMutation } from './agent-co
  * with its address and engine — enrichment only; the feature works with Agent
  * Messaging off.
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
-import { and, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import {
   adminEvents,
-  agentBusAddresses,
-  agentSessions,
   gitClones,
   gitMergeRequests,
   gitWorktrees,
-  hosts,
   type GitClone,
   type GitMergeRequest,
   type GitWorktree,
 } from '../db/schema.js';
 import { ConflictError, NotFoundError, ValidationError } from '../http/errors.js';
-import { AGENT_PRESENCE_FRESH_SECONDS, deriveAddressPresence, isPresent } from './agent-presence.js';
 import { nowIso, isoOffsetSeconds, parseIso } from '../util/timestamp.js';
 import { isEngine } from '../util/engine.js';
-import { SettingsService } from './settings.js';
+import { SettingsService, isTruthyFlagValue } from './settings.js';
 import { wsPublisher } from '../ws/publisher.js';
+import { sha256Hex } from '../security/hash.js';
 
 /** The `versions` row that switches the whole module on. Absent means off. */
 export const GIT_DIRECTOR_ENABLED_FLAG = 'git_director_enabled';
@@ -144,7 +139,8 @@ const MAX_PATH_LENGTH = 1024;
 export type GitDirectorDb = Pick<Database, 'insert' | 'update' | 'select' | 'delete'>;
 
 interface RegistrationAddress {
-  id: string;
+  /** Null for a session that started while Agent Messaging was off. */
+  id: string | null;
   username: string;
   sessionId: string;
   generation: number;
@@ -207,11 +203,6 @@ export interface GitDirectorServiceDeps {
   notifications?: GitDirectorNotifications;
 }
 
-// ── pure helpers (exported for unit tests) ───────────────────────────────────
-
-export function sha256(value: string): string {
-  return createHash('sha256').update(value).digest('hex');
-}
 
 /**
  * Why a reported target HEAD cannot be a commit, or null when it may be one.
@@ -370,7 +361,7 @@ function pathScope(raw: unknown, worktree: string): PathScope {
   }
   const paths = [...unique];
   if (paths.length < MAX_PATHS) return { paths, count: paths.length };
-  return { paths: ['.'], count: paths.length, digest: sha256(JSON.stringify(paths.sort())) };
+  return { paths: ['.'], count: paths.length, digest: sha256Hex(JSON.stringify(paths.sort())) };
 }
 
 function storedJson(raw: unknown): unknown {
@@ -435,8 +426,8 @@ function assertSameMerge(request: GitMergeRequest, worktree: string, input: {
  * so an unbound registration is visible at registration time instead of first
  * surfacing as an unattributable claim at the merge guard.
  */
-function bindingWire(address: { id: string } | null): Record<string, unknown> {
-  if (address) return { agent_address_bound: true };
+function bindingWire(address: { id: string | null } | null): Record<string, unknown> {
+  if (address) return { agent_address_bound: address.id !== null };
   return {
     agent_address_bound: false,
     binding_hint:
@@ -606,6 +597,10 @@ export interface GitDirectorModuleState {
 const ownedGitTables = { gitClones, gitWorktrees, gitMergeRequests };
 type GitTableName=keyof typeof ownedGitTables;
 type GitRow<K extends GitTableName>=(typeof ownedGitTables)[K]['$inferSelect'];
+interface OwnedGitCommand {
+  ctx: OwnerMutationContext;
+  checks: Array<(snapshot: OwnerStateSnapshot) => void>;
+}
 export class GitDirectorService {
   private readonly now: () => string;
   /** What each waiting request was last decided on. Keyed by the immutable row, so an entry goes with its request. */
@@ -615,66 +610,54 @@ export class GitDirectorService {
     this.now = deps.now ?? nowIso;
   }
 
-  private readonly ownedContext = new AsyncLocalStorage<{ctx:OwnerMutationContext;checks:Array<(snapshot:OwnerStateSnapshot)=>void>}>();
-  private snapshot(db: GitDirectorDb = this.deps.db): OwnerStateSnapshot | undefined {
-    const owner=ownerRuntimeFor(db);if(!owner)return undefined;owner.assertOwner();
+  private readonly ownedContext = new AsyncLocalStorage<OwnedGitCommand>();
+  private command(): OwnedGitCommand {
+    const command = this.ownedContext.getStore();
+    if (!command) throw new Error('Git mutation requires an owner command');
+    return command;
+  }
+  private snapshot(db: GitDirectorDb = this.deps.db): OwnerStateSnapshot {
+    const owner=ownerRuntimeFor(db);owner.assertOwner();
     return this.ownedContext.getStore()?.ctx.draft.view()??owner.state.snapshot();
   }
-  private rows<K extends GitTableName>(db:GitDirectorDb,name:K): GitRow<K>[] | undefined {
-    const snapshot=this.snapshot(db);return snapshot?[...snapshot.table(name).all()] as unknown as GitRow<K>[]:undefined;
+  private rows<K extends GitTableName>(db:GitDirectorDb,name:K): GitRow<K>[] {
+    const snapshot=this.snapshot(db);return [...snapshot.table(name).all()] as unknown as GitRow<K>[];
   }
-  private async updateRows<K extends GitTableName>(db:GitDirectorDb,name:K,ids:readonly string[],patch:Partial<GitRow<K>>):Promise<void>{
+  private async updateRows<K extends GitTableName>(name:K,ids:readonly string[],patch:Partial<GitRow<K>>):Promise<void>{
     if(!ids.length)return;
-    if(ownerRuntimeFor(db)){
-      const context=this.ownedContext.getStore()?.ctx;if(!context)throw new Error('Git mutation requires an owner command');
-      for(const id of ids)stageUpdate(context,name,id,patch);
-      return;
-    }
-    const table=ownedGitTables[name] as AnyMySqlTable,columns=getTableColumns(table) as Record<string,AnyMySqlColumn>;
-    await db.update(table).set(patch).where(inArray(columns.id!,[...ids]));
+    const context=this.command().ctx;
+    for(const id of ids)stageUpdate(context,name,id,patch);
+    return;
   }
-  private async insertRow<K extends GitTableName>(db:GitDirectorDb,name:K,values:(typeof ownedGitTables)[K]['$inferInsert']):Promise<void>{
-    if(ownerRuntimeFor(db)){
-      const context=this.ownedContext.getStore()?.ctx;if(!context)throw new Error('Git mutation requires an owner command');
-      const full:Record<string,unknown>={};
-      for(const [key,column]of Object.entries(getTableColumns(ownedGitTables[name]))){
-        const value=(values as Record<string,unknown>)[key];
-        if(value!==undefined)full[key]=value;
-        else if(column.default!==undefined&&(column.default===null||typeof column.default!=='object'))full[key]=column.default;
-        else if(!column.notNull)full[key]=null;
-        else throw new Error(`Missing explicit Git ${name}.${key}`);
-      }
-      context.draft.upsert(name,full as GitRow<K>);
-      context.write(async tx=>tx.insert(ownedGitTables[name] as AnyMySqlTable).values(values));return;
+  private async insertRow<K extends GitTableName>(name:K,values:(typeof ownedGitTables)[K]['$inferInsert']):Promise<void>{
+    const context=this.command().ctx;
+    const full:Record<string,unknown>={};
+    for(const [key,column]of Object.entries(getTableColumns(ownedGitTables[name]))){
+      const value=(values as Record<string,unknown>)[key];
+      if(value!==undefined)full[key]=value;
+      else if(column.default!==undefined&&(column.default===null||typeof column.default!=='object'))full[key]=column.default;
+      else if(!column.notNull)full[key]=null;
+      else throw new Error(`Missing explicit Git ${name}.${key}`);
     }
-    await db.insert(ownedGitTables[name] as AnyMySqlTable).values(values);
+    context.draft.upsert(name,full as GitRow<K>);
+    context.write(async tx=>tx.insert(ownedGitTables[name] as AnyMySqlTable).values(values));return;
   }
 
   private registrationProof(row: GitWorktree, snapshot = this.snapshot()): boolean {
     const owner = ownerRuntimeFor(this.deps.db);
-    if (!owner || !snapshot || !row.agentSessionId) return false;
+    if (!row.agentSessionId) return false;
     const session = snapshot.sessions.get(row.agentSessionId);
     if (!session || session.endedAt || session.bindingGeneration !== row.agentBindingGeneration || session.agentBusAddressId !== row.agentBusAddressId) return false;
     try { const host=ownedMessagingHost(snapshot, session.hostId); if (host.authFingerprint !== session.hostAuthFingerprint || !isEngine(session.engine) || !activeHostEngines(host.engines,ownedEngineState(snapshot)).includes(session.engine)) return false; } catch { return false; }
-    if (row.ownershipMode === 'timed') return Boolean(legacyDrainFor(owner)?.gitRegistration(row.id, session.id, session.bindingGeneration));
     return Boolean(row.nativeInstanceId && nativeClaimAttachment(owner, session, row.nativeInstanceId));
-  }
-  private registrationExpiresAt(row: GitWorktree): string | null {
-    if (row.ownershipMode === 'connection') return null;
-    const owner = ownerRuntimeFor(this.deps.db);
-    const drain = owner && legacyDrainFor(owner);
-    const deadline = drain && row.agentSessionId && row.agentBindingGeneration !== null &&
-      drain.gitRegistration(row.id, row.agentSessionId, row.agentBindingGeneration)
-      ? drain.protectedDeadline(row.agentSessionId, row.agentBindingGeneration) : null;
-    return deadline === null ? row.expiresAt : new Date(deadline).toISOString();
   }
   private requireRegistrationProof(row: GitWorktree, requireCaller = false): void {
     const principal = currentNativePrincipal();
     const check = (snapshot = this.snapshot()) => {
-      if (!snapshot || !this.registrationProof(row,snapshot)) throw new ConflictError('The original native instance must reattach; this registration retains exclusion.' + GIT_RECOVERY_GUIDANCE, 'git_director_owner_uncertain');
+      if (!this.registrationProof(row,snapshot)) throw new ConflictError('The original native instance must reattach; this registration retains exclusion.' + GIT_RECOVERY_GUIDANCE, 'git_director_owner_uncertain');
       if (principal || requireCaller) {
         if (!principal) throw nativeRegistrationRequired('Authenticated original session required for registration changes');
-        const {session} = ownedBridge(snapshot,principal.sessionId,principal.bridgeToken);
+        const {session} = ownedNativeSession(snapshot,principal.sessionId,principal.bridgeToken);
         if (session.id !== row.agentSessionId || session.bindingGeneration !== row.agentBindingGeneration)
           throw new ConflictError('Registration belongs to another session binding.' + GIT_RECOVERY_GUIDANCE,'git_director_owner_uncertain');
       }
@@ -686,37 +669,22 @@ export class GitDirectorService {
 
   private async transaction<T>(action: (tx: GitDirectorDb) => Promise<T>): Promise<T> {
     const owner=ownerRuntimeFor(this.deps.db);
-    if(owner){
-      if(this.ownedContext.getStore())throw new Error('Nested Git owner transaction');
-      const principal=currentNativePrincipal();
-      let result!:T;const events:Array<{type:string;payload:Record<string,unknown>}>=[],checks:Array<(snapshot:OwnerStateSnapshot)=>void>=[];
-      await mutateOwnerState(owner,{kind:'git.command',payload:{},authorize:snapshot=>{for(const check of checks)check(snapshot);},prepare:async ctx=>{
-        this.broadcasts.set(this.deps.db,events);
-        try{result=await this.ownedContext.run({ctx,checks},()=>principal?withNativePrincipal(principal,()=>action(this.deps.db)):action(this.deps.db));}
-        finally{this.broadcasts.delete(this.deps.db);}
-        // Keep the same finite recent-decision projection as bootstrap; history
-        // remains durable and is read explicitly by request ID when requested.
-        for (const clone of ctx.draft.table('gitClones').all()) {
-          const rows=[...ctx.draft.table('gitMergeRequests').by('cloneId',clone.id)].sort((a,b)=>b.requestedAt.localeCompare(a.requestedAt)||b.id.localeCompare(a.id));
-          for(const row of rows.slice(25))if(row.completedAt)ctx.draft.remove('gitMergeRequests',row.id);
-        }
-        return ()=>JSON.parse(JSON.stringify(result??null)) as Json;
-      }});
-      for(const event of events)wsPublisher.publish(event.type,event.payload);
-      return result;
-    }
-    const events: Array<{ type: string; payload: Record<string, unknown> }> = [];
-    const result = await this.deps.db.transaction(async (tx) => {
-      await lockClaimGate(tx);
-      this.broadcasts.set(tx, events);
-      try { return await action(tx); } finally { this.broadcasts.delete(tx); }
-    });
-    // Notices are durable in the transaction; invalidations follow COMMIT.
-    for (const event of events) {
-      if (event.type === 'git_director.changed') wsPublisher.publish('git_director.changed', event.payload);
-      else if (event.type === 'settings.changed') wsPublisher.publish('settings.changed', event.payload);
-      else if (event.type === 'agent_messaging.message.changed') wsPublisher.publish('agent_messaging.message.changed', event.payload);
-    }
+    if(this.ownedContext.getStore())throw new Error('Nested Git owner transaction');
+    const principal=currentNativePrincipal();
+    let result!:T;const events:Array<{type:string;payload:Record<string,unknown>}>=[],checks:Array<(snapshot:OwnerStateSnapshot)=>void>=[];
+    await mutateOwnerState(owner,{kind:'git.command',payload:{},authorize:snapshot=>{for(const check of checks)check(snapshot);},prepare:async ctx=>{
+      this.broadcasts.set(this.deps.db,events);
+      try{result=await this.ownedContext.run({ctx,checks},()=>principal?withNativePrincipal(principal,()=>action(this.deps.db)):action(this.deps.db));}
+      finally{this.broadcasts.delete(this.deps.db);}
+      // Keep the same finite recent-decision projection as bootstrap; history
+      // remains durable and is read explicitly by request ID when requested.
+      for (const clone of ctx.draft.table('gitClones').all()) {
+        const rows=[...ctx.draft.table('gitMergeRequests').by('cloneId',clone.id)].sort((a,b)=>b.requestedAt.localeCompare(a.requestedAt)||b.id.localeCompare(a.id));
+        for(const row of rows.slice(25))if(row.completedAt)ctx.draft.remove('gitMergeRequests',row.id);
+      }
+      return ()=>JSON.parse(JSON.stringify(result??null)) as Json;
+    }});
+    for(const event of events)wsPublisher.publish(event.type,event.payload);
     return result;
   }
 
@@ -725,21 +693,14 @@ export class GitDirectorService {
   }
 
   private async notify(tx: GitDirectorDb, event: DirectorEvent) {
-    const context=this.ownedContext.getStore()?.ctx;
-    if(context){
-      const ids=this.deps.notifications?.enqueueOwned(context,ownerRuntimeFor(this.deps.db)!,event,this.now())??[];
-      for(const id of ids)this.broadcasts.get(tx)?.push({type:'agent_messaging.message.changed',payload:{message_id:id,status:'queued'}});
-      return;
-    }
-    const ids = await this.deps.notifications?.enqueue(tx, event, this.now()) ?? [];
-    for (const id of ids) this.broadcasts.get(tx)?.push({ type: 'agent_messaging.message.changed', payload: { message_id: id, status: 'queued' } });
+    const context=this.command().ctx;
+    const ids=this.deps.notifications?.enqueueOwned(context,ownerRuntimeFor(this.deps.db),event,this.now())??[];
+    for(const id of ids)this.broadcasts.get(tx)?.push({type:'agent_messaging.message.changed',payload:{message_id:id,status:'queued'}});
+    return;
   }
 
   private async notificationRevision(db: GitDirectorDb = this.deps.db): Promise<number> {
-    const snapshot=this.snapshot(db);if(snapshot)return Number(snapshot.setting('owner_admin_event_id')??0);
-    const [row] = await db.select({ id: adminEvents.id }).from(adminEvents)
-      .where(eq(adminEvents.type, 'git_director.notifications')).orderBy(desc(adminEvents.id)).limit(1);
-    return row?.id ?? 0;
+    const snapshot=this.snapshot(db);return Number(snapshot.setting('owner_admin_event_id')??0);
   }
 
   // ── module switch ─────────────────────────────────────────────────────────
@@ -755,11 +716,8 @@ export class GitDirectorService {
 
   async adminState(): Promise<GitDirectorModuleState> {
     const meta = await this.deps.settings.getWithMeta(GIT_DIRECTOR_ENABLED_FLAG);
-    const cloneRows = this.rows(this.deps.db,'gitClones')?.filter(row=>!row.archivedAt) ?? await this.deps.db.select({ id: gitClones.id }).from(gitClones).where(isNull(gitClones.archivedAt));
-    const worktreeRows = this.rows(this.deps.db,'gitWorktrees') ?? await this.deps.db
-      .select({ id: gitWorktrees.id, status: gitWorktrees.status })
-      .from(gitWorktrees)
-      .where(eq(gitWorktrees.status, 'active'));
+    const cloneRows = this.rows(this.deps.db,'gitClones').filter(row=>!row.archivedAt);
+    const worktreeRows = this.rows(this.deps.db,'gitWorktrees');
     return {
       enabled: await this.getEnabled(),
       model: await this.getModel(),
@@ -774,9 +732,8 @@ export class GitDirectorService {
       await lockClaimGate(tx);
       const settings = new SettingsService(tx as Database);
       const previous = await settings.getFlag(GIT_DIRECTOR_ENABLED_FLAG, false);
-      const context = this.ownedContext.getStore()?.ctx;
-      if (context) { const row = {name:GIT_DIRECTOR_ENABLED_FLAG,version:enabled?'1':'0',updatedAt:this.now()}; context.draft.upsert('versions',row); context.write(async db => db.insert(versions).values(row).onDuplicateKeyUpdate({set:{version:row.version,updatedAt:row.updatedAt}})); }
-      else await settings.setFlag(GIT_DIRECTOR_ENABLED_FLAG, enabled, { publish: false });
+      const context = this.command().ctx;
+      const row = {name:GIT_DIRECTOR_ENABLED_FLAG,version:enabled?'1':'0',updatedAt:this.now()}; context.draft.upsert('versions',row); context.write(async db => db.insert(versions).values(row).onDuplicateKeyUpdate({set:{version:row.version,updatedAt:row.updatedAt}}));
       if (previous !== enabled) await this.notify(tx, { kind: 'module_toggled', audience: 'active', includeActor: true, detail: { enabled, registrations_retained: true, leases_revoked: false, recheck_required: enabled } });
       this.broadcasts.get(tx)?.push({ type: 'settings.changed', payload: { kind: 'git_director', enabled } });
       this.publish(tx, 'state');
@@ -786,9 +743,7 @@ export class GitDirectorService {
 
   /** How many live clones this host can see. Used by the AGENTS.md renderer. */
   async availableCount(host: Host | null): Promise<number> {
-    const rows = this.rows(this.deps.db, 'gitClones') ?? await this.deps.db
-      .select({ id: gitClones.id, hostId: gitClones.hostId, archivedAt: gitClones.archivedAt })
-      .from(gitClones);
+    const rows = this.rows(this.deps.db, 'gitClones');
     return rows.filter((row) => !row.archivedAt && (host === null || row.hostId === host.id)).length;
   }
 
@@ -831,15 +786,14 @@ export class GitDirectorService {
    * `ops/aged-records-worker.ts`.
    */
   async reconcileOwned(): Promise<void> {
-    if (!this.snapshot()) return;
     await this.sweepForRead(this.now());
   }
   /** Digest of everything a waiting decision depends on: its clone's rows and the claims that overlap the merge. */
   private waitInputs(request: GitMergeRequest): string {
-    const snapshot=this.snapshot()!;
+    const snapshot=this.snapshot();
     const clone=snapshot.table('gitClones').get(request.cloneId),worktree=snapshot.table('gitWorktrees').get(request.worktreeId);
     const claims=clone&&worktree?claimsTouchingMerge(snapshot.table('agentResourceClaims').all(),clone,worktree,request.targetBranch,storedScope(request.changedPaths,worktree.worktreePath).paths):[];
-    return sha256(JSON.stringify([snapshot.table('gitWorktrees').by('cloneId',request.cloneId),snapshot.table('gitMergeRequests').by('cloneId',request.cloneId),claims]));
+    return sha256Hex(JSON.stringify([snapshot.table('gitWorktrees').by('cloneId',request.cloneId),snapshot.table('gitMergeRequests').by('cloneId',request.cloneId),claims]));
   }
   private async sweepForRead(now: string): Promise<void> {
     if (await this.sweepExpired(this.deps.db, now, false)) {
@@ -849,174 +803,75 @@ export class GitDirectorService {
 
   private async sweepExpired(db: GitDirectorDb, now: string, apply = true): Promise<boolean> {
     const snapshot = this.snapshot(db);
-    if (snapshot) {
-      const owner = ownerRuntimeFor(this.deps.db)!;
-      // A row that only now loses its proof starts its continuation window now.
-      const gone = (row: GitWorktree, since: string | null = row.updatedAt) =>
-        bindingReleasable(owner, snapshot, row.agentSessionId, row.agentBindingGeneration, since, Date.parse(now));
-      const lostProof = snapshot.table('gitWorktrees').by('status', 'active').filter(row => !this.registrationProof(row, snapshot));
-      // An uncertain registration is exclusion kept for an owner that may
-      // reconnect. Once that owner is gone (ended, or offline past the
-      // reconnect grace, or moved to a newer binding or successor that did not
-      // continue it within that grace), nothing can come back for it: abandon
-      // it, which frees the path for every other session, and take its open
-      // merge requests with it. A row that only now
-      // lost its proof to an already-gone owner skips the uncertain step.
-      const abandoned = [
-        ...snapshot.table('gitWorktrees').by('status', 'uncertain').filter(row =>
-          ['disconnected', 'owner_restart'].includes(row.uncertaintyReason ?? '') && gone(row)),
-        ...lostProof.filter(row => gone(row, now)),
-      ];
-      const abandonedIds = new Set(abandoned.map(row => row.id));
-      const uncertain = lostProof.filter(row => !abandonedIds.has(row.id));
-      const recovered = snapshot.table('gitWorktrees').by('status', 'uncertain').filter(row =>
-        row.ownershipMode === 'connection' && ['disconnected', 'owner_restart'].includes(row.uncertaintyReason ?? '') &&
-        this.registrationProof(row, snapshot));
-      const orphaned = snapshot.table('gitMergeRequests').all().filter(row => !row.completedAt && abandonedIds.has(row.worktreeId));
-      const expired = snapshot.table('gitMergeRequests').by('verdict', 'allow').filter(row => !row.completedAt && !abandonedIds.has(row.worktreeId) && isExpired(row.leaseExpiresAt, now));
-      // Every clone and registration row is hydrated (only completed merge
-      // history is trimmed, and only the newest of it can matter here).
-      const archive = archivableClones(snapshot.table('gitClones').all(), snapshot.table('gitWorktrees').all(),
-        snapshot.table('gitMergeRequests').all(), now, this.cloneArchiveDays);
-      if (!apply) return Boolean(uncertain.length || recovered.length || abandoned.length || expired.length || archive.length);
-      for (const row of uncertain) {
-        await this.updateRows(db, 'gitWorktrees', [row.id], { status: 'uncertain', uncertaintyReason: 'disconnected', updatedAt: now });
-        this.publish(db, 'worktree', row.cloneId);
-      }
-      for (const row of recovered) {
-        // Recovery uses the recorded session, binding and native instance, never
-        // address presence alone. Recheck that exact proof at command commit.
-        this.ownedContext.getStore()!.checks.push(current => {
-          if (!this.registrationProof(row, current)) throw new ConflictError('Native instance disconnected before registration recovery', 'git_director_owner_uncertain');
-        });
-        await this.updateRows(db, 'gitWorktrees', [row.id], { status: 'active', uncertaintyReason: null, updatedAt: now });
-        this.publish(db, 'worktree', row.cloneId);
-      }
-      for (const request of orphaned) {
-        await this.updateRows(db, 'gitMergeRequests', [request.id], request.verdict === 'allow'
-          ? { verdict: 'expired', completedAt: now, reason: 'Lease reclaimed: the holding agent is no longer registered in this clone.', updatedAt: now }
-          : { verdict: 'withdrawn', completedAt: now, reason: 'Withdrawn: the requesting agent went offline and its registration was abandoned.', updatedAt: now });
-      }
-      for (const row of abandoned) {
-        await this.updateRows(db, 'gitWorktrees', [row.id], { status: 'abandoned', releasedAt: now, updatedAt: now });
-        this.publish(db, 'expiry', row.cloneId);
-        const live = orphaned.filter(request => request.worktreeId === row.id);
-        await this.notify(db, { kind: 'registration_abandoned', clone: snapshot.table('gitClones').get(row.cloneId), worktree: row, audience: 'branch', includeActor: true, detail: { recheck_required: true, withdrawn_requests: live.map(request => request.id) } });
-      }
-      for (const row of expired) {
-        await this.updateRows(db, 'gitMergeRequests', [row.id], { verdict: 'expired', completedAt: now, updatedAt: now });
-        await this.notify(db, { kind: 'lease_expired', clone: snapshot.table('gitClones').get(row.cloneId), requestId: row.id, targetBranch: row.targetBranch, audience: 'branch' });
-        this.publish(db, 'lease', row.cloneId);
-      }
-      await this.archiveClones(db, archive, now);
-      return Boolean(uncertain.length || recovered.length || expired.length || archive.length);
-    }
-    const active = (
-      await db
-        .select()
-        .from(gitWorktrees)
-        .where(eq(gitWorktrees.status, 'active'))
-    ).filter((row) => row.status === 'active');
-
-    const dead = await this.deadAddressIds(
-      db,
-      active.map((row) => row.agentBusAddressId).filter((id): id is string => Boolean(id)),
-      now,
-    );
-
-    const abandoned = active.filter(
-      (row) => row.agentBusAddressId !== null && dead?.has(row.agentBusAddressId),
-    );
-    // TTL only bites where there is no address to ask or presence is unavailable.
-    // A live bound agent must not be evicted for being quiet between calls.
-    const timedOut = active.filter(
-      (row) => (row.agentBusAddressId === null || dead === null) && isExpired(row.expiresAt, now),
-    );
-
-    const reclaimedWorktrees = new Set([...abandoned, ...timedOut].map((row) => row.id));
-
-    const liveLeases = (
-      await db
-        .select()
-        .from(gitMergeRequests)
-        .where(eq(gitMergeRequests.verdict, 'allow'))
-    ).filter((row) => row.verdict === 'allow' && !row.completedAt);
-
-    // A lease whose holder is gone is released with the holder, without waiting
-    // out its own TTL. This is the case that actually hurts: everyone else on
-    // that branch is blocked behind an agent that no longer exists.
-    const orphaned = liveLeases.filter((row) => reclaimedWorktrees.has(row.worktreeId));
-    const staleLeases = liveLeases.filter(
-      (row) => !reclaimedWorktrees.has(row.worktreeId) && isExpired(row.leaseExpiresAt, now),
-    );
-
+    const owner = ownerRuntimeFor(this.deps.db);
+    // A row that only now loses its proof starts its continuation window now.
+    const gone = (row: GitWorktree, since: string | null = row.updatedAt) =>
+      bindingReleasable(owner, snapshot, row.agentSessionId, row.agentBindingGeneration, since, Date.parse(now));
+    const lostProof = snapshot.table('gitWorktrees').by('status', 'active').filter(row => !this.registrationProof(row, snapshot));
+    // An uncertain registration is exclusion kept for an owner that may
+    // reconnect. Once that owner is gone (ended, or offline past the
+    // reconnect grace, or moved to a newer binding or successor that did not
+    // continue it within that grace), nothing can come back for it: abandon
+    // it, which frees the path for every other session, and take its open
+    // merge requests with it. A row that only now
+    // lost its proof to an already-gone owner skips the uncertain step.
+    const abandoned = [
+      ...snapshot.table('gitWorktrees').by('status', 'uncertain').filter(row =>
+        ['disconnected', 'owner_restart'].includes(row.uncertaintyReason ?? '') && gone(row)),
+      ...lostProof.filter(row => gone(row, now)),
+    ];
+    const abandonedIds = new Set(abandoned.map(row => row.id));
+    const uncertain = lostProof.filter(row => !abandonedIds.has(row.id));
+    const recovered = snapshot.table('gitWorktrees').by('status', 'uncertain').filter(row =>
+      row.ownershipMode === 'connection' && ['disconnected', 'owner_restart'].includes(row.uncertaintyReason ?? '') &&
+      this.registrationProof(row, snapshot));
+    const orphaned = snapshot.table('gitMergeRequests').all().filter(row => !row.completedAt && abandonedIds.has(row.worktreeId));
+    const expired = snapshot.table('gitMergeRequests').by('verdict', 'allow').filter(row => !row.completedAt && !abandonedIds.has(row.worktreeId) && isExpired(row.leaseExpiresAt, now));
+    // Every clone and registration row is hydrated (only completed merge
+    // history is trimmed, and only the newest of it can matter here).
     // Registrations retired in this same pass still read as `active` here, so
     // their clone archives on a later sweep rather than in the same breath.
-    const archive = await this.legacyArchivableClones(db, now, apply);
-    const changed = abandoned.length + timedOut.length + orphaned.length + staleLeases.length + archive.length > 0;
-    if (!apply) return changed;
+    const archive = archivableClones(snapshot.table('gitClones').all(), snapshot.table('gitWorktrees').all(),
+      snapshot.table('gitMergeRequests').all(), now, this.cloneArchiveDays);
+    if (!apply) return Boolean(uncertain.length || recovered.length || abandoned.length || expired.length || archive.length);
+    for (const row of uncertain) {
+      await this.updateRows('gitWorktrees', [row.id], { status: 'uncertain', uncertaintyReason: 'disconnected', updatedAt: now });
+      this.publish(db, 'worktree', row.cloneId);
+    }
+    for (const row of recovered) {
+      // Recovery uses the recorded session, binding and native instance, never
+      // address presence alone. Recheck that exact proof at command commit.
+      this.command().checks.push(current => {
+        if (!this.registrationProof(row, current)) throw new ConflictError('Native instance disconnected before registration recovery', 'git_director_owner_uncertain');
+      });
+      await this.updateRows('gitWorktrees', [row.id], { status: 'active', uncertaintyReason: null, updatedAt: now });
+      this.publish(db, 'worktree', row.cloneId);
+    }
+    for (const request of orphaned) {
+      await this.updateRows('gitMergeRequests', [request.id], request.verdict === 'allow'
+        ? { verdict: 'expired', completedAt: now, reason: 'Lease reclaimed: the holding agent is no longer registered in this clone.', updatedAt: now }
+        : { verdict: 'withdrawn', completedAt: now, reason: 'Withdrawn: the requesting agent went offline and its registration was abandoned.', updatedAt: now });
+    }
+    for (const row of abandoned) {
+      await this.updateRows('gitWorktrees', [row.id], { status: 'abandoned', releasedAt: now, updatedAt: now });
+      this.publish(db, 'expiry', row.cloneId);
+      const live = orphaned.filter(request => request.worktreeId === row.id);
+      await this.notify(db, { kind: 'registration_abandoned', clone: snapshot.table('gitClones').get(row.cloneId), worktree: row, audience: 'branch', includeActor: true, detail: { recheck_required: true, withdrawn_requests: live.map(request => request.id) } });
+    }
+    for (const row of expired) {
+      await this.updateRows('gitMergeRequests', [row.id], { verdict: 'expired', completedAt: now, updatedAt: now,
+        reason: 'Lease expired: it was never released with git_release.' });
+      // The holder may still be merging: it has to learn that its lease is gone.
+      await this.notify(db, { kind: 'lease_expired', clone: snapshot.table('gitClones').get(row.cloneId), worktree: snapshot.table('gitWorktrees').get(row.worktreeId), requestId: row.id, targetBranch: row.targetBranch, audience: 'branch', includeActor: true, detail: { recheck_required: true } });
+      this.publish(db, 'lease', row.cloneId);
+    }
     await this.archiveClones(db, archive, now);
-    if (abandoned.length > 0) {
-      await this.updateRows(db, 'gitWorktrees', abandoned.map((row) => row.id), { status: 'abandoned', releasedAt: now, updatedAt: now });
-    }
-    if (timedOut.length > 0) {
-      await this.updateRows(db, 'gitWorktrees', timedOut.map((row) => row.id), { status: 'expired', releasedAt: now, updatedAt: now });
-    }
-
-    if (orphaned.length > 0) {
-      await this.updateRows(db, 'gitMergeRequests', orphaned.map((row) => row.id), {
-          verdict: 'expired',
-          completedAt: now,
-          reason: 'Lease reclaimed: the holding agent is no longer registered in this clone.',
-          updatedAt: now,
-        });
-    }
-    if (staleLeases.length > 0) {
-      await this.updateRows(db, 'gitMergeRequests', staleLeases.map((row) => row.id), {
-          verdict: 'expired',
-          completedAt: now,
-          reason: 'Lease expired: it was never renewed with git_merge_status and never released.',
-          updatedAt: now,
-        });
-    }
-    for (const worktree of [...abandoned, ...timedOut]) {
-      const [clone] = (this.rows(db, 'gitClones')?.filter(row => row.id === worktree.cloneId) ?? await db.select().from(gitClones).where(eq(gitClones.id, worktree.cloneId)));
-      this.publish(db, 'expiry', worktree.cloneId);
-      await this.notify(db, { kind: abandoned.includes(worktree) ? 'registration_abandoned' : 'registration_expired', clone, worktree, audience: 'branch', includeActor: true, detail: { recheck_required: true } });
-    }
-    for (const request of [...orphaned, ...staleLeases]) {
-      const [clone] = (this.rows(db, 'gitClones')?.filter(row => row.id === request.cloneId) ?? await db.select().from(gitClones).where(eq(gitClones.id, request.cloneId)));
-      const [worktree] = (this.rows(db, 'gitWorktrees')?.filter(row => row.id === request.worktreeId) ?? await db.select().from(gitWorktrees).where(eq(gitWorktrees.id, request.worktreeId)));
-      this.publish(db, 'expiry', request.cloneId);
-      await this.notify(db, { kind: 'lease_expired', clone, worktree, targetBranch: request.targetBranch, requestId: request.id, audience: 'branch', includeActor: true, detail: { recheck_required: true } });
-    }
-    return changed;
+    return Boolean(uncertain.length || recovered.length || expired.length || archive.length);
   }
 
   private get cloneArchiveDays(): number {
     const days = this.deps.cloneArchiveDays;
     return days !== undefined && Number.isFinite(days) && days >= 1 ? days : CLONE_ARCHIVE_DEFAULT_DAYS;
-  }
-
-  /**
-   * SQL counterpart of the owner-state scan: only clones last registered
-   * before the cutoff can qualify, so the per-clone reads stay bounded by the
-   * dormant set rather than the whole history. Rows are locked when applying,
-   * like every other row this sweep rewrites.
-   */
-  private async legacyArchivableClones(db: GitDirectorDb, now: string, lock: boolean): Promise<GitClone[]> {
-    const cutoff = new Date(Date.parse(now) - this.cloneArchiveDays * 86_400_000).toISOString();
-    const query = db.select().from(gitClones).where(and(isNull(gitClones.archivedAt), lt(gitClones.lastSeenAt, cutoff)));
-    const candidates = await (lock ? query.for('update') : query);
-    if (candidates.length === 0) return [];
-    const ids = candidates.map((row) => row.id);
-    const [worktrees, requests] = await Promise.all([
-      db.select({ cloneId: gitWorktrees.cloneId, status: gitWorktrees.status, heartbeatAt: gitWorktrees.heartbeatAt, releasedAt: gitWorktrees.releasedAt, updatedAt: gitWorktrees.updatedAt })
-        .from(gitWorktrees).where(inArray(gitWorktrees.cloneId, ids)),
-      db.select({ cloneId: gitMergeRequests.cloneId, completedAt: gitMergeRequests.completedAt, updatedAt: gitMergeRequests.updatedAt })
-        .from(gitMergeRequests).where(inArray(gitMergeRequests.cloneId, ids)),
-    ]);
-    return archivableClones(candidates, worktrees, requests, now, this.cloneArchiveDays);
   }
 
   /**
@@ -1026,7 +881,7 @@ export class GitDirectorService {
    */
   private async archiveClones(db: GitDirectorDb, clones: readonly GitClone[], now: string): Promise<void> {
     for (const clone of clones) {
-      await this.updateRows(db, 'gitClones', [clone.id], { archivedAt: now, updatedAt: now });
+      await this.updateRows('gitClones', [clone.id], { archivedAt: now, updatedAt: now });
       this.publish(db, 'archive', clone.id);
     }
   }
@@ -1034,73 +889,9 @@ export class GitDirectorService {
   /** A returning agent is evidence the clone is in use again. */
   private async reviveClone(tx: GitDirectorDb, clone: GitClone, now: string): Promise<GitClone> {
     if (!clone.archivedAt) return clone;
-    await this.updateRows(tx, 'gitClones', [clone.id], { archivedAt: null, lastSeenAt: now, updatedAt: now });
+    await this.updateRows('gitClones', [clone.id], { archivedAt: null, lastSeenAt: now, updatedAt: now });
     this.publish(tx, 'clone', clone.id);
     return { ...clone, archivedAt: null, lastSeenAt: now, updatedAt: now };
-  }
-
-  /**
-   * Which of these bound addresses no longer have a live agent behind them.
-   *
-   * This asks the fleet's own liveness rather than adding a heartbeat the
-   * Director would have to keep accurate on its own — but it asks the *derived*
-   * answer, not the stored one. `readiness` alone said a peer was alive for as
-   * long as its row survived, because for a session that never calls
-   * `agent_listen` the column is written once at registration and not again
-   * until finish. A crashed agent therefore held a shared branch until its
-   * binding was reaped on `bridge_expires_at` — 900s, restamped every 15s, so
-   * roughly a quarter hour. Deriving from the session heartbeat reclaims it
-   * inside one freshness window instead.
-   *
-   * Failing open is deliberate: if the Agent Messaging tables cannot be read —
-   * a box mid-deploy, the module never installed — no address is reported dead
-   * and every registration falls back to its TTL. Guessing "dead" on a failed
-   * read would evict live agents wholesale.
-   */
-  private async deadAddressIds(db: GitDirectorDb, ids: readonly string[], now: string): Promise<Set<string> | null> {
-    const unique = [...new Set(ids)];
-    if (unique.length === 0) return new Set();
-    try {
-      const rows = await db
-        .select({
-          id: agentBusAddresses.id,
-          currentSessionId: agentBusAddresses.currentSessionId,
-          bindingGeneration: agentBusAddresses.bindingGeneration,
-          lastUpstreamSessionId: agentBusAddresses.lastUpstreamSessionId,
-          receiveHeartbeatAt: agentBusAddresses.receiveHeartbeatAt,
-          enabled: agentBusAddresses.enabled,
-          archivedAt: agentBusAddresses.archivedAt,
-          readiness: agentBusAddresses.readiness,
-          // Left, not inner: a reaped binding has no session row, and that
-          // absence is the answer rather than a reason to drop the address.
-          session: { heartbeatAt: agentSessions.heartbeatAt, endedAt: agentSessions.endedAt, workspace: agentSessions.workspace },
-        })
-        .from(agentBusAddresses)
-        .leftJoin(agentSessions, eq(agentSessions.id, agentBusAddresses.currentSessionId))
-        .where(inArray(agentBusAddresses.id, unique))
-        .limit(Math.max(unique.length, 1));
-      const known = new Map(rows.map((row) => [row.id, row]));
-      // From the sweep's own clock, not wall time: `sweepExpired` is driven by
-      // an injectable `now`, and a freshness window that ignored it would make
-      // this branch untestable at the exact boundary it exists to enforce.
-      const freshAfter = isoOffsetSeconds(
-        -(this.deps.freshSeconds ?? AGENT_PRESENCE_FRESH_SECONDS),
-        parseIso(now) ?? new Date(),
-      );
-      const dead = new Set<string>();
-      for (const id of unique) {
-        const row = known.get(id);
-        // An id we bound and can no longer find has been purged; that is gone too.
-        if (!row) {
-          dead.add(id);
-          continue;
-        }
-        if (!isPresent(deriveAddressPresence(row, row.session, freshAfter))) dead.add(id);
-      }
-      return dead;
-    } catch {
-      return null;
-    }
   }
 
   // ── registration ──────────────────────────────────────────────────────────
@@ -1142,14 +933,12 @@ export class GitDirectorService {
     const engineRaw = optionalString(args, 'engine', 16);
     const engine = isEngine(engineRaw) ? engineRaw : null;
 
-    const worktreeHash = sha256(worktreePath);
+    const worktreeHash = sha256Hex(worktreePath);
     const remoteKey = normalizeRemote(remoteUrl);
 
     return await this.transaction(async (tx) => {
       await lockClaimGate(tx);
       await this.sweepExpired(tx, now);
-      // Serialize path reassignment across different clones on the same host.
-      if (!this.snapshot(tx)) await tx.select({ id: hosts.id }).from(hosts).where(eq(hosts.id, host.id)).for('update');
 
       // A refresh may omit clone_dir. Preserve the existing canonical mapping;
       // the server cannot discover a remote checkout's common directory itself.
@@ -1157,42 +946,35 @@ export class GitDirectorService {
       // falling back to worktree_path would mint a second clone beside it.
       if (args.clone_dir === undefined) {
         const view = this.snapshot(tx);
-        const mappings = view ? view.table('gitWorktrees').all().filter(row => row.hostId === host.id && row.worktreeHash === worktreeHash && row.status !== 'superseded').flatMap(row => { const clone = view.table('gitClones').get(row.cloneId); return clone ? [{clone}] : []; }) : await tx.select({ clone: gitClones }).from(gitWorktrees)
-          .innerJoin(gitClones, eq(gitWorktrees.cloneId, gitClones.id))
-          .where(and(eq(gitWorktrees.hostId, host.id), eq(gitWorktrees.worktreeHash, worktreeHash),
-            ne(gitWorktrees.status, 'superseded')));
+        const mappings = view.table('gitWorktrees').all().filter(row => row.hostId === host.id && row.worktreeHash === worktreeHash && row.status !== 'superseded').flatMap(row => { const clone = view.table('gitClones').get(row.cloneId); return clone ? [{clone}] : []; });
         const dirs = [...new Set(mappings.map((r) => r.clone.cloneDir))];
         if (dirs.length > 1) throw new ConflictError('Multiple clone mappings exist; pass the absolute clone_dir from git rev-parse --git-common-dir', 'git_director_worktree_ambiguous');
         if (dirs[0]) cloneDir = dirs[0];
       }
       const address: RegistrationAddress | null = provenance
         ? remoteAddress((await remoteGitOwner(tx, provenance, this.snapshot(tx))).session)
-        : await this.resolveAddress(tx, host, requestedUsername, engine, worktreePath, now, {
+        : await this.resolveAddress(tx, host, requestedUsername, engine, worktreePath, {
             cloneDir: args.clone_dir === undefined ? null : cloneDir,
             branch,
           });
       const linkedRoot = address?.linkedRoot;
       const { clone, unarchived } = await this.upsertCloneLocked(tx, {
         host,
-        cloneKey: sha256(cloneDir),
+        cloneKey: sha256Hex(cloneDir),
         cloneDir,
         repoRoot: linkedRoot ?? repoRoot,
         preserveRepoRoot: Boolean(linkedRoot),
         remoteUrl,
-        remoteKey: remoteKey ? sha256(remoteKey) : null,
+        remoteKey: remoteKey ? sha256Hex(remoteKey) : null,
         now,
       });
 
       const registrations = (
-        this.rows(tx, 'gitWorktrees') ?? await tx
-          .select()
-          .from(gitWorktrees)
-          .where(and(eq(gitWorktrees.hostId, host.id), eq(gitWorktrees.worktreeHash, worktreeHash)))
-          .for('update')
+        this.rows(tx, 'gitWorktrees')
       ).filter((row) => row.hostId === host.id && row.worktreeHash === worktreeHash);
       const superseded = registrations.filter((row) => row.cloneId !== clone.id && row.status !== 'superseded');
       for (const row of superseded) {
-        if (this.snapshot(tx) && ['active','uncertain'].includes(row.status)) throw new ConflictError('Existing clone mapping retains exclusion; unregister it explicitly first', 'git_director_owner_uncertain');
+        if (['active','uncertain'].includes(row.status)) throw new ConflictError('Existing clone mapping retains exclusion; unregister it explicitly first', 'git_director_owner_uncertain');
         if (await this.liveLeaseForWorktree(tx, row.id, now)) {
           throw new ConflictError(
             'This path is registered under another clone with a live merge lease; release that lease first.',
@@ -1204,53 +986,30 @@ export class GitDirectorService {
       for (const row of superseded) {
         const pending = await this.liveRequestsForWorktree(tx, row.id, now);
         if (pending.length)
-          await this.updateRows(tx, 'gitMergeRequests', pending.map((request) => request.id), { verdict: 'withdrawn', reason: 'Withdrawn by git_release or superseding registration; merge outcome is unknown.', completedAt: now, updatedAt: now });
-        await this.updateRows(tx, 'gitWorktrees', [row.id], { status: 'superseded', releasedAt: now, updatedAt: now });
+          await this.updateRows('gitMergeRequests', pending.map((request) => request.id), { verdict: 'withdrawn', reason: 'Withdrawn by git_release or superseding registration; merge outcome is unknown.', completedAt: now, updatedAt: now });
+        await this.updateRows('gitWorktrees', [row.id], { status: 'superseded', releasedAt: now, updatedAt: now });
         supersededRegistrations.push({ worktree_id: row.id, withdrawn_request_ids: pending.map(r => r.id) });
         this.publish(tx, 'worktree', row.cloneId);
-        const previousClone = this.snapshot(tx) ? this.snapshot(tx)!.table('gitClones').get(row.cloneId) : (await tx.select().from(gitClones).where(eq(gitClones.id,row.cloneId)))[0];
+        const previousClone = this.snapshot(tx).table('gitClones').get(row.cloneId);
         await this.notify(tx, { kind: 'registration_superseded', clone: previousClone, worktree: row, audience: 'branch', includeActor: true, detail: { withdrawn_requests: pending.map(r => r.id) } });
       }
 
       const username = requestedUsername ?? address?.username ?? 'unknown';
       const owner = ownerRuntimeFor(tx), state = this.snapshot(tx);
-      const session = address ? state?.sessions.get(address.sessionId) : undefined;
-      const attachment = owner && session ? nativeClaimAttachment(owner, session) : undefined;
+      const session = address ? state.sessions.get(address.sessionId) : undefined;
+      const attachment = session ? nativeClaimAttachment(owner, session) : undefined;
       const existing = (
-        this.rows(tx, 'gitWorktrees') ?? await tx
-          .select()
-          .from(gitWorktrees)
-          .where(and(eq(gitWorktrees.cloneId, clone.id), eq(gitWorktrees.worktreeHash, worktreeHash)))
-          .limit(1)
-          .for('update')
+        this.rows(tx, 'gitWorktrees')
       ).find((row) => row.cloneId === clone.id && row.worktreeHash === worktreeHash);
 
-      if (owner && existing?.ownershipMode === 'timed' && ['active','uncertain'].includes(existing.status)) {
-        if (!session || existing.agentSessionId !== session.id || existing.agentBindingGeneration !== session.bindingGeneration ||
-            !['active', 'uncertain'].includes(existing.status) ||
-            (existing.status === 'uncertain' && !['owner_restart', 'disconnected'].includes(existing.uncertaintyReason ?? ''))) {
-          throw new ConflictError('Only the captured pre-cutover owner may report this registration', 'git_director_owner_uncertain');
-        }
-        this.requireRegistrationProof(existing);
-        const patch = { branch: branch ?? existing.branch, headSha: headSha ?? existing.headSha,
-          headObservedAt: headSha ? now : existing.headObservedAt, status: 'active', uncertaintyReason: null };
-        if (patch.branch !== existing.branch || patch.headSha !== existing.headSha || existing.status !== 'active') {
-          await this.updateRows(tx, 'gitWorktrees', [existing.id], { ...patch, updatedAt: now });
-          this.publish(tx, 'worktree', clone.id);
-        }
-        return { registered: true, ...(unarchived ? { clone_unarchived: true } : {}), superseded_registrations: supersededRegistrations, rebound: false,
-          clone: this.cloneWire(clone,host), worktree_id: existing.id, worktree_path: worktreePath,
-          ...bindingWire(address), expires_at: this.registrationExpiresAt(existing), ownership_mode: 'timed',
-          presence_source: 'legacy_drain', peers: await this.peerWire(tx,clone.id,existing.id,now) };
-      }
-      if (owner && (!session || !attachment)) throw nativeRegistrationRequired('A current native instance attachment is required for registration');
-      if (owner && session && attachment) this.ownedContext.getStore()!.checks.push(snapshot => { const current=snapshot.sessions.get(session.id); if (!current || current.endedAt || current.bindingGeneration!==session.bindingGeneration || !nativeClaimAttachment(owner,current,attachment.scope.native_instance_id)) throw new ConflictError('Native instance disconnected before registration commit','git_director_owner_uncertain'); });
-      const ownership = owner ? { ownershipMode: 'connection', nativeInstanceId: attachment!.scope.native_instance_id!, uncertaintyReason: null } : {};
+      if ((!session || !attachment)) throw nativeRegistrationRequired('A current native instance attachment is required for registration');
+      if (session && attachment) this.command().checks.push(snapshot => { const current=snapshot.sessions.get(session.id); if (!current || current.endedAt || current.bindingGeneration!==session.bindingGeneration || !nativeClaimAttachment(owner,current,attachment.scope.native_instance_id)) throw new ConflictError('Native instance disconnected before registration commit','git_director_owner_uncertain'); });
+      const ownership = { ownershipMode: 'connection', nativeInstanceId: attachment!.scope.native_instance_id!, uncertaintyReason: null };
 
       const expiresAt = isoOffsetSeconds(REGISTRATION_TTL_SECONDS, new Date(now));
       if (!existing) {
         const id = randomUUID();
-        await this.insertRow(tx, 'gitWorktrees', {
+        await this.insertRow('gitWorktrees', {
           id,
           ...ownership,
           cloneId: clone.id,
@@ -1285,23 +1044,23 @@ export class GitDirectorService {
           worktree_id: id,
           worktree_path: worktreePath,
           ...bindingWire(address),
-          expires_at: owner ? null : expiresAt, ownership_mode: owner ? 'connection' : 'timed', presence_source: 'connection',
-          peers: await this.peerWire(tx, clone.id, id, now),
+          expires_at: null, ownership_mode: 'connection', presence_source: 'connection',
+          peers: await this.peerWire(tx, clone.id, id),
         };
       }
 
-      const resume = owner && state && session && existing?.ownershipMode === 'connection' &&
+      const resume = session && existing?.ownershipMode === 'connection' &&
         existing.status === 'uncertain' && existing.agentSessionId && existing.agentBindingGeneration !== null && existing.nativeInstanceId &&
         ['owner_restart','disconnected'].includes(existing.uncertaintyReason ?? '') &&
         resumedNativeAttachment(owner,state,existing.agentSessionId,existing.agentBindingGeneration,session);
       if (resume && owner && session && existing?.agentSessionId && existing.agentBindingGeneration !== null) {
         const previousId = existing.agentSessionId, previousGeneration = existing.agentBindingGeneration;
-        this.ownedContext.getStore()!.checks.push(snapshot => {
+        this.command().checks.push(snapshot => {
           if (!resumedNativeAttachment(owner,snapshot,previousId,previousGeneration,session))
             throw new ConflictError('Native continuation proof changed','git_director_owner_uncertain');
         });
       }
-      if (owner && existing && ['active','uncertain'].includes(existing.status) && !resume && (existing.agentSessionId !== session!.id || existing.agentBindingGeneration !== session!.bindingGeneration || existing.nativeInstanceId !== attachment!.scope.native_instance_id)) throw new ConflictError('Existing registration retains exclusion until its original owner releases it.' + GIT_RECOVERY_GUIDANCE, 'git_director_owner_uncertain');
+      if (existing && ['active','uncertain'].includes(existing.status) && !resume && (existing.agentSessionId !== session!.id || existing.agentBindingGeneration !== session!.bindingGeneration || existing.nativeInstanceId !== attachment!.scope.native_instance_id)) throw new ConflictError('Existing registration retains exclusion until its original owner releases it.' + GIT_RECOVERY_GUIDANCE, 'git_director_owner_uncertain');
       const rebound =
         existing.username !== username ||
         (address?.id ?? null) !== (existing.agentBusAddressId ?? null) ||
@@ -1319,8 +1078,8 @@ export class GitDirectorService {
       }
 
       const reboundRequests = rebound ? await this.liveRequestsForWorktree(tx, existing.id, now) : [];
-      if (reboundRequests.length) await this.updateRows(tx, 'gitMergeRequests', reboundRequests.map(r => r.id), { verdict: 'withdrawn', reason: 'Withdrawn: registration owner binding changed.', completedAt: now, updatedAt: now });
-      await this.updateRows(tx, 'gitWorktrees', [existing.id], {
+      if (reboundRequests.length) await this.updateRows('gitMergeRequests', reboundRequests.map(r => r.id), { verdict: 'withdrawn', reason: 'Withdrawn: registration owner binding changed.', completedAt: now, updatedAt: now });
+      await this.updateRows('gitWorktrees', [existing.id], {
           ...ownership,
           username,
           engine,
@@ -1338,7 +1097,7 @@ export class GitDirectorService {
           updatedAt: now,
         });
       this.publish(tx, 'worktree', clone.id);
-      if (resume) this.ownedContext.getStore()!.ctx.write(owned => persistAuditLog(owned, { hostId: host.id, engine, action: 'git_registration.resumed', details: JSON.stringify({ worktree_id: existing.id, previous_session_id: existing.agentSessionId, session_id: session!.id, withdrawn_request_ids: reboundRequests.map(r => r.id) }), createdAt: now }));
+      if (resume) this.command().ctx.write(owned => persistAuditLog(owned, { hostId: host.id, engine, action: 'git_registration.resumed', details: JSON.stringify({ worktree_id: existing.id, previous_session_id: existing.agentSessionId, session_id: session!.id, withdrawn_request_ids: reboundRequests.map(r => r.id) }), createdAt: now }));
       if (rebound) await this.notify(tx, { kind: 'registration_rebound', clone, worktree: existing, audience: 'owners', includeActor: true, detail: { withdrawn_request_ids: reboundRequests.map(r => r.id) } });
       return {
         registered: true, ...(unarchived ? { clone_unarchived: true } : {}),
@@ -1349,8 +1108,8 @@ export class GitDirectorService {
         worktree_id: existing.id,
         worktree_path: worktreePath,
         ...bindingWire(address),
-        expires_at: owner ? null : expiresAt, ownership_mode: owner ? 'connection' : 'timed', presence_source: 'connection',
-        peers: await this.peerWire(tx, clone.id, existing.id, now),
+        expires_at: null, ownership_mode: 'connection', presence_source: 'connection',
+        peers: await this.peerWire(tx, clone.id, existing.id),
       };
     });
   }
@@ -1371,28 +1130,27 @@ export class GitDirectorService {
       await lockClaimGate(tx);
       await this.sweepExpired(tx, now);
       const { clone, worktree } = await this.requireWorktree(tx, host, worktreePath, now);
-      const expiresAt = isoOffsetSeconds(REGISTRATION_TTL_SECONDS, new Date(now));
       // requireWorktree proved the exact owning session (the same proof a
       // same-session git_register needs), so join restores an uncertain row —
       // status AND reason together, never "active (owner_restart)" — and says so.
       const restored = worktree.status !== 'active'
         ? { status: worktree.status, uncertainty_reason: worktree.uncertaintyReason ?? null } : null;
-      await this.updateRows(tx, 'gitWorktrees', [worktree.id], {
+      await this.updateRows('gitWorktrees', [worktree.id], {
           task: task ?? worktree.task,
           targetBranch: targetBranch ?? worktree.targetBranch,
           declaredPaths: paths ?? worktree.declaredPaths,
           status: 'active',
           uncertaintyReason: null,
-          ...(this.snapshot(tx) ? {} : { heartbeatAt: now, expiresAt }),
+          ...({}),
           updatedAt: now,
         });
       this.publish(tx, 'worktree', clone.id);
       const previousPaths = declaredPaths(worktree.declaredPaths, worktree.worktreePath).sort();
       const nextPaths = [...(paths ?? previousPaths)].sort();
       const nextTarget = targetBranch ?? worktree.targetBranch;
-      const { peerOverlap, stalePeerOverlap, ownOverlap } = splitPeerDeclarationOverlap(nextPaths, await this.livePeerDeclarations(tx, clone.id, [worktree.id], nextTarget ?? '', now, worktree.agentSessionId));
+      const { peerOverlap, stalePeerOverlap, ownOverlap } = splitPeerDeclarationOverlap(nextPaths, await this.livePeerDeclarations(tx, clone.id, [worktree.id], nextTarget ?? '', worktree.agentSessionId));
       if (nextTarget !== worktree.targetBranch || JSON.stringify(nextPaths) !== JSON.stringify(previousPaths)) {
-        const previousOverlap = splitPeerDeclarationOverlap(previousPaths, await this.livePeerDeclarations(tx, clone.id, [worktree.id], worktree.targetBranch ?? '', now, worktree.agentSessionId)).peerOverlap;
+        const previousOverlap = splitPeerDeclarationOverlap(previousPaths, await this.livePeerDeclarations(tx, clone.id, [worktree.id], worktree.targetBranch ?? '', worktree.agentSessionId)).peerOverlap;
         await this.notify(tx, { kind: 'work_scope_changed', clone, worktree, targetBranch: nextTarget, previousTargetBranch: worktree.targetBranch, audience: 'repository', detail: { previous_paths: previousPaths, paths: nextPaths, previous_peer_overlap: previousOverlap, peer_overlap: peerOverlap } });
       }
       return {
@@ -1406,8 +1164,8 @@ export class GitDirectorService {
         task: task ?? worktree.task,
         target_branch: targetBranch ?? worktree.targetBranch,
         declared_paths: paths ?? declaredPaths(worktree.declaredPaths, worktree.worktreePath),
-        expires_at: this.snapshot(tx) ? this.registrationExpiresAt(worktree) : expiresAt,
-        peers: await this.peerWire(tx, clone.id, worktree.id, now),
+        expires_at: null,
+        peers: await this.peerWire(tx, clone.id, worktree.id),
       };
     });
   }
@@ -1440,14 +1198,14 @@ export class GitDirectorService {
     // lose a race with the reaper it is meant to outrun. Any scope: an agent
     // asking a fleet-wide question is no less present than one asking about its
     // own clone.
-    if (worktreePath && (!this.snapshot() || reportedHead || reportedBranch)) {
+    if (worktreePath && (reportedHead || reportedBranch)) {
       const normalized = normalizePath(worktreePath);
       try {
         await this.transaction(async (tx) => {
       await lockClaimGate(tx);
           const { clone, worktree } = await this.requireWorktree(tx, host, normalized, now);
           if (reportedHead || reportedBranch) {
-            await this.updateRows(tx, 'gitWorktrees', [worktree.id], {
+            await this.updateRows('gitWorktrees', [worktree.id], {
                 ...(reportedHead ? { headSha: reportedHead, headObservedAt: now } : {}),
                 ...(reportedBranch ? { branch: reportedBranch } : {}),
                 updatedAt: now,
@@ -1465,8 +1223,8 @@ export class GitDirectorService {
 
     await this.sweepForRead(now);
 
-    const allClones = this.rows(this.deps.db, 'gitClones') ?? await this.deps.db.select().from(gitClones);
-    const hostRows = this.snapshot()?.hosts.all() ?? await this.deps.db.select({ id: hosts.id, fqdn: hosts.fqdn }).from(hosts);
+    const allClones = this.rows(this.deps.db, 'gitClones');
+    const hostRows = this.snapshot().hosts.all();
     const fqdnById = new Map(hostRows.map((row) => [row.id, row.fqdn]));
 
     let clones = [...allClones];
@@ -1485,7 +1243,7 @@ export class GitDirectorService {
     const remoteFilter = optionalString(args, 'remote_url');
     if (remoteFilter) {
       const normalized = normalizeRemote(remoteFilter);
-      const key = normalized ? sha256(normalized) : null;
+      const key = normalized ? sha256Hex(normalized) : null;
       clones = clones.filter((row) => row.remoteKey !== null && row.remoteKey === key);
     }
     const cloneDirFilter = optionalString(args, 'clone_dir');
@@ -1528,9 +1286,9 @@ export class GitDirectorService {
     if (scope !== 'clone' && args.include_idle !== true) {
       const recent = new Date(Date.parse(now) - IDLE_RECENT_RELEASE_MS).toISOString();
       const busy = new Set([
-        ...(this.rows(this.deps.db, 'gitWorktrees') ?? await this.deps.db.select({ cloneId: gitWorktrees.cloneId, status: gitWorktrees.status, releasedAt: gitWorktrees.releasedAt }).from(gitWorktrees).where(or(inArray(gitWorktrees.status, ['active', 'uncertain']), gte(gitWorktrees.releasedAt, recent))))
+        ...(this.rows(this.deps.db, 'gitWorktrees'))
           .filter((row) => row.status === 'active' || row.status === 'uncertain' || (row.releasedAt ?? '') >= recent).map((row) => row.cloneId),
-        ...(this.rows(this.deps.db, 'gitMergeRequests') ?? await this.deps.db.select({ cloneId: gitMergeRequests.cloneId, verdict: gitMergeRequests.verdict, completedAt: gitMergeRequests.completedAt }).from(gitMergeRequests).where(and(eq(gitMergeRequests.verdict, 'allow'), isNull(gitMergeRequests.completedAt))))
+        ...(this.rows(this.deps.db, 'gitMergeRequests'))
           .filter((row) => row.verdict === 'allow' && !row.completedAt).map((row) => row.cloneId),
       ]);
       // Asking for archived clones is asking for idle ones: they are idle by definition.
@@ -1545,7 +1303,7 @@ export class GitDirectorService {
       const entry = {
         ...this.cloneWire(clone, null),
         fqdn: fqdnById.get(clone.hostId) ?? null,
-        worktrees: await this.worktreeWire(this.deps.db, clone.id, now),
+        worktrees: await this.worktreeWire(this.deps.db, clone.id),
         leases: await this.leaseWire(this.deps.db, clone.id, now),
         stale: await this.staleWire(this.deps.db, clone.id, now),
       };
@@ -1635,25 +1393,16 @@ export class GitDirectorService {
         return { request: observedRequest, replayed: true as const, brief: null };
       const { clone, worktree } = await this.requireWorktree(tx, host, worktreePath, now);
       // Before the claim guard: its refusal would otherwise mask this cause.
-      if (this.snapshot(tx) && worktree.status !== 'active') throw registrationNotActive(worktree);
+      if (worktree.status !== 'active') throw registrationNotActive(worktree);
       await guardGitMutation(tx, clone, worktree, targetBranch, changedPaths, this.snapshot(tx));
-      if (this.snapshot(tx)) this.requireRegistrationProof(worktree);
+      this.requireRegistrationProof(worktree);
 
       // Skipped when re-deciding: the row we are about to update carries this
       // very `client_request_id`, so the retry guard would find itself and
       // short-circuit into "replayed" — a poll that could never change its own
       // verdict.
       let replay = updateRequestId !== null ? undefined : (
-        this.rows(tx, 'gitMergeRequests') ?? await tx
-          .select()
-          .from(gitMergeRequests)
-          .where(
-            and(
-              eq(gitMergeRequests.worktreeId, worktree.id),
-              eq(gitMergeRequests.clientRequestId, clientRequestId),
-            ),
-          )
-          .limit(1)
+        this.rows(tx, 'gitMergeRequests')
       ).find(
         (row) => row.worktreeId === worktree.id && row.clientRequestId === clientRequestId,
       );
@@ -1663,15 +1412,10 @@ export class GitDirectorService {
         return { clone, worktree, request: replay, replayed: true as const, brief: null as MergeBrief | null };
       }
 
-      // Lock the clone row: this is what makes the lease exclusive. MySQL has no
-      // partial unique index, and this codebase uses row locks rather than
-      // advisory locks everywhere else.
-      if (!this.snapshot(tx)) await tx.select().from(gitClones).where(eq(gitClones.id, clone.id)).limit(1).for('update');
-
       const holderRow = await this.liveLeaseForClone(tx, clone.id, targetBranch, now);
       const queued = await this.queuedForClone(tx, clone.id, targetBranch, now, updateRequestId);
       const holderWorktree = holderRow
-        ? ((this.rows(tx, 'gitWorktrees')?.filter(row => row.id === holderRow.worktreeId) ?? await tx.select().from(gitWorktrees).where(eq(gitWorktrees.id, holderRow.worktreeId)).limit(1))).find(
+        ? ((this.rows(tx, 'gitWorktrees').filter(row => row.id === holderRow.worktreeId))).find(
             (row) => row.id === holderRow.worktreeId,
           ) ?? null
         : null;
@@ -1732,29 +1476,26 @@ export class GitDirectorService {
     return await this.transaction(async (tx) => {
       await lockClaimGate(tx);
       const now2 = this.now();
-      const [clone] = (this.rows(tx, 'gitClones')?.filter(row => row.id === decision.clone.id) ?? await tx.select().from(gitClones).where(eq(gitClones.id, decision.clone.id)).limit(1).for('update'));
+      const [clone] = (this.rows(tx, 'gitClones').filter(row => row.id === decision.clone.id));
       if (!clone || clone.archivedAt || clone.hostId !== host.id || clone.cloneDir !== decision.clone.cloneDir)
         throw new ConflictError('Clone changed while the merge was being judged', 'git_director_clone_changed');
       const existing = updateRequestId === null
-        ? (this.rows(tx, 'gitMergeRequests') ?? await tx.select().from(gitMergeRequests).where(and(
-          eq(gitMergeRequests.worktreeId, decision.worktree.id),
-          eq(gitMergeRequests.clientRequestId, clientRequestId),
-        )).limit(1)).find((row) => row.worktreeId === decision.worktree.id && row.clientRequestId === clientRequestId) ?? null
+        ? (this.rows(tx, 'gitMergeRequests')).find((row) => row.worktreeId === decision.worktree.id && row.clientRequestId === clientRequestId) ?? null
         : await this.requireRequest(tx, updateRequestId, host);
       // The arbiter ran without locks. Never overwrite a newer decision (even
       // a nonterminal operator allow/wait), or renew a retried grant by accident.
       if (existing && updateRequestId !== null && JSON.stringify(existing) !== JSON.stringify(decision.observedRequest)) {
         return this.requestWire(existing, { replayed: true }, tx);
       }
-      const [worktree] = (this.rows(tx, 'gitWorktrees')?.filter(row => row.id === decision.worktree.id) ?? await tx.select().from(gitWorktrees).where(eq(gitWorktrees.id, decision.worktree.id)));
+      const [worktree] = (this.rows(tx, 'gitWorktrees').filter(row => row.id === decision.worktree.id));
       // Name what moved: callers otherwise guess (often "stale HEAD", which is
       // not compared here at all) and retry blind.
       const changed: Array<[string, string]> = !worktree ? [['registration', 'registration removed']] : [
         ...(worktree.status !== 'active' ? [['status', `status ${worktree.status}${worktree.uncertaintyReason ? ` (${worktree.uncertaintyReason})` : ''}`] as [string, string]] : []),
         ...(worktree.cloneId !== clone.id ? [['clone', 'clone mapping'] as [string, string]] : []),
         ...(worktree.worktreePath !== worktreePath ? [['worktree_path', 'worktree_path'] as [string, string]] : []),
-        ...((this.snapshot(tx) ? !this.registrationProof(worktree) : !(Date.parse(worktree.expiresAt) > Date.parse(now2)))
-          ? [[this.snapshot(tx) ? 'ownership_proof' : 'expires_at', this.snapshot(tx) ? 'native ownership proof lost' : 'registration expired'] as [string, string]] : []),
+        ...((!this.registrationProof(worktree))
+          ? [['ownership_proof', 'native ownership proof lost'] as [string, string]] : []),
         ...(worktree.username !== decision.worktree.username || worktree.engine !== decision.worktree.engine ||
           worktree.agentBusAddressId !== decision.worktree.agentBusAddressId ||
           worktree.agentSessionId !== decision.worktree.agentSessionId ||
@@ -1769,7 +1510,7 @@ export class GitDirectorService {
           { changed: changed.map(([field]) => field) },
         );
       await guardGitMutation(tx, clone, worktree, targetBranch, changedPaths, this.snapshot(tx));
-      if (this.snapshot(tx)) this.requireRegistrationProof(worktree);
+      this.requireRegistrationProof(worktree);
 
       if (existing && updateRequestId === null) {
         assertSameMerge(existing, worktreePath, input);
@@ -1780,7 +1521,7 @@ export class GitDirectorService {
       const holderRow = await this.liveLeaseForClone(tx, clone.id, targetBranch, now2);
       const queued = await this.queuedForClone(tx, clone.id, targetBranch, now2, updateRequestId);
       const holderWorktree = holderRow
-        ? ((this.rows(tx, 'gitWorktrees')?.filter(row => row.id === holderRow.worktreeId) ?? await tx.select().from(gitWorktrees).where(eq(gitWorktrees.id, holderRow.worktreeId)).limit(1))).find(
+        ? ((this.rows(tx, 'gitWorktrees').filter(row => row.id === holderRow.worktreeId))).find(
             (row) => row.id === holderRow.worktreeId,
           ) ?? null
         : null;
@@ -1796,7 +1537,7 @@ export class GitDirectorService {
       // coordinates with itself.
       const { peerOverlap, stalePeerOverlap, ownOverlap } = splitPeerDeclarationOverlap(
         changedPaths,
-        await this.livePeerDeclarations(tx, clone.id, [worktree.id, holderRow?.worktreeId ?? null], targetBranch, now2, worktree.agentSessionId),
+        await this.livePeerDeclarations(tx, clone.id, [worktree.id, holderRow?.worktreeId ?? null], targetBranch, worktree.agentSessionId),
       );
       const overlap = [...new Set([...holderOverlap, ...peerOverlap.flatMap((peer) => peer.paths)])].sort();
 
@@ -1850,7 +1591,7 @@ export class GitDirectorService {
         // Re-decide in place. `requestedAt` is deliberately preserved: it is when
         // the caller first asked, which is what queue order and "how long has
         // this been waiting" both depend on.
-        await this.updateRows(tx, 'gitMergeRequests', [updateRequestId], {
+        await this.updateRows('gitMergeRequests', [updateRequestId], {
             verdict: resolved.verdict,
             decidedBy: resolved.decidedBy,
             reason: resolved.reason,
@@ -1863,7 +1604,7 @@ export class GitDirectorService {
             completedAt: resolved.verdict === 'deny' ? now2 : null,
             updatedAt: now2,
           });
-        await this.updateRows(tx, 'gitWorktrees', [worktree.id], { heartbeatAt: now2, updatedAt: now2 });
+        await this.updateRows('gitWorktrees', [worktree.id], { heartbeatAt: now2, updatedAt: now2 });
         this.publish(tx, 'merge_request', clone.id);
         if (existing?.verdict !== resolved.verdict || existing?.holderWorktreeId !== (holderRow?.worktreeId ?? null) || JSON.stringify(readOverlap(existing?.overlap)) !== JSON.stringify(overlap)) await this.notify(tx, { kind: 'merge_decision_changed', clone, worktree, targetBranch, requestId: id, audience: 'branch', ownerWorktrees: holderWorktree ? [holderWorktree] : [], detail: { verdict: resolved.verdict, peer_overlap: peerOverlap } });
         return this.requestWire(row as unknown as GitMergeRequest, {
@@ -1876,7 +1617,7 @@ export class GitDirectorService {
         }, tx);
       }
       try {
-        await this.insertRow(tx, 'gitMergeRequests', row);
+        await this.insertRow('gitMergeRequests', row);
       } catch {
         // Lost the idempotency race with a concurrent retry: return theirs.
         const winner = (
@@ -1898,10 +1639,10 @@ export class GitDirectorService {
         throw new ConflictError('Merge request could not be recorded', 'git_director_conflict');
       }
 
-      await this.updateRows(tx, 'gitWorktrees', [worktree.id], { targetBranch, heartbeatAt: now2, updatedAt: now2 });
+      await this.updateRows('gitWorktrees', [worktree.id], { targetBranch, heartbeatAt: now2, updatedAt: now2 });
       this.publish(tx, 'merge_request', clone.id);
       const overlapIds = peerOverlap.map(peer => peer.worktree_id);
-      const overlappingPeers = overlapIds.length ? this.rows(tx, 'gitWorktrees')?.filter(row => overlapIds.includes(row.id)) ?? await tx.select().from(gitWorktrees).where(inArray(gitWorktrees.id, overlapIds)) : [];
+      const overlappingPeers = overlapIds.length ? this.rows(tx, 'gitWorktrees').filter(row => overlapIds.includes(row.id)) : [];
       await this.notify(tx, { kind: 'merge_requested', clone, worktree, targetBranch, requestId: id, audience: 'owners', ownerWorktrees: [...(holderWorktree ? [holderWorktree] : []), ...overlappingPeers], detail: { verdict: resolved.verdict, peer_overlap: peerOverlap } });
 
       return this.requestWire(row as unknown as GitMergeRequest, {
@@ -1926,87 +1667,31 @@ export class GitDirectorService {
     const requestId = requiredString(args, 'request_id', 36);
     const now = this.now();
 
-    if (this.snapshot()) {
-      await this.sweepForRead(now);
-      const request=await this.requireRequest(this.deps.db,requestId,host);
-      if (request.verdict === 'allow' && !request.completedAt) {
-        const snapshot = this.snapshot()!;
-        const worktree = snapshot.table('gitWorktrees').get(request.worktreeId);
-        const clone = snapshot.table('gitClones').get(request.cloneId);
-        if (!worktree || !clone) throw new ConflictError('Registration missing', 'git_director_owner_uncertain');
-        if (worktree.status !== 'active') throw registrationNotActive(worktree);
-        this.requireRegistrationProof(worktree);
-        await guardGitMutation(this.deps.db, clone, worktree, request.targetBranch, storedScope(request.changedPaths, worktree.worktreePath).paths, snapshot);
-      }
-      if(request.verdict!=='wait'||request.completedAt)return this.requestWire(request,{renewed:false});
-      const inputs=this.waitInputs(request);
-      if(this.evaluatedWaits.get(request)===inputs)return this.requestWire(request,{renewed:false});
-      const worktree=this.snapshot()!.table('gitWorktrees').get(request.worktreeId);
-      if(!worktree||!this.registrationProof(worktree))return this.requestWire(request,{renewed:false});
-      const result=await this.decideAndRecord({host,now,worktreePath:worktree.worktreePath,targetBranch:request.targetBranch,clientRequestId:request.clientRequestId,baseSha:request.baseSha,headSha:request.headSha,scope:mergeScope(request,worktree.worktreePath),updateRequestId:request.id});
-      const decided=this.snapshot()!.table('gitMergeRequests').get(request.id);
-      if(decided?.verdict==='wait'&&!decided.completedAt)this.evaluatedWaits.set(decided,this.waitInputs(decided));
-      return result;
+    await this.sweepForRead(now);
+    const request=await this.requireRequest(this.deps.db,requestId,host);
+    if (request.verdict === 'allow' && !request.completedAt) {
+      const snapshot = this.snapshot();
+      const worktree = snapshot.table('gitWorktrees').get(request.worktreeId);
+      const clone = snapshot.table('gitClones').get(request.cloneId);
+      if (!worktree || !clone) throw new ConflictError('Registration missing', 'git_director_owner_uncertain');
+      if (worktree.status !== 'active') throw registrationNotActive(worktree);
+      this.requireRegistrationProof(worktree);
+      await guardGitMutation(this.deps.db, clone, worktree, request.targetBranch, storedScope(request.changedPaths, worktree.worktreePath).paths, snapshot);
     }
-
-    const current = await this.transaction(async (tx) => {
-      await lockClaimGate(tx);
-      const polling = await this.requireRequest(tx, requestId, host);
-      if (!polling.completedAt && (polling.verdict === 'allow' || polling.verdict === 'wait')) {
-        // A status poll proves this holder is still working, just as git_list
-        // with a worktree path does. Refresh before sweeping the fallback TTL;
-        // never revive a released/replaced registration or an expired lease.
-        await tx
-          .update(gitWorktrees)
-          .set({
-            heartbeatAt: now,
-            expiresAt: isoOffsetSeconds(REGISTRATION_TTL_SECONDS, new Date(now)),
-            updatedAt: now,
-          })
-          .where(and(
-            eq(gitWorktrees.id, polling.worktreeId),
-            eq(gitWorktrees.hostId, host.id),
-            eq(gitWorktrees.status, 'active'),
-          ));
-      }
-      await this.sweepExpired(tx, now);
-      const request = await this.requireRequest(tx, requestId, host);
-      if (request.verdict === 'allow' && !request.completedAt) {
-        const [wt] = (this.rows(tx, 'gitWorktrees')?.filter(row => row.id === request.worktreeId) ?? await tx.select().from(gitWorktrees).where(eq(gitWorktrees.id, request.worktreeId)));
-        const [clone] = (this.rows(tx, 'gitClones')?.filter(row => row.id === request.cloneId) ?? await tx.select().from(gitClones).where(eq(gitClones.id, request.cloneId)));
-        if (wt && clone) await guardGitMutation(tx, clone, wt, request.targetBranch, storedScope(request.changedPaths, wt.worktreePath).paths);
-        const leaseExpiresAt = isoOffsetSeconds(LEASE_TTL_SECONDS, new Date(now));
-        await this.updateRows(tx, 'gitMergeRequests', [request.id], { leaseExpiresAt, renewedAt: now, updatedAt: now });
-        return { ...request, leaseExpiresAt, renewedAt: now, renewed: true };
-      }
-      return { ...request, renewed: false };
-    });
-
-    if (current.verdict !== 'wait') {
-      return this.requestWire(current as GitMergeRequest, { renewed: current.renewed });
-    }
-
+    if(request.verdict!=='wait'||request.completedAt)return this.requestWire(request,{renewed:false});
+    const inputs=this.waitInputs(request);
+    if(this.evaluatedWaits.get(request)===inputs)return this.requestWire(request,{renewed:false});
     // A waiting request re-runs the full decision against current state, and
     // writes the answer back onto the SAME row. Polling must not mint rows: the
     // caller's `request_id` would change underneath them, and each poll would
     // count as another queued contender — inflating the queue the arbiter is
     // shown the longer somebody waits.
-    const worktree = (
-      await this.deps.db.select().from(gitWorktrees).where(eq(gitWorktrees.id, current.worktreeId)).limit(1)
-    ).find((row) => row.id === current.worktreeId);
-    if (!worktree) throw new NotFoundError('Worktree is no longer registered', 'git_director_worktree_not_found');
-
-    return await this.decideAndRecord({
-      host,
-      now,
-      worktreePath: worktree.worktreePath,
-      targetBranch: current.targetBranch,
-      clientRequestId: current.clientRequestId,
-      baseSha: current.baseSha,
-      headSha: current.headSha,
-      scope: mergeScope(current, worktree.worktreePath),
-      updateRequestId: current.id,
-    });
+    const worktree=this.snapshot().table('gitWorktrees').get(request.worktreeId);
+    if(!worktree||!this.registrationProof(worktree))return this.requestWire(request,{renewed:false});
+    const result=await this.decideAndRecord({host,now,worktreePath:worktree.worktreePath,targetBranch:request.targetBranch,clientRequestId:request.clientRequestId,baseSha:request.baseSha,headSha:request.headSha,scope:mergeScope(request,worktree.worktreePath),updateRequestId:request.id});
+    const decided=this.snapshot().table('gitMergeRequests').get(request.id);
+    if(decided?.verdict==='wait'&&!decided.completedAt)this.evaluatedWaits.set(decided,this.waitInputs(decided));
+    return result;
   }
 
   /** Release a lease, a queued request, or the registration itself. */
@@ -2039,10 +1724,10 @@ export class GitDirectorService {
 
       if (requestId) {
         const request = await this.requireRequest(tx, requestId, host);
-        if (this.snapshot(tx)) { const registration=this.snapshot(tx)!.table('gitWorktrees').get(request.worktreeId); if(!registration) throw new ConflictError('Registration missing','git_director_owner_uncertain'); this.requireRegistrationProof(registration, true); }
+        const registration=this.snapshot(tx).table('gitWorktrees').get(request.worktreeId); if(!registration) throw new ConflictError('Registration missing','git_director_owner_uncertain'); this.requireRegistrationProof(registration, true);
         cloneId = request.cloneId;
         if (args.outcome !== undefined) {
-          const [owner] = (this.rows(tx, 'gitWorktrees')?.filter(row => row.id === request.worktreeId) ?? await tx.select().from(gitWorktrees).where(eq(gitWorktrees.id, request.worktreeId)));
+          const [owner] = (this.rows(tx, 'gitWorktrees').filter(row => row.id === request.worktreeId));
           if (!owner || owner.worktreePath !== normalizePath(worktreePath!)) throw new ValidationError('worktree_path does not match the reported request');
           if (outcome === 'merged' && !request.leaseExpiresAt) throw new ValidationError('A merged report requires a request that held a lease');
           if (correctionReason) {
@@ -2056,7 +1741,7 @@ export class GitDirectorService {
               corrected_target_head_sha: targetHeadSha, reason: correctionReason, evidence: 'agent_reported', verified: false };
             if (existing && Object.entries(correction).some(([key, value]) => (existing.payload as Record<string, unknown>)?.[key] !== value))
               throw new ConflictError('Correction ID reused with different evidence', 'git_director_outcome_conflict');
-            if (!existing) { const context=this.ownedContext.getStore()?.ctx; if(context) adminAudit(context,'git_director.outcome_correction',correction,now,host.id); else await tx.insert(adminEvents).values({ type: 'git_director.outcome_correction', hostId: host.id, payload: correction, createdAt: now }); }
+            if (!existing) { const context=this.command().ctx; adminAudit(context,'git_director.outcome_correction',correction,now,host.id); }
             return { released: 0, deregistered: false, corrected: true, replayed: Boolean(existing), correction };
           }
           const refinement = request.reportedOutcome === 'unknown' && outcome !== 'unknown';
@@ -2064,12 +1749,12 @@ export class GitDirectorService {
             throw new ConflictError('A different outcome was already reported for this request', 'git_director_outcome_conflict');
           }
           if (request.reportedOutcome == null || refinement) {
-            await this.updateRows(tx, 'gitMergeRequests', [request.id], { reportedOutcome: outcome, reportedTargetHeadSha: targetHeadSha, outcomeReportedAt: now, updatedAt: now });
+            await this.updateRows('gitMergeRequests', [request.id], { reportedOutcome: outcome, reportedTargetHeadSha: targetHeadSha, outcomeReportedAt: now, updatedAt: now });
             reported = request;
           }
         }
         if (!request.completedAt) {
-          await this.updateRows(tx, 'gitMergeRequests', [request.id], { verdict: 'withdrawn', reason: 'Withdrawn by git_release or superseding registration; merge outcome is unknown.', completedAt: now, updatedAt: now });
+          await this.updateRows('gitMergeRequests', [request.id], { verdict: 'withdrawn', reason: 'Withdrawn by git_release or superseding registration; merge outcome is unknown.', completedAt: now, updatedAt: now });
           released += 1;
           releasedRequests.push(request);
         }
@@ -2079,27 +1764,27 @@ export class GitDirectorService {
         const worktree = await this.worktreeForPath(tx, host, normalizePath(worktreePath));
         const clone = await this.cloneForWorktree(tx, host, normalizePath(worktreePath));
         if (!worktree || !clone) throw new NotFoundError('Worktree not registered', 'git_director_worktree_not_found');
-        if (this.snapshot(tx)) this.requireRegistrationProof(worktree, true);
+        this.requireRegistrationProof(worktree, true);
         cloneId = clone.id;
         const live = args.outcome !== undefined && requestId && !deregister ? [] : await this.liveRequestsForWorktree(tx, worktree.id, now);
         if (live.length > 0) {
-          await this.updateRows(tx, 'gitMergeRequests', live.map((row) => row.id), { verdict: 'withdrawn', reason: 'Withdrawn by git_release or superseding registration; merge outcome is unknown.', completedAt: now, updatedAt: now });
+          await this.updateRows('gitMergeRequests', live.map((row) => row.id), { verdict: 'withdrawn', reason: 'Withdrawn by git_release or superseding registration; merge outcome is unknown.', completedAt: now, updatedAt: now });
           released += live.length;
           releasedRequests.push(...live);
         }
         if (deregister) {
-          await this.updateRows(tx, 'gitWorktrees', [worktree.id], { status: 'released', releasedAt: now, updatedAt: now });
+          await this.updateRows('gitWorktrees', [worktree.id], { status: 'released', releasedAt: now, updatedAt: now });
         }
       }
 
       for (const request of releasedRequests) {
-        const [clone] = (this.rows(tx, 'gitClones')?.filter(row => row.id === request.cloneId) ?? await tx.select().from(gitClones).where(eq(gitClones.id, request.cloneId)));
-        const [worktree] = (this.rows(tx, 'gitWorktrees')?.filter(row => row.id === request.worktreeId) ?? await tx.select().from(gitWorktrees).where(eq(gitWorktrees.id, request.worktreeId)));
+        const [clone] = (this.rows(tx, 'gitClones').filter(row => row.id === request.cloneId));
+        const [worktree] = (this.rows(tx, 'gitWorktrees').filter(row => row.id === request.worktreeId));
         if (reported?.id !== request.id) await this.notify(tx, { kind: 'merge_released', clone, worktree, targetBranch: request.targetBranch, requestId: request.id, audience: 'branch', detail: { recheck_required: true, merge_outcome: 'unknown' } });
       }
       if (reported) {
-        const [clone] = (this.rows(tx, 'gitClones')?.filter(row => row.id === reported.cloneId) ?? await tx.select().from(gitClones).where(eq(gitClones.id, reported.cloneId)));
-        const [worktree] = (this.rows(tx, 'gitWorktrees')?.filter(row => row.id === reported.worktreeId) ?? await tx.select().from(gitWorktrees).where(eq(gitWorktrees.id, reported.worktreeId)));
+        const [clone] = (this.rows(tx, 'gitClones').filter(row => row.id === reported.cloneId));
+        const [worktree] = (this.rows(tx, 'gitWorktrees').filter(row => row.id === reported.worktreeId));
         await this.notify(tx, { kind: 'merge_reported', clone, worktree, targetBranch: reported.targetBranch, requestId: reported.id, audience: outcome === 'merged' ? 'repository' : 'branch', detail: { recheck_required: true, merge_outcome: outcome, target_head_sha: targetHeadSha, evidence: 'agent_reported', verified: false } });
       }
       if (cloneId) this.publish(tx, 'release', cloneId);
@@ -2123,45 +1808,8 @@ export class GitDirectorService {
     const now = this.now();
     await this.sweepForRead(now);
     const snapshot = this.snapshot(db);
-    if (snapshot) {
-      const clones = snapshot.table('gitClones').all().filter(row => !row.archivedAt).sort((a,b)=>b.lastSeenAt.localeCompare(a.lastSeenAt));
-      return Promise.all(clones.map(async clone => ({...this.cloneWire(clone,null), fqdn:snapshot.hosts.get(clone.hostId)?.fqdn??null, worktrees:await this.worktreeWire(db,clone.id,now), leases:await this.leaseWire(db,clone.id,now), stale:await this.staleWire(db,clone.id,now), recent:await this.recentWire(db,clone.id)})));
-    }
-    const clones = await db.select().from(gitClones).where(isNull(gitClones.archivedAt));
-    if (clones.length === 0) return [];
-    clones.sort((a, b) => (a.lastSeenAt < b.lastSeenAt ? 1 : -1));
-
-    const [hostRows, worktrees, openRequests, recentIds] = await Promise.all([
-      db.select({ id: hosts.id, fqdn: hosts.fqdn }).from(hosts),
-      // Released registrations are the bulk of the table and are never listed.
-      db.select().from(gitWorktrees).where(inArray(gitWorktrees.status, ['active', 'expired', 'abandoned', 'superseded'])),
-      db.select().from(gitMergeRequests).where(and(inArray(gitMergeRequests.verdict, ['allow', 'wait']), isNull(gitMergeRequests.completedAt))),
-      // The newest 25 decisions per clone, picked in one pass.
-      db.execute(sql`SELECT id FROM (
-        SELECT id, ROW_NUMBER() OVER (PARTITION BY clone_id ORDER BY requested_at DESC) AS rn FROM git_merge_requests
-      ) ranked WHERE rn <= 25`),
-    ]);
-    const ids = ((Array.isArray(recentIds) ? recentIds[0] : recentIds) as unknown as Array<{ id: string }>).map((row) => row.id);
-    const recentRows = ids.length ? await db.select().from(gitMergeRequests).where(inArray(gitMergeRequests.id, ids)) : [];
-
-    const byClone = <T extends { cloneId: string }>(rows: T[]) => {
-      const out = new Map<string, T[]>();
-      for (const row of rows) (out.get(row.cloneId) ?? out.set(row.cloneId, []).get(row.cloneId)!).push(row);
-      return out;
-    };
-    const worktreesBy = byClone(worktrees);
-    const leasesBy = byClone(openRequests);
-    const recentBy = byClone(recentRows);
-    const fqdnById = new Map(hostRows.map((row) => [row.id, row.fqdn]));
-
-    return clones.map((clone) => ({
-      ...this.cloneWire(clone, null),
-      fqdn: fqdnById.get(clone.hostId) ?? null,
-      worktrees: this.worktreeWireRows(worktreesBy.get(clone.id) ?? [], now),
-      leases: this.leaseWireRows(leasesBy.get(clone.id) ?? [], now),
-      stale: this.staleWireRows(worktreesBy.get(clone.id) ?? []),
-      recent: this.recentWireRows(recentBy.get(clone.id) ?? []),
-    }));
+    const clones = snapshot.table('gitClones').all().filter(row => !row.archivedAt).sort((a,b)=>b.lastSeenAt.localeCompare(a.lastSeenAt));
+    return Promise.all(clones.map(async clone => ({...this.cloneWire(clone,null), fqdn:snapshot.hosts.get(clone.hostId)?.fqdn??null, worktrees:await this.worktreeWire(db,clone.id), leases:await this.leaseWire(db,clone.id,now), stale:await this.staleWire(db,clone.id,now), recent:await this.recentWire(db,clone.id)})));
   }
 
   /**
@@ -2177,25 +1825,25 @@ export class GitDirectorService {
       await lockClaimGate(tx);
       const now = this.now();
       await this.sweepExpired(tx, now);
-      const rows = this.rows(tx, 'gitMergeRequests') ?? (this.rows(tx, 'gitMergeRequests')?.filter(row => row.id === requestId) ?? await tx.select().from(gitMergeRequests).where(eq(gitMergeRequests.id, requestId)).limit(1).for('update'));
+      const rows = this.rows(tx, 'gitMergeRequests');
       const request = rows.find((row) => row.id === requestId);
       if (!request) throw new NotFoundError('Merge request not found', 'git_director_request_not_found');
       if (request.completedAt || !['allow', 'wait'].includes(request.verdict))
         throw new ConflictError('Completed merge requests cannot be overridden', 'git_director_request_completed');
-      const [clone] = (this.rows(tx, 'gitClones')?.filter(row => row.id === request.cloneId) ?? await tx.select().from(gitClones).where(eq(gitClones.id, request.cloneId)).limit(1).for('update'));
-      const [worktree] = (this.rows(tx, 'gitWorktrees')?.filter(row => row.id === request.worktreeId) ?? await tx.select().from(gitWorktrees).where(eq(gitWorktrees.id, request.worktreeId)));
+      const [clone] = (this.rows(tx, 'gitClones').filter(row => row.id === request.cloneId));
+      const [worktree] = (this.rows(tx, 'gitWorktrees').filter(row => row.id === request.worktreeId));
       if (verdict === 'allow') {
         if (!clone || clone.archivedAt || !worktree || worktree.status !== 'active' || worktree.cloneId !== clone.id)
           throw new ConflictError('An active worktree is required for a merge lease', 'git_director_worktree_inactive');
         await guardGitMutation(tx, clone, worktree, request.targetBranch, storedScope(request.changedPaths, worktree.worktreePath).paths, this.snapshot(tx));
-        if(this.snapshot(tx))this.requireRegistrationProof(worktree);
+        this.requireRegistrationProof(worktree);
         if (await this.liveLeaseForClone(tx, clone.id, request.targetBranch, now, request.id))
           throw new ConflictError('Another request holds the lease on this branch', 'git_director_lease_held');
       }
       const leaseExpiresAt = verdict === 'allow'
         ? request.verdict === 'allow' ? request.leaseExpiresAt : isoOffsetSeconds(LEASE_TTL_SECONDS, new Date(now))
         : null;
-      await this.updateRows(tx, 'gitMergeRequests', [requestId], {
+      await this.updateRows('gitMergeRequests', [requestId], {
           verdict,
           decidedBy: 'operator',
           reason: reason?.trim() || `Forced ${verdict} by an operator from the console.`,
@@ -2206,12 +1854,12 @@ export class GitDirectorService {
         });
       this.publish(tx, 'decision', request.cloneId);
       if (request.verdict !== verdict || request.decidedBy !== 'operator' || request.reason !== (reason?.trim() || `Forced ${verdict} by an operator from the console.`)) {
-        const grants = (this.rows(tx, 'gitMergeRequests')?.filter(row => row.cloneId === request.cloneId) ?? await tx.select().from(gitMergeRequests).where(eq(gitMergeRequests.cloneId, request.cloneId)));
+        const grants = (this.rows(tx, 'gitMergeRequests').filter(row => row.cloneId === request.cloneId));
         const holderIds = grants.filter(r => r.verdict === 'allow' && !r.completedAt && r.targetBranch === request.targetBranch && !isExpired(r.leaseExpiresAt, now)).map(r => r.worktreeId);
-        const holders = holderIds.length ? this.rows(tx, 'gitWorktrees')?.filter(row => holderIds.includes(row.id)) ?? await tx.select().from(gitWorktrees).where(inArray(gitWorktrees.id, holderIds)) : [];
+        const holders = holderIds.length ? this.rows(tx, 'gitWorktrees').filter(row => holderIds.includes(row.id)) : [];
         await this.notify(tx, { kind: 'operator_decision', clone, worktree, targetBranch: request.targetBranch, requestId, audience: 'branch', includeActor: true, ownerWorktrees: holders, detail: { verdict, recheck_required: true, other_leases_revoked: false } });
       }
-      const updated = ((this.rows(tx, 'gitMergeRequests')?.filter(row => row.id === requestId) ?? await tx.select().from(gitMergeRequests).where(eq(gitMergeRequests.id, requestId)).limit(1))).find(
+      const updated = ((this.rows(tx, 'gitMergeRequests').filter(row => row.id === requestId))).find(
         (row) => row.id === requestId,
       );
       return this.requestWire(updated ?? request, {}, tx);
@@ -2235,23 +1883,23 @@ export class GitDirectorService {
     const now = this.now();
     return await this.transaction(async (tx) => {
       await lockClaimGate(tx);
-      const rows = (this.rows(tx, 'gitWorktrees')?.filter(row => row.id === worktreeId) ?? await tx.select().from(gitWorktrees).where(eq(gitWorktrees.id, worktreeId)).limit(1).for('update'));
+      const rows = (this.rows(tx, 'gitWorktrees').filter(row => row.id === worktreeId));
       const worktree = rows.find((row) => row.id === worktreeId);
       if (!worktree) throw new NotFoundError('Worktree not found', 'git_director_worktree_not_found');
 
       const live = await this.liveRequestsForWorktree(tx, worktree.id, now);
       if (live.length > 0) {
-        await this.updateRows(tx, 'gitMergeRequests', live.map((row) => row.id), {
+        await this.updateRows('gitMergeRequests', live.map((row) => row.id), {
             verdict: 'withdrawn',
             completedAt: now,
             reason: 'Withdrawn: an operator evicted the holding registration from the console.',
             updatedAt: now,
           });
       }
-      await this.updateRows(tx, 'gitWorktrees', [worktree.id], { status: 'released', releasedAt: now, updatedAt: now });
+      await this.updateRows('gitWorktrees', [worktree.id], { status: 'released', releasedAt: now, updatedAt: now });
       this.publish(tx, 'evict', worktree.cloneId);
       if (['active','uncertain'].includes(worktree.status) || live.length) {
-        const [clone] = (this.rows(tx, 'gitClones')?.filter(row => row.id === worktree.cloneId) ?? await tx.select().from(gitClones).where(eq(gitClones.id, worktree.cloneId)));
+        const [clone] = (this.rows(tx, 'gitClones').filter(row => row.id === worktree.cloneId));
         await this.notify(tx, { kind: 'operator_eviction', clone, worktree, audience: 'branch', includeActor: true, detail: { recheck_required: true, withdrawn_requests: live.map(r => r.id) } });
       }
       return { evicted: true, worktree_id: worktree.id, released: live.length };
@@ -2273,12 +1921,7 @@ export class GitDirectorService {
       now: string;
     },
   ): Promise<{ clone: GitClone; unarchived: boolean }> {
-    const rows = this.rows(tx, 'gitClones') ?? await tx
-      .select()
-      .from(gitClones)
-      .where(and(eq(gitClones.hostId, input.host.id), eq(gitClones.cloneKey, input.cloneKey)))
-      .limit(1)
-      .for('update');
+    const rows = this.rows(tx, 'gitClones');
     const existing = rows.find(
       (row) => row.hostId === input.host.id && row.cloneKey === input.cloneKey,
     );
@@ -2288,8 +1931,7 @@ export class GitDirectorService {
       // than origin) must not silently re-home a clone that agents are using;
       // a genuine move is accepted once nobody is registered in it.
       if (input.remoteKey && existing.remoteKey && input.remoteKey !== existing.remoteKey) {
-        const live = (this.rows(tx, 'gitWorktrees') ?? await tx.select().from(gitWorktrees)
-          .where(and(eq(gitWorktrees.cloneId, existing.id), inArray(gitWorktrees.status, ['active', 'uncertain']))))
+        const live = (this.rows(tx, 'gitWorktrees'))
           .filter((row) => row.cloneId === existing.id && ['active', 'uncertain'].includes(row.status));
         if (live.length)
           throw new ConflictError(
@@ -2302,7 +1944,7 @@ export class GitDirectorService {
           );
       }
       const repoRoot = input.preserveRepoRoot ? existing.repoRoot : input.repoRoot;
-      await this.updateRows(tx, 'gitClones', [existing.id], {
+      await this.updateRows('gitClones', [existing.id], {
           repoRoot,
           remoteUrl: input.remoteUrl ?? existing.remoteUrl,
           remoteKey: input.remoteKey ?? existing.remoteKey,
@@ -2340,7 +1982,7 @@ export class GitDirectorService {
       createdAt: input.now,
       updatedAt: input.now,
     };
-    await this.insertRow(tx, 'gitClones', clone);
+    await this.insertRow('gitClones', clone);
     this.publish(tx, 'clone', clone.id);
     return { clone, unarchived: false };
   }
@@ -2356,15 +1998,13 @@ export class GitDirectorService {
     username: string | null,
     engine: string | null,
     worktreePath: string,
-    now: string,
     registration: { cloneDir: string | null; branch: string | null },
   ): Promise<RegistrationAddress | null> {
     if (!engine) return null;
-    const cwdHash = sha256(worktreePath);
     const snapshot = this.snapshot(tx), owner = ownerRuntimeFor(tx);
-    if(snapshot&&owner){
+    {
       const principal=currentNativePrincipal();if(!principal)throw nativeRegistrationRequired('Authenticated native session required for registration');
-      const {session}=ownedBridge(snapshot,principal.sessionId,principal.bridgeToken),workspace=readWorkspace(session.workspace);
+      const {session}=ownedNativeSession(snapshot,principal.sessionId,principal.bridgeToken),workspace=readWorkspace(session.workspace);
       const root=workspace?.git_root??workspace?.cwd??session.cwd;
       const { cloneDir: explicitCloneDir, branch } = registration;
       const attachment = nativeClaimAttachment(owner, session);
@@ -2434,65 +2074,18 @@ export class GitDirectorService {
           mismatchFields.includes('worktree_path') ? linkedGap : undefined,
         );
       }
-      const address=session.agentBusAddressId?snapshot.addresses.get(session.agentBusAddressId):undefined;
-      if((!attachment&&!legacyDrainFor(owner)?.session(session.id,session.bindingGeneration))||address?.currentSessionId!==session.id||address.bindingGeneration!==session.bindingGeneration)return null;
+      // Without Agent Messaging a session has no address, or a detached one.
+      if(!attachment||!sessionKeepsBinding(snapshot,session)||
+        (!session.agentBusAddressId&&isTruthyFlagValue(snapshot.setting('agent_messaging_enabled'))))return null;
       this.ownedContext.getStore()?.checks.push(current => {
-        const checked = ownedBridge(current, principal.sessionId, principal.bridgeToken).session;
+        const checked = ownedNativeSession(current, principal.sessionId, principal.bridgeToken).session;
         if (checked.bindingGeneration !== session.bindingGeneration)
           throw new ConflictError('Native binding changed', 'git_director_owner_uncertain');
         if (linked && linkedWorktreeGap(current))
           throw new ConflictError('Same-clone worktree path and branch claims changed before registration', 'resource_claim_required');
       });
-      return { id: address.id, username: session.username, sessionId: session.id, generation: session.bindingGeneration,
+      return { id: session.agentBusAddressId, username: session.username, sessionId: session.id, generation: session.bindingGeneration,
         ...(linked ? { linkedRoot: root } : {}) };
-    }
-
-    try {
-      const rows = await tx
-        .select({
-          id: agentBusAddresses.id,
-          hostId: agentBusAddresses.hostId,
-          engine: agentBusAddresses.engine,
-          username: agentBusAddresses.username,
-          cwdHash: agentBusAddresses.cwdHash,
-          archivedAt: agentBusAddresses.archivedAt,
-          currentSessionId: agentBusAddresses.currentSessionId,
-          bindingGeneration: agentBusAddresses.bindingGeneration,
-          lastUpstreamSessionId: agentBusAddresses.lastUpstreamSessionId,
-          receiveHeartbeatAt: agentBusAddresses.receiveHeartbeatAt,
-          enabled: agentBusAddresses.enabled,
-          readiness: agentBusAddresses.readiness,
-          session: { heartbeatAt: agentSessions.heartbeatAt, endedAt: agentSessions.endedAt, workspace: agentSessions.workspace },
-        })
-        .from(agentBusAddresses)
-        .leftJoin(agentSessions, eq(agentSessions.id, agentBusAddresses.currentSessionId))
-        .where(and(
-          eq(agentBusAddresses.hostId, host.id),
-          eq(agentBusAddresses.engine, engine),
-          username === null ? undefined : eq(agentBusAddresses.username, username),
-          isNull(agentBusAddresses.archivedAt),
-        ));
-      const freshAfter = isoOffsetSeconds(
-        -(this.deps.freshSeconds ?? AGENT_PRESENCE_FRESH_SECONDS),
-        parseIso(now) ?? new Date(),
-      );
-      const live = rows.filter(
-        (row) =>
-          row.hostId === host.id &&
-          (readWorkspace(row.session?.workspace)?.git_root ?? readWorkspace(row.session?.workspace)?.cwd ?? (row.cwdHash === cwdHash ? worktreePath : null)) === worktreePath &&
-          row.engine === engine &&
-          (username === null || row.username === username) &&
-          isPresent(deriveAddressPresence(row, row.session, freshAfter)),
-      );
-      // Host MCP has no session-bound username. Infer it only when this engine
-      // and directory identify exactly one live address; an arbitrary match
-      // could make another agent's exit reclaim this registration.
-      const match = live.length === 1 ? live[0] : undefined;
-      return match?.currentSessionId ? { id: match.id, username: match.username, sessionId: match.currentSessionId, generation: match.bindingGeneration } : null;
-    } catch {
-      // Agent Messaging tables may not exist on a box mid-deploy. Enrichment is
-      // optional by construction, so a miss must never fail a registration.
-      return null;
     }
   }
 
@@ -2501,12 +2094,9 @@ export class GitDirectorService {
     host: Host,
     worktreePath: string,
   ): Promise<GitWorktree | null> {
-    const worktreeHash = sha256(worktreePath);
+    const worktreeHash = sha256Hex(worktreePath);
     const rows = (
-      this.rows(tx, 'gitWorktrees') ?? await tx
-        .select()
-        .from(gitWorktrees)
-        .where(and(eq(gitWorktrees.hostId, host.id), eq(gitWorktrees.worktreeHash, worktreeHash)))
+      this.rows(tx, 'gitWorktrees')
     ).filter(
       (row) => row.hostId === host.id && row.worktreeHash === worktreeHash && row.status !== 'superseded',
     );
@@ -2525,7 +2115,7 @@ export class GitDirectorService {
   ): Promise<GitClone | null> {
     const worktree = await this.worktreeForPath(tx, host, worktreePath);
     if (!worktree) return null;
-    const clones = this.rows(tx, 'gitClones') ?? (this.rows(tx, 'gitClones')?.filter(row => row.id === worktree.cloneId) ?? await tx.select().from(gitClones).where(eq(gitClones.id, worktree.cloneId)).limit(1));
+    const clones = this.rows(tx, 'gitClones');
     return clones.find((row) => row.id === worktree.cloneId) ?? null;
   }
 
@@ -2551,7 +2141,6 @@ export class GitDirectorService {
     worktreePath: string,
     now: string,
   ): Promise<{ clone: GitClone; worktree: GitWorktree }> {
-    if (!this.snapshot(tx)) await tx.select({ id: hosts.id }).from(hosts).where(eq(hosts.id, host.id)).for('update');
     const worktree = await this.worktreeForPath(tx, host, worktreePath);
     if (!worktree) {
       throw new NotFoundError(
@@ -2559,32 +2148,25 @@ export class GitDirectorService {
         'git_director_worktree_not_found',
       );
     }
-    const clones = this.rows(tx, 'gitClones') ?? (this.rows(tx, 'gitClones')?.filter(row => row.id === worktree.cloneId) ?? await tx.select().from(gitClones).where(eq(gitClones.id, worktree.cloneId)).limit(1));
+    const clones = this.rows(tx, 'gitClones');
     const found = clones.find((row) => row.id === worktree.cloneId);
     if (!found) throw new NotFoundError('Clone not found', 'git_director_clone_not_found');
 
     // Callers go on to (re)activate this registration, and an archived clone
     // must never hold one, so the clone comes back with it.
-    if (this.snapshot(tx)) { this.requireRegistrationProof(worktree, true); return { clone: await this.reviveClone(tx, found, now), worktree }; }
-    const clone = await this.reviveClone(tx, found, now);
-    const expiresAt = isoOffsetSeconds(REGISTRATION_TTL_SECONDS, new Date(now));
-    await this.updateRows(tx, 'gitWorktrees', [worktree.id], { status: 'active', heartbeatAt: now, expiresAt, releasedAt: null, updatedAt: now });
-    return {
-      clone,
-      worktree: { ...worktree, status: 'active', heartbeatAt: now, expiresAt, releasedAt: null },
-    };
+    this.requireRegistrationProof(worktree, true); return { clone: await this.reviveClone(tx, found, now), worktree };
   }
 
   private async requireRequest(tx: GitDirectorDb, requestId: string, host: Host): Promise<GitMergeRequest> {
-    const rows = this.rows(tx, 'gitMergeRequests') ?? (this.rows(tx, 'gitMergeRequests')?.filter(row => row.id === requestId) ?? await tx.select().from(gitMergeRequests).where(eq(gitMergeRequests.id, requestId)).limit(1));
+    const rows = this.rows(tx, 'gitMergeRequests');
     let request = rows.find((row) => row.id === requestId);
     if (!request && this.snapshot(tx)) {
       request=(await this.deps.db.select().from(gitMergeRequests).where(eq(gitMergeRequests.id,requestId)).limit(1))[0];
       if (request && !request.completedAt) throw new Error('Unresolved Git request missing from authoritative working set');
-      if(request)this.ownedContext.getStore()?.ctx.draft.upsert('gitMergeRequests',request);
+      if(request)this.command().ctx.draft.upsert('gitMergeRequests',request);
     }
     if (!request) throw new NotFoundError('Merge request not found', 'git_director_request_not_found');
-    const clones = this.rows(tx, 'gitClones') ?? (this.rows(tx, 'gitClones')?.filter(row => row.id === request.cloneId) ?? await tx.select().from(gitClones).where(eq(gitClones.id, request.cloneId)).limit(1));
+    const clones = this.rows(tx, 'gitClones');
     const clone = clones.find((row) => row.id === request.cloneId);
     if (!clone || clone.hostId !== host.id) {
       throw new NotFoundError('Merge request not found', 'git_director_request_not_found');
@@ -2599,16 +2181,7 @@ export class GitDirectorService {
     now: string,
     excludeRequestId?: string,
   ): Promise<GitMergeRequest | null> {
-    const rows = this.rows(tx, 'gitMergeRequests') ?? await tx
-      .select()
-      .from(gitMergeRequests)
-      .where(and(
-        eq(gitMergeRequests.cloneId, cloneId),
-        eq(gitMergeRequests.targetBranch, targetBranch),
-        eq(gitMergeRequests.verdict, 'allow'),
-        isNull(gitMergeRequests.completedAt),
-        excludeRequestId ? ne(gitMergeRequests.id, excludeRequestId) : undefined,
-      ));
+    const rows = this.rows(tx, 'gitMergeRequests');
     return (
       rows.find(
         (row) =>
@@ -2641,26 +2214,20 @@ export class GitDirectorService {
     cloneId: string,
     excludeWorktreeIds: ReadonlyArray<string | null>,
     targetBranch: string,
-    now: string,
-    /** The requesting worktree's session: its other registrations are `own`. */
     ownSessionId: string | null,
   ): Promise<PeerDeclaration[]> {
     const snapshot = this.snapshot(tx);
-    const owner = snapshot ? ownerRuntimeFor(this.deps.db) : undefined;
+    const owner = ownerRuntimeFor(this.deps.db);
     const possiblyStale = (row: GitWorktree) =>
-      Boolean(snapshot && owner && row.status === 'uncertain' &&
+      Boolean(row.status === 'uncertain' &&
         !this.registrationProof(row, snapshot) && !holderAttached(owner, snapshot, row.agentSessionId));
-    const rows = this.rows(tx, 'gitWorktrees') ?? await tx
-      .select()
-      .from(gitWorktrees)
-      .where(and(eq(gitWorktrees.cloneId, cloneId), eq(gitWorktrees.status, 'active')))
-      .limit(200);
+    const rows = this.rows(tx, 'gitWorktrees');
     return rows
       .filter(
         (row) =>
           row.cloneId === cloneId &&
           (row.status === 'active' || row.status === 'uncertain') &&
-          (this.snapshot(tx) !== undefined || !isExpired(row.expiresAt, now)) &&
+          (this.snapshot(tx) !== undefined) &&
           !excludeWorktreeIds.includes(row.id) &&
           (row.targetBranch === null || row.targetBranch === targetBranch),
       )
@@ -2684,11 +2251,7 @@ export class GitDirectorService {
     worktreeId: string,
     now: string,
   ): Promise<GitMergeRequest | null> {
-    const rows = this.rows(tx, 'gitMergeRequests') ?? await tx
-      .select()
-      .from(gitMergeRequests)
-      .where(and(eq(gitMergeRequests.worktreeId, worktreeId), eq(gitMergeRequests.verdict, 'allow')))
-      .limit(50);
+    const rows = this.rows(tx, 'gitMergeRequests');
     return (
       rows.find(
         (row) =>
@@ -2706,11 +2269,7 @@ export class GitDirectorService {
     now: string,
   ): Promise<GitMergeRequest[]> {
     void now;
-    const rows = this.rows(tx, 'gitMergeRequests') ?? await tx
-      .select()
-      .from(gitMergeRequests)
-      .where(eq(gitMergeRequests.worktreeId, worktreeId))
-      .limit(200);
+    const rows = this.rows(tx, 'gitMergeRequests');
     return rows.filter(
       (row) =>
         row.worktreeId === worktreeId &&
@@ -2734,11 +2293,7 @@ export class GitDirectorService {
     excludeRequestId: string | null = null,
   ): Promise<GitMergeRequest[]> {
     void now;
-    const rows = this.rows(tx, 'gitMergeRequests') ?? await tx
-      .select()
-      .from(gitMergeRequests)
-      .where(and(eq(gitMergeRequests.cloneId, cloneId), eq(gitMergeRequests.verdict, 'wait')))
-      .limit(200);
+    const rows = this.rows(tx, 'gitMergeRequests');
     return rows.filter(
       (row) =>
         row.cloneId === cloneId &&
@@ -2768,8 +2323,8 @@ export class GitDirectorService {
     };
   }
 
-  private async worktreeWire(tx: GitDirectorDb, cloneId: string, now: string): Promise<Array<Record<string, unknown>>> {
-    return this.worktreeWireRows(this.rows(tx, 'gitWorktrees')?.filter(row => row.cloneId === cloneId) ?? (this.rows(tx, 'gitWorktrees')?.filter(row => row.cloneId === cloneId) ?? await tx.select().from(gitWorktrees).where(eq(gitWorktrees.cloneId, cloneId)).limit(200)), now);
+  private async worktreeWire(tx: GitDirectorDb, cloneId: string): Promise<Array<Record<string, unknown>>> {
+    return this.worktreeWireRows(this.rows(tx, 'gitWorktrees').filter(row => row.cloneId === cloneId));
   }
 
   /**
@@ -2780,12 +2335,12 @@ export class GitDirectorService {
    */
   private callerSessionId(): string | null {
     const principal = currentNativePrincipal(), snapshot = this.snapshot();
-    if (!principal || !snapshot) return null;
-    try { return ownedBridge(snapshot, principal.sessionId, principal.bridgeToken).session.id; } catch { return null; }
+    if (!principal) return null;
+    try { return ownedNativeSession(snapshot, principal.sessionId, principal.bridgeToken).session.id; } catch { return null; }
   }
 
-  private worktreeWireRows(all: GitWorktree[], now: string): Array<Record<string, unknown>> {
-    const rows = all.filter((row) => this.snapshot() ? ['active','uncertain'].includes(row.status) : row.status === 'active' && !isExpired(row.expiresAt, now));
+  private worktreeWireRows(all: GitWorktree[]): Array<Record<string, unknown>> {
+    const rows = all.filter((row) => ['active','uncertain'].includes(row.status));
     rows.sort((a, b) => (a.worktreePath < b.worktreePath ? -1 : 1));
     const caller = rows.length ? this.callerSessionId() : null;
     return rows.map((row) => ({
@@ -2803,8 +2358,8 @@ export class GitDirectorService {
       target_branch: row.targetBranch,
       agent_address_bound: Boolean(row.agentBusAddressId),
       heartbeat_at: row.heartbeatAt,
-      status: row.status, ownership_mode: row.ownershipMode, uncertainty_reason: row.uncertaintyReason, presence_source: row.ownershipMode === 'connection' ? 'connection' : 'legacy_drain',
-      expires_at: this.registrationExpiresAt(row),
+      status: row.status, ownership_mode: row.ownershipMode, uncertainty_reason: row.uncertaintyReason, presence_source: 'connection',
+      expires_at: row.ownershipMode === 'connection' ? null : row.expiresAt,
     }));
   }
 
@@ -2819,7 +2374,7 @@ export class GitDirectorService {
    */
   private async staleWire(tx: GitDirectorDb, cloneId: string, now: string): Promise<Array<Record<string, unknown>>> {
     void now;
-    return this.staleWireRows(this.rows(tx, 'gitWorktrees')?.filter(row => row.cloneId === cloneId) ?? (this.rows(tx, 'gitWorktrees')?.filter(row => row.cloneId === cloneId) ?? await tx.select().from(gitWorktrees).where(eq(gitWorktrees.cloneId, cloneId)).limit(200)));
+    return this.staleWireRows(this.rows(tx, 'gitWorktrees').filter(row => row.cloneId === cloneId));
   }
 
   private staleWireRows(all: GitWorktree[]): Array<Record<string, unknown>> {
@@ -2844,14 +2399,13 @@ export class GitDirectorService {
     tx: GitDirectorDb,
     cloneId: string,
     selfWorktreeId: string,
-    now: string,
   ): Promise<Array<Record<string, unknown>>> {
-    const all = await this.worktreeWire(tx, cloneId, now);
+    const all = await this.worktreeWire(tx, cloneId);
     return all.filter((row) => row.worktree_id !== selfWorktreeId);
   }
 
   private async leaseWire(tx: GitDirectorDb, cloneId: string, now: string): Promise<Array<Record<string, unknown>>> {
-    return this.leaseWireRows(this.rows(tx, 'gitMergeRequests')?.filter(row => row.cloneId === cloneId) ?? (this.rows(tx, 'gitMergeRequests')?.filter(row => row.cloneId === cloneId) ?? await tx.select().from(gitMergeRequests).where(eq(gitMergeRequests.cloneId, cloneId)).limit(200)), now);
+    return this.leaseWireRows(this.rows(tx, 'gitMergeRequests').filter(row => row.cloneId === cloneId), now);
   }
 
   private leaseWireRows(all: GitMergeRequest[], now: string): Array<Record<string, unknown>> {
@@ -2873,7 +2427,7 @@ export class GitDirectorService {
 
   private async recentWire(tx: GitDirectorDb, cloneId: string): Promise<Array<Record<string, unknown>>> {
     return this.recentWireRows(
-      this.rows(tx, 'gitMergeRequests')?.filter(row => row.cloneId === cloneId) ?? await tx.select().from(gitMergeRequests).where(eq(gitMergeRequests.cloneId, cloneId)).orderBy(desc(gitMergeRequests.requestedAt)).limit(25),
+      this.rows(tx, 'gitMergeRequests').filter(row => row.cloneId === cloneId),
     );
   }
 
@@ -2929,8 +2483,7 @@ export class GitDirectorService {
     // the original registration to distinguish an in-checkout path from one outside.
     let root: string | undefined = '/';
     if (!receipt && Array.isArray(storedPaths) && storedPaths.some(path => typeof path === 'string' && posix.isAbsolute(path))) {
-      const [worktree] = this.rows(revisionDb, 'gitWorktrees')?.filter(row => row.id === request.worktreeId)
-        ?? await revisionDb.select({ worktreePath: gitWorktrees.worktreePath }).from(gitWorktrees).where(eq(gitWorktrees.id, request.worktreeId));
+      const [worktree] = this.rows(revisionDb, 'gitWorktrees').filter(row => row.id === request.worktreeId);
       root = worktree?.worktreePath;
     }
     if (receipt || !root || storedScope(storedPaths, root).count === null) {

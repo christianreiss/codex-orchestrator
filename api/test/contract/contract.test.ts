@@ -196,6 +196,7 @@ function seedContractWorld(): { db: ReturnType<typeof createDbFake>; keyring: Ke
       verificationCheckedAt: CANONICAL_STAMP,
       verificationReason: null,
       engine: 'codex',
+      accountId: null,
       generation: 1,
     },
   ]);

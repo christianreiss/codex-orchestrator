@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 
-VERSION ?= 0.9.248
+VERSION ?= 0.9.249
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 
@@ -39,7 +39,7 @@ endif
 # Platform matrix kept in sync with .github/workflows/wrappers.yml.
 PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 freebsd/amd64
 
-.PHONY: all build cxx cxx-traced cdx clx cgx ckx terminal-preview test-terminal test test-race test-traced fmt fmt-check lint vet windows-check darwin-check clean release publish-release pubkey
+.PHONY: all build cxx cdx clx cgx ckx terminal-preview test-terminal test test-race fmt fmt-check lint vet windows-check darwin-check clean release publish-release pubkey
 
 all: cxx
 
@@ -47,15 +47,6 @@ build: cxx
 
 cxx:
 	cd cxx && $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o ../bin/cxx ./cmd/cxx
-
-# Opt-in OpenTelemetry build, for a developer or a host that actually wants
-# spans. Deliberately a separate target and a separate output name: `cxx`,
-# `release` and the CI build/release jobs stay untagged, because the fleet
-# artifact is auto-distributed to every host and the SDK costs it ~7 MB. A
-# binary built without the tag cannot trace, whatever CXX_OTEL_TRACES_ENABLED
-# says. See docs/wrapper-v2-architecture.md.
-cxx-traced:
-	cd cxx && $(GO) build -tags cxx_otel -trimpath -ldflags="$(LDFLAGS)" -o ../bin/cxx-traced ./cmd/cxx
 
 # Compatibility build targets intentionally converge on the same artifact.
 cdx clx cgx ckx: cxx
@@ -73,18 +64,6 @@ test:
 
 test-race:
 	cd cxx && $(GO) test $(GO_TEST_FLAGS) $(GO_TEST_EXEC) -race ./...
-
-# The tracing egress guard and the span-hygiene tests only build under the tag,
-# so `test` alone never executes them. CI runs both targets. The tag changes one
-# package; tests run for it and for every package that links it, the rest would
-# only repeat `test`.
-TRACING_PKG := github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/observability/tracing
-TRACED_FILTER := {{$$p := .ImportPath}}{{if eq $$p "$(TRACING_PKG)"}}{{$$p}}{{end}}{{range .Deps}}{{if eq . "$(TRACING_PKG)"}}{{$$p}}{{end}}{{end}}
-test-traced:
-	cd cxx && $(GO) vet -tags cxx_otel ./...
-	@cd cxx; pkgs="$$($(GO) list -tags cxx_otel -f '$(TRACED_FILTER)' ./...)"; \
-	[ -n "$$pkgs" ] || { echo "no package links $(TRACING_PKG)" >&2; exit 1; }; \
-	set -x; $(GO) test $(GO_TEST_FLAGS) $(GO_TEST_EXEC) -tags cxx_otel $$pkgs
 
 fmt:
 	@goroot="$$($(PINNED_GO) env GOROOT)"; cd cxx; "$$goroot/bin/gofmt" -w .

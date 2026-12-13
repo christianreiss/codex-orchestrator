@@ -69,13 +69,13 @@ func sparseFile(t *testing.T, size int64) string {
 	return path
 }
 
-// On host 32 a resident 0.9.83 owner refused every 16 MiB chunk with a bare
+// On one host a 0.9.83 owner refused every 16 MiB chunk with a bare
 // "transfer HTTP 413: " after the record and journal already existed.
 func TestStaleOwnerRefusesLargeUploadBeforeAnyRecord(t *testing.T) {
 	var requests atomic.Int32
 	t.Setenv("XDG_STATE_HOME", filepath.Join(t.TempDir(), "state"))
 	c := countingClient(&requests)
-	c.Owner = ownerStub(t, `{"protocol":1,"version":"0.9.83","pid":4242,"mode":"resident","connected":true}`)
+	c.Owner = ownerStub(t, `{"protocol":1,"version":"0.9.83","pid":4242,"mode":"on_demand","connected":true}`)
 	path := sparseFile(t, ownerBodyLimit+1)
 	_, err := c.Put(context.Background(), path, 600, false)
 	var refused *OwnerError
@@ -104,7 +104,7 @@ func TestStaleOwnerRefusesLargeUploadBeforeAnyRecord(t *testing.T) {
 	}
 	remedy, _ := out["remedy"].(string)
 	if out["error"] != err.Error() || out["outcome"] != "not_started" || out["owner_version"] != "0.9.83" || out["owner_pid"] != float64(4242) ||
-		out["owner_mode"] != "resident" || out["required_version"] != "0.9.93" || !strings.Contains(remedy, "sudo cxx daemon install") {
+		out["owner_mode"] != "on_demand" || out["required_version"] != "0.9.93" || !strings.Contains(remedy, "sudo cxx daemon install") {
 		t.Fatalf("json refusal %v", out)
 	}
 	if _, has := out["id"]; has {
@@ -133,11 +133,11 @@ func TestOwnerPreflightProceedsUnlessRefusalIsKnown(t *testing.T) {
 		size         int64
 	}{
 		{"current owner", `{"version":"0.9.93","pid":1,"mode":"on_demand"}`, large},
-		{"newer owner", `{"version":"0.9.120","pid":1,"mode":"resident"}`, large},
+		{"newer owner", `{"version":"0.9.120","pid":1,"mode":"on_demand"}`, large},
 		{"no owner", "", large},
 		{"old status format", `{"protocol":1}`, large},
 		{"dev build", `{"version":"dev","pid":1}`, large},
-		{"small file on old owner", `{"version":"0.9.83","pid":1,"mode":"resident"}`, ownerBodyLimit},
+		{"small file on old owner", `{"version":"0.9.83","pid":1,"mode":"on_demand"}`, ownerBodyLimit},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())

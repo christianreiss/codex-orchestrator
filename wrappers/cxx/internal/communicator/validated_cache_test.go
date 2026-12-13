@@ -129,7 +129,7 @@ func TestValidatedCacheRequiresEveryConfirmation(t *testing.T) {
 	var cache validatedRAM
 	calls := 0
 	content := "first"
-	source := frame{Method: "POST", Path: "/config/retrieve", Headers: map[string]string{"x-engine": "codex"}, Body: []byte(`{"home":"/native"}`)}
+	source := frame{Method: "POST", Path: "/sync/bootstrap", Headers: map[string]string{"x-engine": "codex"}, Body: []byte(`{"include_auth":false,"home":"/native"}`)}
 	exchange := func(_ context.Context, in frame) (frame, bool, error) {
 		calls++
 		return cacheFixture(t, in, content, nil), false, nil

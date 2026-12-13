@@ -79,7 +79,7 @@ func (s *Session) withNativeControl(ctx context.Context) context.Context {
 			// subscription carry requests. No empty poll runs in connection mode.
 			var feed *communicator.StateClient
 			redial := backoff.New(streamRetryFirst, streamRetryMax)
-			if communicator.StateRequired(s.BaseURL) || portalStateAvailable(pollCtx, s.BaseURL) {
+			if portalStateRequired(s.BaseURL) {
 				for feed == nil && pollCtx.Err() == nil {
 					_, err := call(pollCtx, nil)
 					if err == nil {

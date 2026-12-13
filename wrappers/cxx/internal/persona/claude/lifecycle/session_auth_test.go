@@ -22,7 +22,7 @@ func sessionFixture(t *testing.T) (string, json.RawMessage) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	old := sessionPayload("old", time.Now().Add(-2*time.Hour))
-	if err := claude.WriteAuth(old); err != nil {
+	if err := seedClaudeAuth(old); err != nil {
 		t.Fatal(err)
 	}
 	path, _ := claude.AuthPath()
@@ -90,7 +90,7 @@ func TestSessionAuthPreservesEveryNativeChangeDuringRetrieve(t *testing.T) {
 				case "canonical":
 					// Even a wrapper-managed generation that arrived first wins;
 					// session sync never retries the CAS against different bytes.
-					_ = claude.WriteAuth(sessionPayload("other-response", time.Now().Add(-90*time.Minute)))
+					_ = seedClaudeAuth(sessionPayload("other-response", time.Now().Add(-90*time.Minute)))
 				case "logout":
 					_, _ = claude.RecordDeferredExplicitLogout(before.Generation)
 				}

@@ -77,12 +77,6 @@ await esbuild.build({
   outfile: resolve(dist, 'server.js'),
 });
 
-await esbuild.build({
-  ...sharedBuildOptions,
-  entryPoints: [resolve(root, 'src/ops/chatgpt-usage-worker.ts')],
-  outfile: resolve(dist, 'chatgpt-usage-worker.js'),
-});
-
 await esbuild.build({ ...sharedBuildOptions, entryPoints: [resolve(root, 'src/ops/retention-maintenance.ts')], outfile: resolve(dist, 'retention-maintenance.js') });
 
 await esbuild.build({
@@ -113,7 +107,7 @@ await esbuild.build({
 
 // TypeScript checks source semantics; verify the emitted modules with the same
 // Node runtime that will start them. Async import cycles can expose bundler bugs.
-for (const file of ['server.js', 'chatgpt-usage-worker.js', 'migrate.js', 'setup-signing-key.js', 'rotate-signing-key.js', 'rotate-encryption-key.js']) {
+for (const file of ['server.js', 'migrate.js', 'setup-signing-key.js', 'rotate-signing-key.js', 'rotate-encryption-key.js']) {
   execFileSync(process.execPath, ['--check', resolve(dist, file)], { stdio: 'inherit' });
 }
 
@@ -206,7 +200,7 @@ writeFileSync(
 // under `dist/`.
 
 console.log(
-  `Build complete -> dist/server.js, dist/chatgpt-usage-worker.js, dist/migrate.js, dist/setup-signing-key.js, dist/rotate-signing-key.js, dist/migrations/ (${migrations.length} files), dist/baseline/schema.sql, dist/package-lock.json (${Object.keys(runtimeLockEntries).length} packages)`,
+  `Build complete -> dist/server.js, dist/migrate.js, dist/setup-signing-key.js, dist/rotate-signing-key.js, dist/migrations/ (${migrations.length} files), dist/baseline/schema.sql, dist/package-lock.json (${Object.keys(runtimeLockEntries).length} packages)`,
 );
 
 function readBuildManifest(path: string): unknown {

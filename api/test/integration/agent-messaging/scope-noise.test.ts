@@ -4,11 +4,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as s from '../../../src/db/schema.js';
 import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
 import { AgentReceiverService } from '../../../src/services/agent-receiver.js';
-import {
-  retireRoutineNotice,
-} from '../../../src/services/agent-messaging/routine-notices.js';
+import { prepareOwnedPresentations } from '../../../src/services/agent-messaging/owned-presentations.js';
 import { encrypt } from '../../../src/security/secret-box.js';
 import { getTestDb } from '../../helpers/test-db.js';
+import { messagingOwner, type MessagingOwner } from '../../helpers/messaging-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 const handle = await getTestDb();
 const keyring = testKeyring();
@@ -18,7 +17,7 @@ describe.skipIf(!handle)(
   'routine backlog retirement through real bus claim gates',
   { timeout: 30000 },
   () => {
-    let host: typeof s.hosts.$inferSelect, bus: AgentMessagingService, receiver: AgentReceiverService;
+    let host: typeof s.hosts.$inferSelect, bus: AgentMessagingService, receiver: AgentReceiverService, owner: MessagingOwner;
     beforeAll(async () => {
       const db = handle!.db,
         now = new Date().toISOString(),
@@ -42,10 +41,12 @@ describe.skipIf(!handle)(
         CXX_QUEUE_DELIVERY_V1_ENABLED: true,
         CXX_QUEUE_DELIVERY_V1_HOST_IDS: '',
       };
-      bus = new AgentMessagingService(db, env, keyring);
-      receiver = new AgentReceiverService(db, env, keyring);
+      owner = await messagingOwner(db);
+      bus = owner.connect(new AgentMessagingService(owner.db, env, keyring));
+      receiver = owner.connect(new AgentReceiverService(owner.db, env, keyring));
     });
     afterAll(async () => {
+      owner.close();
       const db = handle!.db;
       const addresses = await db
         .select()
@@ -111,14 +112,18 @@ describe.skipIf(!handle)(
     }
     type Peer = Awaited<ReturnType<typeof peer>>;
     async function notice(p: Peer, content = scope()) {
-      const id = await bus.coordinationTransaction(p.id, p.token, (tx, session) =>
-        bus.coordinationNotice(tx, session!, content),
-      );
+      let id: string | undefined;
+      await owner.change((context) => {
+        id = bus.coordinationNoticeOwned(context, context.snapshot.sessions.get(p.id)!, content);
+      });
       return (await handle!.db.select().from(s.agentBusMessages).where(eq(s.agentBusMessages.id, id!)))[0]!;
     }
     async function row(id: string) {
       return (await handle!.db.select().from(s.agentBusMessages).where(eq(s.agentBusMessages.id, id)))[0]!;
     }
+    /** What every claim of this peer does first. */
+    const prepare = (p: Peer, smart: boolean) =>
+      prepareOwnedPresentations(owner.db, owner.runtime, keyring, [p.addressId], { smart, peer: false, relay: false });
     const claim = (p: Peer) => bus.claimForSession(p.id, p.token, randomUUID(), p.generation);
     async function complete(p: Peer, d: NonNullable<Awaited<ReturnType<typeof claim>>>) {
       await bus.acknowledgeSessionDelivery(p.id, p.token, d.message_id, {
@@ -142,7 +147,7 @@ describe.skipIf(!handle)(
         await complete(p, d!);
         expect(await claim(p)).toMatchObject({ message_id: chat.id });
       });
-    it('retires 257 queued routine rows in bounded pages without digesting them or dropping explicit peer text', async () => {
+    it('retires 257 queued routine rows in bounded pages without delivering one or dropping explicit peer text', async () => {
       const p = await peer('codex', true),
         source = await peer('claude'),
         template = await notice(p);
@@ -167,17 +172,15 @@ describe.skipIf(!handle)(
           updatedAt: now,
         })),
       );
+      await owner.sync();
       await handle!.db.insert(s.agentBusMessages).values(copies);
+      await owner.sync();
       const sent: any = await bus.sendMessage(source.id, source.token, {
         to: p.address,
         content: scope(),
         clientMessageId: randomUUID(),
       });
-      let delivery = await claim(p),
-        polls = 1;
-      while (!delivery && polls++ < 8) delivery = await claim(p);
-      expect(delivery).toMatchObject({ message_id: sent.message.id, kind: 'message' });
-      expect(polls).toBeGreaterThan(1);
+      expect(await claim(p)).toMatchObject({ message_id: sent.message.id, kind: 'message' });
       const rows = await handle!.db
         .select()
         .from(s.agentBusMessages)
@@ -200,19 +203,15 @@ describe.skipIf(!handle)(
         { status: 'leased', leaseOwner: 'session:other' },
         { ambiguousAt: now },
         { claimId: randomUUID() },
-        { leaseUntil: now },
         { deliverySessionId: p.id },
-        { relayGeneration: 1 },
       ];
       const rows: s.AgentBusMessage[] = [];
       for (const state of states) {
         const m = await notice(p);
-        await handle!.db.update(s.agentBusMessages).set(state).where(eq(s.agentBusMessages.id, m.id));
+        await owner.patch('agentBusMessages', m.id, state);
         rows.push(await row(m.id));
       }
-      await bus.coordinationTransaction(p.id, p.token, async (tx) => {
-        for (const m of rows) expect(await retireRoutineNotice(tx, m, keyring, now)).toBe(false);
-      });
+      await prepare(p, false);
       for (const m of rows) expect(await row(m.id)).toEqual(m);
     });
     it('retire a digest only when root and every original were never accepted or uncertain', async () => {
@@ -234,9 +233,7 @@ describe.skipIf(!handle)(
             p,
             variant === 'chat' ? scope(['chat']) : scope(['claim'], variant === 'truncated'),
           );
-        await handle!.db
-          .update(s.agentBusMessages)
-          .set({
+        await owner.patch('agentBusMessages', root.id, {
             kind: 'digest',
             contentEnc: encrypt(
               variant === 'malformed-root'
@@ -252,22 +249,15 @@ describe.skipIf(!handle)(
               keyring,
             ),
             ...(variant === 'accepted-root' ? { acceptedAt: now } : {}),
-          })
-          .where(eq(s.agentBusMessages.id, root.id));
-        await handle!.db
-          .update(s.agentBusMessages)
-          .set({
+          });
+        await owner.patch('agentBusMessages', child.id, {
             status: 'batched',
             digestId: root.id,
             ...(variant === 'accepted-original' ? { acceptedAt: now } : {}),
             ...(variant === 'ambiguous-original' ? { ambiguousAt: now } : {}),
             ...(variant === 'unknown-original' ? { contentEnc: 'unreadable' } : {}),
-          })
-          .where(eq(s.agentBusMessages.id, child.id));
-        const r = await row(root.id);
-        await bus.coordinationTransaction(p.id, p.token, async (tx) =>
-          expect(await retireRoutineNotice(tx, r, keyring, now)).toBe(variant === 'pure'),
-        );
+          });
+        await prepare(p, true);
         expect((await row(root.id)).status).toBe(variant === 'pure' ? 'canceled' : 'queued');
         expect((await row(child.id)).status).toBe(variant === 'pure' ? 'canceled' : 'batched');
       }
@@ -290,6 +280,7 @@ describe.skipIf(!handle)(
         createdAt: now,
         updatedAt: now,
       });
+      await owner.sync();
       const [session] = await db.select().from(s.agentSessions).where(eq(s.agentSessions.id, p.id));
       await db.insert(s.gitWorktrees).values({
         id: worktreeId,
@@ -309,6 +300,7 @@ describe.skipIf(!handle)(
         createdAt: now,
         updatedAt: now,
       });
+      await owner.sync();
       await db.insert(s.gitMergeRequests).values({
         id: requestId,
         cloneId,
@@ -322,6 +314,7 @@ describe.skipIf(!handle)(
         createdAt: now,
         updatedAt: now,
       });
+      await owner.sync();
       async function attempt(
         kind = 'work_scope_changed',
         branch = 'main',
@@ -331,21 +324,18 @@ describe.skipIf(!handle)(
           p,
           `GIT-DIRECTOR/1\nInfo\n${JSON.stringify({ kind, clone_id: cloneId, event_id: randomUUID(), observed_at: now, target_branch: branch })}`,
         );
-        return bus.coordinationTransaction(p.id, p.token, (tx) =>
-          retireRoutineNotice(tx, { ...m, ...overrides }, keyring, now),
-        );
+        if (Object.keys(overrides).length) await owner.patch('agentBusMessages', m.id, overrides);
+        await prepare(p, false);
+        return (await row(m.id)).status === 'canceled';
       }
       expect(await attempt()).toBe(false);
       expect(await attempt('merge_reported')).toBe(false);
       expect(await attempt('work_scope_changed', 'other')).toBe(false);
       expect(await attempt('merge_reported', 'other')).toBe(true);
-      await db.update(s.gitWorktrees).set({ agentSessionId: null }).where(eq(s.gitWorktrees.id, worktreeId));
+      await owner.patch('gitWorktrees', worktreeId, { agentSessionId: null });
       expect(await attempt()).toBe(false);
-      await db.update(s.gitWorktrees).set({ agentSessionId: p.id }).where(eq(s.gitWorktrees.id, worktreeId));
-      await db
-        .update(s.gitMergeRequests)
-        .set({ completedAt: now })
-        .where(eq(s.gitMergeRequests.id, requestId));
+      await owner.patch('gitWorktrees', worktreeId, { agentSessionId: p.id });
+      await owner.patch('gitMergeRequests', requestId, { completedAt: now });
       expect(await attempt()).toBe(true);
       expect(await attempt('lease_expired')).toBe(false);
       expect(

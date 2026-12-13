@@ -1,15 +1,15 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import type { RowDataPacket } from 'mysql2/promise';
 import { loadMigrations } from '../../../src/db/migrator.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { getTestDb } from '../../helpers/test-db.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const handle = await getTestDb();
 describe.skipIf(!handle)('migration 0185: gateway key copy', () => {
   afterAll(async () => { await handle?.pool.end(); });
   it('drops the column, keeps the issued keys and is a no-op when run again', async () => {
     const connection = await handle!.pool.getConnection();
-    const keyHash = sha256(`drop-copy-${Date.now()}`);
+    const keyHash = sha256Hex(`drop-copy-${Date.now()}`);
     try {
       const migration = (await loadMigrations()).find((m) => m.version === '0185')!;
       const columns = async () => {

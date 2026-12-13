@@ -1,3 +1,4 @@
+import { presetLevels } from '../../helpers/security-presets.js';
 import { describe, expect, it } from 'vitest';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +10,6 @@ import { ClientConfigService, renderToml, renderTomlForHost } from '../../../src
 import { createDbFake } from '../../helpers/db-fake.js';
 import { clientConfigDocuments } from '../../../src/db/schema.js';
 import { ModelDefaultsService } from '../../../src/services/model-defaults.js';
-import { presetLevels } from '../../../src/services/agent-security-levels.js';
 
 const native = {
   service_tier: 'priority', approvals_reviewer: 'auto_review',

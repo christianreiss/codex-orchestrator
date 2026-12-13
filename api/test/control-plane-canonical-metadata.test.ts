@@ -7,11 +7,11 @@ import {
   currentCanonicalMetadata,
 } from '../src/control-plane/state/canonical-metadata.js';
 import { OwnerStateSnapshot, OwnerStateStore } from '../src/control-plane/state/store.js';
-import { sha256 } from '../src/security/hash.js';
 import {
   createRunnerValidationService,
   type CanonicalPayloadRow,
 } from '../src/services/runner-validation.js';
+import { sha256Hex } from '../src/security/hash.js';
 const db = {
   select: vi.fn(() => {
     throw new Error('metadata SQL');
@@ -27,7 +27,7 @@ function payload(id: number, lastRefresh = '2026-01-01T00:00:00Z') {
     accountId: null,
     engine: 'claude',
     body,
-    sha256: sha256(body),
+    sha256: sha256Hex(body),
     lastRefresh,
     createdAt: lastRefresh,
     verificationState: 'verified',

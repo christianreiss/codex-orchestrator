@@ -13,7 +13,7 @@ import (
 func TestAuthContextCancelsContendedCredentialTransactions(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	payload := json.RawMessage(`{"last_refresh":"2026-09-07T10:00:00Z","claudeAiOauth":{"accessToken":"fixture"}}`)
-	if err := WriteAuth(payload); err != nil {
+	if err := seedAuth(payload, ""); err != nil {
 		t.Fatal(err)
 	}
 	snap, _, release, err := BeginChangedAuthUploadState()
@@ -64,7 +64,7 @@ func TestAuthContextCancelsContendedCredentialTransactions(t *testing.T) {
 func TestIndependentNativeCredentialsCannotBypassExplicitAccountLogout(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	payload := json.RawMessage(`{"last_refresh":"2026-09-07T10:00:00Z","claudeAiOauth":{"accessToken":"logged-out"}}`)
-	if err := WriteAuth(payload); err != nil {
+	if err := seedAuth(payload, ""); err != nil {
 		t.Fatal(err)
 	}
 	path, _ := AuthPath()

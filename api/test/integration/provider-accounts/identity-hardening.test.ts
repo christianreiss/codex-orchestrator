@@ -17,6 +17,7 @@ import {
 } from '../../../src/db/schema.js';
 import type { Database } from '../../../src/db/client.js';
 import { getTestDb } from '../../helpers/test-db.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { createRunnerValidationService } from '../../../src/services/runner-validation.js';
 import { createPooledAuthStoreService } from '../../../src/services/pooled-auth-store.js';
@@ -30,11 +31,13 @@ const jwt = (claims: Record<string, unknown>) => `e30.${Buffer.from(JSON.stringi
 let serial = 0;
 
 const handle = await getTestDb();
+const owner = handle && await sqlOwner(handle.db);
 describe.skipIf(!handle)('provider identity rules for Codex, Grok and Kimi on MySQL', () => {
   const db = handle?.db as Database;
+  const owned = owner?.db as typeof db;
   const keyring = testKeyring();
-  const validation = createRunnerValidationService({ db, keyring });
-  const accounts = new ProviderAccountsService(db, keyring);
+  const validation = createRunnerValidationService({ db: owned, keyring });
+  const accounts = new ProviderAccountsService(owned, keyring);
   const verified: RunnerVerifyResult = { ok: true, status: 'ok', reachable: true, definitive: true };
   const runner: RunnerClient = {
     isConfigured: () => true,
@@ -43,7 +46,7 @@ describe.skipIf(!handle)('provider identity rules for Codex, Grok and Kimi on My
     verifyGrok: async () => verified,
     verifyKimi: async () => verified,
   };
-  const store = createPooledAuthStoreService({ db, keyring, runnerValidation: validation, runner });
+  const store = createPooledAuthStoreService({ db: owned, keyring, runnerValidation: validation, runner });
   const enroll = async (engine: 'codex' | 'grok' | 'kimi', auth: Record<string, unknown>) =>
     (
       await store.storeCandidate({ engine, auth, sourceHostId: null, requireLastRefresh: false, logAction: 'test.enroll', enrollAccount: true })
@@ -68,10 +71,12 @@ describe.skipIf(!handle)('provider identity rules for Codex, Grok and Kimi on My
     await db.delete(authPayloads);
     await db.delete(providerAccounts);
     await db.delete(logs).where(eq(logs.action, 'provider_account.identity_unresolved'));
+    await owner!.sync();
   };
   beforeEach(cleanup);
   afterAll(async () => {
     await cleanup();
+    owner?.close();
     await handle?.pool.end();
   });
 
@@ -102,6 +107,7 @@ describe.skipIf(!handle)('provider identity rules for Codex, Grok and Kimi on My
       const id = await enroll('codex', codex('ws-1', 'user-a'));
       // Accounts identified before seats were told apart carry the workspace key.
       await db.update(providerAccounts).set({ identityKey: sha('codex:ws-1') }).where(eq(providerAccounts.id, id));
+      await owner!.sync();
       await expect(host('codex', codex('ws-1', 'user-b'))).rejects.toMatchObject({ status: 409, code: 'account_enroll_required' });
       expect(await identityOf(id)).toBe(sha('codex:ws-1'));
       expect((await host('codex', codex('ws-1', 'user-a'))).account.id).toBe(id);
@@ -164,10 +170,11 @@ describe.skipIf(!handle)('provider identity rules for Codex, Grok and Kimi on My
       const at = new Date().toISOString();
       const [row] = await db.insert(hosts).values({ fqdn: `identity-${randomUUID()}.test`, apiKey: key, apiKeyHash: hashApiKey(key),
         engines: 'codex', secure: 1, vip: 0, createdAt: at, updatedAt: at });
+      await owner!.sync();
       const hostId = Number(row.insertId);
       const env = { INSTALLATION_ID: 'identity-hardening', ENCRYPTION_ACTIVE_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
         PUBLIC_BASE_URL: 'https://fleet.test', STATIC_ROOT: '', INSECURE_GRACE_MINUTES: 60 } as Parameters<typeof buildHostApiTestApp>[0]['env'];
-      const app = await buildHostApiTestApp({ db, env, keyring });
+      const app = await buildHostApiTestApp({ db: owned, env, keyring });
       const post = (url: string, body: Record<string, unknown>) =>
         app.inject({ method: 'POST', url, headers: { 'x-api-key': key, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
       try {
@@ -182,6 +189,7 @@ describe.skipIf(!handle)('provider identity rules for Codex, Grok and Kimi on My
         await app.close();
         await db.delete(logs).where(eq(logs.hostId, hostId));
         await db.delete(hosts).where(eq(hosts.id, hostId));
+        await owner!.sync();
       }
     });
 

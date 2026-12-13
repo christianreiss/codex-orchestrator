@@ -3,22 +3,17 @@
  *
  * The property this file exists to protect is narrow and absolute: a secret's
  * plaintext leaves the service through exactly two methods, `revealById` and
- * `getForHost`, and through nothing else. Every other read enumerates its
- * columns so ciphertext cannot ride along, and `toMetadata` re-picks the fields
- * on the way out — which is what makes the guarantee assertable here at all,
- * because `db-fake`'s `select(fields)` ignores the field list and hands back
- * whole seeded rows. The real-DB suite in `test/integration/secrets/` proves the
- * SQL half; this proves the half that survives a fake.
+ * `getForHost`, and through nothing else. Every other read answers from the
+ * owner's metadata, where `toMetadata` picks each field, so ciphertext cannot
+ * ride along. The suite in `test/integration/secrets/` proves the same against
+ * rows stored in MySQL.
  *
  * The other load-bearing test is the fail-closed audit: `getForHost` must write
  * its `admin_events` security audit before returning plaintext and let a failing
  * write propagate. Ordinary MCP calls no longer write SQL access telemetry.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { drizzle } from 'drizzle-orm/mysql-proxy';
-import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
-import { adminEvents, secrets, versions, type Host } from '../../../src/db/schema.js';
+import { adminEvents, hosts, secrets, versions, type Host } from '../../../src/db/schema.js';
 import {
   SecretsService,
   SECRETS_ENABLED_FLAG,
@@ -27,8 +22,9 @@ import {
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../../src/http/errors.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI } from '../../../src/util/engine.js';
 import { encrypt } from '../../../src/security/secret-box.js';
-import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
+import { createBareDbFake, type DbFake } from '../../helpers/db-fake.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
+import { bindFakeOwner } from '../../helpers/test-owner.js';
 
 const keyring = testKeyring();
 const host: Host = { id: 7, fqdn: 'host.example' } as unknown as Host;
@@ -48,6 +44,7 @@ type SecretSeed = {
 type LoggedEntry = { method: string; name: string | null; success: boolean; errorMessage: string | null };
 
 interface Harness {
+  /** The tables below the owner. */
   db: DbFake;
   service: SecretsServiceType;
   logged: LoggedEntry[];
@@ -55,9 +52,9 @@ interface Harness {
 
 function makeHarness(
   seeds: SecretSeed[] = [],
-  opts: { enabled?: boolean; logFails?: boolean } = {},
+  opts: { enabled?: boolean; logFails?: boolean; scope?: unknown } = {},
 ): Harness {
-  const db = createDbFake();
+  const db = createBareDbFake();
   db.tables.set(
     secrets,
     seeds.map((seed, i) => ({
@@ -81,6 +78,8 @@ function makeHarness(
     { name: SECRETS_ENABLED_FLAG, version: opts.enabled === false ? '0' : '1', updatedAt: 'x' },
   ]);
 
+  if ('scope' in opts) db.tables.set(hosts, [{ ...host, secretScope: opts.scope }]);
+
   const logged: LoggedEntry[] = [];
   const insert = db.insert.bind(db);
   db.insert = ((table: unknown) => {
@@ -96,7 +95,7 @@ function makeHarness(
   return {
     db,
     logged,
-    service: new SecretsService({ db: db as never, keyring }),
+    service: new SecretsService({ db: bindFakeOwner(db).handle as never, keyring }),
   };
 }
 
@@ -208,19 +207,10 @@ describe('metadata reads', () => {
   });
 });
 
-describe.each([false, true])('search (owner snapshot: %s)', (owned) => {
+describe('search', () => {
   function searchHarness(seeds: SecretSeed[]) {
     const harness = makeHarness(seeds);
-    if (owned) {
-      bindOwnerRuntime(harness.db, {
-        assertOwner() {},
-        state: new OwnerStateStore(new OwnerStateSnapshot({ epoch: 'ebd412b0-8141-44e1-92b5-4cf18af09cc9', sequence: 0n }, {
-          secrets: harness.db.tables.get(secrets) as never,
-          versions: harness.db.tables.get(versions) as never,
-        })),
-      } as OwnerRuntime);
-      vi.spyOn(harness.db, 'select').mockImplementation(() => { throw new Error('owner search must not query SQL'); });
-    }
+    vi.spyOn(harness.db, 'select').mockImplementation(() => { throw new Error('search must not query SQL'); });
     return harness;
   }
 
@@ -331,22 +321,6 @@ describe.each([false, true])('search (owner snapshot: %s)', (owned) => {
     await expect(service.search(Array.from({ length: 32 }, (_, i) => `term${i}`).join(' '))).resolves.toEqual([]);
     await expect(service.search('root '.repeat(33))).resolves.toEqual([]);
   });
-});
-
-it('builds AND-of-OR SQL with escaped terms and never selects secret ciphertext', async () => {
-  const queries: Array<{ sql: string; params: unknown[] }> = [];
-  const db = drizzle(async (sql, params) => {
-    queries.push({ sql, params });
-    return { rows: [] };
-  });
-  await new SecretsService({ db: db as never }).search('100% root_key C:\\keys root_key');
-  expect(queries).toHaveLength(1);
-  const query = queries[0]!;
-  expect(query.sql).not.toContain('value_enc');
-  expect(query.sql).toContain('`secrets`.`deleted_at` is null and (');
-  expect(query.sql.match(/\) and \(/g)).toHaveLength(2);
-  expect(query.sql.match(/ like \?/g)).toHaveLength(12);
-  expect(query.params).toEqual(['%100\\%%', '%root\\_key%', '%c:\\\\keys%'].flatMap(pattern => Array(4).fill(pattern)));
 });
 
 describe('revealById', () => {
@@ -595,7 +569,7 @@ describe('secret_store / secret_delete ownership', () => {
     expect(res.status).toBe('created');
     expect(res.secret.owned_by_you).toBe(true);
 
-    const stored = await service.findBySlug('mine');
+    const stored = (await service.list()).find((secret) => secret.slug === 'mine');
     expect(stored?.sourceHostId).toBe(host.id);
     expect(stored?.sourceEngine).toBe(ENGINE_CODEX);
   });
@@ -686,7 +660,7 @@ describe('secret_store / secret_delete ownership', () => {
   });
 });
 
-describe('per-host secret scope (legacy DB path)', () => {
+describe('per-host secret scope', () => {
   const seeds: SecretSeed[] = [
     { slug: 'tower', value: 'bare' },
     { slug: 'tower.mcp-token', value: 'mcp-plaintext' },
@@ -695,10 +669,11 @@ describe('per-host secret scope (legacy DB path)', () => {
     { slug: 'powerdns-api-key', value: 'pdns', description: 'tower dns' },
   ];
   const scoped = (scope: unknown): Host => ({ ...host, secretScope: scope }) as Host;
+  /** The service and the calling host, whose stored row has this scope. */
+  const scopedHarness = (scope: unknown, rows = seeds) => ({ ...makeHarness(rows, { scope }), h: scoped(scope) });
 
   it('NULL (and a row without the column) keeps every secret visible', async () => {
-    const { service } = makeHarness(seeds);
-    for (const h of [scoped(null), host]) {
+    for (const { service, h } of [scopedHarness(null), { ...makeHarness(seeds), h: host }]) {
       expect((await service.listForHost(h.id, h.secretScope)).map((s) => s.slug)).toEqual([
         'powerdns-api-key', 'tower', 'tower.mcp-token', 'tower.recherche-token', 'towerx',
       ]);
@@ -707,18 +682,16 @@ describe('per-host secret scope (legacy DB path)', () => {
   });
 
   it('an empty list hides and refuses everything', async () => {
-    const { service } = makeHarness(seeds);
-    const h = scoped([]);
+    const { service, h } = scopedHarness([]);
     expect(await service.listForHost(h.id, h.secretScope)).toEqual([]);
     expect(await service.searchForHost('tower', h.id, 50, h.secretScope)).toEqual([]);
     await expect(service.getForHost('tower', h, ENGINE_CODEX)).rejects.toBeInstanceOf(ForbiddenError);
   });
 
   it('matches exact slugs and `prefix*` entries, never a lookalike', async () => {
-    const { service } = makeHarness(seeds);
-    const exact = scoped(['tower.recherche-token']);
-    expect((await service.listForHost(exact.id, exact.secretScope)).map((s) => s.slug)).toEqual(['tower.recherche-token']);
-    const prefix = scoped(['tower.*']);
+    const { service: exactService, h: exact } = scopedHarness(['tower.recherche-token']);
+    expect((await exactService.listForHost(exact.id, exact.secretScope)).map((s) => s.slug)).toEqual(['tower.recherche-token']);
+    const { service, h: prefix } = scopedHarness(['tower.*']);
     expect((await service.listForHost(prefix.id, prefix.secretScope)).map((s) => s.slug)).toEqual([
       'tower.mcp-token', 'tower.recherche-token',
     ]);
@@ -734,16 +707,14 @@ describe('per-host secret scope (legacy DB path)', () => {
   });
 
   it('filters before the limit, so hidden rows never eat a page', async () => {
-    const { service } = makeHarness(seeds);
-    const h = scoped(['tower.recherche-token']);
+    const { service, h } = scopedHarness(['tower.recherche-token']);
     expect((await service.searchForHost('tower', h.id, 1, h.secretScope)).map((s) => s.slug)).toEqual([
       'tower.recherche-token',
     ]);
   });
 
   it('audits an out-of-scope read and answers the same whether or not the slug exists', async () => {
-    const { db, service, logged } = makeHarness(seeds);
-    const h = scoped(['tower.recherche-token']);
+    const { db, service, logged, h } = scopedHarness(['tower.recherche-token']);
     const existing = await service.getForHost('tower.mcp-token', h, ENGINE_CLAUDE).catch((e: unknown) => e);
     const missing = await service.getForHost('no-such-secret', h, ENGINE_CLAUDE).catch((e: unknown) => e);
     expect(existing).toBeInstanceOf(ForbiddenError);
@@ -757,8 +728,7 @@ describe('per-host secret scope (legacy DB path)', () => {
   });
 
   it('lets a scoped host store and delete only inside its scope', async () => {
-    const { service } = makeHarness([{ slug: 'outside', value: 'v', sourceHostId: host.id }]);
-    const h = scoped(['tower.*']);
+    const { service, h } = scopedHarness(['tower.*'], [{ slug: 'outside', value: 'v', sourceHostId: host.id }]);
     await expect(
       service.storeForHost({ slug: 'tower.new', name: 'New', value: 'v' }, h, ENGINE_CODEX),
     ).resolves.toMatchObject({ status: 'created' });
@@ -772,10 +742,18 @@ describe('per-host secret scope (legacy DB path)', () => {
     await expect(service.deleteForHost('tower.new', h, ENGINE_CODEX)).resolves.toMatchObject({ status: 'deleted' });
   });
 
+  it('applies a scope that was narrowed after the request was authenticated', async () => {
+    const { service } = scopedHarness(['tower.*']);
+    const before = scoped(null);
+    await expect(service.getForHost('powerdns-api-key', before, ENGINE_CODEX)).rejects.toMatchObject({
+      code: 'secret_out_of_scope',
+    });
+    expect((await service.getForHost('tower.mcp-token', before, ENGINE_CODEX)).value).toBe('mcp-plaintext');
+  });
+
   it('denies everything when the stored value is not a string array', async () => {
-    const { service } = makeHarness(seeds);
     for (const broken of ['not json', 42, { tower: true }]) {
-      const h = scoped(broken);
+      const { service, h } = scopedHarness(broken);
       expect(await service.listForHost(h.id, h.secretScope)).toEqual([]);
       await expect(service.getForHost('tower', h, ENGINE_CODEX)).rejects.toBeInstanceOf(ForbiddenError);
     }

@@ -379,18 +379,18 @@ func TestCommittedSwitchReportsAWriteThatNeverGetsItsTurn(t *testing.T) {
 	deps.write = func(context.Context, *accountpool.LeaseResponse, claude.AuthGeneration) (claude.AuthGeneration, bool, error) {
 		return claude.AuthGeneration{}, false, errTurnBusy
 	}
-	outcome, committed, err := performAccountSwitch(context.Background(), deps, directive)
-	if outcome != switchIncomplete || committed == nil || err == nil {
+	outcome, committed, err := deps.supervisor().Perform(context.Background(), directive)
+	if outcome != accountpool.SwitchIncomplete || committed == nil || err == nil {
 		t.Fatalf("first attempt: %v %v %v", outcome, committed, err)
 	}
 	attempts := 1
 	for committed != nil {
-		outcome, committed, _ = finishAccountSwitch(context.Background(), deps, committed)
-		if attempts++; attempts > accountSwitchFinishTries+1 {
+		outcome, committed, _ = deps.supervisor().Finish(context.Background(), committed)
+		if attempts++; attempts > accountpool.SwitchFinishTries+1 {
 			t.Fatal("the committed switch never gave up")
 		}
 	}
-	if attempts != accountSwitchFinishTries || outcome != switchIncomplete {
+	if attempts != accountpool.SwitchFinishTries || outcome != accountpool.SwitchIncomplete {
 		t.Fatalf("gave up after %d attempts with %v", attempts, outcome)
 	}
 	if got := filterSteps(r.steps); !strings.HasSuffix(got, "resume,report") {
@@ -445,7 +445,7 @@ func TestSwitcherDoesNotReportAFlagThatWasJustSet(t *testing.T) {
 	}
 	// No way to tell how old the flag is: say nothing.
 	deps.repairSince = nil
-	if deps.repairOverdue() {
+	if deps.supervisor().RepairOverdue() {
 		t.Fatal("a flag of unknown age counts as overdue")
 	}
 }

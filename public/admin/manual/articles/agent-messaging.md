@@ -705,10 +705,8 @@ its original recorded name and UUID, including picker/continue resumes discovere
 by the receiver. Same-launch bridge recovery preserves its confirmed name. Exit
 or bridge expiry starts a 24-hour quarantine; offline presence alone does not.
 A resume can reclaim its own name during quarantine or after expiry while free.
-If another identity owns the name or its quarantine, registration returns HTTP 409
-`agent_resume_name_conflict` with `name`, `uuid` and `address`; no replacement name
-is allocated. Direct resumes stop before provider startup; late receiver binding
-is refused without activating delivery. Retry once the name is free. Names remain
+If the name belongs to another agent by then, the resume keeps its UUID, address and
+history, continues under a fresh name and is told so. Names remain
 reusable after 24 hours, so keep UUIDs for durable references. Existing renamed
 identities restore their earliest surviving name on their next native resume.
 From cxx 0.9.37, messaging-enabled launches require a confirmed name before

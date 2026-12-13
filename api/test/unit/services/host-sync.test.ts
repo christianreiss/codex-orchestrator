@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { hostUsers, type Host } from '../../../src/db/schema.js';
+import { hosts, hostUsers, type Host } from '../../../src/db/schema.js';
 import { createHostSyncService, type HostSyncService } from '../../../src/services/host-sync.js';
 import type { VersionSnapshot, VersionSnapshotService } from '../../../src/services/version-snapshot.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, type Engine } from '../../../src/util/engine.js';
 import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
+import { storedRow } from '../../helpers/owner-rows.js';
 
 /**
  * The service only reads/writes `host_users`, so the db fake is enough: it
@@ -58,7 +59,6 @@ function makeVersions(): VersionsStub {
       return SNAPSHOT;
     },
     flag: async () => false,
-    setting: async () => null,
   };
 }
 
@@ -93,6 +93,7 @@ interface RecordingDb extends DbFake {
 
 function makeDb(rows: Record<string, unknown>[] = []): RecordingDb {
   const fake = createDbFake();
+  fake.tables.set(hosts, [storedRow(hosts, { id: HOST_ID, fqdn: 'host.example', apiKey: 'sync-host-key' })]);
   fake.tables.set(hostUsers, rows);
   const selects: unknown[] = [];
   const select = fake.select.bind(fake);
@@ -228,7 +229,7 @@ describe('HostSyncService.recordHostUser', () => {
     expect(out).toEqual([{ username: 'alice', hostname: 'alice-box', last_seen: '2026-01-02T00:00:00Z' }]);
   });
 
-  it('records the trimmed username with first/last seen and omits a null hostname', async () => {
+  it('records the trimmed username with first/last seen and no hostname', async () => {
     const db = makeDb();
 
     const out = await makeService(db, makeVersions()).recordHostUser(HOST_ID, '  alice  ', null);
@@ -238,7 +239,7 @@ describe('HostSyncService.recordHostUser', () => {
     const values = inserts[0]!;
     expect(values['username']).toBe('alice');
     expect(values['hostId']).toBe(HOST_ID);
-    expect(values['hostname']).toBeUndefined();
+    expect(values['hostname']).toBeNull();
     expect(String(values['firstSeen'])).toMatch(ISO);
     expect(values['lastSeen']).toBe(values['firstSeen']);
     expect(out).toEqual([{ username: 'alice', hostname: null, last_seen: values['lastSeen'] }]);
@@ -253,7 +254,6 @@ describe('HostSyncService.recordHostUser', () => {
 
     const out = await makeService(db, makeVersions()).recordHostUser(HOST_ID, null, null);
 
-    expect(hostUserSelects(db)).toHaveLength(1);
     expect(out).toEqual([
       { username: 'alice', hostname: 'alice-box', last_seen: '2026-01-02T00:00:00Z' },
       { username: 'bob', hostname: null, last_seen: '2026-01-02T00:00:00Z' },
@@ -267,5 +267,18 @@ describe('HostSyncService.recordHostUser', () => {
 
     expect(hostUserInserts(db)[0]?.['hostname']).toBe('bob-box');
     expect(out[0]?.hostname).toBe('bob-box');
+  });
+
+  it('writes nothing while the same user keeps syncing, and takes over a new hostname', async () => {
+    const db = makeDb([userRow(1, HOST_ID, 'alice', 'alice-box')]);
+    const service = makeService(db, makeVersions());
+
+    await service.recordHostUser(HOST_ID, 'alice', 'alice-box');
+    await service.recordHostUser(HOST_ID, 'alice', null);
+    expect([...db.inserts, ...db.updates]).toEqual([]);
+
+    const out = await service.recordHostUser(HOST_ID, 'alice', 'new-box');
+    expect(out).toMatchObject([{ username: 'alice', hostname: 'new-box' }]);
+    expect(db.tables.get(hostUsers)).toMatchObject([{ id: 1, hostname: 'new-box', firstSeen: '2026-01-01T00:00:00Z' }]);
   });
 });

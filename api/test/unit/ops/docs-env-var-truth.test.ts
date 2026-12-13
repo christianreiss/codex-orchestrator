@@ -39,16 +39,9 @@ const DOCS = [
   'docs/ADMIN.md',
   'docs/LOGIN.md',
   'docs/OVERVIEW.md',
-  'docs/API.md',
   'docs/interface-api.md',
   'docs/MCP.md',
 ];
-/**
- * Docs that are still scanned for wrong names but are not required to contribute
- * any: `docs/API.md` is the route catalogue and names no environment variable
- * (deployment settings live in the other docs and in `docs/interface-api.md`).
- */
-const NAME_FREE_DOCS = ['docs/API.md'];
 const ENV_TS = resolve(ROOT, 'api/src/env.ts');
 const COMPOSE = resolve(ROOT, 'docker-compose.yml');
 const RUNNER = resolve(ROOT, 'runner/app.py');
@@ -166,7 +159,7 @@ describe('operator docs environment reference', () => {
     // Every doc has to contribute names, or one of them goes unchecked. The
     // catalogue is the one deliberate exception (NAME_FREE_DOCS).
     expect([...new Set([...documented.values()].flat())].sort()).toEqual(
-      DOCS.filter((doc) => !NAME_FREE_DOCS.includes(doc)).sort(),
+      [...DOCS].sort(),
     );
     expect(documented.get('PUBLIC_BASE_URL')).toContain('docs/USAGE.md');
     expect(documented.has('ADMIN_SESSION_TTL_MINUTES')).toBe(true);

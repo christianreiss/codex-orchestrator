@@ -5,6 +5,7 @@ import Fastify from 'fastify';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getTestDb } from '../helpers/test-db.js';
 import { testKeyring, loadTestEnv } from '../helpers/test-keyring.js';
+import { sqlOwner } from '../helpers/test-owner.js';
 import { FeedbackService } from '../../src/services/feedback.js';
 import { FeedbackWorker } from '../../src/services/feedback/worker.js';
 import { FeedbackPipelineStore } from '../../src/services/feedback/store.js';
@@ -17,6 +18,7 @@ import { splitSqlStatements } from '../../src/db/migration-sql.js';
 import type { FeedbackVerdict } from '../../src/services/feedback/contract.js';
 
 const handle = await getTestDb();
+const owner = handle && await sqlOwner(handle.db);
 const older = 'a'.repeat(40), current = 'b'.repeat(40);
 const actor = { host_id: 700, engine: 'codex' };
 class GithubFixture extends FeedbackGithub {
@@ -40,10 +42,10 @@ class GithubFixture extends FeedbackGithub {
 }
 
 describe.skipIf(!handle)('User feedback pipeline with real MySQL', () => {
-  if (!handle) return;
-  const db = handle!.db, keyring = testKeyring(), settings = new SettingsService(db);
-  const service = new FeedbackService(db, keyring);
-  const configuration = new FeedbackConfiguration(db, keyring);
+  if (!handle || !owner) return;
+  const db = handle!.db, keyring = testKeyring(), settings = new SettingsService(owner.db);
+  const service = new FeedbackService(owner.db, keyring);
+  const configuration = new FeedbackConfiguration(owner.db, keyring);
   const app = Fastify();
   let saved: typeof versions.$inferSelect[];
   const keys = ['feedback_enabled', 'feedback_mode', 'feedback_user_settings', 'feedback_github_token', 'feedback_runner_lease', 'api_disabled'];
@@ -54,7 +56,7 @@ describe.skipIf(!handle)('User feedback pipeline with real MySQL', () => {
   let passes = false;
   let verdict: FeedbackVerdict;
   let calls = 0;
-  const worker = () => new FeedbackWorker({ db, keyring, env: loadTestEnv() }, app, {
+  const worker = () => new FeedbackWorker({ db: owner.db, keyring, env: loadTestEnv() }, app, {
     identity: () => ({ commit: installed, dirty }), github: () => github,
     probe: async () => ({ status: 200, json: { ok: passes } }),
     judge: async () => { calls++; return verdict; },
@@ -65,10 +67,14 @@ describe.skipIf(!handle)('User feedback pipeline with real MySQL', () => {
       ...(probe ? { retest: { endpoint: 'health', pointer: '/ok', equals: true } } : {}) }, actor);
     ids.push(response.feedback.id);
     await db.update(feedbackPipeline).set({ createdCommit: installed }).where(eq(feedbackPipeline.feedbackId, response.feedback.id));
+    await owner!.sync();
     return response.feedback.id;
   }
   const row = async (id: string) => (await db.select().from(feedbackPipeline).where(eq(feedbackPipeline.feedbackId, id)))[0]!;
-  const due = async (id: string) => db.update(feedbackPipeline).set({ nextAttemptAt: new Date().toISOString() }).where(eq(feedbackPipeline.feedbackId, id));
+  const due = async (id: string) => {
+    await db.update(feedbackPipeline).set({ nextAttemptAt: new Date().toISOString() }).where(eq(feedbackPipeline.feedbackId, id));
+    await owner.sync();
+  };
   beforeAll(async () => {
     saved = await db.select().from(versions).where(inArray(versions.name, keys));
     const migration = await readFile(new URL('../../src/db/migrations/0086_feedback_github.sql', import.meta.url), 'utf8');
@@ -79,6 +85,7 @@ describe.skipIf(!handle)('User feedback pipeline with real MySQL', () => {
     github = new GithubFixture('fixture');
     verdict = { verdict: 'new', reason: 'No matching issue found; API observation reproduces the symptom', issue_number: null,
       evidence_urls: [], public_title: 'API health result is incorrect', public_body: 'GET /healthz returns false instead of true.', comment: null };
+    await owner.sync();
     await settings.setFlag('feedback_enabled', true);
     await settings.setFlag('api_disabled', false);
     await settings.set('feedback_mode', 'user');
@@ -98,6 +105,7 @@ describe.skipIf(!handle)('User feedback pipeline with real MySQL', () => {
     await db.delete(versions).where(inArray(versions.name, keys));
     if (saved.length) await db.insert(versions).values(saved);
     await app.close();
+    owner.close();
     await handle!.pool.end();
   });
   it('keeps developer submissions local without queueing a user pipeline', async () => {
@@ -174,11 +182,12 @@ describe.skipIf(!handle)('User feedback pipeline with real MySQL', () => {
   });
   it('fences concurrent API workers and permits recovery after an expired lease', async () => {
     const first = await submit(), second = await submit();
-    const a = new FeedbackPipelineStore(db), b = new FeedbackPipelineStore(db);
+    const a = new FeedbackPipelineStore(owner.db), b = new FeedbackPipelineStore(owner.db);
     const results = await Promise.all([a.take(), b.take()]);
     expect(results.filter(Boolean)).toHaveLength(1);
     const taken = results.find(Boolean)!;
     await db.update(feedbackPipeline).set({ leaseExpiresAt: '2000-01-01T00:00:00.000Z' }).where(eq(feedbackPipeline.feedbackId, taken.feedbackId));
+    await owner.sync();
     await settings.set('feedback_runner_lease', '{}');
     expect(await b.take()).not.toBeNull();
     expect([first, second]).toContain(taken.feedbackId);

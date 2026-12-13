@@ -18,6 +18,7 @@ const ENGINE_CONSTANTS: Readonly<Record<string, Engine>> = Object.fromEntries(
  */
 const PARTIAL: Readonly<Record<string, { engines: readonly Engine[]; why: string }>> = {
   'api/src/routes/v1/index.ts#OpenAiCompatOverrides': { engines: ['codex', 'grok', 'kimi'], why: 'OpenAI-wire surfaces; the Anthropic surface has its own routes' },
+  'api/src/services/account-task.ts#draftEngine': { engines: ['codex', 'claude'], why: 'drafts take a stored login; Grok and Kimi need their renewal owner' },
   'api/src/services/account-live-proof.ts#AccountLiveProofDeps': { engines: ['grok', 'kimi'], why: 'the server refreshes only these logins' },
   'api/src/services/chatty/contracts.ts#settingsSchema': { engines: ['codex', 'claude', 'grok'], why: 'recognizes the stored three-engine order and appends Kimi' },
   'api/src/services/host-daemon/permission-mode.ts#PLAN_ENGINES': { engines: ['claude', 'grok'], why: 'only these CLIs take --permission-mode plan with a prompt' },

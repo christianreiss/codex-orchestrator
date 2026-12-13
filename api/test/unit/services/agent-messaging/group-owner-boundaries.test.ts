@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AgentMessagingService } from '../../../../src/services/agent-messaging.js';
 import { AgentMessagingGroups } from '../../../../src/services/agent-messaging/groups.js';
-import { ownedAddress } from '../../../../src/control-plane/state/messaging.js';
+import { emptyRoomHead } from '../../../../src/control-plane/state/room-heads.js';
 import { ForbiddenError } from '../../../../src/http/errors.js';
-import { createDbFake } from '../../../helpers/db-fake.js';
-import { testKeyring } from '../../../helpers/test-keyring.js';
+import { createBareDbFake } from '../../../helpers/db-fake.js';
+import { memoryOwner, persisted } from '../../../helpers/memory-owner.js';
+import { bridgeSession, busAddress } from '../../../helpers/owner-rows.js';
+import { loadTestEnv, testKeyring } from '../../../helpers/test-keyring.js';
 import { OwnerStateSnapshot } from '../../../../src/control-plane/state/store.js';
 import {
   assertOwnerRequestAuthority,
@@ -13,58 +16,38 @@ import {
   withOwnerRequestScope,
   type OwnerRuntime,
 } from '../../../../src/control-plane/state/runtime.js';
-import { sha256 } from '../../../../src/security/hash.js';
-import type { AgentBusAddress } from '../../../../src/db/schema.js';
+import { agentBusMessages } from '../../../../src/db/schema.js';
+import { sha256Hex } from '../../../../src/security/hash.js';
 
+const open: Array<() => void> = [];
+afterEach(() => {
+  vi.restoreAllMocks();
+  open.splice(0).forEach((close) => close());
+});
+
+/** One publisher and two subscribers; the changes make the host of the second one unavailable. */
 function fixture(engine: string, hostChanges: Record<string, unknown>) {
-  const sender = { id: randomUUID(), hostId: 1, enabled: 1, engine: 'codex' } as AgentBusAddress;
-  const healthy = { id: randomUUID(), hostId: 2, enabled: 1, engine } as AgentBusAddress;
-  const unavailable = { id: randomUUID(), hostId: 3, enabled: 1, engine } as AgentBusAddress;
-  const addresses = new Map([sender, healthy, unavailable].map((row) => [row.id, row]));
-  const rows: Record<string, unknown[]> = {
-    agentBusGroups: [{ id: randomUUID(), slug: 'boundary' }],
-    agentBusSubscriptions: [sender, healthy, unavailable].map((row) => ({
-      id: randomUUID(),
-      topic: 'group:boundary',
-      subscriberAddressId: row.id,
-    })),
-  };
-  const snapshot = {
-    addresses,
-    setting: () => null,
-    hosts: new Map([
-      [2, { id: 2, status: 'active', secure: 1, engines: engine }],
-      [3, { id: 3, status: 'active', secure: 1, engines: engine, ...hostChanges }],
-    ]),
-    table: (name: string) => ({ all: () => rows[name] ?? [] }),
-  } as unknown as OwnerStateSnapshot;
-  const db = createDbFake();
-  const eligible = vi.fn(async (_tx: unknown, address: AgentBusAddress) => {
-    ownedAddress(snapshot, address.id);
+  const [sender, healthy, unavailable] = [busAddress(randomUUID(), 1), busAddress(randomUUID(), 2, { engine }), busAddress(randomUUID(), 3, { engine })];
+  const session = bridgeSession(randomUUID(), 'bridge', { id: 1, apiKey: 'fixture-1' }, { agentBusAddressId: sender.id });
+  const members = [sender, healthy, unavailable];
+  const host = (id: number, changes: Record<string, unknown> = {}) => ({
+    id, fqdn: `h${id}.example`, status: 'active', secure: 1, engines: `codex,${engine}`, apiKey: `fixture-${id}`, ...changes,
   });
-  const groups = new AgentMessagingGroups({
-    db,
-    keyring: testKeyring(),
-    requireAddressLocked: async (_tx: unknown, id: string) => addresses.get(id)!,
-    assertAddressEligibleLocked: eligible,
-  } as unknown as ConstructorParameters<typeof AgentMessagingGroups>[0]);
-  const internals = groups as unknown as {
-    snapshot(): OwnerStateSnapshot;
-    managed(): Promise<undefined>;
-    publish(
-      tx: unknown,
-      actor: AgentBusAddress,
-      session: null,
-      input: unknown,
-    ): Promise<{
-      recipient_count: number;
-      deliveries: { address_id: string }[];
-      skipped: { address_id: string; reason: string }[];
-    }>;
-  };
-  vi.spyOn(internals, 'snapshot').mockReturnValue(snapshot);
-  vi.spyOn(internals, 'managed').mockResolvedValue(undefined);
-  return { internals, db, sender, healthy, unavailable, eligible };
+  const { db, fake, state, close } = memoryOwner({
+    versions: [{ name: 'agent_messaging_enabled', version: '1' }],
+    hosts: [host(1), host(2), host(3, hostChanges)],
+    agentSessions: [session],
+    agentBusAddresses: [{ ...sender, currentSessionId: session.id, bindingGeneration: 1 }, healthy, unavailable],
+    agentBusGroups: [{ id: randomUUID(), slug: 'boundary', title: 'Boundary', createdByAddressId: sender.id, roomHead: emptyRoomHead() }],
+    agentBusSubscriptions: members.map((row) => ({
+      id: randomUUID(), topic: 'group:boundary', subscriberAddressId: row.id, createdAt: '2026-01-01T00:00:00Z',
+    })),
+  });
+  open.push(close);
+  const service = new AgentMessagingService(db, loadTestEnv(), testKeyring());
+  const publish = () =>
+    service.publish(session.id, 'bridge', { topic: 'group:boundary', content: 'one healthy recipient', clientMessageId: randomUUID() });
+  return { publish, fake, state, healthy, unavailable };
 }
 
 describe('owned publication recipient eligibility', () => {
@@ -76,35 +59,31 @@ describe('owned publication recipient eligibility', () => {
     ] as const) {
       it(`skips ${engine} ${reason} recipients without blocking healthy subscribers`, async () => {
         const f = fixture(engine, host);
-        const result = await f.internals.publish(f.db, f.sender, null, {
-          topic: 'group:boundary',
-          content: 'one healthy recipient',
-          clientMessageId: randomUUID(),
-        });
+        const result = await f.publish();
         expect(result.recipient_count).toBe(1);
         expect(result.deliveries).toEqual([expect.objectContaining({ address_id: f.healthy.id })]);
         expect(result.skipped).toContainEqual({ address_id: f.unavailable.id, reason: 'address_ineligible' });
+        expect(persisted(f.fake, agentBusMessages).map((row) => row.targetAddressId)).toEqual([f.healthy.id]);
       });
     }
   }
-  it('propagates unrelated authorization failures', async () => {
+  it('propagates unrelated authorization failures and queues nothing', async () => {
     const f = fixture('grok', {});
     const error = new ForbiddenError('owner authority revoked', 'unrelated_authority');
-    f.eligible.mockRejectedValue(error);
-    await expect(
-      f.internals.publish(f.db, f.sender, null, {
-        topic: 'group:boundary',
-        content: 'must fail closed',
-        clientMessageId: randomUUID(),
-      }),
-    ).rejects.toBe(error);
+    vi.spyOn(
+      AgentMessagingService.prototype as unknown as { assertAddressEligibleLocked(): Promise<void> },
+      'assertAddressEligibleLocked',
+    ).mockRejectedValue(error);
+    await expect(f.publish()).rejects.toBe(error);
+    expect(persisted(f.fake, agentBusMessages)).toEqual([]);
+    expect(f.state.snapshot().table('agentBusPublications').all()).toHaveLength(0);
   });
 });
 
 describe('group metadata response authorization', () => {
   for (const engine of ['codex', 'claude', 'grok', 'kimi']) {
     function setup() {
-      const db = createDbFake(),
+      const db = createBareDbFake(),
         sessionId = randomUUID(),
         addressId = randomUUID();
       const seed = (endedAt: string | null) => ({
@@ -118,8 +97,8 @@ describe('group metadata response authorization', () => {
             endedAt,
             bindingGeneration: 1,
             agentBusAddressId: addressId,
-            bridgeTokenHash: sha256('bridge'),
-            hostAuthFingerprint: sha256('fixture'),
+            bridgeTokenHash: sha256Hex('bridge'),
+            hostAuthFingerprint: sha256Hex('fixture'),
             bridgeExpiresAt: '2099-01-01T00:00:00Z',
           },
         ],

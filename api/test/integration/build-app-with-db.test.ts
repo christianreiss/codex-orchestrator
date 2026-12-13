@@ -1,18 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { buildAppWithDb } from '../helpers/build-app.js';
+import { createDbFake } from '../helpers/db-fake.js';
 import type { TestDb } from '../helpers/test-db.js';
 
 /**
- * Smoke test for `buildAppWithDb` — exercises the full plugin stack without
- * actually hitting the database. We pass a stub `db` so the integration is
- * purely about plugin registration order; routes can mount on top and tests
- * by other Phase 2 worktrees will exercise the real db paths.
+ * Smoke test for `buildAppWithDb` — exercises the full plugin stack over empty
+ * in-memory tables, so the integration is purely about plugin registration.
  */
-
-// The minimal app stack doesn't actually issue queries, but it does decorate
-// the Fastify instance with the database handle. This placeholder satisfies
-// that contract without exposing any query surface.
-const stubDb = {} as unknown as TestDb;
+const stubDb = createDbFake() as unknown as TestDb;
 
 describe('buildAppWithDb', () => {
   it('registers plugins in production-equivalent order (minimal mode)', async () => {

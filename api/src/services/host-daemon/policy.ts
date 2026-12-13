@@ -24,8 +24,6 @@ export const daemonSettingsSchema = z
   })
   .strict();
 export type DaemonSettings = z.infer<typeof daemonSettingsSchema> & {
-  // Host-authenticated migration control; never accepted by the admin settings parser.
-  migration?: { request_id: string; fenced: true };
 };
 export interface DaemonRuntime {
   instance_id: string;
@@ -102,10 +100,6 @@ export function daemonExpired(settings: Pick<DaemonSettings, 'expires_at'>, now 
   const deadline = Date.parse(settings.expires_at);
   return !Number.isFinite(deadline) || deadline <= now;
 }
-export function daemonAccepting(settings: DaemonSettings): boolean {
-  return daemonExecutionEnabled(settings) && !settings.migration?.fenced;
-}
-
 export function daemonExecutionEnabled(settings: DaemonSettings): boolean {
   return settings.enabled && !daemonExpired(settings);
 }

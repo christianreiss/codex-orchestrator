@@ -150,7 +150,7 @@ func TestPostRunReportsAClearedLoginInsteadOfAMissingOne(t *testing.T) {
 		failedHeadResponse(w, "applied")
 	})
 	before := snapshotAuthGeneration()
-	status, tone := postRunAuthUploadAttempt(context.Background(), client, slog.New(slog.DiscardHandler), before, nil)
+	status, tone, _ := postRunAuthUploadAttemptWithError(context.Background(), client, slog.New(slog.DiscardHandler), before, nil)
 	if status != "login rejected" || tone != ui.ToneWarn {
 		t.Fatalf("post-run = (%q, %v)", status, tone)
 	}
@@ -178,7 +178,7 @@ func TestBootstrapCarriesTheReportWithoutACandidate(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"auth": auth})
 	})
 	for i := 0; i < 2; i++ {
-		_, _, _, _, _, _, _ = bootstrap(context.Background(), client, slog.New(slog.DiscardHandler), false, path, true)
+		_, _, _, _, _, _, _ = bootstrapWithProgress(context.Background(), client, slog.New(slog.DiscardHandler), false, path, true, nil)
 	}
 	if len(requests) < 2 {
 		t.Fatalf("requests = %d", len(requests))

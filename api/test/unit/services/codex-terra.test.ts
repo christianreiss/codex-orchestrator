@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { ClientConfigService, renderTomlForHost } from '../../../src/services/client-config.js';
 import { ModelDefaultsService, modelDefaultsCatalog, modelLaunchCatalog } from '../../../src/services/model-defaults.js';
 import { buildModelPolicy, applyModelPolicy } from '../../../src/services/model-policy.js';
-import { buildModelList, resolveRequestedModel } from '../../../src/services/openai-models.js';
+import { resolveRequestedModel } from '../../../src/services/openai-models.js';
 import { normalizeCodexNativeSettings } from '../../../src/services/codex-native-settings.js';
 import { createGatewayBackends } from '../../../src/services/gateway-backends.js';
 import { clientConfigDocuments } from '../../../src/db/schema.js';
@@ -24,7 +24,6 @@ describe('public Codex GPT-6.1 Terra', () => {
       .toEqual({ model, efforts, session_efforts: [], default_effort: 'low', min_cli_version: '0.159.0' });
     expect(modelLaunchCatalog('codex').default_model).toBe('gpt-6-astra');
     expect(resolveRequestedModel(model)).toBe(model);
-    expect(buildModelList().data.map(entry => entry.id)).toContain(model);
     const db = createDbFake();
     expect(await new ModelDefaultsService(db as never).get('codex')).toMatchObject({ model: 'gpt-6-astra', reasoning_effort: 'low' });
     expect(db.inserts).toHaveLength(0);

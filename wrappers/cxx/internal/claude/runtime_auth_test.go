@@ -11,7 +11,8 @@ import (
 )
 
 func prepareRuntimeAuthSettings(args []string) ([]string, func(), error) {
-	return prepareRuntimeAuthSettingsForCLI(args, "")
+	args, _, cleanup, err := prepareRuntimeAuthSettingsFile(args, "")
+	return args, cleanup, err
 }
 
 func runtimeAuthSettingsJSON(args []string) ([]byte, error) {
@@ -204,7 +205,7 @@ func TestCurrentPromptFlagValueKeepsBareLiteral(t *testing.T) {
 
 func TestDirectExecCannotBypassUnsupportedServiceBoundary(t *testing.T) {
 	for _, command := range []string{"daemon", "remote-control", "sync", "self-hosted-runner"} {
-		_, cleanup, err := prepareRuntimeAuthSettingsForCLI([]string{command}, "")
+		_, _, cleanup, err := prepareRuntimeAuthSettingsFile([]string{command}, "")
 		cleanup()
 		if err == nil || !strings.Contains(err.Error(), "cannot inherit managed authentication/settings") {
 			t.Fatalf("service %s incorrectly supported: %v", command, err)

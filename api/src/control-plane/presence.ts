@@ -123,9 +123,6 @@ export class ConnectionPresence {
     this.listeners.clear();
     this.metadataListeners.clear();
   }
-  size(): number {
-    return this.attachments.size;
-  }
   private add(index: Map<string, Set<string>>, key: string, id: string): void {
     const entries = index.get(key) ?? new Set<string>();
     entries.add(id);
@@ -162,6 +159,10 @@ export class ConnectionPresence {
   }
   private role(scope: StateScope): string {
     return scope.topic + ':' + (scope.session_id ?? scope.relay_id ?? scope.provider_session_id ?? '');
+  }
+
+  size(): number {
+    return this.attachments.size;
   }
 }
 

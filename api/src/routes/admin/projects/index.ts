@@ -287,7 +287,7 @@ export async function registerAdminProjectsRoutes(app: FastifyInstance, ctx: Rou
           query: req.query.q,
           preview: req.query.payloads === 'preview',
         });
-        return { project: found.project, entries: found.entries, next_before_id: null, ...(found.degraded ? { degraded: true } : {}) };
+        return { project: found.project, entries: found.entries, next_before_id: null };
       }
       return changelog.list(slug, { ...changelogOptions(req.query), preview: req.query.payloads === 'preview' });
     },

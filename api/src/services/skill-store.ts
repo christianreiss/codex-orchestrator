@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { posix as pathPosix } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { Json } from '../control-plane/commands.js';
@@ -9,6 +8,7 @@ import { skillFiles, skills } from '../db/schema.js';
 import { ConflictError, ValidationError } from '../http/errors.js';
 import { nowIso } from '../util/timestamp.js';
 import { compareUtf8Bytewise, computeSkillBundleDigest, isSourceOwnedSkill } from './skill-provenance.js';
+import { sha256Hex } from '../security/hash.js';
 
 /**
  * The one authored-Skill upsert behind both store entry points: the admin
@@ -62,8 +62,6 @@ export interface SkillStoreEntry {
   sourceOwnedMessage: string;
   /** Owner path: audit staged in the same mutation. */
   ownerAudit?(ctx: OwnerMutationContext, status: SkillStoreStatus, now: string): void;
-  /** Plain path: audit after the transaction committed. */
-  plainAudit?(status: SkillStoreStatus): Promise<void>;
 }
 
 export interface SkillStoreOutcome {
@@ -134,7 +132,7 @@ export function normalizeSkillFiles(raw: unknown): SkillStoreFile[] | undefined 
     const bytes = Buffer.byteLength(content, 'utf8');
     if (bytes > MAX_SKILL_FILE_BYTES) throw invalidFiles(`${path} exceeds ${MAX_SKILL_FILE_BYTES} bytes`);
     total += bytes;
-    out.push({ path, sha256: createHash('sha256').update(content).digest('hex'), content });
+    out.push({ path, sha256: sha256Hex(content), content });
   }
   if (total > MAX_SKILL_BUNDLE_BYTES) throw invalidFiles(`files exceed ${MAX_SKILL_BUNDLE_BYTES} bytes in total`);
   for (const [key, path] of folded) {
@@ -198,96 +196,53 @@ export async function upsertAuthoredSkill(db: Database, write: SkillStoreWrite, 
   const fileRows = (skillId: number, now: string) =>
     (write.files ?? []).map((file) => ({ skillId, path: file.path, sha256: file.sha256, content: file.content, createdAt: now, updatedAt: now }));
   const owner = ownerRuntimeFor(db);
-  if (owner) {
-    return (await mutateOwnerState(owner, {
-      kind: entry.command.kind,
-      payload: entry.command.payload,
-      prepare: (ctx) => {
-        const existing = ctx.snapshot.table('skills').by('slug', slug)[0];
-        if (existing && isSourceOwnedSkill(existing)) throw new ConflictError(entry.sourceOwnedMessage, 'managed_skill');
-        const stored = existing
-          ? ctx.snapshot.table('skillFiles').by('skillId', existing.id).map((file) => ({ path: file.path, sha256: file.sha256 }))
-          : [];
-        const { next, filesChanged, bundleSha256, fileCount, status } = plan(existing, stored);
-        const now = nowIso();
-        // Replace the support-file rows of one Skill, inside the owner write.
-        const replaceFiles = async (tx: Parameters<Parameters<typeof ctx.write>[0]>[0], skillId: number) => {
-          await tx.delete(skillFiles).where(eq(skillFiles.skillId, skillId));
-          for (const file of ctx.draft.table('skillFiles').by('skillId', skillId)) ctx.draft.remove('skillFiles', file.id);
-          for (const row of fileRows(skillId, now)) {
-            const [inserted] = await tx.insert(skillFiles).values(row);
-            const id = Number((inserted as { insertId?: number }).insertId);
-            if (!Number.isSafeInteger(id) || id < 1) throw new Error('Skill file insert returned no identity');
-            ctx.draft.upsert('skillFiles', { id, ...row });
-          }
-        };
-        if (status !== 'unchanged') {
-          const values = { slug, sha256, manifest, ...next, bundleSha256, sourceHostId, updatedAt: now, deletedAt: null };
-          if (existing) {
-            stageUpdate(ctx, 'skills', existing.id, values);
-            if (filesChanged) ctx.write((tx) => replaceFiles(tx, existing.id));
-          } else {
-            const row = {
-              ...values,
-              sourceType: null,
-              sourceRepository: null,
-              sourcePath: null,
-              sourceRevision: null,
-              sourceLicense: null,
-              createdAt: now,
-            };
-            ctx.write(async (tx) => {
-              const inserted = await tx.insert(skills).values(row);
-              const id = Number(inserted[0].insertId);
-              ctx.draft.upsert('skills', { id, ...row });
-              if (filesChanged) await replaceFiles(tx, id);
-            });
-          }
-        }
-        entry.ownerAudit?.(ctx, status, now);
-        return { status, sha256, bundleSha256, fileCount, updatedAt: status === 'unchanged' ? existing!.updatedAt : now };
-      },
-    })) as unknown as SkillStoreOutcome;
-  }
-
-  // The unique slug lookup is a locking read. Under REPEATABLE READ it locks
-  // either the existing row or the unique-index gap, so source promotion or an
-  // importer cannot change ownership between this check and the write.
-  const outcome = await db.transaction(
-    async (tx) => {
-      const existing = (await tx.select().from(skills).where(eq(skills.slug, slug)).for('update').limit(1))[0];
+  return (await mutateOwnerState(owner, {
+    kind: entry.command.kind,
+    payload: entry.command.payload,
+    prepare: (ctx) => {
+      const existing = ctx.snapshot.table('skills').by('slug', slug)[0];
       if (existing && isSourceOwnedSkill(existing)) throw new ConflictError(entry.sourceOwnedMessage, 'managed_skill');
       const stored = existing
-        ? (
-            await tx
-              .select({ path: skillFiles.path, sha256: skillFiles.sha256, skillId: skillFiles.skillId })
-              .from(skillFiles)
-              .where(eq(skillFiles.skillId, existing.id))
-          )
-            // Keep the JS filter for db-fake, which ignores WHERE.
-            .filter((file) => file.skillId === existing.id)
-            .map((file) => ({ path: file.path, sha256: file.sha256 }))
+        ? ctx.snapshot.table('skillFiles').by('skillId', existing.id).map((file) => ({ path: file.path, sha256: file.sha256 }))
         : [];
       const { next, filesChanged, bundleSha256, fileCount, status } = plan(existing, stored);
-      if (status === 'unchanged') return { status, sha256, bundleSha256, fileCount, updatedAt: existing!.updatedAt };
       const now = nowIso();
-      const values = { sha256, manifest, ...next, bundleSha256, sourceHostId, updatedAt: now, deletedAt: null };
-      let skillId = existing?.id ?? 0;
-      if (existing) await tx.update(skills).set(values).where(eq(skills.id, existing.id));
-      else {
-        const inserted = await tx.insert(skills).values({ slug, ...values, createdAt: now });
-        skillId = Number((inserted as unknown as Array<{ insertId?: number }>)[0]?.insertId ?? 0);
-      }
-      if (filesChanged) {
-        if (!Number.isSafeInteger(skillId) || skillId < 1) throw new Error('Skill insert returned no identity');
+      // Replace the support-file rows of one Skill, inside the owner write.
+      const replaceFiles = async (tx: Parameters<Parameters<typeof ctx.write>[0]>[0], skillId: number) => {
         await tx.delete(skillFiles).where(eq(skillFiles.skillId, skillId));
-        const rows = fileRows(skillId, now);
-        if (rows.length) await tx.insert(skillFiles).values(rows);
+        for (const file of ctx.draft.table('skillFiles').by('skillId', skillId)) ctx.draft.remove('skillFiles', file.id);
+        for (const row of fileRows(skillId, now)) {
+          const [inserted] = await tx.insert(skillFiles).values(row);
+          const id = Number((inserted as { insertId?: number }).insertId);
+          if (!Number.isSafeInteger(id) || id < 1) throw new Error('Skill file insert returned no identity');
+          ctx.draft.upsert('skillFiles', { id, ...row });
+        }
+      };
+      if (status !== 'unchanged') {
+        const values = { slug, sha256, manifest, ...next, bundleSha256, sourceHostId, updatedAt: now, deletedAt: null };
+        if (existing) {
+          stageUpdate(ctx, 'skills', existing.id, values);
+          if (filesChanged) ctx.write((tx) => replaceFiles(tx, existing.id));
+        } else {
+          const row = {
+            ...values,
+            sourceType: null,
+            sourceRepository: null,
+            sourcePath: null,
+            sourceRevision: null,
+            sourceLicense: null,
+            createdAt: now,
+          };
+          ctx.write(async (tx) => {
+            const inserted = await tx.insert(skills).values(row);
+            const id = Number(inserted[0].insertId);
+            ctx.draft.upsert('skills', { id, ...row });
+            if (filesChanged) await replaceFiles(tx, id);
+          });
+        }
       }
-      return { status, sha256, bundleSha256, fileCount, updatedAt: now };
+      entry.ownerAudit?.(ctx, status, now);
+      return { status, sha256, bundleSha256, fileCount, updatedAt: status === 'unchanged' ? existing!.updatedAt : now };
     },
-    { isolationLevel: 'repeatable read' },
-  );
-  await entry.plainAudit?.(outcome.status);
-  return outcome;
+  })) as unknown as SkillStoreOutcome;
 }

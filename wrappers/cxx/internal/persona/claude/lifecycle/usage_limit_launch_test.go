@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 )
 
@@ -34,7 +33,7 @@ func TestLaunchRefusedByUsageLimitIsRecorded(t *testing.T) {
 	}
 	t.Setenv("CLX_CLAUDE_BIN", cli)
 	t.Setenv("PATH", bin)
-	if err := claude.WriteAuth(json.RawMessage(fmt.Sprintf(`{"last_refresh":%q,"claudeAiOauth":{"accessToken":"access","refreshToken":"refresh","expiresAt":%d}}`, time.Now().UTC().Format(time.RFC3339Nano), time.Now().Add(time.Hour).UnixMilli()))); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(fmt.Sprintf(`{"last_refresh":%q,"claudeAiOauth":{"accessToken":"access","refreshToken":"refresh","expiresAt":%d}}`, time.Now().UTC().Format(time.RFC3339Nano), time.Now().Add(time.Hour).UnixMilli()))); err != nil {
 		t.Fatal(err)
 	}
 	record, err := os.CreateTemp(home, "startup")

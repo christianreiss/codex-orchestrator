@@ -1,37 +1,49 @@
 import cookie from '@fastify/cookie';
-import fp from 'fastify-plugin';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import { get, type ClientRequest, type IncomingMessage } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AdminContext } from '../../../src/http/plugins/auth-admin.js';
+import { makeAuthAdminPlugin } from '../../../src/http/plugins/auth-admin.js';
 import { makeCapabilitiesPlugin } from '../../../src/http/plugins/capabilities.js';
-import { UnauthorizedError } from '../../../src/http/errors.js';
 import { registerAdminAgentSessionsRoutes } from '../../../src/routes/admin/agent-sessions/index.js';
-import type { RouteContext } from '../../../src/routes/index.js';
-import { AdminAuthService } from '../../../src/services/admin-auth.js';
 import { AgentPortalService } from '../../../src/services/agent-portal.js';
+import { memoryOwner, type MemoryOwner } from '../../helpers/memory-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 import * as previews from '../../../src/services/companion/summary.js';
 import * as sessionWork from '../../../src/services/agent-session-work.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const SESSION_ID = '11111111-1111-4111-8111-111111111111';
+const adminCookie = 'codex_admin_session=synthetic-test-session';
 const apps: FastifyInstance[] = [];
 const clients: ClientRequest[] = [];
+const owners: MemoryOwner[] = [];
 
 afterEach(async () => {
   for (const client of clients.splice(0)) client.destroy();
   await Promise.all(apps.splice(0).map((app) => app.close()));
+  for (const owner of owners.splice(0)) owner.close();
   vi.restoreAllMocks();
 });
 
 async function fixture() {
-  let admin: AdminContext | null = {
-    user: { id: 1, active: 1, accessLevel: 'owner', username: 'operator' },
-    session: { id: 1 },
-  } as AdminContext;
-  const auth = vi.spyOn(AdminAuthService.prototype, 'resolveSession').mockImplementation(async () => admin);
+  const now = new Date().toISOString();
+  const operator = { id: 1, active: 1, accessLevel: 'owner', username: 'operator', name: 'Operator', createdAt: now, updatedAt: now };
+  const memory = memoryOwner({
+    adminUsers: [operator],
+    adminSessions: [{
+      id: 1, userId: 1, tokenHash: sha256Hex('synthetic-test-session'), createdAt: now, lastSeenAt: now,
+      expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+    }],
+  });
+  owners.push(memory);
+  /** Another request changes the operator's authority while the stream is open. */
+  const commit = (change: (draft: ReturnType<typeof memory.state.begin>) => void) => {
+    const draft = memory.state.begin();
+    change(draft);
+    memory.state.publish(draft.seal({ ...memory.state.revision(), sequence: memory.state.revision().sequence + 1n }));
+  };
   vi.spyOn(AgentPortalService.prototype, 'isEnabled').mockResolvedValue(true);
   vi.spyOn(AgentPortalService.prototype, 'latestEventCursor').mockResolvedValue(0);
   const read = vi.spyOn(AgentPortalService.prototype, 'listEventsAfter').mockImplementation(async (after = 0) => ({
@@ -45,29 +57,24 @@ async function fixture() {
   app.addHook('preClose', async () => { closing = true; });
   apps.push(app);
   await app.register(cookie);
-  await app.register(fp(async (authApp) => {
-    authApp.decorate('resolveAdmin', async () => admin);
-    authApp.decorate('requireAdmin', async (req) => {
-      if (!admin) throw new UnauthorizedError('Admin required', 'admin_required');
-      req.admin = admin;
-    });
-  }, { name: 'auth-admin' }));
+  const env = { ...loadTestEnv(), PUBLIC_BASE_URL: 'https://portal.example', STATIC_ROOT: resolve(import.meta.dirname, '../../../../public/admin') };
+  await app.register(makeAuthAdminPlugin(memory.db, env));
   await app.register(makeCapabilitiesPlugin({ service: null }));
-  const ctx = {
-    db: {} as RouteContext['db'],
-    env: { ...loadTestEnv(), PUBLIC_BASE_URL: 'https://portal.example', STATIC_ROOT: resolve(import.meta.dirname, '../../../../public/admin') },
-    keyring: testKeyring(),
-  };
+  const ctx = { db: memory.db, env, keyring: testKeyring() };
   await registerAdminAgentSessionsRoutes(app, ctx);
   const origin = await app.listen({ host: '127.0.0.1', port: 0 });
-  return { app, origin, read, auth, response: () => responseRaw!, isClosing: () => closing, setAdmin: (value: AdminContext | null) => { admin = value; }, demote: () => {
-    admin = { ...admin!, user: { ...admin!.user, accessLevel: 'viewer' } };
-  } };
+  return {
+    app, origin, read,
+    response: () => responseRaw!,
+    isClosing: () => closing,
+    revoke: () => commit((draft) => draft.remove('adminSessions', 1)),
+    demote: () => commit((draft) => draft.upsert('adminUsers', { ...draft.table('adminUsers').get(1)!, accessLevel: 'viewer' })),
+  };
 }
 
 async function open(url: string, headers: Record<string, string> = {}): Promise<{ response: IncomingMessage; body: () => string; client: ClientRequest }> {
   return await new Promise((resolveOpen, reject) => {
-    const client = get(url, { headers: { cookie: 'codex_admin_session=synthetic-test-session', ...headers } }, (response) => {
+    const client = get(url, { headers: { cookie: adminCookie, ...headers } }, (response) => {
       let body = '';
       response.setEncoding('utf8');
       response.on('data', (chunk: string) => { body += chunk; });
@@ -84,12 +91,12 @@ it('includes compact client summaries only for transcript-authorized operators',
   vi.spyOn(AgentPortalService.prototype, 'listAgentsSnapshot').mockResolvedValue({ generated_at: new Date().toISOString(), sessions: [row] });
   vi.spyOn(sessionWork, 'loadSessionWork').mockResolvedValue(new Map());
   const enrich = vi.spyOn(previews, 'companionPreviews').mockResolvedValue([{ ...row, preview: { summary: 'Release verified', cursor: 1, created_at: new Date().toISOString() } }]);
-  const owner = await f.app.inject({ method: 'GET', url: '/admin/agent-sessions' });
+  const owner = await f.app.inject({ method: 'GET', url: '/admin/agent-sessions', headers: { cookie: adminCookie } });
   expect(owner.statusCode).toBe(200);
   expect(owner.json().sessions[0].preview.summary).toBe('Release verified');
   expect(enrich).toHaveBeenCalledTimes(1);
   f.demote();
-  const viewer = await f.app.inject({ method: 'GET', url: '/admin/agent-sessions' });
+  const viewer = await f.app.inject({ method: 'GET', url: '/admin/agent-sessions', headers: { cookie: adminCookie } });
   expect(viewer.statusCode).toBe(200);
   expect(viewer.json().sessions[0]).not.toHaveProperty('preview');
   expect(enrich).toHaveBeenCalledTimes(1);
@@ -105,7 +112,7 @@ it('withholds a prepared preview if the admin loses transcript access during the
     f.demote();
     return [{ id: SESSION_ID, preview: { summary: 'Private reply' } }];
   });
-  const result = await f.app.inject({ method: 'GET', url: '/admin/agent-sessions' });
+  const result = await f.app.inject({ method: 'GET', url: '/admin/agent-sessions', headers: { cookie: adminCookie } });
   expect(result.statusCode).toBe(401);
   expect(result.payload).not.toContain('Private reply');
 });
@@ -187,24 +194,29 @@ describe.each(['/admin/agent-sessions/events'])('real HTTP stream %s', (path) =>
     expect(stream.body()).toContain('data: {"server_time":');
   });
 
-  it('stops before reading another page after account revocation', async () => {
+  // The owner checks the operator's authority on every transport write, so a
+  // revoked stream is cut without another event and the browser reconnects.
+  it.each(['revoke', 'demote'] as const)('is cut before another page is read after %s', async (change) => {
     const f = await fixture();
     const stream = await open(`${f.origin}${path}?after=0`);
     await vi.waitFor(() => expect(stream.body()).toContain('page-1'));
     const reads = f.read.mock.calls.length;
-    f.setAdmin(null);
-    await vi.waitFor(() => expect(stream.body()).toContain('event: unavailable'), { timeout: 2500 });
+    f[change]();
+    await vi.waitFor(() => expect(stream.response.destroyed).toBe(true), { timeout: 2500 });
     expect(f.read).toHaveBeenCalledTimes(reads);
     expect(stream.body()).not.toContain('page-2');
+    expect(stream.body()).not.toContain('event: unavailable');
   });
 
-  it('rechecks the current role rather than the initially cached admin', async () => {
+  it('names the reason when the portal is switched off under an open stream', async () => {
     const f = await fixture();
     const stream = await open(`${f.origin}${path}?after=0`);
     await vi.waitFor(() => expect(stream.body()).toContain('page-1'));
-    f.demote();
+    const reads = f.read.mock.calls.length;
+    vi.mocked(AgentPortalService.prototype.isEnabled).mockResolvedValue(false);
     await vi.waitFor(() => expect(stream.body()).toContain('event: unavailable'), { timeout: 2500 });
-    expect(stream.body()).toContain('admin_role_required');
+    expect(stream.body()).toContain('agent_portal_disabled');
+    expect(f.read).toHaveBeenCalledTimes(reads);
     expect(stream.body()).not.toContain('page-2');
   });
 });
@@ -219,7 +231,7 @@ it('passes a selected session and explicit cursor into the server query', async 
 it.each([['false', false], ['0', false], ['true', true], ['1', true]])('parses tail=%s without truthy-string coercion', async (query, expected) => {
   const f = await fixture();
   const list = vi.spyOn(AgentPortalService.prototype, 'listEvents').mockResolvedValue({ events: [], next_cursor: 0 });
-  const response = await fetch(`${f.origin}/admin/agent-sessions/${SESSION_ID}/events?tail=${query}`);
+  const response = await fetch(`${f.origin}/admin/agent-sessions/${SESSION_ID}/events?tail=${query}`, { headers: { cookie: adminCookie } });
   expect(response.status).toBe(200);
   expect(list).toHaveBeenCalledWith(SESSION_ID, 0, 250, expected);
 });
@@ -228,7 +240,7 @@ it('includes a single server snapshot instant and the matching derived-state inp
   const f = await fixture();
   const snapshot = { generated_at: '2026-09-08T07:00:00.123Z', sessions: [] };
   vi.spyOn(AgentPortalService.prototype, 'listAgentsSnapshot').mockResolvedValue(snapshot);
-  const response = await fetch(`${f.origin}/admin/agent-sessions`);
+  const response = await fetch(`${f.origin}/admin/agent-sessions`, { headers: { cookie: adminCookie } });
   expect(response.status).toBe(200);
   const payload = await response.json() as { generated_at: string; timings: { working_fresh_seconds: number } };
   expect(payload.generated_at).toBe(snapshot.generated_at);

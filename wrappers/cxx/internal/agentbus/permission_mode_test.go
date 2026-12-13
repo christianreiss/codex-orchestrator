@@ -3,7 +3,6 @@ package agentbus
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -65,19 +64,6 @@ func TestDaemonOperationDecodesPermissionMode(t *testing.T) {
 	}
 	if op.PermissionMode != "plan" {
 		t.Fatalf("permission mode = %q", op.PermissionMode)
-	}
-}
-
-func TestHelloRejectsCapabilityOnlyForTheCapabilityField(t *testing.T) {
-	strict := &daemonRejection{message: `[{"code":"unrecognized_keys","keys":["permission_mode_version"],"path":[],"message":"Unrecognized key(s) in object: 'permission_mode_version'"}]`}
-	if !helloRejectsCapability(strict) {
-		t.Fatal("an old server's strict-schema rejection must trigger the fallback hello")
-	}
-	if helloRejectsCapability(&daemonRejection{message: "Daemon service user does not match enabled host settings"}) {
-		t.Fatal("unrelated rejections must not retry")
-	}
-	if helloRejectsCapability(errors.New("daemon request timed out permission_mode_version")) {
-		t.Fatal("transport errors are not server rejections")
 	}
 }
 

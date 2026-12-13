@@ -37,7 +37,7 @@ func TestCreateStageFileSkipsMissingDirAndCreatesPrivateStaging(t *testing.T) {
 	root := t.TempDir()
 	staging := filepath.Join(root, "home", ".cxx", "staging")
 	dirs := []stageDir{{path: filepath.Join(root, "missing-install-dir")}, {path: staging, create: true}}
-	f, idx, err := createStageFile(dirs)
+	f, idx, err := createStageFileWithSpace(context.Background(), dirs, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

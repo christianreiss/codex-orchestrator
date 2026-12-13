@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { hosts } from '../../../src/db/schema.js';
 import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
 import { getTestDb } from '../../helpers/test-db.js';
+import { messagingOwner, type MessagingOwner } from '../../helpers/messaging-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
 const handle = await getTestDb();
@@ -18,13 +19,15 @@ interface Peer { id: string; token: string; address: string; generation: number;
 describe.skipIf(!handle)('message sender attribution', () => {
   let host: typeof hosts.$inferSelect;
   let service: AgentMessagingService;
+  let owner: MessagingOwner;
   beforeAll(async () => {
     const db = handle!.db, now = new Date().toISOString();
     const fqdn = `attribution-${randomUUID()}.test`;
     await db.insert(hosts).values({ fqdn, apiKey: 'a'.repeat(64), engines: 'codex,claude,grok,kimi', status: 'active', secure: 1, createdAt: now, updatedAt: now });
     host = (await db.select().from(hosts).where(eq(hosts.fqdn, fqdn)))[0]!;
     await db.execute(sql`INSERT INTO versions (name,version,updated_at) VALUES ('agent_messaging_enabled','1',${now}) ON DUPLICATE KEY UPDATE version=VALUES(version)`);
-    service = new AgentMessagingService(db, loadTestEnv(), testKeyring());
+    owner = await messagingOwner(db);
+    service = owner.connect(new AgentMessagingService(owner.db, loadTestEnv(), testKeyring()));
   });
   afterEach(async () => {
     const db = handle!.db;
@@ -35,6 +38,7 @@ describe.skipIf(!handle)('message sender attribution', () => {
     await db.execute(sql`DELETE FROM agent_bus_addresses WHERE host_id=${host.id}`);
   });
   afterAll(async () => {
+    owner.close();
     await handle!.db.delete(hosts).where(eq(hosts.id, host.id));
     await handle!.db.execute(sql`UPDATE versions SET version='0' WHERE name='agent_messaging_enabled'`);
     await handle!.pool.end();

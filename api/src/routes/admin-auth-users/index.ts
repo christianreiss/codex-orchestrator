@@ -17,5 +17,3 @@ export async function registerAdminAuthAndUsersRoutes(
   await registerAdminSetupRoutes(app, ctx);
   await registerAdminUsersRoutes(app, ctx);
 }
-
-export { registerAdminAuthRoutes, registerAdminUsersRoutes };

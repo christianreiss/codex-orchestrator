@@ -404,11 +404,6 @@ export function agentMessageRedriveMutation(opts: MutationOpts<unknown, string> 
   });
 }
 
-export async function revealAgentMessage(id: string): Promise<string> {
-  const result = await api.post<{ message_id: string; content: string; task_results?: unknown[] }>(`/admin/agent-messaging/messages/${id}/reveal`);
-  return result.content + (result.task_results?.length ? "\n\nTask reports:\n" + JSON.stringify(result.task_results, null, 2) : "");
-}
-
 export async function approveAgentFreshStart(id: string, version: number, reason: string) {
   return api.post(`/admin/agent-messaging/messages/${id}/fresh-start`, { version, reason });
 }

@@ -1,8 +1,4 @@
-import { randomUUID } from 'node:crypto';
-import { bindOwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import { OwnerStateStore, OwnerStateSnapshot } from '../../../src/control-plane/state/store.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeAll, vi } from 'vitest';
 import {
   createHash,
   generateKeyPairSync,
@@ -18,7 +14,7 @@ const sodium = require('libsodium-wrappers') as typeof import('libsodium-wrapper
 import { Keyring } from '../../../src/security/keyring.js';
 import { encrypt } from '../../../src/security/secret-box.js';
 import type { Env } from '../../../src/env.js';
-import { versions as versionsTable, type Host } from '../../../src/db/schema.js';
+import type { Host } from '../../../src/db/schema.js';
 import type { Database } from '../../../src/db/client.js';
 import {
   createWrapperConfigService,
@@ -35,6 +31,8 @@ import type {
   BinaryBuild,
   PlatformManifest,
 } from '../../../src/services/wrapper-bin-registry.js';
+
+import { memoryOwner, type MemoryOwner } from '../../helpers/memory-owner.js';
 
 /** Stand-in for a real key fingerprint where the test never inspects it. */
 const FAKE_FINGERPRINT = 'f'.repeat(64);
@@ -126,22 +124,11 @@ function fakeBinaries(): WrapperBinRegistry {
     async manifestForPlatform(): Promise<PlatformManifest | null> {
       return null;
     },
-    async currentBuild() {
-      return build;
-    },
     async resolveCurrentBuild() {
-      return { ...build, artifact: 'cxx', path: '/fixtures/cxx' };
+      return { ...build, path: '/fixtures/cxx' };
     },
     async resolveVersion() {
-      return { ...build, artifact: 'cxx', path: '/fixtures/cxx' };
-    },
-    async latestVersion() {
-      return '1.0.1';
-    },
-    async binaryDescriptor(artifact) {
-      return artifact === 'cxx'
-        ? { path: '/fixtures/cxx', sha256: build.sha256, size: build.size_bytes }
-        : null;
+      return { ...build, path: '/fixtures/cxx' };
     },
     async openBinary() {
       throw new Error('not implemented');
@@ -153,113 +140,32 @@ function fakeBinaries(): WrapperBinRegistry {
 function makeSigningService(...signers: Array<WrapperSigner | null>): WrapperSigningKeyService {
   const active = signers.filter((signer): signer is WrapperSigner => signer !== null);
   return {
-    async active() {
-      return active[0] ?? null;
-    },
     async allActive() {
       return [...active];
     },
     async available() {
       return active.length > 0;
     },
-    invalidate() {},
   };
 }
 
-// State for the fake DB
-interface DbState {
-  hosts: Host[];
-  agents: Array<{ id: number; sha256: string; updatedAt: string; engine: string; body: string }>;
-  agentsState: Array<{
-    id: number;
-    mode: string;
-    activeDocumentId: number | null;
-    engine: string;
-  }>;
-  clientConfigs: Array<{ id: number; sha256: string; updatedAt: string; engine: string }>;
-  skills: Array<{
-    slug: string;
-    sha256: string;
-    deletedAt: string | null;
-    engine: string | null;
-  }>;
-  updates: Array<{ table: string; patch: Record<string, unknown> }>;
+const owners: MemoryOwner[] = [];
+afterEach(() => {
+  for (const owner of owners.splice(0)) owner.close();
+});
+
+function ownedBy(seed: Record<string, Record<string, unknown>[]>): MemoryOwner {
+  const owner = memoryOwner(seed);
+  owners.push(owner);
+  return owner;
 }
 
-function makeFakeDb(state: DbState): Database {
-  function chainFor(rows: unknown[]) {
-    let filtered: unknown[] = rows;
-    const chain: {
-      from: (..._a: unknown[]) => typeof chain;
-      where: (..._a: unknown[]) => typeof chain;
-      orderBy: (..._a: unknown[]) => typeof chain;
-      for: (..._a: unknown[]) => typeof chain;
-      limit: (n: number) => Promise<unknown[]>;
-    } = {
-      from(t: unknown) {
-        const table = t as { _: { name?: string } };
-        const name = table._?.name ?? '';
-        filtered = pickTable(state, name);
-        return chain;
-      },
-      where(predicate: unknown) {
-        const pred = predicate as
-          | { _: { type?: string; column?: { name?: string }; value?: unknown } }
-          | undefined;
-        // The fake DB doesn't introspect drizzle expressions; it just trusts
-        // the caller (the service) to pass us enough info via context. We
-        // approximate: filter by `engine` if predicate references that
-        // column.
-        if (pred && pred._ && pred._.column?.name === 'engine') {
-          filtered = filtered.filter((r) => (r as { engine?: string }).engine === pred._.value);
-        }
-        return chain;
-      },
-      orderBy(..._args: unknown[]) {
-        return chain;
-      },
-      for(..._args: unknown[]) {
-        return chain;
-      },
-      async limit(n: number) {
-        return filtered.slice(0, n);
-      },
-    };
-    return chain;
-  }
-
-  const db = {
-    select: () => chainFor([]),
-    update: (_table: unknown) => ({
-      set: (patch: Record<string, unknown>) => ({
-        where: async (_pred: unknown) => {
-          state.updates.push({ table: 'hosts', patch });
-        },
-      }),
-    }),
-    // Fake is single-threaded/in-memory, so a "transaction" is just running
-    // the callback against the same fake -- there's no real concurrency to
-    // isolate here, only the API shape (tx.select/.update) needs to match.
-    transaction: async (cb: (tx: Database) => Promise<unknown>) => cb(db as unknown as Database),
-  };
-  return db as unknown as Database;
-}
-
-function pickTable(state: DbState, _name: string): unknown[] {
-  // The drizzle table objects don't expose .name in the fake; we use call
-  // site context instead by checking what was set up. Returning all-shapes
-  // is fine because each select() chain is followed by a where(engine=…) +
-  // limit(1) — the service only consumes the first match.
-  // Heuristic: dispatch by which shape was queried. We embed a marker on the
-  // table in `chainFor`. Practical compromise: route based on the singular
-  // shape — return whichever non-empty set matches the first selectable.
-  if (state.agentsState.length) {
-    // The service queries agents_document_state first in activeAgentsDocId.
-    // After consuming, mark as consumed by shifting.
-    // But we want to be able to serve hosts queries too. So we'll just
-    // return everything; the service filters by engine.
-  }
-  return [...state.hosts, ...state.agents, ...state.agentsState, ...state.clientConfigs, ...state.skills];
+/** A database whose owner holds these hosts and, optionally, these `versions` flags. */
+function ownedDb(rows: Host[], flags: Record<string, string> = {}): Database {
+  return ownedBy({
+    hosts: rows,
+    versions: Object.entries(flags).map(([name, version]) => ({ name, version, updatedAt: '2026-05-01T00:00:00Z' })),
+  }).db;
 }
 
 beforeAll(async () => {
@@ -271,7 +177,7 @@ describe('wrapper-config', () => {
     const { privateKey } = generateKeyPairSync('ed25519');
     const signer: WrapperSigner = { kid: '1', fingerprint: FAKE_FINGERPRINT, publicKey: 'pk', sign: payload => cryptoSign(null, Buffer.from(payload), privateKey) };
     const host = fakeHost({ clientVersion: '9.9.9', claudeClientVersion: version, claudeModelOverride: 'claude-sonnet-5-5' });
-    const svc = createWrapperConfigService({ db: makeFakeDb({ hosts: [host], agents: [], agentsState: [], clientConfigs: [], skills: [], updates: [] }), keyring: makeKeyring(), binaries: fakeBinaries(), signing: makeSigningService(signer), installationId: 'claude-bootstrap' });
+    const svc = createWrapperConfigService({ db: ownedDb([host]), keyring: makeKeyring(), binaries: fakeBinaries(), signing: makeSigningService(signer), installationId: 'claude-bootstrap' });
     const { payload } = await svc.bakeForHost(host, 'claude', 'https://co.example');
     // Provisioning stays available and keeps the configured selection.
     expect(payload.engine_options.claude_model_override).toBe('claude-sonnet-5-5');
@@ -286,7 +192,7 @@ describe('wrapper-config', () => {
     const host = fakeHost({ engines: 'codex,claude' } as never);
     const bake = async (choice: ClaudeAutoCompact | undefined, engine: 'claude' | 'codex' = 'claude') => {
       const svc = createWrapperConfigService({
-        db: makeFakeDb({ hosts: [host], agents: [], agentsState: [], clientConfigs: [], skills: [], updates: [] }),
+        db: ownedDb([host]),
         keyring: makeKeyring(), binaries: fakeBinaries(), signing: makeSigningService(signer), installationId: 'claude-compact',
         settings: { silentFlag: async () => false, adminThemeHint: async () => null, autoUpdateDefault: async () => true, wrapperTrack: async () => 'stable', ...(choice ? { claudeAutoCompact: async () => choice } : {}) },
       });
@@ -306,7 +212,7 @@ describe('wrapper-config', () => {
     const host = fakeHost({ engines: 'codex,claude' } as never);
     const bake = async (skip: boolean | undefined, engine: 'claude' | 'codex' = 'claude') => {
       const svc = createWrapperConfigService({
-        db: makeFakeDb({ hosts: [host], agents: [], agentsState: [], clientConfigs: [], skills: [], updates: [] }),
+        db: ownedDb([host]),
         keyring: makeKeyring(), binaries: fakeBinaries(), signing: makeSigningService(signer), installationId: 'claude-account-dialog',
         settings: { silentFlag: async () => false, adminThemeHint: async () => null, autoUpdateDefault: async () => true, wrapperTrack: async () => 'stable', ...(skip === undefined ? {} : { claudeSkipAccountDialog: async () => skip }) },
       });
@@ -323,7 +229,7 @@ describe('wrapper-config', () => {
     const signer: WrapperSigner = { kid: '1', fingerprint: FAKE_FINGERPRINT, publicKey: 'pk', sign: payload => cryptoSign(null, Buffer.from(payload), privateKey) };
     for (const [stored, signed] of [['claude-sonnet-4-20250514', 'claude-sonnet-5-5'], ['claude-sonnet-5', 'claude-sonnet-5'], ['vendor/claude-3-5-sonnet', 'vendor/claude-3-5-sonnet']] as const) {
       const host = fakeHost({ claudeModelOverride: stored });
-      const svc = createWrapperConfigService({ db: makeFakeDb({ hosts: [host], agents: [], agentsState: [], clientConfigs: [], skills: [], updates: [] }), keyring: makeKeyring(), binaries: fakeBinaries(), signing: makeSigningService(signer), installationId: 'claude-legacy' });
+      const svc = createWrapperConfigService({ db: ownedDb([host]), keyring: makeKeyring(), binaries: fakeBinaries(), signing: makeSigningService(signer), installationId: 'claude-legacy' });
       const { payload } = await svc.bakeForHost(host, 'claude', 'https://co.example');
       expect(payload.engine_options.claude_model_override).toBe(signed);
     }
@@ -334,7 +240,7 @@ describe('wrapper-config', () => {
     const signer: WrapperSigner = { kid: '1', fingerprint: FAKE_FINGERPRINT, publicKey: 'pk', sign: payload => cryptoSign(null, Buffer.from(payload), privateKey) };
     for (const [stored, signed] of [['k3', 'k3.1-pro'], ['k3-256k', 'k3.1-pro'], ['kimi-for-coding', 'kimi-for-coding']] as const) {
       const host = fakeHost({ engines: 'kimi', kimiModelOverride: stored });
-      const svc = createWrapperConfigService({ db: makeFakeDb({ hosts: [host], agents: [], agentsState: [], clientConfigs: [], skills: [], updates: [] }), keyring: makeKeyring(), binaries: fakeBinaries(), signing: makeSigningService(signer), installationId: 'kimi-legacy' });
+      const svc = createWrapperConfigService({ db: ownedDb([host]), keyring: makeKeyring(), binaries: fakeBinaries(), signing: makeSigningService(signer), installationId: 'kimi-legacy' });
       const { payload } = await svc.bakeForHost(host, 'kimi', 'https://co.example');
       expect(payload.engine_options.kimi_model_override).toBe(signed);
       expect(payload.engine_options.model_override).toBe(signed);
@@ -347,7 +253,7 @@ describe('wrapper-config', () => {
     const { privateKey } = generateKeyPairSync('ed25519');
     const signer: WrapperSigner = { kid: '1', fingerprint: FAKE_FINGERPRINT, publicKey: 'pk', sign: payload => cryptoSign(null, Buffer.from(payload), privateKey) };
     const host = fakeHost({ clientVersion: version, modelOverride: 'gpt-6.1-terra' });
-    const svc = createWrapperConfigService({ db: makeFakeDb({ hosts: [host], agents: [], agentsState: [], clientConfigs: [], skills: [], updates: [] }), keyring: makeKeyring(), binaries: fakeBinaries(), signing: makeSigningService(signer), installationId: 'terra-bootstrap' });
+    const svc = createWrapperConfigService({ db: ownedDb([host]), keyring: makeKeyring(), binaries: fakeBinaries(), signing: makeSigningService(signer), installationId: 'terra-bootstrap' });
     const { payload } = await svc.bakeForHost(host, 'codex', 'https://co.example');
     expect(payload.engine_options.model_override).toBe('gpt-6.1-terra');
     const catalog = payload.engine_options.model_catalog as { models: { model: string; min_cli_version?: string }[] };
@@ -375,14 +281,7 @@ describe('wrapper-config', () => {
           kimiWrapperVersion: version,
         });
         const svc = createWrapperConfigService({
-          db: makeFakeDb({
-            hosts: [host],
-            agents: [],
-            agentsState: [],
-            clientConfigs: [],
-            skills: [],
-            updates: [],
-          }),
+          db: ownedDb([host]),
           keyring: makeKeyring(),
           binaries: fakeBinaries(),
           signing: makeSigningService(signer),
@@ -394,40 +293,6 @@ describe('wrapper-config', () => {
         expect(payload.orchestrator.communicator_cache_protocol).toBe(
           version === '0.9.128' ? 3 : ['0.9.122', '0.9.123'].includes(version) ? 2 : 1,
         );
-      }
-    },
-  );
-  it.each(['codex', 'claude', 'grok', 'kimi'] as const)(
-    'signs the independent resident capability for %s only when enabled',
-    async (engine) => {
-      const { privateKey } = generateKeyPairSync('ed25519');
-      const signer: WrapperSigner = {
-        kid: '1',
-        fingerprint: FAKE_FINGERPRINT,
-        publicKey: 'pk',
-        sign: (payload) => cryptoSign(null, Buffer.from(payload), privateKey),
-      };
-      const host = fakeHost({ engines: 'codex,claude,grok,kimi' });
-      for (const enabled of [undefined, false, true]) {
-        const svc = createWrapperConfigService({
-          db: makeFakeDb({
-            hosts: [host],
-            agents: [],
-            agentsState: [],
-            clientConfigs: [],
-            skills: [],
-            updates: [],
-          }),
-          keyring: makeKeyring(),
-          binaries: fakeBinaries(),
-          signing: makeSigningService(signer),
-          installationId: 'resident-test',
-          communicatorRuntimeEnabled: enabled,
-        });
-        const { payload } = await svc.bakeForHost(host, engine, 'https://co.example');
-        expect(payload.orchestrator.communicator_runtime_protocol).toBe(enabled ? 1 : undefined);
-        expect(payload.orchestrator.communicator_protocol).toBeUndefined();
-        expect(payload.orchestrator.communicator_sync_protocol).toBeUndefined();
       }
     },
   );
@@ -446,14 +311,7 @@ describe('wrapper-config', () => {
         for (const sync of [false, true])
           for (const flag of [false, true]) {
             const svc = createWrapperConfigService({
-              db: makeFakeDb({
-                hosts: [host],
-                agents: [],
-                agentsState: [],
-                clientConfigs: [],
-                skills: [],
-                updates: [],
-              }),
+              db: ownedDb([host]),
               keyring: makeKeyring(),
               binaries: fakeBinaries(),
               signing: makeSigningService(signer),
@@ -478,8 +336,8 @@ describe('wrapper-config', () => {
     };
     const binaries: WrapperBinRegistry = {
       ...fakeBinaries(),
-      async resolveVersion(_engine, _os, _arch, version) {
-        return { version, sha256: 'b'.repeat(64), size_bytes: 1, artifact: 'cxx', path: '/fixtures/old' };
+      async resolveVersion(_os, _arch, version) {
+        return { version, sha256: 'b'.repeat(64), size_bytes: 1, path: '/fixtures/old' };
       },
     };
     const rollout = {
@@ -503,14 +361,7 @@ describe('wrapper-config', () => {
     ] as const) {
       const host = fakeHost({ id });
       const svc = createWrapperConfigService({
-        db: makeFakeDb({
-          hosts: [host],
-          agents: [],
-          agentsState: [],
-          clientConfigs: [],
-          skills: [],
-          updates: [],
-        }),
+        db: ownedDb([host]),
         keyring: makeKeyring(),
         binaries,
         signing: makeSigningService(signer),
@@ -527,14 +378,7 @@ describe('wrapper-config', () => {
   });
   it('throws WrapperSigningUnavailableError when no signer is loaded', async () => {
     const svc = createWrapperConfigService({
-      db: makeFakeDb({
-        hosts: [],
-        agents: [],
-        agentsState: [],
-        clientConfigs: [],
-        skills: [],
-        updates: [],
-      }),
+      db: ownedDb([]),
       keyring: makeKeyring(),
       binaries: fakeBinaries(),
       signing: makeSigningService(null),
@@ -573,17 +417,8 @@ describe('wrapper-config', () => {
     };
 
     const initialConfigVersion = 4;
-    const dbState: DbState = {
-      hosts: [fakeHost({ configVersion: initialConfigVersion })],
-      agents: [],
-      agentsState: [],
-      clientConfigs: [],
-      skills: [],
-      updates: [],
-    };
-
     const svc = createWrapperConfigService({
-      db: makeFakeDb(dbState),
+      db: ownedDb([fakeHost({ configVersion: initialConfigVersion })]),
       keyring: makeKeyring(),
       binaries: fakeBinaries(),
       signing: makeSigningService(signer),
@@ -634,14 +469,7 @@ describe('wrapper-config', () => {
       },
     };
     const svc = createWrapperConfigService({
-      db: makeFakeDb({
-        hosts: [],
-        agents: [],
-        agentsState: [],
-        clientConfigs: [],
-        skills: [],
-        updates: [],
-      }),
+      db: ownedDb([]),
       keyring,
       binaries: fakeBinaries(),
       signing: makeSigningService(signer),
@@ -674,14 +502,7 @@ describe('wrapper-config', () => {
       },
     };
     const svc = createWrapperConfigService({
-      db: makeFakeDb({
-        hosts: [fakeHost()],
-        agents: [],
-        agentsState: [],
-        clientConfigs: [],
-        skills: [],
-        updates: [],
-      }),
+      db: ownedDb([fakeHost()]),
       keyring: makeKeyring(),
       binaries: fakeBinaries(),
       signing: makeSigningService(signer),
@@ -696,7 +517,6 @@ describe('wrapper-config', () => {
     const bsd = await svc.bakeForHost(fakeHost(), 'codex', 'https://api.example.com', { os: 'freebsd', arch: 'amd64' });
     expect(bsd.payload.wrapper.binary_url).toContain('/cxx/freebsd-amd64/');
     expect(typeof bsd.payload.engine_options.native_full_access).toBe('boolean');
-    expect(bsd.payload.orchestrator.communicator_runtime_protocol).toBeUndefined();
     expect(bsd.payload.rtk?.enabled).toBe(false);
   });
 
@@ -713,14 +533,7 @@ describe('wrapper-config', () => {
       },
     };
     const svc = createWrapperConfigService({
-      db: makeFakeDb({
-        hosts: [fakeHost()],
-        agents: [],
-        agentsState: [],
-        clientConfigs: [],
-        skills: [],
-        updates: [],
-      }),
+      db: ownedDb([fakeHost()]),
       keyring: makeKeyring(),
       binaries: fakeBinaries(),
       signing: makeSigningService(signer),
@@ -733,52 +546,31 @@ describe('wrapper-config', () => {
     expect(result.payload.wrapper.binary_url).toContain('/wrapper/v2/bin/cxx/linux-amd64/v1.0.1/cxx');
   });
 
-  it('exposes a bumped flag and increments config_version', async () => {
-    const { privateKey } = generateKeyPairSync('ed25519');
-    const signer: WrapperSigner = {
-      kid: '1',
-      fingerprint: FAKE_FINGERPRINT,
-      publicKey: 'pk',
-      sign(p) {
-        const buf = typeof p === 'string' ? Buffer.from(p, 'utf8') : Buffer.from(p);
-        const { sign } = require('node:crypto') as typeof import('node:crypto');
-        return sign(null, buf, privateKey);
-      },
-    };
+  it('derives config_version from the content, never from the stored host counter', async () => {
     const host = fakeHost({ configVersion: 11 });
-    const dbState: DbState = {
-      hosts: [host],
-      agents: [],
-      agentsState: [],
-      clientConfigs: [],
-      skills: [],
-      updates: [],
+    const bake = async (changes: Partial<Host> = {}) => {
+      const current = { ...host, ...changes };
+      const svc = createWrapperConfigService({
+        db: ownedDb([current]),
+        keyring: makeKeyring(),
+        binaries: fakeBinaries(),
+        signing: makeSigningService({ kid: '1', fingerprint: FAKE_FINGERPRINT, publicKey: 'pk', sign: () => Buffer.alloc(64) }),
+        installationId: 'inst',
+      });
+      return svc.bakeForHost(current, 'codex', 'https://api.example.com');
     };
-    const svc = createWrapperConfigService({
-      db: makeFakeDb(dbState),
-      keyring: makeKeyring(),
-      binaries: fakeBinaries(),
-      signing: makeSigningService(signer),
-      installationId: 'inst',
-    });
-    const result = await svc.bakeForHost(host, 'codex', 'https://api.example.com');
-    expect(result.bumped).toBe(true);
-    expect(result.configVersion).toBe(12);
-    expect(dbState.updates.length).toBeGreaterThanOrEqual(1);
+    const first = await bake();
+    expect(first.bumped).toBe(false);
+    expect(first.payload.config_version).toBe(first.configVersion);
+    expect((await bake({ configVersion: 12 })).configVersion).toBe(first.configVersion);
+    expect((await bake({ secure: 0 })).configVersion).not.toBe(first.configVersion);
   });
 
   describe('config lifetime', () => {
     function bakeOnce() {
       const host = fakeHost({ configVersion: 4 });
       const svc = createWrapperConfigService({
-        db: makeFakeDb({
-          hosts: [host],
-          agents: [],
-          agentsState: [],
-          clientConfigs: [],
-          skills: [],
-          updates: [],
-        }),
+        db: ownedDb([host]),
         keyring: makeKeyring(),
         binaries: fakeBinaries(),
         signing: makeSigningService({
@@ -845,14 +637,7 @@ describe('wrapper-config', () => {
         },
       };
       const svc = createWrapperConfigService({
-        db: makeFakeDb({
-          hosts: [fakeHost()],
-          agents: [],
-          agentsState: [],
-          clientConfigs: [],
-          skills: [],
-          updates: [],
-        }),
+        db: ownedDb([fakeHost()]),
         keyring: makeKeyring(),
         binaries: fakeBinaries(),
         signing: makeSigningService(signer),
@@ -888,14 +673,7 @@ describe('wrapper-config', () => {
     function bake(...signers: WrapperSigner[]) {
       const host = fakeHost({ configVersion: 4 });
       const svc = createWrapperConfigService({
-        db: makeFakeDb({
-          hosts: [host],
-          agents: [],
-          agentsState: [],
-          clientConfigs: [],
-          skills: [],
-          updates: [],
-        }),
+        db: ownedDb([host]),
         keyring: makeKeyring(),
         binaries: fakeBinaries(),
         signing: makeSigningService(...signers),
@@ -963,46 +741,6 @@ describe('wrapper-config', () => {
   });
 
   describe('fleet engine switch', () => {
-    /**
-     * The shared fake ignores `versions`; this wrapper answers every versions
-     * read with the given flag rows (by name), so the bake sees a fleet switch
-     * and the messaging/portal switches it consults alongside it.
-     */
-    /** Every string reachable from a drizzle predicate: its bound parameters. */
-    function paramStrings(node: unknown, seen = new Set<unknown>(), out = new Set<string>()): Set<string> {
-      if (typeof node === 'string') out.add(node);
-      if (!node || typeof node !== 'object' || seen.has(node)) return out;
-      seen.add(node);
-      for (const value of Object.values(node as Record<string, unknown>)) paramStrings(value, seen, out);
-      return out;
-    }
-
-    function withVersions(base: Database, flags: Record<string, string>): Database {
-      const rows = Object.entries(flags).map(([name, version]) => ({ name, version }));
-      const versionsQuery = () => {
-        const all = Promise.resolve(rows as unknown[]) as Promise<unknown[]> & Record<string, unknown>;
-        all.where = (predicate: unknown) => {
-          const wanted = paramStrings(predicate);
-          const hits = rows.filter((row) => wanted.has(row.name));
-          const filtered = Object.assign(Promise.resolve(hits), { limit: async () => hits });
-          return filtered;
-        };
-        return all;
-      };
-      const select = (base as unknown as { select: (f?: unknown) => { from: (t: unknown) => unknown } })
-        .select;
-      return {
-        ...(base as object),
-        select: (fields?: unknown) => {
-          const chain = select(fields);
-          return {
-            ...chain,
-            from: (table: unknown) => (table === versionsTable ? versionsQuery() : chain.from(table)),
-          };
-        },
-      } as unknown as Database;
-    }
-
     async function bakeWith(engine: 'codex' | 'claude' | 'grok' | 'kimi', flags: Record<string, string>) {
       const { privateKey } = generateKeyPairSync('ed25519');
       const signer: WrapperSigner = {
@@ -1013,17 +751,7 @@ describe('wrapper-config', () => {
           cryptoSign(null, Buffer.from(typeof payload === 'string' ? payload : payload), privateKey),
       };
       const host = fakeHost({ engines: 'codex,claude,grok,kimi' });
-      const db = withVersions(
-        makeFakeDb({
-          hosts: [host],
-          agents: [],
-          agentsState: [],
-          clientConfigs: [],
-          skills: [],
-          updates: [],
-        }),
-        flags,
-      );
+      const db = ownedDb([host], flags);
       const svc = createWrapperConfigService({
         db,
         keyring: makeKeyring(),
@@ -1109,55 +837,46 @@ describe('owned wrapper bakery', () => {
   it.each(['codex', 'claude', 'grok', 'kimi'] as const)(
     '%s signs current RAM metadata without SQL or a config-change write',
     async (engine) => {
-      const { privateKey } = generateKeyPairSync('ed25519'),
-        signer: WrapperSigner = {
-          kid: 'owner',
-          fingerprint: FAKE_FINGERPRINT,
-          publicKey: 'pk',
-          sign: (payload) => cryptoSign(null, Buffer.from(payload), privateKey),
-        };
-      const host = fakeHost({ engines: 'codex,claude,grok,kimi' }),
-        db = makeFakeDb({
-          hosts: [host],
-          agents: [],
-          agentsState: [],
-          clientConfigs: [],
-          skills: [],
-          updates: [],
-        });
-      const state = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, {})),
-        deadlines = new DeadlineQueue((error) => {
-          throw error;
-        });
-      bindOwnerRuntime(db, {
-        state,
-        deadlines,
-        assertOwner() {},
-        execute: async () => {
-          throw new Error('A config read cannot write owner state');
-        },
+      const { privateKey } = generateKeyPairSync('ed25519');
+      const signer: WrapperSigner = {
+        kid: 'owner',
+        fingerprint: FAKE_FINGERPRINT,
+        publicKey: 'pk',
+        sign: (payload) => cryptoSign(null, Buffer.from(payload), privateKey),
+      };
+      const host = fakeHost({ engines: 'codex,claude,grok,kimi' });
+      const at = '2026-05-01T00:00:00Z';
+      const document = { engine, body: 'text', createdAt: at };
+      const owned = ownedBy({
+        hosts: [host],
+        agentsDocuments: [
+          { ...document, id: 1, sha256: '1'.repeat(64), updatedAt: at },
+          { ...document, id: 2, sha256: '2'.repeat(64), updatedAt: '2026-05-02T00:00:00Z' },
+        ],
+        agentsDocumentState: [{ id: 1, engine, mode: 'manual', activeDocumentId: 1, createdAt: at, updatedAt: at }],
+        clientConfigDocuments: [{ ...document, id: 4, sha256: '4'.repeat(64), updatedAt: at }],
       });
-      const select = vi.spyOn(db, 'select'),
-        update = vi.spyOn(db, 'update');
-      try {
-        const service = createWrapperConfigService({
-          db,
-          keyring: makeKeyring(),
-          binaries: fakeBinaries(),
-          signing: makeSigningService(signer),
-          installationId: 'owner',
-          communicatorEnabled: true,
-        });
-        const first = await service.bakeForHost(host, engine, 'https://co.example'),
-          second = await service.bakeForHost(host, engine, 'https://co.example');
-        expect(first.payload.orchestrator.communicator_state_protocol).toBe(1);
-        expect(first.bumped).toBe(false);
-        expect(second.configVersion).toBe(first.configVersion);
-        expect(select).not.toHaveBeenCalled();
-        expect(update).not.toHaveBeenCalled();
-      } finally {
-        deadlines.close();
-      }
+      const select = vi.spyOn(owned.fake, 'select');
+      const revision = owned.state.snapshot().revision;
+      const service = createWrapperConfigService({
+        db: owned.db,
+        keyring: makeKeyring(),
+        binaries: fakeBinaries(),
+        signing: makeSigningService(signer),
+        installationId: 'owner',
+        communicatorEnabled: true,
+      });
+      const first = await service.bakeForHost(host, engine, 'https://co.example');
+      const second = await service.bakeForHost(host, engine, 'https://co.example');
+      expect(first.payload.orchestrator.communicator_state_protocol).toBe(1);
+      // The active document wins over a newer one.
+      expect(first.payload.documents.agents).toEqual({ id: 1, sha256: '1'.repeat(64) });
+      expect(first.payload.documents.client_config).toEqual({ id: 4, sha256: '4'.repeat(64) });
+      expect(first.bumped).toBe(false);
+      expect(second.configVersion).toBe(first.configVersion);
+      expect(select).not.toHaveBeenCalled();
+      expect(owned.state.snapshot().revision).toEqual(revision);
+      expect([...owned.fake.inserts, ...owned.fake.updates, ...owned.fake.deletes]).toEqual([]);
     },
   );
 });

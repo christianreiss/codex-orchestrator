@@ -322,17 +322,11 @@ func nativeAgentList(args []string) bool {
 	return json
 }
 
-// prepareRuntimeAuthSettings adds a highest-precedence CLI settings overlay
-// that neutralizes auth sources loaded later from user/project settings. The
-// key, when native API-key mode is selected, lives only in a mode-0600 settings
-// file and never in argv. Named files keep this path portable to Windows.
-func prepareRuntimeAuthSettingsForCLI(args []string, cli string) ([]string, func(), error) {
-	args, _, cleanup, err := prepareRuntimeAuthSettingsFile(args, cli)
-	return args, cleanup, err
-}
-
-// prepareRuntimeAuthSettingsFile is prepareRuntimeAuthSettingsForCLI that also
-// names the overlay file it wrote (empty on error).
+// prepareRuntimeAuthSettingsFile adds a highest-precedence CLI settings overlay
+// that neutralizes auth sources loaded later from user/project settings, and
+// names the overlay file it wrote (empty on error). The key, when native
+// API-key mode is selected, lives only in a mode-0600 settings file and never
+// in argv. Named files keep this path portable to Windows.
 func prepareRuntimeAuthSettingsFile(args []string, cli string) ([]string, string, func(), error) {
 	args, cleanup, err := writeRuntimeAuthSettings(args, cli)
 	if err != nil {

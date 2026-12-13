@@ -146,8 +146,6 @@ export const hostAuthDigests = mysqlTable(
   },
   (t) => ({
     uniqueHostDigest: uniqueIndex('unique_host_digest').on(t.hostId, t.engine, t.digest),
-    hostIdx: index('idx_auth_digest_host').on(t.hostId),
-    hostEngineIdx: index('idx_auth_digest_host_engine').on(t.hostId, t.engine),
   }),
 );
 
@@ -167,7 +165,6 @@ export const hostUsers = mysqlTable(
   },
   (t) => ({
     uniqHostUser: uniqueIndex('uniq_host_user').on(t.hostId, t.username),
-    hostIdx: index('idx_host_users_host').on(t.hostId),
   }),
 );
 
@@ -207,7 +204,6 @@ export const authPayloads = mysqlTable(
     lastRefreshIdx: index('idx_auth_payloads_last_refresh').on(t.lastRefresh),
     createdAtIdx: index('idx_auth_payloads_created_at').on(t.createdAt),
     verificationStateIdx: index('idx_auth_payloads_verification_state').on(t.verificationState, t.createdAt),
-    engineIdx: index('idx_auth_payloads_engine').on(t.engine),
     generationIdx: uniqueIndex('uq_auth_payloads_engine_generation').on(t.engine, t.accountId, t.generation),
     pairFingerprintIdx: index('idx_auth_payloads_pair_fingerprint').on(t.engine, t.pairFingerprint),
     purgeAfterIdx: index('idx_auth_payloads_purge_after').on(t.purgeAfter),
@@ -338,7 +334,6 @@ export const authEntries = mysqlTable(
     createdAt: varchar('created_at', { length: 100 }).notNull(),
   },
   (t) => ({
-    payloadIdx: index('idx_entries_payload').on(t.payloadId),
     uniqEntryTarget: uniqueIndex('uniq_entry_target').on(t.payloadId, t.target),
   }),
 );
@@ -469,7 +464,6 @@ export const skillFiles = mysqlTable(
   },
   (t) => ({
     skillPathUnique: uniqueIndex('uq_skill_files_skill_path').on(t.skillId, t.path),
-    skillIdx: index('idx_skill_files_skill').on(t.skillId),
   }),
 );
 
@@ -551,7 +545,6 @@ export const claudeArtifacts = mysqlTable(
   },
   (t) => ({
     kindSlugUnique: uniqueIndex('uq_claude_artifacts_kind_slug').on(t.kind, t.slug),
-    kindIdx: index('idx_claude_artifacts_kind').on(t.kind),
     updatedAtIdx: index('idx_claude_artifacts_updated_at').on(t.updatedAt),
     engineIdx: index('idx_claude_artifacts_engine').on(t.engine),
   }),
@@ -688,7 +681,6 @@ export const mcpMemories = mysqlTable(
   },
   (t) => ({
     uniqHostKey: uniqueIndex('uniq_memories_host_key').on(t.hostId, t.memoryKey),
-    hostIdx: index('idx_memories_host').on(t.hostId),
   }),
 );
 
@@ -772,7 +764,6 @@ export const coordProjectFiles = mysqlTable(
   },
   (t) => ({
     uniqName: uniqueIndex('uniq_coord_project_file_name').on(t.projectId, t.storedName),
-    projectIdx: index('idx_coord_project_files_project').on(t.projectId),
     updatedAtIdx: index('idx_coord_project_files_updated_at').on(t.updatedAt),
   }),
 );
@@ -800,16 +791,8 @@ export const coordProjectFeedback = mysqlTable(
  * Durable memories bound to a project (cross-host), as opposed to `mcp_memories`
  * which is keyed on (host_id, memory_key) and therefore host-local.
  *
- * The FULLTEXT index `idx_coord_project_memories_search (content, tags_text)` is
- * NOT declared here: drizzle-orm's mysql-core exposes only index()/uniqueIndex()
- * and cannot express FULLTEXT. Nor are the FKs, which this mirror omits for every
- * coord_project_* table. Both live in
- * `migrations/0003_add_coord_project_memories.sql`, the source of truth for this
- * table's DDL — it also back-fills the index onto a table created from this
- * mirror by `drizzle-kit push`, which would otherwise leave `searchMemories`
- * permanently degraded to a LIKE scan.
- * (`mcp_memories.idx_memories_search` has no such record — it was declared inline
- * in the PHP migration deleted in d06f88b3 and now exists only in deployed DBs.)
+ * The FKs live in `migrations/0003_add_coord_project_memories.sql`, the source
+ * of truth for this table's DDL; this mirror declares none for coord_project_*.
  */
 export const coordProjectMemories = mysqlTable(
   'coord_project_memories',
@@ -827,7 +810,6 @@ export const coordProjectMemories = mysqlTable(
   },
   (t) => ({
     uniqKey: uniqueIndex('uniq_coord_project_memory_key').on(t.projectId, t.memoryKey),
-    projectIdx: index('idx_coord_project_memories_project').on(t.projectId),
     updatedAtIdx: index('idx_coord_project_memories_updated_at').on(t.updatedAt),
   }),
 );
@@ -837,8 +819,7 @@ export const coordProjectMemories = mysqlTable(
  * optionally tied to a board card (`card_id`, not enforced: a deleted card
  * leaves a dangling id the UI renders as "card removed"). Every mutation also
  * writes a `coord_project_events` row with the full entry state, which is the
- * edit history. The FULLTEXT index `idx_coord_project_changelog_search (title,
- * body, tags_text)` and the project FK live in
+ * edit history. The project FK lives in
  * `migrations/0149_add_coord_project_changelog.sql`.
  */
 export const coordProjectChangelog = mysqlTable(
@@ -878,7 +859,6 @@ export const coordProjectEvents = mysqlTable(
   },
   (t) => ({
     uniqSeq: uniqueIndex('uniq_coord_project_event_seq').on(t.projectId, t.seq),
-    projectIdx: index('idx_coord_project_events_project').on(t.projectId),
     createdAtIdx: index('idx_coord_project_events_created_at').on(t.createdAt),
   }),
 );
@@ -904,7 +884,6 @@ export const coordProjectBoards = mysqlTable(
     slug: varchar('slug', { length: 64 }).notNull().default('default'),
     title: varchar('title', { length: 255 }).notNull(),
     nextCardNumber: bigint('next_card_number', { mode: 'number', unsigned: true }).notNull().default(1),
-    claimTtlSeconds: int('claim_ttl_seconds', { unsigned: true }),
     archivedAt: varchar('archived_at', { length: 100 }),
     createdAt: varchar('created_at', { length: 100 }).notNull(),
     updatedAt: varchar('updated_at', { length: 100 }).notNull(),
@@ -950,14 +929,14 @@ export const coordProjectBoardColumns = mysqlTable(
 /**
  * A card AND, when claimed, the claim itself — there is deliberately no
  * separate lease table, mirroring `git_merge_requests`. A live claim is this row
- * with `claimReleasedAt` NULL and `claimExpiresAt` in the future.
+ * with `claimedAt` set and `claimReleasedAt` NULL.
  *
  * `cardNumber` matches `coordProjectTodos.id`'s width because the 0026 backfill
  * reuses todo ids as card numbers, so the `project_todo_*` shim keeps resolving
  * the same integer to the same work item.
  *
  * `claimedAgentBusAddressId` is enrichment, never a requirement: with Agent
- * Messaging off it stays NULL and the TTL becomes the only reclaim signal.
+ * Messaging off it stays NULL.
  */
 export const coordProjectCards = mysqlTable(
   'coord_project_cards',
@@ -974,7 +953,6 @@ export const coordProjectCards = mysqlTable(
     blockedReason: varchar('blocked_reason', { length: 500 }),
     // When the work is due, as an RFC3339 instant. See migration 0032.
     dueAt: varchar('due_at', { length: 100 }),
-    sourceTodoId: bigint('source_todo_id', { mode: 'number', unsigned: true }),
     createdByHostId: bigint('created_by_host_id', { mode: 'number', unsigned: true }),
     claimRole: varchar('claim_role', { length: 32 }),
     claimedByHostId: bigint('claimed_by_host_id', { mode: 'number', unsigned: true }),
@@ -983,13 +961,11 @@ export const coordProjectCards = mysqlTable(
     claimedWorktreeHash: char('claimed_worktree_hash', { length: 64 }),
     claimedAgentBusAddressId: char('claimed_agent_bus_address_id', { length: 36 }),
     claimClientRequestId: varchar('claim_client_request_id', { length: 191 }),
-    claimOwnershipMode: varchar('claim_ownership_mode', { length: 16 }).notNull().default('timed'),
     claimSessionId: char('claim_session_id', { length: 36 }),
     claimBindingGeneration: int('claim_binding_generation'),
     claimNativeInstanceId: char('claim_native_instance_id', { length: 36 }),
     claimUncertaintyReason: varchar('claim_uncertainty_reason', { length: 32 }),
     claimedAt: varchar('claimed_at', { length: 100 }),
-    claimExpiresAt: varchar('claim_expires_at', { length: 100 }),
     claimReleasedAt: varchar('claim_released_at', { length: 100 }),
     claimReleaseReason: varchar('claim_release_reason', { length: 255 }),
     enteredColumnAt: varchar('entered_column_at', { length: 100 }).notNull(),
@@ -999,10 +975,8 @@ export const coordProjectCards = mysqlTable(
   },
   (t) => ({
     numberUnique: uniqueIndex('uq_coord_project_cards_number').on(t.projectId, t.cardNumber),
-    todoUnique: uniqueIndex('uq_coord_project_cards_todo').on(t.projectId, t.sourceTodoId),
     columnIdx: index('idx_coord_project_cards_column').on(t.columnId, t.priority, t.enteredColumnAt),
     projectIdx: index('idx_coord_project_cards_project').on(t.projectId, t.archivedAt, t.updatedAt),
-    claimIdx: index('idx_coord_project_cards_claim').on(t.claimedAgentBusAddressId, t.claimExpiresAt),
     dueIdx: index('idx_coord_project_cards_due').on(t.projectId, t.dueAt),
   }),
 );
@@ -1029,7 +1003,6 @@ export const coordProjectCardDeps = mysqlTable(
   },
   (t) => ({
     edgeUnique: uniqueIndex('uq_coord_project_card_deps_edge').on(t.cardId, t.dependsOnCardId),
-    cardIdx: index('idx_coord_project_card_deps_card').on(t.cardId),
     dependsIdx: index('idx_coord_project_card_deps_depends').on(t.dependsOnCardId),
     projectIdx: index('idx_coord_project_card_deps_project').on(t.projectId),
   }),
@@ -1048,14 +1021,9 @@ export const coordProjectCardDeps = mysqlTable(
  * any host and either engine. `source_host_id` / `source_engine` are provenance
  * only; do not filter reads by them.
  *
- * Bodies are large (1 MiB cap), so retrieval is chunk-based: the indexed unit is
- * `shared_memory_chunks`, not the document.
- *
- * As with `coord_project_memories`, the FULLTEXT indexes are NOT declared here
- * — drizzle-orm's mysql-core cannot express FULLTEXT. They (and the FKs) live in
- * `migrations/0006_add_shared_memories.sql`, which is the source of truth for
- * this table's DDL and also back-fills the indexes onto tables created from this
- * mirror by `drizzle-kit push`.
+ * Bodies are large (1 MiB cap): reads page through them and search answers with
+ * the matching chunk, both from owner memory. The foreign keys live in
+ * `migrations/0006_add_shared_memories.sql`.
  */
 export const sharedMemories = mysqlTable(
   'shared_memories',
@@ -1067,7 +1035,6 @@ export const sharedMemories = mysqlTable(
     content: longtext('content').notNull(),
     contentSha256: char('content_sha256', { length: 64 }).notNull(),
     contentLength: int('content_length', { unsigned: true }).notNull().default(0),
-    chunkIndexPending: tinyint('chunk_index_pending', { unsigned: true }).notNull().default(0),
     chunkCount: int('chunk_count', { unsigned: true }).notNull().default(0),
     revision: int('revision', { unsigned: true }).notNull().default(1),
     metadata: json('metadata'),
@@ -1080,42 +1047,9 @@ export const sharedMemories = mysqlTable(
     deletedAt: varchar('deleted_at', { length: 100 }),
   },
   (t) => ({
-    chunkPendingIdx: index('idx_shared_memory_chunk_pending').on(t.chunkIndexPending, t.id),
     slugUnique: uniqueIndex('uniq_shared_memories_slug').on(t.slug),
     updatedAtIdx: index('idx_shared_memories_updated_at').on(t.updatedAt),
     deletedAtIdx: index('idx_shared_memories_deleted_at').on(t.deletedAt),
-  }),
-);
-
-/**
- * Retrieval units for `shared_memories`. Chunks carry the document `revision`
- * they were derived from: a rewrite inserts the new revision's chunks and only
- * then deletes the superseded ones, and every read joins on
- * `chunk.revision = memory.revision`. That keeps a crash mid-rewrite from
- * serving a mix of old and new text without needing a transaction around a
- * potentially 500-row chunk rewrite.
- *
- * `char_start` / `char_end` are offsets into `shared_memories.content`, and the
- * chunks of one revision tile the document exactly (chunk 0 starts at 0, the
- * last ends at content_length), so a chunk range is also a byte range.
- */
-export const sharedMemoryChunks = mysqlTable(
-  'shared_memory_chunks',
-  {
-    id: bigint('id', { mode: 'number', unsigned: true }).primaryKey().autoincrement(),
-    memoryId: bigint('memory_id', { mode: 'number', unsigned: true }).notNull(),
-    revision: int('revision', { unsigned: true }).notNull(),
-    ordinal: int('ordinal', { unsigned: true }).notNull(),
-    heading: varchar('heading', { length: 255 }),
-    content: text('content').notNull(),
-    charStart: int('char_start', { unsigned: true }).notNull(),
-    charEnd: int('char_end', { unsigned: true }).notNull(),
-    tagsText: text('tags_text'),
-    createdAt: varchar('created_at', { length: 100 }).notNull(),
-  },
-  (t) => ({
-    uniqChunk: uniqueIndex('uniq_shared_memory_chunk').on(t.memoryId, t.revision, t.ordinal),
-    memoryIdx: index('idx_shared_memory_chunks_memory').on(t.memoryId, t.revision),
   }),
 );
 
@@ -1148,7 +1082,6 @@ export const sharedMemoryRevisions = mysqlTable(
   },
   (t) => ({
     uniqRevision: uniqueIndex('uniq_shared_memory_revision').on(t.memoryId, t.revision),
-    memoryIdx: index('idx_shared_memory_revisions_memory').on(t.memoryId),
   }),
 );
 
@@ -1348,12 +1281,6 @@ export const chatgptUsageSnapshots = mysqlTable(
       unsigned: true,
     }),
     sparkSecondaryResetAt: varchar('spark_secondary_reset_at', { length: 100 }),
-    hasCredits: tinyint('has_credits'),
-    unlimited: tinyint('unlimited'),
-    creditBalance: varchar('credit_balance', { length: 128 }),
-    approxLocalMessages: text('approx_local_messages'),
-    approxCloudMessages: text('approx_cloud_messages'),
-    raw: longtext('raw'),
     error: text('error'),
     fetchedAt: varchar('fetched_at', { length: 100 }).notNull(),
     nextEligibleAt: varchar('next_eligible_at', { length: 100 }).notNull(),
@@ -1438,31 +1365,6 @@ export const grokUsageSnapshots = mysqlTable('grok_usage_snapshots', {
   checkedAt: varchar('checked_at', { length: 100 }).notNull(),
   errorCode: varchar('error_code', { length: 48 }),
 });
-
-export const dashboardGraphQuotaSnapshots = mysqlTable(
-  'dashboard_graph_quota_snapshots',
-  {
-    id: bigint('id', { mode: 'number', unsigned: true }).primaryKey().autoincrement(),
-    fetchedAt: varchar('fetched_at', { length: 100 }).notNull(),
-    primaryUsedPercent: int('primary_used_percent', { unsigned: true }),
-    primaryLimitSeconds: bigint('primary_limit_seconds', { mode: 'number', unsigned: true }),
-    secondaryUsedPercent: int('secondary_used_percent', { unsigned: true }),
-    secondaryLimitSeconds: bigint('secondary_limit_seconds', { mode: 'number', unsigned: true }),
-    sparkPrimaryUsedPercent: int('spark_primary_used_percent', { unsigned: true }),
-    sparkPrimaryLimitSeconds: bigint('spark_primary_limit_seconds', { mode: 'number', unsigned: true }),
-    sparkSecondaryUsedPercent: int('spark_secondary_used_percent', { unsigned: true }),
-    sparkSecondaryLimitSeconds: bigint('spark_secondary_limit_seconds', {
-      mode: 'number',
-      unsigned: true,
-    }),
-    createdAt: varchar('created_at', { length: 100 }).notNull(),
-    updatedAt: varchar('updated_at', { length: 100 }).notNull().default('1970-01-01T00:00:00Z'),
-  },
-  (t) => ({
-    fetchedUnique: uniqueIndex('uniq_dashboard_graph_quota_fetched').on(t.fetchedAt),
-    updatedIdx: index('idx_dashboard_graph_quota_updated').on(t.updatedAt),
-  }),
-);
 
 // ────────────────────────────────────────────────────────────────────────────
 // logs / mcp / versions / openai keys / claude usage
@@ -2050,7 +1952,6 @@ export const agentBusMessages = mysqlTable(
       t.nextAttemptAt,
       t.dispatchOrder,
     ),
-    conversationIdx: index('idx_agent_bus_messages_conversation').on(t.conversationId, t.sequence),
     statusIdx: index('idx_agent_bus_messages_status').on(t.status, t.updatedAt),
     expiryIdx: index('idx_agent_bus_messages_expiry').on(t.status, t.expiresAt),
     digestIdx: index('idx_agent_bus_messages_digest').on(t.digestId, t.dispatchOrder),
@@ -2339,17 +2240,10 @@ export const schemaMigrations = mysqlTable('schema_migrations', {
 // ────────────────────────────────────────────────────────────────────────────
 
 export type Host = typeof hosts.$inferSelect;
-export type NewHost = typeof hosts.$inferInsert;
 export type AdminUser = typeof adminUsers.$inferSelect;
 export type AdminSession = typeof adminSessions.$inferSelect;
 export type AdminPasskey = typeof adminPasskeys.$inferSelect;
-export type AuthPayload = typeof authPayloads.$inferSelect;
-export type AuthEntry = typeof authEntries.$inferSelect;
-export type HostAuthState = typeof hostAuthStates.$inferSelect;
-export type Skill = typeof skills.$inferSelect;
 export type AgentSession = typeof agentSessions.$inferSelect;
-export type AgentEvent = typeof agentEvents.$inferSelect;
-export type AgentPrompt = typeof agentPrompts.$inferSelect;
 export type AgentMessage = typeof agentMessages.$inferSelect;
 export type AgentBusAddress = typeof agentBusAddresses.$inferSelect;
 export type AgentBusConversation = typeof agentBusConversations.$inferSelect;
@@ -2358,29 +2252,15 @@ export type AgentBusConferenceMember = typeof agentBusConferenceMembers.$inferSe
 export type AgentBusMessage = typeof agentBusMessages.$inferSelect;
 export type AgentBusRelay = typeof agentBusRelays.$inferSelect;
 export type ClaudeArtifact = typeof claudeArtifacts.$inferSelect;
-export type AgentsDocument = typeof agentsDocuments.$inferSelect;
-export type AgentPolicyProfile = typeof agentPolicyProfiles.$inferSelect;
-export type AgentPolicyProfileAssignment = typeof agentPolicyProfileAssignments.$inferSelect;
-export type ClientConfigDocument = typeof clientConfigDocuments.$inferSelect;
-export type CoordProject = typeof coordProjects.$inferSelect;
-export type CoordProjectBoard = typeof coordProjectBoards.$inferSelect;
 export type CoordProjectBoardColumn = typeof coordProjectBoardColumns.$inferSelect;
 export type CoordProjectCard = typeof coordProjectCards.$inferSelect;
-export type CoordProjectCardDep = typeof coordProjectCardDeps.$inferSelect;
-export type SharedMemory = typeof sharedMemories.$inferSelect;
-export type SharedMemoryChunk = typeof sharedMemoryChunks.$inferSelect;
-export type SharedMemoryRevision = typeof sharedMemoryRevisions.$inferSelect;
 export type OpenaiApiKey = typeof openaiApiKeys.$inferSelect;
 export type ProviderApiKey = typeof providerApiKeys.$inferSelect;
 export type Secret =typeof secrets.$inferSelect;
-export type Log = typeof logs.$inferSelect;
-export type Version = typeof versions.$inferSelect;
-export type SchemaMigration = typeof schemaMigrations.$inferSelect;
 export type GitClone = typeof gitClones.$inferSelect;
 export type GitWorktree = typeof gitWorktrees.$inferSelect;
 export type GitMergeRequest = typeof gitMergeRequests.$inferSelect;
 export type AgentTransfer = typeof agentTransfers.$inferSelect;
-export type AgentTransferEvent = typeof agentTransferEvents.$inferSelect;
 
 // Android companion: independent revocable device authentication and durable push.
 export const companionPairings = mysqlTable('companion_pairings', {
@@ -2688,7 +2568,6 @@ export const chattySessions = mysqlTable('chatty_sessions', {
   generation: int('generation').notNull().default(1),
   selection: json('selection').$type<import('../services/chatty/contracts.js').ChattySelection>().notNull(),
   seenAvailable: tinyint('seen_available').notNull().default(0),
-  summaryEnc: longtext('summary_enc'),
   updatedAt: varchar('updated_at', { length: 100 }).notNull(),
 }, t => [index('idx_chatty_sessions_retention').on(t.updatedAt)]);
 export const chattyRuns = mysqlTable('chatty_runs', {
@@ -2707,7 +2586,7 @@ export const chattyRuns = mysqlTable('chatty_runs', {
   activeMs: int('active_ms').notNull().default(0),
   createdAt: varchar('created_at', { length: 100 }).notNull(),
   updatedAt: varchar('updated_at', { length: 100 }).notNull(),
-}, t => [index('idx_chatty_runs_user').on(t.userId), uniqueIndex('uq_chatty_client').on(t.userId,t.clientMessageId), index('idx_chatty_queue').on(t.status,t.createdAt)]);
+}, t => [uniqueIndex('uq_chatty_client').on(t.userId,t.clientMessageId), index('idx_chatty_queue').on(t.status,t.createdAt)]);
 export const chattyEvents = mysqlTable('chatty_events', {
   id: bigint('id', { mode: 'number', unsigned: true }).primaryKey().autoincrement(),
   userId: bigint('user_id', { mode: 'number', unsigned: true }).notNull().references(() => adminUsers.id, { onDelete: 'cascade' }),
@@ -3066,8 +2945,6 @@ export const workflowRuns = mysqlTable('workflow_runs', {
   inputs: json('inputs').$type<Record<string, unknown>>().notNull(), status: varchar('status', { length: 16 }).notNull(), outcome: varchar('outcome', { length: 16 }),
   version: int('version').notNull().default(1), eventSequence: int('event_sequence').notNull().default(0),
   coordinatorAddressId: char('coordinator_address_id', { length: 36 }), coordinatorGeneration: int('coordinator_generation').notNull().default(0),
-  coordinatorLeaseUntil: varchar('coordinator_lease_until', { length: 100 }),
-  coordinatorOwnershipMode: varchar('coordinator_ownership_mode',{length:16}).notNull().default('timed'),
   coordinatorSessionId: char('coordinator_session_id',{length:36}), coordinatorBindingGeneration:int('coordinator_binding_generation'), coordinatorNativeInstanceId:char('coordinator_native_instance_id',{length:36}),
   cancelRequested: tinyint('cancel_requested').notNull().default(0),
   communicationGroupId: char('communication_group_id', { length: 36 }), communication: json('communication').$type<Record<string, unknown>>(),
@@ -3105,13 +2982,13 @@ export const workflowRunTasks = mysqlTable('workflow_run_tasks', {
   version: int('version').notNull().default(1), attemptNo: int('attempt_no').notNull().default(0),
   claimOwnerAddressId: char('claim_owner_address_id', { length: 36 }), claimSessionId: char('claim_session_id', { length: 36 }),
   claimBindingGeneration: int('claim_binding_generation'), claimGeneration: int('claim_generation').notNull().default(0),
-  claimTokenHash: char('claim_token_hash', { length: 64 }), claimLeaseUntil: varchar('claim_lease_until', { length: 100 }),
-  claimOwnershipMode:varchar('claim_ownership_mode',{length:16}).notNull().default('timed'), claimNativeInstanceId:char('claim_native_instance_id',{length:36}),
+  claimTokenHash: char('claim_token_hash', { length: 64 }),
+  claimNativeInstanceId:char('claim_native_instance_id',{length:36}),
   claimRecovery: tinyint('claim_recovery').notNull().default(0), skipReason: varchar('skip_reason', { length: 32 }),
   reason: text('reason'), outputs: json('outputs').$type<Record<string, unknown>>(), evidence: json('evidence').$type<unknown[]>(),
   createdAt: varchar('created_at', { length: 100 }).notNull(),
   updatedAt: varchar('updated_at', { length: 100 }).notNull(),
-}, (t) => ({ taskUnique: uniqueIndex('uq_workflow_run_task').on(t.runId,t.taskId), claimIdx: index('idx_workflow_tasks_claim').on(t.claimOwnerAddressId,t.claimLeaseUntil), runIdx: index('idx_workflow_tasks_run').on(t.runId,t.position) }));
+}, (t) => ({ taskUnique: uniqueIndex('uq_workflow_run_task').on(t.runId,t.taskId), runIdx: index('idx_workflow_tasks_run').on(t.runId,t.position) }));
 
 export const workflowTaskAttempts = mysqlTable('workflow_task_attempts', {
   id: char('id', { length: 36 }).primaryKey(), runId: char('run_id', { length: 36 }).notNull(), taskId: varchar('task_id', { length: 64 }).notNull(),
@@ -3140,17 +3017,6 @@ export const workflowMutations = mysqlTable('workflow_mutations', {
   response: json('response').$type<Record<string, unknown>>(), secretResponse: text('secret_response'), createdAt: varchar('created_at', { length: 100 }).notNull(),
 }, (t) => ({ requestUnique: uniqueIndex('uq_workflow_mutations_request').on(t.actorKey,t.operation,t.clientRequestId) }));
 
-export type WorkflowRow = typeof workflows.$inferSelect;
-export type WorkflowVersionRow = typeof workflowVersions.$inferSelect;
-export type WorkflowRunRow = typeof workflowRuns.$inferSelect;
-export type WorkflowRunMemberRow = typeof workflowRunMembers.$inferSelect;
-export type WorkflowRunInvitationRow = typeof workflowRunInvitations.$inferSelect;
-export type WorkflowRunTaskRow = typeof workflowRunTasks.$inferSelect;
-export type WorkflowTaskAttemptRow = typeof workflowTaskAttempts.$inferSelect;
-export type WorkflowRunEventRow = typeof workflowRunEvents.$inferSelect;
-export type WorkflowRunEvaluationRow = typeof workflowRunEvaluations.$inferSelect;
-export type WorkflowMutationRow = typeof workflowMutations.$inferSelect;
-
 export const controlPlaneOwner = mysqlTable('control_plane_owner', {
   id: tinyint('id', { unsigned: true }).primaryKey(),
   epoch: char('epoch', { length: 36 }).notNull(),
@@ -3170,7 +3036,6 @@ export const controlPlaneCommandReceipts = mysqlTable('control_plane_command_rec
   createdAt: varchar('created_at', { length: 100 }).notNull(),
 }, (t) => ({
   pk: primaryKey({ columns: [t.principal, t.requestId] }),
-  age: index('command_receipts_retention').on(t.createdAt),
   classAge: index('command_receipts_class_age').on(t.replayClass, t.createdAt),
   stateAge: index('command_receipts_state_age').on(t.resultState, t.createdAt, t.replayClass),
 }));
@@ -3223,7 +3088,6 @@ export const slopJobFiles = mysqlTable('slop_job_files', {
   rev: uniqueIndex('uq_slop_job_files_rev').on(t.jobId, t.path, t.rev),
   sha: index('idx_slop_job_files_sha').on(t.sha256),
 }));
-export type SlopJobFile = typeof slopJobFiles.$inferSelect;
 /** An immutable run over a pinned snapshot; quick = deterministic scan, full = scan + Fleet Advisor review. */
 export const slopRuns = mysqlTable('slop_runs', {
   id: char('id', { length: 36 }).primaryKey(),

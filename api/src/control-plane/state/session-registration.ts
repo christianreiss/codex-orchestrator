@@ -1,4 +1,3 @@
-import { legacyDrainFor } from '../legacy-drain.js';
 import { randomUUID } from 'node:crypto';
 import {
   agentBusAddresses,
@@ -15,7 +14,6 @@ import {
   UnauthorizedError,
   ValidationError,
 } from '../../http/errors.js';
-import { sha256 } from '../../security/hash.js';
 import { hostAuthFingerprint, safeHashEqual } from '../../services/agent-messaging/internals.js';
 import {
   normalizeBridgeToken,
@@ -40,6 +38,7 @@ import { stageUpdate } from './rows.js';
 import { mutateOwnerState, type OwnerMutationContext, type OwnerRuntime } from './runtime.js';
 import { abandonedSessionRevivable, detachedHolderReplaceable, holderKind } from './owner-liveness.js';
 import { assertOwnedHousekeeping } from './session-lifecycle.js';
+import { sha256Hex } from '../../security/hash.js';
 
 function resolve(context: OwnerMutationContext, raw: string): AgentBusAddress {
   let value = raw.trim().toLowerCase();
@@ -71,48 +70,11 @@ export async function registerOwnedMessagingSession(
     cwd = normalizeRequiredText(input.cwd, 'cwd', 1024),
     workspace = normalizeWorkspace(input.workspace);
   const fingerprint = hostAuthFingerprint(host);
-  const drain = legacyDrainFor(runtime),
-    captured = drain?.capturedSession(sessionId);
-  if (captured) {
-    const snapshot = runtime.state.snapshot(),
-      old = snapshot.sessions.get(sessionId),
-      address = old?.agentBusAddressId ? snapshot.addresses.get(old.agentBusAddressId) : undefined;
-    if (
-      !old ||
-      !address ||
-      old.hostId !== host.id ||
-      old.engine !== input.engine ||
-      old.username !== username ||
-      old.cwd !== cwd ||
-      old.invocationKind !== input.invocationKind ||
-      (input.upstreamSessionId && input.upstreamSessionId !== old.upstreamSessionId) ||
-      address.currentSessionId !== sessionId ||
-      address.bindingGeneration !== old.bindingGeneration
-    )
-      throw new ConflictError('Legacy registration cannot replace a native lifecycle', 'legacy_drain_fenced');
-    drain!.recover('session', sessionId, bridgeToken, host.id, username, (current) => {
-      requireOwnedMessaging(current);
-      const h = ownedMessagingHost(current, host.id);
-      if (!safeHashEqual(h.authFingerprint, fingerprint))
-        throw new UnauthorizedError('Host credential changed', 'agent_bridge_host_auth_changed');
-      assertHostEngineEnabled(h, input.engine, ownedEngineState(current));
-    });
-    return {
-      enabled: true,
-      session_id: sessionId,
-      bridge_token: bridgeToken,
-      expires_at: new Date(drain!.deadline(snapshot, 'session', sessionId)!).toISOString(),
-      address: publicAddress(address),
-      name_status: old.launchName ? 'assigned' : 'unavailable',
-      capabilities: { control_state_protocol: 1 },
-      legacy_drain: true,
-    };
-  }
   const response = await mutateOwnerState(runtime, {
     kind: 'messaging.session.register',
     principal: `host:${host.id}`,
     payload: JSON.parse(
-      JSON.stringify({ ...input, bridgeToken: sha256(bridgeToken), sessionId, username, cwd }),
+      JSON.stringify({ ...input, bridgeToken: sha256Hex(bridgeToken), sessionId, username, cwd }),
     ) as Json,
     authorize(snapshot) {
       requireOwnedMessaging(snapshot);
@@ -139,7 +101,7 @@ export async function registerOwnedMessagingSession(
           existing.username !== username ||
           existing.cwd !== cwd ||
           existing.invocationKind !== input.invocationKind ||
-          !safeHashEqual(existing.bridgeTokenHash, sha256(bridgeToken))
+          !safeHashEqual(existing.bridgeTokenHash, sha256Hex(bridgeToken))
         )
           throw new ConflictError(
             'Session registration does not match existing lifecycle',
@@ -188,7 +150,7 @@ export async function registerOwnedMessagingSession(
           suspendAttachmentGeneration: null,
           suspendRecoveryUntil: null,
           hostAuthFingerprint: fingerprint,
-          bridgeTokenHash: sha256(bridgeToken),
+          bridgeTokenHash: sha256Hex(bridgeToken),
           bridgeExpiresAt,
           startedAt: now,
           heartbeatAt: now,
@@ -263,7 +225,7 @@ export async function registerOwnedMessagingSession(
           engine: input.engine,
           username,
           cwd,
-          cwdHash: sha256(cwd),
+          cwdHash: sha256Hex(cwd),
           enabled: 1,
           currentSessionId: sessionId,
           lastUpstreamSessionId: normalizeOptionalText(input.upstreamSessionId, 255),
@@ -379,6 +341,16 @@ export async function registerOwnedMessagingSession(
         bridgeExpiresAt,
         updatedAt: now,
       });
+      // The same process came back after its binding moved on (messaging, engine or
+      // address switched off and on, or an abandoned lifecycle revived). It registers
+      // its native control only once, so a row left on the old generation would refuse
+      // its stream and every delivery until the agent is relaunched.
+      const control = draft.table('agentNativeControls').get(sessionId);
+      if (control && control.bindingGeneration !== address.bindingGeneration)
+        stageUpdate(context, 'agentNativeControls', sessionId, {
+          bindingGeneration: address.bindingGeneration,
+          updatedAt: now,
+        });
       stageCompleteReboot(context, reboot, sessionId, address, now);
       const naming: { renamedFrom?: string } = {};
       // Only the server-owned external host may pin a name (an external client's configured name).

@@ -13,7 +13,6 @@ import {
   coordProjectFiles,
   coordProjectNotes,
   coordProjects,
-  coordProjectTodos,
 } from '../../../src/db/schema.js';
 import { ApiError, NotFoundError, ValidationError } from '../../../src/http/errors.js';
 import { ProjectContentService } from '../../../src/services/project-content.js';
@@ -26,33 +25,11 @@ type Row = Record<string, unknown>;
 
 interface Seed {
   notes?: Row[];
-  todos?: Row[];
   files?: Row[];
 }
 
-/**
- * db-fake mirrors the host-api services, which never call `.$returningId()`.
- * ProjectContentService and ProjectsService.recordEvent both do, so surface
- * the generated id on top of the fake's insert builder.
- */
-function withReturningId(db: DbFake): DbFake {
-  const insert = db.insert.bind(db);
-  db.insert = (table: unknown) => {
-    const builder = insert(table) as { values(vals: Row): Promise<Array<{ insertId: number }>> };
-    return {
-      values: (vals: Row) => {
-        const result = builder.values(vals);
-        return Object.assign(result, {
-          $returningId: async () => (await result).map((row) => ({ id: row.insertId })),
-        });
-      },
-    };
-  };
-  return db;
-}
-
 function makeDb(seed: Seed = {}): DbFake {
-  const db = withReturningId(createDbFake());
+  const db = createDbFake();
   db.tables.set(coordProjects, [{
     id: PROJECT_ID,
     slug: 'demo',
@@ -64,7 +41,6 @@ function makeDb(seed: Seed = {}): DbFake {
     archivedAt: null,
   }]);
   db.tables.set(coordProjectNotes, seed.notes ?? []);
-  db.tables.set(coordProjectTodos, seed.todos ?? []);
   db.tables.set(coordProjectFiles, seed.files ?? []);
   db.tables.set(coordProjectFeedback, []);
   db.tables.set(coordProjectEvents, []);
@@ -165,7 +141,6 @@ describe('ProjectContentService required fields', () => {
   it.each([
     ['a note without a header', 'header', (s: ProjectContentService) => s.upsertNote('demo', null, { body: 'b' })],
     ['a note without a body', 'body', (s: ProjectContentService) => s.upsertNote('demo', null, { header: 'h' })],
-    ['a todo without a title', 'title', (s: ProjectContentService) => s.createTodo('demo', { detail: 'd' })],
     ['feedback without a title', 'title', (s: ProjectContentService) => s.createFeedback('demo', { body: 'b' })],
     ['feedback without a body', 'body', (s: ProjectContentService) => s.createFeedback('demo', { title: 't' })],
   ])('rejects %s', async (_label, param, call) => {
@@ -199,14 +174,10 @@ describe('ProjectContentService not-found branches', () => {
   it.each([
     ['upsertNote', 'note_not_found', (s: ProjectContentService) => s.upsertNote('demo', 5, { header: 'h', body: 'b' })],
     ['deleteNote', 'note_not_found', (s: ProjectContentService) => s.deleteNote('demo', 5)],
-    ['updateTodo', 'todo_not_found', (s: ProjectContentService) => s.updateTodo('demo', 5, { title: 't' })],
-    ['setTodoDone', 'todo_not_found', (s: ProjectContentService) => s.setTodoDone('demo', 5, true)],
-    ['deleteTodo', 'todo_not_found', (s: ProjectContentService) => s.deleteTodo('demo', 5)],
     ['deleteFile', 'project_file_not_found', (s: ProjectContentService) => s.deleteFile('demo', 5)],
   ])('%s reports %s for a row outside the project', async (_label, code, call) => {
     const db = makeDb({
       notes: [{ id: 5, projectId: foreignProjectId, header: 'h', body: 'b' }],
-      todos: [{ id: 5, projectId: foreignProjectId, title: 't', detail: '', done: 0 }],
       files: [{ id: 5, projectId: foreignProjectId, storedName: 'a.md', content: 'x' }],
     });
     const service = makeService(db);

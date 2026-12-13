@@ -53,7 +53,6 @@ async function harness(backends: Record<'openai' | 'anthropic', Engine>, disable
   } as unknown as OpenAiKeyService;
   const killSwitch = { isDisabled: async () => false, throwIfDisabled: async () => undefined };
   const keyResolver: ClaudeKeyResolver = {
-    resolve: async () => ({ id: 1, name: 'test', keyPrefix: 'sk-ant-', adminUserId: null }),
     preHandler: async (req) => {
       if (req.headers['x-api-key'] !== KEYS.claude) {
         throw new ApiError('Invalid API key.', { status: 401, code: 'invalid_api_key', type: 'authentication_error' });

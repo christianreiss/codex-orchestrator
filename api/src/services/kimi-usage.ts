@@ -1,9 +1,8 @@
-import { stageEmulation, recordEmulation } from './quota-emulation.js';
+import { stageEmulation } from './quota-emulation.js';
 import { sameQuotaObservation } from '../control-plane/state/quota.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
-import { and, eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { kimiUsageSnapshots, providerAccounts } from '../db/schema.js';
+import { kimiUsageSnapshots } from '../db/schema.js';
 import { isRfc3339 } from '../util/timestamp.js';
 import { readFleetEngineState } from './engine-switch.js';
 import { selectKimiCredential } from './kimi-auth.js';
@@ -85,15 +84,7 @@ export function parseKimiUsage(
 }
 export async function readKimiUsage(reader: Pick<Database, 'select'>, accountId: number) {
   const owner = ownerRuntimeFor(reader);
-  const row = owner
-    ? (owner.assertOwner(), owner.state.snapshot().table('kimiUsageSnapshots').get(accountId))
-    : (
-        await reader
-          .select()
-          .from(kimiUsageSnapshots)
-          .where(eq(kimiUsageSnapshots.accountId, accountId))
-          .limit(1)
-      )[0];
+  const row = (owner.assertOwner(), owner.state.snapshot().table('kimiUsageSnapshots').get(accountId));
   const windows: KimiUsageWindow[] = [];
   for (const [kind, field] of windowFields) {
     const used = row?.[`${field}UsedPercent`];
@@ -144,30 +135,11 @@ export interface UsageRefreshResult {
 export class KimiUsageService {
   constructor(private readonly deps: KimiUsageDeps) {}
 
-  async refreshEnabled(): Promise<void> {
-    if (!(await readFleetEngineState(this.deps.db, { fresh: true })).kimi) return;
-    const owner = ownerRuntimeFor(this.deps.db);
-    const accounts = owner
-      ? owner.state
-          .snapshot()
-          .accounts.all()
-          .filter((a) => a.engine === 'kimi' && a.state === 'enabled')
-      : await this.deps.db
-          .select()
-          .from(providerAccounts)
-          .where(and(eq(providerAccounts.engine, 'kimi'), eq(providerAccounts.state, 'enabled')));
-    for (const account of accounts) {
-      if (!account.mergedIntoAccountId) await this.refreshAccount(account.id);
-    }
-  }
-
   private async eligible(accountId: number): Promise<boolean> {
     const db = this.deps.db;
-    if (!(await readFleetEngineState(db, { fresh: true })).kimi) return false;
+    if (!(await readFleetEngineState(db)).kimi) return false;
     const owner = ownerRuntimeFor(db);
-    const account = owner
-      ? owner.state.snapshot().accounts.get(accountId)
-      : (await db.select().from(providerAccounts).where(eq(providerAccounts.id, accountId)).limit(1))[0];
+    const account = owner.state.snapshot().accounts.get(accountId);
     return (
       !!account && account.engine === 'kimi' && account.state === 'enabled' && !account.mergedIntoAccountId
     );
@@ -181,15 +153,7 @@ export class KimiUsageService {
     const { db, authOwner } = this.deps;
     if (!(await this.eligible(accountId))) return { checked: false, errorCode: 'not_eligible' };
     const owner = ownerRuntimeFor(db);
-    const previous = owner
-      ? owner.state.snapshot().table('kimiUsageSnapshots').get(accountId)
-      : (
-          await db
-            .select()
-            .from(kimiUsageSnapshots)
-            .where(eq(kimiUsageSnapshots.accountId, accountId))
-            .limit(1)
-        )[0];
+    const previous = owner.state.snapshot().table('kimiUsageSnapshots').get(accountId);
     if (!opts.force && previous && Date.now() - Date.parse(previous.checkedAt) < KIMI_USAGE_INTERVAL_MS)
       return { checked: false, errorCode: 'recently_checked' };
     let window: ReturnType<typeof parseKimiUsage> = null;
@@ -269,60 +233,52 @@ export class KimiUsageService {
         : {}),
     };
     let changed = true;
-    if (owner) {
-      await mutateOwnerState(owner, {
-        kind: 'provider.kimi.usage',
-        payload: { accountId, checkedAt },
-        prepare(context) {
-          const account = context.snapshot.accounts.get(accountId);
-          if (
-            !account ||
-            account.engine !== 'kimi' ||
-            account.state !== 'enabled' ||
-            account.mergedIntoAccountId ||
-            ['1', 'true', 'yes', 'on'].includes(context.snapshot.setting('kimi_engine_disabled') ?? '')
-          )
-            return null;
-          const old = context.snapshot.table('kimiUsageSnapshots').get(accountId);
-          if (old && old.checkedAt > checkedAt) return null;
-          const row = {
-            accountId,
-            fiveHourUsedPercent: null,
-            fiveHourResetsAt: null,
-            weeklyUsedPercent: null,
-            weeklyResetsAt: null,
-            monthTotalUsedPercent: null,
-            monthTotalResetsAt: null,
-            monthCodeUsedPercent: null,
-            monthCodeResetsAt: null,
-            extraUsageJson: null,
-            planErrorCode: null,
-            fetchedAt: null,
-            planName: null,
-            planFetchedAt: null,
-            ...old,
-            ...values,
-          };
-          stageEmulation(context, 'kimi', row);
-          if (old && sameQuotaObservation(old, row)) {
-            changed = false;
-            context.draft.upsert('kimiUsageSnapshots', row);
-            return null;
-          }
-          context.write(async (tx) => {
-            await tx.insert(kimiUsageSnapshots).values(row).onDuplicateKeyUpdate({ set: values });
-          });
+    await mutateOwnerState(owner, {
+      kind: 'provider.kimi.usage',
+      payload: { accountId, checkedAt },
+      prepare(context) {
+        const account = context.snapshot.accounts.get(accountId);
+        if (
+          !account ||
+          account.engine !== 'kimi' ||
+          account.state !== 'enabled' ||
+          account.mergedIntoAccountId ||
+          ['1', 'true', 'yes', 'on'].includes(context.snapshot.setting('kimi_engine_disabled') ?? '')
+        )
+          return null;
+        const old = context.snapshot.table('kimiUsageSnapshots').get(accountId);
+        if (old && old.checkedAt > checkedAt) return null;
+        const row = {
+          accountId,
+          fiveHourUsedPercent: null,
+          fiveHourResetsAt: null,
+          weeklyUsedPercent: null,
+          weeklyResetsAt: null,
+          monthTotalUsedPercent: null,
+          monthTotalResetsAt: null,
+          monthCodeUsedPercent: null,
+          monthCodeResetsAt: null,
+          extraUsageJson: null,
+          planErrorCode: null,
+          fetchedAt: null,
+          planName: null,
+          planFetchedAt: null,
+          ...old,
+          ...values,
+        };
+        stageEmulation(context, 'kimi', row);
+        if (old && sameQuotaObservation(old, row)) {
+          changed = false;
           context.draft.upsert('kimiUsageSnapshots', row);
           return null;
-        },
-      });
-    } else {
-      await db
-        .insert(kimiUsageSnapshots)
-        .values({ accountId, ...values })
-        .onDuplicateKeyUpdate({ set: values });
-      await recordEmulation(db, 'kimi', { accountId, ...values });
-    }
+        }
+        context.write(async (tx) => {
+          await tx.insert(kimiUsageSnapshots).values(row).onDuplicateKeyUpdate({ set: values });
+        });
+        context.draft.upsert('kimiUsageSnapshots', row);
+        return null;
+      },
+    });
     if (changed) wsPublisher.publish('accounts.updated', { account_id: accountId });
     return { checked: true, errorCode };
   }

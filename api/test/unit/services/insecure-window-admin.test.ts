@@ -1,57 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import { createDbFake } from '../../helpers/db-fake.js';
+import { storedRow } from '../../helpers/owner-rows.js';
 import {
+  adminEvents,
   hosts,
   insecureAuthRequests,
   insecureDomainAllows,
   type Host,
 } from '../../../src/db/schema.js';
 import { InsecureWindowAdminService } from '../../../src/services/insecure-window-admin.js';
-import type {
-  AdminEventRecord,
-  AdminEventsWriter,
-} from '../../../src/services/admin-events-writer.js';
+import { makeAdminEventsWriter } from '../../../src/services/admin-events-writer.js';
 import { nowIso } from '../../../src/util/timestamp.js';
 import type { Env } from '../../../src/env.js';
 
 type Row = Record<string, unknown>;
-
-interface RecordedEvent {
-  type: string;
-  payload: Record<string, unknown>;
-  hostId: number | null;
-}
-
-function recordingEvents(recorded: RecordedEvent[]): AdminEventsWriter {
-  const push = (
-    type: string,
-    payload: Record<string, unknown>,
-    hostId: number | null,
-  ): AdminEventRecord => {
-    recorded.push({ type, payload, hostId });
-    return { id: recorded.length, type, hostId, payload, createdAt: nowIso() };
-  };
-  return {
-    append: async (type, payload, hostId = null) => push(type, payload, hostId),
-    appendAndPublish: async (type, payload, options = {}) =>
-      push(type, payload, options.hostId ?? null),
-  };
-}
 
 function env(): Env {
   return { INSECURE_GRACE_MINUTES: 60 } as Env;
 }
 
 function insecureHost(overrides: Partial<Host> = {}): Host {
-  return {
+  return storedRow(hosts, {
     id: 7,
     fqdn: 'node.example.com',
+    apiKey: 'window-host-key',
+    status: 'active',
     secure: 0,
-    insecureEnabledUntil: null,
-    insecureGraceUntil: null,
     insecureWindowMinutes: 10,
     ...overrides,
-  } as Host;
+  });
 }
 
 function pendingRequest(overrides: Row = {}): Row {
@@ -79,13 +56,12 @@ function setup(opts: { host?: Host; requests?: Row[]; allows?: Row[] } = {}) {
   tables.set(insecureAuthRequests, opts.requests ?? [pendingRequest()]);
   tables.set(insecureDomainAllows, opts.allows ?? []);
   const db = createDbFake(tables);
-  const recorded: RecordedEvent[] = [];
   const svc = new InsecureWindowAdminService({
     db: db as never,
     env: env(),
-    events: recordingEvents(recorded),
+    events: makeAdminEventsWriter(db as never),
   });
-  return { db, svc, recorded };
+  return { db, svc, recorded: () => db.tables.get(adminEvents) ?? [] };
 }
 
 describe('InsecureWindowAdminService.allowDomain domain guard', () => {
@@ -149,7 +125,7 @@ describe('InsecureWindowAdminService.allowDomain', () => {
     expect(out.host.insecureEnabledUntil).toBeInstanceOf(Date);
 
     expect(db.tables.get(insecureAuthRequests)?.[0]).toMatchObject({ status: 'approved' });
-    expect(recorded).toContainEqual(
+    expect(recorded()).toContainEqual(
       expect.objectContaining({
         type: 'insecure.domain.allowed',
         payload: expect.objectContaining({ domain: 'example.com', domain_id: 1 }),
@@ -180,7 +156,7 @@ describe('InsecureWindowAdminService.allowDomain', () => {
     });
     expect(db.inserts.some((i) => i.table === insecureDomainAllows)).toBe(false);
     expect(db.tables.get(insecureDomainAllows)).toHaveLength(1);
-    expect(allow).toMatchObject({
+    expect(db.tables.get(insecureDomainAllows)?.[0]).toMatchObject({
       windowMinutes: 45,
       revokedAt: null,
       enabledUntil: out.domain.enabled_until,
@@ -222,7 +198,7 @@ describe('InsecureWindowAdminService secure hosts and stale requests', () => {
     });
   });
 
-  it('auto-denies and conflicts when allowDomain hits a request older than five minutes', async () => {
+  it('conflicts when allowDomain hits a request older than five minutes, which the sweep then denies', async () => {
     const { db, svc, recorded } = setup({ requests: [stalePendingRequest()] });
 
     await expect(svc.allowDomain(1, 'example.com', null)).rejects.toMatchObject({
@@ -230,9 +206,10 @@ describe('InsecureWindowAdminService secure hosts and stale requests', () => {
       code: 'conflict',
       message: 'Request already resolved',
     });
+    await expect(svc.sweepStaleRequests()).resolves.toBe(1);
     expect(db.tables.get(insecureAuthRequests)?.[0]).toMatchObject({ status: 'denied' });
     expect(db.tables.get(insecureDomainAllows)).toHaveLength(0);
-    expect(recorded).toContainEqual(
+    expect(recorded()).toContainEqual(
       expect.objectContaining({
         type: 'insecure.denied',
         payload: expect.objectContaining({ request_id: 1, reason: 'timeout' }),
@@ -240,7 +217,7 @@ describe('InsecureWindowAdminService secure hosts and stale requests', () => {
     );
   });
 
-  it('auto-denies and conflicts when approve hits a request older than five minutes', async () => {
+  it('conflicts when approve hits a request older than five minutes, which the sweep then denies', async () => {
     const { db, svc } = setup({ requests: [stalePendingRequest()] });
 
     await expect(svc.approve(1, null)).rejects.toMatchObject({
@@ -248,6 +225,7 @@ describe('InsecureWindowAdminService secure hosts and stale requests', () => {
       code: 'conflict',
       message: 'Request already resolved',
     });
+    await expect(svc.sweepStaleRequests()).resolves.toBe(1);
     expect(db.tables.get(insecureAuthRequests)?.[0]).toMatchObject({ status: 'denied' });
     // The host window must not have been opened by the expiring approve.
     expect(db.tables.get(hosts)?.[0]).toMatchObject({ insecureEnabledUntil: null });
@@ -272,9 +250,10 @@ describe('InsecureWindowAdminService.sweepStaleRequests', () => {
 
     const rows = db.tables.get(insecureAuthRequests) ?? [];
     expect(rows.map((r) => r.status)).toEqual(['denied', 'expired', 'pending']);
-    const reasons = recorded
+    const reasons = recorded()
       .filter((e) => e.type === 'insecure.denied')
-      .map((e) => [e.payload.request_id, e.payload.reason]);
+      .map((e) => e.payload as Row)
+      .map((payload) => [payload.request_id, payload.reason]);
     expect(reasons).toEqual([
       [1, 'timeout'],
       [2, 'abandoned'],
@@ -290,7 +269,7 @@ describe('InsecureWindowAdminService.sweepStaleRequests', () => {
     await expect(svc.sweepStaleRequests()).resolves.toBe(1);
 
     expect(db.tables.get(insecureAuthRequests)?.[0]).toMatchObject({ status: 'expired' });
-    expect(recorded).toContainEqual(
+    expect(recorded()).toContainEqual(
       expect.objectContaining({
         type: 'insecure.denied',
         payload: expect.objectContaining({ reason: 'superseded' }),
@@ -310,14 +289,14 @@ describe('InsecureWindowAdminService.revokeDomain', () => {
       createdAt: '2020-01-01T00:00:00Z',
       updatedAt: '2020-01-01T00:00:00Z',
     };
-    const { svc, recorded } = setup({ allows: [allow] });
+    const { db, svc, recorded } = setup({ allows: [allow] });
 
     const out = await svc.revokeDomain(9);
 
     expect(out).toMatchObject({ id: 9, domain: 'example.com', created_at: '2020-01-01T00:00:00Z' });
     expect(typeof out.revoked_at).toBe('string');
-    expect(allow.revokedAt).toBe(out.revoked_at);
-    expect(recorded).toContainEqual(
+    expect(db.tables.get(insecureDomainAllows)?.[0]?.revokedAt).toBe(out.revoked_at);
+    expect(recorded()).toContainEqual(
       expect.objectContaining({
         type: 'insecure.domain.revoked',
         payload: expect.objectContaining({ domain: 'example.com', domain_id: 9 }),

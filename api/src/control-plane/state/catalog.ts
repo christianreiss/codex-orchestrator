@@ -62,7 +62,6 @@ export const TABLE_POLICY = {
   coordProjectCards: 'owned',
   coordProjectCardDeps: 'owned',
   sharedMemories: 'owned',
-  sharedMemoryChunks: 'cold',
   sharedMemoryRevisions: 'cold',
   connectorRecords: 'owned',
   adminUsers: 'owned',
@@ -78,7 +77,6 @@ export const TABLE_POLICY = {
   providerBankedResets: 'owned',
   grokUsageSnapshots: 'owned',
   kimiUsageSnapshots: 'owned',
-  dashboardGraphQuotaSnapshots: 'cold',
   logs: 'cold',
   mcpSessionTokens: 'owned',
   versions: 'owned',
@@ -183,7 +181,6 @@ type ColdField =
   | 'passwordHash'
   | 'secretResponse'
   | 'prevContent'
-  | 'raw'
   | 'error';
 export type StateRow<K extends OwnedTableName> = Omit<Row<K>, Extract<keyof Row<K>, ColdField>> &
   (K extends 'authPayloads'
@@ -250,7 +247,6 @@ export function isColdField(field: string): boolean {
       'passwordHash',
       'secretResponse',
       'prevContent',
-      'raw',
       'error',
     ].includes(field)
   );
@@ -441,7 +437,7 @@ export function workingSetPredicate(name: OwnedTableName): SQL | undefined {
   }
 }
 
-export const STATE_INDEX_FIELDS = new Set([
+const INDEX_FIELDS = [
   'name',
   'slug',
   'fqdn',
@@ -465,7 +461,13 @@ export const STATE_INDEX_FIELDS = new Set([
   'clientRequestId',
   'clientMessageId',
   'memoryKey',
-]);
+] as const;
+const STATE_INDEX_FIELDS: ReadonlySet<string> = new Set(INDEX_FIELDS);
+/** The fields a lookup may use; any other field has no index and would throw. */
+export type StateIndexField<K extends OwnedTableName> =
+  | (typeof INDEX_FIELDS)[number]
+  | `${string}Id`
+  | (K extends 'mcpSessionTokens' ? 'token' : never);
 export function stateIndexFields(name: OwnedTableName): readonly string[] {
   let fields = stateIndexFieldCache.get(name);
   if (!fields) {

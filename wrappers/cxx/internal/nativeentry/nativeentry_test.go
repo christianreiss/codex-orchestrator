@@ -55,7 +55,7 @@ func TestInstallRoundTripAndArguments(t *testing.T) {
 		}
 	}
 }
-func TestInstallAdditiveSyncAuthoritative(t *testing.T) {
+func TestInstallIsAdditive(t *testing.T) {
 	home := t.TempDir()
 	for _, e := range []string{"codex", "claude"} {
 		if err := Install(Options{home, "/usr/bin/cxx", []string{e}}); err != nil {
@@ -65,13 +65,7 @@ func TestInstallAdditiveSyncAuthoritative(t *testing.T) {
 	if !IsManagedShim(filepath.Join(BinDir(home), "codex")) {
 		t.Fatal("singleton removed peer")
 	}
-	if err := Sync(home, "/usr/bin/cxx", []string{"grok"}); err != nil {
-		t.Fatal(err)
-	}
-	if IsManagedShim(filepath.Join(BinDir(home), "codex")) {
-		t.Fatal("obsolete shim kept")
-	}
-	if err := Remove(Options{Home: home, Engines: []string{"grok"}}); err != nil {
+	if err := Remove(Options{Home: home, Engines: []string{"claude"}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -325,9 +319,6 @@ func TestForeignHomeIsNeverModified(t *testing.T) {
 		}
 		if after := snapshot(); !reflect.DeepEqual(before, after) {
 			t.Fatalf("foreign home changed:\n%v\n%v", before, after)
-		}
-		if err := Sync(home, "/usr/bin/cxx", nil); !errors.Is(err, ErrForeignHome) {
-			t.Fatalf("authoritative sync into foreign home: %v", err)
 		}
 	})
 	t.Run("remove", func(t *testing.T) {

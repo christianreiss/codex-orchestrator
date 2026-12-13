@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { open } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { RouteContext } from '../index.js';
-import { isEngine, parseEngine, ENGINE_COMMANDS, type Engine } from '../../util/engine.js';
+import { parseEngine, type Engine } from '../../util/engine.js';
 import { resolveWrapperPlatform } from '../../util/wrapper-platform.js';
 import { hostWithCallerWrapper } from '../../services/host-wrapper-capabilities.js';
 import { ServiceUnavailableError, NotFoundError, ValidationError } from '../../http/errors.js';
@@ -10,8 +10,6 @@ import { publicBaseUrl } from '../../http/proxy-trust.js';
 import {
   createWrapperBinRegistry,
   BinaryNotFoundError,
-  CXX_ARTIFACT,
-  type WrapperArtifact,
   type WrapperBinRegistry,
 } from '../../services/wrapper-bin-registry.js';
 import {
@@ -26,7 +24,6 @@ import {
   WrapperSigningUnavailableError,
   type ConfigSignerSignature,
 } from '../../services/wrapper-config.js';
-import { createWrapperDownloadService } from '../../services/wrapper-download.js';
 import { publishHostEvent } from '../../services/ws-bridge.js';
 import { withSpan } from '../../observability/tracing.js';
 import { readFleetEngineState } from '../../services/engine-switch.js';
@@ -37,8 +34,8 @@ import { loadWrapperRollout, readRolloutEnabled } from '../../services/wrapper-r
  * Wrapper bakery v2 endpoints.
  *
  *   GET  /wrapper/v2/config              → signed per-host config JSON
- *   GET  /wrapper/v2/bin/:artifact/:plat/v:version/:binary → static binary
- *   GET  /wrapper/v2/download/:artifact/:plat/v:version/:binary → same, legacy-owner alias
+ *   GET  /wrapper/v2/bin/cxx/:plat/v:version/cxx      → the wrapper binary
+ *   GET  /wrapper/v2/download/cxx/:plat/v:version/cxx → same, for cxx 0.9.71–0.9.74
  *
  * Every endpoint is host-authenticated via `app.requireHost`.
  *
@@ -91,13 +88,11 @@ export async function registerWrapperV2Routes(
     installationId,
     communicatorEnabled: ctx.env.CXX_COMMUNICATOR_ENABLED,
     communicatorSyncEnabled: ctx.env.CXX_COMMUNICATOR_SYNC_ENABLED,
-    communicatorRuntimeEnabled: ctx.env.CXX_COMMUNICATOR_RUNTIME_ENABLED,
     communicatorUpdateEnabled: ctx.env.CXX_COMMUNICATOR_UPDATE_ENABLED,
     // The switch is the kill switch: off ignores any stored rollout entirely. It is read per
     // request, so an operator toggle takes effect without a restart.
     wrapperRollout: async () => ((await readRolloutEnabled(ctx.db, ctx.env)).enabled ? loadWrapperRollout(ctx.db) : null),
   });
-  const download = createWrapperDownloadService({ binaries });
 
   async function unavailableGuard(): Promise<void> {
     if (await signing.available()) return;
@@ -211,44 +206,19 @@ export async function registerWrapperV2Routes(
     ),
   );
 
-  // GET /wrapper/v2/bin/:artifact/:platform/v:version/:binary
-  type BinRoute = {
-    Params: { artifact: string; platform: string; version: string; binary: string };
-  };
+  type BinRoute = { Params: { platform: string; version: string } };
   const binHandler = async (req: FastifyRequest<BinRoute>, reply: FastifyReply) => {
     await unavailableGuard();
-    const { artifact, platform, version, binary } = req.params;
-    const host = req.authHost;
-    if (!host)
-      throw new ServiceUnavailableError('host context missing', 'host_context_missing');
+    const { platform, version } = req.params;
     const m = /^([a-z0-9]+)-([a-z0-9]+)$/.exec(platform);
     if (!m || !m[1] || !m[2])
       throw new ValidationError('bad platform', { param: 'platform' });
-
-    if (artifact === CXX_ARTIFACT) {
-      if (binary !== CXX_ARTIFACT)
-        throw new NotFoundError('binary mismatch', 'binary_mismatch');
-      return streamBinary(req, reply, CXX_ARTIFACT, m[1], m[2], version);
-    }
-
-    if (!isEngine(artifact)) throw new NotFoundError('unknown engine', 'unknown_engine');
-    assertHostEngineAssigned(host, artifact);
-    const expectedName = ENGINE_COMMANDS[artifact];
-    if (binary !== expectedName) throw new NotFoundError('binary mismatch', 'binary_mismatch');
-    return streamBinary(req, reply, artifact, m[1], m[2], version);
+    return streamBinary(req, reply, m[1], m[2], version);
   };
-  app.get<BinRoute>(
-    '/wrapper/v2/bin/:artifact/:platform/v:version/:binary',
-    { preHandler: [app.requireHost] },
-    binHandler,
-  );
-  // The same exact-version artifact under a path cxx 0.9.71–0.9.74 owners fetch over
-  // direct HTTPS; the communicator 307s their control-frame bakery request here.
-  app.get<BinRoute>(
-    '/wrapper/v2/download/:artifact/:platform/v:version/:binary',
-    { preHandler: [app.requireHost] },
-    binHandler,
-  );
+  app.get<BinRoute>('/wrapper/v2/bin/cxx/:platform/v:version/cxx', { preHandler: [app.requireHost] }, binHandler);
+  // The same file under the path cxx 0.9.71–0.9.74 fetch over direct HTTPS when
+  // they update; the communicator 307s their control-frame request here.
+  app.get<BinRoute>('/wrapper/v2/download/cxx/:platform/v:version/cxx', { preHandler: [app.requireHost] }, binHandler);
 
   app.get<{ Params: { sha256: string } }>(
     '/wrapper/v2/ports/pfsense/:sha256.pkg',
@@ -283,14 +253,13 @@ export async function registerWrapperV2Routes(
   async function streamBinary(
     req: FastifyRequest,
     reply: FastifyReply,
-    artifact: WrapperArtifact,
     os: string,
     arch: string,
     version: string,
   ) {
     let opened;
     try {
-      opened = await download.open(artifact, os, arch, version);
+      opened = await binaries.openBinary(os, arch, version);
     } catch (err) {
       if (err instanceof BinaryNotFoundError) {
         throw new NotFoundError(err.message, 'binary_not_found');
@@ -299,11 +268,7 @@ export async function registerWrapperV2Routes(
     }
 
     const ifNoneMatch = req.headers['if-none-match'];
-    if (
-      opened.sha256 &&
-      typeof ifNoneMatch === 'string' &&
-      ifNoneMatch.replace(/"/g, '') === opened.sha256
-    ) {
+    if (typeof ifNoneMatch === 'string' && ifNoneMatch.replace(/"/g, '') === opened.sha256) {
       opened.stream.destroy();
       reply.envelopeRaw = true;
       reply.code(304);
@@ -314,10 +279,8 @@ export async function registerWrapperV2Routes(
     reply.envelopeRaw = true;
     reply.header('content-type', 'application/octet-stream');
     reply.header('content-disposition', `attachment; filename="${opened.fileName}"`);
-    if (opened.sha256) {
-      reply.header('etag', `"${opened.sha256}"`);
-      reply.header('x-sha256', opened.sha256);
-    }
+    reply.header('etag', `"${opened.sha256}"`);
+    reply.header('x-sha256', opened.sha256);
     reply.header('content-length', String(opened.size));
     reply.header('cache-control', 'public, max-age=86400, immutable');
     return opened.stream;

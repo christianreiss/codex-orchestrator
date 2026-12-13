@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
-import { beforeAll, afterAll, afterEach, describe, it, expect } from 'vitest';
+import { beforeAll, beforeEach, afterAll, afterEach, describe, it, expect } from 'vitest';
 import { agentBusAddresses, agentBusConversations, agentBusMessages, agentSchedules, agentScheduleRuns, agentWatchdogs, agentSessions, authPayloads, providerAccounts, chatgptUsageSnapshots, claudeUsageSnapshots, grokUsageSnapshots, kimiUsageSnapshots, hosts, versions, hostDaemons } from '../../../src/db/schema.js';
 import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
 import { WatchdogsService } from '../../../src/services/watchdogs.js';
@@ -8,6 +8,7 @@ import { SchedulesService } from '../../../src/services/schedules.js';
 import { DEFAULT_QUOTA_POLICY } from '../../../src/services/quota-policy.js';
 import { quotaNoticeId } from '../../../src/ops/quota-worker.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { messagingOwner, type MessagingOwner } from '../../helpers/messaging-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 import { markPersistentHost } from '../../helpers/persistent-host.js';
 import type { Engine } from '../../../src/util/engine.js';
@@ -16,7 +17,7 @@ describe.skipIf(!handle)('quota recovery on MySQL', { timeout: 120000 }, () => {
   const db = handle?.db as TestDb, keyring = testKeyring();
   const flagNames = ['api_disabled', 'agent_messaging_enabled', 'agent_portal_enabled', 'codex_engine_disabled', 'claude_engine_disabled', 'grok_engine_disabled'];
   let saved: (typeof versions.$inferSelect)[], host: typeof hosts.$inferSelect;
-  let bus: AgentMessagingService, watchdogs: WatchdogsService, schedules: SchedulesService;
+  let bus: AgentMessagingService, watchdogs: WatchdogsService, schedules: SchedulesService, owner: MessagingOwner;
   const sessionIds: string[] = [], addressIds: string[] = [], accountIds: number[] = [];
   beforeAll(async () => {
     saved = await db.select().from(versions).where(inArray(versions.name, flagNames));
@@ -25,7 +26,12 @@ describe.skipIf(!handle)('quota recovery on MySQL', { timeout: 120000 }, () => {
     await db.insert(hosts).values({ fqdn, apiKey: randomBytes(32).toString('hex'), secure: 1, status: 'active', engines: 'codex,claude,grok,kimi', createdAt: now, updatedAt: now });
     host = (await db.select().from(hosts).where(eq(hosts.fqdn, fqdn)))[0]!;
     await markPersistentHost(db, host.id, 'quota-test');
-    bus = new AgentMessagingService(db, loadTestEnv(), keyring); watchdogs = new WatchdogsService(db, keyring); schedules = new SchedulesService(db, keyring);
+  });
+  beforeEach(async () => {
+    owner = await messagingOwner(db);
+    bus = owner.connect(new AgentMessagingService(owner.db, loadTestEnv(), keyring));
+    watchdogs = new WatchdogsService(owner.db, keyring);
+    schedules = new SchedulesService(owner.db, keyring);
   });
   async function agent(engine: Engine, unlimited = false) {
     const now = new Date().toISOString(), label = randomUUID();
@@ -37,13 +43,15 @@ describe.skipIf(!handle)('quota recovery on MySQL', { timeout: 120000 }, () => {
     else if (engine === 'codex') await db.insert(chatgptUsageSnapshots).values({ accountId: account.id, primaryUsedPercent: 100, primaryLimitSeconds: 18000, primaryResetAt: reset, status: 'ok', nextEligibleAt: now, fetchedAt: now, createdAt: now });
     else if (engine === 'grok') await db.insert(grokUsageSnapshots).values({ accountId: account.id, usedPercent: 100, periodType: 'weekly', periodResetsAt: reset, fetchedAt: now, checkedAt: now });
     else await db.insert(kimiUsageSnapshots).values({ accountId: account.id, fiveHourUsedPercent: 100, fiveHourResetsAt: reset, fetchedAt: now, checkedAt: now });
+    await owner.sync();
     const id = randomUUID(), token = randomBytes(32).toString('base64url'), native = engine === 'kimi' ? `session_${randomUUID()}` : randomUUID(); sessionIds.push(id);
     const registered = await bus.registerSession(host, { engine, username: 'quota-test', cwd: '/tmp/quota-test', sessionId: id, bridgeToken: token, invocationKind: 'interactive', upstreamSessionId: native, continuity: 'native', adapterProtocol: 'cxx-agent-listen-v1', adapterCapabilities: { execution_contract_version: 2, watchdog_protocol_version: 1 } });
     const address = registered.address as { id: string }; addressIds.push(address.id);
-    await db.update(agentSessions).set({ providerAccountId: account.id }).where(eq(agentSessions.id, id));
+    await owner.patch('agentSessions', id, { providerAccountId: account.id });
     return { id, token, native, account, address, reset };
   }
   afterEach(async () => {
+    owner.close();
     const watches = addressIds.length ? await db.select().from(agentWatchdogs).where(inArray(agentWatchdogs.targetAddressId, addressIds)) : [];
     const ids = watches.map(w => w.scheduleId);
     if (ids.length) { await db.delete(agentWatchdogs).where(inArray(agentWatchdogs.scheduleId, ids)); await db.delete(agentScheduleRuns).where(inArray(agentScheduleRuns.scheduleId, ids)); await db.delete(agentSchedules).where(inArray(agentSchedules.id, ids)); }
@@ -74,6 +82,7 @@ describe.skipIf(!handle)('quota recovery on MySQL', { timeout: 120000 }, () => {
     const a = await agent('codex');
     await watchdogs.activity(a.id, a.token, { failure: 'capacity', last_progress_at: new Date().toISOString(), native_session_id: a.native });
     await db.update(versions).set({ version: JSON.stringify({ ...DEFAULT_QUOTA_POLICY, unlimited: true }) }).where(eq(versions.name, `quota_policy_account_${a.account.id}`));
+    await owner.sync();
     await schedules.tick(new Date(Date.now() + 400000));
     expect(await watchdogs.forSession(a.id)).toMatchObject({ status: 'blocked', last_error: 'quota_policy_disabled' });
   });
@@ -84,14 +93,15 @@ describe.skipIf(!handle)('quota recovery on MySQL', { timeout: 120000 }, () => {
     try {
       await schedules.tick(new Date(Date.now() + 2000));
       const [run] = await db.select().from(agentScheduleRuns).where(eq(agentScheduleRuns.scheduleId, id));
-      await db.update(agentBusMessages).set({ status: 'accepted', deliverySessionId: a.id }).where(eq(agentBusMessages.id, run!.messageId!));
-      await db.update(agentScheduleRuns).set({ status: 'accepted' }).where(eq(agentScheduleRuns.id, run!.id));
+      await owner.patch('agentBusMessages', run!.messageId!, { status: 'accepted', deliverySessionId: a.id });
+      await owner.patch('agentScheduleRuns', run!.id, { status: 'accepted' });
       await watchdogs.activity(a.id, a.token, { failure: 'capacity', last_progress_at: new Date().toISOString(), native_session_id: a.native });
       expect(await watchdogs.forSession(a.id)).toBeNull();
       const [bound] = await db.select().from(agentScheduleRuns).where(eq(agentScheduleRuns.id, run!.id));
       expect(bound?.quotaRecovery).toMatchObject({ account_id: a.account.id, native_session_id: a.native, window: 'short' });
-      await db.update(agentBusMessages).set({ status: 'queued', nextAttemptAt: new Date().toISOString() }).where(eq(agentBusMessages.id, run!.messageId!));
+      await owner.patch('agentBusMessages', run!.messageId!, { status: 'queued', nextAttemptAt: new Date().toISOString() });
       await db.update(versions).set({ version: JSON.stringify({ ...DEFAULT_QUOTA_POLICY, unlimited: true }) }).where(eq(versions.name, `quota_policy_account_${a.account.id}`));
+      await owner.sync();
       expect(await bus.claimForSession(a.id, a.token, randomUUID())).toBeNull();
     } finally {
       await db.delete(agentScheduleRuns).where(eq(agentScheduleRuns.scheduleId, id));
@@ -116,15 +126,18 @@ describe.skipIf(!handle)('quota recovery on MySQL', { timeout: 120000 }, () => {
       // Durable state left by a server that queued the wake before the receiver could take it.
       await db.update(claudeUsageSnapshots).set({ fiveHourUsedPercent: 20, sevenDayUsedPercent: 100 }).where(eq(claudeUsageSnapshots.accountId, a.account.id));
       await db.update(claudeUsageSnapshots).set({ fiveHourUsedPercent: 5 }).where(eq(claudeUsageSnapshots.accountId, b.account.id));
-      await db.update(providerAccounts).set({ payloadId: payload!.id }).where(eq(providerAccounts.id, b.account.id));
-      await db.update(agentSessions).set({ providerAccountId: b.account.id }).where(eq(agentSessions.id, a.id));
-      await db.update(agentScheduleRuns).set({ quotaRecovery: { account_id: a.account.id, window: 'long', native_session_id: a.native,
-        reset_at: new Date(Date.now() + 86400000).toISOString(), attempts: 1, attempt_at: now } }).where(eq(agentScheduleRuns.id, run!.id));
-      await db.update(agentBusMessages).set({ nextAttemptAt: now }).where(eq(agentBusMessages.id, messageId));
+      await owner.sync();
+      await owner.patch('providerAccounts', b.account.id, { payloadId: payload!.id });
+      await owner.patch('agentSessions', a.id, { providerAccountId: b.account.id });
+      await owner.patch('agentScheduleRuns', run!.id, { quotaRecovery: { account_id: a.account.id, window: 'long', native_session_id: a.native,
+        reset_at: new Date(Date.now() + 86400000).toISOString(), attempts: 1, attempt_at: now } });
+      await owner.patch('agentBusMessages', messageId, { nextAttemptAt: now });
       const policy = eq(versions.name, `quota_policy_account_${a.account.id}`);
       await db.update(versions).set({ version: JSON.stringify({ ...DEFAULT_QUOTA_POLICY, unlimited: true }) }).where(policy);
+      await owner.sync();
       expect(await bus.claimForSession(a.id, a.token, randomUUID())).toBeNull();
       await db.update(versions).set({ version: JSON.stringify(DEFAULT_QUOTA_POLICY) }).where(policy);
+      await owner.sync();
 
       const claimId = randomUUID();
       expect(await bus.claimForSession(a.id, a.token, claimId)).toMatchObject({ message_id: messageId });

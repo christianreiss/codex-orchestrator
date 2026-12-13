@@ -8,7 +8,6 @@ import { stageDelete } from '../control-plane/state/rows.js';
 import { persistAuditLog } from './audit-log.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { readQuotaLimits } from './quota-limits.js';
-import { SettingsService } from './settings.js';
 import { ProviderAccountsService } from './provider-accounts.js';
 import { AccountSwitchService } from './account-switch.js';
 import { createRunnerValidationService } from './runner-validation.js';
@@ -234,40 +233,27 @@ export async function writeQuotaPolicy(ctx: RouteContext, { engine, id }: QuotaT
   if (id && input.emulation) throw new ValidationError('Emulation is configured per engine');
   const key = quotaPolicyKey(engine, id);
   const owner=ownerRuntimeFor(ctx.db);
-  if(owner){
-    await mutateOwnerState(owner,{kind:'quota.policy.update',payload:{engine,accountId:id??null,policy:input.policy,emulation:input.emulation??null},prepare(command){
-      if(id&&command.snapshot.table('providerAccounts').get(id)?.engine!==engine)throw new Error('Quota account changed');
-      const now=new Date().toISOString();
-      if(input.policy===null)stageDelete(command,'versions',key);
-      else{const row={name:key,version:JSON.stringify(input.policy),updatedAt:now};command.draft.upsert('versions',row);command.write(tx=>tx.insert(versions).values(row).onDuplicateKeyUpdate({set:{version:row.version,updatedAt:now}}));}
-      if (input.policy?.unlimited) {
-        for (const state of command.snapshot.table('quotaEmulationStates').all().filter(r => r.engine === engine && (!id || r.accountId === id))) command.draft.remove('quotaEmulationStates', state.accountId);
-        command.write(tx => tx.delete(quotaEmulationStates).where(id ? eq(quotaEmulationStates.accountId, id) : eq(quotaEmulationStates.engine, engine)));
+  await mutateOwnerState(owner,{kind:'quota.policy.update',payload:{engine,accountId:id??null,policy:input.policy,emulation:input.emulation??null},prepare(command){
+    if(id&&command.snapshot.table('providerAccounts').get(id)?.engine!==engine)throw new Error('Quota account changed');
+    const now=new Date().toISOString();
+    if(input.policy===null)stageDelete(command,'versions',key);
+    else{const row={name:key,version:JSON.stringify(input.policy),updatedAt:now};command.draft.upsert('versions',row);command.write(tx=>tx.insert(versions).values(row).onDuplicateKeyUpdate({set:{version:row.version,updatedAt:now}}));}
+    if (input.policy?.unlimited) {
+      for (const state of command.snapshot.table('quotaEmulationStates').all().filter(r => r.engine === engine && (!id || r.accountId === id))) command.draft.remove('quotaEmulationStates', state.accountId);
+      command.write(tx => tx.delete(quotaEmulationStates).where(id ? eq(quotaEmulationStates.accountId, id) : eq(quotaEmulationStates.engine, engine)));
+    }
+    if (input.emulation) {
+      const before = parseEmulation(command.snapshot.setting(emulationKey(engine)));
+      const row = { name: emulationKey(engine), version: JSON.stringify(input.emulation), updatedAt: now };
+      command.draft.upsert('versions', row);
+      command.write(tx => tx.insert(versions).values(row).onDuplicateKeyUpdate({ set: row }));
+      if (before.enabled !== input.emulation.enabled) {
+        for (const state of command.snapshot.table('quotaEmulationStates').all().filter(r => r.engine === engine)) command.draft.remove('quotaEmulationStates', state.accountId);
+        command.write(tx => tx.delete(quotaEmulationStates).where(eq(quotaEmulationStates.engine, engine)));
       }
-      if (input.emulation) {
-        const before = parseEmulation(command.snapshot.setting(emulationKey(engine)));
-        const row = { name: emulationKey(engine), version: JSON.stringify(input.emulation), updatedAt: now };
-        command.draft.upsert('versions', row);
-        command.write(tx => tx.insert(versions).values(row).onDuplicateKeyUpdate({ set: row }));
-        if (before.enabled !== input.emulation.enabled) {
-          for (const state of command.snapshot.table('quotaEmulationStates').all().filter(r => r.engine === engine)) command.draft.remove('quotaEmulationStates', state.accountId);
-          command.write(tx => tx.delete(quotaEmulationStates).where(eq(quotaEmulationStates.engine, engine)));
-        }
-      }
-      command.write(tx=>persistAuditLog(tx, {action:'quota.policy.updated',details:JSON.stringify({engine,account_id:id??null,...input,...(actor?{actor}:{})}),createdAt:now}));return null;
-    }});
-    wsPublisher.publish('quota.policy.updated',{engine,account_id:id??null});
-    return { ...await readQuotaPolicy(ctx.db,engine,id), emulation: await readEmulation(ctx.db,engine) };
-  }
-  if (input.policy === null) await ctx.db.delete(versions).where(eq(versions.name, key));
-  else await new SettingsService(ctx.db).set(key, JSON.stringify(input.policy));
-  if (input.policy?.unlimited) await ctx.db.delete(quotaEmulationStates).where(id ? eq(quotaEmulationStates.accountId, id) : eq(quotaEmulationStates.engine, engine));
-  if (input.emulation) {
-    const before = await readEmulation(ctx.db, engine);
-    await new SettingsService(ctx.db).set(emulationKey(engine), JSON.stringify(input.emulation));
-    if (before.enabled !== input.emulation.enabled) await ctx.db.delete(quotaEmulationStates).where(eq(quotaEmulationStates.engine, engine));
-  }
-  await persistAuditLog(ctx.db, { action: 'quota.policy.updated', details: JSON.stringify({ engine, account_id: id ?? null, ...input, ...(actor ? { actor } : {}) }), createdAt: new Date().toISOString() });
-  wsPublisher.publish('quota.policy.updated', { engine, account_id: id ?? null });
-  return readQuotaPolicyView(ctx, { engine, id });
+    }
+    command.write(tx=>persistAuditLog(tx, {action:'quota.policy.updated',details:JSON.stringify({engine,account_id:id??null,...input,...(actor?{actor}:{})}),createdAt:now}));return null;
+  }});
+  wsPublisher.publish('quota.policy.updated',{engine,account_id:id??null});
+  return { ...await readQuotaPolicy(ctx.db,engine,id), emulation: await readEmulation(ctx.db,engine) };
 }

@@ -11,7 +11,7 @@ import (
 func TestExplicitRecoveryCannotOverwriteAnActiveChild(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	local := json.RawMessage(`{"last_refresh":"2026-10-13T09:00:00Z","claudeAiOauth":{"accessToken":"local","refreshToken":"fixture"}}`)
-	if err := WriteAuth(local); err != nil {
+	if err := seedAuth(local, ""); err != nil {
 		t.Fatal(err)
 	}
 	before, err := ReadAuthSnapshot(false)

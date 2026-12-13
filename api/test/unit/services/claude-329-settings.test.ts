@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { normalizeSettings } from '../../../src/services/config-normalizer.js';
 import {
   ClientConfigService,
@@ -6,6 +6,7 @@ import {
   renderClaudeSettingsPartialForHost,
 } from '../../../src/services/client-config.js';
 import { normalizeClaudeNativeSettings } from '../../../src/services/claude-native-settings.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
 const normalize = (native: Record<string, unknown>) =>
   normalizeSettings({ native_settings: native }, { applyCodexDefaults: false, engine: 'claude' });
@@ -71,24 +72,9 @@ describe('Claude 2.1.328 mcp_tool hook onFailure', () => {
   });
 
   it('round-trips store, preview and host render, and removal drops the owned hooks', async () => {
-    let row: Record<string, unknown> | undefined;
-    let id = 0;
-    const query = {
-      from: () => query, where: () => query, orderBy: () => query,
-      limit: () => {
-        const result = Promise.resolve(row ? [structuredClone(row)] : []);
-        return Object.assign(result, { for: () => result });
-      },
-    };
-    const db = {
-      select: () => query,
-      transaction: async <T>(write: (tx: unknown) => Promise<T>) => write(db),
-      insert: () => ({ values: async (value: Record<string, unknown>) => {
-        row = { ...structuredClone(value), id: ++id };
-        return [{ insertId: id }];
-      } }),
-    };
-    const service = new ClientConfigService(db as never);
+    const owner = memoryOwner();
+    onTestFinished(() => owner.close());
+    const service = new ClientConfigService(owner.db);
     const native = mcpHook({ onFailure: 'block' });
     await service.store({ settings: { native_settings: native } }, null, 'claude');
     const fetched = await service.adminFetch('claude');

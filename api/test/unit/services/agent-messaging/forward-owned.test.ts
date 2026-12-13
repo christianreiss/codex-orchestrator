@@ -1,27 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import * as schema from '../../../../src/db/schema.js';
-import type { Database } from '../../../../src/db/client.js';
-import {
-  OwnerStateSnapshot,
-  OwnerStateStore,
-  type PreparedOwnerState,
-} from '../../../../src/control-plane/state/store.js';
-import { CommandExecutor } from '../../../../src/control-plane/commands.js';
-import { DeadlineQueue } from '../../../../src/control-plane/deadlines.js';
-import { ConnectionPresence, bindOwnerPresence } from '../../../../src/control-plane/presence.js';
-import type { OwnerRuntime } from '../../../../src/control-plane/state/runtime.js';
-import type { PersistenceTransaction } from '../../../../src/control-plane/persistence.js';
-import type { StateSeed } from '../../../../src/control-plane/state/catalog.js';
 import { sendOwnedMessage } from '../../../../src/services/agent-messaging/owned-send.js';
 import { getOwnedMessage } from '../../../../src/services/agent-messaging/owned-read.js';
 import { claimOwnedDelivery } from '../../../../src/services/agent-messaging/owned-claim.js';
 import { newQueuedMessage } from '../../../../src/services/agent-messaging/views.js';
 import { SERVER_ADDRESS_ID } from '../../../../src/services/agent-messaging/groups.js';
 import { encrypt } from '../../../../src/security/secret-box.js';
-import { sha256 } from '../../../../src/security/hash.js';
-import { createDbFake } from '../../../helpers/db-fake.js';
 import { testKeyring } from '../../../helpers/test-keyring.js';
+import { memoryOwner } from '../../../helpers/memory-owner.js';
+import { sha256Hex } from '../../../../src/security/hash.js';
 
 // A participant forwards an original message to a named peer (feedback
 // 8625abd9): the recipient gets a server-attested copy, never a read right on
@@ -64,8 +52,8 @@ function fixture(engine: string) {
     cwd: '/fixture',
     agentBusAddressId: addr.id,
     bindingGeneration: 1,
-    bridgeTokenHash: sha256(token),
-    hostAuthFingerprint: sha256(hostKey),
+    bridgeTokenHash: sha256Hex(token),
+    hostAuthFingerprint: sha256Hex(hostKey),
     bridgeExpiresAt: '2099-01-01T00:00:00.000Z',
     expiresAt: null,
     endedAt: null,
@@ -105,11 +93,8 @@ function fixture(engine: string) {
     agentBusAddresses: [a, b, c, d],
     agentBusMessages: [original, foreign, notice, roomQuestion],
     agentNativeControls: [{ sessionId: sessionC, instanceId: instance, bindingGeneration: 1, status: 'ready' }],
-  } as unknown as StateSeed;
-  const state = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed));
-  const fake = createDbFake(
-    new Map<unknown, Record<string, unknown>[]>([[schema.agentBusMessages, structuredClone([original, foreign, notice, roomQuestion])]]),
-  );
+  } as unknown as Record<string, Record<string, unknown>[]>;
+  const { db, fake, owner: runtime, presence, close } = memoryOwner(seed);
   const insert = fake.insert.bind(fake);
   vi.spyOn(fake, 'insert').mockImplementation((table) => {
     const builder = insert(table) as { values(input: Record<string, unknown>): Promise<unknown> };
@@ -122,43 +107,12 @@ function fixture(engine: string) {
           },
         };
   });
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(error) {
-      throw error;
-    },
-    notificationError(error) {
-      throw error;
-    },
-    committed() {},
-    persistence: {
-      async receipt() {
-        return undefined;
-      },
-      async record() {},
-      async transaction(run) {
-        await run(fake as unknown as PersistenceTransaction);
-      },
-    },
-  });
-  const deadlines = new DeadlineQueue((error) => {
-    throw error;
-  });
   const payloads: unknown[] = [];
-  const runtime = {
-    state,
-    deadlines,
-    assertOwner() {},
-    execute: (command) => {
-      payloads.push((command as { payload?: unknown }).payload);
-      return executor.execute(command);
-    },
-  } as OwnerRuntime;
-  const presence = new ConnectionPresence((error) => {
-    throw error;
-  });
-  bindOwnerPresence(runtime, presence);
+  const execute = runtime.execute;
+  runtime.execute = (command) => {
+    payloads.push((command as { payload?: unknown }).payload);
+    return execute(command);
+  };
   // The recipient's native and receiver connections: claim authority.
   presence.attach({
     connectionId: randomUUID(),
@@ -172,7 +126,6 @@ function fixture(engine: string) {
     username: 'fixture',
     scope: { topic: 'receiver', session_id: sessionC, binding_generation: 1, receiver_generation: generation },
   });
-  const db = fake as unknown as Database;
   const send = (input: Record<string, unknown>) =>
     sendOwnedMessage(db, runtime, keyring, sessionB, token, {
       to: c.address,
@@ -198,10 +151,7 @@ function fixture(engine: string) {
     db,
     runtime,
     keyring,
-    close: async () => {
-      await executor.drain();
-      deadlines.close();
-    },
+    close,
   };
 }
 
@@ -255,7 +205,7 @@ describe.each(['codex', 'claude', 'grok', 'kimi'])('%s participant forward', (en
       expect((delivery as Record<string, any>)?.forwarded_message_id).toBe(f.original.id);
       expect((delivery as Record<string, any>)?.forwarded?.content).toBe('several-kilobyte specification');
     } finally {
-      await f.close();
+      f.close();
     }
   });
 
@@ -268,7 +218,7 @@ describe.each(['codex', 'claude', 'grok', 'kimi'])('%s participant forward', (en
           message: 'Message not found',
         });
     } finally {
-      await f.close();
+      f.close();
     }
   });
 
@@ -287,7 +237,7 @@ describe.each(['codex', 'claude', 'grok', 'kimi'])('%s participant forward', (en
         f.send({ forwardMessageId: f.original.id, queue: { delivery_class: 'progress', coalesce_key: 'k' } }),
       ).rejects.toMatchObject({ code: 'validation_failed' });
     } finally {
-      await f.close();
+      f.close();
     }
   });
 
@@ -299,7 +249,7 @@ describe.each(['codex', 'claude', 'grok', 'kimi'])('%s participant forward', (en
       expect(f.payloads[0]).not.toHaveProperty('forwardMessageId');
       expect(f.payloads[1]).toMatchObject({ forwardMessageId: f.original.id });
     } finally {
-      await f.close();
+      f.close();
     }
   });
 
@@ -321,7 +271,7 @@ describe.each(['codex', 'claude', 'grok', 'kimi'])('%s participant forward', (en
         code: 'agent_messaging_idempotency_conflict',
       });
     } finally {
-      await f.close();
+      f.close();
     }
   });
 });

@@ -5,12 +5,12 @@ import {
   type CanonicalPayloadRow,
 } from '../../../src/services/runner-validation.js';
 import { ValidationError } from '../../../src/http/errors.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { authCanonicalHeads, authPayloads } from '../../../src/db/schema.js';
 import { createDbFake } from '../../helpers/db-fake.js';
 import { Keyring } from '../../../src/security/keyring.js';
 import { encrypt } from '../../../src/security/secret-box.js';
 import { credentialMetadata, inspectCredential } from '../../../src/services/auth-generation.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 // The pure functions on this service don't touch the DB.
 const svc = createRunnerValidationService({ db: {} as any, tokenMinLength: 8 });
@@ -379,7 +379,7 @@ describe('runner-validation: canonicalize + digest', () => {
     const ea = JSON.stringify(a);
     const eb = JSON.stringify(b);
     expect(svc.calculateDigest(ea)).toBe(svc.calculateDigest(eb));
-    expect(svc.calculateDigest(ea)).toBe(sha256(ea));
+    expect(svc.calculateDigest(ea)).toBe(sha256Hex(ea));
     expect((a.auths as Record<string, unknown>)['unverified.example']).toBeUndefined();
   });
 
@@ -550,7 +550,7 @@ describe('runner-validation: verified distribution safety', () => {
     return {
       id: 1,
       lastRefresh: String(auth.last_refresh),
-      sha256: sha256(body),
+      sha256: sha256Hex(body),
       body,
       engine,
       createdAt: String(auth.last_refresh),
@@ -796,8 +796,9 @@ describe('runner-validation: canonical resolution', () => {
     const body = JSON.stringify(auth);
     return {
       id: keys.id,
+      accountId: null,
       lastRefresh: keys.stamp,
-      sha256: sha256(body),
+      sha256: sha256Hex(body),
       sourceHostId: null,
       createdAt: keys.stamp,
       body: encrypt(body, kr),
@@ -978,6 +979,7 @@ describe('runner-validation: canonical resolution', () => {
     db.tables.set(authPayloads, [
       row({ id: 3, stamp: '1999-12-31T23:59:59Z', token: 'ancient', state: 'verified' }, kr),
     ]);
+    db.syncOwner();
     expect(await validation.resolveCanonicalPayload('codex')).toBeNull();
   });
 

@@ -1,17 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
-import { CommandExecutor } from '../../../src/control-plane/commands.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import { OwnerStateSnapshot, OwnerStateStore, type PreparedOwnerState } from '../../../src/control-plane/state/store.js';
-import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import { bindOwnerRuntime, mutateOwnerState, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
-import { bindOwnerPresence, ConnectionPresence } from '../../../src/control-plane/presence.js';
+import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
 import { registerOwnedRelay, ownedRelayTargets } from '../../../src/control-plane/streams/relay.js';
 import { stageLaunchName, translateOwnedAgent } from '../../../src/control-plane/state/names.js';
 import { daemonSweepObligations } from '../../../src/control-plane/streams/daemon-deadlines.js';
-import { createDbFake } from '../../helpers/db-fake.js';
 import { testKeyring, loadTestEnv } from '../../helpers/test-keyring.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
@@ -24,10 +17,11 @@ import { deliveryHint, deliveryReceiptFields } from '../../../src/services/agent
 import { claimOwnedDelivery } from '../../../src/services/agent-messaging/owned-claim.js';
 import { encrypt } from '../../../src/security/secret-box.js';
 import { recordMessagingRowChange } from '../../../src/control-plane/state/messaging-totals.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
-const queues: DeadlineQueue[] = [];
+const open: Array<() => void> = [];
 afterEach(() => {
-  queues.splice(0).forEach((q) => q.close());
+  open.splice(0).forEach((close) => close());
   vi.useRealTimers();
 });
 
@@ -63,48 +57,9 @@ function harness(extra: Record<string, Record<string, unknown>[]> = {}) {
     versions: [{ name: 'agent_messaging_enabled', version: '1' }],
     ...extra,
   };
-  const fake = createDbFake(
-    new Map(
-      Object.entries(seed).map(([name, values]) => [
-        (schema as unknown as Record<string, unknown>)[name],
-        structuredClone(values),
-      ]),
-    ),
-  );
-  const state = new OwnerStateStore(
-    new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed as unknown as StateSeed),
-  );
-  const deadlines = new DeadlineQueue((e) => {
-    throw e;
-  });
-  queues.push(deadlines);
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(e) {
-      throw e;
-    },
-    committed() {},
-    notificationError(e) {
-      throw e;
-    },
-    persistence: {
-      async receipt() {
-        return undefined;
-      },
-      async transaction(run) {
-        await run(fake as unknown as PersistenceTransaction);
-      },
-      async record() {},
-    },
-  });
-  const runtime: OwnerRuntime = { state, deadlines, assertOwner() {}, execute: (command) => executor.execute(command) };
-  bindOwnerRuntime(fake, runtime);
-  const presence = new ConnectionPresence((e) => {
-    throw e;
-  });
-  bindOwnerPresence(runtime, presence);
-  const ctx = { db: fake, keyring: testKeyring(), env: loadTestEnv() } as unknown as RouteContext;
+  const { db, fake, owner: runtime, state, presence, close } = memoryOwner(seed);
+  open.push(close);
+  const ctx = { db, keyring: testKeyring(), env: loadTestEnv() } as unknown as RouteContext;
   const service = new HostDaemonService(ctx);
   return { state, runtime, presence, fake, ctx, service };
 }
@@ -351,11 +306,11 @@ describe('standing agent delivery (owner runtime)', () => {
   });
   it('never closes an idle standing session for inactivity, but still closes an ordinary one', async () => {
     const standing = standingFixture('idle', 'Daniele');
-    expect(daemonSweepObligations(standing.h.state.snapshot(), Date.now(), 24)).toEqual([]);
+    expect(daemonSweepObligations(standing.h.state.snapshot(), 24)).toEqual([]);
     await standing.h.service.sweep(1);
     expect(standing.h.state.snapshot().table('hostDaemonSessions').get(standing.daemonSession)?.status).toBe('idle');
     const helper = standingFixture('idle', null);
-    expect(daemonSweepObligations(helper.h.state.snapshot(), Date.now(), 24)).toHaveLength(1);
+    expect(daemonSweepObligations(helper.h.state.snapshot(), 24)).toHaveLength(1);
     await helper.h.service.sweep(1);
     expect(helper.h.state.snapshot().table('hostDaemonSessions').get(helper.daemonSession)?.status).toBe('closed');
   });

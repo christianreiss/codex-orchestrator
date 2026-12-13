@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import type { ManagedSkillManifest } from './managed-skills.js';
+import { sha256Hex } from '../security/hash.js';
 
 export const MANAGED_SKILL_MANAGER_SLUG = 'skill-manager';
 
@@ -61,7 +61,7 @@ export function buildManagedSkillManager(updatedAt: string): ManagedSkillManifes
   const manifest = managedSkillManagerManifest();
   return {
     slug: MANAGED_SKILL_MANAGER_SLUG,
-    sha256: createHash('sha256').update(manifest).digest('hex'),
+    sha256: sha256Hex(manifest),
     display_name: 'Fleet Skill Manager',
     description: DESCRIPTION,
     manifest,

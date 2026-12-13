@@ -61,7 +61,6 @@ const schema = z
     CXX_QUEUE_DELIVERY_V1_HOST_IDS: z.string().default(''),
     CXX_COMMUNICATOR_ENABLED: boolish.default(false),
     CXX_COMMUNICATOR_SYNC_ENABLED: boolish.default(false),
-    CXX_COMMUNICATOR_RUNTIME_ENABLED: boolish.default(false),
     CXX_COMMUNICATOR_UPDATE_ENABLED: boolish.default(false),
     /** Staged cxx rollout (services/wrapper-rollout.ts): canary hosts, then percentage waves. */
     CXX_WRAPPER_ROLLOUT_ENABLED: boolish.default(false),
@@ -214,7 +213,7 @@ const schema = z
     // schema the code does not expect is worse than a refused start.
     RUN_MIGRATIONS_ON_BOOT: boolish.default(true),
     // Seconds to wait for the migration advisory lock when several API
-    // instances boot at once. A FULLTEXT build on a populated table can take a
+    // instances boot at once. An index build on a populated table can take a
     // while, so this is deliberately generous; it still fits inside the api
     // container's 300 s start_period in docker-compose.yml.
     MIGRATIONS_LOCK_TIMEOUT: intish(120),

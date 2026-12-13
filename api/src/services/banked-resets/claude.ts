@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../../security/hash.js';
 
 /**
  * Claude's banked usage-limit resets ("Resets" on claude.ai, `/limit-reset`
@@ -19,7 +19,6 @@ import { createHash } from 'node:crypto';
  */
 
 export type BankedResetKind = 'session' | 'weekly' | 'full' | 'fable';
-export const BANKED_RESET_KINDS: readonly BankedResetKind[] = ['session', 'weekly', 'full', 'fable'];
 
 export interface BankedResetGrant {
   grantKey: string;
@@ -57,7 +56,7 @@ const GRANT_ID = /^[A-Za-z0-9._:-]{1,200}$/;
 export function grantKey(id: string): string {
   const trimmed = id.trim();
   if (trimmed.startsWith('sha256:') && GRANT_KEY.test(trimmed.slice(7))) return trimmed.slice(7);
-  return createHash('sha256').update(trimmed, 'utf8').digest('hex');
+  return sha256Hex(trimmed);
 }
 
 /** Claude Code 2.1.333 `mt()`: what a grant gives back. */

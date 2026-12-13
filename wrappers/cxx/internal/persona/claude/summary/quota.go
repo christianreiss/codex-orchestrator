@@ -9,13 +9,6 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/ui"
 )
 
-// Claude quotas are observations from Claude Code's statusline, never a
-// provider probe. Keep the existing advisory launch policy: a report does not
-// become a new local refusal simply because ChatGPT hard-fail is configured.
-func buildQuota(auth *orchestrator.AuthRetrieveResponse, now time.Time) ([]ui.QuotaRow, string) {
-	return buildQuotaFor(auth, now, false)
-}
-
 // quotaLimits are the bar thresholds: the fleet quota limit (100 when the
 // server sent none) and the warning level ten points below it.
 func quotaLimits(auth *orchestrator.AuthRetrieveResponse) (limit, warnAt int) {
@@ -26,6 +19,10 @@ func quotaLimits(auth *orchestrator.AuthRetrieveResponse) (limit, warnAt int) {
 	return limit, max(50, limit-10)
 }
 
+// Claude quotas are observations from Claude Code's statusline, never a
+// provider probe. Keep the existing advisory launch policy: a report does not
+// become a new local refusal simply because ChatGPT hard-fail is configured.
+//
 // buildQuotaFor renders the bound account's windows. poolHeadroom (another
 // account of the pool can take work) keeps a high reading or forecast from
 // raising attention: the pool policy, not the operator, handles it. Telemetry

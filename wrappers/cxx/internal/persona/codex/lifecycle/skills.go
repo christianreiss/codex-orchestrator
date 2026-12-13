@@ -26,7 +26,6 @@ import (
 	"strings"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/observability/tracing"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/summary"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/skillstore"
@@ -109,13 +108,6 @@ func syncSkillsListed(ctx context.Context, client *orchestrator.Client, logger *
 		return result
 	}
 
-	ctx, span := tracing.Start(ctx, "cxx.sync.skills", tracing.String("wrapper.engine", "codex"))
-	defer func() {
-		span.SetBool("wrapper.skills_changed", state.Updated)
-		span.Fail(state.Err)
-		span.End()
-	}()
-
 	state = summary.ResourceSync{Checked: true}
 	if client == nil {
 		state.Err = errors.New("skills client unavailable")
@@ -171,11 +163,6 @@ func fingerprintSkills(list []orchestrator.Skill) string {
 	sort.Strings(pairs)
 	h := sha256.Sum256([]byte(strings.Join(pairs, "\n")))
 	return hex.EncodeToString(h[:])
-}
-
-func readSkillsDigest() string {
-	digest, _ := readSkillsDigestResult()
-	return digest
 }
 
 func readSkillsDigestResult() (string, error) {

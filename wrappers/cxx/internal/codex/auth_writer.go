@@ -68,12 +68,8 @@ type canonicalGenerationLedger struct {
 	LocalLastRefresh string   `json:"local_last_refresh,omitempty"`
 }
 
-// ErrActiveChild means an unconditional canonical write was intentionally
-// skipped because a native Codex process may still be rotating auth.json.
-var ErrActiveChild = errors.New("native Codex process is using auth.json")
-
-// ErrLogoutIntentActive prevents even an unconditional legacy writer from
-// resurrecting credentials after an explicit logout.
+// ErrLogoutIntentActive keeps an automatic upload from resurrecting credentials
+// after an explicit logout.
 var ErrLogoutIntentActive = errors.New("explicit Codex logout intent is active")
 
 // ErrCanonicalAuthConflict means two distinct verified canonical responses
@@ -163,17 +159,11 @@ func generationOf(raw []byte) AuthGeneration {
 	return AuthGeneration{Exists: true, Digest: hex.EncodeToString(sum[:])}
 }
 
-// BackfillLastRefresh returns raw with `last_refresh` set to the current UTC
-// RFC3339 timestamp when the field is absent or empty — matching the legacy
-// bash `normalize_auth_json_file` behaviour that lets a plain `codex login`
-// auth.json reach /auth store without bouncing on the server's RFC3339
-// validation. Returns (out, modified, error). On invalid JSON or empty input
-// the original bytes pass through unchanged so the server can reject them
-// authoritatively.
-func BackfillLastRefresh(raw []byte) (json.RawMessage, bool, error) {
-	return backfillLastRefreshAt(raw, time.Now().UTC())
-}
-
+// backfillLastRefreshAt returns raw with `last_refresh` set to stampTime when
+// the field is absent or empty, so a plain `codex login` auth.json passes the
+// server's RFC3339 validation. Returns (out, modified, error). On invalid JSON
+// or empty input the original bytes pass through unchanged so the server can
+// reject them authoritatively.
 func backfillLastRefreshAt(raw []byte, stampTime time.Time) (json.RawMessage, bool, error) {
 	if len(raw) == 0 {
 		return json.RawMessage(raw), false, nil
@@ -533,30 +523,12 @@ func replaceLastRefresh(raw []byte, stamp time.Time) (json.RawMessage, error) {
 	return json.RawMessage(out), err
 }
 
-// WriteAuth materializes a new auth.json from the orchestrator response,
-// atomically replacing any existing file. payload is the raw JSON body the
-// server returns under the `auth` key.
-func WriteAuth(payload json.RawMessage) error {
-	result, err := writeAuthPayload(payload, nil)
-	if err == nil && !result.Written {
-		return ErrActiveChild
-	}
-	return err
-}
-
-// WriteAuthIfCurrent atomically materializes payload only when auth.json still
-// matches expected. This prevents a delayed server/runner response from
-// overwriting a newer login performed while the request was in flight.
-// A false,nil result means another writer won and its credential was kept.
-func WriteAuthIfCurrent(payload json.RawMessage, expected AuthGeneration) (bool, error) {
-	result, err := WriteAuthIfCurrentDetailed(payload, expected)
-	return result.Written, err
-}
-
-// WriteAuthIfCurrentDetailed is WriteAuthIfCurrent with a typed reason for a
-// safe CAS miss versus an unchanged generation blocked by an active child.
+// WriteAuthIfCurrentDetailed atomically materializes payload only when
+// auth.json still matches expected. This prevents a delayed server/runner
+// response from overwriting a newer login performed while the request was in
+// flight; the result then says why nothing was written.
 func WriteAuthIfCurrentDetailed(payload json.RawMessage, expected AuthGeneration) (AuthWriteResult, error) {
-	return writeAuthPayload(payload, &expected)
+	return writeAuthPayloadContext(context.Background(), payload, expected)
 }
 
 // WriteSessionAuthIfCurrent is a single guarded replacement of an existing
@@ -569,7 +541,7 @@ func WriteSessionAuthIfCurrent(ctx context.Context, payload json.RawMessage, exp
 	if !isValidAuthRaw(payload) {
 		return AuthWriteResult{}, errors.New("session canonical auth has no usable credentials")
 	}
-	return writeAuthPayloadContext(ctx, payload, &expected)
+	return writeAuthPayloadContext(ctx, payload, expected)
 }
 
 // AdoptAuthForExplicitRecovery is confined to the operator's recovery command.
@@ -579,7 +551,7 @@ func AdoptAuthForExplicitRecovery(ctx context.Context, payload json.RawMessage, 
 	if !expected.Exists || !strings.EqualFold(strings.TrimSpace(verification), "verified") || !isValidAuthRaw(payload) {
 		return AuthWriteResult{}, errors.New("explicit recovery requires existing auth and verified usable server credentials")
 	}
-	return writeAuthPayloadContext(ctx, payload, &expected, true)
+	return writeAuthPayloadContext(ctx, payload, expected, true)
 }
 
 // ConvergeAuthIfCurrent applies a verified canonical response monotonically.
@@ -590,7 +562,7 @@ func AdoptAuthForExplicitRecovery(ctx context.Context, payload json.RawMessage, 
 // generation is conservatively a native/local write and wins regardless of
 // clocks. Logout intent still blocks writes. A guarded canonical CAS may write
 // alongside an active child so new invocations can receive authoritative auth;
-// destructive/unconditional writers retain the exclusive child lease.
+// destructive writers retain the exclusive child lease.
 func ConvergeAuthIfCurrent(payload json.RawMessage, expected AuthGeneration) (AuthConvergenceResult, error) {
 	path, err := AuthPath()
 	if err != nil {
@@ -669,11 +641,7 @@ func ConvergeAuthIfCurrent(payload json.RawMessage, expected AuthGeneration) (Au
 	return AuthConvergenceResult{}, errors.New("auth.json changed repeatedly while converging canonical response")
 }
 
-func writeAuthPayload(payload json.RawMessage, expected *AuthGeneration) (AuthWriteResult, error) {
-	return writeAuthPayloadContext(context.Background(), payload, expected)
-}
-
-func writeAuthPayloadContext(ctx context.Context, payload json.RawMessage, expected *AuthGeneration, requireIdle ...bool) (AuthWriteResult, error) {
+func writeAuthPayloadContext(ctx context.Context, payload json.RawMessage, expected AuthGeneration, requireIdle ...bool) (AuthWriteResult, error) {
 	if len(payload) == 0 {
 		return AuthWriteResult{}, errors.New("empty auth payload")
 	}
@@ -684,31 +652,26 @@ func writeAuthPayloadContext(ctx context.Context, payload json.RawMessage, expec
 	}
 	result := AuthWriteResult{}
 	err := withAuthLockContext(ctx, func(path string) error {
-		if expected != nil {
-			current, err := authGenerationAt(path)
-			if err != nil {
-				return err
-			}
-			if current != *expected {
-				return nil
-			}
+		current, err := authGenerationAt(path)
+		if err != nil {
+			return err
+		}
+		if current != expected {
+			return nil
 		}
 		logoutHold, err := logoutIntentActiveLocked(path)
 		if err != nil {
 			return err
 		}
 		if logoutHold {
-			if expected == nil {
-				return ErrLogoutIntentActive
-			}
 			return nil
 		}
 		if err := rememberCanonicalGenerationLocked(path, payload); err != nil {
 			return err
 		}
 		wroteNow := false
-		if expected != nil && !(len(requireIdle) > 0 && requireIdle[0]) {
-			wroteNow, err = atomicWriteFileIfCurrent(path, payload, 0o600, expected)
+		if len(requireIdle) == 0 || !requireIdle[0] {
+			wroteNow, err = atomicWriteFileIfCurrent(path, payload, 0o600, &expected)
 			if err != nil {
 				return err
 			}
@@ -717,7 +680,7 @@ func writeAuthPayloadContext(ctx context.Context, payload json.RawMessage, expec
 		}
 		acquired, err := withAuthWriterLease(func() error {
 			var writeErr error
-			wroteNow, writeErr = atomicWriteFileIfCurrent(path, payload, 0o600, expected)
+			wroteNow, writeErr = atomicWriteFileIfCurrent(path, payload, 0o600, &expected)
 			return writeErr
 		})
 		if err != nil {
@@ -913,48 +876,6 @@ func parseGenerationLedgerRefresh(value string) (time.Time, error) {
 	return stamp.UTC(), nil
 }
 
-// RemoveAuthIfCurrent removes auth.json only when it still matches expected.
-// It is used by insecure-host cleanup so a concurrent fresh login is never
-// deleted by a session that is finishing with an older generation.
-func RemoveAuthIfCurrent(expected AuthGeneration) (bool, error) {
-	path, err := AuthPath()
-	if err != nil {
-		return false, err
-	}
-	return removeAuthIfCurrentAt(path, expected)
-}
-
-func removeAuthIfCurrentAt(path string, expected AuthGeneration) (bool, error) {
-	removed := false
-	err := withAuthLockAt(path, func(path string) error {
-		current, err := authGenerationAt(path)
-		if err != nil {
-			return err
-		}
-		if current != expected || !current.Exists {
-			return nil
-		}
-		acquired, err := withAuthWriterLeaseAt(filepath.Dir(path), func() error {
-			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-			if err := syncDirectory(filepath.Dir(path)); err != nil {
-				return err
-			}
-			removed = true
-			return nil
-		})
-		if err != nil {
-			return err
-		}
-		if !acquired {
-			return nil
-		}
-		return nil
-	})
-	return removed, err
-}
-
 type logoutIntent struct {
 	CreatedAt  string `json:"created_at"`
 	AuthExists bool   `json:"auth_exists"`
@@ -1001,7 +922,7 @@ func MarkLogoutIntent(expected AuthGeneration) (bool, error) {
 // LogoutIntentActive reports whether the last explicit logout still applies.
 // A different file alone never clears intent: a concurrent native child can
 // rotate auth after logout. Only an explicitly accepted login/auth-upload may
-// acknowledge the marker through ClearLogoutIntentIfUnchanged.
+// acknowledge the marker.
 func LogoutIntentActive() (bool, error) {
 	return LogoutIntentActiveContext(context.Background())
 }
@@ -1033,38 +954,6 @@ func logoutIntentActiveLocked(path string) (bool, error) {
 		return true, fmt.Errorf("parse logout intent: %w", err)
 	}
 	return true, nil
-}
-
-// ClearLogoutIntentIfUnchanged clears only the exact marker seen alongside
-// expected auth before a request. A marker created/replaced during the request
-// has a different digest and is preserved.
-func ClearLogoutIntentIfUnchanged(expected AuthGeneration, expectedIntent LogoutIntentGeneration) (bool, error) {
-	cleared := false
-	err := withAuthLock(func(path string) error {
-		current, err := authGenerationAt(path)
-		if err != nil {
-			return err
-		}
-		if current != expected {
-			return nil
-		}
-		currentIntent, err := logoutIntentGenerationAt(path)
-		if err != nil {
-			return err
-		}
-		if currentIntent != expectedIntent || !currentIntent.Exists {
-			return nil
-		}
-		if err := os.Remove(logoutIntentPath(path)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		if err := syncDirectory(filepath.Dir(path)); err != nil {
-			return err
-		}
-		cleared = true
-		return nil
-	})
-	return cleared, err
 }
 
 func logoutIntentGenerationAt(authPath string) (LogoutIntentGeneration, error) {
@@ -1303,7 +1192,7 @@ func unsupportedDirectorySync(err error) bool {
 
 // WriteAssignedAccountIfCurrent prevents a cross-account switch beside a native child.
 func WriteAssignedAccountIfCurrent(payload json.RawMessage, expected AuthGeneration, switching bool) (AuthWriteResult, error) {
-	return writeAuthPayloadContext(context.Background(), payload, &expected, switching)
+	return writeAuthPayloadContext(context.Background(), payload, expected, switching)
 }
 
 // WriteSwitchedAccountIfCurrent stores the head of the account a live switch
@@ -1320,7 +1209,7 @@ func WriteSwitchedAccountIfCurrent(ctx context.Context, payload json.RawMessage,
 	if !isValidAuthRaw(payload) {
 		return AuthGeneration{}, false, errors.New("switched account credentials are not usable")
 	}
-	result, err := writeAuthPayloadContext(ctx, payload, &expected)
+	result, err := writeAuthPayloadContext(ctx, payload, expected)
 	if err != nil || !result.Written {
 		return AuthGeneration{}, false, err
 	}

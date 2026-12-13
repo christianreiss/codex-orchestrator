@@ -1,6 +1,4 @@
 import { quotaSnapshot } from '../quota-observation.js';
-import { asc } from 'drizzle-orm';
-import { providerAccounts } from '../../db/schema.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { ProviderAccountsService } from '../provider-accounts.js';
 import { readFleetEngineState } from '../engine-switch.js';
@@ -15,18 +13,8 @@ import type { RouteContext } from '../../routes/index.js';
  */
 export async function companionQuotas(ctx: RouteContext) {
   const owner = ownerRuntimeFor(ctx.db);
-  owner?.assertOwner();
-  const accounts = owner
-    ? owner.state.snapshot().accounts.all()
-    : await ctx.db
-        .select({
-          id: providerAccounts.id,
-          engine: providerAccounts.engine,
-          label: providerAccounts.label,
-          state: providerAccounts.state,
-        })
-        .from(providerAccounts)
-        .orderBy(asc(providerAccounts.id));
+  owner.assertOwner();
+  const accounts = owner.state.snapshot().accounts.all();
   const enabled = await readFleetEngineState(ctx.db);
   const service = new ProviderAccountsService(ctx.db, ctx.keyring);
   return {

@@ -51,7 +51,7 @@ func syncOnlyHost(t *testing.T, extra string) (*config.Config, string) {
 	// refresh; claude.IsFresh reads it, not last_refresh (WriteAuth moves that
 	// stamp into the wrapper generation file).
 	expires := time.Now().Add(24 * time.Hour).UnixMilli()
-	if err := claude.WriteAuth(json.RawMessage(fmt.Sprintf(
+	if err := seedClaudeAuth(json.RawMessage(fmt.Sprintf(
 		`{"last_refresh":%q,"claudeAiOauth":{"accessToken":"live","expiresAt":%d}}`,
 		time.Now().UTC().Format(time.RFC3339), expires,
 	))); err != nil {
@@ -181,7 +181,7 @@ func contentOnlyHost(t *testing.T, authBlock string) (*config.Config, string, *[
 	t.Setenv("CLAUDE_ALLOW_FQDN_MISMATCH", "1")
 
 	expires := time.Now().Add(24 * time.Hour).UnixMilli()
-	if err := claude.WriteAuth(json.RawMessage(fmt.Sprintf(
+	if err := seedClaudeAuth(json.RawMessage(fmt.Sprintf(
 		`{"last_refresh":%q,"claudeAiOauth":{"accessToken":"live","expiresAt":%d}}`,
 		time.Now().UTC().Format(time.RFC3339), expires,
 	))); err != nil {

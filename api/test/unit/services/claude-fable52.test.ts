@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLAUDE_ADVISOR_ALIAS_TARGETS, claudeAdvisorPairIsValid, normalizeSettings } from '../../../src/services/config-normalizer.js';
+import { CLAUDE_ADVISOR_ALIAS_TARGETS, claudeAdvisorRankProblem, normalizeSettings } from '../../../src/services/config-normalizer.js';
 import { claudeSessionEfforts, claudeSupportsLegacyUserEffort } from '../../../src/services/claude-effort.js';
 import { createClaudeModelsService } from '../../../src/services/claude-models.js';
 import { renderClaudeSettingsPartialForHost } from '../../../src/services/client-config.js';
@@ -56,8 +56,8 @@ describe('public Fable 5.2 native contract', () => {
 
   it('resolves the advisor alias to rank 10 without silently downgrading a Fable 5.2 session', () => {
     expect(CLAUDE_ADVISOR_ALIAS_TARGETS.fable).toBe(MODEL);
-    expect(claudeAdvisorPairIsValid(MODEL, 'fable')).toBe(true);
-    expect(claudeAdvisorPairIsValid(MODEL, 'claude-fable-5-1')).toBe(false);
-    expect(claudeAdvisorPairIsValid('claude-fable-5-1', MODEL)).toBe(true);
+    expect(claudeAdvisorRankProblem(MODEL, 'fable')).toBeNull();
+    expect(claudeAdvisorRankProblem(MODEL, 'claude-fable-5-1')).toMatch(/outranks advisor/);
+    expect(claudeAdvisorRankProblem('claude-fable-5-1', MODEL)).toBeNull();
   });
 });

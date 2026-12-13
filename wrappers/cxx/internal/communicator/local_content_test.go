@@ -21,7 +21,7 @@ func TestLocalContentTenThousandHitsDoNotContactServer(t *testing.T) {
 		t.Run(engine, func(t *testing.T) {
 			var cache validatedRAM
 			calls := 0
-			f := frame{Method: "POST", Path: "/config/retrieve", Headers: map[string]string{"x-engine": engine}, Body: []byte(`{"home":"/native"}`)}
+			f := frame{Method: "POST", Path: "/sync/bootstrap", Headers: map[string]string{"x-engine": engine}, Body: []byte(`{"include_auth":false,"home":"/native"}`)}
 			exchange := func(_ context.Context, in frame) (frame, bool, error) {
 				calls++
 				return localFixture(t, in, "current", nil), false, nil
@@ -151,21 +151,21 @@ func TestLocalContentTargetedPushPreservesUnrelatedContentAndDeniesPrivateOfflin
 		calls++
 		return localFixture(t, in, "current", nil), false, nil
 	}
-	config := frame{Method: "POST", Path: "/config/retrieve", Body: []byte(`{}`)}
+	project := frame{Method: "POST", Path: "/mcp", Body: []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"project_memory_list","arguments":{"slug":"one"}}}`)}
 	knowledge := frame{Method: "POST", Path: "/mcp", Body: []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"shared_memory_read","arguments":{"slug":"one"}}}`)}
-	for _, f := range []frame{config, knowledge} {
+	for _, f := range []frame{project, knowledge} {
 		if _, _, err := cache.readMode(context.Background(), f, exchange, 3, func() bool { return online }); err != nil {
 			t.Fatal(err)
 		}
 	}
 	cache.invalidateLocal("skills")
-	for _, f := range []frame{config, knowledge} {
+	for _, f := range []frame{project, knowledge} {
 		if _, _, err := cache.readMode(context.Background(), f, exchange, 3, func() bool { return online }); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if calls != 2 {
-		t.Fatal("unrelated skill change discarded config/knowledge")
+		t.Fatal("unrelated skill change discarded project/knowledge")
 	}
 	online = false
 	_, _, err := cache.readMode(context.Background(), knowledge, func(context.Context, frame) (frame, bool, error) { return frame{}, false, errors.New("offline") }, 3, func() bool { return online })
@@ -174,7 +174,7 @@ func TestLocalContentTargetedPushPreservesUnrelatedContentAndDeniesPrivateOfflin
 	}
 	online = true
 	cache.invalidateLocal("knowledge")
-	for _, f := range []frame{config, knowledge} {
+	for _, f := range []frame{project, knowledge} {
 		if _, _, err := cache.readMode(context.Background(), f, exchange, 3, func() bool { return online }); err != nil {
 			t.Fatal(err)
 		}

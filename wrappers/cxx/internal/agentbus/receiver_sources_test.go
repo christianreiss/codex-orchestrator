@@ -18,8 +18,27 @@ import (
 	"golang.org/x/net/websocket"
 )
 
-// Exercise the connection-owned receiver loop, rather than the legacy HTTP
-// heartbeat path: source changes arrive only through this Unix state stream.
+// receiverStateSocket serves the state stream a receiver attaches to and
+// passes every gate it publishes to onGate.
+func receiverStateSocket(t *testing.T, onGate func(string), sources ...string) string {
+	t.Helper()
+	socket, _, gates := receiverSourceStream(t, sources)
+	go func() {
+		for {
+			select {
+			case gate := <-gates:
+				if onGate != nil {
+					onGate(gate)
+				}
+			case <-t.Context().Done():
+				return
+			}
+		}
+	}()
+	return socket
+}
+
+// Source changes arrive only through this Unix state stream.
 func receiverSourceStream(t *testing.T, sources []string) (string, func([]string), <-chan string) {
 	t.Helper()
 	socket := filepath.Join(socketFixtureDir(t), "state.sock")
@@ -92,7 +111,7 @@ func sourceReceiver(t *testing.T, socket string, claim func(string), pendingPort
 		case strings.HasSuffix(req.URL.Path, "/register"):
 			body = `{"sources":["peer","portal"],"capabilities":{"control_state_protocol":1},"binding_generation":1}`
 		case strings.HasSuffix(req.URL.Path, "/heartbeat"):
-			t.Error("connection-owned receiver fell back to HTTP heartbeat")
+			t.Error("receiver sent an HTTP heartbeat")
 		case strings.HasSuffix(req.URL.Path, "/claim"):
 			var input struct {
 				Source string `json:"source"`

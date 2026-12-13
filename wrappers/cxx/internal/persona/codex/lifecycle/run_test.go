@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/ui"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
@@ -676,7 +677,7 @@ func TestBootstrapOmitsInvalidJSONCandidateAndHealsFromCanonical(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, authErr, synced, _, _, _ := bootstrap(context.Background(), client, slog.Default(), false, path, true)
+	resp, authErr, synced, _, _, _ := bootstrapWithProgress(context.Background(), client, slog.Default(), false, path, true, nil, nil, nil)
 	if authErr != nil || !synced || resp == nil {
 		t.Fatalf("bootstrap = resp=%+v err=%v synced=%v", resp, authErr, synced)
 	}
@@ -695,7 +696,7 @@ func TestBootstrapConcurrentRepairsUnusableAuthDespiteMatchingGenerationDigest(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := codex.WriteAuth([]byte(`{"last_refresh":"2026-07-21T12:00:00Z","tokens":{"access_token":""}}`)); err != nil {
+	if err := seedCodexAuth([]byte(`{"last_refresh":"2026-07-21T12:00:00Z","tokens":{"access_token":""}}`)); err != nil {
 		t.Fatal(err)
 	}
 	seenEmptyDigest := false
@@ -721,7 +722,7 @@ func TestBootstrapConcurrentRepairsUnusableAuthDespiteMatchingGenerationDigest(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, authErr, synced, _, _, _ := bootstrap(context.Background(), client, slog.Default(), true, path, true)
+	resp, authErr, synced, _, _, _ := bootstrapWithProgress(context.Background(), client, slog.Default(), true, path, true, nil, nil, nil)
 	if authErr != nil || !synced || resp == nil {
 		t.Fatalf("concurrent unusable auth repair = resp=%+v synced=%v err=%v", resp, synced, authErr)
 	}
@@ -955,7 +956,7 @@ func TestPostRunNativeLoginClockRollbackConvergesBeforeImmediateNextRun(t *testi
 	if acceptedStamp == "" {
 		t.Fatal("server never accepted monotonic Y generation")
 	}
-	resp, bootstrapErr, _, _, _, _ := bootstrap(context.Background(), client, logger, false, path, true)
+	resp, bootstrapErr, _, _, _, _ := bootstrapWithProgress(context.Background(), client, logger, false, path, true, nil, nil, nil)
 	if bootstrapErr != nil || resp == nil || resp.Status != "valid" {
 		t.Fatalf("immediate next cdx bootstrap = resp=%+v err=%v", resp, bootstrapErr)
 	}
@@ -1000,7 +1001,7 @@ func TestBootstrapAuthCandidateSerializesConcurrentLogoutAcrossNetwork(t *testin
 	type result struct{ err error }
 	done := make(chan result, 1)
 	go func() {
-		_, err, _, _, _, _ := bootstrap(context.Background(), client, slog.Default(), false, path, true)
+		_, err, _, _, _, _ := bootstrapWithProgress(context.Background(), client, slog.Default(), false, path, true, nil, nil, nil)
 		done <- result{err: err}
 	}()
 	select {
@@ -1064,7 +1065,7 @@ func TestBootstrapOmitsAuthCandidateWhenLogoutAlreadyCommitted(t *testing.T) {
 	}))
 	defer server.Close()
 	client, _ := orchestrator.New(orchestrator.Options{BaseURL: server.URL, APIKey: "test"})
-	if _, err, _, _, _, _ := bootstrap(context.Background(), client, slog.Default(), false, path, true); err != nil {
+	if _, err, _, _, _, _ := bootstrapWithProgress(context.Background(), client, slog.Default(), false, path, true, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if candidateSeen {
@@ -1117,7 +1118,7 @@ func TestBootstrapClearsLogoutOnlyAfterDifferentLoginIsAccepted(t *testing.T) {
 			}))
 			defer server.Close()
 			client, _ := orchestrator.New(orchestrator.Options{BaseURL: server.URL, APIKey: "test"})
-			_, bootstrapErr, _, _, _, _ := bootstrap(context.Background(), client, slog.Default(), false, path, true)
+			_, bootstrapErr, _, _, _, _ := bootstrapWithProgress(context.Background(), client, slog.Default(), false, path, true, nil, nil, nil)
 			if bootstrapErr != nil {
 				t.Fatal(bootstrapErr)
 			}
@@ -1259,4 +1260,43 @@ func TestCodexOverridesDoNotSplitNativeValues(t *testing.T) {
 			t.Fatalf("override inserted in model value: %q", got)
 		}
 	}
+}
+
+// The Claude counterpart lives in its own run_test.go: both refuse before any
+// network call.
+func TestRunRejectsFQDNMismatchBeforeNetwork(t *testing.T) {
+	t.Setenv("CODEX_ALLOW_FQDN_MISMATCH", "")
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("the FQDN guard let the lifecycle reach the orchestrator")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	exitCode, err := Run(context.Background(), Options{
+		Config: &config.Config{
+			Orchestrator: config.Orchestrator{BaseURL: server.URL, APIKey: "test-key"},
+			Host:         config.Host{FQDN: "definitely-not-this-host.example.invalid"},
+		},
+		Headless: true,
+		SkipBoot: true,
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if exitCode != 1 || err == nil {
+		t.Fatalf("Run = (%d, %v), want (1, error)", exitCode, err)
+	}
+}
+
+// seedCodexAuth installs payload through the live canonical writer.
+func seedCodexAuth(payload json.RawMessage) error {
+	current, err := codex.CurrentAuthGeneration()
+	if err != nil {
+		return err
+	}
+	result, err := codex.WriteAuthIfCurrentDetailed(payload, current)
+	if err == nil && !result.Written {
+		err = errors.New("auth payload not written")
+	}
+	return err
 }

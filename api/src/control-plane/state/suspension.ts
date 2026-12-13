@@ -17,6 +17,7 @@ import { AGENT_NAME_COOLDOWN_SECONDS } from '../../services/agent-messaging/name
 import { isoOffsetSeconds } from '../../util/timestamp.js';
 import type { Engine } from '../../util/engine.js';
 import type { OwnerMutationContext } from './runtime.js';
+import { stageUpdate } from './rows.js';
 
 /** Compose security/engine/host transitions into the caller's single command. */
 export function suspendOwnedMessaging(
@@ -142,6 +143,14 @@ export function suspendOwnedMessaging(
     };
     ctx.draft.upsert('agentSessions', { ...row, ...patch });
     ctx.write(async (tx) => tx.update(agentSessions).set(patch).where(eq(agentSessions.id, row.id)));
+    // The portal keeps running without messaging. The process reports its native
+    // control only once, so the row has to follow the new generation here.
+    const control = ctx.draft.table('agentNativeControls').get(row.id);
+    if (reason === 'messaging_disabled' && control?.bindingGeneration === row.bindingGeneration)
+      stageUpdate(ctx, 'agentNativeControls', row.id, {
+        bindingGeneration: patch.bindingGeneration,
+        updatedAt: now,
+      });
   }
   if (!engines?.length && !onlyAddressId)
     for (const row of ctx.draft.table('agentBusRelays').by('hostId', hostId)) {

@@ -92,14 +92,14 @@ func TestIdentityGateExplainsFailedRegistrationWithoutServerBody(t *testing.T) {
 }
 
 // A 4xx refusal with a known code names the code and the server's reason, so
-// a name conflict, a busy address and a stale binding can be told apart.
+// a busy address and a stale binding can be told apart.
 // Unknown codes, 5xx bodies and URL-bearing text stay hidden.
 func TestIdentityGateNamesKnownRegistrationRefusal(t *testing.T) {
 	cases := []struct {
 		name, body, want, hidden string
 		status                   int
 	}{
-		{"name-conflict", `{"code":"agent_resume_name_conflict","message":"Cannot resume Vivian: the name is\nassigned to another agent"}`, "registration unavailable (HTTP 409: Cannot resume Vivian: the name is assigned to another agent); native launch refused (agent_resume_name_conflict)", "", 409},
+		{"busy-address", `{"code":"agent_messaging_address_busy","message":"The address is\nin use by another agent"}`, "registration unavailable (HTTP 409: The address is in use by another agent); native launch refused (agent_messaging_address_busy)", "", 409},
 		{"stale-binding", `{"error":{"code":"agent_messaging_binding_stale","message":"Binding generation is stale"}}`, "(HTTP 409: Binding generation is stale); native launch refused (agent_messaging_binding_stale)", "", 409},
 		{"housekeeping", `{"code":"session_housekeeping_busy","message":"Session housekeeping is in progress"}`, "(HTTP 409: Session housekeeping is in progress); native launch refused; try again in a minute, and if it stays, close running sessions and run: cxx housekeeping run (session_housekeeping_busy)", "", 409},
 		{"unknown-code", `{"code":"private_fixture_code","message":"private-fixture-body"}`, "registration unavailable (HTTP 409); native launch refused (api_rejected)", "private-fixture", 409},

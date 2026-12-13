@@ -10,8 +10,9 @@ import { describe, expect, it } from 'vitest';
 import { createOwnedControlPlane } from '../../../src/control-plane/bootstrap.js';
 import { acquireStorageOwnership } from '../../../src/control-plane/storage-owner.js';
 import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
-import { NO_PAUSE, drainOwnedProviders } from '../../../src/control-plane/streams/provider-leases.js';
+import { drainOwnedProviders } from '../../../src/control-plane/streams/provider-leases.js';
 import * as schema from '../../../src/db/schema.js';
+import { storedRow } from '../../helpers/owner-rows.js';
 import { readDbConfig } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
@@ -75,7 +76,7 @@ describe.skipIf(!config)('internal provider tasks after owner restart', () => {
                         { hostId: 0, ownershipMode: 'timed' as const },
                       ];
                   for (const kind of kinds) {
-                    const lease = {
+                    const lease = storedRow(schema.providerAccountSessions, {
                       ...kind,
                       id: randomUUID(),
                       engine,
@@ -89,8 +90,7 @@ describe.skipIf(!config)('internal provider tasks after owner restart', () => {
                       desiredAt: null,
                       boundAt: now,
                       boundReason: null,
-                      ...NO_PAUSE,
-                    };
+                    });
                     leases.push(lease);
                     await tx.insert(schema.providerAccountSessions).values(lease);
                     draft.upsert('providerAccountSessions', lease);

@@ -560,14 +560,6 @@ function parseHostTime(value: string | null | undefined): number | null {
   return Number.isNaN(ts) ? null : ts;
 }
 
-export function hostLatestRefresh(
-  host: Pick<HostListItem, "last_refresh" | "claude_last_refresh" | "grok_last_refresh" | "kimi_last_refresh">,
-): string | null {
-  const values = [host.last_refresh, host.claude_last_refresh, host.grok_last_refresh, host.kimi_last_refresh];
-  return values.filter((value): value is string => parseHostTime(value) !== null)
-    .sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
-}
-
 /** Last genuine authenticated contact, distinct from connection state. */
 export function hostLastSeenMs(host: Partial<HostListItem>): number | null {
   return parseHostTime(host.last_contact_at);

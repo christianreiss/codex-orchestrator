@@ -4,10 +4,10 @@ import type { Env } from '../env.js';
 import type { Database } from '../db/client.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { resolveOwnerAdmin } from '../control-plane/state/admission.js';
-import { sha256 } from '../security/hash.js';
 import { wsPublisher } from './publisher.js';
 import { nowIso } from '../util/timestamp.js';
 import { UnauthorizedError } from '../http/errors.js';
+import { sha256Hex } from '../security/hash.js';
 
 interface Socket {
   readyState: number;
@@ -29,9 +29,9 @@ export async function registerWsServer(app: FastifyInstance, env: Env, db?: Data
       let expiresAt: string | undefined;
       if (db) {
         const runtime = ownerRuntimeFor(db);
-        runtime?.assertOwner();
+        runtime.assertOwner();
         const raw = req.cookies?.[env.ADMIN_SESSION_COOKIE];
-        const ctx = runtime && raw ? resolveOwnerAdmin(db, sha256(raw)) : null;
+        const ctx = raw ? resolveOwnerAdmin(db, sha256Hex(raw)) : null;
         expiresAt = ctx?.session.expiresAt;
       } else {
         // Standalone route fixtures have no owner binding. Production passes db
@@ -50,7 +50,7 @@ export async function registerWsServer(app: FastifyInstance, env: Env, db?: Data
     let unsubscribeState = () => {};
     const runtime = db ? ownerRuntimeFor(db) : undefined;
     const raw = req.cookies?.[env.ADMIN_SESSION_COOKIE];
-    const tokenHash = raw ? sha256(raw) : null;
+    const tokenHash = raw ? sha256Hex(raw) : null;
     let deadline = 0;
 
     function cleanup(): void {

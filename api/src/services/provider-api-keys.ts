@@ -29,12 +29,10 @@ import { stageDelete, stageUpdate } from '../control-plane/state/rows.js';
 import { adminAudit } from '../control-plane/state/admin.js';
 import type { Json } from '../control-plane/commands.js';
 import type { Database } from '../db/client.js';
-import { inArray } from 'drizzle-orm';
 import { providerApiKeys, versions, type ProviderApiKey } from '../db/schema.js';
 import { ApiError, ConflictError, NotFoundError } from '../http/errors.js';
 import type { Keyring } from '../security/keyring.js';
 import { decryptOrNull, encrypt as encryptSecret } from '../security/secret-box.js';
-import { sha256 } from '../security/hash.js';
 import { nowIso } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { InvalidBaseUrlError, parseBaseUrl, type UpstreamNetworkPolicy } from './gateway-upstream/base-url.js';
@@ -52,10 +50,7 @@ import {
   type CreditView,
 } from './provider-credit/state.js';
 import type { VerificationResult } from './gateway-upstream/verify.js';
-
-export type ProviderKeyState = 'active' | 'paused';
-export type ProviderKeyVerificationState = 'unverified' | 'valid' | 'invalid' | 'error';
-export const PROVIDER_KEY_STATES: readonly ProviderKeyState[] = ['active', 'paused'];
+import { sha256Hex } from '../security/hash.js';
 
 /** Everything about a key except its value, envelope and hash. */
 export type ProviderKeyMeta = Omit<ProviderApiKey, 'keyEnc' | 'keyHash'>;
@@ -234,28 +229,24 @@ export class ProviderApiKeyService {
   /** Every key, in provider order then failover order, with pending telemetry and spend folded in. */
   async list(now = new Date()): Promise<ProviderKeyView[]> {
     const owner = ownerRuntimeFor(this.deps.db);
-    if (owner) {
-      owner.assertOwner();
-      return owner.state
-        .snapshot()
-        .table('providerApiKeys')
-        .all()
-        .map((row) => {
-          const pending = pendingProviderKeyTelemetry(owner, row.id);
-          const view = { ...meta(row), credit: creditView(row, pending?.spend, now) };
-          if (!pending) return view;
-          return {
-            ...view,
-            lastUsedAt: pending.usedAt && (!view.lastUsedAt || pending.usedAt > view.lastUsedAt) ? pending.usedAt : view.lastUsedAt,
-            ...(pending.errorAt && (!view.lastErrorAt || pending.errorAt >= view.lastErrorAt)
-              ? { lastErrorAt: pending.errorAt, lastErrorStatus: pending.errorStatus ?? null, lastErrorReason: pending.errorReason ?? null }
-              : {}),
-          };
-        })
-        .sort(byOrder);
-    }
-    const rows = await this.deps.db.select().from(providerApiKeys);
-    return rows.map((row) => ({ ...meta(row), credit: creditView(row, null, now) })).sort(byOrder);
+    owner.assertOwner();
+    return owner.state
+      .snapshot()
+      .table('providerApiKeys')
+      .all()
+      .map((row) => {
+        const pending = pendingProviderKeyTelemetry(owner, row.id);
+        const view = { ...meta(row), credit: creditView(row, pending?.spend, now) };
+        if (!pending) return view;
+        return {
+          ...view,
+          lastUsedAt: pending.usedAt && (!view.lastUsedAt || pending.usedAt > view.lastUsedAt) ? pending.usedAt : view.lastUsedAt,
+          ...(pending.errorAt && (!view.lastErrorAt || pending.errorAt >= view.lastErrorAt)
+            ? { lastErrorAt: pending.errorAt, lastErrorStatus: pending.errorStatus ?? null, lastErrorReason: pending.errorReason ?? null }
+            : {}),
+        };
+      })
+      .sort(byOrder);
   }
 
   async get(id: number): Promise<ProviderKeyView | null> {
@@ -278,7 +269,7 @@ export class ProviderApiKeyService {
                 baseUrl: row.baseUrl ?? PROVIDERS[provider].defaultBaseUrl,
                 key,
                 keyHash: row.keyHash,
-                credit: creditRank(creditView(row, owner ? pendingProviderKeyTelemetry(owner, row.id)?.spend : null, now)),
+                credit: creditRank(creditView(row, pendingProviderKeyTelemetry(owner, row.id)?.spend, now)),
               },
             ],
       )
@@ -308,18 +299,9 @@ export class ProviderApiKeyService {
 
   private async keySettings(name: (provider: ProviderId) => string): Promise<Record<ProviderId, number | null>> {
     const owner = ownerRuntimeFor(this.deps.db);
-    let read: (provider: ProviderId) => string | null | undefined;
-    if (owner) {
-      owner.assertOwner();
-      const snapshot = owner.state.snapshot();
-      read = (provider) => snapshot.setting(name(provider));
-    } else {
-      const rows = await this.deps.db
-        .select({ name: versions.name, version: versions.version })
-        .from(versions)
-        .where(inArray(versions.name, PROVIDER_IDS.map(name)));
-      read = (provider) => rows.find((row) => row.name === name(provider))?.version;
-    }
+    owner.assertOwner();
+    const snapshot = owner.state.snapshot();
+    const read = (provider: ProviderId) => snapshot.setting(name(provider));
     return Object.fromEntries(PROVIDER_IDS.map((provider) => [provider, parseCurrentKeyId(read(provider))])) as Record<
       ProviderId,
       number | null
@@ -453,20 +435,16 @@ export class ProviderApiKeyService {
     match: (row: Omit<ProviderApiKey, 'keyEnc'>) => boolean,
   ): Promise<Array<{ row: Omit<ProviderApiKey, 'keyEnc'>; key: string | null }>> {
     const owner = ownerRuntimeFor(this.deps.db);
-    if (owner) {
-      owner.assertOwner();
-      const state = owner.state.snapshot();
-      return state
-        .table('providerApiKeys')
-        .all()
-        .filter(match)
-        .map((row) => {
-          const envelope = state.content('providerApiKeys', row.id, 'keyEnc');
-          return { row, key: typeof envelope === 'string' ? decryptOrNull(envelope, this.deps.keyring) : null };
-        });
-    }
-    const rows = await this.deps.db.select().from(providerApiKeys);
-    return rows.filter(match).map(({ keyEnc, ...row }) => ({ row, key: decryptOrNull(keyEnc, this.deps.keyring) }));
+    owner.assertOwner();
+    const state = owner.state.snapshot();
+    return state
+      .table('providerApiKeys')
+      .all()
+      .filter(match)
+      .map((row) => {
+        const envelope = state.content('providerApiKeys', row.id, 'keyEnc');
+        return { row, key: typeof envelope === 'string' ? decryptOrNull(envelope, this.deps.keyring) : null };
+      });
   }
 
   async create(input: CreateProviderKeyInput): Promise<ProviderKeyMeta> {
@@ -475,7 +453,7 @@ export class ProviderApiKeyService {
     const key = parseKeyValue(input.key);
     const baseUrl = this.parseBaseUrlField(input.base_url);
     const credit = this.parseCreditInput(provider, input.credit_cents, input.credit_reset_day, null, null);
-    const keyHash = sha256(key);
+    const keyHash = sha256Hex(key);
     const keyEnc = encryptSecret(key, this.deps.keyring);
     const hint = keyHint(key);
     const owner = requireOwnerRuntime(this.deps.db);
@@ -548,7 +526,7 @@ export class ProviderApiKeyService {
     let keyHash: string | undefined;
     if (input.key !== undefined) {
       const key = parseKeyValue(input.key);
-      keyHash = sha256(key);
+      keyHash = sha256Hex(key);
       patch.keyHash = keyHash;
       patch.keyEnc = encryptSecret(key, this.deps.keyring);
       patch.keyHint = keyHint(key);

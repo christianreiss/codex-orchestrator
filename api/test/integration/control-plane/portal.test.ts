@@ -23,8 +23,8 @@ import {
 } from '../../../src/control-plane/state/runtime.js';
 import { stageUpdate } from '../../../src/control-plane/state/rows.js';
 import { AgentPortalService } from '../../../src/services/agent-portal.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { ENGINES } from '../../../src/util/engine.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 const handle = await getTestDb();
 const base = handle;
 let scoped = base;
@@ -65,7 +65,7 @@ describe.skipIf(!handle)('owned portal MySQL', () => {
       .values({
         fqdn: `portal-${suffix}.test`,
         apiKey: `fixture-${suffix}`,
-        apiKeyHash: sha256(`fixture-${suffix}`),
+        apiKeyHash: sha256Hex(`fixture-${suffix}`),
         secure: 1,
         status: 'active',
         engines: ENGINES.join(','),

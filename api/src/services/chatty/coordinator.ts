@@ -1,46 +1,21 @@
 import { OwnedChattyActions } from './owner-actions.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../../control-plane/state/runtime.js';
 import { stageUpdate } from '../../control-plane/state/rows.js';
-import { randomUUID } from 'node:crypto';
-import { and, eq, inArray } from 'drizzle-orm';
 import type { RouteContext } from '../../routes/index.js';
-import type { Database } from '../../db/client.js';
-import { chattyActions, chattyRuns, chattySessions } from '../../db/schema.js';
 import { ApiError, ConflictError, ForbiddenError, NotFoundError } from '../../http/errors.js';
 import { roleHasCapability } from '../../security/capabilities.js';
-import { AdminEventsService } from '../admin-events.js';
-import { ChattyStore, later, now, setToolPhase, type Run, type RunState } from './store.js';
+import { ChattyStore, now, setToolPhase, type Run, type RunState } from './store.js';
 import {
   discoveryActivity,
   errorActivity,
   humanError,
   mentionActivity,
-  present,
   readActivity,
-  refusedSummary,
   toolTitle,
 } from './presentation.js';
-import {
-  CLOSING_FALLBACK,
-  actionEvent,
-  appliedReceipt,
-  assertConfirmText,
-  failureReason,
-  parksFor,
-  rejectedReceipt,
-  rejectionMessage,
-  sealedPreview,
-  type DecisionExtra,
-  type SealedAction,
-} from './decisions.js';
+import { CLOSING_FALLBACK, failureReason, type DecisionExtra } from './decisions.js';
 import { ChattyInference } from './inference.js';
-import {
-  administrationTools,
-  requireTool,
-  checkSnapshot,
-  type ChattyTool,
-  type ToolContext,
-} from './tools.js';
+import { administrationTools, requireTool, type ChattyTool, type ToolContext } from './tools.js';
 import { capabilityChecker, databaseLookups, resolveElements, type ElementLookups } from './elements.js';
 import { actionElementResolver, databaseActionLookups, type ActionLookups } from './actions.js';
 import { loadKnowledge, searchKnowledge, sourceView, type KnowledgeBundle } from './knowledge.js';
@@ -109,7 +84,6 @@ export function contextEvent<T extends { body: Record<string, unknown> }>(event:
   return { ...event, body };
 }
 
-const CHATTY_IDLE_RECHECK_MS = 30_000;
 /** Page context and mentions read through these tools, so the operator's own read capability applies. */
 const CONTEXT_TOOLS: Record<NonNullable<ChattyContext['kind']> | ChattyMention['kind'], string> = {
   host: 'host_read',
@@ -144,8 +118,6 @@ export class ChattyCoordinator {
   readonly actionLookups: (c: ToolContext) => ActionLookups;
   private active = new Map<string, AbortController>();
   private tickRunning = false;
-  /** After an empty check, ticks skip the read until this time unless a submit wakes them. */
-  private idleUntil = 0;
   constructor(
     readonly ctx: RouteContext,
     options: {
@@ -156,7 +128,7 @@ export class ChattyCoordinator {
       actionLookups?: (c: ToolContext) => ActionLookups;
     } = {},
   ) {
-    this.store = new ChattyStore(ctx.db, ctx.keyring, () => this.wake());
+    this.store = new ChattyStore(ctx.db, ctx.keyring);
     this.inference = options.inference ?? new ChattyInference(ctx);
     this.tools = options.tools ?? administrationTools();
     this.knowledge = options.knowledge ?? loadKnowledge();
@@ -173,8 +145,7 @@ export class ChattyCoordinator {
     const ready = engines.some((e) => e.ready);
     if (ready && !session.seenAvailable) {
       const owner = ownerRuntimeFor(this.ctx.db);
-      if (owner) await mutateOwnerState(owner, { kind: 'chatty.available', payload: { userId }, prepare(c) { stageUpdate(c, 'chattySessions', userId, { seenAvailable: 1 }); return null; } });
-      else await this.ctx.db.update(chattySessions).set({ seenAvailable: 1 }).where(eq(chattySessions.userId, userId));
+      await mutateOwnerState(owner, { kind: 'chatty.available', payload: { userId }, prepare(c) { stageUpdate(c, 'chattySessions', userId, { seenAvailable: 1 }); return null; } });
     }
     // The launcher reads this while the panel is closed: a run started in another tab shows as working or needing you.
     const active = await this.store.active(userId);
@@ -208,32 +179,17 @@ export class ChattyCoordinator {
     } else if (selection.model) throw new ConflictError('An explicit model requires an engine');
     await this.store.session(userId);
     const owner = ownerRuntimeFor(this.ctx.db);
-    if (owner) await mutateOwnerState(owner, { kind: 'chatty.selection', payload: { userId, selection }, prepare(c) { stageUpdate(c, 'chattySessions', userId, { selection, updatedAt: now() }); return null; } });
-    else await this.ctx.db.update(chattySessions).set({ selection, updatedAt: now() }).where(eq(chattySessions.userId, userId));
+    await mutateOwnerState(owner, { kind: 'chatty.selection', payload: { userId, selection }, prepare(c) { stageUpdate(c, 'chattySessions', userId, { selection, updatedAt: now() }); return null; } });
   }
-  /** A run was submitted in this process: the next tick checks at once. */
-  wake() {
-    this.idleUntil = 0;
-  }
-
   async tick() {
-    if (this.tickRunning || (!this.store.owned && Date.now() < this.idleUntil)) return;
+    if (this.tickRunning) return;
     this.tickRunning = true;
     try {
-      // Every second, even with no chats: the claim transaction (scheduler lock upsert, locked run scans) and the
-      // expiry sweep change nothing unless some run is queued, running or waiting. One plain read decides that.
+      // Every second, even with no chats: claiming and the expiry sweep change nothing unless some run is queued,
+      // running or waiting.
       const owner = ownerRuntimeFor(this.ctx.db);
-      const [active] = owner ? owner.state.snapshot().table('chattyRuns').all().filter(r => ['queued','running','waiting_input','waiting_confirmation'].includes(r.status)) : await this.ctx.db
-        .select({ id: chattyRuns.id })
-        .from(chattyRuns)
-        .where(inArray(chattyRuns.status, ['queued', 'running', 'waiting_input', 'waiting_confirmation']))
-        .limit(1);
-      // Runs are only submitted through this process, which wakes the tick, so
-      // an idle scheduler re-checks every 30 s instead of every second.
-      if (!active) {
-        this.idleUntil = Date.now() + CHATTY_IDLE_RECHECK_MS;
-        return;
-      }
+      const [active] = owner.state.snapshot().table('chattyRuns').all().filter(r => ['queued','running','waiting_input','waiting_confirmation'].includes(r.status));
+      if (!active) return;
       const run = await this.store.claim();
       if (run) {
         const controller = new AbortController();
@@ -243,10 +199,7 @@ export class ChattyCoordinator {
           .catch(() => {});
       }
       // Expire prepared decisions instead of letting them block a conversation forever.
-      const waiting = owner ? owner.state.snapshot().table('chattyRuns').all().filter(r => ['waiting_input','waiting_confirmation'].includes(r.status)) : await this.ctx.db
-        .select()
-        .from(chattyRuns)
-        .where(inArray(chattyRuns.status, ['waiting_input', 'waiting_confirmation']));
+      const waiting = owner.state.snapshot().table('chattyRuns').all().filter(r => ['waiting_input','waiting_confirmation'].includes(r.status));
       for (const r of waiting)
         if (Date.parse(r.updatedAt) <= Date.now() - 1800000) await this.store.cancel(r.userId, r.id);
     } finally {
@@ -256,8 +209,8 @@ export class ChattyCoordinator {
   private toolContext(run: Run, db = this.ctx.db): ToolContext {
     return { ...this.ctx, db, actor: { userId: run.userId, sessionId: run.adminSessionId } };
   }
-  private async authorizedTool(run: Run, tool: ChattyTool, db = this.ctx.db) {
-    const user = await this.store.authorize({ userId: run.userId, sessionId: run.adminSessionId }, db);
+  private async authorizedTool(run: Run, tool: ChattyTool) {
+    const user = await this.store.authorize({ userId: run.userId, sessionId: run.adminSessionId });
     if (!roleHasCapability(user.accessLevel, tool.capability))
       throw new ForbiddenError('Required tool capability was revoked');
   }
@@ -429,17 +382,9 @@ export class ChattyCoordinator {
   private async execute(run: Run, controller: AbortController) {
     const signal = controller.signal;
     const owner = ownerRuntimeFor(this.ctx.db);
-    const heartbeat = owner ? undefined : setInterval(() => {
-      void Promise.all([this.store.heartbeat(run), this.store.settings()])
-        .then(([, settings]) => {
-          if (!settings.enabled) controller.abort();
-        })
-        .catch(() => controller.abort());
-    }, 5000);
-    heartbeat?.unref();
-    const revalidate = () => { try { if (!this.store.owned?.settings().enabled) controller.abort(); this.store.owned?.current(run); } catch { controller.abort(); } };
-    const unsubscribe = owner?.state.subscribe(revalidate);
-    const adminExpiry = owner?.state.snapshot().table('adminSessions').get(run.adminSessionId)?.expiresAt;
+    const revalidate = () => { try { if (!this.store.owned.settings().enabled) controller.abort(); this.store.owned.current(run); } catch { controller.abort(); } };
+    const unsubscribe = owner.state.subscribe(revalidate);
+    const adminExpiry = owner.state.snapshot().table('adminSessions').get(run.adminSessionId)?.expiresAt;
     const authorizationDeadline = adminExpiry ? setTimeout(() => controller.abort(), Math.min(2_147_483_647, Math.max(0, Date.parse(adminExpiry) - Date.now()))) : undefined;
     const deadline = setTimeout(() => controller.abort(), Math.max(1, 600000 - run.activeMs));
     const state = this.store.open<RunState>(run.stateEnc);
@@ -454,13 +399,7 @@ export class ChattyCoordinator {
           throw new Error(
             'Request limit reached. Completed receipts remain valid; continue with a new request.',
           );
-        const approved = owner ? owner.state.snapshot().table('chattyActions').all().find(a => a.runId === run.id && a.status === 'approved') : (
-          await this.ctx.db
-            .select()
-            .from(chattyActions)
-            .where(and(eq(chattyActions.runId, run.id), eq(chattyActions.status, 'approved')))
-            .limit(1)
-        )[0];
+        const approved = owner.state.snapshot().table('chattyActions').all().find(a => a.runId === run.id && a.status === 'approved');
         if (approved) {
           setToolPhase(run.id, true);
           try {
@@ -630,7 +569,7 @@ export class ChattyCoordinator {
         /* a clear, revocation or newer claim owns the state */
       }
     } finally {
-      clearInterval(heartbeat); unsubscribe?.(); clearTimeout(authorizationDeadline);
+      unsubscribe(); clearTimeout(authorizationDeadline);
       clearTimeout(deadline);
     }
   }
@@ -642,170 +581,18 @@ export class ChattyCoordinator {
     state: RunState,
     elapsed: number,
   ): Promise<boolean> {
-    if (this.ownedActions) return this.ownedActions.prepare(run, tool, args, state, elapsed);
-    let parked = false;
-    await this.ctx.db.transaction(async (tx) => {
-      const db = tx as unknown as Database;
-      await this.store.lockSession(run.userId, db);
-      const fresh = await this.store.current(run, db);
-      const before = await tool.snapshot!(this.toolContext(run, db), args);
-      const shown = present(tool, args, before);
-      // A danger diff always waits for the operator, whatever the tool's own flag says.
-      parked = parksFor(tool, shown);
-      const id = randomUUID();
-      await db.insert(chattyActions).values({
-        id,
-        runId: run.id,
-        userId: run.userId,
-        generation: run.generation,
-        tool: tool.name,
-        status: parked ? 'pending' : 'approved',
-        payloadEnc: this.store.seal({ args, before, preview: shown.preview, done: shown.done } satisfies SealedAction),
-        expiresAt: later(1800000),
-        createdAt: now(),
-        updatedAt: now(),
-      });
-      await db
-        .update(chattyRuns)
-        .set({
-          status: parked ? 'waiting_confirmation' : 'running',
-          stateEnc: this.store.seal(state),
-          steps: fresh.steps + 1,
-          activeMs: fresh.activeMs + elapsed,
-          updatedAt: now(),
-          ...(parked ? { claimId: null, leaseUntil: null } : {}),
-        })
-        .where(eq(chattyRuns.id, run.id));
-      await this.store.event(db, run, run.id, 'action', actionEvent(id, tool, args, shown, parked));
-    });
-    return parked;
+    return this.ownedActions.prepare(run, tool, args, state, elapsed);
   }
-  private get ownedActions() { return this.store.owned ? new OwnedChattyActions({ store: this.store, tools: this.tools, context: (run) => this.toolContext(run) }) : undefined; }
+  private get ownedActions() { return new OwnedChattyActions({ store: this.store, tools: this.tools, context: (run) => this.toolContext(run) }); }
   async decide(actor: ChattyActor, id: string, approve: boolean, generation: number, extra: DecisionExtra = {}) {
-    if (this.ownedActions) return this.ownedActions.decide(actor, id, approve, generation, extra);
-    return this.ctx.db.transaction(async (tx) => {
-      const db = tx as unknown as Database;
-      const session = await this.store.lockSession(actor.userId, db);
-      await this.store.authorize(actor, db);
-      const action = (
-        await db
-          .select()
-          .from(chattyActions)
-          .where(and(eq(chattyActions.id, id), eq(chattyActions.userId, actor.userId)))
-      )[0];
-      if (
-        !action ||
-        action.generation !== generation ||
-        session.generation !== generation ||
-        action.status !== 'pending' ||
-        action.expiresAt < now()
-      )
-        throw new ConflictError('Decision expired or is no longer pending');
-      const run = (await db.select().from(chattyRuns).where(eq(chattyRuns.id, action.runId)))[0];
-      if (!run || run.status !== 'waiting_confirmation')
-        throw new ConflictError('Request is no longer awaiting confirmation');
-      const sealed = this.store.open<SealedAction>(action.payloadEnc);
-      const preview = sealedPreview(this.tools.find((t) => t.name === action.tool), sealed);
-      if (approve) assertConfirmText(preview, extra.confirm_text);
-      // A declined change is a conversation turn: one closing model step answers it.
-      const state = approve ? undefined : this.store.open<RunState>(run.stateEnc);
-      if (state) {
-        state.messages.push(rejectionMessage(preview?.title, extra.note));
-        state.closing = true;
-      }
-      await db
-        .update(chattyActions)
-        .set({ status: approve ? 'approved' : 'rejected', updatedAt: now() })
-        .where(eq(chattyActions.id, id));
-      await db
-        .update(chattyRuns)
-        .set({
-          adminSessionId: actor.sessionId,
-          status: 'queued',
-          ...(state ? { stateEnc: this.store.seal(state) } : {}),
-          updatedAt: now(),
-        })
-        .where(eq(chattyRuns.id, run.id));
-      await this.store.event(
-        db,
-        session,
-        run.id,
-        'result',
-        approve
-          ? { id, tool: action.tool, status: 'approved', outcome: 'approved', summary: [] }
-          : rejectedReceipt(id, action.tool, preview, extra.note),
-      );
-    });
+    return this.ownedActions.decide(actor, id, approve, generation, extra);
   }
   private async failAction(run: Run, id: string, error?: unknown) {
     const reason = failureReason(error);
-    if (this.ownedActions) return this.ownedActions.fail(run, id, reason);
-    await this.ctx.db
-      .transaction(async (tx) => {
-        const db = tx as unknown as Database;
-        await this.store.lockSession(run.userId, db);
-        await this.store.current(run, db);
-        const action = (
-          await db.select().from(chattyActions).where(eq(chattyActions.id, id)).for('update')
-        )[0];
-        if (!action || action.status !== 'approved') return;
-        await db
-          .update(chattyActions)
-          .set({ status: 'failed', updatedAt: now() })
-          .where(eq(chattyActions.id, id));
-        const sealed = this.store.open<SealedAction>(action.payloadEnc);
-        await this.store.event(db, run, run.id, 'result', {
-          id,
-          tool: action.tool,
-          status: 'failed',
-          outcome: 'refused',
-          summary: refusedSummary(sealedPreview(this.tools.find((t) => t.name === action.tool), sealed), reason),
-          text: 'No change was committed. Read the current target before retrying.',
-        });
-      })
-      .catch(() => {});
+    return this.ownedActions.fail(run, id, reason);
   }
   private async perform(run: Run, actionId: string, state: RunState) {
-    if (this.ownedActions) return this.ownedActions.perform(run, actionId, state);
-    await this.ctx.db.transaction(async (tx) => {
-      const db = tx as unknown as Database;
-      await this.store.lockSession(run.userId, db);
-      await this.store.current(run, db);
-      const action = (
-        await db.select().from(chattyActions).where(eq(chattyActions.id, actionId)).for('update')
-      )[0];
-      if (!action || action.status !== 'approved') return;
-      const tool = requireTool(this.tools, action.tool);
-      await this.authorizedTool(run, tool, db);
-      const sealed = this.store.open<SealedAction>(action.payloadEnc);
-      const { args, before } = sealed;
-      checkSnapshot(before, await tool.snapshot!(this.toolContext(run, db), args));
-      const result = bounded(await tool.run(this.toolContext(run, db), args));
-      const receipt = appliedReceipt(action.id, tool, args, result, sealed);
-      await db
-        .update(chattyActions)
-        .set({ status: 'succeeded', resultEnc: this.store.seal(result), updatedAt: now() })
-        .where(eq(chattyActions.id, action.id));
-      state.messages.push({ role: 'tool', content: receipt });
-      await db
-        .update(chattyRuns)
-        .set({ stateEnc: this.store.seal(state), updatedAt: now() })
-        .where(eq(chattyRuns.id, run.id));
-      await this.store.event(db, run, run.id, 'result', receipt);
-      await new AdminEventsService(db).record(
-        {
-          type: 'chatty.action',
-          payload: {
-            user_id: run.userId,
-            run_id: run.id,
-            operation_id: action.id,
-            tool: tool.name,
-            status: 'succeeded',
-          },
-        },
-        { broadcast: false },
-      );
-    });
+    return this.ownedActions.perform(run, actionId, state);
   }
 }
 

@@ -1,16 +1,9 @@
-import { persistAuditLog } from './audit-log.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
 import { adminAudit } from '../control-plane/state/admin.js';
 import { normalizeSkillFiles, upsertAuthoredSkill } from './skill-store.js';
-/**
- * Host-facing skills service. Mirrors the legacy SkillService for the host
- * surface (list / retrieve / store).
- */
-import { eq, asc, sql } from 'drizzle-orm';
-import { createHash } from 'node:crypto';
 import type { Database } from '../db/client.js';
-import { skills, skillFiles } from '../db/schema.js';
+import { skills } from '../db/schema.js';
 import type { Host } from '../db/schema.js';
 import { ConflictError, NotFoundError, ServiceUnavailableError, ValidationError } from '../http/errors.js';
 import { nowIso } from '../util/timestamp.js';
@@ -32,6 +25,7 @@ import {
   isSourceOwnedSkill,
   skillProvenanceView,
 } from './skill-provenance.js';
+import { sha256Hex } from '../security/hash.js';
 
 const SLUG_RE = /^[A-Za-z0-9._-]+$/;
 const SHA_RE = /^[a-f0-9]{64}$/i;
@@ -46,7 +40,7 @@ function codexMentionName(slug: string, taken: Set<string>): string {
   const stem = slug.replace(/\./g, '-');
   let name = stem;
   if (stem.length > 64 || taken.has(stem.toLowerCase())) {
-    const suffix = createHash('sha256').update(slug).digest('hex').slice(0, 12);
+    const suffix = sha256Hex(slug).slice(0, 12);
     name = `${stem.slice(0, 48)}-${suffix}`;
     for (let attempt = 2; taken.has(name.toLowerCase()); attempt++) {
       name = `${stem.slice(0, 40)}-${suffix}-${attempt}`;
@@ -120,11 +114,6 @@ interface LiveSkillSnapshot {
   rows: Array<typeof skills.$inferSelect>;
   filesBySkillId: Map<number, SkillFileView[]>;
 }
-
-const READ_SNAPSHOT_CONFIG = {
-  isolationLevel: 'repeatable read' as const,
-  withConsistentSnapshot: true,
-};
 
 const FRONTMATTER_RE = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*\n?/;
 
@@ -205,14 +194,9 @@ export class HostSkillsService {
    */
   async availableCount(engine: Engine): Promise<number> {
     const owner = ownerRuntimeFor(this.db);
-    owner?.assertOwner();
+    owner.assertOwner();
     const [stored, managed] = await Promise.all([
-      owner
-        ? owner.state.snapshot().table('skills').all()
-        : this.db
-            .select({ slug: skills.slug, deletedAt: skills.deletedAt, engine: skills.engine })
-            .from(skills)
-            .where(sql`${skills.deletedAt} IS NULL`),
+      owner.state.snapshot().table('skills').all(),
       this.managedSkills(),
     ]);
     const managedSlugs = new Set(managed.map((skill) => skill.slug));
@@ -235,7 +219,7 @@ export class HostSkillsService {
    * the rendered SKILL.md sha used historically. Mirrors
    * HostClaudeArtifactsService.bundle.
    */
-  async bundle(host: Host, engine: Engine, digests: Record<string, string> = {}): Promise<SkillEnvelope[]> {
+  async bundle(engine: Engine, digests: Record<string, string> = {}): Promise<SkillEnvelope[]> {
     const [snapshot, managed] = await Promise.all([this.readLiveSnapshot(engine), this.managedSkills()]);
     const { rows, filesBySkillId } = snapshot;
     const managedSlugs = new Set(managed.map((m) => m.slug));
@@ -248,7 +232,7 @@ export class HostSkillsService {
       // Locally authored legacy rows still need the historical Claude name
       // coercion performed by renderSkillFile.
       const content = isSourceOwnedSkill(row) ? row.manifest : renderSkillFile(row);
-      const renderedSha = createHash('sha256').update(content).digest('hex');
+      const renderedSha = sha256Hex(content);
       // An authored Skill with support files ships as a directory bundle. Its
       // stored bundle digest covers the raw manifest, but the wrapper checks
       // the digest over the rendered SKILL.md it writes, so compute that here.
@@ -259,7 +243,7 @@ export class HostSkillsService {
         : effectiveSkillDigest(row, renderedSha);
       const have = digests[row.slug];
       const unchanged =
-        typeof have === 'string' && SHA_RE.test(have) && safeHashEquals(sha, have.toLowerCase());
+        typeof have === 'string' && SHA_RE.test(have) && sha === have.toLowerCase();
       out.push(
         unchanged
           ? { slug: row.slug, sha256: sha, status: 'unchanged' }
@@ -274,10 +258,10 @@ export class HostSkillsService {
     }
     for (const m of managed) {
       const content = m.manifest;
-      const sha = createHash('sha256').update(content).digest('hex');
+      const sha = sha256Hex(content);
       const have = digests[m.slug];
       const unchanged =
-        typeof have === 'string' && SHA_RE.test(have) && safeHashEquals(sha, have.toLowerCase());
+        typeof have === 'string' && SHA_RE.test(have) && sha === have.toLowerCase();
       out.push(
         unchanged
           ? { slug: m.slug, sha256: sha, status: 'unchanged' }
@@ -327,10 +311,10 @@ export class HostSkillsService {
         `  allow_implicit_invocation: ${skill.allow_implicit_invocation !== false}`,
         '',
       ].join('\n');
-      const manifest_sha256 = createHash('sha256').update(content).digest('hex');
+      const manifest_sha256 = sha256Hex(content);
       const file = {
         path: 'agents/openai.yaml',
-        sha256: createHash('sha256').update(metadata).digest('hex'),
+        sha256: sha256Hex(metadata),
         content: metadata,
       };
       const sha256 = computeSkillBundleDigest([{ path: 'SKILL.md', sha256: manifest_sha256 }, file]);
@@ -341,7 +325,7 @@ export class HostSkillsService {
   }
 
   /** Metadata-only listing for support files attached to one live skill. */
-  async listFiles(rawSlug: string, host: Host, engine: Engine = ENGINE_CODEX): Promise<SkillFileSummary[]> {
+  async listFiles(rawSlug: string, engine: Engine = ENGINE_CODEX): Promise<SkillFileSummary[]> {
     const snapshot = await this.requireStoredSkillSnapshot(rawSlug, engine);
     const out = snapshot.files.map((file) => ({ path: file.path, sha256: file.sha256 }));
     return out;
@@ -351,14 +335,13 @@ export class HostSkillsService {
   async retrieveFile(
     rawSlug: string,
     rawPath: string,
-    host: Host,
     engine: Engine = ENGINE_CODEX,
   ): Promise<SkillFileView> {
     const path = normalizeSkillFilePath(rawPath);
     if (path === 'SKILL.md') {
-      const skill = await this.retrieve(rawSlug, null, host, engine);
+      const skill = await this.retrieve(rawSlug, null, engine);
       if (typeof skill.manifest !== 'string') throw new NotFoundError('Skill not found', 'skill_not_found');
-      return { path, content: skill.manifest, sha256: createHash('sha256').update(skill.manifest).digest('hex') };
+      return { path, content: skill.manifest, sha256: sha256Hex(skill.manifest) };
     }
     const snapshot = await this.requireStoredSkillSnapshot(rawSlug, engine);
     const file = snapshot.files.find((candidate) => candidate.path === path);
@@ -369,7 +352,6 @@ export class HostSkillsService {
   async retrieve(
     slug: string,
     providedSha: string | null,
-    host: Host,
     engine: Engine = ENGINE_CODEX,
   ): Promise<Record<string, unknown>> {
     const normalized = normalizeSlug(slug);
@@ -380,7 +362,7 @@ export class HostSkillsService {
     const managed = await findManagedSkill(this.db, normalized);
     if (managed) {
       const status =
-        providedSha && safeHashEquals(managed.sha256, providedSha.toLowerCase()) ? 'unchanged' : 'updated';
+        providedSha && managed.sha256 === providedSha.toLowerCase() ? 'unchanged' : 'updated';
       return {
         status,
         slug: managed.slug,
@@ -422,11 +404,11 @@ export class HostSkillsService {
     }
     let manifestSha = row.sha256 ?? '';
     if (!manifestSha && row.manifest) {
-      manifestSha = createHash('sha256').update(row.manifest).digest('hex');
+      manifestSha = sha256Hex(row.manifest);
     }
     const canonicalSha = effectiveSkillDigest(row, manifestSha);
     const status =
-      providedSha && canonicalSha && safeHashEquals(canonicalSha, providedSha.toLowerCase())
+      providedSha && canonicalSha && canonicalSha === providedSha.toLowerCase()
         ? 'unchanged'
         : 'updated';
     const result: Record<string, unknown> = {
@@ -477,8 +459,8 @@ export class HostSkillsService {
     if (manifest === '') errors['manifest'] = ['manifest is required'];
     if (Object.keys(errors).length) throw new ValidationError('Validation failed', { extra: { errors } });
 
-    const sha = createHash('sha256').update(manifest).digest('hex');
-    if (typeof providedSha === 'string' && providedSha && !safeHashEquals(sha, providedSha.toLowerCase())) {
+    const sha = sha256Hex(manifest);
+    if (typeof providedSha === 'string' && providedSha && sha !== providedSha.toLowerCase()) {
       throw new ValidationError('Validation failed', {
         extra: { errors: { sha256: ['sha256 does not match manifest contents'] } },
       });
@@ -504,7 +486,6 @@ export class HostSkillsService {
         command: { kind: 'host.skill.store', payload: { slug, sha, hostId: host.id } },
         sourceOwnedMessage: 'source-managed skill cannot be overwritten directly',
         ownerAudit: (ctx, status, now) => adminAudit(ctx, 'skill.store', { slug, status }, now, host.id),
-        plainAudit: (status) => this.recordLog(host.id, 'skill.store', { slug, status }),
       },
     );
     wsPublisher.publish(outcome.status === 'created' ? 'skill.stored' : 'skill.updated', {
@@ -534,72 +515,36 @@ export class HostSkillsService {
     }
 
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      const result = await mutateOwnerState(owner, {
-        kind: 'host.skill.delete',
-        payload: { slug, hostId: host.id },
-        prepare: (ctx) => {
-          const existing = ctx.snapshot.table('skills').by('slug', slug)[0];
-          if (existing && isSourceOwnedSkill(existing))
-            throw new ConflictError('source-managed skill cannot be deleted directly', 'managed_skill');
-          const status = !existing
-              ? 'missing'
-              : existing.deletedAt && existing.engine === null
-                ? 'unchanged'
-                : 'deleted',
-            now = nowIso(),
-            deletedAt = existing ? (existing.deletedAt ?? now) : null;
-          if (status === 'deleted')
-            stageUpdate(ctx, 'skills', existing!.id, { deletedAt, engine: null, updatedAt: now });
-          adminAudit(ctx, 'skill.delete', { slug, status }, now, host.id);
-          return {
-            status,
-            slug,
-            uri: skillUri(slug),
-            canonical_uri: skillUri(slug),
-            ...(deletedAt ? { deleted_at: deletedAt } : {}),
-            managed: false,
-          };
-        },
-      });
-      if ((result as { status: string }).status === 'deleted')
-        wsPublisher.publish('skill.deleted', { slug, source_host_id: host.id });
-      return result as Record<string, unknown>;
-    }
-
-    const persisted = await this.db.transaction(
-      async (tx) => {
-        const rows = await tx.select().from(skills).where(eq(skills.slug, slug)).for('update').limit(1);
-        const existing = rows[0];
-        if (existing && isSourceOwnedSkill(existing)) {
+    const result = await mutateOwnerState(owner, {
+      kind: 'host.skill.delete',
+      payload: { slug, hostId: host.id },
+      prepare: (ctx) => {
+        const existing = ctx.snapshot.table('skills').by('slug', slug)[0];
+        if (existing && isSourceOwnedSkill(existing))
           throw new ConflictError('source-managed skill cannot be deleted directly', 'managed_skill');
-        }
-        if (!existing) return { status: 'missing' as const, deletedAt: null };
-        if (existing.deletedAt && existing.engine === null) {
-          return { status: 'unchanged' as const, deletedAt: existing.deletedAt };
-        }
-
-        const updatedAt = nowIso();
-        const deletedAt = existing.deletedAt ?? updatedAt;
-        await tx.update(skills).set({ deletedAt, engine: null, updatedAt }).where(eq(skills.id, existing.id));
-        return { status: 'deleted' as const, deletedAt };
+        const status = !existing
+            ? 'missing'
+            : existing.deletedAt && existing.engine === null
+              ? 'unchanged'
+              : 'deleted',
+          now = nowIso(),
+          deletedAt = existing ? (existing.deletedAt ?? now) : null;
+        if (status === 'deleted')
+          stageUpdate(ctx, 'skills', existing!.id, { deletedAt, engine: null, updatedAt: now });
+        adminAudit(ctx, 'skill.delete', { slug, status }, now, host.id);
+        return {
+          status,
+          slug,
+          uri: skillUri(slug),
+          canonical_uri: skillUri(slug),
+          ...(deletedAt ? { deleted_at: deletedAt } : {}),
+          managed: false,
+        };
       },
-      { isolationLevel: 'repeatable read' },
-    );
-
-    await this.recordLog(host.id, 'skill.delete', { slug, status: persisted.status });
-    if (persisted.status === 'deleted') {
+    });
+    if ((result as { status: string }).status === 'deleted')
       wsPublisher.publish('skill.deleted', { slug, source_host_id: host.id });
-    }
-
-    return {
-      status: persisted.status,
-      slug,
-      uri: skillUri(slug),
-      canonical_uri: skillUri(slug),
-      ...(persisted.deletedAt ? { deleted_at: persisted.deletedAt } : {}),
-      managed: false,
-    };
+    return result as Record<string, unknown>;
   }
 
   private decorate(row: typeof skills.$inferSelect): Record<string, unknown> {
@@ -622,99 +567,50 @@ export class HostSkillsService {
 
   private async readLiveSnapshot(engine: Engine | null): Promise<LiveSkillSnapshot> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      const metadata = owner.state
-        .snapshot()
-        .table('skills')
-        .all()
-        .filter((row) => !row.deletedAt && (!engine || visibleToEngine(row, engine)))
-        .sort((a, b) => a.slug.localeCompare(b.slug));
-      const rows: Array<typeof skills.$inferSelect> = [],
-        filesBySkillId = new Map<number, SkillFileView[]>();
-      for (const row of metadata) {
-        const snapshot = await this.readStoredSkillSnapshot(
-          row.slug,
-          engine ?? (row.engine as Engine | null) ?? ENGINE_CODEX,
-        );
-        if (snapshot) {
-          rows.push(snapshot.row);
-          if (isSourceOwnedSkill(row) || snapshot.files.length) filesBySkillId.set(row.id, snapshot.files);
-        }
+    owner.assertOwner();
+    const metadata = owner.state
+      .snapshot()
+      .table('skills')
+      .all()
+      .filter((row) => !row.deletedAt && (!engine || visibleToEngine(row, engine)))
+      .sort((a, b) => a.slug.localeCompare(b.slug));
+    const rows: Array<typeof skills.$inferSelect> = [],
+      filesBySkillId = new Map<number, SkillFileView[]>();
+    for (const row of metadata) {
+      const snapshot = await this.readStoredSkillSnapshot(
+        row.slug,
+        engine ?? (row.engine as Engine | null) ?? ENGINE_CODEX,
+      );
+      if (snapshot) {
+        rows.push(snapshot.row);
+        if (isSourceOwnedSkill(row) || snapshot.files.length) filesBySkillId.set(row.id, snapshot.files);
       }
-      return { rows, filesBySkillId };
     }
-    return this.db.transaction(async (tx) => {
-      const selected = await tx
-        .select()
-        .from(skills)
-        .where(sql`${skills.deletedAt} IS NULL`)
-        .orderBy(asc(skills.slug));
-      // Keep the JS deleted filter for db-fake and make the engine boundary part
-      // of the snapshot before any source bundle is validated or exposed.
-      const rows = selected.filter((row) => !row.deletedAt && (!engine || visibleToEngine(row, engine)));
-      // Source-owned bundles and authored Skills with support files both ship
-      // their files; only source-owned bundles get the integrity check below.
-      const liveSkillIds = new Set(rows.map((row) => row.id));
-      const filesBySkillId = new Map<number, SkillFileView[]>();
-      if (liveSkillIds.size > 0) {
-        const files = await tx.select().from(skillFiles).orderBy(asc(skillFiles.path));
-        for (const file of files) {
-          if (!liveSkillIds.has(file.skillId)) continue;
-          const grouped = filesBySkillId.get(file.skillId) ?? [];
-          grouped.push({ path: file.path, sha256: file.sha256, content: file.content });
-          filesBySkillId.set(file.skillId, grouped);
-        }
-      }
-      for (const row of rows) {
-        if (isSourceOwnedSkill(row)) this.assertSourceBundle(row, filesBySkillId.get(row.id) ?? []);
-      }
-      return { rows, filesBySkillId };
-    }, READ_SNAPSHOT_CONFIG);
+    return { rows, filesBySkillId };
   }
 
   private async readStoredSkillSnapshot(slug: string, engine: Engine): Promise<StoredSkillSnapshot | null> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      owner.assertOwner();
-      const metadata = owner.state.snapshot().table('skills').by('slug', slug)[0];
-      if (!metadata || !visibleToEngine(metadata, engine)) return null;
-      const snapshot = owner.state.snapshot(),
-        manifest = snapshot.content('skills', metadata.id, 'manifest');
-      if (typeof manifest !== 'string') throw new Error('Current skill body missing from owner state');
-      const row = { ...metadata, manifest };
-      const files = metadata.deletedAt
-        ? []
-        : snapshot
-            .table('skillFiles')
-            .by('skillId', metadata.id)
-            .map((file) => {
-              const content = snapshot.content('skillFiles', file.id, 'content');
-              if (typeof content !== 'string') throw new Error('Current skill file missing from owner state');
-              return { path: file.path, sha256: file.sha256, content };
-            })
-            .sort((a, b) => a.path.localeCompare(b.path));
-      if (!row.deletedAt && isSourceOwnedSkill(row)) this.assertSourceBundle(row, files);
-      return { row, files };
-    }
-    return this.db.transaction(async (tx) => {
-      const found = await tx.select().from(skills).where(eq(skills.slug, slug)).limit(1);
-      const row = found[0];
-      if (!row || !visibleToEngine(row, engine)) return null;
-      if (row.deletedAt) return { row, files: [] };
-      const selectedFiles = await tx
-        .select()
-        .from(skillFiles)
-        .where(eq(skillFiles.skillId, row.id))
-        .orderBy(asc(skillFiles.path));
-      const files = selectedFiles.map((file) => ({
-        path: file.path,
-        sha256: file.sha256,
-        content: file.content,
-      }));
-      if (isSourceOwnedSkill(row)) this.assertSourceBundle(row, files);
-      return { row, files };
-    }, READ_SNAPSHOT_CONFIG);
+    owner.assertOwner();
+    const metadata = owner.state.snapshot().table('skills').by('slug', slug)[0];
+    if (!metadata || !visibleToEngine(metadata, engine)) return null;
+    const snapshot = owner.state.snapshot(),
+      manifest = snapshot.content('skills', metadata.id, 'manifest');
+    if (typeof manifest !== 'string') throw new Error('Current skill body missing from owner state');
+    const row = { ...metadata, manifest };
+    const files = metadata.deletedAt
+      ? []
+      : snapshot
+          .table('skillFiles')
+          .by('skillId', metadata.id)
+          .map((file) => {
+            const content = snapshot.content('skillFiles', file.id, 'content');
+            if (typeof content !== 'string') throw new Error('Current skill file missing from owner state');
+            return { path: file.path, sha256: file.sha256, content };
+          })
+          .sort((a, b) => a.path.localeCompare(b.path));
+    if (!row.deletedAt && isSourceOwnedSkill(row)) this.assertSourceBundle(row, files);
+    return { row, files };
   }
 
   private async requireStoredSkillSnapshot(rawSlug: string, engine: Engine): Promise<StoredSkillSnapshot> {
@@ -759,25 +655,5 @@ export class HostSkillsService {
       bundle_sha256: null,
     };
   }
-
-  private async recordLog(
-    hostId: number | null,
-    action: string,
-    details: Record<string, unknown>,
-  ): Promise<void> {
-    await persistAuditLog(this.db, {
-      hostId: hostId ?? null,
-      action,
-      details: JSON.stringify(details),
-      createdAt: nowIso(),
-      engine: null,
-    });
-  }
 }
 
-function safeHashEquals(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let mismatch = 0;
-  for (let i = 0; i < a.length; i++) mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return mismatch === 0;
-}

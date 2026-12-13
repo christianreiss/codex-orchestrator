@@ -9,9 +9,9 @@ export function startOwnedChatty(chatty: ChattyCoordinator, error: (error: unkno
     tables: ['chattyRuns', 'chattySessions', 'chattyActions', 'versions', 'adminUsers', 'adminSessions'],
     select: (s) => {
       const runs = s.table('chattyRuns').all(),
-        settings = chatty.store.owned!.settings(s),
+        settings = chatty.store.owned.settings(s),
         revision = JSON.stringify([runs, settings]);
-      const owned = chatty.store.owned!;
+      const owned = chatty.store.owned;
       const orphan = runs.some((r) => r.status === 'running' && (!r.claimId || !owned.claims.has(r.claimId)));
       const capacity =
         runs.filter((r) => r.status === 'running' && r.claimId && owned.claims.has(r.claimId)).length <

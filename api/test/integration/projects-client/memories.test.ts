@@ -6,14 +6,15 @@ import { sql } from 'drizzle-orm';
 import { HostProjectsService } from '../../../src/services/host-projects.js';
 import { ProjectsService } from '../../../src/services/projects.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 import type { Host } from '../../../src/db/schema.js';
 
 /**
  * The only tests that exercise project memories against real MySQL.
  *
  * Everything else in the unit suite runs on `db-fake`, which never issues a
- * query — so the raw `MATCH … AGAINST` search, the FULLTEXT index, the FK
- * cascade, and the event/seq SQL have no coverage there by construction. CI
+ * query — so the unique key, the column widths, the FULLTEXT index and the
+ * stored events have no coverage there by construction. CI
  * runs without a database, so these skip there; run them with:
  *
  *   npm run test:db          (TEST_USE_DB=1 + DB_* env)
@@ -54,6 +55,7 @@ const handle = await getTestDb();
 
 describe.skipIf(!handle)('project memories against a real database', () => {
   let db: TestDb;
+  let owner: SqlOwner;
   let svc: HostProjectsService;
   let hostA: Host;
   let hostB: Host;
@@ -84,32 +86,16 @@ describe.skipIf(!handle)('project memories against a real database', () => {
     hostA = hostRows.find((r) => r['fqdn'] === FQDN_A) as unknown as Host;
     hostB = hostRows.find((r) => r['fqdn'] === FQDN_B) as unknown as Host;
 
-    svc = new HostProjectsService(db);
+    owner = await sqlOwner(db);
+    svc = new HostProjectsService(owner.db);
     await svc.createProject({ slug: SLUG }, hostA);
     await svc.createProject({ slug: OTHER_SLUG }, hostA);
   });
 
   afterAll(async () => {
     await cleanup();
+    owner?.close();
     await handle?.pool.end();
-  });
-
-  // The migration guarantees the full-text index on any database, however the
-  // table got there. That matters because `drizzle-kit push` builds it from
-  // schema.ts, which can express neither FULLTEXT nor (for any coord_project_*
-  // table) foreign keys — so a push-built database reaches the migration with
-  // the table already present and the index missing, and `CREATE TABLE IF NOT
-  // EXISTS` alone would silently leave search degraded forever.
-  it('guarantees the FULLTEXT index exists after the migration runs', async () => {
-    const idx = rowsOf(
-      await exec(
-        `SELECT INDEX_NAME, INDEX_TYPE FROM information_schema.STATISTICS
-          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'coord_project_memories'
-            AND INDEX_NAME = 'idx_coord_project_memories_search'`,
-      ),
-    );
-    expect(idx).toHaveLength(2); // one row per indexed column: content, tags_text
-    expect(idx[0]!['INDEX_TYPE']).toBe('FULLTEXT');
   });
 
   it('is idempotent — re-running the migration changes nothing', async () => {
@@ -148,12 +134,12 @@ describe.skipIf(!handle)('project memories against a real database', () => {
   it('serializes competing exact replacements and attributes the winning memory event', async () => {
     const key = 'exact-replace';
     await svc.upsertMemory(SLUG, { key, content: 'Initial content', tags: ['test'], metadata: { original: true } }, hostA);
-    const before = await svc.getMemory(SLUG, key, hostA);
+    const before = await svc.getMemory(SLUG, key);
     const replace = (new_text: string) => svc.replaceMemory(SLUG, {
       key, old_text: 'Initial', new_text, expected_sha256: before.memory!.sha256,
     }, hostB);
     const [a, b] = await Promise.allSettled([replace('First'), replace('Second')]);
-    const saved = (await svc.getMemory(SLUG, key, hostA)).memory!;
+    const saved = (await svc.getMemory(SLUG, key)).memory!;
     expect([a, b].filter(outcome => outcome.status === 'fulfilled')).toHaveLength(1);
     expect([a, b].find(outcome => outcome.status === 'rejected')?.reason).toMatchObject({ code: 'project_memory_conflict' });
     expect(saved).toMatchObject({ tags: ['test'], metadata: { original: true }, source_host_id: hostB.id });
@@ -166,7 +152,7 @@ describe.skipIf(!handle)('project memories against a real database', () => {
     ]);
   });
 
-  it('returns scored full-text matches without leaking across projects', async () => {
+  it('returns scored matches without leaking across projects', async () => {
     await svc.upsertMemory(SLUG, {
       key: 'deploy.crane',
       content: 'crane deploys are manual via FQDN because the workflow targets the wrong directory',
@@ -177,22 +163,20 @@ describe.skipIf(!handle)('project memories against a real database', () => {
       content: 'crane deploys mentioned in a different project entirely',
     }, hostA);
 
-    const hit = (await svc.searchMemories(SLUG, { query: 'crane deploys manual' }, hostA)) as {
+    const hit = (await svc.searchMemories(SLUG, { query: 'crane deploys manual' })) as {
       count: number;
-      degraded: boolean;
       matches: Array<{ key: string; score?: number | null }>;
     };
 
-    expect(hit.degraded).toBe(false);
     expect(hit.matches.map((m) => m.key)).toEqual(['deploy.crane']);
     expect(typeof hit.matches[0]!.score).toBe('number');
   });
 
-  it('AND-filters full-text matches by tag', async () => {
+  it('AND-filters matches by tag', async () => {
     await svc.upsertMemory(SLUG, { key: 'tagged.both', content: 'shared vocabulary token alpha', tags: ['ops', 'deploy'] }, hostA);
     await svc.upsertMemory(SLUG, { key: 'tagged.one', content: 'shared vocabulary token alpha', tags: ['ops'] }, hostA);
 
-    const both = (await svc.searchMemories(SLUG, { query: 'vocabulary alpha', tags: ['ops', 'deploy'] }, hostA)) as {
+    const both = (await svc.searchMemories(SLUG, { query: 'vocabulary alpha', tags: ['ops', 'deploy'] })) as {
       matches: Array<{ key: string }>;
     };
 
@@ -202,7 +186,7 @@ describe.skipIf(!handle)('project memories against a real database', () => {
   it('makes one host\'s memory visible to another, with attribution', async () => {
     await svc.upsertMemory(SLUG, { key: 'cross.host', content: 'written by host A' }, hostA);
 
-    const seen = (await svc.getMemory(SLUG, 'cross.host', hostB)) as {
+    const seen = (await svc.getMemory(SLUG, 'cross.host')) as {
       status: string;
       memory: { source_host_id: number } | null;
     };
@@ -250,26 +234,8 @@ describe.skipIf(!handle)('project memories against a real database', () => {
     const res = (await svc.upsertMemory(SLUG, { key: longKey, content: 'long key body' }, hostA)) as { status: string };
     expect(res.status).toBe('created');
 
-    const got = (await svc.getMemory(SLUG, longKey, hostA)) as { status: string };
+    const got = (await svc.getMemory(SLUG, longKey)) as { status: string };
     expect(got.status).toBe('found');
-  });
-
-  it('degrades to a substring scan when the FULLTEXT index is missing, then recovers', async () => {
-    await svc.upsertMemory(SLUG, { key: 'degrade.me', content: 'zqxjv distinctive marker' }, hostA);
-    await exec('ALTER TABLE coord_project_memories DROP INDEX idx_coord_project_memories_search');
-    try {
-      const out = (await svc.searchMemories(SLUG, { query: 'zqxjv' }, hostA)) as {
-        degraded: boolean;
-        matches: Array<{ key: string }>;
-      };
-      expect(out.degraded).toBe(true);
-      expect(out.matches.map((m) => m.key)).toContain('degrade.me');
-    } finally {
-      await exec('ALTER TABLE coord_project_memories ADD FULLTEXT INDEX idx_coord_project_memories_search (content, tags_text)');
-    }
-
-    const recovered = (await svc.searchMemories(SLUG, { query: 'zqxjv' }, hostA)) as { degraded: boolean };
-    expect(recovered.degraded).toBe(false);
   });
 
   // Deliberately drives ProjectsService.deleteBySlug rather than a raw DELETE:
@@ -285,7 +251,7 @@ describe.skipIf(!handle)('project memories against a real database', () => {
     const before = rowsOf(await exec(`SELECT COUNT(*) AS c FROM coord_project_memories WHERE project_id = ${projectId}`));
     expect(Number(before[0]!['c'])).toBe(1);
 
-    await new ProjectsService(db).deleteBySlug(doomed);
+    await new ProjectsService(owner.db).deleteBySlug(doomed);
 
     const after = rowsOf(await exec(`SELECT COUNT(*) AS c FROM coord_project_memories WHERE project_id = ${projectId}`));
     expect(Number(after[0]!['c'])).toBe(0);

@@ -1,7 +1,5 @@
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
-import { and, eq } from 'drizzle-orm';
 import type { RouteContext } from '../../routes/index.js';
-import { authPayloads, providerAccounts } from '../../db/schema.js';
 import { ApiError, ServiceUnavailableError } from '../../http/errors.js';
 import { readFleetEngineState, assertFleetEngineEnabledForAdmin } from '../engine-switch.js';
 import { createGatewayBackends } from '../gateway-backends.js';
@@ -18,7 +16,7 @@ import {
   type ChattySettings,
 } from './contracts.js';
 import type { Engine } from '../../util/engine.js';
-import { accessExpired, accountOverHardLimit, acquireServerAccount, type ServerAccountLease } from '../server-account-lease.js';
+import { accountOverHardLimit, acquireServerAccount, type ServerAccountLease } from '../server-account-lease.js';
 
 export interface EngineAvailability {
   engine: Engine;
@@ -66,12 +64,8 @@ export class ChattyInference {
   async availability(settings: ChattySettings): Promise<EngineAvailability[]> {
     const flags = await readFleetEngineState(this.ctx.db);
     const owner = ownerRuntimeFor(this.ctx.db);
-    const snapshot = owner?.state.snapshot();
-    const candidates = snapshot ? snapshot.table('providerAccounts').all().filter(a => a.state === 'enabled' && a.payloadId !== null && snapshot.table('authPayloads').get(a.payloadId)?.verificationState === 'verified').map(a => ({id:a.id, engine:a.engine})) : await this.ctx.db
-      .select({ id: providerAccounts.id, engine: providerAccounts.engine })
-      .from(providerAccounts)
-      .innerJoin(authPayloads, eq(authPayloads.id, providerAccounts.payloadId))
-      .where(and(eq(providerAccounts.state, 'enabled'), eq(authPayloads.verificationState, 'verified')));
+    const snapshot = owner.state.snapshot();
+    const candidates = snapshot.table('providerAccounts').all().filter(a => a.state === 'enabled' && a.payloadId !== null && snapshot.table('authPayloads').get(a.payloadId)?.verificationState === 'verified').map(a => ({id:a.id, engine:a.engine}));
     let runner: string[] = [];
     try {
       if (settings.enabled && candidates.length) runner = await this.runnerEngines();
@@ -83,19 +77,11 @@ export class ChattyInference {
     const eligible = new Set<Engine>();
     const authenticated = new Set<Engine>();
     const expired = new Set<Engine>();
-    const validation = createRunnerValidationService({ db: this.ctx.db, keyring: this.ctx.keyring });
     for (const a of candidates) {
-      if (snapshot) {
-        const account = snapshot.table('providerAccounts').get(a.id);
-        const canonical = account?.payloadId ? snapshot.table('authPayloads').get(account.payloadId) : undefined;
-        if (!canonical?.credentialKind || (canonical.credentialKind !== 'api_key' && !canonical.accessExpiresAt)) continue;
-        if (canonical.accessExpiresAt && Date.parse(canonical.accessExpiresAt) <= Date.now()) { expired.add(a.engine as Engine); continue; }
-      } else {
-        const canonical = await validation.resolveCanonicalPayload(a.engine as Engine, a.id);
-        const auth = canonical && validation.canonicalAuthFromPayload(canonical);
-        if (!auth) continue;
-        if (accessExpired(auth, a.engine as Engine)) { expired.add(a.engine as Engine); continue; }
-      }
+      const account = snapshot.table('providerAccounts').get(a.id);
+      const canonical = account?.payloadId ? snapshot.table('authPayloads').get(account.payloadId) : undefined;
+      if (!canonical?.credentialKind || (canonical.credentialKind !== 'api_key' && !canonical.accessExpiresAt)) continue;
+      if (canonical.accessExpiresAt && Date.parse(canonical.accessExpiresAt) <= Date.now()) { expired.add(a.engine as Engine); continue; }
       authenticated.add(a.engine as Engine);
       if (!(await accountOverHardLimit(this.ctx.db, accounts, a.engine as Engine, a.id, limits))) eligible.add(a.engine as Engine);
     }

@@ -7,14 +7,12 @@ import {
   OpenAiKeyService,
   OPENAI_KEY_PREFIX,
 } from '../../../src/services/openai-keys.js';
-import { Keyring } from '../../../src/security/keyring.js';
-import { sha256 } from '../../../src/security/hash.js';
 import {
   resolveRequestedModel,
-  buildModelList,
   UnsupportedModelError,
   OPENAI_DEFAULT_MODEL,
 } from '../../../src/services/openai-models.js';
+import { createGatewayBackends } from '../../../src/services/gateway-backends.js';
 import {
   normalizeChatMessages,
   normalizeResponsesInput,
@@ -26,6 +24,8 @@ import {
   formatSseFrame,
   SSE_DONE,
 } from '../../../src/services/stream/openai-sse.js';
+import { createDbFake } from '../../helpers/db-fake.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 beforeAll(async () => {
   await sodium.ready;
@@ -132,10 +132,9 @@ describe('openai-models', () => {
     expect(() => resolveRequestedModel('nope-1.0')).toThrow(UnsupportedModelError);
   });
 
-  it('builds an OpenAI-shape model list', () => {
-    const list = buildModelList(['gpt-5.6-terra']); // duplicate should dedupe
-    expect(list.object).toBe('list');
-    expect(list.data.map((m) => m.id)).toEqual([
+  it('lists the Codex gateway models in the OpenAI shape', async () => {
+    const list = await createGatewayBackends({ db: createDbFake() as never, env: {} as never, keyring: {} as never }).get('codex').models.catalog();
+    expect(list.map((m) => m.id)).toEqual([
       'gpt-6.2-sol',
       'gpt-6.1-sol',
       'gpt-6.1-terra',
@@ -146,14 +145,11 @@ describe('openai-models', () => {
       'gpt-6-luna',
       'gpt-5.6-luna',
     ]);
-    for (const m of list.data) {
+    for (const m of list) {
       expect(m).toMatchObject({ object: 'model', owned_by: 'codex-orchestrator' });
       expect(typeof m.id).toBe('string');
       expect(typeof m.created).toBe('number');
     }
-    // Dedup check
-    const ids = list.data.map((m) => m.id);
-    expect(new Set(ids).size).toBe(ids.length);
   });
 });
 
@@ -305,15 +301,6 @@ describe('openai SSE helpers', () => {
 });
 
 describe('OpenAiKeyService.issue (key generation contract)', () => {
-  let keyring: Keyring;
-
-  beforeAll(() => {
-    const keyB64 = sodium.to_base64(randomBytes(32), sodium.base64_variants.ORIGINAL);
-    keyring = Keyring.fromEnv({
-      ENCRYPTION_ACTIVE_KEY: keyB64,
-    } as never);
-  });
-
   it('produces keys with the sk-cdx- prefix and a sha256 hash that matches', async () => {
     // We build the key ourselves to validate the contract since the in-fake
     // service needs Drizzle predicates we can't mock perfectly.
@@ -321,7 +308,7 @@ describe('OpenAiKeyService.issue (key generation contract)', () => {
     const key = `${OPENAI_KEY_PREFIX}${raw}`;
     expect(key.startsWith('sk-cdx-')).toBe(true);
     expect(key.length).toBe(OPENAI_KEY_PREFIX.length + 64);
-    expect(sha256(key)).toMatch(/^[a-f0-9]{64}$/);
+    expect(sha256Hex(key)).toMatch(/^[a-f0-9]{64}$/);
   });
 
   it('uses a 16-char prefix on stored records', () => {
@@ -334,7 +321,6 @@ describe('OpenAiKeyService.issue (key generation contract)', () => {
   it('service constructor accepts the right deps shape', () => {
     const svc = new OpenAiKeyService({
       db: makeFakeDb() as never,
-      keyring,
     });
     expect(svc).toBeInstanceOf(OpenAiKeyService);
   });

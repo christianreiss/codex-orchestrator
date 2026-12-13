@@ -7,58 +7,29 @@
  * credential where the container (and only it) can read it. Idempotent; it
  * never rotates an existing key, because the container's signed configs and
  * native transcripts live on in its volume.
+ *
+ * Runs before the owner reads its state, so it writes plain rows.
  */
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import type { Env } from '../env.js';
 import type { Keyring } from '../security/keyring.js';
-import { hostDaemons, hostSpawns, hosts, versions, type Host } from '../db/schema.js';
+import { hostDaemons, hosts, versions, type Host } from '../db/schema.js';
 import { decryptOrNull, encrypt } from '../security/secret-box.js';
-import { sha256 } from '../security/hash.js';
 import { nowIso } from '../util/timestamp.js';
 import { ENGINES } from '../util/engine.js';
-import { readDestroyRequests } from '../services/engine-destroy.js';
+import { destroyRequestsFrom, ENGINE_DESTROY_FLAGS } from '../services/engine-destroy.js';
 import { ADVISOR_FQDN, ADVISOR_ROLE } from '../services/internal-hosts.js';
-import { HostDaemonService } from '../services/host-daemon/service.js';
 import { daemonSettingsSchema } from '../services/host-daemon/policy.js';
-
-/** v1 stored the operator-picked advisor host here; adopted once, then removed. */
-const LEGACY_ADVISOR_SETTINGS_KEY = 'advisor_settings';
+import { sha256Hex } from '../security/hash.js';
 
 export interface AdvisorHostBootstrapResult {
-  status: 'created' | 'adopted' | 'present';
+  status: 'created' | 'present';
   host_id: number;
   bootstrap: 'written' | 'unchanged' | 'skipped' | 'unwritable';
-}
-
-async function adoptLegacy(db: Database): Promise<Host | null> {
-  const [row] = await db.select().from(versions).where(eq(versions.name, LEGACY_ADVISOR_SETTINGS_KEY)).limit(1);
-  if (!row?.version) return null;
-  let hostId: unknown;
-  try {
-    hostId = (JSON.parse(row.version) as { host_id?: unknown }).host_id;
-  } catch {
-    hostId = null;
-  }
-  const [host] = typeof hostId === 'number'
-    ? await db.select().from(hosts).where(eq(hosts.id, hostId)).limit(1)
-    : [];
-  await db.transaction(async (tx) => {
-    if (host) {
-      await tx
-        .update(hosts)
-        .set({ internalRole: ADVISOR_ROLE, fqdn: ADVISOR_FQDN, updatedAt: nowIso() })
-        .where(eq(hosts.id, host.id));
-      await tx.delete(hostSpawns).where(eq(hostSpawns.targetHostId, host.id));
-    }
-    await tx.delete(versions).where(eq(versions.name, LEGACY_ADVISOR_SETTINGS_KEY));
-  });
-  if (!host) return null;
-  const [adopted] = await db.select().from(hosts).where(eq(hosts.id, host.id)).limit(1);
-  return adopted ?? null;
 }
 
 /**
@@ -67,14 +38,16 @@ async function adoptLegacy(db: Database): Promise<Host | null> {
  * unassigned it. Cancelling the request restores it on the following boot.
  */
 export async function advisorHostEngines(db: Pick<Database, 'select'>): Promise<string> {
-  const destroyed = new Set((await readDestroyRequests(db).catch(() => [])).map((r) => r.engine));
+  const rows = await db.select().from(versions).where(inArray(versions.name, Object.values(ENGINE_DESTROY_FLAGS)));
+  const values = new Map(rows.map((row) => [row.name, row.version]));
+  const destroyed = new Set(destroyRequestsFrom((name) => values.get(name)).map((request) => request.engine));
   const engines = ENGINES.filter((engine) => !destroyed.has(engine));
   return (engines.length ? engines : ENGINES).join(',');
 }
 
 async function create(db: Database, keyring: Keyring, engines: string): Promise<Host> {
   const apiKey = `sk-codex-${randomBytes(32).toString('hex')}`;
-  const apiKeyHash = sha256(apiKey);
+  const apiKeyHash = sha256Hex(apiKey);
   const now = nowIso();
   await db.insert(hosts).values({
     fqdn: ADVISOR_FQDN,
@@ -121,14 +94,8 @@ export async function ensureAdvisorHost(db: Database, env: Env, keyring: Keyring
   const engines = await advisorHostEngines(db);
   let [host] = await db.select().from(hosts).where(eq(hosts.internalRole, ADVISOR_ROLE)).limit(1);
   if (!host) {
-    const adopted = await adoptLegacy(db);
-    if (adopted) {
-      host = adopted;
-      status = 'adopted';
-    } else {
-      host = await create(db, keyring, engines);
-      status = 'created';
-    }
+    host = await create(db, keyring, engines);
+    status = 'created';
   }
   if (host.status !== 'active' || host.fqdn !== ADVISOR_FQDN || host.secure !== 1 || host.engines !== engines) {
     // Every engine that is not being destroyed, so callers may pick any the fleet has enabled.
@@ -156,10 +123,13 @@ export async function ensureAdvisorHost(db: Database, env: Env, keyring: Keyring
     current.idle_minutes !== wanted.idle_minutes ||
     current.lifetime_minutes
   ) {
-    await new HostDaemonService({ db, env, keyring }).configure(
-      host!.id,
-      daemonSettingsSchema.parse({ ...wanted, lifetime_minutes: null, question_minutes: current?.question_minutes ?? 1440 }),
-    );
+    const at = nowIso();
+    const values = {
+      settings: daemonSettingsSchema.parse({ ...current, ...wanted, lifetime_minutes: null, question_minutes: current?.question_minutes ?? 1440 }),
+      updatedAt: at,
+      enabledAt: current?.enabled ? daemon!.enabledAt : at,
+    };
+    await db.insert(hostDaemons).values({ hostId: host!.id, ...values }).onDuplicateKeyUpdate({ set: values });
   }
   return { status, host_id: host!.id, bootstrap: await writeBootstrap(env, host!, keyring) };
 }

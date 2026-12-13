@@ -26,7 +26,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/grok"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/residency"
+	"golang.org/x/net/websocket"
 )
 
 var daemonExecutable = os.Executable
@@ -45,7 +45,7 @@ func ReconcileConfiguredHostDaemon(cfg *config.Config, output io.Writer) {
 }
 
 func hostDaemonApplies(cfg *config.Config) bool {
-	return runtime.GOOS == "linux" && cfg != nil && (cfg.AgentMessaging.Enabled || cfg.Orchestrator.CommunicatorRuntimeProtocol == residency.Protocol) && !cfg.EngineSuspended(cfg.Engine) && cfg.SourcePath() != "" && os.Getenv("CXX_DAEMON_OPERATION_ID") == "" && os.Getenv("CXX_AGENT_MESSAGING_MESSAGE_ID") == ""
+	return runtime.GOOS == "linux" && cfg != nil && cfg.AgentMessaging.Enabled && !cfg.EngineSuspended(cfg.Engine) && cfg.SourcePath() != "" && os.Getenv("CXX_DAEMON_OPERATION_ID") == "" && os.Getenv("CXX_AGENT_MESSAGING_MESSAGE_ID") == ""
 }
 
 // HostDaemonStatus is the boot-card view of one reconcile pass. Shown is false
@@ -79,12 +79,11 @@ func ReconcileConfiguredHostDaemonStatus(cfg *config.Config) HostDaemonStatus {
 }
 
 type daemonSettings struct {
-	Enabled            bool   `json:"enabled"`
-	ResidentEnabled    bool   `json:"resident_enabled"`
-	ExecutionRequested bool   `json:"execution_requested"`
-	ExpiresAt          string `json:"expires_at"`
-	Username           string `json:"username"`
-	MaxParallel        int    `json:"max_parallel"`
+	Enabled         bool   `json:"enabled"`
+	ResidentEnabled bool   `json:"resident_enabled"`
+	ExpiresAt       string `json:"expires_at"`
+	Username        string `json:"username"`
+	MaxParallel     int    `json:"max_parallel"`
 }
 type daemonOperation struct {
 	ID         string `json:"operation_id"`
@@ -127,7 +126,7 @@ type daemonRejection struct{ message string }
 func (e *daemonRejection) Error() string { return e.message }
 
 type daemonConnection struct {
-	ws      residency.DaemonStream
+	ws      *websocket.Conn
 	mu      sync.Mutex
 	pending map[string]chan daemonFrame
 	done    chan struct{}
@@ -140,7 +139,7 @@ func (c *daemonConnection) rpc(ctx context.Context, kind string, payload any, ou
 	c.pending[id] = ch
 	c.mu.Unlock()
 	defer func() { c.mu.Lock(); delete(c.pending, id); c.mu.Unlock() }()
-	if err := c.ws.Send(map[string]any{"id": id, "type": kind, "payload": payload}); err != nil {
+	if err := websocket.JSON.Send(c.ws, map[string]any{"id": id, "type": kind, "payload": payload}); err != nil {
 		return err
 	}
 	answer := func(result daemonFrame) error {
@@ -170,17 +169,6 @@ func (c *daemonConnection) rpc(ctx context.Context, kind string, payload any, ou
 	}
 }
 
-// helloRejectsCapability reports a server-side rejection naming the
-// permission_mode_version hello field (a server older than cxx 0.9.146).
-func helloRejectsCapability(err error) bool {
-	var rejection *daemonRejection
-	return errors.As(err, &rejection) && strings.Contains(rejection.message, "permission_mode_version")
-}
-
-// daemonVersion is the running binary's version, for the resident update's
-// no-downgrade check.
-var daemonVersion string
-
 // RunDaemonCommand controls only the explicitly enabled host execution service.
 func RunDaemonCommand(args []string, stdout, stderr io.Writer, version string) int {
 	if clihelp.Requested(args) {
@@ -195,7 +183,6 @@ func RunDaemonCommand(args []string, stdout, stderr io.Writer, version string) i
 		fmt.Fprintln(stderr, "usage: cxx daemon install|status|start|stop|uninstall|run")
 		return 2
 	}
-	daemonVersion = version
 	var err error
 	if args[0] == "reconcile" {
 		err = ReconcileHostDaemon(stdout, stderr)
@@ -212,25 +199,7 @@ func RunDaemonCommand(args []string, stdout, stderr io.Writer, version string) i
 }
 
 func daemonConfig(ctx context.Context) (map[string]*config.Config, *relayClient, daemonSettings, error) {
-	return daemonConfigWithController(ctx, nil)
-}
-
-// loadDaemonConfigs returns the host's signed configs and the one that names the
-// host and its server.
-func loadDaemonConfigs() (map[string]*config.Config, *config.Config, error) {
 	configs, seed, err := workerLoadConfigs()
-	if seed == nil && err == nil && residentConfigurationEnabled() {
-		return loadResidentConfigs()
-	}
-	return configs, seed, err
-}
-
-func daemonConfigWithController(ctx context.Context, controller *ResidentController) (map[string]*config.Config, *relayClient, daemonSettings, error) {
-	load := loadDaemonConfigs
-	if controller != nil {
-		load = workerLoadConfigs
-	}
-	configs, seed, err := load()
 	if err != nil {
 		return nil, nil, daemonSettings{}, err
 	}
@@ -241,7 +210,6 @@ func daemonConfigWithController(ctx context.Context, controller *ResidentControl
 	if err != nil {
 		return nil, nil, daemonSettings{}, err
 	}
-	controller.wrapClient(client)
 	var settings daemonSettings
 	err = doJSON(ctx, client.http, client.baseURL, http.MethodGet, "/host/daemon/config", nil, map[string]string{"X-API-Key": client.apiKey}, &settings)
 	if err == nil {
@@ -262,7 +230,7 @@ func ReconcileHostDaemon(stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if !residentRequested(settings, residentConfigurationEnabled()) {
+	if !settings.Enabled {
 		return nil
 	} // the connected service drains itself
 	if os.Geteuid() != 0 {
@@ -287,8 +255,8 @@ func unprivilegedDaemonPending(unitPath string) error {
 }
 
 func daemonBinaryPending(wrapper, installed string) error {
-	candidate, candidateErr := residency.DigestFile(wrapper)
-	current, currentErr := residency.DigestFile(installed)
+	candidate, candidateErr := fileSHA256(wrapper)
+	current, currentErr := fileSHA256(installed)
 	if candidateErr != nil || currentErr != nil {
 		return errors.New("daemon update unverified: run 'sudo cxx daemon install' to reconcile the system service")
 	}
@@ -308,8 +276,6 @@ func daemonService(action string, stdout, stderr io.Writer) error {
 	switch action {
 	case "start", "stop":
 		return runServiceProcess(stdout, stderr, "systemctl", action, "cxx-daemon.service")
-	case "apply-update":
-		return applyResidentUpdate(daemonVersion, stdout, stderr)
 	case "uninstall":
 		if err := runServiceProcess(stdout, stderr, "systemctl", "disable", "--now", "cxx-daemon.service"); err != nil {
 			return err
@@ -319,14 +285,11 @@ func daemonService(action string, stdout, stderr io.Writer) error {
 		}
 		return runServiceProcess(stdout, stderr, "systemctl", "daemon-reload")
 	case "install":
-		configs, client, settings, err := daemonConfig(context.Background())
+		configs, _, settings, err := daemonConfig(context.Background())
 		if err != nil {
 			return err
 		}
-		if !residentRequested(settings, residentConfigurationEnabled()) {
-			if settings.ResidentEnabled || settings.ExecutionRequested {
-				return errors.New("resident service requires signed runtime support; migration remains pending")
-			}
+		if !settings.Enabled {
 			return errors.New("enable the host daemon in the WebUI first")
 		}
 		account, err := user.Lookup(settings.Username)
@@ -364,80 +327,6 @@ func daemonService(action string, stdout, stderr io.Writer) error {
 			return fmt.Errorf("daemon user %s has no enrolled engine config under %s", settings.Username, account.HomeDir)
 		}
 		unit := hostDaemonUnit(settings.Username, account.HomeDir, env.String(), installed)
-		if residentConfigurationEnabled() {
-			unit = strings.Replace(unit, " daemon run\n", " communicator run\n", 1)
-			unit = strings.Replace(unit, "KillMode=control-group\n", "KillMode=process\n", 1)
-		}
-		if residentConfigurationEnabled() {
-			// Installed before any migration branch so every resident install,
-			// fresh or migrated, can receive unprivileged update handoffs.
-			handoffEnv := "Environment=" + systemdQuote("HOME="+account.HomeDir) + "\n" + env.String()
-			if err := installResidentUpdateHandoff(account, handoffEnv, installed, stdout, stderr); err != nil {
-				return fmt.Errorf("resident update handoff: %w", err)
-			}
-		}
-		oldUnit, _ := os.ReadFile(daemonUnitPath)
-		runtimeTransition := residentConfigurationEnabled() || strings.Contains(string(oldUnit), " communicator run\n")
-		if runtimeTransition && strings.Contains(string(oldUnit), "XDG_RUNTIME_DIR=") {
-			return errors.New("resident migration pending: preserve the explicit systemd runtime namespace before changing this unit")
-		}
-		if runtimeTransition {
-			pid, err := serviceMainPID()
-			if err != nil {
-				return err
-			}
-			if pid > 0 {
-				actual, err := residency.DigestFile(fmt.Sprintf("/proc/%d/exe", pid))
-				if err != nil {
-					return err
-				}
-				candidate, err := residency.DigestFile(exe)
-				if err != nil {
-					return err
-				}
-				changed = changed || actual != candidate
-			}
-		}
-
-		journal, journalErr := residency.ReadJournal(filepath.Join(filepath.Dir(installed), "migration", "transition.json"))
-		pending := journalErr == nil && journal.Phase != residency.Reopened
-		if runtimeTransition && journalErr != nil && !errors.Is(journalErr, os.ErrNotExist) {
-			return journalErr
-		}
-		if runtimeTransition && (changed || string(oldUnit) != unit || pending) {
-			pid, err := serviceMainPID()
-			if err != nil {
-				return err
-			}
-			if pid != 0 || pending {
-				return migrateResidentService(configs, client, settings, account, installed, unit, stdout, stderr)
-			}
-			if err := guardResidentReplacement(); err != nil {
-				return err
-			}
-			digest, err := residency.DigestFile(exe)
-			if err != nil {
-				return err
-			}
-			stageDir := filepath.Join(filepath.Dir(installed), "staged")
-			staged, err := residency.StageBinary(exe, stageDir, digest)
-			if err != nil {
-				return err
-			}
-			body, err = os.ReadFile(staged)
-			if err != nil {
-				return err
-			}
-			if len(old) > 0 {
-				previous, err := residency.DigestFile(installed)
-				if err != nil {
-					return err
-				}
-				if _, err := residency.StageBinary(installed, stageDir, previous); err != nil {
-					return err
-				}
-			}
-		}
 		if changed {
 			if err := replaceServiceBinary(installed, body); err != nil {
 				return err
@@ -498,10 +387,6 @@ func saveDaemonJournal(dir string, j daemonJournal) error {
 }
 
 func runHostDaemon(parent context.Context, version string, stdout, stderr io.Writer) error {
-	return runHostExecution(parent, version, stdout, stderr, nil)
-}
-
-func runHostExecution(parent context.Context, version string, stdout, stderr io.Writer, controller *ResidentController) error {
 	ctx, cancel := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	dir, err := daemonStateDir()
@@ -526,13 +411,6 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 	active := map[string]context.CancelFunc{}
 	var activeMu sync.Mutex
 	var workers sync.WaitGroup
-	controller.bindSnapshot(func() (residency.Workload, error) {
-		activeMu.Lock()
-		count := len(active)
-		activeMu.Unlock()
-		receipts, err := verifiedPendingReceipts(dir)
-		return residency.Workload{Accepted: count, Children: count, Receipts: receipts}, err
-	})
 	defer func() {
 		cancel()
 		activeMu.Lock()
@@ -545,7 +423,7 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 	workers.Add(1)
 	go func() {
 		defer workers.Done()
-		runDaemonPeersControlled(ctx, version, &activeMu, active, stderr, controller)
+		runDaemonPeers(ctx, version, &activeMu, active, stderr)
 	}()
 	var connectionMu sync.Mutex
 	var connection *daemonConnection
@@ -562,7 +440,6 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 	}
 	reconnect := backoff.New(relayRetryFirst, relayRetryMax)
 	retry := func(err error) bool { return reconnectWait(ctx, reconnect.Next(retryHint(err))) }
-	connectionOwned := false
 	for ctx.Err() == nil {
 		activeMu.Lock()
 		noActiveWork := len(active) == 0
@@ -570,7 +447,7 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 		if daemonLocalExpired() && noActiveWork && len(pendingDaemonReceipts(dir)) == 0 {
 			return nil
 		}
-		configs, client, settings, err := daemonConfigWithController(ctx, controller)
+		configs, client, settings, err := daemonConfig(ctx)
 		if err != nil {
 			fmt.Fprintln(stderr, "daemon configuration unavailable:", err)
 			if !retry(err) {
@@ -588,7 +465,7 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 		if settings.Username != currentUserName() {
 			return errors.New("configured daemon user differs from current user")
 		}
-		ws, err := controller.openDaemon(ctx, client)
+		ws, err := dialDaemonConnection(ctx, client)
 		if err != nil {
 			fmt.Fprintln(stderr, "daemon connection unavailable:", err)
 			if !retry(err) {
@@ -596,6 +473,7 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 			}
 			continue
 		}
+		ws.MaxPayloadBytes = 2 * 1024 * 1024
 		c := &daemonConnection{ws: ws, pending: map[string]chan daemonFrame{}, done: make(chan struct{})}
 		connectionMu.Lock()
 		connection = c
@@ -605,7 +483,7 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 			defer close(c.done)
 			for {
 				var frame daemonFrame
-				if ws.Receive(&frame) != nil {
+				if websocket.JSON.Receive(ws, &frame) != nil {
 					return
 				}
 				if frame.Type == "operation" {
@@ -631,14 +509,7 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 		var hello struct {
 			Settings daemonSettings `json:"settings"`
 		}
-		helloBody := map[string]any{"instance_id": instance, "username": settings.Username, "version": version, "engines": engines, "error": nil, "permission_mode_version": daemonPermissionModeVersion}
-		err = c.rpc(ctx, "hello", helloBody, &hello)
-		if helloRejectsCapability(err) {
-			// A server older than this wrapper rejects the unknown capability
-			// (strict hello schema); register without it rather than go offline.
-			delete(helloBody, "permission_mode_version")
-			err = c.rpc(ctx, "hello", helloBody, &hello)
-		}
+		err = c.rpc(ctx, "hello", map[string]any{"instance_id": instance, "username": settings.Username, "version": version, "engines": engines, "error": nil, "permission_mode_version": daemonPermissionModeVersion}, &hello)
 		if err != nil {
 			fmt.Fprintln(stderr, "daemon registration rejected:", err)
 			ws.Close()
@@ -682,15 +553,14 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 			complete(j)
 		}
 		state, stateErr := communicator.DialState(ctx, client.baseURL, communicator.StateScope{Topic: "daemon", NativeInstanceID: instance}, communicator.StateAuth{})
-		if stateErr != nil && (connectionOwned || communicator.StateRequired(client.baseURL)) {
+		// Without a communicator the loop below sends heartbeats instead.
+		if stateErr != nil && communicator.StateRequired(client.baseURL) {
+			fmt.Fprintln(stderr, "daemon state connection unavailable:", stateErr)
 			ws.Close()
 			if !retry(stateErr) {
 				break
 			}
 			continue
-		}
-		if state != nil {
-			connectionOwned = true
 		}
 		stateRevision := ""
 		stateConfigRevision := ""
@@ -784,25 +654,18 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 				if daemonLocalExpired() || !settings.Enabled {
 					continue
 				}
-				finish, allowed := controller.permit()
-				if !allowed {
-					continue
-				}
 				activeMu.Lock()
 				_, running := active[op.Session]
 				activeMu.Unlock()
 				if running {
-					finish()
 					continue
 				}
 				if _, err := os.Stat(filepath.Join(dir, op.ID+".json")); err == nil {
-					finish()
 					continue
 				}
 				j := daemonJournal{Operation: op}
 				if err := saveDaemonJournal(dir, j); err != nil {
 					fmt.Fprintln(stderr, "daemon journal:", err)
-					finish()
 					continue
 				}
 				if err := c.rpc(ctx, "accept", map[string]any{"operation_id": op.ID, "claim_id": op.Claim}, nil); err != nil {
@@ -812,7 +675,6 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 					} else {
 						_ = ws.Close()
 					}
-					finish()
 					continue
 				}
 				runCtx, stop := context.WithCancel(ctx)
@@ -822,7 +684,6 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 				workers.Add(1)
 				go func() {
 					defer workers.Done()
-					defer finish()
 					result := runDaemonOperation(runCtx, op)
 					j.Result = &result
 					if err := saveDaemonJournal(dir, j); err != nil {
@@ -845,7 +706,7 @@ func runHostExecution(parent context.Context, version string, stdout, stderr io.
 					settings.Enabled = false
 				}
 				if state == nil {
-					if refreshed, _, _, e := daemonConfigWithController(ctx, controller); e == nil {
+					if refreshed, _, _, e := daemonConfig(ctx); e == nil {
 						configs = refreshed
 						engines = daemonReadyEngines(configs)
 					}

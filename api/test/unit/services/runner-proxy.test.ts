@@ -1,7 +1,4 @@
 import { describe, it, expect, vi } from 'vitest';
-import type { SQL } from 'drizzle-orm';
-import { MySqlDialect } from 'drizzle-orm/mysql-core';
-import type { Database } from '../../../src/db/client.js';
 import { authSeedTokens } from '../../../src/db/schema.js';
 import { createSeedTokenStore } from '../../../src/services/runner-proxy.js';
 import { ValidationError } from '../../../src/http/errors.js';
@@ -15,7 +12,9 @@ import {
   readyRunnerEnv,
   recordingSeedTokens,
 } from '../../helpers/runner-proxy-factory.js';
+import { memoryOwner, persisted } from '../../helpers/memory-owner.js';
 import type { Env } from '../../../src/env.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 function statusFromVersions(entries: Record<string, string>) {
   const svc = makeRunnerProxy(readyRunnerEnv(), {
@@ -389,7 +388,6 @@ describe('RunnerProxyService.seedCommand', () => {
     const res = await svc.seedCommand({});
 
     expect(seedTokens.issued).toHaveLength(1);
-    expect(seedTokens.purged).toHaveLength(1);
     const issued = seedTokens.issued[0]!;
     expect(issued.engine).toBe('codex');
     expect(res.command).toBe(
@@ -443,44 +441,42 @@ describe('Runner login expiry metadata', () => {
 
 describe('Renewal seed persistence', () => {
   it.each(['codex', 'claude'] as const)('persists the %s grant before returning its renewal command', async (engine) => {
-    const writes: Record<string, unknown>[] = [];
-    const cleanup: SQL[] = [];
-    const db = {
-      delete: (table: unknown) => {
-        expect(table).toBe(authSeedTokens);
-        return { where: async (condition: SQL) => { cleanup.push(condition); } };
-      },
-      insert: (table: unknown) => {
-        expect(table).toBe(authSeedTokens);
-        return { values: async (row: Record<string, unknown>) => { writes.push(row); } };
-      },
-    } as unknown as Database;
+    const row = (id: number, expiresAt: string) => ({
+      id, accountId: null, token: `${id}`.repeat(64), tokenEnc: null, baseUrl: 'https://auth.example.com', engine: 'codex',
+      expiresAt, usedAt: null, createdAt: '2026-01-01T00:00:00Z',
+    });
+    const { db, fake, owner } = memoryOwner({
+      authSeedTokens: [row(1, '2026-01-01T00:15:00Z'), row(2, new Date(Date.now() + 60_000).toISOString())],
+    });
     const svc = makeRunnerProxy(
       readyRunnerEnv({ PUBLIC_BASE_URL: 'https://auth.example.com', AUTH_SEED_TOKEN_TTL_SECONDS: 900 } as Partial<Env>),
       { seedTokens: createSeedTokenStore(db) },
     );
     const result = await svc.seedCommand({ engine });
-    expect(writes).toHaveLength(1);
-    const stored = writes[0]!;
+    const token = /\/seed\/auth\/([a-f0-9]{64})"/.exec(result.command)?.[1];
+
+    // Expired grants go with the new one; a grant that still runs stays.
+    const rows = persisted(fake, authSeedTokens);
+    expect(rows.map((stored) => stored.id)).toEqual([2, 3]);
+    const stored = rows[1]!;
     expect(stored).toMatchObject({ engine, baseUrl: 'https://auth.example.com', tokenEnc: null, usedAt: null, expiresAt: result.expires_at });
-    expect(stored.token).toMatch(/^[a-f0-9]{64}$/);
+    // Only the digest is stored; the command holds the one copy of the token.
+    expect(token).toBeDefined();
+    expect(stored.token).toBe(sha256Hex(token!));
     expect(Date.parse(stored.expiresAt as string) - Date.parse(stored.createdAt as string)).toBe(900000);
-    expect(result.command).toContain(`/seed/auth/${stored.token}`);
-    expect(cleanup).toHaveLength(1);
-    const query = new MySqlDialect().sqlToQuery(cleanup[0]!);
-    expect(query.sql).toBe('`auth_seed_tokens`.`expires_at` < ?');
-    expect(query.params).toEqual([stored.createdAt]);
+    expect([...owner.state.snapshot().table('authSeedTokens').all()].map(({ id, token }) => ({ id, token }))).toEqual(
+      rows.map(({ id, token }) => ({ id, token })),
+    );
   });
 
   it('propagates a database failure instead of returning an unusable renewal command', async () => {
-    const db = {
-      delete: () => ({ where: async () => undefined }),
-      insert: () => ({ values: async () => { throw new Error('seed insert failed'); } }),
-    } as unknown as Database;
+    const { db, fake, owner } = memoryOwner();
+    fake.insert = () => ({ values: async () => { throw new Error('seed insert failed'); } });
     const svc = makeRunnerProxy(
       readyRunnerEnv({ PUBLIC_BASE_URL: 'https://auth.example.com' } as Partial<Env>),
       { seedTokens: createSeedTokenStore(db) },
     );
     await expect(svc.seedCommand({ engine: 'claude' })).rejects.toThrow('seed insert failed');
+    expect(owner.state.snapshot().table('authSeedTokens').all()).toHaveLength(0);
   });
 });

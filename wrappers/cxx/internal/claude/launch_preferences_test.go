@@ -39,7 +39,7 @@ func TestRuntimeAuthPreservesInheritedEffort(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLAUDE_CODE_EFFORT_LEVEL", "medium")
 	found := false
-	for _, entry := range BuildEnv(&config.Config{}) {
+	for _, entry := range buildEnv(&config.Config{}, nil) {
 		if strings.HasPrefix(entry, "CLAUDE_CODE_EFFORT_LEVEL=") {
 			found = entry == "CLAUDE_CODE_EFFORT_LEVEL=medium"
 		}

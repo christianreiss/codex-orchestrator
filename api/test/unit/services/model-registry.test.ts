@@ -4,7 +4,6 @@ import {
   MODEL_REGISTRY,
   acceptedModelIds,
   claudeAdvisorRanks,
-  familyTiers,
   offeredModelIds,
   registryModels,
   upgradeMap,
@@ -95,10 +94,10 @@ describe.each(ENGINES)('model registry invariants: %s', (engine: Engine) => {
     }
   });
 
-  it('keeps one tier per Codex/Claude family so unknown versions inherit it', () => {
+  it('keeps one tier per Codex/Claude family', () => {
     if (engine === 'grok') return;
-    const tiers = familyTiers(engine);
-    for (const entry of entries) expect(tiers[entry.family], entry.id).toBe(entry.tier);
+    const tiers = new Map(entries.map((entry) => [entry.family, entry.tier]));
+    for (const entry of entries) expect(tiers.get(entry.family), entry.id).toBe(entry.tier);
   });
 
   it('resolves every model and alias to its registry tier', () => {

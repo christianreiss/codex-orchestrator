@@ -108,9 +108,8 @@ func TestBootstrapRoutesClaudeSkillFailureAwayFromConfigStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, bootstrapErr, _, _, configSync, nativeSkillsSync, _ := bootstrap(
-		context.Background(), client, logger, false, "", true,
-	)
+	_, bootstrapErr, _, _, configSync, nativeSkillsSync, _ := bootstrapWithProgress(
+		context.Background(), client, logger, false, "", true, nil)
 	if bootstrapErr != nil {
 		t.Fatalf("bootstrap returned transport error: %v", bootstrapErr)
 	}
@@ -145,7 +144,7 @@ func TestBundleUnsafeRunnerWritebackFailsClosedWithLocalAuth(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			resp, authErr, _, _, _, _, _ := bootstrap(context.Background(), client, logger, concurrent, authPath, true)
+			resp, authErr, _, _, _, _, _ := bootstrapWithProgress(context.Background(), client, logger, concurrent, authPath, true, nil)
 			if !orchestrator.IsUnsafeRunnerUpdatedAuthError(authErr) {
 				t.Fatalf("bootstrap error = %v", authErr)
 			}
@@ -200,7 +199,7 @@ func TestBootstrapUsesSharedServerAuthReplacementGate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, bootstrapErr, synced, _, _, _, _ := bootstrap(context.Background(), client, logger, false, authPath, true)
+			_, bootstrapErr, synced, _, _, _, _ := bootstrapWithProgress(context.Background(), client, logger, false, authPath, true, nil)
 			if bootstrapErr != nil {
 				t.Fatal(bootstrapErr)
 			}
@@ -235,7 +234,7 @@ func TestBootstrapRepairsStructurallyInvalidNativeJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, bootstrapErr, synced, _, _, _, _ := bootstrap(context.Background(), client, logger, false, authPath, true)
+	_, bootstrapErr, synced, _, _, _, _ := bootstrapWithProgress(context.Background(), client, logger, false, authPath, true, nil)
 	if bootstrapErr != nil || !synced {
 		t.Fatalf("invalid native repair synced=%v err=%v", synced, bootstrapErr)
 	}
@@ -296,7 +295,7 @@ func TestBootstrapConcurrentRepairsUnusableAuthDespiteMatchingGenerationDigest(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, bootstrapErr, synced, _, _, _, _ := bootstrap(context.Background(), client, logger, true, authPath, true)
+	resp, bootstrapErr, synced, _, _, _, _ := bootstrapWithProgress(context.Background(), client, logger, true, authPath, true, nil)
 	if bootstrapErr != nil || !synced || resp == nil {
 		t.Fatalf("concurrent unusable auth repair = resp=%+v synced=%v err=%v", resp, synced, bootstrapErr)
 	}
@@ -313,7 +312,7 @@ func TestBundleMaterializesRequiredCanonicalAlongsideActiveChild(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
-			if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T08:00:00Z","claudeAiOauth":{"accessToken":"client-older"}}`)); err != nil {
+			if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-17T08:00:00Z","claudeAiOauth":{"accessToken":"client-older"}}`)); err != nil {
 				t.Fatal(err)
 			}
 			ready := filepath.Join(home, "ready")
@@ -331,7 +330,7 @@ while [ ! -e "$CLX_TEST_RELEASE" ]; do sleep 0.01; done
 			t.Setenv("CLX_CLAUDE_BIN", bin)
 			childDone := make(chan error, 1)
 			go func() {
-				_, err := claude.Run(context.Background(), &config.Config{}, nil)
+				_, err := claude.RunWithAuthSession(context.Background(), &config.Config{}, nil, nil)
 				childDone <- err
 			}()
 			deadline := time.Now().Add(3 * time.Second)
@@ -358,7 +357,7 @@ while [ ! -e "$CLX_TEST_RELEASE" ]; do sleep 0.01; done
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err, _, _, _, _, _ = bootstrap(context.Background(), client, logger, false, filepath.Join(home, ".claude", ".credentials.json"), true)
+			_, err, _, _, _, _, _ = bootstrapWithProgress(context.Background(), client, logger, false, filepath.Join(home, ".claude", ".credentials.json"), true, nil)
 			if err != nil {
 				t.Fatalf("%s active-child materialization error=%v", mode, err)
 			}
@@ -382,7 +381,7 @@ func TestBundleRepairsExactDefinitivelyRejectedLocalUnderActiveChild(t *testing.
 		t.Run(mode, func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
-			if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T12:00:00Z","claudeAiOauth":{"accessToken":"rejected-local"}}`)); err != nil {
+			if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-17T12:00:00Z","claudeAiOauth":{"accessToken":"rejected-local"}}`)); err != nil {
 				t.Fatal(err)
 			}
 			authPath, err := claude.AuthPath()
@@ -402,7 +401,7 @@ while [ ! -e "$CLX_TEST_RELEASE" ]; do sleep 0.01; done
 			t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
 			childDone := make(chan error, 1)
 			go func() {
-				_, err := claude.Run(context.Background(), &config.Config{}, nil)
+				_, err := claude.RunWithAuthSession(context.Background(), &config.Config{}, nil, nil)
 				childDone <- err
 			}()
 			deadline := time.Now().Add(3 * time.Second)
@@ -430,7 +429,7 @@ while [ ! -e "$CLX_TEST_RELEASE" ]; do sleep 0.01; done
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err, _, _, _, _, _ = bootstrap(context.Background(), client, logger, false, authPath, true)
+			_, err, _, _, _, _, _ = bootstrapWithProgress(context.Background(), client, logger, false, authPath, true, nil)
 			if err != nil {
 				t.Fatalf("%s exact rejected generation error=%v", mode, err)
 			}
@@ -599,7 +598,7 @@ func TestFailedServerHeadWithExplicitlyDistinctLocalCandidateDefersWithoutLogin(
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	lastRefresh := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339Nano)
-	if err := claude.WriteAuth(json.RawMessage(fmt.Sprintf(`{"last_refresh":%q,"claudeAiOauth":{"accessToken":"distinct-local","refreshToken":"refresh"}}`, lastRefresh))); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(fmt.Sprintf(`{"last_refresh":%q,"claudeAiOauth":{"accessToken":"distinct-local","refreshToken":"refresh"}}`, lastRefresh))); err != nil {
 		t.Fatal(err)
 	}
 	authPath, err := claude.AuthPath()
@@ -623,7 +622,7 @@ func TestFailedServerHeadWithExplicitlyDistinctLocalCandidateDefersWithoutLogin(
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, bootstrapErr, _, _, _, _, _ := bootstrap(context.Background(), client, logger, true, authPath, true)
+	resp, bootstrapErr, _, _, _, _, _ := bootstrapWithProgress(context.Background(), client, logger, true, authPath, true, nil)
 	if bootstrapErr != nil {
 		t.Fatal(bootstrapErr)
 	}
@@ -654,7 +653,7 @@ func TestFailedServerHeadWithExplicitlyDistinctLocalCandidateDefersWithoutLogin(
 func TestDefinitivelyRejectedBundleCandidateRequiresLoginEvenWhenConcurrent(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-24T07:00:00Z","claudeAiOauth":{"accessToken":"rejected-local"}}`)); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-24T07:00:00Z","claudeAiOauth":{"accessToken":"rejected-local"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	authPath, err := claude.AuthPath()
@@ -767,7 +766,7 @@ func TestBundleRejectionIsBoundToSubmittedCredentialGeneration(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
-			if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-24T07:00:00Z","claudeAiOauth":{"accessToken":"candidate-a","refreshToken":"refresh-a"}}`)); err != nil {
+			if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-24T07:00:00Z","claudeAiOauth":{"accessToken":"candidate-a","refreshToken":"refresh-a"}}`)); err != nil {
 				t.Fatal(err)
 			}
 			authPath, err := claude.AuthPath()
@@ -794,7 +793,7 @@ func TestBundleRejectionIsBoundToSubmittedCredentialGeneration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			resp, bootstrapErr, _, _, _, _, _ := bootstrap(context.Background(), client, logger, true, authPath, true)
+			resp, bootstrapErr, _, _, _, _, _ := bootstrapWithProgress(context.Background(), client, logger, true, authPath, true, nil)
 			if bootstrapErr != nil {
 				t.Fatal(bootstrapErr)
 			}
@@ -878,7 +877,7 @@ printf '%s' '{"claudeAiOauth":{"accessToken":"interactive-login","refreshToken":
 func TestRecoverClaudeAuthCanonicalWinContinuesWithVerifiedCredential(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-24T06:00:00Z","claudeAiOauth":{"accessToken":"logged-out"}}`)); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-24T06:00:00Z","claudeAiOauth":{"accessToken":"logged-out"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	old, err := claude.ReadAuthSnapshot(false)
@@ -958,7 +957,7 @@ printf '%s' '{"claudeAiOauth":{"accessToken":"submitted-login","refreshToken":"r
 func TestRecoverClaudeAuthTransientUploadUsesFreshLoginAndClearsOldMarker(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-24T06:00:00Z","claudeAiOauth":{"accessToken":"logged-out"}}`)); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-24T06:00:00Z","claudeAiOauth":{"accessToken":"logged-out"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	old, err := claude.ReadAuthSnapshot(false)
@@ -1001,7 +1000,7 @@ printf '%s' '{"claudeAiOauth":{"accessToken":"fresh-offline-login","refreshToken
 func TestRecoverClaudeAuthMetadataRewriteCannotClearOldMarker(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	if err := claude.WriteAuth(json.RawMessage(`{"claudeAiOauth":{"accessToken":"same","refreshToken":"same-refresh"}}`)); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(`{"claudeAiOauth":{"accessToken":"same","refreshToken":"same-refresh"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	old, err := claude.ReadAuthSnapshot(false)
@@ -1191,7 +1190,7 @@ func TestPostRunABLoginRacePreservesBWhenAResponseArrivesLast(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		status, tone := postRunAuthUploadAttempt(context.Background(), client, slog.New(slog.NewTextHandler(io.Discard, nil)), before, nil)
+		status, tone, _ := postRunAuthUploadAttemptWithError(context.Background(), client, slog.New(slog.NewTextHandler(io.Discard, nil)), before, nil)
 		done <- result{status: status, tone: tone}
 	}()
 	body := <-requestSeen
@@ -1337,7 +1336,7 @@ func TestPostRunNativeSlashLoginClockRollbackConvergesBeforeImmediateNextRun(t *
 	if raw, err := os.ReadFile(authPath); err != nil || string(raw) != string(y) {
 		t.Fatalf("normal close did not retain Y: %q err=%v", raw, err)
 	}
-	resp, bootstrapErr, _, _, _, _, _ := bootstrap(context.Background(), client, logger, false, authPath, true)
+	resp, bootstrapErr, _, _, _, _, _ := bootstrapWithProgress(context.Background(), client, logger, false, authPath, true, nil)
 	if bootstrapErr != nil || resp == nil || resp.Status != "valid" {
 		t.Fatalf("immediate next clx bootstrap = resp=%+v err=%v", resp, bootstrapErr)
 	}
@@ -1349,11 +1348,11 @@ func TestPostRunNativeSlashLoginClockRollbackConvergesBeforeImmediateNextRun(t *
 func TestPostRunStoreUpdatesSessionFromAPIAuthoritativeSecurity(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T09:00:00Z","claudeAiOauth":{"accessToken":"old"}}`)); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-17T09:00:00Z","claudeAiOauth":{"accessToken":"old"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	before := snapshotAuthGeneration()
-	if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"renewed"}}`)); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"renewed"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	session, err := claude.StartAuthSession(false)
@@ -1384,11 +1383,11 @@ func TestPostRunStoreUpdatesSessionFromAPIAuthoritativeSecurity(t *testing.T) {
 func TestPostRunLoginAppliesRunnerWritebackAlongsidePeerChild(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T07:00:00Z","claudeAiOauth":{"accessToken":"old"}}`)); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-17T07:00:00Z","claudeAiOauth":{"accessToken":"old"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	before := snapshotAuthGeneration()
-	if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T08:00:00Z","claudeAiOauth":{"accessToken":"slash-login"}}`)); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-17T08:00:00Z","claudeAiOauth":{"accessToken":"slash-login"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	ready := filepath.Join(home, "peer-ready")
@@ -1403,7 +1402,7 @@ while [ ! -e "$CLX_TEST_RELEASE" ]; do sleep 0.01; done
 	t.Setenv("CLX_CLAUDE_BIN", bin)
 	peerDone := make(chan error, 1)
 	go func() {
-		_, runErr := claude.Run(context.Background(), &config.Config{}, nil)
+		_, runErr := claude.RunWithAuthSession(context.Background(), &config.Config{}, nil, nil)
 		peerDone <- runErr
 	}()
 	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
@@ -1445,11 +1444,11 @@ while [ ! -e "$CLX_TEST_RELEASE" ]; do sleep 0.01; done
 func TestPostRunUploadAbortsWhenLogoutIntentIsAlreadyActive(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T09:00:00Z","claudeAiOauth":{"accessToken":"old"}}`)); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-17T09:00:00Z","claudeAiOauth":{"accessToken":"old"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	before := snapshotAuthGeneration()
-	if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"renewed"}}`)); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"renewed"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	current, err := claude.ReadAuthSnapshot(false)
@@ -1482,11 +1481,11 @@ func TestPostRunUploadAbortsWhenLogoutIntentIsAlreadyActive(t *testing.T) {
 func TestPostRunUploadSerializesOverlappingExplicitLogout(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T09:00:00Z","claudeAiOauth":{"accessToken":"old"}}`)); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-17T09:00:00Z","claudeAiOauth":{"accessToken":"old"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	before := snapshotAuthGeneration()
-	if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"renewed"}}`)); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"renewed"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	requestSeen := make(chan struct{})
@@ -1537,7 +1536,7 @@ func TestPostRunUploadSerializesOverlappingExplicitLogout(t *testing.T) {
 func TestBundleCandidateSerializesOverlappingExplicitLogout(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"bundle-login"}}`)); err != nil {
+	if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"bundle-login"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	authPath, err := claude.AuthPath()
@@ -1567,7 +1566,7 @@ func TestBundleCandidateSerializesOverlappingExplicitLogout(t *testing.T) {
 	}
 	bootstrapDone := make(chan error, 1)
 	go func() {
-		_, bootstrapErr, _, _, _, _, _ := bootstrap(context.Background(), client, logger, false, authPath, true)
+		_, bootstrapErr, _, _, _, _, _ := bootstrapWithProgress(context.Background(), client, logger, false, authPath, true, nil)
 		bootstrapDone <- bootstrapErr
 	}()
 	<-requestSeen
@@ -1608,7 +1607,7 @@ func TestBundleClearsOldLogoutMarkerOnlyAfterDifferentLoginIsAccepted(t *testing
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
-			if err := claude.WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T09:00:00Z","claudeAiOauth":{"accessToken":"logged-out"}}`)); err != nil {
+			if err := seedClaudeAuth(json.RawMessage(`{"last_refresh":"2026-07-17T09:00:00Z","claudeAiOauth":{"accessToken":"logged-out"}}`)); err != nil {
 				t.Fatal(err)
 			}
 			old, err := claude.ReadAuthSnapshot(false)
@@ -1636,7 +1635,7 @@ func TestBundleClearsOldLogoutMarkerOnlyAfterDifferentLoginIsAccepted(t *testing
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, bootstrapErr, _, _, _, _, _ := bootstrap(context.Background(), client, logger, false, old.Path, true)
+			_, bootstrapErr, _, _, _, _, _ := bootstrapWithProgress(context.Background(), client, logger, false, old.Path, true, nil)
 			if bootstrapErr != nil {
 				t.Fatal(bootstrapErr)
 			}
@@ -1724,4 +1723,17 @@ func TestRecoverClaudeAuthNeverStartsLoginWithoutConsent(t *testing.T) {
 			}
 		})
 	}
+}
+
+// seedClaudeAuth installs payload through the live verified-canonical writer.
+func seedClaudeAuth(payload json.RawMessage) error {
+	snap, err := claude.ReadAuthSnapshot(false)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	applied, err := claude.WriteVerifiedServerAuthIfCurrentWithDigest(payload, "", "verified", snap.Generation)
+	if err == nil && !applied {
+		err = errors.New("auth payload not written")
+	}
+	return err
 }

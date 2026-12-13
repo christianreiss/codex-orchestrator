@@ -156,9 +156,6 @@ export class ControlStateStreams {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
   }
-  size(): number {
-    return this.streams.size;
-  }
 
   private async open(frame: StateFrame): Promise<void> {
     if (!frame.scope) throw new Error('State scope required');
@@ -335,5 +332,9 @@ export class ControlStateStreams {
       clearInterval(this.timer);
       this.timer = undefined;
     }
+  }
+
+  size(): number {
+    return this.streams.size;
   }
 }

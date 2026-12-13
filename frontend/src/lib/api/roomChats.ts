@@ -135,10 +135,3 @@ export function matchingRooms(
       (engine === "all" || r.members.some((m) => m.engine === engine)),
   );
 }
-export const roomKindLabel = (kind: ChatRoom["kind"]) =>
-  ({
-    group: "Groups",
-    conference: "Conferences",
-    host: "Host rooms",
-    project: "Project rooms",
-  })[kind];

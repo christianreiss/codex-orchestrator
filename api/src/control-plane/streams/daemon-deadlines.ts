@@ -1,14 +1,13 @@
 import { isStanding } from '../../services/host-daemon/standing.js';
-import { createHash } from 'node:crypto';
 import type { OwnerStateSnapshot } from '../state/store.js';
 import type { OwnerWorkObligation } from '../../ops/owner-worker.js';
 import { offerDeadline } from '../../services/host-daemon/offer-receipt.js';
-import { daemonAccepting } from '../../services/host-daemon/policy.js';
+import { daemonExecutionEnabled } from '../../services/host-daemon/policy.js';
+import { sha256Hex } from '../../security/hash.js';
 
 /** Exact deadlines consumed by DaemonOperations.sweep; no idle scan obligation. */
 export function daemonSweepObligations(
   snapshot: OwnerStateSnapshot,
-  now: number,
   retentionHours: number,
 ): OwnerWorkObligation[] {
   return snapshot.daemons.all().flatMap((config) => {
@@ -57,7 +56,7 @@ export function daemonSweepObligations(
         : [];
       peerInputs.push(pending.map((m) => [m.id, m.status]));
       if (pending.length) continue;
-      if (!daemonAccepting(config.settings)) add(0);
+      if (!daemonExecutionEnabled(config.settings)) add(0);
       else if (!isStanding(session))
         add(
           Date.parse(session.lastActivityAt) +
@@ -66,9 +65,7 @@ export function daemonSweepObligations(
         );
     }
     if (!dates.length) return [];
-    const revision = createHash('sha256')
-      .update(JSON.stringify([config.settings, work, operations, promptInputs, peerInputs]))
-      .digest('hex');
+    const revision = sha256Hex(JSON.stringify([config.settings, work, operations, promptInputs, peerInputs]));
     // Immediate transitions use a stable dueAt, otherwise each rescan would
     // replace the obligation before its callback could run.
     return [{ key: String(config.hostId), dueAt: Math.min(...dates), revision }];

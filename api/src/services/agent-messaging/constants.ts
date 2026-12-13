@@ -11,9 +11,7 @@ export const AGENT_MESSAGING_DEFAULT_TTL_SECONDS = 24 * 60 * 60;
 export const AGENT_MESSAGING_MIN_TTL_SECONDS = 60;
 export const AGENT_MESSAGING_MAX_TTL_SECONDS = 7 * 24 * 60 * 60;
 export const AGENT_MESSAGING_MAX_DELIVERY_ATTEMPTS = 12;
-export const AGENT_MESSAGING_LEASE_SECONDS = 60;
 export const AGENT_MESSAGING_RELAY_TOKEN_SECONDS = 15 * 60;
-export const AGENT_MESSAGING_RECEIVE_FRESH_SECONDS = 45;
 /**
  * Most addresses a single `agent_list` will return. Reachable peers are ranked
  * first, so this only ever truncates the dead tail; the reply carries `total`

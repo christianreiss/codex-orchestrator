@@ -376,7 +376,7 @@ existing managed-content behavior. No service is started by this maintenance run
 - The current source version is **cxx 0.8.4** (see `wrappers/Makefile`).
 - Build locally with `cd wrappers && make cxx`; `cd wrappers && make release` only stages the complete cross-platform matrix under `wrappers/bin/release`.
 - Publish that staged matrix explicitly with `cd wrappers && make publish-release`; set `OUTROOT` for another stage root and `PUBLISH_ROOT` for a non-default served store. Publication validates the complete incoming matrix before its first served payload write.
-- New publication writes only `storage/wrapper/v2/bin/cxx/<os>-<arch>/v<version>/cxx`. On compatible old per-engine URLs, exact historical split bytes win when present; otherwise the URL may stream the matching published `cxx` bytes for pre-migration clients.
+- New publication writes only `storage/wrapper/v2/bin/cxx/<os>-<arch>/v<version>/cxx`.
 
 Claude settings and MCP merges preserve unreadable or non-object user files and report the failure instead of replacing them. Fleet partials must also be JSON objects. Missing or stale settings mirrors are repaired even when the primary settings already match. Normal interactive cached-auth fallback remains available; an explicit `sync` still exits nonzero when it could not complete.
 
@@ -391,7 +391,7 @@ Claude settings and MCP merges preserve unreadable or non-object user files and 
 | `auth ...` | Passed through to upstream Claude under the active-child/session leases. `auth login` uploads the resulting generation and applies guarded canonical writeback; `auth logout` journals durable intent before destructive native mutation; `auth status` remains read-only passthrough. The top-level `login`/`logout` aliases follow the same rules. |
 | `accounts [list\|add\|use]` | Claude account pool (cxx 0.9.207): `list [--json]` shows pool, quota, policy and this scope's binding; `add` signs another subscription in through `claude auth login` in an isolated private config dir and enrolls it (`enroll: true`) without touching `~/.claude`; `use <id\|auto>` requests a live switch of this scope at the next turn boundary, or, with no leased session running (cxx 0.9.222), records the account for the next launch. See *Multiple provider accounts*. |
 | `exec -- <cmd...>` | Bypass startup sync; run a single Claude command |
-| `cxx agent ...` | Shared Agent Messaging control surface: `list` (alias `peers`, `--engine codex\|claude\|grok\|kimi`, `--online`), `send`, `request`, `wait`, `reply`, `message <id>`, `cancel`, `listen`, `poll --hook Stop\|UserPromptSubmit` (the Claude ringer hook), `status`, `service install\|remove\|start\|stop\|restart\|status`, `worker --foreground`, and `mcp [--channel|--auto]` (the stdio MCP server the managed `cxx-agent` entry launches). Message and reply content is accepted only on stdin. |
+| `cxx agent ...` | Shared Agent Messaging control surface: `list` (alias `peers`, `--engine codex\|claude\|grok\|kimi`, `--online`), `send`, `request`, `wait`, `reply`, `message <id>`, `cancel`, `listen`, `poll --hook Stop\|UserPromptSubmit` (the Claude ringer hook), `status`, `service install\|remove\|start\|stop\|restart\|status`, `worker --foreground`, and `mcp [--auto]` (the stdio MCP server the managed `cxx-agent` entry launches). Message and reply content is accepted only on stdin. |
 | `--continue` / `-c` | Passed straight through to the upstream `claude` binary |
 | `resume [<session>] [<prompt>]` | Reopen a previous Claude session through the normal startup lifecycle. With no session id, the upstream picker is shown |
 | `--resume[=<session>]` / `-r` | Alias for the `resume` subcommand above — the session is optional, and a following option is never consumed as its value |
@@ -726,11 +726,6 @@ compatibility surface:
 | Method | Path |
 |---|---|
 | GET | `/wrapper/v2/bin/cxx/<os>-<arch>/v<ver>/cxx` |
-| GET | `/wrapper/v2/bin/claude/<os>-<arch>/v<ver>/clx` |
-
-`/wrapper/v2/bin/clx/.../clx` preserves exact immutable historical split bytes
-when present and otherwise may stream the matching published `cxx` bytes. New
-artifacts are still published only through the `cxx` store and canonical path.
 
 Config, download, and cron-check calls send `X-Wrapper-Platform: <os>-<arch>`
 (`linux-amd64`, `linux-arm64`, `darwin-arm64`, or `darwin-amd64`) so the
@@ -2009,8 +2004,7 @@ Managed interactive launches use the native Channel adapter through
 only `claude/channel`, starts after MCP `notifications/initialized`, and proves
 both MCP pipes with a matched silent ping before registering readiness. It
 correlates replies to accepted deliveries without exposing a permission-grant
-capability. The older explicit `--channel` path retains its separate preview
-gate; ordinary stdio tools provide manual fallback when automatic reception is
+capability. Ordinary stdio tools provide manual fallback when automatic reception is
 unavailable.
 
 The shared service has no listener and persists only opaque
@@ -2123,7 +2117,7 @@ means transport availability, not proof that the model will respond or a task su
 From cxx 0.9.118, negotiated heartbeat telemetry exposes the last local claim gate
 through `agent_list`, including held deliveries or a pending portal reply. It is
 a bounded snapshot with `claim_gate_observed_at`, separate from transport readiness;
-stale evidence is omitted. Older servers retain generation-only heartbeats. See
+stale evidence is omitted. See
 [receiver telemetry](interface-api.md#automatic-receiver-protocol-0810).
 
 Ordinary deliveries are serialized across both sources. Peer requests use
@@ -3067,10 +3061,9 @@ From cxx 0.9.118, an unconfirmed registration reports its HTTP failure status
 instead of implying that the server returned an unnamed registration. Server
 response bodies are excluded from this diagnostic; the identity gate is unchanged.
 The one exception is a 4xx refusal whose code is on the wrapper's known list
-(`agent_resume_name_conflict`, `agent_messaging_address_busy`,
-`agent_messaging_binding_stale`, ...): the refusal then names the server's
+(`agent_messaging_address_busy`, `agent_messaging_binding_stale`, ...): the refusal then names the server's
 `message` next to the code, for example `registration unavailable (HTTP 409:
-Cannot resume Vivian: ...); native launch refused (agent_resume_name_conflict)`.
+...); native launch refused (agent_messaging_address_busy)`.
 The message is reduced to one printable line of at most 200 characters and is
 dropped if it contains a URL; unknown codes stay `api_rejected` and 5xx bodies
 stay hidden. Exit status and refusal are unchanged.
@@ -3468,9 +3461,8 @@ or a model reply.
 
 ### Daemon permission mode
 
-From cxx 0.9.146 the daemon `hello` carries `permission_mode_version: 1`; a
-server that rejects that field gets the hello again without it. Each offered
-operation may carry `permission_mode`; the server never offers a `plan`
+From cxx 0.9.146 the daemon `hello` carries `permission_mode_version: 1`.
+Each offered operation may carry `permission_mode`; the server never offers a `plan`
 operation to a daemon without the capability. For Claude, `plan` appends
 `--permission-mode plan` to the native `run -p` / `resume` argv on every turn
 of a plan-mode session (including peer deliveries to it). An empty or
@@ -3709,15 +3701,7 @@ See [Communicator ownership and rollout](communicator.md#central-sync-ownership-
 
 `clx auth-reconcile` inspects the bound account and pending/local generations without upload, startup sync or a new provider lease. `clx auth-reconcile --accept-server` deliberately adopts verified same-account server credentials on a secure host after saving an exact private local backup. Native changes, logout, active children and changed marker bytes remain protected. Inactive expired session IDs are omitted for account-scoped readback; unverified, absent or changed bindings stay fenced. The result is server adoption, never an acknowledgement of the interrupted upload. See [the recovery contract](communicator.md) for limitations and backup handling.
 
-## Resident communicator workstream
-
-The independent, default-off signed `communicator_runtime_protocol: 1` prepares
-`cxx communicator run` as the persistent owner for transport, content sync and
-the existing remote execution controller. Residence and remote starts have
-separate settings; native auth/account locks and engine-specific refresh ownership
-remain in their existing lifecycles. See [runtime, migration and acceptance](communicator-resident-runtime.md).
-
-### Native process stop (cxx 0.9.85)
+## Native process stop (cxx 0.9.85)
 
 Managed native launches expose a launch-scoped stop capability only after their owned child starts. Live Topology can request TERM followed by KILL after five seconds. The wrapper signals only its own child or owned process group, never an inherited terminal process group, and reports exit only after Wait. The same channel works during a model turn. Old servers disable this optional polling with 404; old wrappers offer no native capability. See [native control endpoints](interface-api.md#live-topology-endpoints) for identity, recovery and receipt semantics.
 

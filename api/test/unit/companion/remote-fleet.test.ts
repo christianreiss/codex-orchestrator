@@ -1,29 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
-import { CommandExecutor } from '../../../src/control-plane/commands.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
-import {
-  OwnerStateSnapshot,
-  OwnerStateStore,
-  type PreparedOwnerState,
-} from '../../../src/control-plane/state/store.js';
-import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import type { PersistenceTransaction } from '../../../src/control-plane/persistence.js';
-import { bindOwnerPresence, ConnectionPresence } from '../../../src/control-plane/presence.js';
-import { createDbFake } from '../../helpers/db-fake.js';
 import { testKeyring, loadTestEnv } from '../../helpers/test-keyring.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import { daemonSettingsSchema } from '../../../src/services/host-daemon/policy.js';
 import { CompanionRemote } from '../../../src/services/companion/remote.js';
 import { InsecureWindowAdminService } from '../../../src/services/insecure-window-admin.js';
 import { makeAdminEventsWriter } from '../../../src/services/admin-events-writer.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
 // Owner mode (production): the fleet view, the daemon-only filters and start replay.
-const queues: DeadlineQueue[] = [];
+const open: Array<() => void> = [];
 afterEach(() => {
-  queues.splice(0).forEach((q) => q.close());
+  open.splice(0).forEach((close) => close());
 });
 const at = () => new Date().toISOString();
 const host = (id: number, fqdn: string, extra: Record<string, unknown> = {}) => ({
@@ -41,48 +30,9 @@ const daemon = (hostId: number, settings: Record<string, unknown> = {}) => ({
 
 function harness(seed: Record<string, Record<string, unknown>[]>) {
   const full = { versions: [{ name: 'agent_messaging_enabled', version: '1' }], ...seed };
-  const fake = createDbFake(
-    new Map(
-      Object.entries(full).map(([name, values]) => [
-        (schema as unknown as Record<string, unknown>)[name],
-        structuredClone(values),
-      ]),
-    ),
-  );
-  const state = new OwnerStateStore(
-    new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, full as unknown as StateSeed),
-  );
-  const deadlines = new DeadlineQueue((e) => {
-    throw e;
-  });
-  queues.push(deadlines);
-  const executor = new CommandExecutor<OwnerStateSnapshot, PersistenceTransaction, PreparedOwnerState>({
-    state,
-    assertOwner() {},
-    loseOwner(e) {
-      throw e;
-    },
-    committed() {},
-    notificationError(e) {
-      throw e;
-    },
-    persistence: {
-      async receipt() {
-        return undefined;
-      },
-      async transaction(run) {
-        await run(fake as unknown as PersistenceTransaction);
-      },
-      async record() {},
-    },
-  });
-  const runtime: OwnerRuntime = { state, deadlines, assertOwner() {}, execute: (command) => executor.execute(command) };
-  bindOwnerRuntime(fake, runtime);
-  const presence = new ConnectionPresence((e) => {
-    throw e;
-  });
-  bindOwnerPresence(runtime, presence);
-  const ctx = { db: fake, keyring: testKeyring(), env: loadTestEnv() } as unknown as RouteContext;
+  const { db, fake, state, presence, close } = memoryOwner(full);
+  open.push(close);
+  const ctx = { db, keyring: testKeyring(), env: loadTestEnv() } as unknown as RouteContext;
   return { state, presence, ctx, fake, remote: new CompanionRemote(ctx) };
 }
 
@@ -140,27 +90,25 @@ describe('GET /companion/v1/hosts?view=fleet (owner mode)', () => {
     expect(fleet.hosts.find((x) => x.id === 2)).toMatchObject({ status: 'problem', reasons: ['daemon_error'], daemon: null });
   });
 
-  it('reports an expired timed daemon as no daemon, a migration as setting up, and a disconnected daemon on a connected host as a problem', async () => {
+  it('reports an expired timed daemon as no daemon, one that never connected as setting up, and a disconnected daemon on a connected host as a problem', async () => {
     const h = harness({
-      hosts: [host(1, 'expired.example.org'), host(2, 'fenced.example.org'), host(3, 'quiet.example.org')],
+      hosts: [host(1, 'expired.example.org'), host(2, 'new.example.org'), host(3, 'quiet.example.org')],
       hostDaemons: [
         daemon(1, { lifetime_minutes: 60, expires_at: new Date(Date.now() - 1000).toISOString() }),
-        { ...daemon(2), settings: { ...daemon(2).settings, migration: { request_id: 'm', fenced: true } } },
+        daemon(2),
         daemon(3),
       ],
     });
     await connect(h, 1);
-    await connect(h, 2);
     // Host 3: the daemon connection ends while another connection to the host stays.
     h.presence.disconnect(await connect(h, 3));
     h.presence.attach({ connectionId: randomUUID(), hostId: 3, username: 'user', scope: { topic: 'relay', relay_id: 'r' } as never });
     const fleet = await h.remote.fleet(null);
     expect(fleet.hosts.find((x) => x.id === 1)).toMatchObject({ status: 'no_remote_start', daemon: null });
-    expect(fleet.hosts.find((x) => x.id === 2)).toMatchObject({ status: 'setting_up', reasons: ['migration_pending'] });
+    expect(fleet.hosts.find((x) => x.id === 2)).toMatchObject({ status: 'setting_up', reasons: ['installation_pending'] });
     expect(fleet.hosts.find((x) => x.id === 2)!.daemon!.startable).toBe(false);
     expect(fleet.hosts.find((x) => x.id === 3)).toMatchObject({ status: 'problem', reasons: ['reconnecting'] });
-    // The default view keeps collapsing migration_pending to daemon_error.
-    expect((await h.remote.hosts()).find((x) => x.host_id === 2)!.health.reasons).toEqual(['daemon_error']);
+    expect((await h.remote.hosts()).find((x) => x.host_id === 2)!.health.reasons).toEqual(['installation_pending']);
   });
 
   it('shows insecure host access and closed-window hosts', async () => {

@@ -1,8 +1,6 @@
 import { readEmulation, emulationObservation, emulatedWindow } from './quota-emulation.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
-import { and, desc, eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { providerAccounts, chatgptUsageSnapshots, claudeUsageSnapshots, grokUsageSnapshots, kimiUsageSnapshots, quotaEmulationStates } from '../db/schema.js';
 import { isEngine, type Engine } from '../util/engine.js';
 import { readQuotaPolicy } from './quota-policy.js';
 import { readEffectiveReserve } from './account-drain/store.js';
@@ -41,9 +39,9 @@ function latestReading<T extends { id: number }>(rows: readonly T[]): T | undefi
 export type QuotaSnapshot = Awaited<ReturnType<typeof quotaSnapshot>>;
 export async function quotaSnapshot(db: Pick<Database, 'select'>, accountId: number, engine: Engine, now = Date.now()) {
   const owner = ownerRuntimeFor(db);
-  owner?.assertOwner();
-  const state = owner?.state.snapshot();
-  const account = state ? state.table('providerAccounts').get(accountId) : (await db.select().from(providerAccounts).where(and(eq(providerAccounts.id, accountId), eq(providerAccounts.engine, engine))))[0];
+  owner.assertOwner();
+  const state = owner.state.snapshot();
+  const account = state.table('providerAccounts').get(accountId);
   if (!account || account.engine !== engine || account.mergedIntoAccountId || !isEngine(account.engine)) return null;
   const policy = await readQuotaPolicy(db, engine, accountId);
   const windows: QuotaWindow[] = [];
@@ -56,31 +54,31 @@ export async function quotaSnapshot(db: Pick<Database, 'select'>, accountId: num
   };
   if (engine === 'codex') {
     // Include failed refreshes: an older successful row must not hide an outage.
-    const r = state ? latestReading(state.table('chatgptUsageSnapshots').by('accountId', accountId)) : (await db.select().from(chatgptUsageSnapshots).where(eq(chatgptUsageSnapshots.accountId, accountId)).orderBy(desc(chatgptUsageSnapshots.id)).limit(1))[0];
+    const r = latestReading(state.table('chatgptUsageSnapshots').by('accountId', accountId));
     latest = r;
     for (const [used, reset, seconds] of [[r?.primaryUsedPercent, r?.primaryResetAt, r?.primaryLimitSeconds], [r?.secondaryUsedPercent, r?.secondaryResetAt, r?.secondaryLimitSeconds]] as const) {
       if (typeof seconds === 'number' && seconds > 0) add(seconds < 86400 ? 'short' : 'long', used, reset, seconds, r?.fetchedAt, 'chatgpt_usage', r?.status !== 'ok');
     }
   } else if (engine === 'claude') {
-    const r = state ? latestReading(state.table('claudeUsageSnapshots').by('accountId', accountId)) : (await db.select().from(claudeUsageSnapshots).where(eq(claudeUsageSnapshots.accountId, accountId)).orderBy(desc(claudeUsageSnapshots.id)).limit(1))[0];
+    const r = latestReading(state.table('claudeUsageSnapshots').by('accountId', accountId));
     latest = r;
     // A reading the server took itself after a reset (claude-usage-read.ts) is not a statusline report.
     const source = r?.source === 'server_read' ? 'claude_server_read' : 'claude_statusline';
     add('short', r?.fiveHourUsedPercent, r?.fiveHourResetsAt, 18000, r?.fetchedAt, source);
     add('long', r?.sevenDayUsedPercent, r?.sevenDayResetsAt, 604800, r?.fetchedAt, source);
   } else if (engine === 'kimi') {
-    const r = state ? state.table('kimiUsageSnapshots').get(accountId) : (await db.select().from(kimiUsageSnapshots).where(eq(kimiUsageSnapshots.accountId, accountId)).limit(1))[0];
+    const r = state.table('kimiUsageSnapshots').get(accountId);
     latest = r;
     add('short', r?.fiveHourUsedPercent, r?.fiveHourResetsAt, 18000, r?.fetchedAt ?? undefined, 'kimi_usage', !!r?.errorCode);
     add('long', r?.weeklyUsedPercent, r?.weeklyResetsAt, 604800, r?.fetchedAt ?? undefined, 'kimi_usage', !!r?.errorCode);
   } else {
-    const r = state ? state.table('grokUsageSnapshots').get(accountId) : (await db.select().from(grokUsageSnapshots).where(eq(grokUsageSnapshots.accountId, accountId)).limit(1))[0];
+    const r = state.table('grokUsageSnapshots').get(accountId);
     latest = r;
     if (r?.periodType === 'weekly' || r?.periodType === 'monthly') add('long', r.usedPercent, r.periodResetsAt, r.periodType === 'weekly' ? 604800 : null, r.fetchedAt ?? undefined, 'grok_subscription', !!r.errorCode);
   }
   const emulation = await readEmulation(db, engine);
   if (emulation.enabled && !policy.effective.unlimited && !windows.some(w => w.kind === 'short')) {
-    const row = state ? state.table('quotaEmulationStates').get(accountId) : (await db.select().from(quotaEmulationStates).where(eq(quotaEmulationStates.accountId, accountId)))[0];
+    const row = state.table('quotaEmulationStates').get(accountId);
     const w = emulatedWindow(row, emulation, latest ? emulationObservation(engine, latest) : null, now);
     if (w) windows.push(w);
   }

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 )
 
@@ -34,7 +33,7 @@ func TestLaunchRefusedByUsageLimitIsRecorded(t *testing.T) {
 	}
 	t.Setenv("CDX_CODEX_BIN", cli)
 	t.Setenv("PATH", bin)
-	if err := codex.WriteAuth(json.RawMessage(fmt.Sprintf(`{"last_refresh":%q,"tokens":{"access_token":"access","refresh_token":"refresh"}}`, time.Now().UTC().Format(time.RFC3339Nano)))); err != nil {
+	if err := seedCodexAuth(json.RawMessage(fmt.Sprintf(`{"last_refresh":%q,"tokens":{"access_token":"access","refresh_token":"refresh"}}`, time.Now().UTC().Format(time.RFC3339Nano)))); err != nil {
 		t.Fatal(err)
 	}
 	record, err := os.CreateTemp(home, "startup")

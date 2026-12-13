@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { describe, it, expect } from 'vitest';
 import { hostSpawnSchema, hostSpawnStatusSchema, hostSpawnSetupScript, hostSpawnCompletionScript } from '../../../src/services/host-spawn.js';
-import { daemonAccepting, daemonExpired } from '../../../src/services/host-daemon/policy.js';
+import { daemonExecutionEnabled, daemonExpired } from '../../../src/services/host-daemon/policy.js';
 const base = () => ({ fqdn: 'new.example.test', engines: ['codex'], client_message_id: randomUUID() });
 describe('system spawn contracts', () => {
   it('accepts all four engines for a single provisioned host', () => {
@@ -30,11 +30,11 @@ describe('system spawn contracts', () => {
   });
   it('does not expire before first connection and stops acceptance exactly at deadline', () => {
     const settings = { enabled: true, lifetime_minutes: 1, username: 'root', default_cwd: '/tmp', max_parallel: 8, idle_minutes: 60, question_minutes: 1440 };
-    expect(daemonAccepting(settings)).toBe(true);
+    expect(daemonExecutionEnabled(settings)).toBe(true);
     const deadline = { expires_at: '2026-10-11T12:00:00Z' };
     expect(daemonExpired(deadline, Date.parse(deadline.expires_at) - 1)).toBe(false);
     expect(daemonExpired(deadline, Date.parse(deadline.expires_at))).toBe(true);
-    expect(daemonAccepting({ ...settings, expires_at: new Date(Date.now() - 1).toISOString() })).toBe(false);
+    expect(daemonExecutionEnabled({ ...settings, expires_at: new Date(Date.now() - 1).toISOString() })).toBe(false);
   });
   it.each(['none', 'permanent', 'timed'] as const)('generates valid shell for %s setup', mode => {
     const daemon = mode === 'none' ? { mode } : { mode, username: 'root', default_cwd: '/tmp/a b', duration_minutes: 1 };

@@ -421,7 +421,7 @@ func TestApplyAndStripManagedSettings(t *testing.T) {
 		Partial:    json.RawMessage(`{"model":"sonnet","statusLine":{"type":"command","command":"x"}}`),
 		OwnedPaths: []string{"model", "statusLine"},
 	}
-	if !applyManagedSettings(cs, logger) {
+	if changed, _ := applyManagedSettingsResult(cs, logger); !changed {
 		t.Fatal("first apply should report a change")
 	}
 	m := parseObj(t, readFile(t, settingsFile))
@@ -429,7 +429,7 @@ func TestApplyAndStripManagedSettings(t *testing.T) {
 		t.Errorf("apply did not merge correctly: %v", m)
 	}
 	// Second identical apply is a no-op on disk.
-	if applyManagedSettings(cs, logger) {
+	if changed, _ := applyManagedSettingsResult(cs, logger); changed {
 		t.Error("idempotent re-apply should report no change")
 	}
 
@@ -455,7 +455,7 @@ func TestStripManagedSettingsRetriesFailedMirrorWrite(t *testing.T) {
 		Partial:    json.RawMessage(`{"model":"sonnet"}`),
 		OwnedPaths: []string{"model"},
 	}
-	if !applyManagedSettings(cs, logger) {
+	if changed, _ := applyManagedSettingsResult(cs, logger); !changed {
 		t.Fatal("managed settings were not applied")
 	}
 	mirror := filepath.Join(home, ".clx", "config", "settings.json")

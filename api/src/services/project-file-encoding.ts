@@ -1,11 +1,4 @@
-/**
- * What a project file's body is, how big it is, and what it claims to be.
- *
- * Shared by the two services that write project files — `host-projects.ts` for
- * hosts and MCP, `project-content.ts` for the admin console — because a limit
- * one of them enforces and the other does not is not a limit.
- */
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../security/hash.js';
 
 export const FILE_ENCODING_UTF8 = 'utf8';
 export const FILE_ENCODING_BASE64 = 'base64';
@@ -144,7 +137,7 @@ export function contentDigest(content: string, encoding: ProjectFileEncoding): s
   const bytes = encoding === FILE_ENCODING_BASE64
     ? Buffer.from(content, 'base64')
     : Buffer.from(content, 'utf8');
-  return createHash('sha256').update(bytes).digest('hex');
+  return sha256Hex(bytes);
 }
 
 /**

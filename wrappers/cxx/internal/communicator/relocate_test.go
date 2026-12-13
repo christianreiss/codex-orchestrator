@@ -151,7 +151,7 @@ func TestEnsureDoesNotRelocateWhenThePathIsUnchanged(t *testing.T) {
 	}
 	failIfSpawned(t, root)
 	ep := &endpoint{base: base, path: filepath.Join(root, "cfg.json"), socket: socket}
-	if ep.relocate(t.Context()) {
+	if ep.relocate() {
 		t.Fatal("relocate reported a change for the same path")
 	}
 	if err := ep.ensure(t.Context()); err == nil || !strings.Contains(err.Error(), "spawned instead") {

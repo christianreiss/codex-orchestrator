@@ -100,16 +100,6 @@ func nativeArgsWithPermissionMode(engine, upstream, model, mode string) []string
 	return append(args, "--permission-mode", "plan")
 }
 
-// parseNativeOutput returns the final answer and the native session of a
-// finished turn, or no answer if the engine did not complete the turn.
-func parseNativeOutput(engine string, raw []byte) (reply, sessionID string) {
-	adapter, ok := headlessEngines[engine]
-	if !ok {
-		return "", ""
-	}
-	return adapter.parse(raw)
-}
-
 func parseGrokOutput(raw []byte) (reply, sessionID string) {
 	var result struct {
 		Text       string `json:"text"`

@@ -6,13 +6,12 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import type { SQL } from 'drizzle-orm';
-import { MySqlDialect } from 'drizzle-orm/mysql-core';
 import { writeRunnerTelemetry, type RunnerTelemetryState } from '../../../src/services/runner-telemetry.js';
 import { type RunnerEngineStatus } from '../../../src/services/runner-proxy.js';
 import type { Database } from '../../../src/db/client.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, type Engine } from '../../../src/util/engine.js';
-import { createDbFake, versionsTable } from '../../helpers/db-fake.js';
+import { createDbFake, versionsTable, type DbFake } from '../../helpers/db-fake.js';
+import { memoryOwner, persisted } from '../../helpers/memory-owner.js';
 import {
   canonicalRow,
   createRunnerTelemetryReaderForFake,
@@ -21,34 +20,27 @@ import {
   readyRunnerEnv,
 } from '../../helpers/runner-proxy-factory.js';
 
-const dialect = new MySqlDialect();
-
 interface WrittenVersion {
   name: string;
   version: string;
   updatedAt: string;
 }
 
-/** Runs the writer against a recording `db.execute` and decodes the bound params. */
+/** Runs the writer on a fresh owner and returns the rows it stored, which must match the owner's own settings. */
 async function recordWrites(
   engine: Engine,
   state: RunnerTelemetryState,
   checkedAt: string,
 ): Promise<WrittenVersion[]> {
-  const written: WrittenVersion[] = [];
-  const db = {
-    execute: async (query: SQL) => {
-      const { sql: text, params } = dialect.sqlToQuery(query);
-      expect(text).toContain('INSERT INTO versions');
-      expect(text).toContain('ON DUPLICATE KEY UPDATE');
-      const [name, version, updatedAt] = params as [string, string, string];
-      written.push({ name, version, updatedAt });
-      return undefined;
-    },
-  } as unknown as Database;
-
+  const { db, fake, owner } = memoryOwner();
   await writeRunnerTelemetry(db, engine, state, checkedAt);
+  const written = storedVersions(fake);
+  expect([...owner.state.snapshot().settings.all()]).toEqual(written);
   return written;
+}
+
+function storedVersions(fake: DbFake): WrittenVersion[] {
+  return persisted(fake, versionsTable).map(({ name, version, updatedAt }) => ({ name, version, updatedAt }) as WrittenVersion);
 }
 
 function valueOf(written: WrittenVersion[], name: string): string | undefined {
@@ -177,6 +169,33 @@ describe('writeRunnerTelemetry round-trips through RunnerProxyService.status()',
     expect(claude.last_fail).toBe(CHECKED_AT);
     expect(claude.last_ok).toBeNull();
     expect(codex).toMatchObject({ state: null, last_check: null, last_ok: null, last_fail: null });
+  });
+});
+
+describe('repeated runner telemetry', () => {
+  const LATER = '2026-05-20T10:10:50Z';
+
+  it('keeps a repeated state in memory and stores only a change of state', async () => {
+    const { db, fake, owner } = memoryOwner();
+    await writeRunnerTelemetry(db, ENGINE_CODEX, 'ok', CHECKED_AT);
+    const stored = storedVersions(fake);
+
+    await writeRunnerTelemetry(db, ENGINE_CODEX, 'ok', LATER);
+    expect(owner.state.snapshot().setting('runner_last_ok')).toBe(LATER);
+    expect(storedVersions(fake)).toEqual(stored);
+
+    await writeRunnerTelemetry(db, ENGINE_CODEX, 'fail', LATER);
+    expect(owner.state.snapshot().setting('runner_state')).toBe('fail');
+    expect(storedVersions(fake)).toContainEqual({ name: 'runner_state', version: 'fail', updatedAt: LATER });
+  });
+
+  it('never lets an older check replace a newer one', async () => {
+    const { db, owner } = memoryOwner();
+    await writeRunnerTelemetry(db, ENGINE_CODEX, 'ok', LATER);
+    await writeRunnerTelemetry(db, ENGINE_CODEX, 'fail', CHECKED_AT);
+    const snapshot = owner.state.snapshot();
+    expect(snapshot.setting('runner_state')).toBe('ok');
+    expect(snapshot.setting('runner_last_check')).toBe(LATER);
   });
 });
 

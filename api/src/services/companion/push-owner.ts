@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { asc, eq, gt } from 'drizzle-orm';
 import type { RouteContext } from '../../routes/index.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
@@ -40,6 +40,7 @@ import {
 import { BANKED_PUSH_KIND, bankedAlerts, bankedPushData, bankedSourceKey } from './banked-push.js';
 import { EARLY_RESET_PUSH_KIND, earlyResetAlerts, earlyResetPushData, earlyResetSourceKey } from './early-reset-push.js';
 import { earlyResetKey } from '../quota-reset-early.js';
+import { sha256Hex } from '../../security/hash.js';
 
 const TABLES = [
   'companionDevices',
@@ -566,7 +567,7 @@ export class OwnerCompanionPush {
       await finish('canceled');
       return { status: 'delivered' };
     }
-    const digest = createHash('sha256').update(cold.token).digest('hex');
+    const digest = sha256Hex(cold.token);
     const data: Record<string, string> = {
       notification_id: job.id,
       device_id: job.deviceId,

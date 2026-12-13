@@ -13,7 +13,7 @@ const fixturesModule: string = "./test-fixtures.ts";
 const livenessModule: string = "./liveness.ts";
 const daemonModule: string = "./daemon.ts";
 const { NOW, at, agent, holdingReceiver, host, remote } = (await import(fixturesModule)) as typeof import("./test-fixtures");
-const { agentState, canAnswer, isListed, isQueueable, isReachable, isWorking, liveness, sendability, workingSince } = (await import(livenessModule)) as typeof import("./liveness");
+const { agentState, canAnswer, isQueueable, isReachable, isWorking, liveness, sendability, workingSince } = (await import(livenessModule)) as typeof import("./liveness");
 const { daemonLink } = (await import(daemonModule)) as typeof import("./daemon");
 
 describe("liveness", () => {
@@ -26,7 +26,6 @@ describe("liveness", () => {
     // No fallback for servers without S5: a missing or unknown code is not listed (shown as unknown, in Recent).
     assert.equal(liveness(agent("a", { liveness: undefined, presence: "working" })), "offline");
     assert.equal(liveness(agent("a", { liveness: "hibernating", presence: "working" })), "offline");
-    assert.equal(isListed(agent("a", { liveness: undefined, presence: "listening" })), false);
   });
 
   it("separates work from receiver readiness (connection shape trusted despite a stale heartbeat)", () => {
@@ -94,7 +93,6 @@ describe("liveness", () => {
     const hosts = [host([remote("d1", { sessionId: "p1", status: "idle" })])];
     const link = daemonLink(bound, hosts);
     assert.equal(liveness(bound, link), "sleeping");
-    assert.equal(isListed(bound, link), true);
     assert.equal(sendability(bound, link), "wakes");
     assert.equal(agentState(bound, link), "sleeping");
     assert.equal(isQueueable(bound, link), false);

@@ -121,7 +121,7 @@ export function toAdminApiKey(
 
 export function gatewayKeyHandlers(ctx: Pick<RouteContext, 'db' | 'keyring'>, surface: GatewayKeySurface) {
   const engine = GATEWAY_KEY_SURFACES[surface];
-  const keys = new OpenAiKeyService({ db: ctx.db, keyring: ctx.keyring });
+  const keys = new OpenAiKeyService({ db: ctx.db });
   // The provider a pinned key must belong to: the provider of the API this key namespace serves.
   const provider = API_SURFACES[API_SURFACE_IDS.find((id) => API_SURFACES[id].keyEngine === engine)!].provider;
 

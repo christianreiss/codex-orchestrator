@@ -109,7 +109,6 @@ async function harness(backend: Engine, opts: { assigned?: Engine; disabled?: En
   const ensureEndpoint = async () => { if (opts.endpointDisabled) throw new ApiError('Endpoint disabled', { status: 503, code: 'api_disabled', type: 'api_error' }); };
   const killSwitch = { isDisabled: async () => Boolean(opts.endpointDisabled), throwIfDisabled: ensureEndpoint };
   const keyResolver: ClaudeKeyResolver = {
-    resolve: async () => ({ id: 1, name: 'test', keyPrefix: 'sk-ant-', adminUserId: null }),
     preHandler: async (req) => {
       if (req.headers['x-api-key'] !== KEYS.claude) {
         throw new ApiError('Invalid API key.', { status: 401, code: 'invalid_api_key', type: 'authentication_error' });

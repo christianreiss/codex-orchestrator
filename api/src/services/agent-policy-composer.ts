@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import { ValidationError } from '../http/errors.js';
+import { sha256Hex } from '../security/hash.js';
 
 export const AGENT_POLICY_TEMPLATE_ID = 'fleet-standard';
 export const AGENT_POLICY_TEMPLATE_VERSION = 1;
@@ -358,7 +358,7 @@ export function renderAgentPolicyBase(input: unknown): {
   return {
     composition,
     content,
-    sha256: createHash('sha256').update(content).digest('hex'),
+    sha256: sha256Hex(content),
     size_bytes: Buffer.byteLength(content, 'utf8'),
     provenance,
   };

@@ -32,11 +32,7 @@ export async function registerAdminChattyRoutes(app: FastifyInstance, ctx: Route
   let worker: ReturnType<typeof setInterval> | undefined;
   let ownedWorker: ReturnType<typeof startOwnedChatty> | undefined;
   app.addHook('onReady', async () => {
-    if (ownerRuntimeFor(ctx.db)) { ownedWorker = startOwnedChatty(chatty, error => app.log.error({err:error}, 'Chatty scheduler failed')); return; }
-    worker = setInterval(() => {
-      void chatty.tick().catch(() => app.log.warn('Chatty scheduler failed'));
-    }, 1000);
-    worker.unref();
+    ownedWorker = startOwnedChatty(chatty, error => app.log.error({err:error}, 'Chatty scheduler failed')); return;
   });
   app.addHook('preClose', async () => {
     if (worker) clearInterval(worker);
@@ -186,67 +182,23 @@ export async function registerAdminChattyRoutes(app: FastifyInstance, ctx: Route
     });
     reply.raw.write('retry: 3000\n\n');
     const runtime = ownerRuntimeFor(ctx.db);
-    if (runtime) {
-      let closed = false, last = '';
-      const close = () => { if (closed) return; closed = true; unsubscribe(); unphase(); clearInterval(keepalive); clearTimeout(expiry); streams.delete(close); perUser.set(owner.userId, Math.max(0, (perUser.get(owner.userId) ?? 1) - 1)); reply.raw.end(); };
-      const notify = () => {
-        if (closed) return;
-        try {
-          runtime.assertOwner(); chatty.store.owned!.authorize(owner);
-          const snapshot = runtime.state.snapshot(), session = snapshot.table('chattySessions').get(owner.userId);
-          const next = JSON.stringify([session?.generation, session?.eventCursor, session?.selection, chatty.store.owned!.active(owner.userId)]);
-          if (next !== last) { last = next; if (!reply.raw.write(`event: changed\ndata: ${JSON.stringify({generation:session?.generation})}\n\n`)) close(); }
-        } catch { close(); }
-      };
-      const unsubscribe = runtime.state.subscribe(notify);
-      // The "tool" phase is an in-process overlay, not owner state.
-      const unphase = onPhaseChange(notify);
-      const keepalive = setInterval(() => { if (!closed && !reply.raw.write(': keepalive\n\n')) close(); }, 15_000); keepalive.unref();
-      const expiresAt = runtime.state.snapshot().table('adminSessions').get(owner.sessionId)?.expiresAt;
-      const expiry = setTimeout(close, Math.min(2_147_483_647, Math.max(0, Date.parse(expiresAt ?? '') - Date.now()))); expiry.unref();
-      streams.add(close); reply.raw.once('close',close); notify(); return;
-    }
-
-    let closed = false;
-    let busy = false;
-    let fingerprint = '';
-    const timer = setInterval(() => {
-      void poll();
-    }, 1500);
-    const close = () => {
+    let closed = false, last = '';
+    const close = () => { if (closed) return; closed = true; unsubscribe(); unphase(); clearInterval(keepalive); clearTimeout(expiry); streams.delete(close); perUser.set(owner.userId, Math.max(0, (perUser.get(owner.userId) ?? 1) - 1)); reply.raw.end(); };
+    const notify = () => {
       if (closed) return;
-      closed = true;
-      clearInterval(timer);
-      streams.delete(close);
-      perUser.set(owner.userId, Math.max(0, (perUser.get(owner.userId) ?? 1) - 1));
-      reply.raw.end();
-    };
-    streams.add(close);
-    reply.raw.once('close', close);
-    const poll = async () => {
-      if (busy || closed) return;
-      busy = true;
       try {
-        await chatty.store.authorize(owner);
-        const snapshot = await chatty.snapshot(owner.userId);
-        const next = JSON.stringify([
-          snapshot.generation,
-          snapshot.events.at(-1)?.id,
-          snapshot.active,
-          snapshot.selection,
-        ]);
-        const chunk =
-          next !== fingerprint
-            ? `event: changed\ndata: ${JSON.stringify({ generation: snapshot.generation })}\n\n`
-            : ': keepalive\n\n';
-        fingerprint = next;
-        if (!closed && !reply.raw.write(chunk)) close();
-      } catch {
-        close();
-      } finally {
-        busy = false;
-      }
+        runtime.assertOwner(); chatty.store.owned.authorize(owner);
+        const snapshot = runtime.state.snapshot(), session = snapshot.table('chattySessions').get(owner.userId);
+        const next = JSON.stringify([session?.generation, session?.eventCursor, session?.selection, chatty.store.owned.active(owner.userId)]);
+        if (next !== last) { last = next; if (!reply.raw.write(`event: changed\ndata: ${JSON.stringify({generation:session?.generation})}\n\n`)) close(); }
+      } catch { close(); }
     };
-    await poll();
+    const unsubscribe = runtime.state.subscribe(notify);
+    // The "tool" phase is an in-process overlay, not owner state.
+    const unphase = onPhaseChange(notify);
+    const keepalive = setInterval(() => { if (!closed && !reply.raw.write(': keepalive\n\n')) close(); }, 15_000); keepalive.unref();
+    const expiresAt = runtime.state.snapshot().table('adminSessions').get(owner.sessionId)?.expiresAt;
+    const expiry = setTimeout(close, Math.min(2_147_483_647, Math.max(0, Date.parse(expiresAt ?? '') - Date.now()))); expiry.unref();
+    streams.add(close); reply.raw.once('close',close); notify(); return;
   });
 }

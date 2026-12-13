@@ -4,12 +4,7 @@
  * Mirrors the shared Codex config catalog and legacy-upgrade map, so API keys,
  * baked config, and the admin picker cannot drift.
  */
-import {
-  DEFAULT_CODEX_MODEL,
-  LEGACY_MODEL_UPGRADES,
-  SUPPORTED_MODELS,
-  normalizeStoredModel,
-} from './config-normalizer.js';
+import { DEFAULT_CODEX_MODEL, LEGACY_MODEL_UPGRADES, SUPPORTED_MODELS } from './config-normalizer.js';
 import { liveCatalogRequired } from './model-registry/index.js';
 
 /**
@@ -62,11 +57,6 @@ export interface OpenAiModelObject {
   owned_by: string;
 }
 
-export interface OpenAiModelList {
-  object: 'list';
-  data: OpenAiModelObject[];
-}
-
 /**
  * Stable placeholder creation time. Upstream `created` is a fixed per-model
  * release timestamp, so it must not move between polls the way `Date.now()`
@@ -83,26 +73,5 @@ export function buildModelObject(id: string): OpenAiModelObject {
     object: 'model',
     created: CATALOG_CREATED_AT,
     owned_by: MODEL_OWNER,
-  };
-}
-
-/**
- * Build the OpenAI-shape model catalog. Extra models can be passed in
- * (e.g. admin-curated additions); duplicates are deduped on `id`.
- */
-export function buildModelList(extra: readonly string[] = []): OpenAiModelList {
-  const seen = new Set<string>();
-  const ids: string[] = [];
-  for (const requested of [...OPENAI_MODELS, ...extra]) {
-    const id = normalizeStoredModel(requested);
-    if (id === null) continue;
-    if (!seen.has(id)) {
-      seen.add(id);
-      ids.push(id);
-    }
-  }
-  return {
-    object: 'list',
-    data: ids.map((id) => buildModelObject(id)),
   };
 }

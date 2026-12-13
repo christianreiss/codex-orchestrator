@@ -1,8 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, ServiceUnavailableError } from '../../../src/http/errors.js';
 import { quotaReserveError } from '../../../src/services/account-reserve.js';
 import { acquireServerAccount, type ServerAccountDeps } from '../../../src/services/server-account-lease.js';
 import type { CanonicalPayloadRow } from '../../../src/services/runner-validation.js';
+import { memoryOwner, type MemoryOwner } from '../../helpers/memory-owner.js';
+
+const owners: MemoryOwner[] = [];
+afterEach(() => {
+  for (const owner of owners.splice(0)) owner.close();
+  vi.useRealTimers();
+});
 
 const f = vi.hoisted(() => ({ reserve: vi.fn(), flag: vi.fn(), limit: vi.fn(), unlimited: vi.fn() }));
 vi.mock('../../../src/services/account-reserve.js', async (original) => ({
@@ -58,7 +65,9 @@ function pool(ids: number[], leasable = ids.length) {
     resolveCanonicalPayload: vi.fn(async (_engine: string, accountId?: number) => row(100 + (accountId ?? 0), accountId ?? 7)),
     canonicalAuthFromPayload: vi.fn((r: CanonicalPayloadRow): Record<string, unknown> => ({ account: r.accountId })),
   };
-  const deps = { db: {}, accounts, validation } as unknown as ServerAccountDeps;
+  const owner = memoryOwner();
+  owners.push(owner);
+  const deps = { db: owner.db, accounts, validation } as unknown as ServerAccountDeps;
   return { deps, accounts, validation, released, picks };
 }
 
@@ -73,7 +82,7 @@ beforeEach(() => {
 describe('acquireServerAccount', () => {
   it('leases a pool account and loads that account credential, not the head', async () => {
     const p = pool([2]);
-    const lease = await acquireServerAccount(p.deps, 'claude', { heartbeatMs: 3_600_000 });
+    const lease = await acquireServerAccount(p.deps, 'claude');
     expect(lease).toMatchObject({ accountId: 2, auth: { account: 2 }, row: { id: 102 } });
     expect(p.accounts.acquire).toHaveBeenCalledWith(0, 'claude', expect.any(String), expect.any(String), 90, undefined, 'connection', {});
     expect(p.validation.resolveCanonicalPayload).toHaveBeenCalledWith('claude', 2);
@@ -83,12 +92,23 @@ describe('acquireServerAccount', () => {
     expect(p.accounts.release).toHaveBeenCalledTimes(1);
   });
 
+  it('holds the lease until release, without renewing it', async () => {
+    vi.useFakeTimers();
+    const p = pool([2]);
+    const lease = await acquireServerAccount(p.deps, 'claude');
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(p.accounts.heartbeat).not.toHaveBeenCalled();
+    expect(p.released).toHaveLength(0);
+    await lease!.release();
+    expect(p.released).toHaveLength(1);
+  });
+
   it('moves past an account at its quota reserve to one with room', async () => {
     f.reserve.mockImplementation(async (_db: unknown, _engine: string, accountId: number) => {
       if (accountId === 1) throw refusal(1);
     });
     const p = pool([1, 2]);
-    const lease = await acquireServerAccount(p.deps, 'claude', { heartbeatMs: 3_600_000 });
+    const lease = await acquireServerAccount(p.deps, 'claude');
     expect(lease?.accountId).toBe(2);
     expect(p.picks).toEqual([{ id: 1, exclude: [] }, { id: 2, exclude: [1] }]);
     expect(p.released).toHaveLength(1);
@@ -100,7 +120,7 @@ describe('acquireServerAccount', () => {
       throw refusal(accountId);
     });
     const p = pool([1, 2]);
-    await expect(acquireServerAccount(p.deps, 'claude', { heartbeatMs: 3_600_000 })).rejects.toMatchObject({
+    await expect(acquireServerAccount(p.deps, 'claude')).rejects.toMatchObject({
       status: 429,
       code: 'quota_reserve',
     });
@@ -112,7 +132,7 @@ describe('acquireServerAccount', () => {
     const p = pool([1, 2]);
     // 85 % is under the 90 % fleet limit but over the account's 80 % (10 % reserve).
     p.accounts.usage.mockImplementation(async (accountId: number) => (accountId === 1 ? { weekly_used_percent: 85 } : {}));
-    const lease = await acquireServerAccount(p.deps, 'claude', { heartbeatMs: 3_600_000 });
+    const lease = await acquireServerAccount(p.deps, 'claude');
     expect(lease?.accountId).toBe(2);
     await lease!.release();
   });
@@ -122,7 +142,7 @@ describe('acquireServerAccount', () => {
     f.unlimited.mockImplementation((accountId: number) => accountId === 1);
     const p = pool([1, 2]);
     p.accounts.usage.mockResolvedValue({ weekly_used_percent: 100 });
-    const lease = await acquireServerAccount(p.deps, 'claude', { heartbeatMs: 3_600_000 });
+    const lease = await acquireServerAccount(p.deps, 'claude');
     expect(lease?.accountId).toBe(1);
     await lease!.release();
   });
@@ -141,7 +161,7 @@ describe('acquireServerAccount', () => {
     p.validation.canonicalAuthFromPayload.mockImplementation((r: CanonicalPayloadRow) =>
       r.accountId === 1 ? expired : { account: r.accountId },
     );
-    const lease = await acquireServerAccount(p.deps, 'claude', { heartbeatMs: 3_600_000 });
+    const lease = await acquireServerAccount(p.deps, 'claude');
     expect(lease?.accountId).toBe(2);
     await lease!.release();
   });
@@ -155,7 +175,6 @@ describe('acquireServerAccount', () => {
     const lease = await acquireServerAccount({ ...p.deps, owner: { ensureFresh } }, 'kimi', {
       minValiditySeconds: 900,
       kimiExpiresAt: true,
-      heartbeatMs: 3_600_000,
     });
     expect(ensureFresh).toHaveBeenLastCalledWith({ accountId: 2, minValiditySeconds: 900 });
     expect(lease?.auth).toEqual({ kimi_code: { access_token: 'a', expires_at: Date.parse('2026-12-05T13:00:00.000Z') / 1000 } });
@@ -165,7 +184,7 @@ describe('acquireServerAccount', () => {
   it('releases and rethrows an error that is not about the account', async () => {
     const p = pool([1, 2]);
     p.validation.resolveCanonicalPayload.mockRejectedValue(new Error('db down'));
-    await expect(acquireServerAccount(p.deps, 'claude', { heartbeatMs: 3_600_000 })).rejects.toThrow('db down');
+    await expect(acquireServerAccount(p.deps, 'claude')).rejects.toThrow('db down');
     expect(p.picks).toHaveLength(1);
     expect(p.released).toHaveLength(1);
   });
@@ -175,7 +194,7 @@ describe('acquireServerAccount', () => {
     const lease = await acquireServerAccount(p.deps, 'claude');
     expect(p.accounts.acquire).not.toHaveBeenCalled();
     expect(p.validation.resolveCanonicalPayload).toHaveBeenCalledWith('claude', undefined);
-    expect(f.reserve).toHaveBeenCalledWith({}, 'claude', 7);
+    expect(f.reserve).toHaveBeenCalledWith(p.deps.db, 'claude', 7);
     expect(lease).toMatchObject({ accountId: 7, row: { id: 100 } });
   });
 

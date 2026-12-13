@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 /**
- * Six shipped docs used to tell operators that `/admin/*` is gated on a client
+ * The shipped docs used to tell operators that `/admin/*` is gated on a client
  * certificate by the app whenever `ADMIN_ACCESS_MODE=mtls` (the default). It
  * never was: the app has no client-certificate check at all, and the real
  * certificate gate was `caddy/Caddyfile` -- a compose profile a plain
@@ -16,7 +16,7 @@ import { join, resolve } from 'node:path';
 const ROOT = resolve(import.meta.dirname, '../../../..');
 const DOCS = resolve(ROOT, 'docs');
 
-const DOC_NAMES = ['API.md', 'interface-api.md', 'ADMIN.md', 'LOGIN.md', 'USAGE.md', 'INSTALL.md'] as const;
+const DOC_NAMES = ['interface-api.md', 'ADMIN.md', 'LOGIN.md', 'USAGE.md', 'INSTALL.md'] as const;
 
 const MTLS_TERM = /(?<![\w-])(?:mTLS|client certificates?|client certs?)(?![\w-])/i;
 

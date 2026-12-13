@@ -2,7 +2,7 @@ import { slopJobsService } from '../../services/slop-jobs.js';
 import { ProjectChangelogService } from '../../services/project-changelog.js';
 import {addOwnerResponseProof} from '../../control-plane/state/runtime.js';
 import { requireOwnerRuntime } from '../../control-plane/state/runtime.js';
-import { ownedBridge,ownedEngineState } from '../../control-plane/state/messaging.js';
+import { ownedNativeSession,ownedEngineState } from '../../control-plane/state/messaging.js';
 import { withNativePrincipal } from '../../control-plane/state/native-principal.js';
 import { assertHostNotExpired, recordHostContact } from '../../services/host-lifecycle.js';
 import { HostSpawnService } from '../../services/host-spawn.js';
@@ -103,7 +103,7 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: RouteContext)
   });
   const taskMessaging = createAgentMessagingService(ctx.db, ctx.env, ctx.keyring);
   const gitDirector = new GitDirectorService({
-    notifications: new GitDirectorNotifications(taskMessaging, ctx.env.AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS),
+    notifications: new GitDirectorNotifications(taskMessaging),
     db: ctx.db,
     settings: new SettingsService(ctx.db),
     freshSeconds: ctx.env.AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS,
@@ -257,12 +257,12 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: RouteContext)
     let nativePrincipal:{sessionId:string;bridgeToken:string}|undefined;
     if(sessionHeader!==undefined||bridgeHeader!==undefined){
       if(typeof sessionHeader!=='string'||typeof bridgeHeader!=='string'||!sessionHeader||!bridgeHeader)throw new UnauthorizedError('Paired native session credentials required','agent_bridge_unauthorized');
-      const owner=requireOwnerRuntime(ctx.db),{session}=ownedBridge(owner.state.snapshot(),sessionHeader,bridgeHeader);
+      const owner=requireOwnerRuntime(ctx.db),{session}=ownedNativeSession(owner.state.snapshot(),sessionHeader,bridgeHeader);
       if(session.hostId!==host.id||session.engine!==engine)throw new ForbiddenError('Native session does not belong to this MCP host and engine','agent_bridge_host_mismatch');
       nativePrincipal={sessionId:sessionHeader,bridgeToken:bridgeHeader};
     }
     addOwnerResponseProof('mcp-engine',snapshot=>{const current=snapshot.hosts.get(host.id);if(!current)throw new UnauthorizedError('Host revoked');assertHostEngineEnabled(current,engine,ownedEngineState(snapshot));});
-    if(nativePrincipal){const proof=nativePrincipal;addOwnerResponseProof('mcp-native',snapshot=>{const {session}=ownedBridge(snapshot,proof.sessionId,proof.bridgeToken);if(session.hostId!==host.id||session.engine!==engine)throw new UnauthorizedError('Native binding changed');});}
+    if(nativePrincipal){const proof=nativePrincipal;addOwnerResponseProof('mcp-native',snapshot=>{const {session}=ownedNativeSession(snapshot,proof.sessionId,proof.bridgeToken);if(session.hostId!==host.id||session.engine!==engine)throw new UnauthorizedError('Native binding changed');});}
     const dispatch=()=>server.handlePayload(body, {
       host,
       serverVersion: '2.0.0',

@@ -596,7 +596,6 @@ export async function sweepOwnedSchedules(db: Database, now = new Date(), actor 
 
 export async function validateOwnedSchedule(
   context: OwnerMutationContext,
-  db: Database,
   input: ScheduleInput,
 ) {
   const target = context.draft.table('agentBusAddresses').get(input.target.slice(6).toLowerCase());
@@ -678,7 +677,7 @@ export async function mutateOwnedSchedule(
           ? { ...scheduleInputFrom(current), prompt: decrypt(previousPrompt!, keyring), ...patch }
           : input,
       );
-      await validateOwnedSchedule(context, db, values);
+      await validateOwnedSchedule(context, values);
       const timingChanged =
         action === 'create' ||
         ['kind', 'at', 'cron', 'interval_minutes', 'timezone'].some((key) => key in patch) ||

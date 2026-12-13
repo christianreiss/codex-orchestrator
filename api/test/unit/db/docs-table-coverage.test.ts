@@ -6,9 +6,7 @@ import { resolve } from 'node:path';
  * `docs/interface-db.md` calls itself the database source of truth and derives
  * its column lists from `src/db/schema.ts`. `schema-baseline-drift` and
  * `migration-schema-drift` pin the mirror against the SQL, but nothing pinned
- * the documented catalog, so `cli_auth_requests`, `openai_api_keys`,
- * `wrapper_signing_keys`, `wrapper_v2_binaries` and
- * `dashboard_graph_claude_quota_snapshots` all reached the mirror without ever
+ * the documented catalog, so several tables reached the mirror without ever
  * being written up.
  *
  * This is table coverage only — a name in the mirror needs a `**<name>**`

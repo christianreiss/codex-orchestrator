@@ -20,9 +20,9 @@ import {
   normalizeSkillDraft,
   type SkillDraft,
 } from './skill-manifest.js';
-import { withAccountTask } from './account-task.js';
+import { draftEngine, withAccountTask } from './account-task.js';
 import type { ProviderAccountsService } from './provider-accounts.js';
-import { ENGINE_CODEX, type Engine } from '../util/engine.js';
+import type { Engine } from '../util/engine.js';
 
 export interface SkillDraftsServiceDeps {
   accounts?: ProviderAccountsService;
@@ -35,9 +35,9 @@ export interface SkillDraftsServiceDeps {
 export class SkillDraftsService {
   constructor(private readonly deps: SkillDraftsServiceDeps = {}) {}
 
-  /** The engine the canonical auth is resolved for; the runner must run the same one. */
-  private get engine(): Engine {
-    return this.deps.engine ?? ENGINE_CODEX;
+  /** The engine the credential is taken for; the runner must run the same one. */
+  private async pickEngine(): Promise<Engine> {
+    return this.deps.engine ?? draftEngine(this.deps.accounts, this.deps.db, this.deps.runnerValidation!);
   }
 
   async generate(input: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -58,17 +58,18 @@ export class SkillDraftsService {
         code: 'runner_unavailable',
       });
     }
+    const engine = await this.pickEngine();
     const result = await withAccountTask(
       this.deps.accounts,
       this.deps.db,
       this.deps.runnerValidation,
-      this.engine,
-      () => this.requireCanonicalAuth('skill.generate'),
+      engine,
+      () => this.requireCanonicalAuth(engine, 'skill.generate'),
       (auth) =>
         this.deps.runner!.generateSkillDraft!({
           prompt,
           authJson: auth,
-          engine: this.engine,
+          engine,
           slugHint: slugHintRaw !== '' ? slugHintRaw : null,
         }),
     );
@@ -113,7 +114,8 @@ export class SkillDraftsService {
       ...draft,
       manifest,
       latency_ms: result.latency_ms ?? null,
-      codex_version: result.codex_version ?? null,
+      engine,
+      engine_version: result[`${engine}_version`] ?? null,
     };
   }
 
@@ -136,18 +138,19 @@ export class SkillDraftsService {
         code: 'runner_unavailable',
       });
     }
+    const engine = await this.pickEngine();
     const result = await withAccountTask(
       this.deps.accounts,
       this.deps.db,
       this.deps.runnerValidation,
-      this.engine,
-      () => this.requireCanonicalAuth('skill.assist'),
+      engine,
+      () => this.requireCanonicalAuth(engine, 'skill.assist'),
       (auth) =>
         this.deps.runner!.assistSkillDraft!({
           messages,
           skill: currentSkill as unknown as Record<string, unknown>,
           authJson: auth,
-          engine: this.engine,
+          engine,
           mode,
           slugLocked: mode === 'edit',
         }),
@@ -227,16 +230,18 @@ export class SkillDraftsService {
       manifest,
       changed_fields: changedFields,
       latency_ms: result.latency_ms ?? null,
-      codex_version: result.codex_version ?? null,
+      engine,
+      engine_version: result[`${engine}_version`] ?? null,
     };
   }
 
   private async requireCanonicalAuth(
+    engine: Engine,
     action: 'skill.generate' | 'skill.assist',
     extras: Record<string, unknown> = {},
   ): Promise<Record<string, unknown>> {
     const validation = this.deps.runnerValidation!;
-    const row = await validation.resolveCanonicalPayload(this.engine);
+    const row = await validation.resolveCanonicalPayload(engine);
     const auth = row ? validation.canonicalAuthFromPayload(row) : null;
     if (!auth) {
       await this.recordLog(action, {
@@ -263,8 +268,7 @@ export class SkillDraftsService {
         createdAt: nowIso(),
         engine: this.deps.engine ?? null,
       };
-      if(owner)await withOwnerBackgroundScope(()=>mutateOwnerState(owner,{kind:'draft.audit',payload:{action},prepare(ctx){ctx.write(tx=>persistAuditLog(tx, values));return null;}}));
-      else await persistAuditLog(this.deps.db, values);
+      await withOwnerBackgroundScope(()=>mutateOwnerState(owner,{kind:'draft.audit',payload:{action},prepare(ctx){ctx.write(tx=>persistAuditLog(tx, values));return null;}}));
     } catch {
       /* non-fatal */
     }

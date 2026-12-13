@@ -79,11 +79,7 @@ var runtimeProviderSelectors = map[string]struct{}{
 	"CLAUDE_CODE_USE_VERTEX":                 {},
 }
 
-// BuildEnv returns the environment claude should see.
-func BuildEnv(cfg *config.Config) []string {
-	return buildEnv(cfg, nil)
-}
-
+// buildEnv returns the environment claude should see.
 func buildEnv(cfg *config.Config, args []string) []string {
 	env := filterEnv(os.Environ(), runtimeAuthOverrideEnv)
 	put := func(k, v string) { env = append(env, fmt.Sprintf("%s=%s", k, v)) }

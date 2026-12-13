@@ -25,7 +25,6 @@ import { createSurfaceRouting } from '../../../src/services/api-surfaces.js';
 import { createGatewayUpstream, type GatewayUpstream } from '../../../src/services/gateway-upstream/index.js';
 import { upstreamConfigFromEnv, type UpstreamConfig } from '../../../src/services/gateway-upstream/client.js';
 import type { ProviderId } from '../../../src/services/gateway-upstream/providers.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { SettingsService } from '../../../src/services/settings.js';
 import { memoryOwner, type MemoryOwner } from '../../helpers/memory-owner.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
@@ -33,6 +32,7 @@ import { flushProviderKeyTelemetry } from '../../../src/services/gateway-upstrea
 import { CREDIT_PROBE_MODEL } from '../../../src/services/gateway-upstream/credit-probe.js';
 import { createCreditProbeRunner, creditProbeObligations } from '../../../src/ops/provider-credit-probe-worker.js';
 import { adminEvents } from '../../../src/db/schema.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 const GW = `sk-cdx-${'1'.repeat(64)}`; // unpinned: follows the surface default
 const GW_UP = `sk-cdx-${'2'.repeat(64)}`; // pinned upstream
@@ -48,7 +48,7 @@ function gatewayKey(id: number, key: string, engine: string, source: string | nu
     id,
     name: `key-${id}`,
     keyPrefix: `${key.slice(0, 16)}...`,
-    keyHash: sha256(key),
+    keyHash: sha256Hex(key),
     adminUserId: null,
     isActive: 1,
     useCount: 0,
@@ -170,7 +170,7 @@ async function harness(options: { settings?: Array<[string, string]>; config?: P
     ...owner,
     app,
     upstream,
-    gatewayKeys: new OpenAiKeyService({ db: owner.db, keyring }),
+    gatewayKeys: new OpenAiKeyService({ db: owner.db }),
     async addKey(provider, key, baseUrl) {
       return (await upstream.keys.create({ provider, label: `${provider} key`, key, base_url: baseUrl })).id;
     },

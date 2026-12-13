@@ -233,8 +233,8 @@ describe('store', () => {
     )) as { status: string };
 
     expect(out.status).toBe('unchanged');
-    expect(memoryEventTypes()).toEqual(['memory.changed']);
-    expect(db.inserts.some((i) => i.table === mcpMemories)).toBe(true);
+    expect(memoryEventTypes()).toEqual([]);
+    expect([...db.inserts, ...db.updates].some((write) => write.table === mcpMemories)).toBe(false);
   });
 
   it('reports updated when the content differs', async () => {

@@ -114,11 +114,6 @@ export async function initTracing(
   state = { api, provider, tracer: provider.getTracer(INSTRUMENTATION_SCOPE) };
 }
 
-/** Whether spans are being recorded right now. */
-export function tracingEnabled(): boolean {
-  return state !== null;
-}
-
 /**
  * Flushes and tears down the provider, and unregisters the API globals so a
  * later `initTracing` in the same process starts clean.

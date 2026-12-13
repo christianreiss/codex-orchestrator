@@ -584,7 +584,7 @@ export function fixture(pathname: string): Record<string, unknown> {
                   host: "crane.example",
                   worktree_path: "/srv/fleet-console",
                   claimed_at: "2026-08-01T08:00:00Z",
-                  expires_at: "2099-01-01T00:00:00Z",
+                  ownership_state: "uncertain",
                   agent_address_bound: true,
                   yours: false,
                 },
@@ -596,15 +596,6 @@ export function fixture(pathname: string): Record<string, unknown> {
           },
         ],
         your_claims: [],
-        reclaimed_recently: [
-          {
-            id: "card-9",
-            number: 9,
-            title: "Rotate the signer",
-            released_at: "2026-08-01T09:00:00Z",
-            reason: "Claim reclaimed: the holding agent is no longer running.",
-          },
-        ],
       };
     case "/admin/projects/fleet-console/notes":
       return {

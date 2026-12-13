@@ -4,7 +4,7 @@ import type { OwnedTableName } from './catalog.js';
  * They must never be spread into public state projections. History stays cold. */
 export const CORE_CONTENT_FIELDS: Partial<Record<OwnedTableName, readonly string[]>> = {
   authPayloads: ['body'],
-  chatgptUsageSnapshots: ['raw', 'error'],
+  chatgptUsageSnapshots: ['error'],
   skills: ['manifest'],
   skillFiles: ['content'],
   agentsDocuments: ['body'],

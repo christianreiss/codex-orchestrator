@@ -63,7 +63,7 @@ func TestManagedClaudeLaunchRunsBehindKeychainStandIn(t *testing.T) {
 	t.Setenv("HOME", home)
 	calls := useFakeKeychainEnv(t, false)
 	captured := pathCapturingClaude(t, home)
-	if _, _, err := RunCapture(context.Background(), &config.Config{}, nil); err != nil {
+	if _, _, err := RunCaptureWithAuthSession(context.Background(), &config.Config{}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(captured)
@@ -80,7 +80,7 @@ func TestManagedClaudeLaunchFailsClosedWithoutKeychainStandIn(t *testing.T) {
 	t.Setenv("HOME", home)
 	useFakeKeychainEnv(t, true)
 	captured := pathCapturingClaude(t, home)
-	exit, _, err := RunCapture(context.Background(), &config.Config{}, nil)
+	exit, _, err := RunCaptureWithAuthSession(context.Background(), &config.Config{}, nil, nil)
 	if err == nil || exit == 0 || !strings.Contains(err.Error(), "keychain stand-in") {
 		t.Fatalf("launch without stand-in: exit=%d err=%v", exit, err)
 	}
@@ -89,7 +89,7 @@ func TestManagedClaudeLaunchFailsClosedWithoutKeychainStandIn(t *testing.T) {
 	}
 	// The child lease must have been released: a later launch still works.
 	useFakeKeychainEnv(t, false)
-	if _, _, err := RunCapture(context.Background(), &config.Config{}, nil); err != nil {
+	if _, _, err := RunCaptureWithAuthSession(context.Background(), &config.Config{}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -129,7 +129,7 @@ func TestInsecurePurgeRemovesKeychainLogin(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	calls := useFakeKeychainRemoval(t, nil)
-	if err := WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"secret"}}`)); err != nil {
+	if err := seedAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"secret"}}`), ""); err != nil {
 		t.Fatal(err)
 	}
 	session, err := StartAuthSession(true)
@@ -143,7 +143,7 @@ func TestInsecurePurgeRemovesKeychainLogin(t *testing.T) {
 
 	// A keychain item that cannot be removed is reported, after the files are gone.
 	calls = useFakeKeychainRemoval(t, errors.New(`"Claude Code-credentials": security exit 36`))
-	if err := WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"secret"}}`)); err != nil {
+	if err := seedAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"secret"}}`), ""); err != nil {
 		t.Fatal(err)
 	}
 	session, err = StartAuthSession(true)
@@ -174,20 +174,20 @@ func TestRecordedLogoutRemovesKeychainLogin(t *testing.T) {
 
 	// Interactive /logout observed after the session (lifecycle path).
 	calls := useFakeKeychainRemoval(t, nil)
-	if err := WriteAuth(payload); err != nil {
+	if err := seedAuth(payload, ""); err != nil {
 		t.Fatal(err)
 	}
 	before, err := ReadAuthSnapshot(false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if marked, err := MarkLogoutIfCurrent(before.Generation); err != nil || marked || *calls != 0 {
+	if marked, err := MarkLogoutIfCurrentContext(context.Background(), before.Generation); err != nil || marked || *calls != 0 {
 		t.Fatalf("unchanged login: marked=%v err=%v removals=%d", marked, err, *calls)
 	}
 	if err := os.Remove(before.Path); err != nil {
 		t.Fatal(err)
 	}
-	if marked, err := MarkLogoutIfCurrent(before.Generation); err != nil || !marked || *calls != 1 {
+	if marked, err := MarkLogoutIfCurrentContext(context.Background(), before.Generation); err != nil || !marked || *calls != 1 {
 		t.Fatalf("logout: marked=%v err=%v removals=%d", marked, err, *calls)
 	}
 
@@ -212,7 +212,7 @@ func TestExplicitLogoutCommandRemovesKeychainLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CLX_CLAUDE_BIN", bin)
-	if err := WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"old"}}`)); err != nil {
+	if err := seedAuth(json.RawMessage(`{"last_refresh":"2026-07-17T10:00:00Z","claudeAiOauth":{"accessToken":"old"}}`), ""); err != nil {
 		t.Fatal(err)
 	}
 	before, err := ReadAuthSnapshot(false)
@@ -229,7 +229,7 @@ func TestExplicitLogoutCommandRemovesKeychainLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls = useFakeKeychainRemoval(t, nil)
-	if err := WriteAuth(json.RawMessage(`{"last_refresh":"2026-07-17T11:00:00Z","claudeAiOauth":{"accessToken":"new"}}`)); err != nil {
+	if err := seedAuth(json.RawMessage(`{"last_refresh":"2026-07-17T11:00:00Z","claudeAiOauth":{"accessToken":"new"}}`), ""); err != nil {
 		t.Fatal(err)
 	}
 	before, err = ReadAuthSnapshot(false)
@@ -265,7 +265,7 @@ done
 			t.Fatal(err)
 		}
 		t.Setenv("CLX_CLAUDE_BIN", bin)
-		if _, _, err := RunCapture(context.Background(), &config.Config{}, nil); err != nil {
+		if _, _, err := RunCaptureWithAuthSession(context.Background(), &config.Config{}, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		raw, err := os.ReadFile(captured)

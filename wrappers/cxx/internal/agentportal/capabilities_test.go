@@ -10,18 +10,16 @@ import (
 func TestEveryBindRepeatsTheProtocolsOfTheLaunch(t *testing.T) {
 	launch := LaunchCapabilities()
 	maps.DeleteFunc(launch, func(key string, _ any) bool { _, only := capabilityList.Launch[key]; return only })
-	for _, plane := range []string{"listen", "channel"} {
-		bind := BindCapabilities(plane)
-		if bind[plane] != true {
-			t.Fatalf("%s bind does not name its plane: %v", plane, bind)
-		}
-		delete(bind, plane)
-		if !maps.Equal(bind, launch) {
-			t.Fatalf("%s bind = %v, launch = %v", plane, bind, launch)
-		}
+	bind := ListenCapabilities()
+	if bind["listen"] != true {
+		t.Fatalf("listen bind does not name its plane: %v", bind)
 	}
-	BindCapabilities("listen")["scope_protocol_version"] = 0
-	if BindCapabilities("listen")["scope_protocol_version"] != float64(1) {
+	delete(bind, "listen")
+	if !maps.Equal(bind, launch) {
+		t.Fatalf("listen bind = %v, launch = %v", bind, launch)
+	}
+	ListenCapabilities()["scope_protocol_version"] = 0
+	if ListenCapabilities()["scope_protocol_version"] != float64(1) {
 		t.Fatal("a caller changed the shared list")
 	}
 }

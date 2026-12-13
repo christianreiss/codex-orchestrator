@@ -5,16 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { collectRegisteredRoutes } from './registered-routes.js';
 
 /**
- * `docs/interface-api.md` is headed "API Interface (Source of Truth)", but
- * unlike `docs/API.md` — held against the app from both sides by
- * `docs-api-catalog.test.ts` — nothing checked
- * it, so whole route families drifted out of it while the heading kept
- * claiming authority: the `/cli/auth/*` device-login flow, the `/mcp`
- * transport itself, `/healthz` / `/readyz`, and the `/admin/theme`,
- * `/admin/scaling`, `/admin/auto-update` and `/admin/log-retention` settings
- * were all absent.
- *
- * This scan closes both directions at once. A documented `` `METHOD /path` ``
+ * `docs/interface-api.md` is the one HTTP route reference. This scan holds it
+ * against the app in both directions. A documented `` `METHOD /path` ``
  * bullet that resolves to no registered route fails with its doc line, and a
  * registered route no bullet covers fails unless it is allowlisted below.
  */

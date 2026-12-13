@@ -40,7 +40,7 @@ const ALLOWED: Record<string, string> = {};
 
 /**
  * A quoted literal that spells a path: `'../../../../runner/app.py'`, or the
- * root-relative `'docs/API.md'` these suites hand to `resolve(ROOT, …)`. A
+ * root-relative `'docs/MCP.md'` these suites hand to `resolve(ROOT, …)`. A
  * bare filename is not one — `'README.md'` in a fixture names a document, not
  * a tree — and excluding `$` keeps interpolated templates out.
  */
@@ -76,7 +76,7 @@ interface Reference {
   segment: string;
   /** The whole repo-root-relative path. */
   path: string;
-  /** `api/test/unit/ops/x.test.ts:12 docs/API.md` */
+  /** `api/test/unit/ops/x.test.ts:12 docs/MCP.md` */
   where: string;
 }
 
@@ -143,17 +143,17 @@ describe('api entries in the CI path map', () => {
 
     const literals = (text: string): string[] =>
       [...text.matchAll(PATH_LITERAL)].map((match) => match[2] ?? '');
-    expect(literals("readFileSync(resolve(ROOT, 'docs/API.md'))")).toEqual(['docs/API.md']);
+    expect(literals("readFileSync(resolve(ROOT, 'docs/MCP.md'))")).toEqual(['docs/MCP.md']);
     expect(literals("resolve(import.meta.dirname, '../../../../runner/app.py')")).toEqual([
       '../../../../runner/app.py',
     ]);
     // A URL, a bare filename and an interpolated template are not path reads.
     expect(literals("const issuer = 'https://auth.example.com/token';")).toEqual([]);
     expect(literals("expect(entry.name).toBe('README.md');")).toEqual([]);
-    expect(literals('readFileSync(`${ROOT}/docs/API.md`)')).toEqual([]);
+    expect(literals('readFileSync(`${ROOT}/docs/MCP.md`)')).toEqual([]);
     // Prose naming a file is not a read of it.
-    expect(stripComments("/**\n * `docs/API.md`\n */\nconst DOC = 'docs/API.md';\n")).toContain(
-      "const DOC = 'docs/API.md';",
+    expect(stripComments("/**\n * `docs/MCP.md`\n */\nconst DOC = 'docs/MCP.md';\n")).toContain(
+      "const DOC = 'docs/MCP.md';",
     );
     expect(stripComments('/** `caddy/Caddyfile` */\n')).not.toContain('caddy/Caddyfile');
   });

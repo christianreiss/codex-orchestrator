@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildHostApiTestApp } from '../../helpers/build-host-api-app.js';
 import { createDbFake } from '../../helpers/db-fake.js';
+import { changeRow, storedRow } from '../../helpers/owner-rows.js';
 import { hosts, versions, authPayloads, authCanonicalHeads } from '../../../src/db/schema.js';
 import { hashApiKey } from '../../../src/util/api-key-helpers.js';
 import { Keyring } from '../../../src/security/keyring.js';
@@ -25,20 +26,20 @@ const candidate = { last_refresh: '2026-07-01T00:00:00Z', auths: { 'api.openai.c
 
 function fixture(engine: Engine, latest = false) {
   const db = createDbFake();
-  db.tables.set(hosts, [{ id: 1, fqdn: 'host.example', apiKey, apiKeyHash: hashApiKey(apiKey),
-    status: 'active', secure: 1, engines: 'codex,claude,grok,kimi', apiCalls: 0,
-    autoUpdateOverride: null, reverseDnsMode: 0 }]);
+  const at = new Date().toISOString();
+  db.tables.set(hosts, [storedRow(hosts, { id: 1, fqdn: 'host.example', apiKey, apiKeyHash: hashApiKey(apiKey),
+    status: 'active', secure: 1, engines: 'codex,claude,grok,kimi', reverseDnsMode: 0, createdAt: at, updatedAt: at })]);
   const runnerKey = engine === 'codex' ? 'runner_state' : `runner_state_${engine}`;
-  const rows = [
+  db.tables.set(versions, [
     { name: `client_version_${engine}`, version: latest ? 'latest' : '2.1.300' },
     { name: runnerKey, version: 'ok' },
     { name: `github_release_${engine}-cli`, version: JSON.stringify({ version: '2.1.300' }) },
-  ];
-  db.tables.set(versions, rows);
+  ]);
   const payload = { engine, include_content: false, metadata_only: engine === 'grok' || engine === 'kimi' };
   const inject = { method: 'POST' as const, url: '/sync/bootstrap', headers: { authorization: `Bearer ${apiKey}` }, payload };
   const app = () => buildHostApiTestApp({ db: db as never, env, keyring: Keyring.fromEnv(env) });
-  return { db, rows, runnerKey, inject, app };
+  const setVersion = (name: string, version: string) => changeRow(db, 'versions', name, { version });
+  return { db, setVersion, runnerKey, inject, app };
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -51,7 +52,7 @@ describe('bootstrap request version snapshot', () => {
     let expectedVersion = engine === 'kimi' ? '2.5.4' : '2.1.301';
     const refresh = vi.spyOn(ClientVersionsService.prototype, 'availableClientVersion').mockImplementation(async (_force, requestedEngine) => {
       expect(requestedEngine).toBe(engine);
-      f.rows.find(row => row.name === `github_release_${engine}-cli`)!.version = JSON.stringify({ version: expectedVersion });
+      await f.setVersion(`github_release_${engine}-cli`, JSON.stringify({ version: expectedVersion }));
       return null;
     });
     const projection = vi.spyOn(wrapperProjection, 'projectWrapperVersionSnapshot');
@@ -78,9 +79,9 @@ describe('bootstrap request version snapshot', () => {
     const canonical = validation.canonicalizeAuthPayload(candidate,
       validation.normalizeAuthEntries(candidate, 'codex'), candidate.last_refresh, 'codex');
     const body = JSON.stringify(canonical);
-    f.db.tables.set(authPayloads, [{ id: 71, engine: 'codex', body: encrypt(body, keyring),
+    f.db.tables.set(authPayloads, [storedRow(authPayloads, { id: 71, createdAt: candidate.last_refresh, engine: 'codex', body: encrypt(body, keyring),
       lastRefresh: candidate.last_refresh, sha256: validation.calculateDigest(body), generation: 1,
-      verificationState: 'verified', verificationCheckedAt: candidate.last_refresh }]);
+      verificationState: 'verified', verificationCheckedAt: candidate.last_refresh })]);
     f.db.tables.set(authCanonicalHeads, [{ engine: 'codex', payloadId: 71, generation: 1 }]);
     const refresh = vi.spyOn(ClientVersionsService.prototype, 'availableClientVersion').mockResolvedValue(null);
     const projection = vi.spyOn(wrapperProjection, 'projectWrapperVersionSnapshot');
@@ -116,7 +117,7 @@ describe('bootstrap request version snapshot', () => {
     const f = fixture('codex');
     vi.spyOn(ProviderAccountsService.prototype, 'resolveCandidateDetailed').mockResolvedValue({ account: { id: 2 }, created: false } as never);
     const store = vi.fn(async () => {
-      f.rows.find(row => row.name === f.runnerKey)!.version = 'fail';
+      await f.setVersion(f.runnerKey, 'fail');
       if (outcome === 'rejected') throw new ServiceUnavailableError('runner offline');
       return { status: 'updated' as const, engine: 'codex' as const, canonical_last_refresh: candidate.last_refresh,
         canonical_digest: 'a'.repeat(64), verification_state: 'verified' as const, pending_payload_id: 2, runner_applied: true };
@@ -176,7 +177,7 @@ describe('bootstrap request version snapshot', () => {
   it('refreshes the nested Grok version snapshot after ensureFresh', async () => {
     const f = fixture('grok');
     const ensureFresh = vi.fn(async () => {
-      f.rows.find(row => row.name === f.runnerKey)!.version = 'fail';
+      await f.setVersion(f.runnerKey, 'fail');
       return { row: { id: 3 }, auth: {}, digest: 'b'.repeat(64), last_refresh: candidate.last_refresh,
         canonical_generation: 3, access_token_digest: 'c'.repeat(64), expires_at: '2030-01-01T00:00:00Z', refresh_state: 'idle' };
     });

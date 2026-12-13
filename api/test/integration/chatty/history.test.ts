@@ -8,7 +8,6 @@ import { createOwnedControlPlane } from '../../../src/control-plane/bootstrap.js
 import { runBootMigrations } from '../../../src/ops/boot-migrations.js';
 import { ChattyStore } from '../../../src/services/chatty/store.js';
 import { CHATTY_HISTORY_LIMIT, CHATTY_HISTORY_MS } from '../../../src/services/chatty/contracts.js';
-import { ServerRetentionService } from '../../../src/services/server-retention/index.js';
 import { runOwnerHistoryRetention } from '../../../src/services/server-retention/owner.js';
 import type { Database } from '../../../src/db/client.js';
 import { readDbConfig } from '../../helpers/test-db.js';
@@ -33,13 +32,8 @@ async function cleanup(f: Fixture) {
   await f.db.delete(schema.adminUsers).where(eq(schema.adminUsers.id, f.userId));
 }
 
-/**
- * One scenario, run against the Drizzle store and the owner-runtime store: both
- * must give the same observable history (parity).
- */
 async function scenario(store: ChattyStore, f: Fixture) {
   const actor = { userId: f.userId, sessionId: f.sessionId };
-  const transcript: unknown[] = [];
   const g = (await store.session(f.userId)).generation;
   // An empty conversation is not archived and burns no generation.
   expect(await store.archive(f.userId)).toEqual({ generation: g, archived: false, cancelled: null });
@@ -62,7 +56,6 @@ async function scenario(store: ChattyStore, f: Fixture) {
   await expect(store.submit(actor, { client_message_id: randomUUID(), generation: g, text: 'old tab' })).rejects.toThrow('cleared');
   await store.submit(actor, { client_message_id: randomUUID(), generation: g + 1, text: 'Second question' });
   const list = await store.conversations(f.userId);
-  transcript.push(list.conversations.map(({ title, current, generation }) => ({ title, current, generation: generation - g })));
   expect(list.conversations.map((c) => [c.generation, c.current])).toEqual([[g + 1, true], [g, false]]);
   // Delete one archived conversation.
   expect(await store.deleteConversation(f.userId, g)).toEqual({ generation: g + 1, deleted: true, cancelled: null });
@@ -86,16 +79,14 @@ async function scenario(store: ChattyStore, f: Fixture) {
   expect(capped.conversations.at(-1)!.title).toBe('Question 2');
   const rows = await f.db.select().from(schema.chattyConversations).where(eq(schema.chattyConversations.userId, f.userId));
   expect(rows).toHaveLength(CHATTY_HISTORY_LIMIT);
-  transcript.push(capped.conversations.length);
   // Clear deletes the current and every archived conversation.
   await store.clear(f.userId);
   expect(await f.db.select().from(schema.chattyConversations).where(eq(schema.chattyConversations.userId, f.userId))).toEqual([]);
   expect(await f.db.select().from(schema.chattyEvents).where(eq(schema.chattyEvents.userId, f.userId))).toEqual([]);
-  return transcript;
 }
 
-describe.skipIf(!config)('Chatty history on real MySQL (Drizzle and owner parity)', () => {
-  it('archives, lists, reads, deletes, caps and clears identically in both stores', { timeout: 180_000 }, async () => {
+describe.skipIf(!config)('Chatty history on real MySQL', () => {
+  it('archives, lists, reads, deletes, caps and clears', { timeout: 180_000 }, async () => {
     const pool = mysql.createPool({ ...config!, connectionLimit: 4 });
     const env = loadTestEnv(), keyring = testKeyring();
     const plain = drizzle(pool, { schema, mode: 'default' }) as unknown as Database;
@@ -103,18 +94,12 @@ describe.skipIf(!config)('Chatty history on real MySQL (Drizzle and owner parity
     let owner: Awaited<ReturnType<typeof createOwnedControlPlane>> | undefined;
     try {
       await runBootMigrations(env, pool);
-      const a = await fixture(plain);
-      fixtures.push(a);
-      const drizzleTranscript = await scenario(new ChattyStore(plain, keyring), a);
       // Owner users must exist before hydration: the owner authorizes from its own state.
-      const b = await fixture(plain);
-      fixtures.push(b);
+      const user = await fixture(plain);
+      fixtures.push(user);
       const ownedHandle = drizzle(pool, { schema, mode: 'default' }) as unknown as Database;
       owner = await createOwnedControlPlane({ pool, handle: ownedHandle, env, keyring, error: (e) => { throw e; } });
-      const ownedStore = new ChattyStore(ownedHandle, keyring);
-      expect(ownedStore.owned).toBeDefined();
-      const ownerTranscript = await scenario(ownedStore, { ...b, db: plain });
-      expect(ownerTranscript).toEqual(drizzleTranscript);
+      await scenario(new ChattyStore(ownedHandle, keyring), user);
     } finally {
       await owner?.close();
       for (const f of fixtures) await cleanup(f);
@@ -122,7 +107,7 @@ describe.skipIf(!config)('Chatty history on real MySQL (Drizzle and owner parity
     }
   });
 
-  it('purges archived conversations 90 days after their last activity in both retention paths', { timeout: 120_000 }, async () => {
+  it('purges archived conversations 90 days after their last activity', { timeout: 120_000 }, async () => {
     const pool = mysql.createPool({ ...config!, connectionLimit: 4 });
     const env = { ...loadTestEnv(), DB_DATABASE: String(config!.database) }, keyring = testKeyring();
     const db = drizzle(pool, { schema, mode: 'default' }) as unknown as Database;
@@ -143,20 +128,15 @@ describe.skipIf(!config)('Chatty history on real MySQL (Drizzle and owner parity
     });
     try {
       await runBootMigrations(env, pool);
-      const a = await fixture(db, young);
-      fixtures.push(a);
-      await seed(a);
-      // A one-day history_hours policy no longer empties Chatty history (it only reconciles stale runs).
-      await new ServerRetentionService(db).purgeFamily('chatty');
-      expect(await generations(a)).toEqual({ rows: [2], events: [2, 3] });
-      const b = await fixture(db, young);
-      fixtures.push(b);
-      await seed(b);
+      const user = await fixture(db, young);
+      fixtures.push(user);
+      await seed(user);
       const ownedHandle = drizzle(pool, { schema, mode: 'default' }) as unknown as Database;
       owner = await createOwnedControlPlane({ pool, handle: ownedHandle, env, keyring, error: (e) => { throw e; } });
+      // A one-day history_hours policy does not empty Chatty history.
       await runOwnerHistoryRetention(ownedHandle, owner.runtime, 'chatty', env);
-      expect(await generations(b)).toEqual({ rows: [2], events: [2, 3] });
-      expect(owner.runtime.state.snapshot().table('chattyConversations').by('userId', b.userId).map((r) => r.generation)).toEqual([2]);
+      expect(await generations(user)).toEqual({ rows: [2], events: [2, 3] });
+      expect(owner.runtime.state.snapshot().table('chattyConversations').by('userId', user.userId).map((r) => r.generation)).toEqual([2]);
     } finally {
       await owner?.close();
       for (const f of fixtures) {

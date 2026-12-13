@@ -7,10 +7,7 @@ import {
   agentBusConversations,
   agentBusMessages,
   agentSessions,
-  hostDaemonSessions,
   hosts,
-  type Host,
-  versions,
 } from '../../../src/db/schema.js';
 import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
 import { AdvisorService, advisorConfigured } from '../../../src/services/advisor.js';
@@ -19,8 +16,10 @@ import { ADVISOR_FQDN, visibleHost } from '../../../src/services/internal-hosts.
 import { pruneHosts } from '../../../src/services/host-lifecycle.js';
 import { parseAdvisorVerdict } from '../../../src/services/advisor-delivery.js';
 import { decrypt } from '../../../src/security/secret-box.js';
+import { addRow, bridgeSession, busAddress, changeRow } from '../../helpers/owner-rows.js';
 import { getTestDb } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 
 const handle = await getTestDb();
 const stamp = () => new Date().toISOString();
@@ -34,8 +33,8 @@ describe('parseAdvisorVerdict', () => {
 });
 
 describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
-  // describe.skipIf still evaluates this body; build the context only with a database.
-  const ctx = handle ? { db: handle.db, env: { ...loadTestEnv(), ADVISOR_MAX_PARALLEL: 2 }, keyring: testKeyring() } : (null as never);
+  const env = { ...loadTestEnv(), ADVISOR_MAX_PARALLEL: 2 }, keyring = testKeyring();
+  let owner: SqlOwner;
   let hostId: number, callerHostId: number, generation: string, daemon: HostDaemonService, advisor: AdvisorService;
   let callerAddress: string, caller: { session: typeof agentSessions.$inferSelect; host: typeof hosts.$inferSelect };
 
@@ -43,40 +42,12 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
   const insertAddress = async (launchName: string, onHost = hostId) => {
     const id = randomUUID();
     created.push(id);
-    await handle!.db.insert(agentBusAddresses).values({
-      id,
-      address: `agent:${id}`,
-      launchName,
-      hostId: onHost,
-      engine: 'codex',
-      username: 'root',
-      cwd: '/tmp',
-      cwdHash: createHash('sha256').update('/tmp').digest('hex'),
-      lastUpstreamSessionId: null,
-      lastSeenAt: stamp(),
-      createdAt: stamp(),
-      updatedAt: stamp(),
-    });
+    await addRow(owner.db, 'agentBusAddresses', busAddress(id, onHost, { address: `agent:${id}`, launchName, username: 'root', cwd: '/tmp' }));
     return id;
   };
   const insertNative = async (addressId: string | null, onHost = hostId) => {
     const id = randomUUID();
-    await handle!.db.insert(agentSessions).values({
-      id,
-      hostId: onHost,
-      engine: 'codex',
-      username: 'root',
-      cwd: '/tmp',
-      invocationKind: 'execute',
-      hostAuthFingerprint: 'a'.repeat(64),
-      bridgeTokenHash: createHash('sha256').update(id).digest('hex'),
-      bridgeExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-      agentBusAddressId: addressId,
-      startedAt: stamp(),
-      heartbeatAt: stamp(),
-      createdAt: stamp(),
-      updatedAt: stamp(),
-    });
+    await addRow(owner.db, 'agentSessions', bridgeSession(id, id, { id: onHost, apiKey: 'e'.repeat(64) }, { username: 'root', cwd: '/tmp', agentBusAddressId: addressId }));
     return (await handle!.db.select().from(agentSessions).where(eq(agentSessions.id, id)))[0]!;
   };
   const inbox = () =>
@@ -107,12 +78,15 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
     await handle!.db.execute(
       sql`INSERT INTO versions (name,version,updated_at) VALUES ('agent_messaging_enabled','1',${stamp()}) ON DUPLICATE KEY UPDATE version='1'`,
     );
+    owner = await sqlOwner(handle!.db);
+    const ctx = { db: owner.db, env, keyring };
     daemon = new HostDaemonService(ctx);
     advisor = new AdvisorService(ctx);
     callerAddress = await insertAddress('Caller', callerHostId);
-    caller = { session: await insertNative(callerAddress, callerHostId), host: await daemon.host(callerHostId) as Host };
+    caller = { session: await insertNative(callerAddress, callerHostId), host: (await handle!.db.select().from(hosts).where(eq(hosts.id, callerHostId)))[0]! };
   });
   afterAll(async () => {
+    owner.close();
     // Other suites count bus rows globally (master-off cancel totals); leave none behind.
     await handle!.db.delete(advisorSessions).where(eq(advisorSessions.hostId, hostId));
     await handle!.db.delete(agentBusMessages).where(or(inArray(agentBusMessages.senderAddressId, created), inArray(agentBusMessages.targetAddressId, created)));
@@ -121,7 +95,6 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
     await handle!.db.delete(agentBusAddresses).where(inArray(agentBusAddresses.id, created));
     await handle!.db.delete(agentSessions).where(eq(agentSessions.hostId, callerHostId));
     await handle!.db.delete(hosts).where(inArray(hosts.id, [hostId, callerHostId]));
-    await handle!.db.execute(sql`DELETE FROM versions WHERE name = 'advisor_settings'`);
     await handle!.pool.end();
   });
 
@@ -145,30 +118,31 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
   };
 
   it('provisions exactly one hidden advisor host at boot, idempotently and without key rotation', async () => {
-    expect(await advisorConfigured(handle!.db)).toEqual({ enabled: false, reason: 'advisor_host_missing' });
+    expect(await advisorConfigured(owner.db)).toEqual({ enabled: false, reason: 'advisor_host_missing' });
     await expect(
       advisor.ask(caller, { question: 'Is this safe?', client_message_id: randomUUID() }),
     ).rejects.toMatchObject({ code: 'advisor_unavailable' });
-    const first = await ensureAdvisorHost(handle!.db, ctx.env, ctx.keyring);
+    const first = await ensureAdvisorHost(handle!.db, env, keyring);
     expect(first.status).toBe('created');
     hostId = first.host_id;
     const [row] = await handle!.db.select().from(hosts).where(eq(hosts.id, hostId));
     expect(row).toMatchObject({ fqdn: ADVISOR_FQDN, internalRole: 'advisor', secure: 1, allowRoamingIps: 1, reverseDnsMode: 0 });
-    const second = await ensureAdvisorHost(handle!.db, ctx.env, ctx.keyring);
+    const second = await ensureAdvisorHost(handle!.db, env, keyring);
     expect(second).toMatchObject({ status: 'present', host_id: hostId });
     expect((await handle!.db.select().from(hosts).where(eq(hosts.id, hostId)))[0]!.apiKeyHash).toBe(row!.apiKeyHash);
+    await owner.sync(); // The boot step runs before the owner reads the tables.
     expect((await daemon.settings(hostId)).settings).toMatchObject({ enabled: true, username: 'advisor', default_cwd: '/work', max_parallel: 2 });
-    expect(await advisorConfigured(handle!.db)).toEqual({ enabled: true, reason: 'ok' });
+    expect(await advisorConfigured(owner.db)).toEqual({ enabled: true, reason: 'ok' });
 
     // Not part of the fleet: never listed, never pruned, never a spawn target.
     expect((await handle!.db.select({ id: hosts.id }).from(hosts).where(visibleHost)).map((h) => h.id)).not.toContain(hostId);
-    await handle!.db.update(hosts).set({ updatedAt: '2000-01-01T00:00:00.000Z', createdAt: '2000-01-01T00:00:00.000Z' }).where(eq(hosts.id, hostId));
-    await pruneHosts(handle!.db);
+    await changeRow(owner.db, 'hosts', hostId, { updatedAt: '2000-01-01T00:00:00.000Z', createdAt: '2000-01-01T00:00:00.000Z' });
+    await pruneHosts(owner.db);
     expect(await handle!.db.select().from(hosts).where(eq(hosts.id, hostId))).toHaveLength(1);
-    await handle!.db.update(hosts).set({ updatedAt: stamp() }).where(eq(hosts.id, hostId));
+    await changeRow(owner.db, 'hosts', hostId, { updatedAt: stamp() });
 
     // Production gets these from the account pool on first auth.
-    await handle!.db.update(hosts).set({ authDigest: 'test', claudeAuthDigest: 'test', grokAuthDigest: 'test' }).where(eq(hosts.id, hostId));
+    await changeRow(owner.db, 'hosts', hostId, { authDigest: 'test', claudeAuthDigest: 'test', grokAuthDigest: 'test' });
     generation = (
       await daemon.connect(hostId, { instance_id: randomUUID(), username: 'advisor', version: 'test', engines: ['codex'], error: null })
     ).generation;
@@ -214,7 +188,7 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
     let messages = await fresh();
     expect(messages).toHaveLength(1);
     expect(messages[0]).toMatchObject({ senderAddressId: advisorAddress, deliveryClass: 'coordination', status: 'queued' });
-    const first = decrypt(messages[0]!.contentEnc, ctx.keyring);
+    const first = decrypt(messages[0]!.contentEnc, keyring);
     expect(first).toContain(`ADVISOR/1 advisor_session_id=${opened.advisor_session_id} turn=1 kind=verify`);
     expect(first).toContain('advisor_close');
     let status = await advisor.status(caller, { advisor_session_id: opened.advisor_session_id });
@@ -235,7 +209,7 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
     // Every turn speaks in the one conversation the first answer opened.
     expect(messages[1]!.conversationId).toBe(messages[0]!.conversationId);
     expect(messages[1]!.sequence).toBe(2);
-    expect(decrypt(messages[1]!.contentEnc, ctx.keyring)).toContain('turn=2');
+    expect(decrypt(messages[1]!.contentEnc, keyring)).toContain('turn=2');
 
     const closed = await advisor.close(caller, { advisor_session_id: opened.advisor_session_id });
     expect(closed).toMatchObject({ closed: true, status: 'closed', close_reason: 'done', verdict: { verdict: 'disagree' } });
@@ -255,7 +229,7 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
     await advisor.ask(caller, { question: 'Retry review', advisor_session_id: opened.advisor_session_id, client_message_id: randomUUID() });
     await runTurn('Provider rejected the configured model.', address, 'failed');
     const latest = (await inbox()).at(-1)!;
-    expect(decrypt(latest.contentEnc, ctx.keyring)).toContain('Provider rejected the configured model.');
+    expect(decrypt(latest.contentEnc, keyring)).toContain('Provider rejected the configured model.');
     expect(await advisor.status(caller, { advisor_session_id: opened.advisor_session_id })).toMatchObject({ turns: 3, verdict: null, status: 'failed' });
     await advisor.close(caller, { advisor_session_id: opened.advisor_session_id });
   });
@@ -281,7 +255,7 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
     expect(await advisor.status(caller, { advisor_session_id: opened.advisor_session_id })).toMatchObject({
       status: 'failed', verdict: null, diagnostic: { code: 'native_exit', exit_status: 1, startup_stage: 'identity', startup_code: 'agent_identity_conflict', http_status: 409 },
     });
-    expect(decrypt((await inbox()).at(-1)!.contentEnc, ctx.keyring)).toContain(reply);
+    expect(decrypt((await inbox()).at(-1)!.contentEnc, keyring)).toContain(reply);
     await advisor.close(caller, { advisor_session_id: opened.advisor_session_id });
   });
 
@@ -290,16 +264,13 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
     await runTurn('Tier 3.\n```json\n{"verdict":"n/a","tier":3,"summary":"Concurrency."}\n```');
     const before = (await inbox()).length;
     const [row] = await handle!.db.select().from(advisorSessions).where(eq(advisorSessions.id, opened.advisor_session_id));
-    await handle!.db
-      .update(hostDaemonSessions)
-      .set({ lastActivityAt: new Date(Date.now() - 2 * 3_600_000).toISOString() })
-      .where(eq(hostDaemonSessions.id, row!.daemonSessionId));
+    await changeRow(owner.db, 'hostDaemonSessions', row!.daemonSessionId, { lastActivityAt: new Date(Date.now() - 2 * 3_600_000).toISOString() });
     await daemon.sweep(hostId);
     const after = await inbox();
     expect(after).toHaveLength(before + 1);
     const notice = after.at(-1)!;
     expect(notice.deliveryClass).toBe('notice');
-    expect(decrypt(notice.contentEnc, ctx.keyring)).toContain('closed reason=idle');
+    expect(decrypt(notice.contentEnc, keyring)).toContain('closed reason=idle');
     expect(await advisor.status(caller, { advisor_session_id: opened.advisor_session_id })).toMatchObject({
       status: 'closed',
       close_reason: 'idle',
@@ -319,19 +290,5 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
       .from(advisorSessions)
       .where(and(eq(advisorSessions.callerAddressId, callerAddress), eq(advisorSessions.status, 'starting')));
     for (const row of rows) await advisor.close(caller, { advisor_session_id: row.id });
-  });
-
-  it('adopts the v1 operator-picked advisor host instead of creating a second one', async () => {
-    await handle!.db.delete(advisorSessions).where(eq(advisorSessions.hostId, hostId));
-    await handle!.db.delete(hosts).where(eq(hosts.id, hostId));
-    const fqdn = `legacy-advisor-${randomUUID()}.test`;
-    await handle!.db.insert(hosts).values({ fqdn, apiKey: 'f'.repeat(64), apiKeyHash: createHash('sha256').update(fqdn).digest('hex'), engines: 'claude', status: 'active', createdAt: stamp(), updatedAt: stamp() });
-    const legacyId = (await handle!.db.select().from(hosts).where(eq(hosts.fqdn, fqdn)))[0]!.id;
-    await handle!.db.insert(versions).values({ name: 'advisor_settings', version: JSON.stringify({ enabled: true, host_id: legacyId, engine: 'claude' }), updatedAt: stamp() });
-    const adopted = await ensureAdvisorHost(handle!.db, ctx.env, ctx.keyring);
-    expect(adopted).toMatchObject({ status: 'adopted', host_id: legacyId });
-    hostId = legacyId;
-    expect((await handle!.db.select().from(hosts).where(eq(hosts.id, legacyId)))[0]).toMatchObject({ fqdn: ADVISOR_FQDN, internalRole: 'advisor' });
-    expect(await handle!.db.select().from(versions).where(eq(versions.name, 'advisor_settings'))).toHaveLength(0);
   });
 });

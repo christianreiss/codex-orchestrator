@@ -7,6 +7,9 @@ import { McpServer, type DispatchContext } from '../../../src/services/mcp-serve
 import { extractApiKey } from '../../../src/util/api-key-helpers.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 import type { Host } from '../../../src/db/schema.js';
+import { createDbFake } from '../../helpers/db-fake.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 // Persistence is covered by host-lifecycle tests; this suite uses a stub DB.
 vi.mock('../../../src/services/host-lifecycle.js', () => ({
@@ -49,6 +52,8 @@ interface HarnessOpts {
   sessions?: Record<string, Host>;
   /** Host returned by resolveHostFromKey; defaults to one named after the key. */
   hostFromKey?: Host;
+  /** Defaults to an empty fleet. */
+  db?: RouteContext['db'];
 }
 
 interface Harness {
@@ -89,8 +94,9 @@ async function buildHarness(opts: HarnessOpts = {}): Promise<Harness> {
   app.decorate('admitHost', async (_req: FastifyRequest, host: Host) => host);
 
   const ctx: RouteContext = {
-    // Both DB-backed paths (session verify, access logging) are stubbed out.
-    db: {} as never,
+    // Both DB-backed paths (session verify, access logging) are stubbed out;
+    // only the fleet-wide engine switches are read from here.
+    db: opts.db ?? (createDbFake() as never),
     env: {
       MCP_ALLOW_REQUEST_HOST_ORIGIN: true,
       MCP_OPERATOR_TOKEN: opts.operatorToken,
@@ -337,5 +343,25 @@ describe('POST /mcp credential resolution', () => {
     expect(JSON.parse(r.payload)).toMatchObject({ code: 'engine_disabled' });
     expect(h.contexts).toEqual([]);
     await h.app.close();
+  });
+
+  it.each(['1', '0'])('serves a managed session with its own proof while agent_messaging_enabled is %s', async (enabled) => {
+    const host = makeHost('managed.example');
+    const session = { id: '0b7c1f0e-5c53-4d0a-9d0c-6f3f3e1a7c11', hostId: host.id, engine: 'claude', bindingGeneration: 1,
+      bridgeTokenHash: sha256Hex('bridge'), hostAuthFingerprint: sha256Hex(HOST_KEY), bridgeExpiresAt: '2099-01-01T00:00:00Z', endedAt: null, agentBusAddressId: null };
+    const fleet = memoryOwner({
+      hosts: [{ ...host, apiKeyHash: null }],
+      versions: [{ name: 'agent_messaging_enabled', version: enabled }, { name: 'agent_portal_enabled', version: '1' }],
+      agentSessions: [session],
+    });
+    const h = await buildHarness({ hostFromKey: host, db: fleet.db });
+    const call = (token: string) => post(h.app, { 'x-api-key': HOST_KEY, 'x-engine': 'claude', 'x-agent-session-id': session.id, 'x-agent-bridge-token': token });
+    expect((await call('bridge')).statusCode).toBe(200);
+    expect(h.contexts).toHaveLength(1);
+    const refused = await call('someone-else');
+    expect(refused.statusCode).toBe(401);
+    expect(JSON.parse(refused.payload)).toMatchObject({ code: 'agent_bridge_unauthorized' });
+    await h.app.close();
+    fleet.close();
   });
 });

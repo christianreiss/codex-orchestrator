@@ -4,6 +4,7 @@ import { inArray } from 'drizzle-orm';
 import { hosts, logs, providerAccounts, providerAccountSessions } from '../../../src/db/schema.js';
 import type { Database } from '../../../src/db/client.js';
 import { getTestDb } from '../../helpers/test-db.js';
+import { sqlOwner } from '../../helpers/test-owner.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { buildHostApiTestApp } from '../../helpers/build-host-api-app.js';
 import { hashApiKey } from '../../../src/util/api-key-helpers.js';
@@ -42,12 +43,14 @@ describe.skipIf(!handle)('Codex restart-switch binding over /auth and /sync/boot
     return id;
   };
   const post = async (key: string, url: string, body: Record<string, unknown>) => {
-    const app = await buildHostApiTestApp({ db, env, keyring });
+    const owner = await sqlOwner(db);
+    const app = await buildHostApiTestApp({ db: owner.db, env, keyring });
     try {
       const r = await app.inject({ method: 'POST', url, headers: { 'x-api-key': key, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
       return { status: r.statusCode, body: JSON.parse(r.payload) as Record<string, any>, raw: r.payload };
     } finally {
       await app.close();
+      owner.close();
     }
   };
   const cleanup = async () => {

@@ -173,16 +173,3 @@ export function assertEngineAllowed(
     { param: 'engine' },
   );
 }
-
-/**
- * The engine recorded on a stored row.
- *
- * Separate from the request path on purpose: a column this build cannot parse
- * is history to read, not a caller to reject, so it degrades to `fallback`
- * rather than failing a request. Never use this for request input.
- */
-export function engineFromStoredValue(value: unknown, fallback: Engine = ENGINE_CODEX): Engine {
-  if (typeof value !== 'string') return fallback;
-  const normalized = value.trim().toLowerCase();
-  return isEngine(normalized) ? normalized : fallback;
-}

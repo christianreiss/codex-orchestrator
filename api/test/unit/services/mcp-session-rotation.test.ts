@@ -9,12 +9,12 @@ import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
 import * as schema from '../../../src/db/schema.js';
 import type { Database } from '../../../src/db/client.js';
 import { Keyring } from '../../../src/security/keyring.js';
-import { sha256 } from '../../../src/security/hash.js';
 import { McpSessionService } from '../../../src/services/mcp-session.js';
 import { HostManagementService } from '../../../src/services/host-management.js';
 import { makeAdminEventsWriter } from '../../../src/services/admin-events-writer.js';
 import { loadTestEnv } from '../../helpers/test-keyring.js';
-import { createDbFake } from '../../helpers/db-fake.js';
+import { createBareDbFake } from '../../helpers/db-fake.js';
+import { sha256Hex } from '../../../src/security/hash.js';
 
 /**
  * Feedback e099e458 (c): insecure hosts get an 8-hour MCP session token in
@@ -22,12 +22,12 @@ import { createDbFake } from '../../helpers/db-fake.js';
  * are fingerprint-bound to the host key, but an MCP session row carries only
  * host_id, so without revocation a token minted under the old key kept
  * authenticating `/mcp` (and the communicator's per-frame MCP check) after the
- * host key was rotated. Rotation must revoke it, in owner and legacy SQL mode.
+ * host key was rotated. Rotation must revoke it.
  */
 
 const KEY = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 const FQDN = 'rotate.example.com';
-const OLD_KEY_HASH = sha256('sk-codex-old');
+const OLD_KEY_HASH = sha256Hex('sk-codex-old');
 const keyring = Keyring.fromEnv({ ENCRYPTION_ACTIVE_KEY: KEY } as unknown as Parameters<typeof Keyring.fromEnv>[0]);
 function registration(db: Database): HostManagementService {
   return new HostManagementService({ db, env: loadTestEnv(), keyring, events: makeAdminEventsWriter(db) });
@@ -61,7 +61,7 @@ afterEach(() => {
 
 function ownerHarness() {
   const seed = { hosts: [hostRow()], mcpSessionTokens: [] } as unknown as StateSeed;
-  const fake = createDbFake(
+  const fake = createBareDbFake(
     new Map<unknown, Record<string, unknown>[]>([
       [schema.hosts, [hostRow()]],
       [schema.mcpSessionTokens, []],
@@ -99,7 +99,7 @@ function ownerHarness() {
 }
 
 describe('MCP session tokens across a host key rotation', () => {
-  it('owner mode: a token minted under the old key stops authenticating once the key rotates', async () => {
+  it('a token minted under the old key stops authenticating once the key rotates', async () => {
     const { db, fake, state } = ownerHarness();
     const sessions = new McpSessionService(db);
     const { token } = await sessions.issue(7);
@@ -107,7 +107,7 @@ describe('MCP session tokens across a host key rotation', () => {
 
     const rotated = await registration(db).register({ fqdn: FQDN });
     expect(rotated.host.id).toBe(7);
-    expect(state.snapshot().hosts.get(7)?.authFingerprint).not.toBe(sha256(OLD_KEY_HASH));
+    expect(state.snapshot().hosts.get(7)?.authFingerprint).not.toBe(sha256Hex(OLD_KEY_HASH));
 
     expect(await sessions.verify(token)).toBeNull();
     expect(state.snapshot().table('mcpSessionTokens').by('hostId', 7)).toHaveLength(0);
@@ -133,24 +133,5 @@ describe('MCP session tokens across a host key rotation', () => {
     });
     if (survives) await expect(call).resolves.toBe('done');
     else await expect(call).rejects.toThrow('MCP authority changed');
-  });
-
-  it('legacy SQL mode: rotation deletes the host MCP session tokens in the rotation transaction', async () => {
-    const fake = createDbFake(
-      new Map<unknown, Record<string, unknown>[]>([
-        [schema.hosts, [hostRow()]],
-        [schema.adminEvents, []],
-        [schema.logs, []],
-        [
-          schema.mcpSessionTokens,
-          [{ id: 1, token: sha256('legacy-token'), tokenEnc: null, hostId: 7, expiresAt: '2099-01-01T00:00:00Z', lastUsedAt: null, createdAt: '2026-10-01T00:00:00Z', updatedAt: '2026-10-01T00:00:00Z' }],
-        ],
-      ]),
-    );
-    const db = fake as unknown as Database;
-    const sessions = new McpSessionService(db);
-    expect((await sessions.verify('legacy-token'))?.id).toBe(7);
-    await registration(db).register({ fqdn: FQDN });
-    expect(await sessions.verify('legacy-token')).toBeNull();
   });
 });

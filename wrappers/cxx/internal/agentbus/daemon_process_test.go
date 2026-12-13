@@ -4,13 +4,14 @@ package agentbus
 
 import (
 	"os/exec"
+	"syscall"
 	"testing"
 	"time"
 )
 
 func TestDaemonStopReapsOwnedProcessGroup(t *testing.T) {
 	cmd := exec.Command("sh", "-c", "trap 'exit 0' INT TERM; while :; do sleep 0.1; done")
-	prepareDaemonProcess(cmd)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

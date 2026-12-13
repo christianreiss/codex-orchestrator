@@ -138,7 +138,7 @@ func TestMergeUserMcpServersRefusesUnparseable(t *testing.T) {
 	}
 }
 
-// End-to-end through applyManagedSettings: mcpServers.* owned paths land in
+// End-to-end through applyManagedSettingsResult: mcpServers.* owned paths land in
 // ~/.claude.json, NOT settings.json; an inert block an older wrapper left in
 // settings.json is self-cleaned; strip removes the managed server again.
 func TestApplyManagedSettingsRoutesMcpToUserConfig(t *testing.T) {
@@ -167,7 +167,7 @@ func TestApplyManagedSettingsRoutesMcpToUserConfig(t *testing.T) {
 		Partial:    json.RawMessage(`{"model":"sonnet","mcpServers":{"clx":{"type":"http","url":"https://x/mcp","headers":{"Authorization":"Bearer t"}}}}`),
 		OwnedPaths: []string{"model", "mcpServers.clx"},
 	}
-	if !applyManagedSettings(cs, logger) {
+	if changed, _ := applyManagedSettingsResult(cs, logger); !changed {
 		t.Fatal("first apply should report a change")
 	}
 
@@ -189,7 +189,7 @@ func TestApplyManagedSettingsRoutesMcpToUserConfig(t *testing.T) {
 	}
 
 	// Idempotent re-apply is a no-op on disk.
-	if applyManagedSettings(cs, logger) {
+	if changed, _ := applyManagedSettingsResult(cs, logger); changed {
 		t.Error("idempotent re-apply should report no change")
 	}
 
@@ -211,7 +211,7 @@ func TestApplyUserMcpServersLeavesUnparseableUntouched(t *testing.T) {
 	if err := os.WriteFile(userConfigFile, original, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if applyUserMcpServers(map[string]any{"clx": map[string]any{"url": "u"}}, slog.Default()) {
+	if changed, _ := applyUserMcpServersResult(map[string]any{"clx": map[string]any{"url": "u"}}, slog.Default()); changed {
 		t.Fatal("must report no change when refusing to merge")
 	}
 	if !bytesEqual(readFile(t, userConfigFile), original) {
@@ -223,14 +223,14 @@ func TestStripUserMcpServersRetainsOwnershipAfterWriteFailure(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	logger := slog.Default()
-	if !applyUserMcpServers(map[string]any{"clx": map[string]any{"url": "https://example.test/mcp"}}, logger) {
+	if changed, _ := applyUserMcpServersResult(map[string]any{"clx": map[string]any{"url": "https://example.test/mcp"}}, logger); !changed {
 		t.Fatal("managed MCP server was not applied")
 	}
 	err := stripUserMcpServersWith(logger, func(string, []byte, os.FileMode) error { return errors.New("busy") })
 	if err == nil || len(loadManagedMcpState().Names) == 0 {
 		t.Fatalf("failed MCP strip cleared retry state: err=%v state=%+v", err, loadManagedMcpState())
 	}
-	if err := stripUserMcpServers(logger); err != nil {
+	if err := stripUserMcpServersWith(logger, atomicWrite); err != nil {
 		t.Fatalf("retry MCP strip: %v", err)
 	}
 	if len(loadManagedMcpState().Names) != 0 {

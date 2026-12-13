@@ -7,7 +7,6 @@ import type { StateRow } from '../../../src/control-plane/state/catalog.js';
 import {
   acceptOwnedClaudeTurnProof,
   ownedClaudeTurnBusy,
-  ownedClaudeTurnIdle,
   CLAUDE_ACTIVE_STALE_MS,
   type ReceiverTurnProof,
 } from '../../../src/control-plane/state/receiver-turn-proof.js';
@@ -65,7 +64,6 @@ function fixture() {
     session = { ...session, activity: { turn_proof: accepted, expires_at: '2000-01-01T00:00:00.000Z' } };
     return accepted;
   };
-  const idle = () => ownedClaudeTurnIdle(owner, {} as OwnerStateSnapshot, session);
   const busy = (now?: number) => ownedClaudeTurnBusy(owner, {} as OwnerStateSnapshot, session, now);
   return {
     owner,
@@ -75,7 +73,6 @@ function fixture() {
     attach,
     input,
     apply,
-    idle,
     busy,
     change(patch: Partial<typeof session>) {
       session = { ...session, ...patch };
@@ -83,60 +80,49 @@ function fixture() {
   };
 }
 describe('Claude native turn boundary proof', () => {
-  it('does not infer idle without ordered native evidence, and ignores activity age for a connected Stop boundary', () => {
+  it('stores ordered native evidence as reported', () => {
     const h = fixture();
-    expect(h.idle()).toBe(false);
-    h.apply(h.input);
-    expect(h.idle()).toBe(false);
-    h.apply({ ...h.input, sequence: 2, state: 'idle' });
-    expect(h.idle()).toBe(true);
-    h.apply({ ...h.input, sequence: 3, state: 'active' });
-    expect(h.idle()).toBe(false);
-    h.apply({ ...h.input, sequence: 4, state: 'unknown' });
-    expect(h.idle()).toBe(false);
+    expect(h.apply(h.input)?.state).toBe('unknown');
+    expect(h.apply({ ...h.input, sequence: 2, state: 'idle' })?.state).toBe('idle');
+    expect(h.apply({ ...h.input, sequence: 3, state: 'active' })?.state).toBe('active');
+    expect(h.apply({ ...h.input, sequence: 4, state: 'unknown' })?.state).toBe('unknown');
     h.presence.close();
   });
   it('requires unknown bootstrap for a new epoch and never accepts a stale or contradictory idle event', () => {
     const h = fixture();
-    h.apply({ ...h.input, sequence: 2, state: 'idle' });
-    expect(h.idle()).toBe(false);
-    h.apply({ ...h.input, sequence: 3, state: 'idle' });
-    expect(h.idle()).toBe(true);
+    expect(h.apply({ ...h.input, sequence: 2, state: 'idle' })?.state).toBe('unknown');
+    expect(h.apply({ ...h.input, sequence: 3, state: 'idle' })?.state).toBe('idle');
     h.apply({ ...h.input, sequence: 4, state: 'active' });
-    h.apply({ ...h.input, sequence: 3, state: 'idle' });
-    expect(h.idle()).toBe(false);
-    h.apply({ ...h.input, sequence: 4, state: 'idle' });
-    expect(h.idle()).toBe(false);
-    h.apply({ ...h.input, epoch: randomUUID(), sequence: 8, state: 'idle' });
-    expect(h.idle()).toBe(false);
+    expect(h.apply({ ...h.input, sequence: 3, state: 'idle' })).toMatchObject({ state: 'unknown', sequence: 4 });
+    expect(h.apply({ ...h.input, sequence: 4, state: 'idle' })?.state).toBe('unknown');
+    expect(h.apply({ ...h.input, epoch: randomUUID(), sequence: 8, state: 'idle' })?.state).toBe('unknown');
     h.presence.close();
   });
-  it('does not revive cached idle after exact-instance reconnect', () => {
+  it('does not revive cached evidence after exact-instance reconnect', () => {
     const h = fixture();
     h.apply(h.input);
-    h.apply({ ...h.input, sequence: 2, state: 'idle' });
-    expect(h.idle()).toBe(true);
+    const before = h.apply({ ...h.input, sequence: 2, state: 'idle' });
+    expect(before?.state).toBe('idle');
     h.live.detach();
-    expect(h.idle()).toBe(false);
     h.attach();
-    expect(h.idle()).toBe(false);
-    h.apply({ ...h.input, sequence: 2, state: 'idle' });
-    expect(h.idle()).toBe(false);
-    h.apply({ ...h.input, sequence: 3, state: 'idle' });
-    expect(h.idle()).toBe(true);
+    const after = h.apply({ ...h.input, sequence: 2, state: 'idle' });
+    expect(after?.state).toBe('unknown');
+    expect(after?.attachment_id).not.toBe(before?.attachment_id);
+    expect(h.apply({ ...h.input, sequence: 3, state: 'idle' })?.state).toBe('idle');
     h.presence.close();
   });
   it.each(['binding', 'native', 'ended', 'receiver', 'instance'] as const)('fences %s changes', (change) => {
     const h = fixture();
     h.apply(h.input);
-    h.apply({ ...h.input, sequence: 2, state: 'idle' });
+    h.apply({ ...h.input, sequence: 2, state: 'active' });
+    expect(h.busy()).toBe(true);
     if (change === 'binding') h.change({ bindingGeneration: 2 });
     if (change === 'native') h.change({ upstreamSessionId: 'other' });
     if (change === 'ended') h.change({ endedAt: new Date().toISOString() });
     if (change === 'receiver') h.receiver.detach();
     if (change === 'instance') h.live.detach();
-    expect(h.idle()).toBe(false);
-    expect(() => h.apply({ ...h.input, sequence: 3, state: 'idle' })).toThrow();
+    expect(() => h.apply({ ...h.input, sequence: 3, state: 'idle' })).toThrow('Native turn proof binding changed');
+    if (change === 'binding' || change === 'ended' || change === 'instance') expect(h.busy()).toBe(false);
     h.presence.close();
   });
   // 2026-11-05 10:13:54: a reconnect wave left every idle Claude session with an

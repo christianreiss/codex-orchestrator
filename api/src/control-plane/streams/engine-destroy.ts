@@ -4,35 +4,16 @@ import { inArray } from 'drizzle-orm';
 import { authEntries, engineDestroyHosts, versions } from '../../db/schema.js';
 import { ConflictError, NotFoundError } from '../../http/errors.js';
 import { destroyTargetsHost, hostEnginesList } from '../../services/host-engine-policy.js';
-import type { DestroyRequest, DestroyProgress, DestroyStatus } from '../../services/engine-destroy.js';
-import { ENGINES, type Engine } from '../../util/engine.js';
+import { destroyRequestsFrom, ENGINE_DESTROY_FLAGS, type DestroyRequest, type DestroyProgress, type DestroyStatus } from '../../services/engine-destroy.js';
+import { type Engine } from '../../util/engine.js';
 import { type OwnerRuntime, mutateOwnerState, type OwnerMutationContext } from '../state/runtime.js';
 import type { OwnerStateSnapshot } from '../state/store.js';
 import { stageDelete, stageUpdate } from '../state/rows.js';
 import { ownedEngineState } from '../state/messaging.js';
 
-const flag = (engine: Engine) => `${engine}_engine_destroy`;
-export function ownedDestroyRequests(snapshot: OwnerStateSnapshot): DestroyRequest[] {
-  return ENGINES.flatMap((engine) => {
-    const raw = snapshot.setting(flag(engine));
-    if (!raw) return [];
-    try {
-      const v = JSON.parse(raw) as Partial<DestroyRequest>;
-      return typeof v.request_id === 'string' && v.request_id
-        ? [
-            {
-              engine,
-              request_id: v.request_id,
-              requested_at: typeof v.requested_at === 'string' ? v.requested_at : '',
-              requested_by: typeof v.requested_by === 'string' ? v.requested_by : null,
-            },
-          ]
-        : [];
-    } catch {
-      return [];
-    }
-  });
-}
+const flag = (engine: Engine) => ENGINE_DESTROY_FLAGS[engine];
+export const ownedDestroyRequests = (snapshot: OwnerStateSnapshot): DestroyRequest[] =>
+  destroyRequestsFrom((name) => snapshot.setting(name));
 export function ownedDestroyProgress(snapshot: OwnerStateSnapshot, engine: Engine): DestroyProgress {
   const request = ownedDestroyRequests(snapshot).find((r) => r.engine === engine) ?? null,
     counts: Record<DestroyStatus, number> = { pending: 0, running: 0, done: 0, failed: 0 };

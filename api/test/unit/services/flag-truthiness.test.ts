@@ -9,75 +9,31 @@
 import { describe, expect, it } from 'vitest';
 import { SettingsService, isTruthyFlagValue } from '../../../src/services/settings.js';
 import { makeOpenAiKillSwitch } from '../../../src/services/openai-kill-switch.js';
-import type { Database } from '../../../src/db/client.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
 const OPENAI_FLAG = 'openai_api_disabled';
 const CLAUDE_FLAG = 'claude_api_disabled';
 
-type Fields = Record<string, { name: string }>;
-
-interface VersionRow {
-  name: string;
-  version: string | null;
-}
-
-/**
- * Minimal `versions` read stub covering both select shapes in play: projected
- * (`getRaw`, the OpenAI switch) and unprojected (the Claude switch).
- */
-function versionsDb(rows: VersionRow[]): Database {
-  const read = async (fields: Fields | undefined, where: unknown) => {
-    const name = whereName(where);
-    const matched = rows.filter((row) => row.name === name);
-    return fields ? matched.map((row) => project(row, fields)) : matched.map((row) => ({ ...row }));
-  };
-  return {
-    select(fields?: Fields) {
-      return {
-        from: (_table: unknown) => ({
-          where: (condition: unknown) => ({
-            limit: (_n: number) => read(fields, condition),
-          }),
-        }),
-      };
-    },
-  } as unknown as Database;
-}
-
-/** Pulls the bound value out of an `eq(versions.name, FLAG)` condition. */
-function whereName(condition: unknown): string | undefined {
-  const chunks = (condition as { queryChunks?: unknown[] }).queryChunks ?? [];
-  const param = chunks.find(
-    (chunk): chunk is { value: unknown } =>
-      !!chunk && typeof chunk === 'object' && chunk.constructor?.name === 'Param',
-  );
-  return typeof param?.value === 'string' ? param.value : undefined;
-}
-
-function project(row: VersionRow, fields: Fields): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [alias, column] of Object.entries(fields)) {
-    out[alias] = (row as unknown as Record<string, unknown>)[column.name];
-  }
-  return out;
-}
+/** A database whose owner holds one stored flag. */
+const stored = (name: string, version: string) =>
+  memoryOwner({ versions: [{ name, version, updatedAt: '2026-07-28T00:00:00Z' }] }).db;
 
 /** Every reader of a `versions` flag, fed the same stored value. */
 const readers = [
   {
     label: 'SettingsService.getFlag',
     read: (value: string) =>
-      new SettingsService(versionsDb([{ name: OPENAI_FLAG, version: value }])).getFlag(OPENAI_FLAG),
+      new SettingsService(stored(OPENAI_FLAG, value)).getFlag(OPENAI_FLAG),
   },
   {
     label: 'makeOpenAiKillSwitch',
     read: (value: string) =>
-      makeOpenAiKillSwitch(versionsDb([{ name: OPENAI_FLAG, version: value }])).isDisabled(),
+      makeOpenAiKillSwitch(stored(OPENAI_FLAG, value)).isDisabled(),
   },
   {
     label: 'makeOpenAiKillSwitch (claude flag)',
     read: (value: string) =>
-      makeOpenAiKillSwitch(versionsDb([{ name: CLAUDE_FLAG, version: value }]), CLAUDE_FLAG, 'Claude').isDisabled(),
+      makeOpenAiKillSwitch(stored(CLAUDE_FLAG, value), CLAUDE_FLAG, 'Claude').isDisabled(),
   },
 ];
 

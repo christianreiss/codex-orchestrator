@@ -22,7 +22,6 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/operatorerror"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/residency"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 )
 
@@ -54,13 +53,12 @@ type server struct {
 	mcp mcpHealth
 	// refusal is the server's host-credential verdict (401 / 403 host_*) on the last
 	// refused handshake; nil once a connection succeeds or fails for another reason.
-	refusal      *handshakeRefusal
-	lastSync     string
-	calls        map[string]*sharedCall
-	residentWake chan struct{}
-	dirty        chan struct{}
-	authDirty    chan struct{}
-	jobs         map[string]syncJob
+	refusal   *handshakeRefusal
+	lastSync  string
+	calls     map[string]*sharedCall
+	dirty     chan struct{}
+	authDirty chan struct{}
+	jobs      map[string]syncJob
 	// failures counts consecutive failed connection attempts; zero means the
 	// control connection is either up or still being established for the first time.
 	failures int
@@ -98,21 +96,15 @@ type server struct {
 	updateStatus  *UpdateStatus
 	// apiLevels is the newest server declaration of api_version/min_api (see
 	// apiversion.go); apiBackoff is the updater's below-minimum backoff.
-	// apiHello says the server declared a level, so it parses api_version in
-	// hello; it is cleared again by a handshake that is refused.
 	apiLevels  APILevels
 	apiBackoff APIBackoff
-	apiHello   atomic.Bool
 	// stop ends the owner (set by serve); terminating makes a remote terminate
 	// request single-shot.
 	stop        context.CancelFunc
 	terminating atomic.Bool
 	// draining is set once a remote stop is accepted: no new application work is admitted.
-	draining           atomic.Bool
-	runtimeID          string
-	resident           atomic.Bool
-	residentReportBusy atomic.Bool
-	residentState      *residentState
+	draining  atomic.Bool
+	runtimeID string
 	// image is the executable an on-demand owner started from; exeReplaced is
 	// set once the installed path names another file (see retireIfReplaced).
 	image            *executableImage
@@ -137,10 +129,6 @@ func (s *server) configSnapshot() *config.Config {
 }
 
 func serve(ctx context.Context, path, version string) error {
-	return serveWithResident(ctx, path, version, nil)
-}
-
-func serveWithResident(ctx context.Context, path, version string, options *ResidentOptions) error {
 	key, err := signing.PublicKey()
 	if err != nil {
 		return err
@@ -149,19 +137,12 @@ func serveWithResident(ctx context.Context, path, version string, options *Resid
 	if err != nil {
 		return err
 	}
-	if cfg.Orchestrator.CommunicatorProtocol != Protocol && cfg.Orchestrator.CommunicatorRuntimeProtocol != residency.Protocol {
+	if cfg.Orchestrator.CommunicatorProtocol != Protocol {
 		return fmt.Errorf("communicator not enabled in signed config")
 	}
 	socket, err := socketPath(cfg.Orchestrator.BaseURL)
 	if err != nil {
 		return err
-	}
-	if cfg.Orchestrator.CommunicatorRuntimeProtocol == residency.Protocol {
-		release, err := claimResidentNamespace(cfg.Orchestrator.BaseURL, socket)
-		if err != nil {
-			return fmt.Errorf("resident owner election: %w", err)
-		}
-		defer release()
 	}
 	lock, err := ipc.TryAcquireExclusivePath(filepath.Join(filepath.Dir(socket), "owner.lock"))
 	if err == ipc.ErrHeld {
@@ -184,33 +165,10 @@ func serveWithResident(ctx context.Context, path, version string, options *Resid
 	if err := os.Chmod(socket, 0600); err != nil {
 		return err
 	}
-	if options != nil {
-		if err := options.adoption.acquired(); err != nil {
-			return err
-		}
-	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	s := &server{residentWake: make(chan struct{}, 1), releaseWake: make(chan struct{}, 1), stop: cancel, runtimeID: runtimeIdentity(socket), kick: make(chan struct{}, 1), cfg: cfg, version: version, lastUsed: time.Now(), calls: map[string]*sharedCall{}, dirty: make(chan struct{}, 1), authDirty: make(chan struct{}, 1), jobs: map[string]syncJob{}, jobRefs: map[string]int{}}
+	s := &server{image: currentExecutable(), releaseWake: make(chan struct{}, 1), stop: cancel, runtimeID: runtimeIdentity(socket), kick: make(chan struct{}, 1), cfg: cfg, version: version, lastUsed: time.Now(), calls: map[string]*sharedCall{}, dirty: make(chan struct{}, 1), authDirty: make(chan struct{}, 1), jobs: map[string]syncJob{}, jobRefs: map[string]int{}}
 	httpServer := &http.Server{Handler: s, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
-	if cfg.Orchestrator.CommunicatorRuntimeProtocol == residency.Protocol {
-		s.residentState = &residentState{socket: socket}
-		httpServer.Handler = residentHandler{s}
-	}
-	if options == nil {
-		s.image = currentExecutable()
-	}
-	if options != nil {
-		if cfg.Orchestrator.CommunicatorRuntimeProtocol != residency.Protocol {
-			return fmt.Errorf("resident runtime not enabled in signed config")
-		}
-		s.residentState = &residentState{options: *options, socket: socket, managed: true}
-		s.resident.Store(true)
-		httpServer.Handler = residentHandler{s}
-		s.residentState.work.Add(1)
-		go func() { defer s.residentState.work.Done(); s.residentLoop(ctx) }()
-		defer func() { cancel(); s.residentState.work.Wait() }()
-	}
 	defer httpServer.Close()
 	go s.connectLoop(ctx)
 	go s.syncLoop(ctx)
@@ -245,15 +203,7 @@ func (s *server) supervise(ctx context.Context, cancel context.CancelFunc, httpS
 				return
 			case <-timer.C:
 				s.mu.Lock()
-				idle := !s.resident.Load() && s.leases == 0 && s.active == 0 && len(s.calls) == 0 && time.Since(s.lastUsed) >= idleAfter
-				if s.residentState != nil {
-					for _, scope := range s.scopes {
-						if scope.running {
-							idle = false
-						}
-					}
-					idle = idle && len(s.syncCalls) == 0
-				}
+				idle := s.leases == 0 && s.active == 0 && len(s.calls) == 0 && time.Since(s.lastUsed) >= idleAfter
 				s.mu.Unlock()
 				if idle {
 					cancel()
@@ -279,16 +229,6 @@ func (s *server) invalidateContent(scopes []string) {
 	}
 	if !content {
 		return
-	}
-	if len(scopes) == 0 {
-		s.signalResidentPolicy()
-	} else {
-		for _, scope := range scopes {
-			if scope == "policy" || scope == "config" {
-				s.signalResidentPolicy()
-				break
-			}
-		}
 	}
 	s.mu.Lock()
 	s.invalidatedAt = time.Now()
@@ -369,25 +309,13 @@ func (s *server) connectLoop(ctx context.Context) {
 				cancel()
 				err = e
 				if err == nil {
-					c = &connection{ws: ws, pending: map[string]chan frame{}, done: make(chan struct{}), ready: make(chan struct{}), invalidated: s.invalidate, cacheInvalidated: s.invalidateContent, updateAvailable: s.triggerUpdate, authChanged: s.invalidateAuth, accountSwitch: s.signalAccountSwitch, onTerminate: s.terminate, runtimeID: s.runtimeID, preTerminate: s.preflightStop, residentReport: s.sampleResidentReport, residentChanged: s.signalResidentPolicy, apiObserved: s.observeAPI}
+					c = &connection{ws: ws, pending: map[string]chan frame{}, done: make(chan struct{}), ready: make(chan struct{}), invalidated: s.invalidate, cacheInvalidated: s.invalidateContent, updateAvailable: s.triggerUpdate, authChanged: s.invalidateAuth, accountSwitch: s.signalAccountSwitch, onTerminate: s.terminate, runtimeID: s.runtimeID, apiObserved: s.observeAPI}
 					go c.receive()
-					hello := map[string]any{"type": "hello", "protocol": Protocol, "username": communicatorUsername(), "version": s.version}
-					// Older servers parse hello strictly and refuse unknown keys,
-					// so api_version is added only once this server declared a
-					// level itself; the X-Cxx-Api upgrade header always carries it.
-					apiHello := s.apiHello.Load()
-					if apiHello {
-						hello["api_version"] = APIVersion
-					}
-					err = c.send(hello)
+					err = c.send(map[string]any{"type": "hello", "protocol": Protocol, "username": communicatorUsername(), "version": s.version, "api_version": APIVersion})
 					if err == nil {
 						select {
 						case <-c.ready:
 						case <-c.done:
-							if apiHello {
-								// A rolled-back server: retry with the legacy hello.
-								s.apiHello.Store(false)
-							}
 							err = fmt.Errorf("communicator handshake rejected")
 						case <-ctx.Done():
 							err = ctx.Err()
@@ -406,7 +334,6 @@ func (s *server) connectLoop(ctx context.Context) {
 			s.everConnected = true
 			s.mu.Unlock()
 			retry.Connected()
-			s.signalResidentPolicy()
 			if firstConnect {
 				// Nothing was missed by an owner that never had a connection, and a
 				// launch's bootstrap that started while this connection was still
@@ -436,11 +363,8 @@ func (s *server) connectLoop(ctx context.Context) {
 						synced = last
 					}
 					metadata := map[string]any{"type": "heartbeat", "sessions": leases, "transport_leases": counts.TransportLeases, "managed_sessions": counts.ManagedSessions, "anonymous_transport_leases": counts.AnonymousTransportLeases, "synced_at": synced, "sync_scopes": syncScopes}
-					c.mu.Lock()
-					stateEnabled := c.stateEnabled
-					c.mu.Unlock()
 					encoded, _ := json.Marshal(metadata)
-					if !stateEnabled || string(encoded) != lastMetadata {
+					if string(encoded) != lastMetadata {
 						if c.send(metadata) != nil {
 							break live
 						}
@@ -450,7 +374,6 @@ func (s *server) connectLoop(ctx context.Context) {
 							break live
 						}
 					}
-					c.queueResidentReport()
 				}
 			}
 			timer.Stop()
@@ -490,19 +413,16 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// A stopping owner admits nothing new (status excepted, and the leases and
 	// streams already open run down with the process). This is a definitive
 	// "not sent": callers retry against the owner that replaces this one.
-	if s.draining.Load() && r.URL.Path != "/_comm/status" && r.URL.Path != "/_comm/handoff" {
+	if s.draining.Load() && r.URL.Path != "/_comm/status" {
 		writeUnavailableOutage(w, false, stoppingCause, &connectionOutage{Cause: outageOwnerStopping})
 		return
 	}
 	s.mu.Lock()
-	if r.URL.Path != "/_comm/status" && r.Context().Value(residentRequestKey{}) != true {
+	if r.URL.Path != "/_comm/status" {
 		s.lastUsed = time.Now()
 	}
 	s.mu.Unlock()
 	switch r.URL.Path {
-	case "/_comm/handoff":
-		s.handoff(w, r)
-		return
 	case "/_comm/provider-release":
 		s.providerReleaseHTTP(w, r)
 		return
@@ -516,11 +436,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.syncHTTP(w, r)
 		return
 	case "/_comm/status":
-		residentView := s.residentView()
 		s.mu.Lock()
 		counts := s.sessionCountsLocked()
 		matrix := s.connectionMatrixLocked()
-		status := map[string]any{"connection_matrix": matrix, "transport_leases": counts.TransportLeases, "managed_sessions": counts.ManagedSessions, "anonymous_transport_leases": counts.AnonymousTransportLeases, "protocol": Protocol, "version": s.version, "pid": os.Getpid(), "connected": s.conn != nil, "https_fallback": s.fallback, "sessions": s.leases, "requests": s.requests, "coalesced": s.shared, "last_error": s.lastError, "synced_at": s.lastSync, "sync_protocol": SyncProtocol, "sync_scopes": s.scopeViewsLocked(), "local_errors": s.localErrorsLocked(), "mcp": s.mcp.view()}
+		status := map[string]any{"connection_matrix": matrix, "transport_leases": counts.TransportLeases, "managed_sessions": counts.ManagedSessions, "anonymous_transport_leases": counts.AnonymousTransportLeases, "protocol": Protocol, "version": s.version, "pid": os.Getpid(), "mode": "on_demand", "owner_instance_id": processInstance, "connected": s.conn != nil, "https_fallback": s.fallback, "sessions": s.leases, "requests": s.requests, "coalesced": s.shared, "last_error": s.lastError, "synced_at": s.lastSync, "sync_protocol": SyncProtocol, "sync_scopes": s.scopeViewsLocked(), "local_errors": s.localErrorsLocked(), "mcp": s.mcp.view()}
 		if s.conn != nil {
 			s.conn.mu.Lock()
 			if s.conn.stateEnabled {
@@ -547,9 +466,6 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.replacedStatusLocked(status)
 		s.mu.Unlock()
 		status["cache"] = s.validatedCache.status()
-		for key, value := range residentView {
-			status[key] = value
-		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(status)
 		return
@@ -677,9 +593,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		s.mu.Lock()
 		s.active--
-		if r.Context().Value(residentRequestKey{}) != true {
-			s.lastUsed = time.Now()
-		}
+		s.lastUsed = time.Now()
 		s.mu.Unlock()
 	}()
 	fallback := s.fallback
@@ -814,9 +728,6 @@ func coalescible(f frame) bool {
 	}
 	if f.Method != "POST" {
 		return false
-	}
-	if f.Path == "/agents/retrieve" || f.Path == "/config/retrieve" {
-		return true
 	}
 	if f.Path == "/sync/bootstrap" {
 		var b map[string]json.RawMessage

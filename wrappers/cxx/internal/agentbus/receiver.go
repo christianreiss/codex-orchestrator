@@ -186,13 +186,8 @@ func (r *autoReceiver) setSources(sources []string) {
 	}
 }
 
-// Gate evidence is a bounded snapshot, never a scheduling input. Older strict
-// heartbeat schemas receive only the generation unless registration opted in.
-func (r *autoReceiver) heartbeatRequest(generation string, claimGate bool) map[string]any {
-	body := map[string]any{"generation": generation}
-	if !claimGate {
-		return body
-	}
+// claimGate is a bounded snapshot of the gate evidence, never a scheduling input.
+func (r *autoReceiver) claimGate() map[string]any {
 	r.mu.Lock()
 	gate, since := r.gate, r.gateSince
 	r.mu.Unlock()
@@ -209,8 +204,7 @@ func (r *autoReceiver) heartbeatRequest(generation string, claimGate bool) map[s
 	if gate != "unknown" && gate != "open" && !since.IsZero() {
 		seconds = max(0, min(604800, int(time.Since(since).Seconds())))
 	}
-	body["claim_gate"] = map[string]any{"state": gate, "seconds": seconds}
-	return body
+	return map[string]any{"state": gate, "seconds": seconds}
 }
 
 // Every health attempt has its own ID. A response from an earlier connection,
@@ -399,20 +393,20 @@ func (r *autoReceiver) run(ctx context.Context, stderr io.Writer) {
 	}
 }
 
-// Keep a negotiated receiver connection authoritative across reconnects.
-// Older owners can still renew presence with their authenticated heartbeat.
-func (r *autoReceiver) openReceiverState(ctx context.Context, engine, generation string, binding int, required bool) (*communicator.StateClient, error) {
+// openReceiverState attaches the registered receiver to its connection-owned
+// state. stateProtocol is what the registration answered.
+func (r *autoReceiver) openReceiverState(ctx context.Context, engine, generation string, binding, stateProtocol int) (*communicator.StateClient, error) {
+	if stateProtocol != 1 {
+		return nil, communicator.ErrStateUnsupported
+	}
 	scope := communicator.StateScope{Topic: "receiver", SessionID: r.client.id, Engine: engine, BindingGeneration: binding, ReceiverGeneration: generation}
 	state, err := communicator.DialStateSocket(ctx, r.client.socket, "/_state", scope, communicator.StateAuth{})
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	if err != nil {
-		if required || r.connectionOwned {
-			return nil, err
-		}
-		return nil, nil
+		return nil, err
 	}
+	r.mu.Lock()
 	r.connectionOwned = true
+	r.mu.Unlock()
 	return state, nil
 }
 
@@ -538,7 +532,6 @@ func (r *autoReceiver) connection(parent context.Context) error {
 			ControlStateProtocol int  `json:"control_state_protocol"`
 			QueueDelivery        bool `json:"queue_delivery_v1"`
 			QueuePolicy          bool `json:"queue_policy_v1"`
-			ClaimGate            bool `json:"claim_gate_v1"`
 			DeliveryTiming       bool `json:"delivery_timing_v1"`
 		} `json:"capabilities"`
 		BindingGeneration int `json:"binding_generation"`
@@ -549,31 +542,8 @@ func (r *autoReceiver) connection(parent context.Context) error {
 		capabilities["delivery_timing_v1"] = true
 		capabilities["immediate_claim_notice_v1"] = true
 	}
-	registration := map[string]any{"generation": generation, "protocol": protocol, "native_session_id": nativeID, "capabilities": capabilities}
-	for {
-		err := r.client.receiver(ctx, "register", registration, &registered)
-		if err == nil {
-			break
-		}
-		var apiErr *APIError
-		if !errors.As(err, &apiErr) || (apiErr.Status != 400 && apiErr.Status != 422) {
-			return err
-		}
-		// Drop only the additive capability first, retaining existing queue and
-		// batch features on strict older servers. A second validation refusal
-		// permits the legacy registration, with the same generation/identity.
-		// Never fall back after an ambiguous transport failure.
-		if _, ok := capabilities["immediate_claim_notice_v1"]; ok {
-			delete(capabilities, "immediate_claim_notice_v1")
-		} else if _, ok := capabilities["delivery_timing_v1"]; ok {
-			delete(capabilities, "delivery_timing_v1")
-		} else if _, ok := capabilities["claim_gate_v1"]; ok {
-			delete(capabilities, "claim_gate_v1")
-		} else if _, ok := registration["capabilities"]; ok {
-			delete(registration, "capabilities")
-		} else {
-			return err
-		}
+	if err := r.client.receiver(ctx, "register", map[string]any{"generation": generation, "protocol": protocol, "native_session_id": nativeID, "capabilities": capabilities}, &registered); err != nil {
+		return err
 	}
 	r.mu.Lock()
 	r.generation = generation
@@ -594,13 +564,11 @@ func (r *autoReceiver) connection(parent context.Context) error {
 		// server revokes the claim. Never replay it into the new connection.
 		_ = r.client.receiver(stopCtx, "stop", map[string]any{"generation": generation, "failure": "adapter_disconnected"}, nil)
 	}()
-	state, err := r.openReceiverState(ctx, engine, generation, registered.BindingGeneration, registered.Capabilities.ControlStateProtocol == 1)
+	state, err := r.openReceiverState(ctx, engine, generation, registered.BindingGeneration, registered.Capabilities.ControlStateProtocol)
 	if err != nil {
 		return err
 	}
-	if state != nil {
-		defer state.Close()
-	}
+	defer state.Close()
 	r.setConnected(true)
 	if registered.Capabilities.Activity {
 		go r.observeActivity(ctx, engine, nativeID, generation, registered.BindingGeneration)
@@ -642,31 +610,6 @@ func (r *autoReceiver) connection(parent context.Context) error {
 					return err
 				}
 			}
-			var health struct {
-				Receiver *struct {
-					QueueDelivery *bool `json:"queue_delivery_v1"`
-					Sources       []struct {
-						Source string `json:"source"`
-					} `json:"sources"`
-				} `json:"receiver"`
-			}
-			if state == nil {
-				if err := r.client.receiver(ctx, "heartbeat", r.heartbeatRequest(generation, registered.Capabilities.ClaimGate), &health); err != nil {
-					return err
-				}
-			}
-			if health.Receiver != nil {
-				if health.Receiver.QueueDelivery != nil {
-					r.mu.Lock()
-					r.queueDeliveryV1 = *health.Receiver.QueueDelivery
-					r.mu.Unlock()
-				}
-				registered.Sources = nil
-				for _, source := range health.Receiver.Sources {
-					registered.Sources = append(registered.Sources, source.Source)
-				}
-				r.setSources(registered.Sources)
-			}
 			lastBeat = time.Now()
 			// Naming is optional metadata. Missing files or an older API must not
 			// disable reception; retry the same event after an ambiguous response.
@@ -682,26 +625,21 @@ func (r *autoReceiver) connection(parent context.Context) error {
 			r.lastBeatOK = lastBeat
 			r.mu.Unlock()
 		}
-		var stateChanged <-chan struct{}
-		var revision string
-		if state != nil {
-			var view struct {
-				WorkRevision string   `json:"work_revision"`
-				Sources      []string `json:"sources"`
-			}
-			frame, changed, live := state.Snapshot(&view)
-			stateChanged = changed
-			if !live {
-				return errors.New("receiver state disconnected")
-			}
-			revision = view.WorkRevision
-			if revision == "" {
-				revision = frame.Revision
-			}
-			if view.Sources != nil {
-				registered.Sources = view.Sources
-				r.setSources(view.Sources)
-			}
+		var view struct {
+			WorkRevision string   `json:"work_revision"`
+			Sources      []string `json:"sources"`
+		}
+		frame, stateChanged, live := state.Snapshot(&view)
+		if !live {
+			return errors.New("receiver state disconnected")
+		}
+		revision := view.WorkRevision
+		if revision == "" {
+			revision = frame.Revision
+		}
+		if view.Sources != nil {
+			registered.Sources = view.Sources
+			r.setSources(view.Sources)
 		}
 		if err := r.releaseCompletedImmediate(ctx); err != nil {
 			return err
@@ -772,33 +710,29 @@ func (r *autoReceiver) connection(parent context.Context) error {
 		r.setGate(gate)
 		immediateOnly := r.immediateClaimAllowed(gate)
 		busy := gate != "open" && gate != "work_active"
-		if state != nil {
-			if revision != stateRevision || gate != lastGate {
-				stateClaims = len(registered.Sources)
-				stateRevision = revision
+		if revision != stateRevision || gate != lastGate {
+			stateClaims = len(registered.Sources)
+			stateRevision = revision
+		}
+		// Admission can open by time alone (a stale busy proof, a backoff
+		// that elapsed) without any owner revision. Re-claim on a bounded
+		// floor so an open receiver never waits for an unrelated event.
+		if stateClaims == 0 && (!busy || immediateOnly) && time.Since(lastStateClaim) >= receiverClaimFloor {
+			stateClaims = 1
+		}
+		if gate != lastGate {
+			if err := state.Update(map[string]any{"generation": generation, "gate": r.claimGate(), "capacity": !busy, "informational_only": coordinationOnly}); err != nil {
+				return err
 			}
-			// Admission can open by time alone (a stale busy proof, a backoff
-			// that elapsed) without any owner revision. Re-claim on a bounded
-			// floor so an open receiver never waits for an unrelated event.
-			if stateClaims == 0 && (!busy || immediateOnly) && time.Since(lastStateClaim) >= receiverClaimFloor {
-				stateClaims = 1
-			}
-			if gate != lastGate {
-				if err := state.Update(map[string]any{"generation": generation, "gate": r.heartbeatRequest(generation, true)["claim_gate"], "capacity": !busy, "informational_only": coordinationOnly}); err != nil {
-					return err
-				}
-				lastGate = gate
-			}
+			lastGate = gate
 		}
 		claimSources := registered.Sources
 		if immediateOnly {
 			claimSources = slices.DeleteFunc(slices.Clone(claimSources), func(source string) bool { return source == "portal" })
 		}
-		if (!busy || immediateOnly) && len(claimSources) > 0 && (state == nil || stateClaims > 0) {
-			if state != nil {
-				stateClaims--
-				lastStateClaim = time.Now()
-			}
+		if (!busy || immediateOnly) && len(claimSources) > 0 && stateClaims > 0 {
+			stateClaims--
+			lastStateClaim = time.Now()
 			source := claimSources[nextSource%len(claimSources)]
 			nextSource++
 			var claimed struct {
@@ -859,7 +793,7 @@ func (r *autoReceiver) connection(parent context.Context) error {
 			}
 		}
 		delay := paceOr(r.pace.poll, time.Second)
-		if state != nil && (!busy || immediateOnly) && len(claimSources) > 0 {
+		if (!busy || immediateOnly) && len(claimSources) > 0 {
 			if stateClaims > 0 {
 				continue
 			}

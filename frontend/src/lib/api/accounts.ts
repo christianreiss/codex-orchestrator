@@ -303,7 +303,7 @@ export interface AccountLiveSwitch {
   always: boolean;
 }
 
-export type { EnginePace, PaceChart, PaceWindow, PaceVerdict, QuotaPaceChartResponse, QuotaPaceResponse } from "./accounts-pace";
+export type { PaceChart, PaceVerdict } from "./accounts-pace";
 
 // policy/scopes sit under the "accounts" root, so every accounts.updated invalidation reaches them too.
 export const accountsKeys = {

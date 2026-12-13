@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { OwnerRuntime } from '../../src/control-plane/state/runtime.js';
 import { mutateOwnerState } from '../../src/control-plane/state/runtime.js';
 import type { ConnectionPresence } from '../../src/control-plane/presence.js';
-import { sha256 } from '../../src/security/hash.js';
+import { sha256Hex } from '../../src/security/hash.js';
 
 export async function resumeNativeFixture(owner: OwnerRuntime, presence: ConnectionPresence, oldId: string) {
   const id = randomUUID(),
@@ -29,7 +29,7 @@ export async function resumeNativeFixture(owner: OwnerRuntime, presence: Connect
         endedAt: null,
         upstreamSessionId: nativeId,
         bindingGeneration: old.bindingGeneration + 2,
-        bridgeTokenHash: sha256(token),
+        bridgeTokenHash: sha256Hex(token),
       });
       ctx.write(tx => tx.insert(agentSessions).values(ctx.draft.table('agentSessions').get(id)!));
       const address = ctx.snapshot.addresses.get(old.agentBusAddressId!)!;

@@ -5,9 +5,11 @@ import { registerAgentChatRoutes } from '../../src/routes/agent-chat.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { desc, eq } from 'drizzle-orm';
-import Fastify from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { getTestDb } from '../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../helpers/test-keyring.js';
+import { connectNative } from '../helpers/native-session.js';
+import { sqlOwner, type SqlOwner } from '../helpers/test-owner.js';
 import { runMigrations } from '../../src/db/migrator.js';
 import {
   adminUsers,
@@ -27,7 +29,8 @@ import {
 } from '../../src/db/schema.js';
 import { companionReadCursors } from '../../src/services/companion/reads.js';
 import { CompanionDevices } from '../../src/services/companion/devices.js';
-import { CompanionPush } from '../../src/services/companion/push.js';
+import { FcmSendError } from '../../src/services/companion/fcm.js';
+import { OwnerCompanionPush } from '../../src/services/companion/push-owner.js';
 import { InsecureWindowAdminService } from '../../src/services/insecure-window-admin.js';
 import { makeAdminEventsWriter } from '../../src/services/admin-events-writer.js';
 import { registerCompanionRoutes } from '../../src/routes/companion/index.js';
@@ -36,6 +39,8 @@ import { envelopePlugin } from '../../src/http/plugins/envelope.js';
 import { encrypt } from '../../src/security/secret-box.js';
 import { isoOffsetSeconds, nowIso } from '../../src/util/timestamp.js';
 import { companionPreviews } from '../../src/services/companion/summary.js';
+import type { Database } from '../../src/db/client.js';
+import type { Keyring } from '../../src/security/keyring.js';
 import { wsPublisher } from '../../src/ws/publisher.js';
 import { SettingsService } from '../../src/services/settings.js';
 
@@ -49,19 +54,34 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
     COMPANION_FIREBASE_PROJECT_ID: 'test-project',
     COMPANION_FIREBASE_CREDENTIAL_FILE: '/unused/test-credential',
   };
-  const ctx = { db, env, keyring: testKeyring() };
-  const devices = new CompanionDevices(ctx);
+  let owner: SqlOwner, ctx: { db: Database; env: typeof env; keyring: Keyring }, devices: CompanionDevices;
   let userId: number;
   let hostId: number;
+  /** Agents run on a secure host; the insecure one above only has its access windows. */
+  let agentHostId: number;
   let connection: Awaited<ReturnType<CompanionDevices['exchange']>>;
   let chatRoot: string;
   let sessionId: string;
   let bridge: string;
-  const portal = createAgentPortalService(db, env, ctx.keyring);
-  const insecure = new InsecureWindowAdminService({ db, env, events: makeAdminEventsWriter(db) });
-  const app = Fastify();
+  let portal: ReturnType<typeof createAgentPortalService>, insecure: InsecureWindowAdminService;
+  let app: FastifyInstance;
   const unique = `companion-${randomUUID().slice(0, 8)}`;
 
+  /** An API process. It observes the owner state from here on, so a later `owner.sync()` needs a new one for live frames. */
+  const openApp = async () => {
+    const app = Fastify();
+    app.decorate('requireAdmin', async () => {});
+    // This fixture exercises companion bearer auth; admin-only routes are registered but not called.
+    app.decorate('requireCapability', () => async () => {});
+    await app.register(envelopePlugin);
+    await registerCompanionRoutes(app, {
+      ...ctx,
+      env: { ...env, COMPANION_FIREBASE_CREDENTIAL_FILE: undefined },
+    });
+    await registerAgentChatRoutes(app,ctx);
+    await app.ready();
+    return app;
+  };
   beforeAll(async () => {
     await runMigrations(handle!.pool, { appliedBy: 'companion-tests' });
     const [u] = await db.insert(adminUsers).values({
@@ -84,19 +104,24 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       updatedAt: nowIso(),
     });
     hostId = h.insertId;
-    chatRoot = await mkdtemp(join(tmpdir(),'companion-chat-')); ctx.env.DATA_ROOT = chatRoot;
-    app.decorate('requireAdmin', async () => {});
-    // This fixture exercises companion bearer auth; admin-only routes are registered but not called.
-    app.decorate('requireCapability', () => async () => {});
-    await app.register(envelopePlugin);
-    await registerCompanionRoutes(app, {
-      ...ctx,
-      env: { ...env, COMPANION_FIREBASE_CREDENTIAL_FILE: undefined },
+    const [secure] = await db.insert(hosts).values({
+      fqdn: `${unique}-agents.example.test`,
+      apiKey: randomBytes(32).toString('hex'),
+      secure: 1,
+      status: 'active',
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
     });
-    await registerAgentChatRoutes(app,ctx);
-    await app.ready();
+    agentHostId = secure.insertId;
+    owner = await sqlOwner(db);
+    ctx = { db: owner.db, env, keyring: testKeyring() };
+    devices = new CompanionDevices(ctx);
+    portal = createAgentPortalService(owner.db, env, ctx.keyring);
+    insecure = new InsecureWindowAdminService({ db: owner.db, env, events: makeAdminEventsWriter(owner.db) });
+    chatRoot = await mkdtemp(join(tmpdir(),'companion-chat-')); ctx.env.DATA_ROOT = chatRoot;
+    app = await openApp();
     await portal.setEnabled(true);
-    const [host] = await db.select().from(hosts).where(eq(hosts.id, hostId));
+    const [host] = await db.select().from(hosts).where(eq(hosts.id, agentHostId));
     const registered = await portal.registerAgent(host!, {
       engine: 'codex',
       username: 'test',
@@ -106,7 +131,8 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
     if (!registered.enabled) throw new Error('Registration disabled');
     sessionId = registered.session_id;
     bridge = registered.bridge_token;
-    await portal.heartbeatAgent(sessionId, bridge, { relayAction: 'poll' }, hostId);
+    await portal.heartbeatAgent(sessionId, bridge, { relayAction: 'poll' }, agentHostId);
+    await connectNative(owner, sessionId);
   });
   afterAll(async () => {
     await app.close();
@@ -114,6 +140,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
     await db.delete(agentChatAttachments).where(eq(agentChatAttachments.sessionId,sessionId));
     await rm(chatRoot,{recursive:true,force:true});
     await portal.setEnabled(false);
+    owner.close();
     // Isolated test DB; keep source events for the other canonical integration suites.
     if (connection) {
       await db
@@ -126,6 +153,15 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
     await db.delete(adminUsers).where(eq(adminUsers.id, userId));
     await handle?.pool.end();
   });
+  /** Everything the push worker and the outbox would do now, without their timers. */
+  const pushNow = async (push: OwnerCompanionPush) => {
+    const due = () => push.obligations(owner.runtime.state.snapshot()).filter((w) => w.dueAt <= Date.now() && !w.key.startsWith('quota:'));
+    for (let work = due(); work.length; work = due()) for (const item of work) await push.run(item);
+    const outcomes: string[] = [];
+    for (const job of owner.runtime.state.snapshot().table('companionNotifications').all())
+      if (job.state === 'outbox') outcomes.push((await push.effect({ id: randomUUID(), target: job.id, payload: {} })).status);
+    return outcomes;
+  };
   const authorization = () => `Bearer ${connection.token}`;
 
   it('consumes a QR token exactly once under concurrent exchange', async () => {
@@ -154,6 +190,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
     expect(paired.device_id).toBe(second.device_id);
     const legacy = await devices.pair(userId);
     await db.update(companionPairings).set({ deviceId: null }).where(eq(companionPairings.userId, userId));
+    await owner.sync();
     const legacyDevice = await devices.exchange(JSON.parse(legacy.qr).token, 'Legacy');
     expect(legacyDevice.device_id).toMatch(/^[a-f0-9-]{36}$/);
   });
@@ -163,6 +200,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       .update(companionPairings)
       .set({ expiresAt: isoOffsetSeconds(-1) })
       .where(eq(companionPairings.userId, userId));
+    await owner.sync();
     await expect(devices.exchange(pairing.token, 'Phone')).rejects.toMatchObject({ code: 'pairing_invalid' });
   });
   it('rejects browser origins, missing credentials and live role changes', async () => {
@@ -188,6 +226,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       actor: `admin:${userId}`,
     });
     await db.update(adminUsers).set({ accessLevel: 'viewer' }).where(eq(adminUsers.id, userId));
+    await owner.sync();
     expect(
       (await app.inject({ url: '/companion/v1/approvals', headers: { authorization: authorization() } }))
         .statusCode,
@@ -197,6 +236,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       expect((await app.inject({ method: 'POST', url, headers: { authorization: authorization() } })).statusCode).toBe(403);
     }
     await db.update(adminUsers).set({ accessLevel: 'owner' }).where(eq(adminUsers.id, userId));
+    await owner.sync();
   });
   it('reports companion API 2 and validates the device push protocol (S2, S3)', async () => {
     const headers = { authorization: authorization() };
@@ -229,9 +269,11 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
     const fixtureIds: number[] = [];
     const domain = `${unique}.window.test`;
     const [allow] = await db.insert(insecureDomainAllows).values({ domain, windowMinutes: 60, enabledUntil: null, createdAt: nowIso(), updatedAt: nowIso() });
+    await owner.sync();
     try {
       for (const [name, secure, seconds] of [['active', 0, 3600], ['expired', 0, -1], ['secure', 1, 3600], ['closed', 0, 0]] as const) {
         const [row] = await db.insert(hosts).values({ fqdn: `${name}.${domain}`, apiKey: randomBytes(32).toString('hex'), secure, status: 'active', insecureEnabledUntil: seconds ? new Date(Date.now() + seconds * 1000) : null, createdAt: nowIso(), updatedAt: nowIso() });
+        await owner.sync();
         fixtureIds.push(row.insertId);
       }
       const response = await app.inject({ url: '/companion/v1/approvals', headers: { authorization: authorization() } });
@@ -244,12 +286,15 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       expect(projected).toEqual([{ host_id: fixtureIds[0], fqdn: `active.${domain}`, enabled_until: expect.any(String), domain_allow: domain }]);
       expect(response.body).not.toContain('apiKey');
       await db.update(insecureDomainAllows).set({ enabledUntil: isoOffsetSeconds(-1) }).where(eq(insecureDomainAllows.id, allow.insertId));
+      await owner.sync();
       expect((await insecure.accessWindows()).active_windows.find((w) => w.host_id === fixtureIds[0])?.domain_allow).toBeNull();
       await db.update(insecureDomainAllows).set({ enabledUntil: null, revokedAt: nowIso() }).where(eq(insecureDomainAllows.id, allow.insertId));
+      await owner.sync();
       expect((await insecure.accessWindows()).active_windows.find((w) => w.host_id === fixtureIds[0])?.domain_allow).toBeNull();
     } finally {
-      for (const id of fixtureIds) await db.delete(hosts).where(eq(hosts.id, id));
+      for (const id of fixtureIds) await db.delete(hosts).where(eq(hosts.id, id)); await owner.sync();
       await db.delete(insecureDomainAllows).where(eq(insecureDomainAllows.id, allow.insertId));
+      await owner.sync();
     }
   });
   it('closes host access idempotently, blocks automatic session renewal and audits the paired actor', async () => {
@@ -280,6 +325,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
     const headers = { authorization: authorization() };
     const keys = (value: object) => Object.keys(value).sort();
     const [request] = await db.insert(insecureAuthRequests).values({ hostId, status: 'pending', requestIp: '192.0.2.7', engine: 'claude', requestedAt: nowIso(), updatedAt: nowIso() });
+    await owner.sync();
     try {
       const approvals = (await app.inject({ url: '/companion/v1/approvals', headers })).json().data;
       expect(keys(approvals)).toEqual(expect.arrayContaining(['requests', 'active_windows', 'fleet_window', 'default_duration_minutes', 'max_duration_minutes']));
@@ -294,6 +340,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       expect(fleet.hosts.find((h: { id: number }) => h.id === hostId)).toMatchObject({ pending_requests: 1, daemon: null, secure: false });
     } finally {
       await db.delete(insecureAuthRequests).where(eq(insecureAuthRequests.id, request.insertId));
+      await owner.sync();
     }
     const enabled = await app.inject({ method: 'POST', url: `/companion/v1/hosts/${hostId}/insecure/enable`, headers, payload: { duration_minutes: 15 } });
     expect(keys(enabled.json().data)).toEqual(['enabled_until', 'host_id']);
@@ -316,6 +363,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
         ['visible', {}],
       ] as const) {
         const [row] = await db.insert(hosts).values({ fqdn: `${name}.${unique}.fleet.test`, apiKey: randomBytes(32).toString('hex'), secure: 1, status: 'active', createdAt: nowIso(), updatedAt: nowIso(), ...extra });
+        await owner.sync();
         ids.push(row.insertId);
       }
       const fleet = (await app.inject({ url: '/companion/v1/hosts?view=fleet', headers })).json().data;
@@ -331,11 +379,12 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       for (const url of ['/companion/v1/hosts', '/companion/v1/hosts?view=other'])
         expect(Object.keys((await app.inject({ url, headers })).json().data)).toEqual(['hosts']);
     } finally {
-      for (const id of ids) await db.delete(hosts).where(eq(hosts.id, id));
+      for (const id of ids) await db.delete(hosts).where(eq(hosts.id, id)); await owner.sync();
     }
   });
   it('exposes the fleet window, rejects per-host close and closes all standing grants with a device audit', async () => {
     const [domain] = await db.insert(insecureDomainAllows).values({ domain: `${unique}.fleet.test`, windowMinutes: 60, enabledUntil: null, createdAt: nowIso(), updatedAt: nowIso() });
+    await owner.sync();
     const close = () => app.inject({ method: 'POST', url: '/companion/v1/insecure/window/close', headers: { authorization: authorization() } });
     try {
       await insecure.openFleetWindow(60);
@@ -356,6 +405,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
     } finally {
       if ((await insecure.fleetWindowState()).open) await insecure.closeFleetWindow('manual');
       await db.delete(insecureDomainAllows).where(eq(insecureDomainAllows.id, domain.insertId));
+      await owner.sync();
     }
   });
   it('preserves message retry identity and follows the conversation', async () => {
@@ -421,6 +471,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
     const [r] = await db
       .insert(insecureAuthRequests)
       .values({ hostId, status: 'pending', requestedAt: isoOffsetSeconds(-2), updatedAt: nowIso() });
+    await owner.sync();
     const results = await Promise.allSettled([insecure.approve(r.insertId, 60), insecure.deny(r.insertId)]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     expect((results.find((r) => r.status === 'rejected') as PromiseRejectedResult).reason.status).toBe(409);
@@ -436,6 +487,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
     const [r] = await db
       .insert(insecureAuthRequests)
       .values({ hostId, status: 'pending', requestedAt: isoOffsetSeconds(-360), updatedAt: nowIso() });
+    await owner.sync();
     await expect(insecure.approve(r.insertId, 480)).rejects.toMatchObject({ status: 409 });
   });
   it('persists retry jobs, deduplicates and clears invalid FCM tokens', async () => {
@@ -443,6 +495,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       .update(companionDevices)
       .set({ fcmTokenEnc: encrypt('test-token', ctx.keyring) })
       .where(eq(companionDevices.id, connection.device_id));
+    await owner.sync();
     const [originalEvent] = await db.insert(agentEvents).values({
       sessionId,
       clientEventId: randomUUID(),
@@ -451,18 +504,19 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       payloadEnc: encrypt(JSON.stringify({ text: 'reply', summary: 'Original result.' }), ctx.keyring),
       createdAt: nowIso(),
     });
-    const worker = new CompanionPush(ctx);
+    await owner.sync();
+    const worker = new OwnerCompanionPush(ctx);
     const send = vi
       .spyOn(worker.transport, 'send')
-      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new FcmSendError('offline', true))
       .mockResolvedValue('sent');
-    await worker.tick();
+    expect(await pushNow(worker)).toEqual(['retry']);
     const rows = await db
       .select()
       .from(companionNotifications)
       .where(eq(companionNotifications.deviceId, connection.device_id));
     const reply = rows.find((r) => r.kind === 'reply')!;
-    expect(reply.state).toBe('pending');
+    expect(reply).toMatchObject({ state: 'outbox', attempts: 1 });
     await db.insert(agentEvents).values({
       sessionId,
       clientEventId: randomUUID(),
@@ -471,12 +525,9 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       payloadEnc: encrypt(JSON.stringify({ text: 'later reply', summary: 'Later result.' }), ctx.keyring),
       createdAt: nowIso(),
     });
-    await db
-      .update(companionNotifications)
-      .set({ nextAttemptAt: isoOffsetSeconds(-1) })
-      .where(eq(companionNotifications.id, reply.id));
-    await worker.tick();
-    await worker.tick();
+    await owner.sync();
+    expect(await pushNow(worker)).toEqual(['delivered', 'delivered']);
+    expect(await pushNow(worker)).toEqual([]);
     expect(send.mock.calls.filter((c) => c[1].notification_id === reply.id)).toHaveLength(2);
     expect(send.mock.calls.filter((c) => c[1].notification_id === reply.id).map((c) => c[1].summary)).toEqual(
       ['Original result.', 'Original result.'],
@@ -493,8 +544,9 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       payloadEnc: encrypt(JSON.stringify({ summary: 'needs you' }), ctx.keyring),
       createdAt: nowIso(),
     });
+    await owner.sync();
     send.mockResolvedValue('invalid');
-    await worker.tick();
+    await pushNow(worker);
     expect(send.mock.calls.find((c) => c[1].kind === 'attention')?.[1].event_cursor).toBe(
       String(attentionEvent.insertId),
     );
@@ -503,38 +555,49 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
         .fcmTokenEnc,
     ).toBeNull();
   });
-  it('skips roster construction and device locks when no notification work exists', async () => {
-    await db.delete(companionNotifications).where(eq(companionNotifications.deviceId, connection.device_id));
-    await db.update(companionDevices).set({ fcmTokenEnc: null }).where(eq(companionDevices.id, connection.device_id));
-    const worker = new CompanionPush(ctx);
-    await worker.tick();
+  it('has nothing to do and asks the database nothing when no notification work exists', async () => {
+    const worker = new OwnerCompanionPush(ctx);
+    await devices.patch(connection.device_id, { fcm_token: 'test-token' });
+    await pushNow(worker);
     const query = vi.spyOn(handle!.pool, 'query');
     const transaction = vi.spyOn(handle!.pool, 'getConnection');
     try {
-      await worker.tick();
+      expect(await pushNow(worker)).toEqual([]);
       expect(transaction).not.toHaveBeenCalled();
-      expect(query).toHaveBeenCalledTimes(1);
+      expect(query).not.toHaveBeenCalled();
     } finally { query.mockRestore(); transaction.mockRestore(); }
+  });
+  it('does not repeat a push whose delivery is uncertain', async () => {
+    const worker = new OwnerCompanionPush(ctx);
+    const send = vi.spyOn(worker.transport, 'send').mockRejectedValue(new Error('connection lost'));
+    await portal.addAgentEvent(sessionId, bridge, { clientEventId: randomUUID(), type: 'attention', source: 'engine', payload: { summary: 'Once' } });
+    expect(await pushNow(worker)).toEqual(['uncertain']);
+    expect(await pushNow(worker)).toEqual([]);
+    expect(send).toHaveBeenCalledTimes(1);
   });
   it('honours follow preferences for a highlighted message', async () => {
     await db.delete(companionFollows).where(eq(companionFollows.deviceId, connection.device_id));
+    await owner.sync();
     await db.update(companionDevices).set({fcmTokenEnc:encrypt('test-token',ctx.keyring)}).where(eq(companionDevices.id,connection.device_id));
-    const worker = new CompanionPush(ctx);
+    await owner.sync();
+    const worker = new OwnerCompanionPush(ctx);
     const send = vi.spyOn(worker.transport, 'send').mockResolvedValue('sent');
     await portal.addAgentEvent(sessionId, bridge, { clientEventId: randomUUID(), type: 'assistant_message', source: 'engine',
       payload: { text: 'Review this result.', important: true, summary: 'Flagged reply' } });
-    await worker.tick();
+    await pushNow(worker);
     expect(send.mock.calls.some(c => c[1].summary === 'Flagged reply')).toBe(false);
   });
   it('does not reveal classified notice content after transcript access is revoked', async () => {
     const notice=randomUUID();await portal.addAgentEvent(sessionId,bridge,{clientEventId:randomUUID(),type:'attention',source:'engine',payload:{notice_id:notice,severity:'critical',summary:'Private classified summary'}});
     await db.update(adminUsers).set({accessLevel:'viewer'}).where(eq(adminUsers.id,userId));
+    await owner.sync();
     try {
       const response=await app.inject({url:'/companion/v1/agents',headers:{authorization:authorization()}});
       expect(response.statusCode,response.body).toBe(200);expect(response.body).not.toContain('Private classified summary');
       expect(response.json().data.agents.find((a:{id:string})=>a.id===sessionId).notices).toEqual([]);
     } finally {
       await db.update(adminUsers).set({accessLevel:'owner'}).where(eq(adminUsers.id,userId));
+      await owner.sync();
     }
   });
   it('projects renamed native sessions only with transcript permission without changing unread replies', async () => {
@@ -596,6 +659,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       .update(agentSessions)
       .set({ upstreamSessionId: 'native-next' })
       .where(eq(agentSessions.id, sessionId));
+    await owner.sync();
     try {
       expect(await snapshot()).toMatchObject({ session_name: null });
       await expect(
@@ -615,6 +679,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       expect(await snapshot()).toMatchObject({ session_name: 'Next task' });
     } finally {
       await db.update(agentSessions).set({ upstreamSessionId: null }).where(eq(agentSessions.id, sessionId));
+      await owner.sync();
     }
     await portal.addAgentEvent(sessionId, bridge, {
       clientEventId: randomUUID(),
@@ -630,10 +695,12 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
     });
     expect(await snapshot()).toMatchObject({ session_name: 'Schema migration' });
     await db.update(adminUsers).set({ accessLevel: 'viewer' }).where(eq(adminUsers.id, userId));
+    await owner.sync();
     try {
       expect(await snapshot()).toMatchObject({ session_name: null, task_title: null, preview: null });
     } finally {
       await db.update(adminUsers).set({ accessLevel: 'owner' }).where(eq(adminUsers.id, userId));
+      await owner.sync();
     }
   });
   it('projects the latest reply, prioritizes an active question and never reuses an older summary', async () => {
@@ -646,6 +713,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
         payloadEnc: encrypt(JSON.stringify(payload), ctx.keyring),
         createdAt: nowIso(),
       });
+      await owner.sync();
       return result.insertId;
     };
     const firstReply = await put('assistant_message', { text: 'Full answer', summary: 'Build passed.' });
@@ -688,6 +756,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       preview: null,
     });
     await db.update(adminUsers).set({ accessLevel: 'viewer' }).where(eq(adminUsers.id, userId));
+    await owner.sync();
     const hidden = await app.inject({
       url: '/companion/v1/agents',
       headers: { authorization: authorization() },
@@ -700,9 +769,10 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       preview: null,
     });
     await db.update(adminUsers).set({ accessLevel: 'owner' }).where(eq(adminUsers.id, userId));
+    await owner.sync();
   });
   it('counts only unread replies in each session without persisting client read markers', async () => {
-    const [host] = await db.select().from(hosts).where(eq(hosts.id, hostId));
+    const [host] = await db.select().from(hosts).where(eq(hosts.id, agentHostId));
     const ids: string[] = [];
     for (let i = 0; i < 3; i++) {
       const registered = await portal.registerAgent(host!, {
@@ -724,6 +794,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
         payloadEnc: encrypt(JSON.stringify({ text: type, summary: 'Count fixture.' }), ctx.keyring),
         createdAt: nowIso(),
       });
+      await owner.sync();
       return row.insertId;
     };
     const older = await put(first, 'assistant_message');
@@ -775,13 +846,14 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
     ).toEqual(before);
   });
   it('shares monotonic reply reads across paired devices and keeps accounts and future replies separate', async () => {
-    const [host] = await db.select().from(hosts).where(eq(hosts.id, hostId));
+    const [host] = await db.select().from(hosts).where(eq(hosts.id, agentHostId));
     await portal.setEnabled(true);
     const registered = await portal.registerAgent(host!, { engine: 'codex', username: 'test', cwd: '/tmp/shared-read', invocationKind: 'interactive' });
     if (!registered.enabled) throw new Error('Registration disabled');
     const id = registered.session_id;
     const put = async (type = 'assistant_message') => {
       const [row] = await db.insert(agentEvents).values({ sessionId: id, clientEventId: randomUUID(), eventType: type, source: 'bridge', payloadEnc: encrypt(JSON.stringify({ text: 'Reply' }), ctx.keyring), createdAt: nowIso() });
+      await owner.sync();
       return row.insertId;
     };
     const first = await put();
@@ -804,10 +876,12 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       const third = await put();
       expect(await snapshot(connection.token, { [id]: Number.MAX_SAFE_INTEGER })).toMatchObject({ read_cursor: second, reply_cursor: third, unread_reply_count: 1 });
       const unrelated = await db.insert(agentEvents).values({ sessionId, clientEventId: randomUUID(), eventType: 'assistant_message', source: 'bridge', payloadEnc: encrypt('{}', ctx.keyring), createdAt: nowIso() });
+      await owner.sync();
       expect(await snapshot(tablet.token, { [id]: unrelated[0].insertId })).toMatchObject({ read_cursor: second, unread_reply_count: 1 });
       const [otherUser] = await db.insert(adminUsers).values({ name: 'Other reader', username: `reader-${randomUUID()}`, email: `${randomUUID()}@example.test`, passwordHash: 'test', accessLevel: 'owner', active: 1, createdAt: nowIso(), updatedAt: nowIso() });
+      await owner.sync();
       try { expect(await companionReadCursors(ctx, otherUser.insertId, [{ id }], new Map())).toEqual({}); }
-      finally { await db.delete(adminUsers).where(eq(adminUsers.id, otherUser.insertId)); }
+      finally { await db.delete(adminUsers).where(eq(adminUsers.id, otherUser.insertId)); await owner.sync(); }
       const jobs = await db.select().from(companionNotifications).where(eq(companionNotifications.deviceId, tablet.device_id));
       expect(jobs.filter(j => j.kind === 'read')).toHaveLength(2);
       expect(jobs.every(j => j.targetId === id)).toBe(true);
@@ -816,7 +890,9 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       expect((await db.select().from(companionReads).where(eq(companionReads.sessionId, id)))[0]?.readCursor).toBe(second);
     } finally {
       await db.delete(companionNotifications).where(eq(companionNotifications.deviceId, tablet.device_id));
+      await owner.sync();
       await db.delete(companionDevices).where(eq(companionDevices.id, tablet.device_id));
+      await owner.sync();
     }
   });
   it('validates bounded UUID read maps and preserves snapshot permission and portal gates', async () => {
@@ -854,6 +930,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       401,
     );
     await db.update(adminUsers).set({ accessLevel: 'viewer' }).where(eq(adminUsers.id, userId));
+    await owner.sync();
     try {
       const hidden = await app.inject({ ...request, payload: { read_cursors: { [sessionId]: 0 } } });
       expect(hidden.statusCode).toBe(200);
@@ -864,6 +941,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       });
     } finally {
       await db.update(adminUsers).set({ accessLevel: 'owner' }).where(eq(adminUsers.id, userId));
+      await owner.sync();
     }
     await portal.setEnabled(false);
     try {
@@ -873,7 +951,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
     }
   });
   it('retains reply cursors and readable history for offline and ended conversations', async () => {
-    const [host] = await db.select().from(hosts).where(eq(hosts.id, hostId));
+    const [host] = await db.select().from(hosts).where(eq(hosts.id, agentHostId));
     const registered = await portal.registerAgent(host!, {
       engine: 'codex',
       username: 'test',
@@ -893,10 +971,12 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       ),
       createdAt: nowIso(),
     });
+    await owner.sync();
     await db
       .update(agentSessions)
       .set({ heartbeatAt: isoOffsetSeconds(-3600) })
       .where(eq(agentSessions.id, id));
+    await owner.sync();
     const snapshot = async () => {
       const result = await app.inject({
         url: '/companion/v1/agents',
@@ -910,6 +990,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       .update(agentSessions)
       .set({ status: 'completed', endedAt: nowIso(), expiresAt: isoOffsetSeconds(3600) })
       .where(eq(agentSessions.id, id));
+    await owner.sync();
     expect(await snapshot()).toMatchObject({
       presence: 'ended',
       read_only: true,
@@ -927,7 +1008,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
     );
   });
   it('renews native activity on phones without a state change or transcript event', async () => {
-    const [host] = await db.select().from(hosts).where(eq(hosts.id, hostId));
+    const [host] = await db.select().from(hosts).where(eq(hosts.id, agentHostId));
     const registered = await portal.registerAgent(host!, {
       engine: 'codex', username: 'activity-test', cwd: '/tmp/companion-activity', invocationKind: 'interactive',
     });
@@ -939,11 +1020,14 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       generation, native_session_id: nativeId, protocol: 'codex-queue-v1', heartbeat_at: nowIso(),
       failure: null, probes: { portal: {} },
     } }).where(eq(agentSessions.id, id));
+    await owner.sync();
+    (await connectNative(owner, id)).receiver(generation);
     const input = { generation, native_session_id: nativeId, binding_generation: 0, sequence: 1,
       state: 'working' as const, wait_reason: null, source: 'codex-thread' as const, evidence_age_ms: 10_000 };
     await portal.reportActivity(id, registered.bridge_token, input);
     const frames: Array<{ type: string; scopes?: string[] }> = [];
-    const socket = await app.injectWS('/companion/v1/ws', { headers: { authorization: authorization() } }, {
+    const live = await openApp();
+    const socket = await live.injectWS('/companion/v1/ws', { headers: { authorization: authorization() } }, {
       onInit: (ws) => ws.on('message', (raw: Buffer) => frames.push(JSON.parse(raw.toString()))),
     });
     try {
@@ -964,7 +1048,9 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       expect(row.active_turn_id).toBeNull();
     } finally {
       socket.terminate();
+      await live.close();
       await db.delete(agentSessions).where(eq(agentSessions.id, id));
+      await owner.sync();
     }
   });
   it('upgrades with a native bearer, invalidates immediately and closes on the kill switch', async () => {
@@ -981,7 +1067,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
     frames.length = 0;
     wsPublisher.publish('agent_portal.sessions.changed', { session_id: sessionId });
     await vi.waitFor(() => expect(frames.some((f) => f.scopes?.includes('agents'))).toBe(true));
-    const settings = new SettingsService(db);
+    const settings = new SettingsService(owner.db);
     try {
       await settings.setFlag('api_disabled', true);
       await vi.waitFor(() => expect(socket.readyState).toBe(3));

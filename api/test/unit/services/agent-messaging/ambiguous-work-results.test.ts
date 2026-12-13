@@ -8,10 +8,10 @@ import type { StateSeed } from '../../../../src/control-plane/state/catalog.js';
 import { DeadlineQueue } from '../../../../src/control-plane/deadlines.js';
 import { stageOwnedTaskResult } from '../../../../src/services/agent-messaging/owned-delivery.js';
 import { replyOwnedMessage } from '../../../../src/services/agent-messaging/owned-reply.js';
-import { storeTaskResult, taskNotAcceptedError } from '../../../../src/services/agent-messaging/task-execution.js';
-import { sha256 } from '../../../../src/security/hash.js';
+import { taskNotAcceptedError } from '../../../../src/services/agent-messaging/task-execution.js';
 import { createDbFake } from '../../../helpers/db-fake.js';
 import { testKeyring } from '../../../helpers/test-keyring.js';
+import { sha256Hex } from '../../../../src/security/hash.js';
 
 const now = '2026-11-10T12:00:00.000Z';
 const result = { status: 'succeeded' as const, summary: 'Measured fixture outcome' };
@@ -42,7 +42,7 @@ function fixture(engine: string, canceled = false) {
     })),
     agentSessions: [{
       id: sessionId, hostId: 1, engine, agentBusAddressId: targetId, bindingGeneration: 1,
-      bridgeTokenHash: sha256(token), hostAuthFingerprint: sha256(hostKey),
+      bridgeTokenHash: sha256Hex(token), hostAuthFingerprint: sha256Hex(hostKey),
       bridgeExpiresAt: '2099-01-01T00:00:00.000Z', endedAt: null,
     }],
   } as unknown as StateSeed));
@@ -70,16 +70,6 @@ describe.each(['codex', 'claude', 'grok', 'kimi'])('%s ambiguous original-owner 
     expect(f.context.draft.table('agentTaskResults').by('messageId', f.message.id)).toEqual([]);
     expect(f.context.draft.table('agentBusMessages').get(f.message.id)).toEqual(f.message);
     expect(f.write).not.toHaveBeenCalled();
-  });
-
-  it('keeps the SQL result path equally fenced without inserting or reopening work', async () => {
-    const f = fixture(engine), db = createDbFake();
-    await expect(storeTaskResult(db as unknown as Parameters<Parameters<Database['transaction']>[0]>[0],
-      f.message, result, f.keyring, now)).rejects.toMatchObject({
-      status: 409, code: 'agent_task_result_not_accepted', message: expect.stringMatching(/ambiguous.*agent_message_get.*agent_send/),
-    });
-    expect(db.inserts).toEqual([]);
-    expect(db.updates).toEqual([]);
   });
 
   it.each(['progress', 'result', 'missing-claim', 'foreign-claim'])(

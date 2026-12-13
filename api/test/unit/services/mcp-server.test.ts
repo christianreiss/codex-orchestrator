@@ -133,7 +133,7 @@ describe('McpServer.handlePayload', () => {
         calls.push({ operation: 'list', engine });
         return { engine, skills: [] };
       },
-      retrieve: async (_slug: string, _sha: string | null, _host: Host, engine: unknown) => {
+      retrieve: async (_slug: string, _sha: string | null, engine: unknown) => {
         calls.push({ operation: 'retrieve', engine });
         return { slug: 'engine-scope', source_type: null, manifest: '# scoped' };
       },

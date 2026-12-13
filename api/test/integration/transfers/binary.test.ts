@@ -16,15 +16,14 @@ import {
   versions,
 } from '../../../src/db/schema.js';
 import type { RouteContext } from '../../../src/routes/index.js';
-import { createTransferDb, createTransferSettings } from '../../helpers/transfer-store.js';
+import { createTransferDb } from '../../helpers/transfer-store.js';
 import { getTestDb } from '../../helpers/test-db.js';
-import { eq } from 'drizzle-orm';
+import { sqlOwner } from '../../helpers/test-owner.js';
+import { eq, inArray } from 'drizzle-orm';
 import { AgentTransfersService } from '../../../src/services/agent-transfers.js';
-import { invalidateFleetEngineState } from '../../../src/services/engine-switch.js';
-import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
-import { bindOwnerRuntime, type OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
-import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
+import { SettingsService } from '../../../src/services/settings.js';
+import { mutateOwnerState, requireOwnerRuntime } from '../../../src/control-plane/state/runtime.js';
+import { stageUpdate } from '../../../src/control-plane/state/rows.js';
 
 // Host authentication/IP policy has its own suites. This boundary fixture gives
 // two distinct authenticated hosts to the real route/service/storage stack.
@@ -125,42 +124,47 @@ it('authenticates before body parsing and enforces module/config/engine controls
     ).statusCode,
   ).toBe(401);
   const m = metadata(Buffer.from('x'));
-  const state = db.rows.get(versions)!;
-  state[0]!['version'] = '0';
-  expect((await app.inject({ method: 'POST', url: url(), headers, payload: m })).statusCode).toBe(403);
-  state[0]!['version'] = '1';
-  state.push({ name: 'grok_engine_disabled', version: '1' });
-  invalidateFleetEngineState(db);
-  expect((await app.inject({ method: 'POST', url: url('', 'grok'), headers, payload: m })).statusCode).toBe(
-    403,
-  );
+  const settings = new SettingsService(db);
+  const create = async (engine = 'codex') =>
+    (await app.inject({ method: 'POST', url: url('', engine), headers, payload: m })).statusCode;
+  await settings.setFlag('transfers_module_enabled', false);
+  expect(await create()).toBe(403);
+  await settings.setFlag('transfers_module_enabled', true);
+  await settings.setFlag('grok_engine_disabled', true);
+  expect(await create('grok')).toBe(403);
+  expect(await create()).toBe(200);
   db.rows.set(clientConfigDocuments, []);
-  expect((await app.inject({ method: 'POST', url: url(), headers, payload: m })).statusCode).toBe(403);
+  db.syncOwner();
+  expect(await create()).toBe(403);
   db.rows.set(clientConfigDocuments, [
     { id: 1, engine: 'codex', settings: { orchestrator_mcp_enabled: false } },
   ]);
-  expect((await app.inject({ method: 'POST', url: url(), headers, payload: m })).statusCode).toBe(403);
+  db.syncOwner();
+  expect(await create()).toBe(403);
 });
 
 it('authorizes binary metadata from owned configuration and observes revocation without SQL', async () => {
-  const state = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, {
-    versions: db.rows.get(versions), clientConfigDocuments: db.rows.get(clientConfigDocuments),
-  } as unknown as StateSeed));
-  const deadlines = new DeadlineQueue(error => { throw error; });
-  const owner: OwnerRuntime = { state, deadlines, assertOwner() {}, execute: async () => { throw new Error('No command expected'); } };
-  bindOwnerRuntime(db, owner);
   const select = vi.spyOn(db, 'select');
   try {
     for (const engine of ['codex', 'claude', 'grok', 'kimi']) {
       const missing = await app.inject({ method: 'GET', url: url(`/${randomUUID()}`, engine), headers });
       expect(missing.statusCode, missing.body).toBe(404);
     }
-    const draft = state.begin();
-    draft.upsert('clientConfigDocuments', { ...state.snapshot().table('clientConfigDocuments').get(0)!, settings: { orchestrator_mcp_enabled: false } });
-    state.publish(draft.seal({ ...state.revision(), sequence: state.revision().sequence + 1n }));
+    const owner = requireOwnerRuntime(db);
+    const codex = owner.state.snapshot().table('clientConfigDocuments').all().find((row) => row.engine === 'codex')!;
+    await mutateOwnerState(owner, {
+      kind: 'test.disable_mcp',
+      payload: {},
+      prepare(ctx) {
+        stageUpdate(ctx, 'clientConfigDocuments', codex.id, { settings: { orchestrator_mcp_enabled: false } });
+        return null;
+      },
+    });
     expect((await app.inject({ method: 'GET', url: url(`/${randomUUID()}`), headers })).statusCode).toBe(403);
     expect(select).not.toHaveBeenCalled();
-  } finally { select.mockRestore(); deadlines.close(); }
+  } finally {
+    select.mockRestore();
+  }
 });
 
 it('refuses another host continuing or sealing an upload', async () => {
@@ -216,10 +220,11 @@ describe.skipIf(!handle)('Go / HTTP / MySQL acceptance', () => {
         .insert(versions)
         .values({ name: 'transfers_module_enabled', version: '1', updatedAt: new Date().toISOString() })
         .onDuplicateKeyUpdate({ set: { version: '1' } });
+      const owner = await sqlOwner(real.db);
       app = Fastify({ bodyLimit: 32 * 1024 * 1024 });
       await app.register(envelopePlugin);
       await registerTransfersRoutes(app, {
-        db: real!.db,
+        db: owner.db,
         env: { DATA_ROOT: dataRoot },
       } as unknown as RouteContext);
       const address = await app.listen({ host: '127.0.0.1', port: 0 });
@@ -246,6 +251,7 @@ describe.skipIf(!handle)('Go / HTTP / MySQL acceptance', () => {
         expect(peak - baseline).toBeLessThan(256 * 1048576);
       } finally {
         clearInterval(sampler);
+        owner.close();
         const rows = await real!.db.select().from(agentTransfers);
         for (const row of rows.filter((r) => !before.has(r.id))) {
           await real!.db.delete(agentTransferEvents).where(eq(agentTransferEvents.transferId, row.id));
@@ -263,11 +269,18 @@ describe.skipIf(!handle)('Go / HTTP / MySQL acceptance', () => {
     200000,
   );
 
-  it('serializes quota reservations and overlapping commits across MySQL connections', async () => {
+  it('serializes quota reservations and overlapping commits and stores one result', async () => {
     const real = handle!;
-    const settings = createTransferSettings({ transfers_quota_bytes: '10' });
-    const first = new AgentTransfersService({ db: real.db, settings, dataRoot });
-    const second = new AgentTransfersService({ db: real.db, settings, dataRoot });
+    const owner = await sqlOwner(real.db);
+    // Other transfers in a shared database would take from the same pool.
+    const used = owner.runtime.state.snapshot().table('agentTransfers').all()
+      .filter((row) => row.status === 'live' || row.status === 'uploading')
+      .reduce((sum, row) => sum + Number(row.expectedSizeBytes ?? row.sizeBytes), 0);
+    const settings = new SettingsService(owner.db);
+    const quota = await settings.getRaw('transfers_quota_bytes');
+    await settings.setInt('transfers_quota_bytes', used + 10);
+    const first = new AgentTransfersService({ db: owner.db, settings, dataRoot });
+    const second = new AgentTransfersService({ db: owner.db, settings, dataRoot });
     const bytes = Buffer.from('abcdef');
     const inputs = [metadata(bytes), metadata(bytes)];
     const host = { id: 7 } as import('../../../src/db/schema.js').Host;
@@ -295,7 +308,14 @@ describe.skipIf(!handle)('Go / HTTP / MySQL acceptance', () => {
       );
       expect(writers.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
       expect((await first.sealBinary(id, host)).size_bytes).toBe(bytes.length);
+      const stored = await real.db.select().from(agentTransfers).where(inArray(agentTransfers.id, inputs.map((input) => input.id)));
+      expect(stored).toEqual([
+        expect.objectContaining({ id, status: 'live', sizeBytes: bytes.length, contentSha256: inputs.find((input) => input.id === id)!.content_sha256 }),
+      ]);
     } finally {
+      if (quota === null) await settings.delete('transfers_quota_bytes');
+      else await settings.set('transfers_quota_bytes', quota);
+      owner.close();
       for (const input of inputs) {
         await real.db.delete(agentTransferEvents).where(eq(agentTransferEvents.transferId, input.id));
         await real.db.delete(agentTransfers).where(eq(agentTransfers.id, input.id));

@@ -2,57 +2,24 @@ package communicator
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/residency"
 	"github.com/fsnotify/fsnotify"
 )
 
-func TestPreparedHandoffQuiescesSchedulerAndResumesSameJournal(t *testing.T) {
-	stopped := make(chan struct{}, 1)
-	controller := &fakeResidentController{status: residency.ExecutionStatus{Verified: true}}
-	s := &server{residentState: &residentState{controller: controller}, stop: func() { stopped <- struct{}{} }, jobs: map[string]syncJob{"due": {}}, fallback: true}
-	requestID := "c5e43e97-0068-45a1-a981-539eeb89f4c8"
-	call := func(command, id string) int {
-		raw, _ := json.Marshal(map[string]string{"command": command, "request_id": id, "owner_instance_id": processInstance})
-		w := httptest.NewRecorder()
-		residentHandler{s}.ServeHTTP(w, httptest.NewRequest("POST", "/_comm/handoff", strings.NewReader(string(raw))))
-		return w.Code
+func TestDrainingOwnerStopsScheduling(t *testing.T) {
+	s := &server{jobs: map[string]syncJob{"due": {}}, fallback: true}
+	if _, scheduled := s.nextSyncWake(false); !scheduled {
+		t.Fatal("an admitting owner has no sync deadline")
 	}
-	if got := call("prepare", requestID); got != 200 {
-		t.Fatal(got)
-	}
-	if !s.draining.Load() || !controller.fenced {
-		t.Fatal("prepared owner lost its fence")
-	}
+	s.draining.Store(true)
 	for range 100 {
 		if delay, scheduled := s.nextSyncWake(false); scheduled {
 			t.Fatalf("draining scheduler would spin at %v", delay)
 		}
-	}
-	if got := call("prepare", requestID); got != 200 {
-		t.Fatal("same journal cannot recover", got)
-	}
-	if got := call("commit", "ee8ca372-53cc-4d37-a5fc-9ab62a616e58"); got != http.StatusConflict {
-		t.Fatal("different journal accepted", got)
-	}
-	if got := call("commit", requestID); got != 200 {
-		t.Fatal(got)
-	}
-	select {
-	case <-stopped:
-	case <-time.After(time.Second):
-		t.Fatal("recovered journal did not stop source owner")
-	}
-	if !controller.fenced {
-		t.Fatal("recovery unfenced source execution")
 	}
 }
 
@@ -213,21 +180,6 @@ func TestSyncLoopRewatchesRecreatedAuthDirectory(t *testing.T) {
 	defer s.mu.Unlock()
 	if state.nextContent != future || state.running {
 		t.Fatal("watch recovery forced a network content pass")
-	}
-}
-
-func TestRefusedHandoffRearmsSchedulerAfterTemporaryFence(t *testing.T) {
-	s := &server{residentState: &residentState{pending: 1}, authDirty: make(chan struct{}, 1)}
-	if reason := s.preflightStop(); reason != "clients_busy" {
-		t.Fatal(reason)
-	}
-	if s.draining.Load() {
-		t.Fatal("refused handoff retained its temporary fence")
-	}
-	select {
-	case <-s.authDirty:
-	default:
-		t.Fatal("scheduler was not rearmed after temporary fence")
 	}
 }
 

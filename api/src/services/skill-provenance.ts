@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { parseFrontmatter } from './claude-frontmatter.js';
+import { sha256Hex } from '../security/hash.js';
 
 /**
  * Shared provenance helpers for rows in `skills`.
@@ -49,9 +50,6 @@ export interface SkillBundleIntegrity {
 
 const SHA256_RE = /^[a-f0-9]{64}$/;
 
-function sha256(content: string): string {
-  return createHash('sha256').update(content).digest('hex');
-}
 
 /** Matches Go's string ordering: raw UTF-8 bytes, independent of host locale. */
 export function compareUtf8Bytewise(left: string, right: string): number {
@@ -79,7 +77,7 @@ export function inspectStoredSkillBundle(
   row: StoredSkillBundleRow,
   files: StoredSkillBundleFile[],
 ): SkillBundleIntegrity {
-  const manifestSha256 = sha256(row.manifest);
+  const manifestSha256 = sha256Hex(row.manifest);
   const storedManifestSha = row.sha256.trim().toLowerCase();
   const storedBundleSha = row.bundleSha256?.trim().toLowerCase() ?? '';
   const fail = (reason: string, bundleSha256 = ''): SkillBundleIntegrity => ({
@@ -105,7 +103,7 @@ export function inspectStoredSkillBundle(
       return fail(`duplicate or reserved file path: ${file.path}`);
     }
     seen.add(collisionKey);
-    if (!SHA256_RE.test(fileSha) || sha256(file.content) !== fileSha) {
+    if (!SHA256_RE.test(fileSha) || sha256Hex(file.content) !== fileSha) {
       return fail(`file sha256 mismatch: ${file.path}`);
     }
     digestFiles.push({ path: file.path, sha256: fileSha });

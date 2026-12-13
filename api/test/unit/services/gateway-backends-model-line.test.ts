@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { Database } from '../../../src/db/client.js';
 import { anthropicModelObject, createGatewayBackends } from '../../../src/services/gateway-backends.js';
 import {
   CLAUDE_MODEL_LINES,
@@ -7,6 +6,7 @@ import {
   createClaudeModelsService,
   modelObject,
 } from '../../../src/services/claude-models.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
 /**
  * CLX-7: the Models API `line` field (platform.claude.com/docs/en/api/models/list,
@@ -15,15 +15,7 @@ import {
  * explicit catalog data and emits `null` for models that belong to no line.
  */
 
-function fakeDb(): Database {
-  const fluent = (rows: unknown[]) => ({
-    from: () => fluent(rows),
-    where: () => fluent(rows),
-    limit: async () => rows,
-    orderBy: () => fluent(rows),
-  });
-  return { select: () => fluent([]) } as unknown as Database;
-}
+const fakeDb = () => memoryOwner().db;
 
 const LINES = new Set(['haiku', 'sonnet', 'opus', 'fable', 'mythos']);
 
