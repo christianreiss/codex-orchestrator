@@ -120,7 +120,12 @@ func TestLongScopesFallBackToDistinctSockets(t *testing.T) {
 		t.Fatalf("one scope must always map to one socket: %q %v", again, err)
 	}
 	// Nor may a long scope land where the ordinary short default scope's owner lives.
-	shortDefault, err := socketPathIn(filepath.Join("/tmp", fmt.Sprintf("cxx-%d", os.Getuid())), base, "")
+	// The default root exists wherever cxx ran before; a fresh CI runner has none yet.
+	defaultRoot := filepath.Join("/tmp", fmt.Sprintf("cxx-%d", os.Getuid()))
+	if err := os.MkdirAll(defaultRoot, 0700); err != nil {
+		t.Fatal(err)
+	}
+	shortDefault, err := socketPathIn(defaultRoot, base, "")
 	if err != nil {
 		t.Fatal(err)
 	}
