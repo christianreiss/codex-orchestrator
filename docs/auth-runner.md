@@ -162,7 +162,7 @@ remaining members. It removes the isolated home after cleanup. Cancellation
 returns HTTP 499 when a response is possible; a deadline returns HTTP 504.
 Verification probes retain their separate lifecycle below.
 
-## Probe lifecycle (runner/app.py)
+## Probe lifecycle (runner/codex.py)
 
 1. Resolve the same credential native Codex will execute. Explicit `auth_mode:"apikey"` selects only top-level `OPENAI_API_KEY`; explicit `chatgpt` / `chatgptAuthTokens` selects only `tokens.access_token`. Without a mode, native inference selects personal-access-token/Bedrock first (unsupported by this runner), then a present top-level `OPENAI_API_KEY`, otherwise ChatGPT tokens. Unknown/unsupported modes or a missing selected credential return HTTP 400. Legacy nested/auths-only keys are normalized by the API to native `apikey` shape before this call, not reinterpreted by the runner.
 2. Create a temp `$HOME` under `RUNNER_HOME_PARENT` (the bundled runner image sets this to `/dev/shm`), point `TMPDIR` / `TMP` / `TEMP` at a writable subdirectory inside that home, write `~/.codex/auth.json` with `tokens.refresh_token` **blanked to the empty string**, chmod 0600, and clean up the temp home after the probe. The key must stay present — codex's `TokenData` refuses to parse a ChatGPT token block without it (verified live: a deleted key makes codex send no auth header at all) — but an empty value leaves the probe nothing to spend, so it can never rotate the fleet's shared grant. A failed proactive refresh is non-fatal upstream: codex logs the error and proceeds on the still-valid access token.
@@ -212,7 +212,7 @@ aliases, nested `tokens` API-key aliases, then the derived `auths` entry.
 4. Sanitize the result into a single trimmed line (collapse whitespace, strip common bullet/quote wrappers, cap length) before returning it as `summary`.
 5. `status` is `ok` only when the command exits `0` and a non-empty sanitized summary is produced; otherwise `status` is `fail` and `reason` includes trimmed stderr/stdout (up to 400 chars).
 
-## Skill draft lifecycle (runner/app.py)
+## Skill draft lifecycle (runner/assist.py)
 
 1. Require a non-empty `prompt`; reject blank values with HTTP 400.
 2. Reuse the same auth bootstrap path as `/verify` and `/exec`: require a usable token from `auth_json`, create a temp `$HOME`, write `~/.codex/auth.json`, and clean it up after the run.
@@ -220,7 +220,7 @@ aliases, nested `tokens` API-key aliases, then the derived `auths` entry.
 4. Parse the returned JSON strictly, sanitize the individual fields, and fail the request when Codex returns malformed or incomplete output.
 5. `status` is `ok` only when the command exits `0` and the structured draft parses cleanly; otherwise `status` is `fail` and `reason` includes parse error details plus trimmed stderr/stdout (up to 600 chars).
 
-## Skill assist lifecycle (runner/app.py)
+## Skill assist lifecycle (runner/assist.py)
 
 1. Require a non-empty `messages` array and a `skill` object.
 2. Reuse the same auth bootstrap path as `/verify` and `/exec`: require a usable token from `auth_json`, create a temp `$HOME`, write `~/.codex/auth.json`, and clean it up after the run.
@@ -358,9 +358,10 @@ aliases, nested `tokens` API-key aliases, then the derived `auths` entry.
 
 ## Configuration quick reference
 
-Every `(runner container)` entry below is one env name `runner/app.py` reads.
+Every `(runner container)` entry below is one env name the runner reads in `runner/app.py` or in the engine modules
+(`claude.py`, `codex.py`, `assist.py`, `engines.py`, `engine_env.py`).
 `runner/test_docs_env.py` derives those names from the `os.getenv` /
-`os.environ.get` literals in `runner/app.py` and fails when this list misses one
+`os.environ.get` literals in those files and fails when this list misses one
 or names one the runner does not read, so a renamed knob has to be documented
 here before it can ship. The `(API)` entries are read by the API process
 instead.

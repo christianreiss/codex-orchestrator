@@ -17,7 +17,7 @@ one-off scripts once no code or current guide refers to it; git keeps it.
 | Installation and delivery | `bin/install.sh`, `bin/orchestrator`, `scripts/deploy.sh`, `docker-compose.yml` | `INSTALL.md`, rollout and recovery guides |
 | Console navigation and behavior | `frontend/src/lib/nav.ts`, route layouts and page components | `ADMIN.md`, `public/admin/manual/articles/`, `DESIGN.md` inventory |
 | Android companion | `mobile/android/`, companion API handlers | `android-companion.md`, Account help |
-| Auth runner | `runner/app.py`, `runner/Dockerfile` | `runner/README.md`, `auth-runner.md` |
+| Auth runner | `runner/app.py` and the engine modules (`claude.py`, `codex.py`, `assist.py`, `engines.py`, `engine_env.py`), `runner/Dockerfile` | `runner/README.md`, `auth-runner.md` |
 
 Read [the web design standard](../DESIGN.md) before reviewing browser UI. Follow
 the actual route registry for labels and destinations; retired URLs may still

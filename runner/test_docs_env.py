@@ -16,7 +16,7 @@ APP_PATHS = [
 CODEX_PATH = os.path.join(RUNNER_DIR, "codex.py")
 
 CONFIG_HEADING = "## Configuration quick reference"
-PROBE_HEADING = "## Probe lifecycle (runner/app.py)"
+PROBE_HEADING = "## Probe lifecycle (runner/codex.py)"
 
 # Marks a quick-reference entry as a knob of the runner container rather than of
 # the API process.
