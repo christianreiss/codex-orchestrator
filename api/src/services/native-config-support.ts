@@ -1,5 +1,5 @@
 import { kimiNativeMinimum } from './kimi-native-settings.js';
-import { GROK_188_FEATURES, GROK_188_UI_FIELDS, GROK_188_MODEL_FIELDS, GROK_189_FEATURES, GROK_189_CONTEXTUAL_HINTS, GROK_193_FEATURES, GROK_193_TELEMETRY, GROK_194_FEATURES, GROK_1105_FEATURES, GROK_1106_UI_FIELDS, GROK_1106_NETWORK_FIELDS } from './grok-native-fields.js';
+import { GROK_188_FEATURES, GROK_188_UI_FIELDS, GROK_188_MODEL_FIELDS, GROK_189_FEATURES, GROK_189_CONTEXTUAL_HINTS, GROK_193_FEATURES, GROK_193_TELEMETRY, GROK_194_FEATURES, GROK_1105_FEATURES, GROK_1106_UI_FIELDS, GROK_1106_NETWORK_FIELDS, GROK_1111_FEATURES } from './grok-native-fields.js';
 import { needsCodex164, needsCodex165, needsCodex166, needsCodex167, needsCodex168, needsCodex169, needsCodex170, needsCodex171, needsCodex172, needsCodex173, needsCodex174, needsCodex175 } from './codex-native-capabilities.js';
 import type { Host } from '../db/schema.js';
 import { ValidationError } from '../http/errors.js';
@@ -94,6 +94,8 @@ function grokNativeMinimum(native: Record<string, unknown>, observed?: string, i
   if (GROK_1105_FEATURES.some(key => has(features, key))) require('1.0.105');
   if (GROK_1106_UI_FIELDS.some(key => has(ui, key))
     || GROK_1106_NETWORK_FIELDS.some(key => has(record(native.network), key))) require('1.0.106');
+  // 1.0.111: the 1.0.110 offline inspector reports all three as unrecognized config keys.
+  if (GROK_1111_FEATURES.some(key => has(features, key))) require('1.0.111');
   if (includeOverrides && Array.isArray(native.version_overrides)) for (const layer of native.version_overrides) {
     const patch = record(layer);
     if (observed && !grokLayerApplies(patch, observed)) continue;

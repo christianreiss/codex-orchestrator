@@ -1,5 +1,5 @@
 /** Grok Build native field registry, audited 2026-12-04.
- * Published npm latest and native stable: 1.0.106 (2026-12-09). Bundled 26-config-reference.md
+ * Published npm latest and native stable: 1.0.112 (2026-12-12); fields audited through 1.0.112 (2026-12-13). Bundled 26-config-reference.md
  * SHA-256: df2ed9bef58d253dfccce3b4f55e58667b2a8a768e01883e041d10f250257c6e
  * (1.0.98–1.0.103 shipped 6219d0a3ab4c1ba0090b12d015050309f49eae439c01ab556854271b81e5be51;
  * 1.0.92 reference
@@ -50,6 +50,8 @@ export const GROK_1105_FEATURES = ['resume_cut_off_turn'] as const;
 /** First accepted by the 1.0.106 offline inspector (1.0.105 reports them as unrecognized). */
 export const GROK_1106_UI_FIELDS = ['double_escape', 'shortcut_hints'] as const;
 export const GROK_1106_NETWORK_FIELDS = ['http_compatibility'] as const;
+/** First accepted by the 1.0.111 offline inspector (1.0.110 reports them as unrecognized). */
+export const GROK_1111_FEATURES = ['saved_cloud_turns', 'collapsed_shortcuts_footer', 'cursor_project_policy'] as const;
 
 export const GROK_NATIVE_FIELDS: Record<string, readonly string[]> = {
   "env.*": ["string"],
@@ -70,6 +72,9 @@ export const GROK_NATIVE_FIELDS: Record<string, readonly string[]> = {
   "features.pending_steer": ["boolean"],
   "features.resume_cut_off_turn": ["boolean"],
   "features.resume_refusals": ["boolean"],
+  "features.saved_cloud_turns": ["boolean"],
+  "features.collapsed_shortcuts_footer": ["boolean"],
+  "features.cursor_project_policy": ["boolean"],
   "features.slow_link_paint_floor": ["boolean"],
   "mcp_servers.*.headers_helper": ["string"],
   "model.*.prompt_harness": ["string"],
