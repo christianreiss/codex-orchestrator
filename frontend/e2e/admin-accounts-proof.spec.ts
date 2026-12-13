@@ -182,7 +182,7 @@ test("scopes say who asked, when a move is stuck or withdrawn, and a refused swi
 
   await row("withdrawn.test").getByRole("button", { name: "Switch to…" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "New account" }).click();
+  await dialog.getByRole("combobox", { name: "New account" }).click();
   await page.getByRole("option", { name: "Claude Gamma, login checked first" }).click();
   await dialog.getByRole("button", { name: "Request switch" }).click();
   await expect(dialog.getByTestId("scope-switch-error")).toHaveText(

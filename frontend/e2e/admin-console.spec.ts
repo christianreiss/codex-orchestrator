@@ -2047,8 +2047,8 @@ test("Access shows the Grok text gateway and issues a scoped client key", async 
   await page.getByRole("group", { name: "Filter keys by API" }).getByRole("button", { name: "Grok", exact: true }).click();
   await page.getByRole("search").getByRole("button", { name: "New key", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("button", { name: "API format", exact: true })).toContainText("Grok");
-  await dialog.getByRole("button", { name: "Engine", exact: true }).click();
+  await expect(dialog.getByRole("combobox", { name: "API format", exact: true })).toContainText("Grok");
+  await dialog.getByRole("combobox", { name: "Engine", exact: true }).click();
   await page.getByRole("option", { name: "Grok", exact: true }).click();
   await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Grok test");
   await dialog.getByRole("button", { name: "Create key" }).click();
@@ -2222,7 +2222,7 @@ test("Access keeps keys visible, copies endpoints and preserves the vendor filte
   await expect(page.getByRole("heading", { name: "API keys", exact: true })).toBeInViewport();
   await expect(page.getByRole("textbox", { name: "Search keys by name or prefix" })).toBeVisible();
   await expect(page.getByRole("switch", { name: "Disable all API traffic" })).not.toBeVisible();
-  await expect(page.getByRole("button", { name: "Backend for /v1", exact: true })).not.toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Backend for /v1", exact: true })).not.toBeVisible();
   await page.getByRole("button", { name: "API endpoints", exact: true }).click();
   await page.getByRole("button", { name: "Copy /anthropic/v1 URL", exact: true }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(new URL("/anthropic/v1", page.url()).href);
@@ -2234,7 +2234,7 @@ test("Access keeps keys visible, copies endpoints and preserves the vendor filte
   await page.getByRole("tab", { name: "Gateway keys", exact: true }).click();
   await expect(keyFilter(page).getByRole("button", { name: "Anthropic", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("search").getByRole("button", { name: "New key", exact: true }).click();
-  await expect(page.getByRole("dialog").getByRole("button", { name: "API format", exact: true })).toContainText("Anthropic");
+  await expect(page.getByRole("dialog").getByRole("combobox", { name: "API format", exact: true })).toContainText("Anthropic");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 10000 });
@@ -2255,7 +2255,7 @@ test("Access resolves legacy API anchors and the new-key deep link", async ({ pa
     await expect(page.getByRole("tab", { name: "Routing", exact: true })).toHaveAttribute("aria-selected", "true");
   }
   await page.goto("/admin/api-keys?dialog=new&engine=grok");
-  await expect(page.getByRole("dialog").getByRole("button", { name: "API format", exact: true })).toContainText("Grok");
+  await expect(page.getByRole("dialog").getByRole("combobox", { name: "API format", exact: true })).toContainText("Grok");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page).not.toHaveURL(/dialog=new/);
   await expect(keyFilter(page).getByRole("button", { name: "Grok", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -2332,7 +2332,7 @@ test("Access configuration saves routing and backend defaults and supports keybo
     }
   });
   await page.goto("/admin/api-keys#configuration");
-  await page.getByRole("button", { name: "Backend for /v1", exact: true }).click();
+  await page.getByRole("combobox", { name: "Backend for /v1", exact: true }).click();
   await page.getByRole("option", { name: "Claude", exact: true }).click();
   await expect.poll(() => writes).toContainEqual({ path: "/admin/api/surfaces/openai", body: { backend: "claude" } });
   await page.getByLabel("Max tokens", { exact: true }).fill("4096");
