@@ -117,10 +117,13 @@ describe('Kimi 2.10 removed global search settings', () => {
   it('still accepts database.base', () => {
     expect(normalizeKimiNativeSettings({ database: { base: true } })).toEqual({ database: { base: true } });
   });
-  it('keeps stored values visible but never renders them', () => {
+  it('drops stored values on read and never renders them', () => {
     const input = { database: { base: true, ...removed } };
+    expect(migrateStoredKimiNativeSettings(input)).toEqual({ database: { base: true } });
+    expect(migrateStoredKimiNativeSettings({ database: removed, telemetry: false })).toEqual({ telemetry: false });
+    expect(input.database).toMatchObject(removed);
     const rendered = renderTomlForHost({ settings: { native_settings: input }, engine: 'kimi', host: null, baseUrl: null, apiKey: null });
-    expect(rendered.settings.native_settings).toEqual(input);
+    expect(rendered.settings.native_settings).toEqual({ database: { base: true } });
     for (const key of Object.keys(removed)) expect(rendered.content).not.toContain(key);
     expect(rendered.content).toContain('[database]');
     expect(rendered.content).toContain('base = true');

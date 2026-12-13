@@ -2,6 +2,8 @@ import { modelTier } from '../../../src/services/model-tiers.js';
 import { describe, expect, it } from 'vitest';
 import { clientConfigDocuments } from '../../../src/db/schema.js';
 import { ModelDefaultsService, modelDefaultsCatalog, modelLaunchCatalog } from '../../../src/services/model-defaults.js';
+import { ClientConfigService } from '../../../src/services/client-config.js';
+import { KIMI_DEFAULT_MODEL } from '../../../src/services/kimi-models.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, type Engine } from '../../../src/util/engine.js';
 import { createDbFake } from '../../helpers/db-fake.js';
 
@@ -292,6 +294,26 @@ describe('ModelDefaultsService', () => {
       approval_policy: 'never',
       features: { memories: true },
     });
+  });
+
+  // Kimi 2.10 removed global search. A value stored before then is dropped on
+  // the next save instead of failing every Kimi model-defaults write with 422.
+  it.each([
+    ['global_search', true], ['search', false], ['search_sync_session_cap', 100], ['search_sync_debounce_ms', 500],
+  ])('saves Kimi model defaults over a stored database.%s and drops the key', async (key, value) => {
+    const db = createDbFake();
+    db.tables.set(clientConfigDocuments, [
+      configRow('kimi', { model: KIMI_DEFAULT_MODEL, native_settings: { database: { base: true, [key]: value }, telemetry: false } }),
+    ]);
+    const before = await new ClientConfigService(db as never).adminFetch(ENGINE_KIMI);
+    expect(before.validation_error).toBeUndefined();
+    expect(before.settings?.native_settings).toEqual({ database: { base: true }, telemetry: false });
+
+    await expect(new ModelDefaultsService(db as never).set(ENGINE_KIMI, { model: KIMI_DEFAULT_MODEL }))
+      .resolves.toMatchObject({ engine: 'kimi', model: KIMI_DEFAULT_MODEL });
+    const saved = db.tables.get(clientConfigDocuments)!.at(-1)!;
+    expect((saved.settings as Record<string, unknown>).native_settings).toEqual({ database: { base: true }, telemetry: false });
+    expect(saved.body).not.toContain(key);
   });
 
   it('uses Claude model defaults and removes effortLevel for Haiku', async () => {

@@ -70,7 +70,8 @@ fields. The floor remains 2.5.3; only newly audited provider endpoint fields and
 the newly unreserved `primary` subagent-pool alias require observed 2.6.2+.
 Migration 0134 and stored reads heal exact old loop names and remove obsolete
 secondary tuning/force and task concurrency keys while preserving siblings,
-other engines and historical body/hash snapshots. Unknown or invalid legacy data
+other engines and historical body/hash snapshots. Stored reads also remove the
+`database` search keys Kimi 2.10 dropped, so the next save no longer carries them. Unknown or invalid legacy data
 stays visible for correction. See [the inventory, ranges and verification limits](interface-ckx.md#native-configuration-maintenance).
 
 Use the official native mechanisms for the separate scopes:

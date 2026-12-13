@@ -7,7 +7,7 @@
   - Codex native settings accept the 0.176 and 0.177 options: eleven feature switches, the chat scroll and vim-normal keymap actions, MCP OAuth storage `disabled` and the OTel `gateway` exporter. Hosts on an older Codex are refused with the minimum version (0.176.0 or 0.177.0).
   - Claude native settings accept `precomputeCompactionEnabled`, `sandbox.credentials.preset` (2.1.341 and later) and `sandbox.allowNewRepositories` (2.1.346 and later). `customHeadersHelper` is refused with a reason, and four managed-only keys are refused as managed-only instead of unknown.
   - Grok native settings accept `features.saved_cloud_turns`, `features.collapsed_shortcuts_footer` and `features.cursor_project_policy` (1.0.111 and later). The team-policy keys and `sandbox.profiles` are refused with a reason instead of "unknown setting".
-  - Kimi settings refuse the search keys that 2.10.0 removed; a stored value stays visible but is no longer written. Kimi housekeeping also handles the new session index `database/session-index-v5.sqlite`.
+  - Kimi settings refuse the search keys that 2.10.0 removed. A stored value is dropped at the next save and never written, so it no longer makes Kimi model and effort changes fail. Kimi housekeeping also handles the new session index `database/session-index-v5.sqlite`.
   - `claude login` and `claude logout` through the fleet run `claude auth login` and `claude auth logout`, because Claude Code 2.1.345 dropped the short commands. A native `claude login` no longer reports an upload that never happened.
   - A Grok team administrator's refusal of headless or always-approve runs is reported as blocked, not as a rejected login.
 - **Agents and schedules:**
