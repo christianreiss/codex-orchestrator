@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { authStore } from "$lib/stores/auth";
   import { mergeFormSettings, sameSettings, hasAdvancedHooks } from "./config-edit";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
@@ -231,11 +232,9 @@
 {#if !$authStore.can("content.read")}
   <p class="text-body-sm text-muted-foreground">Your role needs content.read to view Claude settings.</p>
 {:else if query.isLoading}
-  <p class="text-body-sm text-muted-foreground">Loading settings…</p>
+  <StateBlock state="loading" rows={4} message="Loading Claude settings" />
 {:else if query.isError}
-  <p class="text-body-sm text-destructive">
-    {query.error instanceof Error ? query.error.message : "Failed to load settings"}
-  </p>
+  <StateBlock state="error" cause={query.error} message={`Could not load Claude settings: ${query.error instanceof Error ? query.error.message : "the server returned no reason"}`} onRetry={() => void query.refetch()} retryLabel="Retry Claude settings" />
 {:else}
   <fieldset disabled={!canManage || saveMutation.isPending} class="min-w-0 divide-y border-b border-border">
     <section class="py-5" aria-labelledby="advisor-model-heading">

@@ -206,7 +206,7 @@
       {/each}
     </Tabs.Root>
   {:else if query.data}
-    <StateBlock state="empty" message="All engines are disabled fleet-wide" description="Enable an engine under Engines to manage its accounts. Stored accounts are kept.">
+    <StateBlock state="disabled" message="All engines are disabled fleet-wide" description="Enable an engine under Engines to manage its accounts. Stored accounts are kept.">
       {#snippet action()}<Button variant="outline" href={`${base}/engines`}>Configure engines</Button>{/snippet}
     </StateBlock>
   {/if}
@@ -220,7 +220,7 @@
 
 {#snippet panel(engine: Engine)}
   {#if pool && query.data}<AccountSummary {pool} />{/if}
-  {#if query.isError && query.data}<p class="text-body-sm text-warning" role="status">Showing the last successful load.</p>{/if}
+  {#if query.isError && query.data}<StateBlock state="stale" cause={query.error} message={`Could not refresh accounts: ${query.error.message}.`} onRetry={() => void query.refetch()} retryLabel="Retry accounts" />{/if}
   {#if searchable}
     <Toolbar bind:search={filterState.values.q} searchPlaceholder="Search accounts" count={countLabel} filtersActive={filtersOn} onClearFilters={clearFilters} />
   {/if}

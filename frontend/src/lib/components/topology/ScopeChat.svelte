@@ -5,6 +5,7 @@
 </script>
 <script lang="ts">
   import { createQuery, createMutation, useQueryClient } from '@tanstack/svelte-query';
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { Textarea } from "$lib/components/ui/textarea";
   import { Input } from "$lib/components/ui/input";
   import { get } from 'svelte/store';
@@ -61,8 +62,8 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="min-h-0 flex-1 space-y-3 overflow-auto p-3" role="region" aria-label="Room messages" tabindex="0">
     {#if !canRead}<p>Content reveal permission is required to read this room.</p>
-    {:else if history.isPending}<p>Loading conversation…</p>
-    {:else if history.error}<p role="alert" class="text-destructive">{history.error.message}</p><Button onclick={() => history.refetch()}>Retry</Button>
+    {:else if history.isPending}<StateBlock state="loading" rows={3} message="Loading conversation" />
+    {:else if history.error}<StateBlock state="error" cause={history.error} message={`Could not load this conversation: ${history.error.message}`} onRetry={() => history.refetch()} />
     {:else}
       {#if (before === undefined ? history.data?.next_before : before)}<Button variant="outline" size="sm" disabled={more.isPending} onclick={() => more.mutate()}>Earlier messages</Button>{/if}
       {#if more.error}<p role="alert">{more.error.message}</p>{/if}

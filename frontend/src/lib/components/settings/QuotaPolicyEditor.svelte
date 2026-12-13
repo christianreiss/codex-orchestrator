@@ -71,7 +71,7 @@
 {#if query.isError}
   <StateBlock state="error" cause={query.error} message={`Could not load quota policy: ${query.error.message}`} onRetry={() => query.refetch()} />
 {:else if !draft}
-  <p role="status" class="text-body-sm text-muted-foreground">Loading quota policy…</p>
+  <StateBlock state="loading" rows={3} message="Loading quota policy" />
 {:else}
   <form class="grid gap-4" onsubmit={(event) => { event.preventDefault(); mutation.mutate(); }}>
     <fieldset disabled={mutation.isPending} class="contents">

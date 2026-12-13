@@ -27,9 +27,9 @@
   {headingLevel}
 >
   {#if query.isPending}
-    <StateBlock state="loading" rows={2} />
+    <StateBlock state="loading" rows={2} message="Loading the communicator API level" />
   {:else if query.isError}
-    <p role="alert" class="text-body-sm text-destructive">Communicator API level could not be loaded: {query.error.message}</p>
+    <StateBlock state="error" cause={query.error} message={`Communicator API level could not be loaded: ${query.error.message}`} onRetry={() => void query.refetch()} retryLabel="Retry API level" />
   {:else if levels}
     <dl class="grid grid-cols-1 gap-x-6 gap-y-1 text-body-sm sm:grid-cols-3">
       <div><dt class="text-caption text-muted-foreground">Current level</dt><dd class="font-mono">{levels.api_version}</dd></div>

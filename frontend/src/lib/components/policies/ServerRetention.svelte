@@ -4,6 +4,7 @@
   import { api } from "$lib/api/client";
   import { authStore } from "$lib/stores/auth";
   import DraftGuard from "$lib/components/page/DraftGuard.svelte";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import * as Dialog from "$lib/components/ui/dialog";
@@ -46,10 +47,9 @@
     <p class="text-body-sm text-muted-foreground">Keep useful history in the orchestrator database. Active native sessions, paused jobs and unresolved outcomes stay protected. Cleanup waits until records become eligible.</p>
   </div>
   {#if query.isPending}
-    <p role="status">Loading server retention…</p>
+    <StateBlock state="loading" rows={3} message="Loading server retention" />
   {:else if query.error}
-    <p role="alert" class="text-body-sm text-destructive">{query.error.message}</p>
-    <Button variant="outline" onclick={() => query.refetch()}>Retry</Button>
+    <StateBlock state="error" cause={query.error} message={`Could not load server retention: ${query.error.message}`} onRetry={() => void query.refetch()} />
   {:else if query.data}
     <p class="text-body-sm">Audit, quota and receipt cleanup: <strong>{query.data.policy.armed ? "Active" : "Prepared — activation pending"}</strong>. Server communication history uses the protected lifecycle cleanup.</p>
     <form class="space-y-4" onsubmit={event => { event.preventDefault(); if (canManage && valid && !conflict) save.mutate(draft); }}>

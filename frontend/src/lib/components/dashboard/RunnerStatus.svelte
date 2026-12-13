@@ -101,7 +101,7 @@
 </script>
 
 {#if $fleet.enabled.length === 0}
-  <StateBlock state="empty" message="All engines are disabled fleet-wide" description="Enable an engine to run login verification.">
+  <StateBlock state="disabled" message="All engines are disabled fleet-wide" description="Enable an engine to run login verification.">
     {#snippet action()}<Button variant="outline" href={`${base}/engines`}>Configure engines</Button>{/snippet}
   </StateBlock>
 {:else if state.isPending}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { UrlFilters } from "$lib/utils/url-filters.svelte";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import FeedbackSettings from "$lib/components/feedback/FeedbackSettings.svelte";
   import type { Snapshot } from "./$types";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
@@ -90,7 +91,7 @@
     <Button size="sm" disabled={!canManage} onclick={() => (newOpen = true)}><Plus class="h-4 w-4" /> New report</Button>
   {/snippet}
 
-  {#if stateQuery.isError}<p role="alert" class="text-body-sm text-destructive">{stateQuery.error.message}</p>{/if}
+  {#if stateQuery.isError}<StateBlock state={stateQuery.data ? "stale" : "error"} cause={stateQuery.error} message={`Could not load the feedback state: ${stateQuery.error.message}.`} onRetry={() => stateQuery.refetch()} retryLabel="Retry feedback state" />{/if}
 
   <FeedbackSettings {canManage} reportingEnabled={enabled} />
 

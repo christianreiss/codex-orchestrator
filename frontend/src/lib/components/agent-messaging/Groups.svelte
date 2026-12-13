@@ -1,5 +1,6 @@
 <script lang="ts">
   import Timestamp from "$lib/components/page/Timestamp.svelte";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { engineLabel } from "$lib/constants/engines";
   import { createQuery } from "@tanstack/svelte-query";
   import { page } from "$app/state";
@@ -119,10 +120,10 @@
   {/if}
 
   {#if groups.isError}
-    <p role="alert" class="text-body-sm text-destructive">Could not load groups: {groups.error.message} <Button size="sm" variant="outline" onclick={() => groups.refetch()}>Retry groups</Button></p>
+    <StateBlock state="error" cause={groups.error} message={`Could not load groups: ${groups.error.message}`} onRetry={() => groups.refetch()} retryLabel="Retry groups" />
   {/if}
   {#if groups.isPending}
-    <p class="text-body-sm text-muted-foreground">Loading groups…</p>
+    <StateBlock state="loading" rows={3} message="Loading groups" />
   {:else if !groups.isError && !groups.data?.groups.length}
     <p class="text-body-sm text-muted-foreground">No groups yet. Create an audience, then agents can opt in.</p>
   {/if}
@@ -148,9 +149,9 @@
       <p class="text-body-sm text-muted-foreground">{managedGroup ? "Membership and closure are controlled by the workflow run. Generic subscription changes cannot change run participation." : "Membership belongs to each stable agent address. Reconnecting keeps the subscription."}</p>
       {#if detail.data?.group.workflow_run_id}<a class="mt-2 inline-flex min-h-9 items-center text-body-sm underline" href={`${base}/workflows/runs/${encodeURIComponent(detail.data.group.workflow_run_id)}`}>Run report and membership</a><p class="text-caption text-muted-foreground">{detail.data.group.status === "closed" ? "Closed run group; history is retained." : "Open run group"}</p>{/if}
       {#if selectedSlug && detail.isError}
-        <p role="alert" class="mt-3 text-body-sm text-destructive">Could not load subscribers: {detail.error.message}</p>
+        <div class="mt-3"><StateBlock state="error" cause={detail.error} message={`Could not load subscribers: ${detail.error.message}`} onRetry={() => detail.refetch()} retryLabel="Retry subscribers" /></div>
       {:else if selectedSlug && detail.isPending}
-        <p class="mt-3 text-body-sm text-muted-foreground">Loading subscribers…</p>
+        <div class="mt-3"><StateBlock state="loading" rows={2} message="Loading subscribers" /></div>
       {:else}
         <ul class="mt-2 divide-y divide-border">
           {#each detail.data?.members ?? [] as member (member.address_id)}
@@ -220,9 +221,9 @@
       <Input class="w-full sm:w-64" aria-label="Find subscriptions" bind:value={subscriptionSearch} placeholder="Group, agent, or engine…" />
     </div>
     {#if subscriptions.isError}
-      <p role="alert" class="mt-3 text-body-sm text-destructive">Could not load subscriptions: {subscriptions.error.message}</p>
+      <div class="mt-3"><StateBlock state="error" cause={subscriptions.error} message={`Could not load subscriptions: ${subscriptions.error.message}`} onRetry={() => subscriptions.refetch()} retryLabel="Retry subscriptions" /></div>
     {:else if subscriptions.isPending}
-      <p class="mt-3 text-body-sm text-muted-foreground">Loading subscriptions…</p>
+      <div class="mt-3"><StateBlock state="loading" rows={3} message="Loading subscriptions" /></div>
     {:else}
       <ul class="mt-2 grid gap-x-6 divide-y divide-border sm:grid-cols-2">
         {#each filteredSubscriptions as subscription (`${subscription.subscriber_address_id}:${subscription.topic}`)}

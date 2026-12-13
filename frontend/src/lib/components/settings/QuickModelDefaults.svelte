@@ -1,9 +1,9 @@
 <script lang="ts">
   import { engineLabel as labelForEngine, ENGINE_META } from "$lib/constants/engines";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { tick, untrack } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
   import Check from "@lucide/svelte/icons/check";
-  import { Button } from "$lib/components/ui/button";
   import { CODEX_MODELS, CLAUDE_MODEL_OPTIONS, GROK_MODEL_OPTIONS, KIMI_MODEL_OPTIONS, REASONING_EFFORT_OPTIONS } from "$lib/constants/models";
   import { modelDefaultsMutation, modelDefaultsQuery, modelDefaultsQueryKey } from "$lib/api/settings";
   import type { ModelDefaultsEngine, ModelDefaultsUpdate, ModelDefaultsValue } from "$lib/api/types";
@@ -113,7 +113,7 @@
 <!-- Named region (the engine's Section heading is the visible title); radios auto-save. -->
 <section bind:this={card} aria-label={label} class="min-w-0">
   {#if query.isPending}
-    <p class="py-4 text-body-sm text-muted-foreground" role="status">Loading {label} defaults…</p>
+    <StateBlock state="loading" rows={2} message={`Loading ${label} defaults`} />
   {:else}
    <div class="flex flex-wrap items-start gap-x-8 gap-y-4">
     <fieldset {disabled} class="min-w-0 flex-1 basis-72">
@@ -183,9 +183,8 @@
     <p class="mt-2 text-body-sm text-destructive" role="alert">Could not save: {saveError}</p>
   {/if}
   {#if query.isError}
-    <div class="mt-2 space-y-2 text-body-sm text-destructive" role="alert">
-      <p>Could not load the latest {label} defaults: {query.error.message}</p>
-      <Button variant="outline" size="sm" onclick={refresh} disabled={query.isFetching || saving}>Retry {label} defaults</Button>
+    <div class="mt-2">
+      <StateBlock state={query.data ? "stale" : "error"} cause={query.error} message={`Could not load the latest ${label} defaults: ${query.error.message}.`} description={query.data ? "Showing the last loaded defaults." : undefined} onRetry={query.isFetching || saving ? undefined : refresh} retryLabel={`Retry ${label} defaults`} />
     </div>
   {/if}
 </section>

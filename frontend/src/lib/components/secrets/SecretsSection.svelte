@@ -1,10 +1,10 @@
 <script lang="ts">
   import ModuleOffNotice from "$lib/components/feedback/ModuleOffNotice.svelte";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   /** Secrets: the list first; the module switch lives in the section header. */
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import { Switch } from "$lib/components/ui/switch";
-  import { Button } from "$lib/components/ui/button";
   import { Section } from "$lib/components/page";
   import SecretsList from "./SecretsList.svelte";
   import NewSecretDialog from "./NewSecretDialog.svelte";
@@ -65,7 +65,7 @@
   {/snippet}
 
   <div class="space-y-3">
-    {#if stateQuery.isError}<p role="alert" class="text-body-sm text-destructive">Could not load secrets store state: {stateQuery.error.message}</p><Button variant="outline" size="sm" onclick={() => stateQuery.refetch()}>Retry store state</Button>{/if}
+    {#if stateQuery.isError}<StateBlock state={stateQuery.data ? "stale" : "error"} cause={stateQuery.error} message={`Could not load secrets store state: ${stateQuery.error.message}.`} onRetry={() => stateQuery.refetch()} retryLabel="Retry store state" />{/if}
     {#if toggleMutation.isError}<p role="alert" class="text-body-sm text-destructive">{toggleMutation.error.message}</p>{/if}
     <SecretsList onEdit={openEdit} onCreate={openCreate} />
 

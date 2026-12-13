@@ -80,9 +80,9 @@ test('RTK failed save retains requested change and reconciles before retry', asy
 });
 test('RTK load failure provides recovery without claiming disabled', async ({page})=>{
   await installFixtures(page);
-  await page.route('**/admin/rtk',route=>route.fulfill({status:403,json:{status:'error',message:'Permission denied'}}));
+  await page.route('**/admin/rtk',route=>route.fulfill({status:503,json:{status:'error',message:'Policy store unavailable'}}));
   await page.goto('/admin/settings#rtk');
-  await expect(page.locator('#rtk')).toContainText('Could not refresh output filtering: Permission denied');
+  await expect(page.locator('#rtk')).toContainText('Could not refresh output filtering: Policy store unavailable');
   await expect(page.locator('#rtk').getByRole('switch')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Reload output filtering'})).toBeVisible();
 });

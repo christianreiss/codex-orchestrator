@@ -1,9 +1,9 @@
 <script lang="ts">
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { toast } from "svelte-sonner";
   import { api } from "$lib/api/client";
   import { Switch } from "$lib/components/ui/switch";
-  import { Button } from "$lib/components/ui/button";
   import PolicyRow from "$lib/components/policies/PolicyRow.svelte";
   import { agentSessionKeys } from "$lib/api/agentSessions";
 
@@ -38,8 +38,7 @@
     <Switch id="agent-sessions-toggle" checked={stateQuery.data?.enabled ?? false} disabled={saving || !stateQuery.data} onCheckedChange={setEnabled} />
   {/snippet}
   {#if stateQuery.isError}
-    <p role="alert" class="text-body-sm text-destructive">{stateQuery.error.message}</p>
-    <Button variant="outline" size="sm" class="mt-1" onclick={() => stateQuery.refetch()}>Retry loading</Button>
+    <StateBlock state="error" cause={stateQuery.error} message={`Could not load the agent sessions setting: ${stateQuery.error.message}`} onRetry={() => stateQuery.refetch()} retryLabel="Retry agent sessions setting" />
   {:else if stateQuery.data}
     <p class="text-body-sm text-muted-foreground">{stateQuery.data.active_sessions ?? 0} active · {stateQuery.data.queued_messages ?? 0} queued · {stateQuery.data.dead_messages ?? 0} failed deliveries</p>
   {/if}

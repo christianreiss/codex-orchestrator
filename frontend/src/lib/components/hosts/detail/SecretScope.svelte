@@ -5,6 +5,7 @@
    * narrow (or widen) what a running host can reach.
    */
   import { untrack } from "svelte";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { DraftGuard, SaveState, Section } from "$lib/components/page";
   import { Button } from "$lib/components/ui/button";
@@ -84,12 +85,9 @@
   description="Limit which fleet secrets agents on this host can use. Use it for hosts that read untrusted input."
 >
   {#if query.isPending}
-    <p role="status" class="text-body-sm text-muted-foreground">Loading secret scope…</p>
+    <StateBlock state="loading" rows={3} message="Loading secret scope" />
   {:else if query.isError}
-    <div role="alert" class="space-y-2 text-body-sm">
-      <p class="text-destructive">Could not load the secret scope: {query.error.message}</p>
-      <Button variant="outline" size="sm" onclick={() => void query.refetch()}>Retry loading</Button>
-    </div>
+    <StateBlock state="error" cause={query.error} message={`Could not load the secret scope: ${query.error.message}`} onRetry={() => void query.refetch()} retryLabel="Retry secret scope" />
   {:else}
     <form class="space-y-3" onsubmit={(event) => { event.preventDefault(); void submit(); }}>
       <RadioGroup

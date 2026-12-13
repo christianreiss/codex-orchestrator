@@ -26,7 +26,7 @@
   {:else if status.isError}
     <StateBlock state="error" message="Chatty's status could not be read." cause={status.error} onRetry={() => void status.refetch()} />
   {:else if !status.data?.visible}
-    <StateBlock state="empty" message="Chatty is turned off" description="Your past conversations are kept while Chatty is off.">
+    <StateBlock state="disabled" message="Chatty is turned off" description="Your past conversations are kept while Chatty is off.">
       {#snippet action()}{#if $authStore.can("chatty.manage")}<a class="text-body-sm text-primary underline-offset-4 hover:underline" href={`${base}/settings#chatty`}>Chatty settings</a>{/if}{/snippet}
     </StateBlock>
   {:else}

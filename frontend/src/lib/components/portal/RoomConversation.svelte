@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatDateTime } from "$lib/utils/format";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { base } from "$app/paths";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { tick, onDestroy } from "svelte";
@@ -398,12 +399,9 @@
       {#if !canRead}<p class="p-6 text-body-sm">
           Reading this room requires message content access.
         </p>
-      {:else if history.isPending}<p
-          role="status"
-          class="p-6 text-body-sm text-muted-foreground"
-        >
-          Loading conversation…
-        </p>
+      {:else if history.isPending}<div class="p-6">
+          <StateBlock state="loading" rows={3} message="Loading conversation" />
+        </div>
       {:else}
         {#if history.isError}<div
             role="alert"
@@ -602,21 +600,19 @@
         >{room?.title ?? "Conversation"} · {pinned.length} of {MAX_ROOM_PINS}</Sheet.Description
       ></Sheet.Header
     >
-    {#if pins.isPending}<p role="status" class="text-body-sm text-muted-foreground">
-        Loading pinned messages…
-      </p>
-    {:else if pins.isError}<div role="alert" class="text-body-sm">
-        <p>Pinned messages could not be loaded.</p>
-        <Button
-          variant="outline"
-          size="sm"
-          class="mt-2"
-          onclick={() => pins.refetch()}>Retry</Button
-        >
-      </div>
-    {:else if !pins.data?.pins.length}<p class="text-body-sm text-muted-foreground">
-        No pinned messages. Pin a message from its actions to keep it here.
-      </p>
+    {#if pins.isPending}<StateBlock state="loading" rows={2} message="Loading pinned messages" />
+    {:else if pins.isError}<StateBlock
+        state="error"
+        cause={pins.error}
+        message="Pinned messages could not be loaded."
+        onRetry={() => pins.refetch()}
+        retryLabel="Retry pinned messages"
+      />
+    {:else if !pins.data?.pins.length}<StateBlock
+        state="empty"
+        message="No pinned messages"
+        description="Pin a message from its actions to keep it here."
+      />
     {:else}<ul class="divide-y">
         {#each pins.data.pins as entry (entry.event_id)}<li class="py-3">
             <p class="text-body-sm font-medium">

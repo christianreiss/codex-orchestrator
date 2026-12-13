@@ -6,7 +6,6 @@
    */
   import type { Component, Snippet } from "svelte";
   import * as Table from "$lib/components/ui/table";
-  import { Button } from "$lib/components/ui/button";
   import StateBlock from "./StateBlock.svelte";
   import { accessDenied, errorText } from "$lib/api/access-denied";
 
@@ -57,14 +56,10 @@
 {/if}
 {#if !denial && loading && !items?.length}
   <StateBlock state="loading" />
+{:else if !denial && !message && (!items || items.length === 0) && filtered}
+  <StateBlock state="no-match" {onClearFilters} />
 {:else if !denial && !message && (!items || items.length === 0)}
-  <StateBlock
-    state="empty"
-    message={filtered ? "No matches" : emptyTitle}
-    description={filtered ? "Try a different search or clear the filters." : emptyDescription}
-    icon={emptyIcon}
-    action={filtered ? clearFilters : emptyAction}
-  />
+  <StateBlock state="empty" message={emptyTitle} description={emptyDescription} icon={emptyIcon} action={emptyAction} />
 {:else if !denial && items?.length}
   {#if loading}<p role="status" class="text-body-sm text-muted-foreground">Refreshing… Previously loaded data remains visible.</p>{/if}
   <div class="min-w-0 max-w-full rounded-md border" aria-busy={loading}>
@@ -80,4 +75,3 @@
   </div>
 {/if}
 
-{#snippet clearFilters()}{#if onClearFilters}<Button variant="outline" onclick={onClearFilters}>Clear filters</Button>{/if}{/snippet}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { toast } from "svelte-sonner";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { base } from "$app/paths";
   import DraftGuard from "$lib/components/page/DraftGuard.svelte";
   import * as Select from "$lib/components/ui/select";
@@ -124,8 +125,8 @@
     </Button>
   {/snippet}
 
-  {#if query.isPending}<p role="status">Loading current {cfg.label} version selection…</p>{/if}
-  {#if query.isError}<p role="alert" class="text-body-sm text-destructive">Could not load {cfg.label} version selection: {query.error.message}</p><Button variant="outline" size="sm" onclick={() => query.refetch()}>Retry version selection</Button>{/if}
+  {#if query.isPending}<StateBlock state="loading" rows={2} message={`Loading the ${cfg.label} version selection`} />{/if}
+  {#if query.isError}<StateBlock state="error" cause={query.error} message={`Could not load ${cfg.label} version selection: ${query.error.message}`} onRetry={() => void query.refetch()} retryLabel="Retry version selection" />{/if}
   {#if dirty}<p role="status" class="text-body-sm text-muted-foreground">Unsaved changes</p>{/if}
   <fieldset disabled={!initialized || query.isError || query.isPending || setM.isPending} class="grid gap-3 sm:grid-cols-2">
     <div class="grid gap-1.5">

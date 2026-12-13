@@ -15,7 +15,8 @@
     type Scope,
     type Policy,
   } from "$lib/api/connectors";
-  import { PageShell, Section } from "$lib/components/page";
+  import { base } from "$app/paths";
+  import { PageShell, Section, StateBlock } from "$lib/components/page";
   import { Button } from "$lib/components/ui/button";
   import { Checkbox } from "$lib/components/ui/checkbox";
   import Timestamp from "$lib/components/page/Timestamp.svelte";
@@ -156,9 +157,8 @@
   title="Connectors"
   description="Connect chat apps with explicit permissions for your account."
 >
-  {#if config.error}<p role="alert">{config.error.message}</p>
-    <Button onclick={() => void config.refetch()}>Retry</Button>
-  {:else if !config.data}<p role="status">Loading connector settings…</p>
+  {#if config.error}<StateBlock state="error" cause={config.error} message={`Could not load connector settings: ${config.error.message}`} onRetry={() => void config.refetch()} />
+  {:else if !config.data}<StateBlock state="loading" rows={4} message="Loading connector settings" />
   {:else}
     {@const c = config.data}
     {#if request}
@@ -166,8 +166,9 @@
         title="Authorize connection"
         description="Permissions are limited by your account and the administrator policy. New access always needs fresh consent."
       >
-        {#if consent.error}<p role="alert">{consent.error.message}</p>
-          <a href="/admin/connectors">Return to connectors</a>
+        {#if consent.error}<StateBlock state="error" cause={consent.error} message={`Could not load this authorization request: ${consent.error.message}`}>
+            {#snippet action()}<Button variant="outline" href={`${base}/connectors`}>Return to connectors</Button>{/snippet}
+          </StateBlock>
         {:else if consent.data}
           <p class="mb-4">
             Client: <strong>{consent.data.client.name}</strong> ({consent.data
@@ -228,7 +229,7 @@
           {#if approve.isPending}<p class="mt-2" role="status">
               {approving ? "Authorizing reviewed permissions…" : "Denying connection…"}
             </p>{/if}
-        {:else}<p role="status">Loading authorization request…</p>{/if}
+        {:else}<StateBlock state="loading" rows={3} message="Loading authorization request" />{/if}
       </Section>
     {:else}
       <Section title="Set up a chat app">
@@ -323,13 +324,8 @@
         title="Connections"
         description="Revoke access here immediately. Enabling a disabled connector does not restore revoked grants."
       >
-        {#if connections.error}<p role="alert">
-            Could not load connections: {connections.error.message}
-          </p><Button variant="outline" disabled={connections.isFetching} onclick={() => void connections.refetch()}>{connections.isFetching ? "Retrying…" : "Retry"}</Button>{:else if !connections.data}<p role="status">
-            Loading connections…
-          </p>{:else if !connections.data.connections.length}<p>
-            No authorized connections yet.
-          </p>{:else}
+        {#if connections.error}<StateBlock state={connections.data ? "stale" : "error"} cause={connections.error} message={`Could not load connections: ${connections.error.message}.`} onRetry={connections.isFetching ? undefined : () => void connections.refetch()} />{/if}
+        {#if !connections.data}{#if !connections.error}<StateBlock state="loading" rows={2} message="Loading connections" />{/if}{:else if !connections.data.connections.length}<StateBlock state="empty" message="No authorized connections yet" description="A chat app appears here once someone authorizes it." />{:else}
           <ul class="divide-y">
             {#each connections.data.connections as connection}<li
                 class="flex flex-wrap items-center justify-between gap-3 py-3"

@@ -7,13 +7,12 @@
   import Copy from "@lucide/svelte/icons/copy";
   import FileUp from "@lucide/svelte/icons/file-up";
   import { authStore } from "$lib/stores/auth";
-  import { DataTable, PageShell, Toolbar } from "$lib/components/page";
+  import { DataTable, PageShell, StateBlock, Toolbar } from "$lib/components/page";
   import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
   import TransferLimitsSection from "$lib/components/transfers/TransferLimitsSection.svelte";
   import TransferAuditSheet from "$lib/components/transfers/TransferAuditSheet.svelte";
   import RowActions, { type RowAction } from "$lib/components/data-table/RowActions.svelte";
   import * as Table from "$lib/components/ui/table";
-  import { Button } from "$lib/components/ui/button";
   import { Badge } from "$lib/components/ui/badge";
   import { formatMib } from "$lib/utils/format";
   import {
@@ -99,7 +98,7 @@
     onChange: (next) => stateMutation.mutate(next),
   }}
 >
-  {#if stateQuery.isError}<p role="alert" class="text-body-sm text-destructive">Shared files state unavailable: {stateQuery.error.message}. Previously loaded values may be stale.</p><Button variant="outline" size="sm" onclick={() => stateQuery.refetch()}>Retry shared files state</Button>{/if}
+  {#if stateQuery.isError}<StateBlock state={stateQuery.data ? "stale" : "error"} cause={stateQuery.error} message={`Shared files state unavailable: ${stateQuery.error.message}.`} description={stateQuery.data ? "Previously loaded values may be stale." : undefined} onRetry={() => stateQuery.refetch()} retryLabel="Retry shared files state" />{/if}
   {#if stateMutation.isError}<p role="alert" class="text-body-sm text-destructive">{stateMutation.error.message}</p>{/if}
   <section aria-labelledby="held-files-heading" class="space-y-2">
     <h2 id="held-files-heading" class="sr-only">Held files</h2>

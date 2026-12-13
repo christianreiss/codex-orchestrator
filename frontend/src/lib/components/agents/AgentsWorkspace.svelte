@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Engine } from "../../constants/engines";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { createInfiniteQuery } from '@tanstack/svelte-query';
   import { goto } from '$app/navigation';
   import RoomConversation from '$lib/components/portal/RoomConversation.svelte';
@@ -189,7 +190,7 @@
         {:else if host.missing}
           <div class="grid flex-1 place-content-center p-8 text-center" role="status"><BotIcon class="mx-auto h-8 w-8 text-muted-foreground/60" /><h2 class="mt-3 text-body-sm font-medium">This conversation is no longer listed</h2><p class="mx-auto mt-1 max-w-xs text-caption leading-relaxed text-muted-foreground">It ended and its retention passed, or the link is wrong.</p><Button class="mx-auto mt-4" variant="outline" size="sm" onclick={closeDetail}>Back to the list</Button></div>
         {:else if host.selectedId}
-          <div class="grid flex-1 place-content-center p-8 text-center" role="status" aria-busy="true"><p class="text-caption text-muted-foreground">Loading conversation…</p></div>
+          <div class="flex-1 p-8"><StateBlock state="loading" rows={3} message="Loading conversation" /></div>
         {:else}
           <div class="grid flex-1 place-content-center p-8 text-center"><BotIcon class="mx-auto h-8 w-8 text-muted-foreground/60" /><h2 class="mt-3 text-body-sm font-medium">Choose a conversation</h2><p class="mx-auto mt-1 max-w-xs text-caption leading-relaxed text-muted-foreground">{needCount > 0 ? `${needCount} ${needCount === 1 ? "agent needs" : "agents need"} you. They lead the list.` : "Pick one from the list to read or write."}</p></div>
         {/if}

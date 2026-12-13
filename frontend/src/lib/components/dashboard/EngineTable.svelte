@@ -38,7 +38,7 @@
 </script>
 
 {#if $fleet.enabled.length === 0}
-  <StateBlock state="empty" message="All engines are disabled fleet-wide" description="Enable an engine under Configure engines to see its installed versions." />
+  <StateBlock state="disabled" message="All engines are disabled fleet-wide" description="Enable an engine under Configure engines to see its installed versions." />
 {:else if loading}
   <Skeleton class="h-24 w-full" />
 {:else if !overview || !counts || total == null}

@@ -3,6 +3,7 @@
   import { SimpleSelect } from "$lib/components/ui/select";
   import { formatDateTime } from "$lib/utils/format";
   import DraftGuard from "$lib/components/page/DraftGuard.svelte";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { untrack } from "svelte";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { base } from "$app/paths";
@@ -83,10 +84,9 @@
     <SimpleSelect id="housekeeping-engine-fleet" aria-label="Engine" value={engine} onValueChange={(value) => (picked = value as Engine)} disabled={save.isPending || dirty} aria-describedby="housekeeping-engine-hint" options={$fleet.enabled.map((option) => ({ value: option, label: ENGINE_META[option].label }))} />
     <span id="housekeeping-engine-hint" class="text-caption text-muted-foreground empty:hidden">{dirty ? "Save or reload this rule before switching engine." : ""}</span>
   </div>
-  {#if query.isPending}<p role="status" class="text-body-sm text-muted-foreground">Loading rules…</p>
+  {#if query.isPending}<StateBlock state="loading" rows={3} message="Loading session housekeeping rules" />
   {:else if query.error}
-    <p role="alert" class="text-body-sm text-destructive">{query.error.message}</p>
-    <Button variant="outline" size="sm" onclick={() => void query.refetch()}>Retry loading</Button>
+    <StateBlock state="error" cause={query.error} message={`Could not load session housekeeping rules: ${query.error.message}`} onRetry={() => void query.refetch()} />
   {:else}
     <form class="space-y-4" onsubmit={(event) => { event.preventDefault(); if (canManage && !conflict && valid) save.mutate(draft); }}>
       <p class="text-caption text-muted-foreground">The switch and the fields below are one rule: they are saved together with Save rule.</p>

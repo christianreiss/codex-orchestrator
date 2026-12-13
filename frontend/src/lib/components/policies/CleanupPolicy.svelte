@@ -1,5 +1,6 @@
 <script lang="ts">
   import DraftGuard from "$lib/components/page/DraftGuard.svelte";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { untrack } from "svelte";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { api } from "$lib/api/client";
@@ -57,8 +58,8 @@
   help="Hosts that have not checked in within this many days are removed; 0 turns it off."
   details="Set 0 to disable inactivity pruning. Temporary-host expiry and removal of hosts never provisioned within 30 minutes are separate lifecycle rules and still apply. Removed hosts must be registered again to return to the fleet."
 >
-  {#if query.isPending}<p role="status" class="text-body-sm text-muted-foreground">Loading current setting…</p>
-  {:else if query.isError}<p role="alert" class="text-body-sm text-destructive">Could not load setting: {query.error.message}</p><Button variant="outline" size="sm" class="mt-1" onclick={() => void query.refetch()}>Retry loading</Button>
+  {#if query.isPending}<StateBlock state="loading" rows={2} message="Loading the inactive host rule" />
+  {:else if query.isError}<StateBlock state="error" cause={query.error} message={`Could not load the inactive host rule: ${query.error.message}`} onRetry={() => void query.refetch()} retryLabel="Retry inactive host rule" />
   {:else}
     <form onsubmit={(event) => { event.preventDefault(); save(); }} class="mt-3 space-y-3">
       <div class="max-w-48">

@@ -112,7 +112,7 @@
         {:else if agents.chatOpen && host.missing}
           <p class="p-4 text-body-sm text-muted-foreground">Session unavailable.</p>
         {:else if agents.chatOpen && agents.chatId}
-          <p class="p-4 text-body-sm text-muted-foreground" role="status">Loading conversation…</p>
+          <div class="p-4"><StateBlock state="loading" rows={3} message="Loading conversation" /></div>
         {/if}
       </aside>
     </div>

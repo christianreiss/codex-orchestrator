@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatDateTime } from "$lib/utils/format";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { authStore } from '$lib/stores/auth';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { hostDaemonQuery, configureDaemon, daemonDefaults } from '$lib/api/hostDaemons';
@@ -36,8 +37,8 @@
     <DaemonIndicator host={query.data}/>
   </div>
   <p class="text-body-sm text-muted-foreground">Keep communication and managed sync available through this host's Linux service. Remote agent starts have their own control.</p>
-  {#if query.isPending}<p role="status" class="text-body text-muted-foreground">Loading remote settings…</p>{/if}
-  {#if query.error}<p role="alert" class="text-body text-destructive">{query.error.message}</p>{/if}
+  {#if query.isPending}<StateBlock state="loading" rows={3} message="Loading remote settings" />{/if}
+  {#if query.error}<StateBlock state={query.data ? "stale" : "error"} cause={query.error} message={`Could not load remote settings: ${query.error.message}.`} onRetry={() => void query.refetch()} retryLabel="Retry remote settings" />{/if}
   {#if query.data?.access && !query.data.access.secure}
     <div class="flex flex-wrap items-center gap-3 rounded-md bg-muted/40 px-3 py-2 text-body">
       <span>{query.data.access.allowed ? `Access until ${formatDateTime(query.data.access.enabled_until!)}` : 'Access window closed'}</span>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import DraftGuard from "$lib/components/page/DraftGuard.svelte";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { Textarea } from "$lib/components/ui/textarea";
   import { modelPolicyQuery } from '$lib/api/model-policy';
   import { filterModelOptions } from '$lib/components/ui/model-select/policy';
@@ -149,10 +150,10 @@
   {#if !canRead}
     <p class="mt-3 text-body-sm text-muted-foreground">Your role needs content.read to view native settings.</p>
   {:else if query.isPending}
-    <p class="mt-3 text-body-sm text-muted-foreground">Loading native settings…</p>
+    <div class="mt-3"><StateBlock state="loading" rows={3} message="Loading native settings" /></div>
   {:else}
     {#if query.isError}
-      <p role="alert" class="mt-3 text-body-sm text-destructive">Could not load settings: {query.error.message}</p>
+      <div class="mt-3"><StateBlock state={baseline ? "stale" : "error"} cause={query.error} message={`Could not load settings: ${query.error.message}.`} description={baseline ? "Showing the last loaded settings." : undefined} /></div>
     {/if}
     {#if baseline}
       <div class="mt-3 space-y-2">

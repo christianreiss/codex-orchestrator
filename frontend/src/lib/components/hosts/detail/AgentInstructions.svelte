@@ -5,6 +5,7 @@
    * half-typed sentence must never reach a host.
    */
   import { untrack } from "svelte";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { DraftGuard, SaveState, Section } from "$lib/components/page";
   import { Button } from "$lib/components/ui/button";
@@ -78,12 +79,9 @@
   description="Extra rules for agents on this host. They are added after the fleet policy for every engine."
 >
   {#if query.isPending}
-    <p role="status" class="text-body-sm text-muted-foreground">Loading agent instructions…</p>
+    <StateBlock state="loading" rows={3} message="Loading agent instructions" />
   {:else if query.isError}
-    <div role="alert" class="space-y-2 text-body-sm">
-      <p class="text-destructive">Could not load agent instructions: {query.error.message}</p>
-      <Button variant="outline" size="sm" onclick={() => void query.refetch()}>Retry loading</Button>
-    </div>
+    <StateBlock state="error" cause={query.error} message={`Could not load agent instructions: ${query.error.message}`} onRetry={() => void query.refetch()} retryLabel="Retry agent instructions" />
   {:else}
     <form class="space-y-3" onsubmit={(event) => { event.preventDefault(); submit(draft); }}>
       <FormField

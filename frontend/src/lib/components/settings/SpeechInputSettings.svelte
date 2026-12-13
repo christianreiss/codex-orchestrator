@@ -1,9 +1,9 @@
 <script lang="ts">
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { api } from "$lib/api/client";
   import { authStore } from "$lib/stores/auth";
   import { Section } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
   import * as Select from "$lib/components/ui/select";
   import { engineLabel } from "$lib/constants/engines";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
@@ -19,8 +19,8 @@
   async function change(target: string, value: string) { try { await save.mutateAsync({ target, enabled: value === "inherit" ? null : value === "on" }); } catch { /* Inline error retains the current policy. */ } }
 </script>
 <Section id="speech-input" title="Speech input" description="Native CLI speech features. Defaults apply after host sync to new launches; enabling does not start recording.">
-  {#if query.isPending}<p role="status">Loading speech input…</p>{/if}
-  {#if query.error}<p role="alert">Could not load speech input: {query.error.message}</p><Button variant="outline" onclick={() => void query.refetch()}>Retry</Button>{/if}
+  {#if query.isPending}<StateBlock state="loading" rows={3} message="Loading speech input" />{/if}
+  {#if query.error}<StateBlock state={query.data ? "stale" : "error"} cause={query.error} message={`Could not load speech input: ${query.error.message}.`} onRetry={() => void query.refetch()} retryLabel="Retry speech input" />{/if}
   {#if save.error}<p role="alert">Could not save speech input: {save.error.message}</p>{/if}
   {#if query.data}
     <div class="divide-y border-y">

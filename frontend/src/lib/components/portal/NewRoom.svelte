@@ -6,6 +6,7 @@
   import { engineLabel } from "$lib/constants/engines";
   import { Button } from "$lib/components/ui/button";
   import { SimpleSelect } from "$lib/components/ui/select";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { Checkbox } from "$lib/components/ui/checkbox";
   import { api } from "$lib/api/client";
   import { roomKeys, roomRoot } from "$lib/api/roomChats";
@@ -137,16 +138,17 @@
             placeholder="Find an agent…"
             bind:value={search}
           />
-          {#if agents.isPending}<p role="status">
-              Loading agents…
-            </p>{:else if agents.isError}<p role="alert">
-              Could not load agents.
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              onclick={() => agents.refetch()}>Retry</Button
-            >{:else}
+          {#if agents.isPending}<StateBlock
+              state="loading"
+              rows={3}
+              message="Loading agents"
+            />{:else if agents.isError}<StateBlock
+              state="error"
+              cause={agents.error}
+              message="Could not load agents."
+              onRetry={() => agents.refetch()}
+              retryLabel="Retry agents"
+            />{:else}
             <div class="max-h-44 overflow-y-auto">
               {#each candidates as agent (agent.id)}<label
                   class="flex min-h-11 items-center gap-3 border-b py-2 text-body-sm"

@@ -9,7 +9,7 @@
   import Settings from "@lucide/svelte/icons/settings";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import FolderKanban from "@lucide/svelte/icons/folder-kanban";
-  import { PageShell, Toolbar, DataTable } from "$lib/components/page";
+  import { PageShell, Toolbar, DataTable, StateBlock } from "$lib/components/page";
   import ScrollText from "@lucide/svelte/icons/scroll-text";
   import { Button } from "$lib/components/ui/button";
   import { Checkbox } from "$lib/components/ui/checkbox";
@@ -113,7 +113,7 @@
     <Button onclick={() => (dialogOpen = true)} disabled={!enabled || stateQuery.isError || !stateQuery.data}><Plus class="h-4 w-4" /> New project</Button>
   {/snippet}
 
-  {#if stateQuery.isError}<p role="alert" class="text-body-sm text-destructive">Project coordination state unavailable: {stateQuery.error.message}. Existing list data may be stale.</p><Button variant="outline" size="sm" onclick={() => stateQuery.refetch()}>Retry coordination state</Button>{/if}
+  {#if stateQuery.isError}<StateBlock state={stateQuery.data ? "stale" : "error"} cause={stateQuery.error} message={`Project coordination state unavailable: ${stateQuery.error.message}.`} description={stateQuery.data ? "Existing list data may be stale." : undefined} onRetry={() => stateQuery.refetch()} retryLabel="Retry coordination state" />{/if}
   {#if stateMutation.isError}<p role="alert" class="text-body-sm text-destructive">{stateMutation.error.message}</p>{/if}
   <Toolbar bind:search={filterState.values.q} filtersActive={search.trim() !== ""} onClearFilters={() => { filterState.values.q = ""; }} searchPlaceholder="Search projects" count={`${rows.length} of ${projects.length} projects`}>
     {#snippet filters()}

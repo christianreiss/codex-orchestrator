@@ -109,7 +109,7 @@
 
     {#if allDisabled}
       <Section id="usage" title="Engines">
-        <StateBlock state="empty" message="All engines are disabled fleet-wide" description="Quota, login verification and engine installs appear for switched-on engines. Retained accounts remain available in Accounts.">
+        <StateBlock state="disabled" message="All engines are disabled fleet-wide" description="Quota, login verification and engine installs appear for switched-on engines. Retained accounts remain available in Accounts.">
           {#snippet action()}<Button variant="outline" href={`${base}/engines`}>Configure engines</Button>{/snippet}
         </StateBlock>
       </Section>

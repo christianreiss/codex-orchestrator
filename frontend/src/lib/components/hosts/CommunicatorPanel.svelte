@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatDateTime } from "$lib/utils/format";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { engineLabel } from "$lib/constants/engines";
   import { createQuery } from '@tanstack/svelte-query';
   import { api } from '$lib/api/client';
@@ -17,9 +18,9 @@
 <section class="space-y-2" aria-labelledby="communicator-heading">
   <h3 id="communicator-heading" class="text-h2">Connection <span class="text-body-sm font-normal text-muted-foreground">CoCo communicator</span></h3>
   <p class="text-body-sm text-muted-foreground">Shares one server connection across this user's agent sessions. Coordinates live content and credential updates without restarting native sessions. An enabled host daemon keeps it running.</p>
-  {#if query.error}<p role="alert" class="text-body text-destructive">{query.error.message}</p>
-  {:else if query.isPending}<p class="text-body text-muted-foreground">Loading connection status…</p>
-  {:else if !query.data?.enabled}<p class="text-body text-muted-foreground">Shared transport is disabled on the server.</p>
+  {#if query.error}<StateBlock state="error" cause={query.error} message={`Could not load connection status: ${query.error.message}`} onRetry={() => void query.refetch()} retryLabel="Retry connection status" />
+  {:else if query.isPending}<StateBlock state="loading" rows={2} message="Loading connection status" />
+  {:else if !query.data?.enabled}<StateBlock state="disabled" message="Shared transport is off" description="The communicator transport is disabled on the server, so every session connects directly." />
   {:else if connections.length === 0}<p class="text-body text-muted-foreground">No communicator connected. Requires cxx 0.9.71 or newer.</p>
   {:else}
     {#each connections as connection}

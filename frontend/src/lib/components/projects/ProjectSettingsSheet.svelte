@@ -7,9 +7,9 @@
    * changelog switch for agents' "what changed and why" entries.
    */
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { toast } from "svelte-sonner";
   import * as Sheet from "$lib/components/ui/sheet";
-  import { Button } from "$lib/components/ui/button";
   import { Switch } from "$lib/components/ui/switch";
   import { ApiError } from "$lib/api/client";
   import {
@@ -118,7 +118,7 @@
         onCheckedChange={(next) => boardMutation.mutate(next)}
       />
     </div>
-    {#if boardState.isError}<p role="alert" class="text-body-sm text-destructive">{boardState.error.message}</p><Button size="sm" variant="outline" onclick={() => boardState.refetch()}>Retry board state</Button>{/if}
+    {#if boardState.isError}<StateBlock state={boardState.data ? "stale" : "error"} cause={boardState.error} message={`Could not load the board state: ${boardState.error.message}.`} onRetry={() => boardState.refetch()} retryLabel="Retry board state" />{/if}
     {#if boardMutation.isError}<p role="alert" class="text-body-sm text-destructive">{boardMutation.error.message}</p>{/if}
     <div class="mt-6 flex items-start justify-between gap-4">
       <div class="min-w-0">
@@ -136,7 +136,7 @@
         onCheckedChange={(next) => slopMutation.mutate(next)}
       />
     </div>
-    {#if slopState.isError}<p role="alert" class="text-body-sm text-destructive">{slopState.error.message}</p><Button size="sm" variant="outline" onclick={() => slopState.refetch()}>Retry slop state</Button>{/if}
+    {#if slopState.isError}<StateBlock state={slopState.data ? "stale" : "error"} cause={slopState.error} message={`Could not load the design review state: ${slopState.error.message}.`} onRetry={() => slopState.refetch()} retryLabel="Retry slop state" />{/if}
     {#if slopMutation.isError}<p role="alert" class="text-body-sm text-destructive">{slopMutation.error.message}</p>{/if}
     <div class="mt-6 flex items-start justify-between gap-4">
       <div class="min-w-0">
@@ -154,7 +154,7 @@
         onCheckedChange={(next) => changelogMutation.mutate(next)}
       />
     </div>
-    {#if changelogState.isError}<p role="alert" class="text-body-sm text-destructive">{changelogState.error.message}</p><Button size="sm" variant="outline" onclick={() => changelogState.refetch()}>Retry changelog state</Button>{/if}
+    {#if changelogState.isError}<StateBlock state={changelogState.data ? "stale" : "error"} cause={changelogState.error} message={`Could not load the changelog state: ${changelogState.error.message}.`} onRetry={() => changelogState.refetch()} retryLabel="Retry changelog state" />{/if}
     {#if changelogMutation.isError}<p role="alert" class="text-body-sm text-destructive">{changelogMutation.error.message}</p>{/if}
   </Sheet.Content>
 </Sheet.Root>
