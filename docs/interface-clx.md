@@ -289,13 +289,27 @@ install/update commands remain fleet-owned, including when preceded by options.
 
 Required values (including advisor, prompt-file, subagent-prompt and turn-limit
 flags), optional values, and variadic lists are parsed separately. The root
-value tables follow Claude Code 2.1.336, including the hidden required-value
+value tables follow Claude Code 2.1.336 (re-checked against the 2.1.346 help on
+2026-12-13: only the boolean `--allow-account-switch` is new), including the hidden required-value
 options `--launch-model-request <request>` and `--instruction-dirs <json>`. A command name
 inside a prompt, channel list or resume value stays a value; auth settings are
 inserted before the actual native subcommand (including `accept-program [path]`, which only edits Claude Code's local allowlist of moved or newly installed programs and is forwarded verbatim). Model/effort and help detection use
 the same consumption rules. A launch using `--append-system-prompt-file` reads
 that file and combines its text with the session identity in one native append
 argument, avoiding the native conflict between file and inline forms.
+
+`--restricted` (a boolean, passed through unchanged) removes the built-in tools
+that run commands or code and WebFetch unless `--tools` names them, and ignores
+the user, project and local settings files; managed settings and `--settings`
+still apply. The fleet's runtime overlay comes in through `--settings`, so
+managed authentication, the auto-compact window, the session cleanup period and
+the account-dialog switch stay in force. What clx merges into
+`~/.claude/settings.json` does not: the fleet `statusLine` (so
+`cxx claude-quota-statusline` reports no usage from that session), fleet
+permissions and every `native_settings` value. MCP servers from
+`~/.claude.json` still load unless `--strict-mcp-config` is added. Whether the
+receiver plugin's hooks (`--plugin-dir`) run in restricted mode has not been
+measured.
 
 **Service integration boundary:** managed starts explicitly refuse `daemon`,
 `remote-control` (including `rc`, `remote`, `bridge` and native `sync` aliases),
