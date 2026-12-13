@@ -63,18 +63,9 @@ type startupHost struct {
 	FleetDisabledEngines []string `json:"fleet_disabled_engines"`
 }
 
-type resourceSync struct {
-	Checked bool
-	Updated bool
-	// Failed marks a check that ran and could not complete; it warns.
-	Failed bool
-}
+type resourceSync = accessonly.ResourceSync
 
-type managedSyncSummary struct {
-	Skills, Config resourceSync
-	Sessions       *orchestrator.FleetSessions
-	Concurrent     bool
-}
+type managedSyncSummary = accessonly.SyncSummary
 
 type startupInput struct {
 	Config         *config.Config

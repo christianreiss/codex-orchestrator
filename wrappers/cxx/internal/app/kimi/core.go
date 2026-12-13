@@ -2,9 +2,13 @@ package kimi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	orchestrator "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/skillstore"
 	"io"
+	"os"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/accessonly"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
@@ -75,6 +79,35 @@ func (engineCore) Install(ctx context.Context, target string, _ bool) (string, e
 func (engineCore) SyncFailure(step string, err error, stderr io.Writer) error {
 	fmt.Fprintln(stderr, "ckx "+step+": managed content sync failed:", err)
 	return err
+}
+
+func (engineCore) Skills() (skillstore.Store, error) { return native.Skills() }
+func (engineCore) AtomicWrite(path string, raw []byte, mode os.FileMode) error {
+	return native.AtomicWrite(path, raw, mode)
+}
+func (engineCore) SyncConfig(home string, body []byte, owned []string) error {
+	return native.SyncConfig(home, body, owned)
+}
+func (engineCore) NativeSkills(bundle *orchestrator.BundleResponse) []skillstore.Item {
+	return bundle.KimiSkills
+}
+
+// InstructionsOnDisk: an enabled memory reminder is a separately owned prefix
+// of this same file. Compare the instructions without it, as doctor does,
+// keep the existing reminder when the instructions change, and let memory
+// routing alone settle the reminder.
+func (engineCore) InstructionsOnDisk(path string, reminderEnabled bool) (string, []byte) {
+	onDisk := documentDigest(path)
+	var reminder []byte
+	if reminderEnabled {
+		if raw, err := os.ReadFile(path); err == nil {
+			instructions := withoutMemoryReminder(raw)
+			reminder = raw[:len(raw)-len(instructions)]
+			stripped := sha256.Sum256(instructions)
+			onDisk = hex.EncodeToString(stripped[:])
+		}
+	}
+	return onDisk, reminder
 }
 
 func fromShared(o accessonly.Options) options {

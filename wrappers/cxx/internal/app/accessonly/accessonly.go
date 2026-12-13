@@ -12,4 +12,5 @@ type Engine interface {
 	RefusalCore
 	UninstallCore
 	MaintenanceCore
+	SyncCore
 }

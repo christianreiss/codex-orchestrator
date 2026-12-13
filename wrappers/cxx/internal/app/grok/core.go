@@ -5,7 +5,9 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/libcselect"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/operatorerror"
 	orchestrator "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/skillstore"
 	"io"
+	"os"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/accessonly"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
@@ -91,6 +93,23 @@ func (engineCore) Install(ctx context.Context, target string, force bool) (strin
 // SyncFailure names the failed step in the returned error.
 func (engineCore) SyncFailure(_ string, err error, _ io.Writer) error {
 	return operatorerror.InStep("Configuration sync", err)
+}
+
+func (engineCore) Skills() (skillstore.Store, error) { return native.Skills() }
+func (engineCore) AtomicWrite(path string, raw []byte, mode os.FileMode) error {
+	return native.AtomicWrite(path, raw, mode)
+}
+func (engineCore) SyncConfig(home string, body []byte, owned []string) error {
+	return native.SyncConfig(home, body, owned)
+}
+func (engineCore) NativeSkills(bundle *orchestrator.BundleResponse) []skillstore.Item {
+	return bundle.GrokSkills
+}
+
+// InstructionsOnDisk compares the whole file: Grok's memory reminder lives in
+// its own memory files, not in AGENTS.md.
+func (engineCore) InstructionsOnDisk(path string, _ bool) (string, []byte) {
+	return documentDigest(path), nil
 }
 
 func fromShared(o accessonly.Options) options {

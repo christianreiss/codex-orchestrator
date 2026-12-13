@@ -3,8 +3,6 @@ package kimi
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +13,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -35,7 +32,6 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/layout"
 	hostmaintenance "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/maintenance"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/memoryrouting"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/modelpolicy"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeargs"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeprocess"
@@ -45,7 +41,6 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/schedulewatch"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/updateprogress"
 )
 
 var Version, Commit, BuildDate = "dev", "unknown", "unknown"
@@ -310,225 +305,27 @@ func newClient(cfg *config.Config, forceIPv4 ...bool) (*orchestrator.Client, err
 }
 
 func syncManaged(ctx context.Context, cfg *config.Config, client *orchestrator.Client, concurrent ...bool) error {
-	_, err := syncMeasuredManagedWith(ctx, cfg, client, len(concurrent) > 0 && concurrent[0])
-	if err == nil {
-		agentbus.ReconcileConfiguredHostDaemon(cfg, updateprogress.Output(ctx, os.Stderr))
-	}
-	if err == nil {
-		err = rtk.Sync(ctx, cfg)
-	}
-	return err
+	return accessonly.SyncManaged(ctx, core, cfg, client, concurrent...)
 }
 
 func syncMeasuredManaged(ctx context.Context, cfg *config.Config, client *orchestrator.Client) (managedSyncSummary, error) {
-	return syncMeasuredManagedWith(ctx, cfg, client, false)
+	return accessonly.SyncMeasuredManagedWith(ctx, core, cfg, client, false)
 }
 
-// syncMeasuredManagedWith converges instructions, config, native skills and
-// peer engines. unlocked mirrors cdx --allow-concurrent-sync: the operator
-// explicitly accepts writing while another ckx lifecycle holds the lock.
-func syncMeasuredManagedWith(ctx context.Context, cfg *config.Config, client *orchestrator.Client, unlocked bool) (summary managedSyncSummary, syncErr error) {
-	if communicator.SyncManaged(client.BaseURL) {
-		ctx = communicator.WithSyncConfig(ctx, cfg)
-		out, err := communicator.Sync(ctx, client.BaseURL, "kimi", "", "content", false, false, nil, 0, "")
-		if err == nil {
-			err = out.Err()
-		}
-		if len(out.Sessions) > 0 {
-			_ = json.Unmarshal(out.Sessions, &summary.Sessions)
-		}
-		skills, settings := out.Resources["skills"], out.Resources["config"]
-		summary.Skills = resourceSync{Checked: skills.Checked, Updated: skills.Updated, Failed: skills.Error != ""}
-		summary.Config = resourceSync{Checked: settings.Checked, Updated: settings.Updated, Failed: settings.Error != ""}
-		return summary, err
-	}
-
-	release, err := communicator.Fence(ctx, client.BaseURL, "kimi", "")
-	if err != nil {
-		return summary, err
-	}
-	defer release()
-	if !unlocked {
-		lock, err := ipc.TryAcquireExclusive("ckx-sync")
-		if err != nil {
-			return summary, fmt.Errorf("managed Kimi sync lock: %w", err)
-		}
-		defer lock.Release()
-	}
-	home, err := native.Home()
-	if err != nil {
-		return summary, err
-	}
-	store, err := native.Skills()
-	if err != nil {
-		return summary, err
-	}
-	bundle, err := client.SyncBootstrap(ctx, orchestrator.BundleRequest{Engine: "kimi", IncludeAuth: false, Home: home, Skills: store.Digests(), VersionProbe: func(c context.Context) string {
-		path, e := native.FindCLI()
-		if e != nil {
-			return "unknown"
-		}
-		v, _ := native.ProbeVersion(c, path)
-		return v
-	}})
-	if err != nil {
-		var refusal *orchestrator.HTTPError
-		scope, disabled := orchestrator.EngineDisabledScope(err)
-		if (errors.As(err, &refusal) && memoryrouting.TrustLost(refusal.Code)) || (disabled && scope == config.EngineDisabledScopeHost) {
-			cleanupErr := stripManagedContent(home)
-			if cleanupErr != nil {
-				return summary, errors.Join(err, cleanupErr)
-			}
-		}
-		if disabled {
-			return summary, errors.New(config.EngineDisabledMessage(config.EngineKimi, scope))
-		}
-		return summary, fmt.Errorf("Kimi managed sync unavailable: %w", err)
-	}
-	summary.Sessions = bundle.Sessions
-	// SyncBootstrap already unwraps resource objects to document bytes.
-	if body := bundle.Agents; len(body) > 0 {
-		digest := sha256.Sum256(body)
-		// An enabled memory reminder is a separately owned prefix of this same
-		// file: compare the instructions without it, as doctor does, keep the
-		// existing reminder when the instructions change, and let memory routing
-		// alone settle the reminder below.
-		onDisk := documentDigest(filepath.Join(home, "AGENTS.md"))
-		var reminder []byte
-		if bundle.MemoryRouting != nil && bundle.MemoryRouting.Enabled {
-			if raw, err := os.ReadFile(filepath.Join(home, "AGENTS.md")); err == nil {
-				instructions := withoutMemoryReminder(raw)
-				reminder = raw[:len(raw)-len(instructions)]
-				stripped := sha256.Sum256(instructions)
-				onDisk = hex.EncodeToString(stripped[:])
-			}
-		}
-		if onDisk != hex.EncodeToString(digest[:]) {
-			if err := native.AtomicWrite(filepath.Join(home, "AGENTS.md"), append(append([]byte{}, reminder...), body...), 0o600); err != nil {
-				return summary, err
-			}
-			summary.Config.Updated = true
-		}
-		state, err := native.StateDir()
-		if err != nil {
-			return summary, err
-		}
-		if err := native.AtomicWrite(filepath.Join(state, "managed-agents.sha256"), []byte(hex.EncodeToString(digest[:])), 0o600); err != nil {
-			return summary, err
-		}
-	}
-	if body := bundle.Config; len(body) > 0 || bundle.ConfigOwnedPaths != nil {
-		path := filepath.Join(home, "config.toml")
-		before := documentDigest(path)
-		if err := native.SyncConfig(home, body, bundle.ConfigOwnedPaths); err != nil {
-			return summary, err
-		}
-		summary.Config.Checked = true
-		summary.Config.Updated = summary.Config.Updated || before != documentDigest(path)
-	}
-	if bundle.MemoryRouting != nil {
-		updated, err := memoryrouting.ApplyWithWarnings("kimi", home, bundle.MemoryRouting, nil, func(err error) {
-			warn(client, "memory routing reminder left unchanged", err)
-		})
-		summary.Config.Checked = true
-		summary.Config.Updated = summary.Config.Updated || updated
-		if err != nil {
-			return summary, err
-		}
-	}
-	// Kimi loads ~/.kimi-code/skills natively. Skill failures warn like cdx/clx:
-	// they never block a launch or a content sync.
-	if bundle.KimiSkills != nil {
-		updated, err := store.Apply(bundle.KimiSkills)
-		summary.Skills = resourceSync{Checked: err == nil, Updated: updated, Failed: err != nil}
-		if err != nil {
-			warn(client, "native Kimi skills sync incomplete", err)
-		}
-	} else {
-		// An older server sends no bundle; prove the MCP listing is reachable.
-		var skills map[string]any
-		if err := client.JSON(ctx, http.MethodGet, "/skills?engine=kimi", nil, &skills, 0); err != nil {
-			summary.Skills.Failed = true
-			warn(client, "Kimi skills listing unavailable", err)
-		} else {
-			summary.Skills.Checked = true
-		}
-	}
-	username := os.Getenv("USER")
-	if current, err := user.Current(); err == nil {
-		username = current.Username
-	}
-	hostname, _ := os.Hostname()
-	if username != "" {
-		_ = client.JSON(ctx, http.MethodPost, "/host/users", map[string]any{"username": username, "hostname": hostname}, nil, 0)
-	}
-	if os.Getenv("CXX_COMMUNICATOR_SYNC") != "1" {
-		if err := reconcilePeers(ctx, cfg); err != nil {
-			warn(client, "peer engine reconcile incomplete", err)
-		}
-	}
-	return summary, nil
+func syncMeasuredManagedWith(ctx context.Context, cfg *config.Config, client *orchestrator.Client, unlocked bool) (managedSyncSummary, error) {
+	return accessonly.SyncMeasuredManagedWith(ctx, core, cfg, client, unlocked)
 }
 
 func warn(client *orchestrator.Client, message string, err error) {
-	if client != nil && client.Logger != nil {
-		client.Logger.Warn(message, "err", err)
-	}
+	accessonly.Warn(client, message, err)
 }
 
-func documentDigest(path string) string {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	digest := sha256.Sum256(raw)
-	return hex.EncodeToString(digest[:])
-}
-func reconcilePeers(ctx context.Context, cfg *config.Config) error {
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	engines := config.EnabledEngines(cfg.Host, cfg.Engine)
-	var errs error
-	for _, engine := range engines {
-		if engine == cfg.Engine {
-			continue
-		}
-		item, err := fleetconfig.Fetch(ctx, cfg, engine)
-		if errors.Is(err, fleetconfig.ErrEngineDisabled) {
-			continue
-		}
-		if err == nil {
-			err = fleetconfig.Persist(ctx, item)
-		}
-		if err != nil {
-			errs = errors.Join(errs, fmt.Errorf("%s config: %w", engine, err))
-		}
-	}
-	_, err = layout.EnsureAliases(ctx, exe, engines)
-	return errors.Join(errs, err)
-}
+func documentDigest(path string) string { return accessonly.DocumentDigest(path) }
 
 // Wait only at a cancellable boundary; NotifyContext must still be able to
 // stop a launch queued behind another process's exclusive content sync.
 func acquireContentLease(ctx context.Context) (*ipc.Lock, error) {
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		lock, err := ipc.TryAcquireShared("ckx-sync")
-		if !errors.Is(err, ipc.ErrHeld) {
-			return lock, err
-		}
-		timer := time.NewTimer(50 * time.Millisecond)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return nil, ctx.Err()
-		case <-timer.C:
-		}
-	}
+	return accessonly.AcquireContentLease(ctx, core)
 }
 
 func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o options, stdout, stderr io.Writer) (exitCode int, runErr error) {

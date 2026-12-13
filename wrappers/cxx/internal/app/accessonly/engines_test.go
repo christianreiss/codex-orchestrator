@@ -30,9 +30,11 @@ var engines = []struct {
 	// printsSyncFailure: Kimi prints a failed maintenance sync and returns
 	// it bare; Grok names the step in the returned error instead.
 	printsSyncFailure bool
+	// reminderInAgents: Kimi's memory reminder is a prefix of AGENTS.md.
+	reminderInAgents bool
 }{
-	{"grok", "cgx", "Grok", "GROK_HOME", "CGX_GROK_BIN", "1.0.46", grok.AccessCore(), []string{"--resume"}, false},
-	{"kimi", "ckx", "Kimi", "KIMI_CODE_HOME", "CKX_KIMI_BIN", "2.5.1", kimi.AccessCore(), []string{"-S"}, true},
+	{"grok", "cgx", "Grok", "GROK_HOME", "CGX_GROK_BIN", "1.0.46", grok.AccessCore(), []string{"--resume"}, false, false},
+	{"kimi", "ckx", "Kimi", "KIMI_CODE_HOME", "CKX_KIMI_BIN", "2.5.1", kimi.AccessCore(), []string{"-S"}, true, true},
 }
 
 // isolate gives an engine a throwaway home, native home and runtime dir.
@@ -199,6 +201,52 @@ func TestEnginesMaintenance(t *testing.T) {
 			printed := strings.Contains(stderr.String(), e.wrapper+" update: managed content sync failed:")
 			if printed != e.printsSyncFailure {
 				t.Fatalf("sync failure printed=%v: %q", printed, stderr.String())
+			}
+		})
+	}
+}
+
+func TestEnginesManagedSync(t *testing.T) {
+	for _, e := range engines {
+		t.Run(e.name, func(t *testing.T) {
+			_, native := isolate(t, e.homeEnv)
+			var requests []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				requests = append(requests, r.Method+" "+r.URL.RequestURI())
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/sync/bootstrap":
+					if !strings.Contains(string(raw), `"engine":"`+e.name+`","include_auth":false`) {
+						t.Errorf("bootstrap body %s", raw)
+					}
+					_, _ = w.Write([]byte(`{"status":"ok","data":{"agents":{"status":"updated","content":"# fleet\n"},"config":{"status":"updated","content":"[models]\ndefault='m'\n","owned_paths":["models.default"]},"memory_routing":{"enabled":true,"content":"reminder"}}}`))
+				default:
+					_, _ = w.Write([]byte(`{"status":"ok","data":{}}`))
+				}
+			}))
+			defer srv.Close()
+			cfg := &config.Config{Engine: e.name}
+			cfg.Host.EnginesList = []string{e.name}
+			client := &orchestrator.Client{BaseURL: srv.URL, HTTP: srv.Client()}
+			for i := 0; i < 2; i++ {
+				summary, err := accessonly.SyncMeasuredManagedWith(context.Background(), e.core, cfg, client, false)
+				if err != nil {
+					t.Fatalf("sync %d: %v", i+1, err)
+				}
+				if !summary.Config.Checked || summary.Config.Updated != (i == 0) || !summary.Skills.Checked {
+					t.Fatalf("sync %d summary %+v", i+1, summary)
+				}
+			}
+			if want := "GET /skills?engine=" + e.name; requests[1] != want {
+				t.Fatalf("requests %v, want %s second", requests, want)
+			}
+			agents, err := os.ReadFile(filepath.Join(native, "AGENTS.md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasSuffix(string(agents), "# fleet\n") || strings.Contains(string(agents), "reminder") != e.reminderInAgents {
+				t.Fatalf("AGENTS.md = %q", agents)
 			}
 		})
 	}
