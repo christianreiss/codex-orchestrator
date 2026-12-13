@@ -104,8 +104,28 @@ const READ = /\bos\.(?:Getenv|LookupEnv)\(\s*(?:"([^"\\]*)"|([A-Za-z_]\w*(?:\.[A
 /** Guards the argument shapes above: a call the regex above cannot parse must not pass silently. */
 const CALL = /\bos\.(?:Getenv|LookupEnv)\(/g;
 
+/**
+ * Env names held by the engine descriptor table (`internal/engine/engine.go`),
+ * by field. A read such as `os.Getenv(d.ConfigEnv)` walks every engine's
+ * descriptor (the shared config loader serves every persona), so it resolves to
+ * every engine's value of that field, as the per-engine switch it replaced did.
+ */
+const descriptorEnv = (): Map<string, Set<string>> => {
+  const fields = new Map<string, Set<string>>();
+  const source = readFileSync(resolve(ROOT, 'wrappers/cxx/internal/engine/engine.go'), 'utf8');
+  for (const entry of source.matchAll(/\{\s*Name:[^{}]*\}/g)) {
+    for (const field of entry[0].matchAll(/\b([A-Z]\w*):\s*"([^"\\]*)"/g)) {
+      const seen = fields.get(field[1]!) ?? new Set<string>();
+      seen.add(field[2]!);
+      fields.set(field[1]!, seen);
+    }
+  }
+  return fields;
+};
+
 /** Wrapper-namespace env names the wrapper reads, each with the first source file:line. */
 const readNames = (dirs: readonly string[]): Map<string, string> => {
+  const descriptor = descriptorEnv();
   const sources = goSources(dirs);
   const values = assignedValues(sources);
   const names = new Map<string, string>();
@@ -119,7 +139,8 @@ const readNames = (dirs: readonly string[]): Map<string, string> => {
         throw new Error(`unparsed os.Getenv/os.LookupEnv argument at ${where}`);
       }
       for (const read of reads) {
-        const resolved = read[1] ? [read[1]] : [...(values.get(read[2]!) ?? [])];
+        const field = read[2]?.includes('.') ? descriptor.get(read[2].split('.').pop()!) : undefined;
+        const resolved = read[1] ? [read[1]] : field ? [...field] : [...(values.get(read[2]!) ?? [])];
         for (const name of resolved) {
           if (WRAPPER_ENV.test(name) && !names.has(name)) names.set(name, where);
         }
