@@ -1,5 +1,6 @@
 import { pendingScopeEvents } from './scope-history.js';
 import { deriveCanonicalBodyProof } from './canonical-metadata.js';
+import type { CanonicalPayloadRow } from '../../services/runner-validation.js';
 import {
   emptyCompanionEventIndex,
   COMPANION_REPLY_INDEX_LIMIT,
@@ -11,7 +12,7 @@ import { emptyRoomHead, ROOM_CHANGE_HEAD_SETTING, type RoomHead } from './room-h
 import { boundedProjectEvents, type ProjectEventMetadata } from './project-history.js';
 import type { Keyring } from '../../security/keyring.js';
 import { decrypt } from '../../security/secret-box.js';
-import { desc, eq, getTableColumns, inArray, sql, type SQL } from 'drizzle-orm';
+import { desc, eq, getTableColumns, sql, type SQL } from 'drizzle-orm';
 import { CORE_CONTENT_FIELDS } from './core-content.js';
 import type { AnyMySqlColumn } from 'drizzle-orm/mysql-core';
 import type { Database } from '../../db/client.js';
@@ -279,21 +280,10 @@ export async function hydrateOwnerState(
     for (const session of sessions.values())
       (session.companionEvents as CompanionEventIndex).recentAssistantIds.sort((a, b) => a - b);
   }
-  if (seed.authPayloads?.length) {
-    const payloads = seed.authPayloads as Array<Record<string, unknown>>;
-    for (let start = 0; start < payloads.length; start += 200) {
-      const batch = payloads.slice(start, start + 200),
-        ids = batch.map((row) => Number(row.id));
-      const bodies = await transaction
-        .select()
-        .from(schema.authPayloads)
-        .where(inArray(schema.authPayloads.id, ids));
-      const proofs = new Map(
-        bodies.map((row) => [row.id, deriveCanonicalBodyProof(transaction, row, keyring)]),
-      );
-      for (const row of batch) row.canonicalBodyProof = proofs.get(Number(row.id)) ?? null;
-    }
-  }
+  // The table pass already read every body (it is owned content), with every field the proof
+  // checks; reading them a second time only doubled the transfer.
+  for (const row of (seed.authPayloads ?? []) as Array<Record<string, unknown>>)
+    row.canonicalBodyProof = deriveCanonicalBodyProof(transaction, row as unknown as CanonicalPayloadRow, keyring);
   const [portalHead] = await transaction
     .select({ id: schema.agentEvents.id, createdAt: schema.agentEvents.createdAt })
     .from(schema.agentEvents)
