@@ -304,3 +304,22 @@ func TestForcedRequestBypassesCooldownButStillDedupes(t *testing.T) {
 		t.Fatalf("forced request not de-duplicated: %d, %v", calls, err)
 	}
 }
+
+// The child runs in the state directory. Every path the parent resolved
+// against its working directory must reach the child resolved the same way:
+// Claude's native home is read raw (agentbus), so it is made absolute without
+// trimming; the config source is read like the trimmed *_CONFIG_PATH keys.
+func TestChildEnvironmentResolvesClaudeHomeAndTrimsSource(t *testing.T) {
+	env, err := childEnv("claude", "  configs/clx.json  ", []string{"CLAUDE_CONFIG_DIR=rel/claude", "XDG_DATA_HOME=rel/data"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(env, "\n") + "\n"
+	home, _ := filepath.Abs("rel/claude")
+	source, _ := filepath.Abs("configs/clx.json")
+	for _, expected := range []string{"CLAUDE_CONFIG_DIR=" + home + "\n", "CLX_CONFIG_PATH=" + source + "\n", "XDG_DATA_HOME=rel/data\n"} {
+		if !strings.Contains(joined, expected) {
+			t.Errorf("missing %q in:\n%s", expected, joined)
+		}
+	}
+}

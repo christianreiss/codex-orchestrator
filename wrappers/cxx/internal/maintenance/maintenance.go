@@ -284,7 +284,9 @@ func writeState(dir string, s State) error {
 }
 
 func childEnv(engine, source string, env []string) ([]string, error) {
-	if strings.TrimSpace(source) == "" {
+	// Read like the *_CONFIG_PATH keys the child receives it in: trimmed.
+	source = strings.TrimSpace(source)
+	if source == "" {
 		return nil, errors.New("maintenance config path is empty")
 	}
 	source, err := filepath.Abs(source)
@@ -323,8 +325,13 @@ func childEnv(engine, source string, env []string) ([]string, error) {
 
 // pathVariables names the variables the child resolves as paths: trimmed
 // like their resolvers, then made absolute because the child runs in the
-// state directory. HOME is made absolute but not trimmed, and Claude's native
-// home (CLAUDE_CONFIG_DIR) is passed through unchanged, as they always were.
+// state directory.
+//
+// HOME and Claude's native home (CLAUDE_CONFIG_DIR) are made absolute but not
+// trimmed: os.UserHomeDir and the agent bus read them raw. XDG_DATA_HOME is
+// passed through unchanged: cxx never resolves it, and the XDG base directory
+// specification has its readers ignore a relative value, which making it
+// absolute would turn into a used one.
 func pathVariables() (trim, absolute map[string]bool) {
 	trim = map[string]bool{"XDG_CONFIG_HOME": true}
 	for _, d := range engines.All() {
@@ -333,7 +340,7 @@ func pathVariables() (trim, absolute map[string]bool) {
 			trim[d.HomeEnv] = true
 		}
 	}
-	absolute = map[string]bool{"HOME": true}
+	absolute = map[string]bool{"HOME": true, "CLAUDE_CONFIG_DIR": true}
 	for name := range trim {
 		absolute[name] = true
 	}
