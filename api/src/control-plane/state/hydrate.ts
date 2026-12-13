@@ -93,9 +93,6 @@ export async function hydrateOwnerState(
       columns.pushTokenDigest = sql<string | null>`SHA2(${schema.companionDevices.fcmTokenEnc}, 256)`;
     if (name === 'adminUsers')
       columns.credentialDigest = sql<string>`SHA2(${schema.adminUsers.passwordHash}, 256)`;
-    if (name === 'agentScopes')
-      columns.oldestDispatchedAt = sql<string | null>`(SELECT e.created_at FROM agent_scope_events e
-        WHERE e.scope_id = agent_scopes.id AND e.dispatched = 1 ORDER BY e.created_at, e.id LIMIT 1)`;
     const rows: Record<string, unknown>[] = name === 'agentScopeEvents' ? await pendingScopeEvents(transaction) : await transaction
       .select(columns)
       .from(schema[name])
@@ -105,6 +102,22 @@ export async function hydrateOwnerState(
       throw new Error(`Owner hydration exceeds row limit for ${name}: more than ${maxRows} rows, limit ${limits.rowsPerTable}`);
     seed[name] = rows;
     clock.lap(name);
+  }
+  if (seed.agentScopes?.length) {
+    // Each scope's retention head, in one grouped pass over the history index. As a subquery per
+    // scope its plan followed the statistics: with the pending-queue index it read the dispatched
+    // rows, bodies included, once for every scope.
+    const heads = await transaction
+      .select({ id: schema.agentScopes.id, oldest: sql<string>`heads.oldest` })
+      .from(schema.agentScopes)
+      .innerJoin(
+        sql`(SELECT scope_id, MIN(created_at) AS oldest FROM agent_scope_events WHERE dispatched = 1 GROUP BY scope_id) heads`,
+        sql`heads.scope_id = ${schema.agentScopes.id}`,
+      );
+    const oldest = new Map(heads.map((row) => [row.id, row.oldest]));
+    for (const row of seed.agentScopes as Array<Record<string, unknown>>)
+      row.oldestDispatchedAt = oldest.get(row.id as string) ?? null;
+    clock.lap('scope retention heads');
   }
   {
     const e = schema.agentRoomEvents;
