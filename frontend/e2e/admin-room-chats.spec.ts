@@ -71,6 +71,9 @@ async function fixture(page: Page) {
   let staleServed = false;
   // Reads answered late after that one, with the current state (the refetch after the toggle).
   let slowReads = 0;
+  // While set, every history read fails, as during a network blip.
+  let failReads = false;
+  let failedReads = 0;
   let emit: ((data: string) => void) | undefined;
   await page.routeWebSocket("**/room-ws", ws => { ownerStream(ws); emit = data => ws.send(data); });
   // The server announces every change of a room, also a reaction or a pin.
@@ -148,6 +151,10 @@ async function fixture(page: Page) {
       });
     if (path === "/admin/agent-messaging/chats/read") {
       const body = req.postDataJSON();
+      if (failReads) {
+        failedReads++;
+        return json({ error: { message: "unavailable" } }, 503);
+      }
       if (armStale) {
         armStale = false;
         staleServed = true;
@@ -222,6 +229,15 @@ async function fixture(page: Page) {
     sends,
     dropNext: () => {
       loseResponse = true;
+    },
+    failReads: (on: boolean) => {
+      failReads = on;
+    },
+    failedReads: () => failedReads,
+    // Someone else unpins, and the server announces it.
+    unpinElsewhere: () => {
+      pinned = [];
+      announce();
     },
     // The next history read is answered late with the state as it is now.
     staleNext: async () => {
@@ -651,6 +667,30 @@ test("a confirmed pin or reaction is not dropped by a history read that began be
     await page.waitForTimeout(350);
     await expect(message.getByRole("button", { name: /1 reaction, including yours/ })).toBeVisible({ timeout: 100 });
   }
+});
+
+test("after a failed re-read, the next history read replaces a confirmed pin", async ({ page }) => {
+  const room = await fixture(page);
+  await page.goto(`/admin/agents?room=${GROUP}`);
+  const message = page.getByRole("article", { name: "Message from Liliana" });
+  await expect(message).toBeVisible();
+  room.failReads(true);
+  await message.getByRole("button", { name: "Message actions" }).click();
+  await page.getByRole("button", { name: "Pin", exact: true }).click();
+  await expect(page.getByRole("button", { name: /1 pinned message/ })).toBeVisible();
+  await expect.poll(() => room.failedReads()).toBeGreaterThan(0);
+  // The re-read after the pin and its one retry both fail; give the retry time to run out.
+  let seen = -1;
+  await expect.poll(async () => {
+    const now = room.failedReads();
+    const settled = now === seen;
+    seen = now;
+    return settled;
+  }, { intervals: [2500], timeout: 15_000 }).toBe(true);
+  await page.keyboard.press("Escape");
+  room.failReads(false);
+  room.unpinElsewhere();
+  await expect(page.getByRole("button", { name: /1 pinned message/ })).toHaveCount(0);
 });
 
 test("own room messages summarise who answered in room words, and the header counts who is online and working", async ({ page }) => {

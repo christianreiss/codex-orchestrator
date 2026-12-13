@@ -119,19 +119,35 @@
     pinsOpen = $state(false),
     pickerFor = $state<string | null>(null);
   async function settle() {
+    // A new confirmation: an earlier failed settle no longer decides when the overrides go.
+    clearAfter = null;
     // A read already in flight may predate the toggle: cancel it and read again. The
     // overrides go only once that newer read has landed; if it fails they stay.
     await client.cancelQueries({ queryKey: [...roomKeys, id, "history"] });
     const read = await client
       .fetchQuery({ ...roomHistoryOptions(id, true), staleTime: 0 })
       .catch(() => null);
-    if (!read) return;
+    if (!read) {
+      // Nothing older is in flight any more, so the next read that lands began
+      // after the toggle and may replace the overrides.
+      clearAfter = $history.dataUpdatedAt;
+      return;
+    }
     const fresh = new Set(read.events.map((e) => e.id));
     confirmedPins = null;
     confirmedReactions = Object.fromEntries(
       Object.entries(confirmedReactions).filter(([eventId]) => !fresh.has(eventId)),
     );
   }
+  // After a failed settle: the overrides go with the next history read instead.
+  let clearAfter = $state<number | null>(null);
+  $effect(() => {
+    const landed = $history.dataUpdatedAt;
+    if (clearAfter === null || landed === clearAfter) return;
+    clearAfter = null;
+    confirmedPins = null;
+    confirmedReactions = {};
+  });
   const pinned = $derived(confirmedPins ?? $history.data?.pinned ?? []);
   const annotationsSupported = $derived(Array.isArray($history.data?.pinned));
   const pins = createQuery(
