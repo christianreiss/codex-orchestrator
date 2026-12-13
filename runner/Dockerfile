@@ -6,7 +6,7 @@
 # multi-engine runner that silently cannot verify part of the fleet's credentials.
 # Base pinned by multi-arch index digest; `scripts/update-base-images.sh`
 # refreshes it, `runner/test_dockerfile_claims.py` holds the rules.
-ARG PYTHON_IMAGE=python:3.12-slim@sha256:2c941e860699f878900b0edc2403613c234d4b32eda3cc9fa7036991a2a63c4a
+ARG PYTHON_IMAGE=python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 FROM ${PYTHON_IMAGE}
 
 RUN apt-get update \
@@ -49,9 +49,9 @@ RUN set -euo pipefail; \
     esac
 
 # --- Node.js (checksum-verified against the release SHASUMS) ---
-ARG NODE_VERSION=22.14.0
-ARG NODE_SHA256_AMD64=69b09dba5c8dcb05c4e4273a4340db1005abeafe3927efda2bc5b249e80437ec
-ARG NODE_SHA256_ARM64=08bfbf538bad0e8cbb0269f0173cca28d705874a67a22f60b57d99dc99e30050
+ARG NODE_VERSION=22.24.0
+ARG NODE_SHA256_AMD64=d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
+ARG NODE_SHA256_ARM64=2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152
 RUN set -euo pipefail; \
     arch="${TARGETARCH:-amd64}"; \
     case "$arch" in \

@@ -5,7 +5,7 @@
 # Kept in step with it by
 # `api/test/unit/ops/container-build-contract.test.ts`, which holds both files
 # to the same rules — digest-pinned bases, `npm ci`, non-root runtime.
-ARG NODE_IMAGE=node:22-alpine@sha256:c610fcdfb1d5b4740dd70c284ed3cb16bb857e0f7166196e36a5501df7a3aa32
+ARG NODE_IMAGE=node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
 
 FROM ${NODE_IMAGE} AS build
 WORKDIR /app/api

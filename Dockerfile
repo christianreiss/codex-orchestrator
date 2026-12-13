@@ -9,7 +9,7 @@
 # and `api/test/unit/ops/container-build-contract.test.ts` fails the suite if a
 # FROM loses its pin, an install stops using `npm ci`, or the runtime stage
 # forgets to drop root.
-ARG NODE_IMAGE=node:22-alpine@sha256:c610fcdfb1d5b4740dd70c284ed3cb16bb857e0f7166196e36a5501df7a3aa32
+ARG NODE_IMAGE=node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
 
 # The admin console. `npm run build` writes to ../public/admin, which holds only
 # its output here: the manual is copied in the runtime stage, so editing an

@@ -29,6 +29,8 @@ const API = resolve(ROOT, 'api');
 const TESTS = resolve(API, 'test');
 const PATHS = '.github/ci-paths.json';
 const CI = '.github/workflows/ci.yml';
+const NIGHTLY = '.github/workflows/nightly.yml';
+const NIGHTLY_SCRIPT = '.github/scripts/nightly-install.sh';
 
 /**
  * Top-level segments a path literal names without the suite depending on the
@@ -201,8 +203,29 @@ describe('every suite in the CI path map', () => {
     const called = Object.entries(ci.jobs).filter(([, job]) => job.uses).map(([name]) => name);
     expect(called.sort()).toEqual([...names].sort());
     expect(readdirSync(resolve(ROOT, '.github/workflows')).sort()).toEqual(
-      [...names.map((name) => `${name}.yml`), 'ci.yml', 'release.yml'].sort(),
+      [...names.map((name) => `${name}.yml`), 'ci.yml', 'nightly.yml', 'release.yml'].sort(),
     );
+  });
+
+  // The one workflow besides ci.yml and release.yml with triggers of its own:
+  // it installs main on a fresh machine every night. It must stay off pushes
+  // and pull requests, where it would be a second, unaggregated result, and it
+  // must need no secret, so that any fork can run it.
+  it('runs the nightly install on a schedule only, without secrets', () => {
+    const text = readFileSync(resolve(ROOT, NIGHTLY), 'utf8');
+    const nightly = yaml.load(text) as {
+      on: Record<string, unknown>;
+      permissions: Record<string, string>;
+      jobs: Record<string, { steps: { run?: string }[] }>;
+    };
+    expect(Object.keys(nightly.on).sort()).toEqual(['schedule', 'workflow_dispatch']);
+    expect(nightly.permissions).toEqual({ contents: 'read' });
+    expect(text).not.toMatch(/secrets\./);
+    const runs = Object.values(nightly.jobs).flatMap((job) => job.steps.map((step) => step.run ?? ''));
+    for (const phase of ['server', 'host', 'update']) {
+      expect(runs).toContain(`${NIGHTLY_SCRIPT} ${phase}`);
+    }
+    expect(existsSync(resolve(ROOT, NIGHTLY_SCRIPT))).toBe(true);
   });
 
   it('is judged by all-green', () => {
