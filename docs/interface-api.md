@@ -2,7 +2,7 @@
 
 The pfSense Codex pilot uses the existing installer, signed config and cron endpoints with `X-Wrapper-Platform: freebsd-amd64`. The config carries the effective host grant in `engine_options.native_full_access`. The independent FreeBSD client defaults to 0.171.0 when the package bakery is enabled and seeded. An unseeded store preserves existing clients and returns `503 pfsense_packages_unavailable` for fresh installations. See [platform and update semantics](pfsense-codex-pilot.md).
 
-## Android engine quotas (0.5.9)
+## Android engine quotas
 
 `GET /companion/v1/quotas` uses the paired-device Bearer token and requires
 `admin.read` and `auth.read_metadata`, rechecked before returning the snapshot. It returns `engines` for
@@ -22,8 +22,7 @@ every 60 seconds while visible, and manually. Snapshot age over ten minutes,
 expired reset times and server-marked stale readings show Stale; missing windows
 show Unavailable, never zero. Times use the device timezone. Connection loss or
 refresh failure leaves the last snapshot visibly marked; quota data is not
-persisted. Older servers return 404 and the tab explains that an update is needed.
-API rollout is required before installing the APK to use this tab.
+persisted. A server without the endpoint answers 404 and the tab explains that an update is needed.
 
 
 ## Message delivery timing
@@ -99,7 +98,7 @@ communicator-local reuse on secure hosts with a current owner, bounded by actual
 host/token expiry. Auth/admission and mutations remain live. Invalidations use
 the existing push connection and scoped cache families. See [the owner runtime](control-plane-owner.md).
 
-From cxx 0.9.130, `/sync/cache` forwards both native MCP identity headers to the
+`/sync/cache` forwards both native MCP identity headers to the
 original MCP authenticator. Native-attributed reads always require a fresh
 confirmation: protocol 3 can carry that reply but `local_content` is false.
 The owner advertises `cache.native_scope_protocol:1`; clients use the existing
@@ -179,7 +178,7 @@ per live communicator connection, in process memory, and shows tallies in
 request returns, and the server never rejects or blocks a client for being below
 the minimum; the client self-updates (semantics in [`communicator.md`](communicator.md#api-level-and-minimum)).
 
-## Communicator cache protocol 2 (cxx 0.9.122)
+## Communicator cache protocol 2
 
 Only actually retained, future-valid OAuth resources shorten the confirmation
 budget. A verified native refresh package with expired access remains inline in
@@ -193,7 +192,7 @@ does not zero the live admission proof; engine refresh ownership is unchanged.
 
 - `POST /host/agent-sessions/{id}/agent-messaging/digest` — bridge-authenticated original retrieval for a negotiated smart-queue digest. Body: `digest_id`, optional `after` dispatch cursor and `limit` (1–20). Returns `messages` and `next_after`; grouping is never a read receipt. See [Smart queue](smart-queue.md).
 
-## Smart queue delivery v1 (cxx 0.9.87)
+## Smart queue delivery v1
 
 Native receivers negotiate an opt-in catch-up digest and a coordination lane
 while accepted work remains held. Send/reply accept explicit `delivery_class`,
@@ -235,7 +234,7 @@ sessions may retain older instructions; adopt with the next content sync/launch.
 - Managed host documents and admin previews carry a mandatory `git_commit_messages` section, with section digest and preview provenance `feature:git_commit_messages`. Short means subject only; long adds change/reason and relevant verification. Attribution adds one engine-specific `AI-Assisted-By: Codex|Claude|Grok|Kimi Code` trailer after a blank line, including with short messages. Off forbids automatic AI markers/co-authors. Git identities and commit/push authority are unchanged; explicit operator instructions take precedence.
 - Preferences are independent of Director, MCP and Skills activation. Hosts adopt the changed document hash on their next sync/launch; active sessions may retain previous instructions. The explicit blank AGENTS generation mode still suppresses managed guidance. Host document rendering degrades to the defaults if settings are temporarily unavailable.
 
-## Native launch connection reuse (cxx 0.9.24)
+## Native launch connection reuse
 
 Managed native command entrypoints and `cdx`/`clx`/`cgx`/`ckx` share the existing
 host-authenticated `/host/agent-sessions` registration and scoped bridge receiver
@@ -321,7 +320,7 @@ current state, so a change applies without a restart.
   a disabled endpoint default does not block keys assigned to an enabled engine.
 - Key creation on `/admin/openai/keys`, `/admin/claude/keys` and
   `/admin/grok/keys` and `/admin/kimi/keys` accept optional `backend_engine`
-  alongside `name` and `expires_at`. Omission preserves legacy default routing;
+  alongside `name` and `expires_at`. Omission keeps the surface's default routing;
   explicit invalid values (including NULL) return 400, and fleet-disabled engines
   return `409 engine_disabled`. Creation and list records include nullable
   `backend_engine`; the legacy `engine` field remains the key namespace.
@@ -356,7 +355,7 @@ current state, so a change applies without a restart.
 - The backend supplies the credential snapshot, the runner `engine`, the
   capability table and the model catalog. Each engine's backend exists once per
   API process, so Grok and Kimi each share their central refresher across surfaces.
-- Account choice (2026-12-05, `server-account-lease.ts`): every emulated request
+- Account choice (`server-account-lease.ts`): every emulated request
   leases one account from the backend engine's pool (an internal host-0
   reservation) under the same rules as a host launch: policy, ceiling,
   `quota_limit_percent`, quota reserve, exhaustion and balancing. The lease
@@ -370,15 +369,12 @@ current state, so a change applies without a restart.
   refusal (429 `quota_reserve`, 503 `quota_exhausted`) or 503
   `account_unavailable`. The pool's own refusal 429 `quota_emulation_limit`
   (opt-in quota emulation, off by default) also applies. The limits are the
-  hosts' limits (`quota-limits.ts`): without stored values a hard stop at 95 %
-  (until 2026-12-12 server-side runs then took 100 % and no hard stop), and an
+  hosts' limits (`quota-limits.ts`): without stored values a hard stop at 95 %, and an
   account with an unlimited quota policy is never stopped. Grok has no short or
   weekly reading in this check, so its limit only steers the choice of account.
   An engine without any leasable account keeps the canonical head, under the
   same limit. The same choice serves Chatty, AI assist drafts and the
-  server's Claude judge (Git Director). Before 2026-12-05 the gateway
-  always used the canonical head and refused at its reserve even when another
-  account had room.
+  server's Claude judge (Git Director).
 - Controls follow the backend: a control it cannot honour fails with
   `400 unsupported_generation_control` before credentials are read. On the
   Anthropic wire, Codex receives `system` as a leading `system:` transcript line
@@ -500,7 +496,7 @@ provider API key stored server-side in `provider_api_keys` (see
   `{base_url}{remainder}` verbatim; a segment that decodes to `.`/`..` or
   contains an encoded `/` or `\`, a segment that does not decode, or a backslash
   is `400 invalid_request`. On an `emulated` request these catch-alls
-  answer `404 not_found` as before. Without a credential header they answer 404
+  answer `404 not_found`. Without a credential header they answer 404
   without authenticating; a request that carries `authorization`/`x-api-key`, or
   any request while the surface defaults to `upstream`, must present a valid
   gateway key (`401` otherwise), because the key may pin `upstream`.
@@ -572,9 +568,8 @@ provider API key stored server-side in `provider_api_keys` (see
   (not 401/404/429) for "credit balance is too low"; the text is never stored or
   returned, and the key gets `last_error_reason` `credit_exhausted (HTTP …)`, a
   300 s cooldown and, with a credit configured, `credit.provider_refused_at` for
-  the rest of the cycle. Anthropic documents the message but not the status;
-  production saw it as HTTP 400 on 2026-12-07 (a Claude Max key's monthly
-  credit, at this server's estimate of $186.52 of $200). Only a failure to open the connection (refused, DNS, TLS, blocked
+  the rest of the cycle. Anthropic documents the message but not the status
+  (observed as HTTP 400). Only a failure to open the connection (refused, DNS, TLS, blocked
   address, connect timeout) counts as a connection failure; any later transport
   error (reset, close, unparsable answer) may follow a request the provider
   already acted on and is never repeated on another key. A `429` cools the key for
@@ -955,9 +950,15 @@ Suspending an engine keeps everything; *destroy* removes it from every host.
 
 - **Targeted hosts** (`destroyTargetsHost` in `api/src/services/host-engine-policy.ts`): a host that carries the engine, or that ever reported the engine's native CLI version or credential digest (`<engine>_client_version`, `<engine>_auth_digest`). Host-level unassignment removes only config and alias and never clears those columns, so a host that dropped the engine earlier still holds its home and credentials and is targeted as well.
 - `POST /admin/engines/{engine}/destroy` (`settings.manage`) `{confirm: "<engine>"}` requires the engine to be suspended. One transaction writes the `versions` row `<engine>_engine_destroy` (`{request_id, requested_at, requested_by}`), inserts one `engine_destroy_hosts` row (`pending`) per targeted host, bumps every host's `config_version` and audits `admin.engine.destroy`. Idempotent: an open request is returned with `already_open`, and hosts targeted since are added. An engine that is not suspended is refused with `409 engine_not_suspended`. `GET` returns `{engine, request, counts, hosts:[{host_id,fqdn,status,residue,reported_at}]}`; `POST .../destroy/purge` takes `{force?}` and drops the engine's stored credentials, accounts and host assignments, refused with `409 engine_destroy_incomplete` while hosts are unfinished unless `force` is set.
-- The signed wrapper config carries `host.destroy_engines: [{engine, request_id}]` for hosts that have a progress row **or are targeted without one** (a host that came back later with an old install). Progress lists such a host as `pending`, purge counts it as unfinished, and its first `POST /host/engine-destroy/report` creates its row; a report from a host the request does not target is ignored (`recorded:false`). Wrappers older than cxx 0.9.95 ignore the field; their next codex/claude cron tick self-updates (fleet `auto_update_enabled`), and the updated binary applies the directive.
+- The signed wrapper config carries `host.destroy_engines: [{engine, request_id}]` for hosts that have a progress row **or are targeted without one** (a host that came back later with an old install). Progress lists such a host as `pending`, purge counts it as unfinished, and its first `POST /host/engine-destroy/report` creates its row; a report from a host the request does not target is ignored (`recorded:false`). Wrappers that predate the field self-update on their next cron tick (fleet `auto_update_enabled`) and then apply it.
 - The internal advisor host is re-created at boot with every engine except those with an open destroy request, so purge stays effective across restarts.
-- The cxx cron coordinator (`internal/cron/destroy.go`) runs `internal/enginedestroy` once per request id: native shim, alias, signed config, `~/.cxx/engines/<engine>`, npm-global install, the engine's home (`~/.grok` + `~/.cgx`; `~/.claude` + `~/.clx` + managed `mcpServers` in `~/.claude.json`; `$CODEX_HOME`/`~/.codex`), recognized idle temp runtime dirs and shell alias lines. From cxx 0.9.138, destruction refuses the user home and every ancestor (also through intermediate symlinks); custom native homes in dedicated directories remain supported. Shared-temp Grok cleanup requires a private directory owned by the current UID, its regular lifetime marker, an exclusive lease and an idle process fence. Unrecognized or foreign directories are preserved, and active owned directories are reported as residue for retry. User-authored `mcpServers` and other engines are untouched. From cxx 0.9.191 it also removes symlinks in `~/.local/bin` and `~/bin` that point into one of those trees and no longer resolve (a native installer's `~/.local/bin/grok`); links that resolve or point elsewhere stay. It reports `running`, then `done` or `failed` with the residue to `POST /host/engine-destroy/report`, and writes `~/.cxx/state/engine-destroy-<engine>.json` (`{request_id, routine}`) only after a fully clean run, so failures retry on the next tick. A marker from an older routine (`routine` below `enginedestroy.Routine`, unversioned markers count as 1) does not count as done: the host runs the idempotent routine once more and reports again, so cleanup added later reaches hosts that already finished. The destroyed engine's config is never re-persisted afterwards.
+- The cxx cron coordinator (`internal/cron/destroy.go`) runs `internal/enginedestroy` once per request id: native shim, alias, signed config, `~/.cxx/engines/<engine>`, npm-global install, the engine's home (`~/.grok` + `~/.cgx`; `~/.claude` + `~/.clx` + managed `mcpServers` in `~/.claude.json`; `$CODEX_HOME`/`~/.codex`), recognized idle temp runtime dirs and shell alias lines.
+  - Destruction refuses the user home and every ancestor (also through intermediate symlinks); custom native homes in dedicated directories remain supported.
+  - Shared-temp Grok cleanup requires a private directory owned by the current UID, its regular lifetime marker, an exclusive lease and an idle process fence.
+  - Unrecognized or foreign directories are preserved, and active owned directories are reported as residue for retry. User-authored `mcpServers` and other engines are untouched.
+  - It also removes symlinks in `~/.local/bin` and `~/bin` that point into one of those trees and no longer resolve (a native installer's `~/.local/bin/grok`); links that resolve or point elsewhere stay.
+  - It reports `running`, then `done` or `failed` with the residue to `POST /host/engine-destroy/report`, and writes `~/.cxx/state/engine-destroy-<engine>.json` (`{request_id, routine}`) only after a fully clean run, so failures retry on the next tick.
+  - A marker from an older routine (`routine` below `enginedestroy.Routine`, unversioned markers count as 1) does not count as done: the host runs the idempotent routine once more and reports again, so cleanup added later reaches hosts that already finished. The destroyed engine's config is never re-persisted afterwards.
 - `GET …/destroy` returns progress; `DELETE …/destroy` cancels (hosts that already finished stay destroyed); `POST …/destroy/purge {force?}` deletes the engine's auth payloads/entries, canonical head, provider accounts and sessions, seed/install tokens, host auth state and unassigns the engine from hosts that have another engine.
 - `POST /admin/engines/{engine}/state {enabled:true}` is refused (`409 engine_destroy_open`) while a request is open.
 - Destroy is irreversible for native credentials and history on the hosts.
@@ -972,7 +973,45 @@ Suspending an engine keeps everything; *destroy* removes it from every host.
 - MCP origin policy: `/mcp` has no origin allowlist — while `MCP_ALLOW_REQUEST_HOST_ORIGIN` is off (the default) any request that sends an `Origin` header is rejected with 403, and enabling it accepts every origin.
 - Contract schemas for critical host responses live under `docs/contracts/` and are CI-gated: `auth-retrieve.schema.json`, `auth-store.schema.json`, `versions.schema.json`, `sync-status.schema.json`, and `sync-bootstrap.schema.json`.
 - Pruning: hosts inactive for `inactivity_window_days` (default 30; set to `0` to disable; configurable in `/admin/settings`) are deleted by the periodic retention worker (300 seconds by default) and during register/admin host listings. Never-provisioned hosts older than 30 minutes are also pruned. Hosts with `expires_at` in the past are pruned as well (temporary/rescue hosts; expiry is refreshed on successful host contact). Each prune is logged as `host.pruned`.
-- `POST /auth` — retrieve/store canonical `auth.json` for the calling host. Requires API key (`X-API-Key` or `Authorization: Bearer`). Engine resolution is multi-source: request body `engine`, query `?engine=...`, `X-Engine`, then wrapper user-agent fallback (`clx` => `claude`, `cgx` => `grok`, `ckx` => `kimi`), defaulting to `codex`; if that engine is not enabled in the host's `engines` set the server returns `403 engine_disabled`. `command` defaults to `retrieve`; `last_refresh` and `digest` are optional on `retrieve` (fresh-install/missing probes omit them), and when supplied they must be RFC3339 within the accepted bounds (≥ 2000-01-01, ≤ now+300s) and 64-hex respectively. `store` needs an `auth` payload with RFC3339 `last_refresh` plus `auths`; when `auths` is missing, Codex synthesizes it from `tokens.access_token` / `OPENAI_API_KEY`, while Claude synthesizes `auths["api.anthropic.com"]` from `api_key`, `anthropic_api_key`, `ANTHROPIC_API_KEY`, or `claudeAiOauth.accessToken`. The payload may include `session_started_at` (RFC3339) for compatibility with long-running clients. Tokens are canonicalized and quality-checked (no whitespace, min length `TOKEN_MIN_LENGTH` default 24 with an 8-char floor, rejects placeholders/low-entropy). Store requests are serialized per engine, runner-validated, and compare-and-swapped against canonical again before persistence; only recognized provider authentication rejection is definitive, while runner/provider/CLI infrastructure failures reject the upload without poisoning canonical auth. Retrieve/startup responses do not run live runner probes; they report the latest stored verification verdict maintained by the background auth-verification worker. Claude runner validation uses native Claude CLI validation for `claudeAiOauth` / `sk-ant-oat...` account-login payloads, and uses the direct Anthropic messages API only for genuine API-key credentials; Anthropic `rate_limit_error` probes count as valid credentials with temporary quota pressure; so does a Claude or Codex CLI probe that exits with a subscription usage limit ("You've hit your weekly limit", "You’ve hit your usage limit"), and a Claude verdict the runner left inconclusive is upgraded by a quota-free Anthropic OAuth profile lookup that answers 200 (`auth_limited:true`, `verified_by:"oauth_profile"`). Full accounts are the normal case and must verify. A 503 `runner_unreachable` carries `runner_reachable` and, when given, the runner's `runner_reason`. The same runner-validation/update path also applies to admin `/admin/auth/upload` and `/seed/auth/{uuid}` uploads, so runner `updated_auth` can become canonical from any upload path. Canonical payloads may be system-owned (`source_host_id = null`) and still count as valid canonical auth. Canonical auth, recent digests, and last-served host state are all engine-scoped; no two engines share one canonical payload pointer. When the client digest differs but `last_refresh` matches canonical, `retrieve` returns `upload_required` and a runner‑validated `store` may update canonical. Optional `installation_id` must match the server’s `INSTALLATION_ID` when provided; mismatches return `403 installation_mismatch` while omitted values are treated as legacy clients. Responses include status (`valid`/`upload_required`/`outdated`/`missing` for `retrieve`; `updated`/`valid`/`outdated` for `store`), optional `action:"store"` on retrieve when an upload is required, `versions` (client/wrapper plus `client_version_fetched_at`, `client_version_enforce_exact`, `wrapper_sha256`, `wrapper_url`, `auto_update_enabled`, runner telemetry, and `installation_id`), `api_calls`, `quota_hard_fail`, `quota_limit_percent`, `quota_week_partition` (0/off, 5, or 7), `cdx_silent`, and optional `host` metadata (fqdn/status/last_refresh/claude_last_refresh/updated_at/expires_at, client_version/client_version_override/claude_client_version/claude_client_version_override/agents_document_id_override/wrapper_version/claude_wrapper_version, secure/vip/allow_roaming_ips, `engines` plus parsed `engines_list`, insecure window timestamps + `insecure_window_minutes`, `browseros_mcp_enabled`, optional `lane_preference` (`normal` or `null`; a stored legacy `spark` is served as `null` since the Spark lane was retired on 2026-09-29) for wrapper lane steering, optional `model_override` / `reasoning_effort_override` for Codex, `claude_model_override` / `claude_reasoning_effort_override` for Claude, and the `grok_*` host fields listed in [interface-cgx.md](interface-cgx.md) for Grok). The Codex fleet target has an internal minimum floor of `0.125.0`; lower fleet pins, lower host overrides, and stale GitHub/cache results are all raised to that floor. Every engine resolves the served target the same way: the fleet pin from the `versions` table (an aliased `latest`/`auto` pin resolves to the cached upstream release), then any fleet-wide exact lock, then the calling host's own `client_version_override` / `claude_client_version_override` / `grok_client_version_override` / `kimi_client_version_override` column, which wins over both and forces `client_version_enforce_exact=true`. `client_version_enforce_exact=true` means wrappers must match the target exactly (upgrade or downgrade). `client_version_enforce_exact=false` means the target is floor-only and wrappers only upgrade toward it. `auto_update_enabled=true` enables background binary updates in cxx 0.8.2: one shared 15-minute maintenance schedule plus detached launch-triggered catch-up. Foreground sync does not run installers or reconcile schedules. Disabling auto-update stops binary updates and, from cxx 0.9.82, also removes the nightly maintenance line (the signed `wrapper.auto_update` carries the same effective value); launches keep running their own content/auth maintenance and later policy rechecks. An unset fleet flag counts as enabled. Distributable canonical auth is returned only when the server copy is older-client-authoritative; a selected `verification_state=failed` lineage is reported as `outdated` without an `auth` blob. Codex responses always include a `chatgpt` object. With a readable snapshot it carries status/plan and provider flags (`rate_allowed`, `rate_limit_reached`, `spark_rate_allowed`, `spark_rate_limit_reached`) and exposes both quota lanes: `normal_window` and optional `spark_window` (each has `primary_window` + `secondary_window` with `used_percent`, `limit_seconds`, and reset timings), plus lane metadata (`spark_limit_name`, `spark_metered_feature`). With no snapshot, or when its read fails, the object is `{status:"unavailable", active_quota_lane:<host-effective lane>}` rather than `null`/omitted. Its `active_quota_lane` is always `normal`: the Spark lane was retired on 2026-09-29, and legacy stored Spark preferences no longer activate it. Optional Spark fields remain readable for historical snapshot compatibility. Legacy clients keep working via the compatibility keys `primary_window` and `secondary_window` (mapped to the normal lane). `next_eligible_at` and daily partition metadata remain unchanged; the server refreshes snapshots opportunistically with a 5-minute cooldown. When reverse DNS enforcement is enabled (globally or per-host), `/auth` requests are rejected unless the caller IP appears in the host's A/AAAA records **and** the PTR record resolves back to the host FQDN. Denials expose stable reason details used by wrappers and tooling: `reverse_dns_mismatch`, `insecure_api_disabled`, and `installation_mismatch`. Insecure hosts default to API deny for retrieve-style access: registering an insecure host opens a provisioning window (defaults to 30 minutes, or `duration_minutes` from `/admin/hosts/register` when provided); dashboard "Enable" exposes a log-ish 0–480 minute (0–8 hour) slider (default 10) that opens a sliding `/auth` window, and each non-store `/auth` call extends the window by the configured duration. Submitted `/auth` `store` payloads are always treated as candidates regardless of insecure window/approval state, but still require normal auth/IP/reverse-DNS/installation checks and runner validation before persistence. "Disable" closes the window immediately. When insecure approvals are enabled and an admin websocket client is connected, closed-window `retrieve` requests return HTTP 423 `Insecure host approval pending` and `cdx` polls until approved or denied; pending approval requests auto-deny after five minutes and then return `403 insecure_denied` to the polling host; a request the host stops polling for 30 seconds is retired as `expired` (no cooldown) and replaced by a fresh one on the next poll. Active insecure-domain allows auto-open windows for matching subdomains during their allowed window, and those domain allow entries auto-revoke once the window expires. When `host.secure` is `false`, the last exiting auth-aware cdx/clx process purges native credentials while preserving explicit logout intent. `retrieve` accepts the client digest as `digest`, `auth_digest` or `auth_sha`. A request refused because the insecure window is closed returns `403 Insecure host API access disabled` (or `423 Insecure host approval pending` when approvals are enabled). Responses also carry the boolean `runner_applied` plus, when runner validation executed, `validation`.
+- `POST /auth` — retrieve/store canonical `auth.json` for the calling host. Requires API key (`X-API-Key` or `Authorization: Bearer`).
+  - Engine resolution is multi-source: request body `engine`, query `?engine=...`, `X-Engine`, then wrapper user-agent fallback (`clx` => `claude`, `cgx` => `grok`, `ckx` => `kimi`), defaulting to `codex`; if that engine is not enabled in the host's `engines` set the server returns `403 engine_disabled`.
+  - `command` defaults to `retrieve`; `last_refresh` and `digest` are optional on `retrieve` (fresh-install/missing probes omit them), and when supplied they must be RFC3339 within the accepted bounds (≥ 2000-01-01, ≤ now+300s) and 64-hex respectively.
+  - `store` needs an `auth` payload with RFC3339 `last_refresh` plus `auths`; when `auths` is missing, Codex synthesizes it from `tokens.access_token` / `OPENAI_API_KEY`, while Claude synthesizes `auths["api.anthropic.com"]` from `api_key`, `anthropic_api_key`, `ANTHROPIC_API_KEY`, or `claudeAiOauth.accessToken`.
+  - The payload may include `session_started_at` (RFC3339) for compatibility with long-running clients.
+  - Tokens are canonicalized and quality-checked (no whitespace, min length `TOKEN_MIN_LENGTH` default 24 with an 8-char floor, rejects placeholders/low-entropy).
+  - Store requests are serialized per engine, runner-validated, and compare-and-swapped against canonical again before persistence; only recognized provider authentication rejection is definitive, while runner/provider/CLI infrastructure failures reject the upload without poisoning canonical auth.
+  - Retrieve/startup responses do not run live runner probes; they report the latest stored verification verdict maintained by the background auth-verification worker.
+  - Claude runner validation uses native Claude CLI validation for `claudeAiOauth` / `sk-ant-oat...` account-login payloads, and uses the direct Anthropic messages API only for genuine API-key credentials; Anthropic `rate_limit_error` probes count as valid credentials with temporary quota pressure; so does a Claude or Codex CLI probe that exits with a subscription usage limit ("You've hit your weekly limit", "You’ve hit your usage limit"), and a Claude verdict the runner left inconclusive is upgraded by a quota-free Anthropic OAuth profile lookup that answers 200 (`auth_limited:true`, `verified_by:"oauth_profile"`). Full accounts are the normal case and must verify.
+  - A 503 `runner_unreachable` carries `runner_reachable` and, when given, the runner's `runner_reason`.
+  - The same runner-validation/update path also applies to admin `/admin/auth/upload` and `/seed/auth/{uuid}` uploads, so runner `updated_auth` can become canonical from any upload path.
+  - Canonical payloads may be system-owned (`source_host_id = null`) and still count as valid canonical auth.
+  - Canonical auth, recent digests, and last-served host state are all engine-scoped; no two engines share one canonical payload pointer.
+  - When the client digest differs but `last_refresh` matches canonical, `retrieve` returns `upload_required` and a runner‑validated `store` may update canonical.
+  - Optional `installation_id` must match the server’s `INSTALLATION_ID` when provided; mismatches return `403 installation_mismatch` while omitted values are treated as legacy clients.
+  - Responses include status (`valid`/`upload_required`/`outdated`/`missing` for `retrieve`; `updated`/`valid`/`outdated` for `store`), optional `action:"store"` on retrieve when an upload is required, `versions` (client/wrapper plus `client_version_fetched_at`, `client_version_enforce_exact`, `wrapper_sha256`, `wrapper_url`, `auto_update_enabled`, runner telemetry, and `installation_id`), `api_calls`, `quota_hard_fail`, `quota_limit_percent`, `quota_week_partition` (0/off, 5, or 7), `cdx_silent`, and optional `host` metadata (fqdn/status/last_refresh/claude_last_refresh/updated_at/expires_at, client_version/client_version_override/claude_client_version/claude_client_version_override/agents_document_id_override/wrapper_version/claude_wrapper_version, secure/vip/allow_roaming_ips, `engines` plus parsed `engines_list`, insecure window timestamps + `insecure_window_minutes`, `browseros_mcp_enabled`, optional `lane_preference` (`normal` or `null`; a stored legacy `spark` is served as `null` because the Spark lane is retired) for wrapper lane steering, optional `model_override` / `reasoning_effort_override` for Codex, `claude_model_override` / `claude_reasoning_effort_override` for Claude, and the `grok_*` host fields listed in [interface-cgx.md](interface-cgx.md) for Grok).
+  - The Codex fleet target has an internal minimum floor of `0.125.0`; lower fleet pins, lower host overrides, and stale GitHub/cache results are all raised to that floor.
+  - Every engine resolves the served target the same way: the fleet pin from the `versions` table (an aliased `latest`/`auto` pin resolves to the cached upstream release), then any fleet-wide exact lock, then the calling host's own `client_version_override` / `claude_client_version_override` / `grok_client_version_override` / `kimi_client_version_override` column, which wins over both and forces `client_version_enforce_exact=true`.
+  - `client_version_enforce_exact=true` means wrappers must match the target exactly (upgrade or downgrade).
+  - `client_version_enforce_exact=false` means the target is floor-only and wrappers only upgrade toward it.
+  - `auto_update_enabled=true` enables background binary updates: one shared 15-minute maintenance schedule plus detached launch-triggered catch-up. Foreground sync does not run installers or reconcile schedules.
+  - Disabling auto-update stops binary updates and also removes the nightly maintenance line (the signed `wrapper.auto_update` carries the same effective value); launches keep running their own content/auth maintenance and later policy rechecks. An unset fleet flag counts as enabled.
+  - Distributable canonical auth is returned only when the server copy is older-client-authoritative; a selected `verification_state=failed` lineage is reported as `outdated` without an `auth` blob. Codex responses always include a `chatgpt` object.
+  - With a readable snapshot it carries status/plan and provider flags (`rate_allowed`, `rate_limit_reached`, `spark_rate_allowed`, `spark_rate_limit_reached`) and exposes both quota lanes: `normal_window` and optional `spark_window` (each has `primary_window` + `secondary_window` with `used_percent`, `limit_seconds`, and reset timings), plus lane metadata (`spark_limit_name`, `spark_metered_feature`).
+  - With no snapshot, or when its read fails, the object is `{status:"unavailable", active_quota_lane:<host-effective lane>}` rather than `null`/omitted.
+  - Its `active_quota_lane` is always `normal`: the Spark lane is retired, and stored Spark preferences do not activate it.
+  - Optional Spark fields remain readable for historical snapshot compatibility.
+  - Legacy clients keep working via the compatibility keys `primary_window` and `secondary_window` (mapped to the normal lane).
+  - `next_eligible_at` and daily partition metadata remain unchanged; the server refreshes snapshots opportunistically with a 5-minute cooldown.
+  - When reverse DNS enforcement is enabled (globally or per-host), `/auth` requests are rejected unless the caller IP appears in the host's A/AAAA records **and** the PTR record resolves back to the host FQDN.
+  - Denials expose stable reason details used by wrappers and tooling: `reverse_dns_mismatch`, `insecure_api_disabled`, and `installation_mismatch`.
+  - Insecure hosts default to API deny for retrieve-style access: registering an insecure host opens a provisioning window (defaults to 30 minutes, or `duration_minutes` from `/admin/hosts/register` when provided); dashboard "Enable" exposes a log-ish 0–480 minute (0–8 hour) slider (default 10) that opens a sliding `/auth` window, and each non-store `/auth` call extends the window by the configured duration.
+  - Submitted `/auth` `store` payloads are always treated as candidates regardless of insecure window/approval state, but still require normal auth/IP/reverse-DNS/installation checks and runner validation before persistence. "Disable" closes the window immediately.
+  - When insecure approvals are enabled and an admin websocket client is connected, closed-window `retrieve` requests return HTTP 423 `Insecure host approval pending` and `cdx` polls until approved or denied; pending approval requests auto-deny after five minutes and then return `403 insecure_denied` to the polling host; a request the host stops polling for 30 seconds is retired as `expired` (no cooldown) and replaced by a fresh one on the next poll.
+  - Active insecure-domain allows auto-open windows for matching subdomains during their allowed window, and those domain allow entries auto-revoke once the window expires.
+  - When `host.secure` is `false`, the last exiting auth-aware cdx/clx process purges native credentials while preserving explicit logout intent.
+  - `retrieve` accepts the client digest as `digest`, `auth_digest` or `auth_sha`.
+  - A request refused because the insecure window is closed returns `403 Insecure host API access disabled` (or `423 Insecure host approval pending` when approvals are enabled).
+  - Responses also carry the boolean `runner_applied` plus, when runner validation executed, `validation`.
 - Claude `/auth` retrieve/store responses include `claude_usage` from the
   latest stored Claude usage report; `/sync/bootstrap` and `/sync/status`
   include the same field inside their optional `auth` response. An available
@@ -991,8 +1030,8 @@ Suspending an engine keeps everything; *destroy* removes it from every host.
   or null), `resets_at`, `fetched_at`, and `stale`. `starts_at` is included
   when the provider reported the period start. Codex and Claude
   responses never carry `grok_usage`. The field itself is display-only: it
-  does not enable quota hard-fail or another provider call. From 2026-11-28
-  the server scores the same reading for account selection and live switching
+  does not enable quota hard-fail or another provider call. The server
+  scores the same reading for account selection and live switching
   (see the account policy below). A
   missing account or an unreadable snapshot is `{status:"unavailable"}`.
 - `/auth` native credential normalization: Codex selection matches native
@@ -1068,7 +1107,14 @@ Suspending an engine keeps everything; *destroy* removes it from every host.
   Legacy requests without `engine` retain whole-host deregistration. IP binding
   is enforced unless `?force=1`; both paths are transactional and audit logged.
 - `POST /sync/status` — batched startup diff probe for AGENTS.md and baked `config.toml`. Requires host API key + IP binding. Body accepts local digests (`agents.sha256`, `config.sha256`) plus optional host-user context. The `agents` block includes canonical `base_sha256`, combined `managed_sha256`, separate policy/features digests, and stable `sections` diagnostics for the mandatory fleet/safety/hard-stop prefix (`fleet_identity`, `safety_floor`, `hard_stops`, plus `standing_authorizations` and `response_style` when the posture or verbosity level renders them) and the feature blocks `skills`, `memories`/`memory_routing`, `projects`, `browseros`, `secrets`, `api_keys_in_chat`, `agent_messaging`, `git_director`, and `file_transfer`. Metadata describes guidance, never inventories. Optional `include_auth` retains the existing auth semantics. Contract: `docs/contracts/sync-status.schema.json`. The response carries `status` (`ok` | `update`), `reasons[]`, `versions`, `host_users` and, unless the request sends `include_auth:false`, the `/auth` retrieve result under `auth`; `POST /sync/bootstrap` follows the same rule. The `sections` diagnostics also name the `git_commit_messages` block.
-- `POST /sync/bootstrap` — batched startup payload endpoint. Uses the same input shape as `/sync/status`; when updates exist it returns changed payloads in one response (`agents.content`, `config.content`) plus `host_users`. Every successful response also includes the historical compatibility key `sessions:{now,today,month}` for the shared cdx/clx/cgx `ACTIVITY` section; older servers may omit it. The authoritative owner returns numeric zero placeholders for these retired counters: migration 0092 removed `agents.retrieve` telemetry, so they no longer measure activity, sessions or launches. Older servers derived `now` from distinct retrieving hosts over 30 minutes and `today` / `month` from UTC-boundary retrieval totals. Current connection activity is available through connection-owned presence. Wrappers pair them with their local same-UID wrapper process count and label the rows `local procs`, `hosts 30m`, `syncs UTC day`, and `syncs UTC month`. The `agents` block carries the same `base_sha256` / `managed_sha256` / `sections` metadata as `/sync/status`, so hosts and operators can inspect which feature hints affect the served engine/host document before or after a content fetch. A Codex wrapper that sends `codex_skill_entries: true` receives the complete `codex_skills` set of native menu entries. The entries contain a short `SKILL.md` and an `agents/openai.yaml` invocation policy, while the full manifest and support files are read through MCP `resource_read` at `skill://{slug}` and `skill://{slug}/{path}`. With managed MCP disabled the set is empty, which retires owned entries. Omitting the field preserves local entries, including during `include_content:false` warm launches. The existing `skills` digest map also suppresses unchanged Codex entry bodies. With usable orchestrator MCP (`agents.memory_routing.enabled=true`), Claude uses the same MCP Skill content path and receives an explicit empty `claude_skills` list to prune only previously fleet-owned native Skill directories. Omission is not a deletion instruction. This uses the managed configuration gate, not a live connectivity probe; transient MCP outages do not switch transport. Without usable MCP, Claude receives `claude_skills`, the complete live set of native fallback directory bundles; each changed source-owned item includes its rendered `SKILL.md` plus every `skill_files` entry, and the bundle digest changes when either the manifest or a support file changes. Reading Skill content through MCP does not register native Claude Skills or activate their native slash-command, hook, or filesystem semantics. Grok hosts receive `grok_skills` in the same shape and install it under `~/.grok/skills/<slug>/`. Both native bundles honor an optional request `skills` map of `{slug: sha256}` digests: content and files are omitted for a slug whose reported digest matches. Optional `include_auth` (default true) adds the same auth block as `/sync/status`; optional `auth_candidate` lets the endpoint auto-run the runner-validated `/auth` store path before returning canonical auth. Native Claude candidates without `last_refresh` are canonicalized for comparison first: if they match canonical they return `valid`; if they differ and are usable they are stored with a server timestamp instead of being overwritten by canonical auth. Successful inline stores add the `auth_stored` reason. When `include_auth=false`, no `/auth` retrieve/store path runs. Optional `include_content:false` (communicator warm-cache launch) skips every content renderer: no MCP bearer is minted. The response omits `agents`, `config`, `memory_routing`, `claude_*`, `grok_skills` and `sessions`, and carries `content: "omitted"`. Contract: `docs/contracts/sync-bootstrap.schema.json`.
+- `POST /sync/bootstrap` — batched startup payload endpoint. Uses the same input shape as `/sync/status`; when updates exist it returns changed payloads in one response (`agents.content`, `config.content`) plus `host_users`.
+  - Every successful response includes the compatibility key `sessions:{now,today,month}` for the shared cdx/clx/cgx/ckx `ACTIVITY` section. Its counters are always zero; current connection activity is available through connection-owned presence. Wrappers pair them with their local same-UID wrapper process count and label the rows `local procs`, `hosts 30m`, `syncs UTC day`, and `syncs UTC month`.
+  - The `agents` block carries the same `base_sha256` / `managed_sha256` / `sections` metadata as `/sync/status`, so hosts and operators can inspect which feature hints affect the served engine/host document before or after a content fetch.
+  - A Codex wrapper that sends `codex_skill_entries: true` receives the complete `codex_skills` set of native menu entries. The entries contain a short `SKILL.md` and an `agents/openai.yaml` invocation policy, while the full manifest and support files are read through MCP `resource_read` at `skill://{slug}` and `skill://{slug}/{path}`. With managed MCP disabled the set is empty, which retires owned entries. Omitting the field preserves local entries, including during `include_content:false` warm launches. The existing `skills` digest map also suppresses unchanged Codex entry bodies.
+  - With usable orchestrator MCP (`agents.memory_routing.enabled=true`), Claude uses the same MCP Skill content path and receives an explicit empty `claude_skills` list to prune only previously fleet-owned native Skill directories. Omission is not a deletion instruction. This uses the managed configuration gate, not a live connectivity probe; transient MCP outages do not switch transport. Without usable MCP, Claude receives `claude_skills`, the complete live set of native fallback directory bundles; each changed source-owned item includes its rendered `SKILL.md` plus every `skill_files` entry, and the bundle digest changes when either the manifest or a support file changes. Reading Skill content through MCP does not register native Claude Skills or activate their native slash-command, hook, or filesystem semantics.
+  - Grok hosts receive `grok_skills` in the same shape and install it under `~/.grok/skills/<slug>/`. Both native bundles honor an optional request `skills` map of `{slug: sha256}` digests: content and files are omitted for a slug whose reported digest matches.
+  - Optional `include_auth` (default true) adds the same auth block as `/sync/status`; optional `auth_candidate` lets the endpoint auto-run the runner-validated `/auth` store path before returning canonical auth. Native Claude candidates without `last_refresh` are canonicalized for comparison first: if they match canonical they return `valid`; if they differ and are usable they are stored with a server timestamp instead of being overwritten by canonical auth. Successful inline stores add the `auth_stored` reason. When `include_auth=false`, no `/auth` retrieve/store path runs.
+  - Optional `include_content:false` (communicator warm-cache launch) skips every content renderer: no MCP bearer is minted. The response omits `agents`, `config`, `memory_routing`, `claude_*`, `grok_skills` and `sessions`, and carries `content: "omitted"`. Contract: `docs/contracts/sync-bootstrap.schema.json`.
 - The `sessions` counters are zero placeholders for all four engines.
 - Bootstrap version snapshots and wrapper/platform projections are reused only
   within that request. Credential-store attempts and Grok refreshes invalidate
@@ -1091,7 +1137,7 @@ Suspending an engine keeps everything; *destroy* removes it from every host.
   client generation for retry. Pending/failed history is quarantined and never
   returned; a failed explicit head is withheld rather than bypassed by an older
   historical row.
-- `rejected_canonical` (Claude only, cxx 0.9.218+; optional on `POST /auth`
+- `rejected_canonical` (Claude only; optional on `POST /auth`
   retrieve and `POST /sync/bootstrap` without `auth_candidate`) reports that
   Claude Code on the host could not refresh the canonical login the wrapper
   installed: `{digest, reason:"refresh_rejected", last_refresh?, account_uuid?}`.
@@ -1139,9 +1185,9 @@ Suspending an engine keeps everything; *destroy* removes it from every host.
   auth fields, not nested version fields.
 - `POST /host/users` — record the calling host’s current `username`/`hostname` and return all known users for that host. Requires host API key (`X-API-Key` or `Authorization: Bearer`) and IP binding. Response: `{ users: [{ username, hostname, first_seen, last_seen }, ...] }`. Rows are deleted automatically when the host is removed.
 - `GET /host/lane` — returns Codex-only lane steering metadata for the calling host. Explicit Claude hints return `422`; a host without Codex enabled returns `403 engine_disabled`. Requires host API key + IP binding and applies insecure-window checks. Response includes `lane_preference` (`normal`/`null`) and `effective_lane:"normal"`; a stored legacy `spark` preference reads as `null`.
-- `POST /host/lane` — Codex-only; rejects Claude hints and Codex-disabled hosts before changing lane or insecure-window state. Set/clear host lane preference with body `{ lane: "normal" | null }` (use `null` to clear; the retired `"spark"` sent by wrapper <= 0.9.5 is accepted and stored as `null`). Requires host API key + IP binding and applies insecure-window checks. Changes affect wrapper lane steering on the next `cdx` run.
+- `POST /host/lane` — Codex-only; rejects Claude hints and Codex-disabled hosts before changing lane or insecure-window state. Set/clear host lane preference with body `{ lane: "normal" | null }` (use `null` to clear; the retired `"spark"` sent by old wrappers is accepted and stored as `null`). Requires host API key + IP binding and applies insecure-window checks. Changes affect wrapper lane steering on the next `cdx` run.
 - OpenAI-compatible API:
-  - Native execution failures return `502 runner_failed`; the runner retains the last 500 characters of its diagnostic so a CLI banner cannot hide the provider error. The runner image pins its Codex CLI (a build argument in `runner/Dockerfile`); a runner built before 0.162.1 cannot serve `gpt-6.1-sol` with ChatGPT credentials and must be rebuilt; successful key validation and model listing alone do not verify generation.
+  - Native execution failures return `502 runner_failed`; the runner retains the last 500 characters of its diagnostic so a CLI banner cannot hide the provider error. The runner image pins its Codex CLI (a build argument in `runner/Dockerfile`); successful key validation and model listing alone do not verify generation.
   - Gateway execution uses `AUTH_RUNNER_EXEC_TIMEOUT` (default 600 seconds), independently of the 8-second `AUTH_RUNNER_TIMEOUT` credential-probe budget. The runner enforces a 600-second maximum.
   - `POST /v1/chat/completions` — OpenAI-compatible chat completions. `messages[].content` may be a plain string or an OpenAI-style content-part array. Text parts plus `image_url` / `input_image` parts are normalized and forwarded to the runner, which materializes image URLs or base64 `data:` URLs into real `codex exec --image` attachments. Non-streaming returns a standard `chat.completion` object. Streaming now emits SDK-compatible `chat.completion.chunk` SSE payloads with `choices[].delta.content` and a final `[DONE]`. `model` must be one of the shared supported Codex models returned by `/v1/models`; when omitted, the API resolves the default from the saved main config model and falls back to `versions.cdx_model`.
   - `POST /v1/responses` — minimal OpenAI-compatible Responses API compatibility adapter for non-streaming clients. Accepts `input` as a string, a bare content-part array, or a message-style array plus optional `instructions`, maps the request onto the backend chat flow, and returns a `response` object with `output[0].content[0].type="output_text"`. Text parts plus `image_url` / `input_image` parts are supported, including base64 `data:` URLs. `stream:true` is currently rejected on this endpoint. `model` uses the same strict allowlist and default-resolution behavior as chat completions. `stream:true` is rejected with `400 unsupported_stream`.
@@ -1152,11 +1198,27 @@ Suspending an engine keeps everything; *destroy* removes it from every host.
   - `GET /v1/models/{model}` — retrieves a single model object. Legacy aliases resolve to their current id; an empty or unknown id returns `404 model_not_found`.
   - `OPTIONS /v1/*` — CORS preflight for every OpenAI-compatible route; returns 204.
 - Anthropic-compatible API: see the [Anthropic-compatible API](#anthropic-compatible-api) section below.
-- `GET /wrapper/v2/config[?sig=1]` — signed per-host config JSON (or detached signature when `?sig=1`); ETag is the SHA256, `X-Config-Version` is the payload's `config_version` (a fingerprint of the served configuration, see `docs/wrapper-v2-architecture.md`). The payload carries the decrypted host API key, never the at-rest SHA-256 lookup digest. `engine_options.model_catalog` (`{default_model, models: [{model, efforts, session_efforts, default_effort}]}`) mirrors the engine's model-defaults catalog for the bare-`cxx` launchpad; Claude's native session capabilities add `max` in `session_efforts`, including Opus/Sonnet 4.6 even though their persistent efforts stop at `high`. `wrapper.auto_update` is the host's effective setting (its per-host override, else the fleet default, which is on while `versions.auto_update_enabled` is unset); cxx 0.9.82+ keeps its only, nightly, maintenance cron from it ([host runtime policy](host-runtime-policy.md)). `engine_options.silent` is the engine's fleet quiet flag (`cdx_silent`, `clx_silent`, `cgx_silent`, `ckx_silent`; only `cdx_silent` has an admin toggle) and `engine_options.admin_theme_hint` the stored `/admin/theme` value, `null` when none is stored (cxx then uses `auto`); both are read by `createWrapperConfigSettingsLoader` (`api/src/services/wrapper-config.ts`). Auth required and the requested engine must be enabled for the host. The body is `{payload, signature, signatures}`; `signatures` lists one `{algo, value, kid, fingerprint}` per active key, oldest first. `?sig=1&kid=<id>` or `?sig=1&fingerprint=<hex>` serves a named active key's detached signature instead of the primary's (`404 signing_key_not_found` when that key is not active, `422` when a selector is used without `sig=1`); the `x-signature*` headers always describe the signature actually served. Every `/wrapper/v2/*` route takes the platform from `X-Wrapper-Platform: os-arch` when present, otherwise infers it from the user agent (default `linux-amd64`), and returns `503 wrapper_v2_unavailable` while no active wrapper signing key is configured.
+- `GET /wrapper/v2/config[?sig=1]` — signed per-host config JSON (or detached signature when `?sig=1`); ETag is the SHA256, `X-Config-Version` is the payload's `config_version` (a fingerprint of the served configuration, not the `hosts.config_version` counter; see `docs/wrapper-v2-architecture.md`).
+  - The payload carries the decrypted host API key, never the at-rest SHA-256 lookup digest.
+  - `engine_options.model_catalog` (`{default_model, models: [{model, efforts, session_efforts, default_effort}]}`) mirrors the engine's model-defaults catalog for the bare-`cxx` launchpad; Claude's native session capabilities add `max` in `session_efforts`, including Opus/Sonnet 4.6 even though their persistent efforts stop at `high`.
+  - `wrapper.auto_update` is the host's effective setting (its per-host override, else the fleet default, which is on while `versions.auto_update_enabled` is unset); cxx keeps its only, nightly, maintenance cron from it ([host runtime policy](host-runtime-policy.md)).
+  - `engine_options.silent` is the engine's fleet quiet flag (`cdx_silent`, `clx_silent`, `cgx_silent`, `ckx_silent`; only `cdx_silent` has an admin toggle) and `engine_options.admin_theme_hint` the stored `/admin/theme` value, `null` when none is stored (cxx then uses `auto`); both are read by `createWrapperConfigSettingsLoader` (`api/src/services/wrapper-config.ts`). Auth required and the requested engine must be enabled for the host.
+  - The body is `{payload, signature, signatures}`; `signatures` lists one `{algo, value, kid, fingerprint}` per active key, oldest first.
+  - `?sig=1&kid=<id>` or `?sig=1&fingerprint=<hex>` serves a named active key's detached signature instead of the primary's (`404 signing_key_not_found` when that key is not active, `422` when a selector is used without `sig=1`); the `x-signature*` headers always describe the signature actually served.
+  - Every `/wrapper/v2/*` route takes the platform from `X-Wrapper-Platform: os-arch` when present, otherwise infers it from the user agent (default `linux-amd64`), and returns `503 wrapper_v2_unavailable` while no active wrapper signing key is configured.
 - `GET /wrapper/v2/bin/cxx/{platform}/v:version/cxx` — the wrapper binary of one exact version. `{platform}` is `os-arch` (for example `linux-amd64`), the version segment is a literal `v` followed by the version, ETag = SHA256, and `Cache-Control: public, max-age=86400, immutable`. Auth required.
 - `GET /wrapper/v2/ports/pfsense/:sha256.pkg` streams a retained FreeBSD package by lowercase 64-digit SHA-256. It requires host authentication, an active bakery signing key, and Codex enabled on the host and fleet. Missing packages return 404. The wrapper verifies the downloaded bytes against its embedded manifest.
 - `GET /wrapper/v2/download/cxx/{platform}/v:version/cxx` — the same exact-version artifact as `/wrapper/v2/bin/...` (same validation, headers and 404s; never another version or platform). It exists for cxx 0.9.71–0.9.74 owners, which reach it through the communicator's 307 (see `GET /host/communicator/connect`) and fetch it over direct HTTPS because the path contains `/download`. Auth required.
-- `POST /cron/check` — lightweight cron auto-update probe for the host-wide `cxx-managed` job (alias cron commands forward to the coordinator). Requires host API key but intentionally skips normal host-status/IP/insecure-window gating; updates `last_cron_check` / `updated_at`, records submitted observed `client_version` / `wrapper_version` when present, accepts an optional `probe: true` for callers that are not cron — a wrapper re-resolving its engine target on the way out of an interactive session asks the same question, and stamping `last_cron_check` for it would keep the field fresh on a host whose cron has been dead for weeks, so a probe skips that write and is otherwise identical, normalizes labeled client versions such as `codex-cli 0.130.0` before comparing them to fleet targets, and returns top-level client `action` (`disable|no_update|update`) plus target version/tag metadata. Response also carries a nested common `wrapper` block (`action`, `target_version`, host-baked `sha256`, `url`) so cron can self-update `cxx` before attempting engine-client updates; v2 wrappers send `X-Wrapper-Platform: <os>-<arch>` so the response points at the matching platform artifact with its static checksum. Date-versioned shell wrappers are no longer supported: their date sorts above every release, so `/cron/check` offers them no wrapper update, but their interactive `/auth` self-update still downloads the plain `cxx` binary named in `versions.wrapper_url`, replaces itself with it, and then fails for lack of a signed config. Such hosts need a fresh install. For backward compatibility the top-level `action` remains client-only, so a wrapper-only update returns `action:"no_update"` with `wrapper.action:"update"`. The first upgraded legacy tick installs the one shared job and removes both `cdx-managed`/`clx-managed` system entries plus lines ending in an exact managed marker from every actual owner discovered in the standard cron spools. Strictly validated spool filenames remain eligible when the static wrapper's Go `os/user` lookup cannot resolve NSS/SSSD accounts; config-owner/sudo/current/root safeguards still require lookup validation. Privileged cleanup snapshots those crontabs and restores them all, while removing the new system entry, if any user or legacy-system cleanup step fails. With `CXX_WRAPPER_ROLLOUT_ENABLED`, the `wrapper` target is gated per host by the staged cxx rollout (`services/wrapper-rollout.ts`): a host the rollout has not admitted yet, and that does not already run the new release, gets the release it was on (`from_version`, so `wrapper.action:"no_update"`). The signed `/wrapper/v2/config` `wrapper` block applies the same gate, and the communicator updater applies a release only when both agree.
+- `POST /cron/check` — lightweight cron auto-update probe for the host-wide `cxx-managed` job (alias cron commands forward to the coordinator).
+  - Requires host API key but intentionally skips normal host-status/IP/insecure-window gating; updates `last_cron_check` / `updated_at`, records submitted observed `client_version` / `wrapper_version` when present, accepts an optional `probe: true` for callers that are not cron — a wrapper re-resolving its engine target on the way out of an interactive session asks the same question, and stamping `last_cron_check` for it would keep the field fresh on a host whose cron has been dead for weeks, so a probe skips that write and is otherwise identical, normalizes labeled client versions such as `codex-cli 0.130.0` before comparing them to fleet targets, and returns top-level client `action` (`disable|no_update|update`) plus target version/tag metadata.
+  - Response also carries a nested common `wrapper` block (`action`, `target_version`, host-baked `sha256`, `url`) so cron can self-update `cxx` before attempting engine-client updates; v2 wrappers send `X-Wrapper-Platform: <os>-<arch>` so the response points at the matching platform artifact with its static checksum.
+  - Date-versioned shell wrappers are unsupported: their date sorts above every release, so `/cron/check` offers them no wrapper update, but their interactive `/auth` self-update still downloads the plain `cxx` binary named in `versions.wrapper_url`, replaces itself with it, and then fails for lack of a signed config. Such hosts need a fresh install.
+  - For backward compatibility the top-level `action` remains client-only, so a wrapper-only update returns `action:"no_update"` with `wrapper.action:"update"`.
+  - The first upgraded legacy tick installs the one shared job and removes both `cdx-managed`/`clx-managed` system entries plus lines ending in an exact managed marker from every actual owner discovered in the standard cron spools.
+  - Strictly validated spool filenames remain eligible when the static wrapper's Go `os/user` lookup cannot resolve NSS/SSSD accounts; config-owner/sudo/current/root safeguards still require lookup validation.
+  - Privileged cleanup snapshots those crontabs and restores them all, while removing the new system entry, if any user or legacy-system cleanup step fails.
+  - With `CXX_WRAPPER_ROLLOUT_ENABLED`, the `wrapper` target is gated per host by the staged cxx rollout (`services/wrapper-rollout.ts`): a host the rollout has not admitted yet, and that does not already run the new release, gets the release it was on (`from_version`, so `wrapper.action:"no_update"`).
+  - The signed `/wrapper/v2/config` `wrapper` block applies the same gate, and the communicator updater applies a release only when both agree.
 - `POST /cron/report` — cron auto-update completion report. Requires the same lightweight cron auth and at least one of `client_version` or `wrapper_version`; updates only supplied versions after a successful cron-managed update run. Select Claude, Grok or Kimi via body/query `engine` or `X-Engine` so only that engine's parallel version fields are updated; other engines and omitted values are preserved. Only actual version transitions write a `cron.update_reported` audit event, including the engine; unchanged reports still update contact/version state and publish `host.updated` to refresh the console.
 Host resource sync (`/skills`, `/sync/bootstrap`) and cron routes resolve the same body/query/header engine hints as auth, including the `clx`, `cgx` and `ckx` user-agent aliases. Invalid, conflicting, or disabled-engine requests fail before resource writes. Shared Skill and instruction inheritance is unchanged.
 
@@ -1174,7 +1236,7 @@ Host resource sync (`/skills`, `/sync/bootstrap`) and cron routes resolve the sa
   The baked config may include top-level `model_provider` and `local_provider` keys when set in the admin config builder.
   Secure hosts receive the managed MCP `Authorization` header backed by the host API key. Insecure hosts instead receive a short-lived MCP bearer token so the effective `${CODEX_HOME:-~/.codex}/config.toml` does not persist a reusable host credential between runs. A successfully injected Codex MCP entry also adds `[[skills.config]]` with `name = "skill-creator"` and `enabled = false`; this exact-name selector removes the competing local/system workflow without assuming a `CODEX_HOME` path. MCP-disabled/unavailable renders and Claude settings do not contain it. When `hosts.browseros_mcp_enabled=true` on a Codex host, the baked TOML also includes `[mcp_servers.browseros]` with `url = "http://127.0.0.1:9000/mcp"` and `startup_timeout_sec = 30`; this is never fleet-wide and is not injected for Claude. Fleet model defaults selected through `/admin/model-defaults/codex` are stored as the canonical `model` / `model_reasoning_effort` keys. When `hosts.model_override` / `hosts.reasoning_effort_override` are set, the baked config overrides those keys so the effective file matches the host’s defaults.
   Optional body `sha256` (64-hex) lets the server return `status:unchanged` without echoing the file. Response includes `status` (`updated` | `unchanged` | `missing`), baked `sha256`, `base_sha256` (template sha), `updated_at`, `size_bytes`, and `content` when updated. When `status=missing`, cdx should delete the effective `${CODEX_HOME:-~/.codex}/config.toml`.
-- Knowledge for hosts (projects, host memory, shared memory) is **MCP-only**. The former host REST mirrors under `/projects*`, `/mcp/memories/*` and `/shared-memories*` were removed; the tool arguments live in `docs/MCP.md` and the semantics below are carried by the MCP tools of the same name. The admin session surface (`/admin/projects*`, `/admin/mcp/*`, `/admin/shared-memories*`) is unchanged.
+- Knowledge for hosts (projects, host memory, shared memory) is **MCP-only**. Hosts have no REST mirror for them; the tool arguments live in `docs/MCP.md` and the semantics below are carried by the MCP tools of the same name. The admin session surface (`/admin/projects*`, `/admin/mcp/*`, `/admin/shared-memories*`) is unchanged.
 - Projects module (MCP `project_*` tools and `project://{slug}` resources; the non-board tools are registered unconditionally, see `docs/MCP.md`):
   - `project_list` returns `{ projects: [...] }` where each summary includes `slug`, `title`, `name`, `description`, `about`, `latest_seq`, `created_at`, and `updated_at`. The tool applies the compact form by default (`about` dropped for `about_bytes` and `about_omitted:true`, `description` clipped to 500 characters; `include_about: true` embeds the document again) because one project's `about` can be tens of kilobytes.
   - `project_create` — `slug` (required), optional `about` object, optional `roster_markdown` or `agents_markdown`; returns the full project detail payload. `board_template` accepts `software` (the default seven lanes) or `migration` (`backlog → discovery → plan → cutover → verify → done`, plus `blocked`). A template provisions the board eagerly at create time, because `ensureBoard` is otherwise lazy and the choice would have nowhere to wait; an unknown name is a 422 listing the valid ones. A slug that is already taken, archived projects included, is a 409 with code `project_slug_taken`, the same code the console's `POST /admin/projects` answers. A slug that names no project is a 404 `Project not found` with code `project_not_found` on every project tool, as on the console's project routes.
@@ -1203,12 +1265,42 @@ Host resource sync (`/skills`, `/sync/bootstrap`) and cron routes resolve the sa
   - `shared_memory_append` — `slug` and `content` (required), optional `heading` (rendered as an `## ` block), `separator` (default `\n\n`), `title`, `summary`, `tags`, `metadata`, `engine`. Creates the document when the slug is absent. This is the multi-writer-safe path: two agents appending concurrently both keep their text, where a read-modify-write pair would silently drop one. Tags are unioned, not replaced. Status: `created` | `appended` | `unchanged`, plus `appended_chars`.
   - `shared_memory_delete` — soft-deletes the document and drops its chunks; the slug stays reserved and a later write revives it. Returns `status` (`deleted` | `missing`).
 - `GET /mcp` — transport probe; returns 405 with `Allow: POST`.
-- `POST /mcp` — the JSON-RPC 2.0 transport itself (single call or batch). The host passes the same decision as on `/auth` before dispatch; refusals are 401 `ip_mismatch` / `reverse_dns_failed` / `host_expired` and, for an insecure host without an open window or an unexpired MCP session token, 423 `insecure_window_closed` ([Security](SECURITY.md)). Methods include `initialize`, `tools/list`, `tools/call`, and resource operations; the former dotted/snake_case method aliases were removed. `initialize` returns server-wide instructions requiring clients to inspect deferred catalogs rather than infer tool absence and to probe secrets capability through read-only `secret_list`. Skill reads honor `X-Engine`; host `skill_store`/`skill_delete` mutate only shared authored Skills and reject managed/source-owned rows. Resource methods are `resources/templates/list`, `resources/list`, `resources/read`, `resources/create`, `resources/update` and `resources/delete`; the removed aliases were the dotted and snake_case forms (`tools.call`, `call_tool`, ...). `tools/call` arguments are checked against the tool's advertised `inputSchema`; a refusal is an `isError` text result `Invalid params: '<field>' …`. `MCP_SCHEMA_ENFORCE` (env, default off) decides how strictly: off, only the checks older than the full validator refuse and every stricter violation of a call is logged, once per process per tool, field and keyword (tool, field, keyword, value type; never the value), and accepted; on, every advertised keyword refuses. An optional field sent as `null` counts as absent unless its type includes `null` ([MCP](MCP.md)). MCP domain failures retain `isError:true`, JSON text `{error:{message,code,type,...safe_details}}` and matching `structuredContent`. An unexpected exception answers `code: server_error` with a fixed message and `request_id` (the response's `X-Request-Id`); its text goes only to the API log, under the same id. `skill_store` creates, fully replaces or revives a shared `engine:null` manifest from `{slug, manifest, display_name?, description?, files?}`; `files` (relative path → UTF-8 text, wrapper-safe paths without control characters or whitespace around a segment, ≤256 files, ≤512 KiB each, ≤4 MiB together) replaces the support-file set in `skill_files` (`{}` clears it, omitted keeps it), sets `bundle_sha256` over `SKILL.md` plus the files, and makes them readable as `skill://{slug}/<path>` and part of the native Skill bundle; the result's `sha256` is then the bundle digest beside `manifest_sha256`. `skill_delete` soft-deletes by slug; both are last-writer-wins and attributed to the host. The managed `skill-manager` Skill documents the retrieve-before/write/verify-after flow.
-- Streamable HTTP MCP endpoint (`/mcp`, protocol `2025-03-26`) authenticates in `resolveHost()` (`api/src/routes/mcp/index.ts`): the presented credential is first checked as a short-lived MCP session token (`McpSessionService.verify`) and otherwise resolved as a host API key (`app.resolveHostFromKey`), after which non-`active` hosts are rejected. A session token row names only its host, so every host API-key rotation (admin re-register and CLI/host registration, owner and SQL paths) deletes that host's MCP session tokens in the same transition that fences its bridges and relays; the re-rendered managed config carries a freshly minted token. It advertises host-safe `memory_*`, `shared_memory_*`, `skill_list`, `skill_retrieve`, `skill_store`, `skill_delete`, `resource_*`, `project_*` (including the board's `project_board_list` / `project_card_*`), `secret_*`, `git_*`, and `transfer_*` tools; `docs/MCP.md` is the per-tool catalog. `skill_list` accepts optional `query` (case-insensitive substring over slug, display name, description) and `compact: true` (only `slug`, `display_name`, `sha256`, `allow_implicit_invocation`, `uri` per entry); no arguments keeps the full listing. `shared_memory_replace` (`slug` and `expected_sha256` required; optional `old_text` + `new_text` as a pair, `new_text` may be empty; optional `title`, `summary`, `tags`) applies one exact, unique text replacement and/or new labels server-side and persists it through the `shared_memory_write` path (same owner command, digest check, size limit, revision/restore ledger and audit entry); without the text pair it is a label-only change that leaves the body and `memory.sha256` unchanged. `expected_sha256` covers the body only, not the labels. Unsupplied labels and `metadata` are kept; `tags` replaces the list. `old_text` matching zero or several times, half a text pair or nothing to change is a 422, a stale digest a `shared_memory_conflict`; the result carries `replacements` (1 or 0). The module-gated families stay listed while their module is off and answer `status:"disabled"` from their list/probe tool, so an agent can tell "off" from "empty". Coordinator filesystem helpers (`fs_*`) remain operator-only and are neither exposed nor dispatchable to host callers. Tool names use underscores to satisfy `^[a-zA-Z0-9_-]+$`.
+- `POST /mcp` — the JSON-RPC 2.0 transport itself (single call or batch).
+  - The host passes the same decision as on `/auth` before dispatch; refusals are 401 `ip_mismatch` / `reverse_dns_failed` / `host_expired` and, for an insecure host without an open window or an unexpired MCP session token, 423 `insecure_window_closed` ([Security](SECURITY.md)).
+  - Methods include `initialize`, `tools/list`, `tools/call`, and resource operations; dotted/snake_case method aliases are not accepted.
+  - `initialize` returns server-wide instructions requiring clients to inspect deferred catalogs rather than infer tool absence and to probe secrets capability through read-only `secret_list`.
+  - Skill reads honor `X-Engine`; host `skill_store`/`skill_delete` mutate only shared authored Skills and reject managed/source-owned rows.
+  - Resource methods are `resources/templates/list`, `resources/list`, `resources/read`, `resources/create`, `resources/update` and `resources/delete`; the removed aliases were the dotted and snake_case forms (`tools.call`, `call_tool`, ...).
+  - `tools/call` arguments are checked against the tool's advertised `inputSchema`; a refusal is an `isError` text result `Invalid params: '<field>' …`.
+  - `MCP_SCHEMA_ENFORCE` (env, default off) decides how strictly: off, only the checks older than the full validator refuse and every stricter violation of a call is logged, once per process per tool, field and keyword (tool, field, keyword, value type; never the value), and accepted; on, every advertised keyword refuses.
+  - An optional field sent as `null` counts as absent unless its type includes `null` ([MCP](MCP.md)).
+  - MCP domain failures retain `isError:true`, JSON text `{error:{message,code,type,...safe_details}}` and matching `structuredContent`.
+  - An unexpected exception answers `code: server_error` with a fixed message and `request_id` (the response's `X-Request-Id`); its text goes only to the API log, under the same id.
+  - `skill_store` creates, fully replaces or revives a shared `engine:null` manifest from `{slug, manifest, display_name?, description?, files?}`; `files` (relative path → UTF-8 text, wrapper-safe paths without control characters or whitespace around a segment, ≤256 files, ≤512 KiB each, ≤4 MiB together) replaces the support-file set in `skill_files` (`{}` clears it, omitted keeps it), sets `bundle_sha256` over `SKILL.md` plus the files, and makes them readable as `skill://{slug}/<path>` and part of the native Skill bundle; the result's `sha256` is then the bundle digest beside `manifest_sha256`.
+  - `skill_delete` soft-deletes by slug; both are last-writer-wins and attributed to the host.
+  - The managed `skill-manager` Skill documents the retrieve-before/write/verify-after flow.
+- Streamable HTTP MCP endpoint (`/mcp`, protocol `2025-03-26`) authenticates in `resolveHost()` (`api/src/routes/mcp/index.ts`): the presented credential is first checked as a short-lived MCP session token (`McpSessionService.verify`) and otherwise resolved as a host API key (`app.resolveHostFromKey`), after which non-`active` hosts are rejected.
+  - A session token row names only its host, so every host API-key rotation (admin re-register and CLI/host registration, owner and SQL paths) deletes that host's MCP session tokens in the same transition that fences its bridges and relays; the re-rendered managed config carries a freshly minted token.
+  - It advertises host-safe `memory_*`, `shared_memory_*`, `skill_list`, `skill_retrieve`, `skill_store`, `skill_delete`, `resource_*`, `project_*` (including the board's `project_board_list` / `project_card_*`), `secret_*`, `git_*`, and `transfer_*` tools; `docs/MCP.md` is the per-tool catalog.
+  - `skill_list` accepts optional `query` (case-insensitive substring over slug, display name, description) and `compact: true` (only `slug`, `display_name`, `sha256`, `allow_implicit_invocation`, `uri` per entry); no arguments keeps the full listing.
+  - `shared_memory_replace` (`slug` and `expected_sha256` required; optional `old_text` + `new_text` as a pair, `new_text` may be empty; optional `title`, `summary`, `tags`) applies one exact, unique text replacement and/or new labels server-side and persists it through the `shared_memory_write` path (same owner command, digest check, size limit, revision/restore ledger and audit entry); without the text pair it is a label-only change that leaves the body and `memory.sha256` unchanged. `expected_sha256` covers the body only, not the labels. Unsupplied labels and `metadata` are kept; `tags` replaces the list.
+  - `old_text` matching zero or several times, half a text pair or nothing to change is a 422, a stale digest a `shared_memory_conflict`; the result carries `replacements` (1 or 0).
+  - The module-gated families stay listed while their module is off and answer `status:"disabled"` from their list/probe tool, so an agent can tell "off" from "empty".
+  - Coordinator filesystem helpers (`fs_*`) remain operator-only and are neither exposed nor dispatchable to host callers. Tool names use underscores to satisfy `^[a-zA-Z0-9_-]+$`.
   - MCP resources: `resources/templates/list` returns templates `memory_by_id` (`uriTemplate: memory://{id}`), `memory_store` (`uriTemplate: memory://{scope}:{name}`), `skill_manifest` (`uriTemplate: skill://{slug}`), `skill_file` (`uriTemplate: skill://{slug}/{path}`), and `shared_memory` (`uriTemplate: shared://{slug}`); when the Projects module is enabled it also returns `project_bootstrap` (`uriTemplate: project://{slug}`). `resources/list` enumerates recent memories for the calling host (up to 20), the 50 most recently updated shared memories as `shared://{slug}` markdown resources, canonical Skills as `skill://{slug}` markdown resources, up to 128 support files per source-owned skill as `skill://{slug}/{path}`, and, when enabled, active shared projects as `project://{slug}` resources. A manifest with `disable-model-invocation: true` is described as `[Explicit user invocation only]`; this policy is not silently widened by import. `resources/read` fetches a single memory as `text/plain` when given `uri=memory://{id}`, a shared memory body as `text/markdown` when given `uri=shared://{slug}`, a Skill manifest as `text/markdown` when given `uri=skill://{slug}`, an exact support file when given `uri=skill://{slug}/{path}`, or a project bootstrap JSON document when given `uri=project://{slug}`. Bundled manifests receive a read-time note pointing relative references at the MCP file URI and warning that bundled scripts are reference text, not execution authority. `resources/create`/`update`/`delete` accept `shared://{slug}` as well, though that path carries only text. Existing shared documents require a complete offset-zero read with one stable digest and `expected_sha256` before either whole-body resource replacement, while delete is reserved for a wholly invalid or superseded record. `shared_memory_write` remains the full-fidelity surface and the only one that records an engine. CoCo coordination state still lives only in project resources.
-- `GET /versions` — version snapshot (no auth; `503 api_disabled` while the `api_disabled` flag is set). Optional query `engine` or `X-Engine` selects Codex, Claude, Grok, or Kimi (Codex by default); invalid or conflicting hints return `422`. The envelope `data` is the selected engine's `VersionSnapshot` of `api/src/services/version-snapshot.ts`, as codified in `versions.schema.json`. Keys: `client_version`, `client_version_override`, `client_version_enforce_exact`, `client_version_fetched_at`, `wrapper_version`, `wrapper_sha256`, `wrapper_url`, `runner_state`, `api_disabled`, `auto_update_enabled`, `cdx_silent`, `clx_silent`, `cgx_silent`, `agent_messaging_enabled`, `fleet_disabled_engines`, `installation_id`, `engine`, `api_version`, `min_api`. `api_version` and `min_api` are integers: the communicator API level this server speaks and its effective minimum (see [Communicator API level](#communicator-api-level)); older clients ignore them. `fleet_disabled_engines` lists the engines switched off fleet-wide (see [Engine master switches](#engine-master-switches)). Claude client targets never inherit legacy unsuffixed Codex version rows; absent Claude policy yields `client_version:null` until a Claude target is configured. Wrapper metadata comes from the v2 `BinaryRegistry` (canonical platform `linux-amd64` under `storage/wrapper/v2/bin/cxx/linux-amd64/v<version>/cxx`); clients cannot publish. The fleet target has an internal minimum floor of `0.125.0`; `client_version_enforce_exact=true` means an admin pinned an above-floor version that wrappers should match exactly, while `false` means the target is floor-only and wrappers must not downgrade to meet it. `auto_update_enabled` is the fleet default on this public endpoint (on while unset); host-authenticated auth, sync, and cron responses apply the host override (`null` inherits, `0` disables, `1` enables). It controls background binary updates for all four engines; cxx 0.8.2 launches never install inline. `client_version_fetched_at` is when the upstream release metadata behind an aliased (`latest`/`auto`) target was last fetched, or `null` when the target is an explicit pin that never consults that cache; the cache has a one-hour TTL and, when an upstream fetch fails, the expired value keeps being served rather than breaking updates — so an old `client_version_fetched_at` is the signal that the fleet is being handed a stale target. The response is the usual `{status:"ok", data:{...}}` envelope.
+- `GET /versions` — version snapshot (no auth; `503 api_disabled` while the `api_disabled` flag is set). Keys: `client_version`, `client_version_override`, `client_version_enforce_exact`, `client_version_fetched_at`, `wrapper_version`, `wrapper_sha256`, `wrapper_url`, `runner_state`, `api_disabled`, `auto_update_enabled`, `cdx_silent`, `clx_silent`, `cgx_silent`, `agent_messaging_enabled`, `fleet_disabled_engines`, `installation_id`, `engine`, `api_version`, `min_api`.
+  - Optional query `engine` or `X-Engine` selects Codex, Claude, Grok, or Kimi (Codex by default); invalid or conflicting hints return `422`.
+  - The envelope `data` is the selected engine's `VersionSnapshot` of `api/src/services/version-snapshot.ts`, as codified in `versions.schema.json`.
+  - `api_version` and `min_api` are integers: the communicator API level this server speaks and its effective minimum (see [Communicator API level](#communicator-api-level)); older clients ignore them.
+  - `fleet_disabled_engines` lists the engines switched off fleet-wide (see [Engine master switches](#engine-master-switches)).
+  - Claude client targets never inherit legacy unsuffixed Codex version rows; absent Claude policy yields `client_version:null` until a Claude target is configured.
+  - Wrapper metadata comes from the v2 `BinaryRegistry` (canonical platform `linux-amd64` under `storage/wrapper/v2/bin/cxx/linux-amd64/v<version>/cxx`); clients cannot publish.
+  - The fleet target has an internal minimum floor of `0.125.0`; `client_version_enforce_exact=true` means an admin pinned an above-floor version that wrappers should match exactly, while `false` means the target is floor-only and wrappers must not downgrade to meet it.
+  - `auto_update_enabled` is the fleet default on this public endpoint (on while unset); host-authenticated auth, sync, and cron responses apply the host override (`null` inherits, `0` disables, `1` enables).
+  - It controls background binary updates for all four engines; launches never install inline.
+  - `client_version_fetched_at` is when the upstream release metadata behind an aliased (`latest`/`auto`) target was last fetched, or `null` when the target is an explicit pin that never consults that cache; the cache has a one-hour TTL and, when an upstream fetch fails, the expired value keeps being served rather than breaking updates — so an old `client_version_fetched_at` is the signal that the fleet is being handed a stale target. The response is the usual `{status:"ok", data:{...}}` envelope.
 - `GET /healthz` — unauthenticated liveness probe: `{ok:true, ts}`.
-- `GET /readyz` — unauthenticated derived readiness probe; returns 503 until migrations, runner, encrypted signer, complete version-specific wrapper matrix (five platforms from CXX 0.9.188), and Public Base URL checks pass. `/healthz` remains liveness-only.
+- `GET /readyz` — unauthenticated derived readiness probe; returns 503 until migrations, runner, encrypted signer, complete version-specific wrapper matrix (five platforms: linux and darwin on amd64 and arm64, freebsd-amd64), and Public Base URL checks pass. `/healthz` remains liveness-only.
 - `GET /admin/setup/status` — public only before the first admin exists, then session-gated; returns secret-free readiness (the `database` check is a live `SELECT 1`; when it fails every other database read is skipped and reported instead of 500ing), `configured_engines`, `default_engines` (the wizard's engine answer when non-empty, else `configured_engines`; drives the `auth_<engine>` next actions), verified canonical-auth presence (`canonical_auth.<engine>`: the engine's pool, i.e. a verified accountless head or a verified payload on any enabled provider account — the same view as `GET /admin/runner`), host/sync counts, warnings (one per record limit that is at least 70 % used, naming the table and what to delete; also the non-critical check `capacity`, which never affects `setup_complete` or `/readyz`), and next actions (`auth_<engine>`…, `fleet_defaults` — complete once a Codex `client_config_documents` row exists, links `/admin/setup?step=defaults` — then `first_host`, `first_sync`, and `server_cleanup` — complete while automatic server cleanup is on, links `/admin/settings?group=retention`).
 - `POST /admin/setup/owner` — serialized one-time empty-install claim; creates a fixed active owner and returns an authenticated session cookie. Later claims return `409 first_owner_claimed`.
 - `GET /admin/setup/wizard` — first-run wizard progress (`completed_at`, `dismissed_at`, `last_step`, `engines`); same visibility rule as `/admin/setup/status`, and mirrored there as `wizard`.
@@ -1221,7 +1313,7 @@ Auth verification worker: when `AUTH_RUNNER_URL` is configured, the API starts a
 - `GET /install/{token}` — credential-free preflight launcher for a pre-registered host's single-use installer; it consumes nothing. Every token/host gate below runs (errors as for the claim), then it returns a small POSIX script without the API key that checks `python3`, `curl`, and a writable bin root (or `sudo -n`). On macOS it also refuses the Xcode Command Line Tools `python3` stub (without running it) and a `python3` that does not start, and a Rosetta-translated shell on Apple Silicon selects the `darwin-arm64` build. A Claude assignment on pfSense or other FreeBSD is refused with "Claude Code is not available on pfSense|FreeBSD". A failed check prints the fix, states that the installer was not consumed, and exits 1 without contacting the server again, so the same command can simply be re-run. Once the checks pass it claims the installer with `POST` to the URL it was fetched from (`curl -fsSL -X POST`, honouring `CODEX_INSTALL_CURL_INSECURE`), writes the result to a `mktemp` file (0600, removed on exit), runs it with `sh`, and exits with its status.
 - `POST /install/{token}` — claims the single-use installer: re-runs every gate, atomically marks the token used (`WHERE used_at IS NULL`, so concurrent claims serve one script), logs `install.v2.token.consume`, and emits the full installer script. Tokens minted via `/admin/hosts/register` or `/admin/hosts/{id}/installer` (one pending token per host; issuing a new one deletes prior pending tokens), expire after a TTL fixed at 1800s in the API (no env knob), and embed the resolved public base URL (from token metadata, `PUBLIC_BASE_URL`, or trusted forwarded Host/proto) plus the API key/FQDN into the selected installer mode. Registering an existing FQDN rotates the API key; the host-detail mint endpoint reuses the current encrypted key. The installer fetches all enabled configs first and requires identical common version/SHA metadata, installs one `cxx`, and atomically replaces legacy regular wrappers with relative `cdx`/`clx` aliases for enabled engines. Claude-capable modes preflight Node.js/npm: supported package managers provide Node, a pinned Corepack npm 10.9.2 shim is preferred when npm is absent, and the OS npm package is the fallback. Before printing its header it preflights `python3`, `curl`, and a writable bin root (or `sudo -n`), printing one failure line with the fix for each and exiting 1. It invokes the host-wide `cxx cron install` and `cxx cron run --minimal` paths exactly once each, then runs one non-fatal `cdx`/`clx --allow-concurrent-sync sync </dev/null` per enabled engine (bounded by `timeout 60` when available; a failure is a warning with the retry command, never `INCOMPLETE`). It prints `READY` only after `cxx`, every requested CLI, and cron setup verify; otherwise it prints `INCOMPLETE`, names direct retry commands (`cdx cron install` / `cdx cron run`, `clx` on Claude-only hosts), and exits non-zero. It never auto-launches an interactive engine. For hosts with `curl_insecure=true`, internal downloads default to `curl -k`; the copied command also includes `curl -k` plus `CODEX_INSTALL_CURL_INSECURE=1`. Consuming a token (the `POST`) publishes `host.updated` (`{id, fqdn, engine}`). Claiming never changes the host's IP binding (`ip4`/`ip6`): releasing it stays an operator action (`POST /admin/hosts/{id}/release-ip-binding`). When the binding would refuse a host request from the claiming address — by the same rule `401 ip_mismatch` enforces: something is bound, the address is not the bound one of its family, roaming is off, no insecure window is open and the address is outside `AUTH_RUNNER_BYPASS_SUBNETS` — the script embeds only that address and its family, never the bound ones, and prints an `IP binding` warning after its header and again under `READY`/`INCOMPLETE`: the address the server saw and both remedies, **Release IP binding** for a host that moved and roaming (**Allow IP changes**) for a source address that changes by design. The server logs the claim with host id, FQDN, seen and bound addresses (`installer claimed from an address the host IP binding refuses`). Without a refusal the script is unchanged. The `GET` launcher carries no such warning. On both methods, used/expired/missing tokens and build failures return HTTP 200 with `X-Installer-Error: <code>` (`installer_not_found`, `installer_used`, `installer_expired`, `installer_host_missing`, `installer_base_url_invalid`, `installer_build_failed`) and a script that prints the message to stderr and exits 1, so `curl -fsSL … | sh` shows it instead of piping an empty body.
   The per-user `cxx-agent` background worker is installed by `cxx cron run`
-  itself, not by a separate installer call, and from cxx 0.9.82 only on a
+  itself, not by a separate installer call, and only on a
   persistent host; elsewhere an existing unit is disabled, stopped and removed.
   Where it runs it remains present with messaging disabled and, on
   Claude-capable hosts, uploads changed native auth generations written by
@@ -1233,7 +1325,7 @@ Auth verification worker: when `AUTH_RUNNER_URL` is configured, the API starts a
 
 ## Admin (admin session cookie)
 
-The Model defaults tab of the Engines page (`/admin/engines#defaults`, formerly the Quick Settings page, whose URL now redirects) reuses `GET/POST /admin/model-defaults/{engine}` for immediate saves. Model choices and effort segments come from the returned catalog; selecting a model submits its `default_effort` together with the model, including `null` for models without effort control. Grok also offers context-window buttons from `context_windows`, preserving the chosen size across model and effort changes. The per-engine tabs keep explicit Save controls. Both surfaces edit the same fleet defaults and receive existing settings invalidations.
+The Model defaults tab of the Engines page (`/admin/engines#defaults`; the retired Quick Settings URL redirects there) reuses `GET/POST /admin/model-defaults/{engine}` for immediate saves. Model choices and effort segments come from the returned catalog; selecting a model submits its `default_effort` together with the model, including `null` for models without effort control. Grok also offers context-window buttons from `context_windows`, preserving the chosen size across model and effort changes. The per-engine tabs keep explicit Save controls. Both surfaces edit the same fleet defaults and receive existing settings invalidations.
 
 - Numeric JSON IDs and counts validated by typed integer schemas must fit the JavaScript safe integer range (−9007199254740991 to 9007199254740991). Decimal strings on endpoints with a string-based integer contract keep their existing format. Existing GUID text and timestamp inputs retain their historical grammar, including optional seconds and compact numeric offsets where offsets were accepted.
 - Admin URLs that are both Svelte routes and JSON endpoints return the SPA shell when a browser explicitly prefers `text/html` with positive quality. Responses vary on `Accept`; generic wildcards and HTML with quality zero keep the JSON contract. API clients should send `Accept: application/json` to receive JSON from colliding paths such as `/admin/hosts`, `/admin/projects`, project detail slugs and their `notes` / `todos` / `files` / `feedback` tabs, and `/admin/users`.
@@ -1267,7 +1359,7 @@ The dedicated WebSocket endpoints run their existing admission checks for both G
 - `GET /admin/account/passkeys` — dedicated authenticated account passkeys page (HTML shell route inside the admin dashboard). The navbar brand/account menu links here for personal passkey registration, rename, and removal.
 - `POST /admin/auth/password/request` — public recovery request. Body accepts `{username}` or `{email}`; the response is uniform and does not wait for the mail, to prevent account discovery. Matching active accounts receive a one-hour, single-use link to `/admin/password/reset`, with at most 3 open links per user.
 - `POST /admin/auth/password/reset` — consumes `{token, new_password, confirm_password}`, enforces password policy, rotates the password hash, expires the user's sessions and other reset tokens, and removes that user's passkeys so password login is available after recovery.
-- `GET /admin/passkeys` — list the authenticated admin user’s registered passkeys (`id`, `name`, `transports`, `created_at`, `last_used_at`). Used by the `/admin/account/passkeys` page; this is no longer presented inside the Users panel.
+- `GET /admin/passkeys` — list the authenticated admin user’s registered passkeys (`id`, `name`, `transports`, `created_at`, `last_used_at`). Used by the `/admin/account/passkeys` page.
 - `POST /admin/passkeys/{id}/name` — rename one of the authenticated admin user’s passkeys. Body `{name}`.
 - `DELETE /admin/passkeys/{id}` — delete one of the authenticated admin user’s passkeys.
 - `GET /admin/users` — list admin users (id, name, username, email, access_level, active, last_login_at, timestamps).
@@ -1305,7 +1397,7 @@ The dedicated WebSocket endpoints run their existing admission checks for both G
 - `GET /admin/insecure-approval` — returns `{ enabled: bool }` for the insecure-host approval gate (`/admin/settings`).
 - `POST /admin/insecure-approval` — enable/disable insecure-host approval gate (`enabled` boolean).
 - `GET /admin/insecure-approvals/pending` — list unresolved insecure approval requests for the admin queue. Returns `requests[]` with `id`, `host_id`, `fqdn`, `request_ip` (the caller's address, refreshed on each poll), `requested_at`, `updated_at` (the heartbeat: stamped every time the waiting host re-polls), `status`, `expires_at` (`requested_at` + 5 minutes, when the server auto-denies it), and `live` (`true` once the host polled again after asking — someone is parked on the approval box; one-shot headless calls stay `false`). Stale requests are retired before listing and every 10 seconds by the insecure worker, each publishing `insecure.denied` with a `reason`: `timeout` (five minutes unanswered; status `denied`, starts the 60-second deny cooldown), `abandoned` (no poll for 30 seconds; status `expired`, no cooldown), or `superseded` (host deleted, made secure, or already inside an open window; status `expired`). A polling host whose pending request was abandoned gets a fresh request instead of a cooldown, and the first re-poll of a new request publishes `insecure.requested` with `live: true`.
-- Unattended traffic never opens an approval: `POST /auth/sessions/heartbeat` (a running session's lease timer) and any gated `/auth`, `/auth/sessions`, `/sync/status` or `/sync/bootstrap` request carrying `X-Cxx-Unattended: 1` (a communicator's scheduled resync, cxx ≥ 0.9.167; the header is forwarded over the communicator connection) are admitted while the host's window, a matching domain allow or the fleet window is open — sliding the window like any other call — and otherwise get `423 insecure_pending` with no request inserted and no waiter interest recorded. Before, a background resync stuck on an error retried every minute and raised a new live approval popup and companion push each time.
+- Unattended traffic never opens an approval: `POST /auth/sessions/heartbeat` (a running session's lease timer) and any gated `/auth`, `/auth/sessions`, `/sync/status` or `/sync/bootstrap` request carrying `X-Cxx-Unattended: 1` (a communicator's scheduled resync; the header is forwarded over the communicator connection) are admitted while the host's window, a matching domain allow or the fleet window is open — sliding the window like any other call — and otherwise get `423 insecure_pending` with no request inserted and no waiter interest recorded. Before, a background resync stuck on an error retried every minute and raised a new live approval popup and companion push each time.
 - Admin clients open the approval modal for every new live, unexpired, unresolved pending request ID, via websocket-triggered refetch or polling. Requests with `live: false` remain visible in management mode but do not trigger popups; resolved rows in cached reads are also excluded. After a displayed queue drains, the modal closes in triage and management modes once resolution feedback finishes; an empty manually opened management panel stays open. Failed or in-flight queue reads do not close the modal.
 - `POST /admin/insecure-approvals/{id}/allow-domain` — approve a pending insecure-host request and add or update a domain auto-allow rule (auto-opens matching subdomains while the rule is active). Body: optional `domain` (defaults to the host's parent domain and must be a proper suffix of the host FQDN, else `422`), optional `duration_minutes` (`0..480`, default 480 — the host's stored window is not consulted), optional `permanent` (stores `enabled_until: null`, a rule that never lapses; `window_minutes` still sets how long each matched host's own window stays open, and `disable-all` still clears it). Pending requests older than five minutes are auto-denied before approval. Because the gate admits every host under the domain from that moment, every other pending request the rule covers is approved and its window opened in the same call, using the same suffix rule the gate uses; the response returns `cleared_request_ids` alongside `request`, `host`, and `domain`.
 - `POST /admin/insecure-approvals/{id}/approve` — approve a pending insecure-host request and open the host window. Pending requests older than five minutes are auto-denied before approval. Optional body `duration_minutes` (`0..480`); when omitted the grant is 480 minutes rather than the host's stored sliding window, and whichever length is granted is written back as the host's `insecure_window_minutes` so the next request does not collapse it to ten.
@@ -1315,7 +1407,15 @@ The dedicated WebSocket endpoints run their existing admission checks for both G
 - `POST /admin/hosts/{id}/release-ip-binding` — clear the stored `ip4` and `ip6` bindings for a controlled network move while retaining the host's secure and roaming settings. The next valid host-authenticated request establishes the replacement binding. The release records the prior addresses in the admin audit trail. On a secure, non-roaming host the first request after release binds only its own family; the other family is then refused until roaming (or an insecure window) lets it bind. A host-key request refused by the binding gets `401 ip_mismatch` with `ip_family` (`ipv4`|`ipv6`) naming the refused request's own family and `seen_ip`, the source address the server saw (a host behind NAT or on a floating cluster address cannot see it itself); the body never names the bound addresses. The server log records each refusal with host id, FQDN, seen address and both bound addresses (`host request refused: source address does not match the bound IP`). A host whose source address changes by design — a Pacemaker/keepalived VIP that becomes the source address of whichever node holds it, or a NAT pool — needs roaming (`POST /admin/hosts/{id}/roaming`), not repeated releases.
 - `POST /admin/hosts/{id}/reverse-dns` — set per-host reverse DNS enforcement (`mode`: `global` | `enabled` | `disabled`).
 - `POST /admin/hosts/{id}/curl-insecure` — toggle TLS verification bypass for host sync (`allow` boolean). Future signed wrapper configs carry `allow_insecure: true`.
-- `POST /admin/hosts/{id}/model` — set per-host model overrides. Body: `{model_override: string|null, reasoning_effort_override: string|null, claude_model_override: string|null, grok_model_override?: string|null, grok_reasoning_effort_override?: string|null}`. Null/empty values mean “Standard (global)”; Codex changes apply to the baked per-host `cdx` wrapper, Claude changes to the baked per-host `clx` wrapper, and Grok changes to the baked per-host `cgx` wrapper. `model_override` is strict-allowlisted to `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, and `gpt-5.6-luna`. GPT-6.1 Sol (default effort `low`), Astra, both older Sols and Terra accept `low|medium|high|xhigh|max|ultra`; both Lunas stop at `max`. GPT-5.5 is deprecated and no longer offered; stored selections migrate to `gpt-6.1-sol`, preserving a valid effort (otherwise `low`). The fleet default is `gpt-6-astra` with `low` reasoning (operator decision 2026-10-28). Stored retired Codex IDs preserve compatible effort or use the successor's native default. Current documented replacements are `gpt-5.4` → `gpt-6-sol` and `gpt-5.4-mini` → `gpt-6-luna`; older known IDs without a named successor retain the Astra fallback. Already migrated Astra selections and unknown custom-provider IDs are not reinterpreted.
+- `POST /admin/hosts/{id}/model` — set per-host model overrides.
+  - Body: `{model_override: string|null, reasoning_effort_override: string|null, claude_model_override: string|null, grok_model_override?: string|null, grok_reasoning_effort_override?: string|null}`.
+  - Null/empty values mean “Standard (global)”; Codex changes apply to the baked per-host `cdx` wrapper, Claude changes to the baked per-host `clx` wrapper, and Grok changes to the baked per-host `cgx` wrapper.
+  - `model_override` is strict-allowlisted to `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, and `gpt-5.6-luna`.
+  - GPT-6.1 Sol (default effort `low`), Astra, both older Sols and Terra accept `low|medium|high|xhigh|max|ultra`; both Lunas stop at `max`.
+  - GPT-5.5 is not offered; stored selections migrate to `gpt-6.1-sol`, preserving a valid effort (otherwise `low`). The fleet default is `gpt-6-astra` with `low` reasoning.
+  - Stored retired Codex IDs preserve compatible effort or use the successor's native default.
+  - Current documented replacements are `gpt-5.4` → `gpt-6-sol` and `gpt-5.4-mini` → `gpt-6-luna`; older known IDs without a named successor retain the Astra fallback.
+  - Already migrated Astra selections and unknown custom-provider IDs are not reinterpreted.
 - `POST /admin/hosts/{id}/codex-version` — set per-host Codex CLI version override. Body: `{selection: "global"|"<x.y.z>"}` (or `client_version_override` as a string/null). `global` clears the override and uses the fleet policy; explicit versions below the internal minimum `0.125.0` are coerced upward to `0.125.0`. A host override is served to that host as `client_version_override` with `client_version_enforce_exact=true`, so the wrapper matches it exactly rather than treating it as a floor. `fleet` and `default` are accepted as synonyms of `global`.
 - `POST /admin/hosts/{id}/claude-version` — set per-host Claude Code CLI version override. Body: `{selection: "global"|"<x.y.z>"}` (or `claude_client_version_override` as a string/null). `global` clears the override and uses the fleet Claude policy. Explicit versions must be semantic (`x.y.z`); responses include the normalized override and effective version. As with the Codex equivalent, a host override is served to that host as `client_version_override` with `client_version_enforce_exact=true`. `fleet` and `default` are accepted as synonyms of `global`.
 - `GET /admin/hosts/{id}/agents-extra` — read the host's optional extra agent instructions (`hosts.read`). Returns `{host_id, fqdn, content, size_bytes, sha256, max_bytes}`; `content` and `sha256` are `null` and `size_bytes` is `0` when none are set. `max_bytes` is the server cap (32768 UTF-8 bytes). The text is deliberately not part of `GET /admin/hosts` or the host detail payload.
@@ -1336,7 +1436,11 @@ The dedicated WebSocket endpoints run their existing admission checks for both G
 - `PATCH /admin/openai/keys/{id}` — edit a key's name and routing. Body: `{name?, backend_engine?, source?, fallback?}`; see [Exposed API routing](#exposed-api-routing-any-to-any).
 - `POST /admin/openai/keys/{id}/toggle` — enable or disable an OpenAI API key. Body: `{active: bool}`.
 - `DELETE /admin/openai/keys/{id}` — delete an OpenAI API key.
-- `GET /admin/model-defaults/{engine}` — read the fleet CLI model defaults for `codex`, `claude`, `grok`, or `kimi`. Returns `{status:"ok", engine, model, reasoning_effort, catalog:[{model, persistent_efforts, default_effort, min_cli_version?, live_catalog_required?}]}`; the catalog is the authoritative model-dependent selector contract (derived from the fleet model registry, `docs/model-registry.md`; `live_catalog_required: true` marks an unverified id such as `gpt-6.1-luna` that launchpads offer only where the host's native catalog lists it), and `min_cli_version` (Codex Terra; Claude Fable 5.1, Opus 5.5, Sonnet 5.5, Haiku 5.5) is the documented native CLI floor. GET is read-only: if no engine config row exists it reports the effective catalog default (Codex Astra/low, Claude Sonnet 5/high, or Grok `grok-4.7`/high) without creating a row. Codex model defaults are GPT-6 Sol/GPT-6 Luna/GPT-5.6 Terra/GPT-5.6 Luna `medium` and Astra/GPT-6.1 Sol/GPT-6.1 Terra/GPT-5.6 Sol `low` (the retired Spark model is no longer in the catalog); its accepted effort sets match the per-host contract above. Grok's catalog is `grok-4.7`, `grok-4.7-build-fast`, and `grok-4.6` (`low`/`medium`/`high`/`xhigh`) plus `grok-4.5` (`low`/`medium`/`high`), all defaulting to `high`.
+- `GET /admin/model-defaults/{engine}` — read the fleet CLI model defaults for `codex`, `claude`, `grok`, or `kimi`.
+  - Returns `{status:"ok", engine, model, reasoning_effort, catalog:[{model, persistent_efforts, default_effort, min_cli_version?, live_catalog_required?}]}`; the catalog is the authoritative model-dependent selector contract (derived from the fleet model registry, `docs/model-registry.md`; `live_catalog_required: true` marks an unverified id such as `gpt-6.1-luna` that launchpads offer only where the host's native catalog lists it), and `min_cli_version` (Codex Terra; Claude Fable 5.1, Opus 5.5, Sonnet 5.5, Haiku 5.5) is the documented native CLI floor.
+  - GET is read-only: if no engine config row exists it reports the effective catalog default (Codex Astra/low, Claude Sonnet 5/high, or Grok `grok-4.7`/high) without creating a row.
+  - Codex model defaults are GPT-6 Sol/GPT-6 Luna/GPT-5.6 Terra/GPT-5.6 Luna `medium` and Astra/GPT-6.1 Sol/GPT-6.1 Terra/GPT-5.6 Sol `low` (the retired Spark model is not in the catalog); its accepted effort sets match the per-host contract above.
+  - Grok's catalog is `grok-4.7`, `grok-4.7-build-fast`, and `grok-4.6` (`low`/`medium`/`high`/`xhigh`) plus `grok-4.5` (`low`/`medium`/`high`), all defaulting to `high`.
 - For Grok only, the model-defaults response also includes `context_window` and each catalog entry adds `context_windows: [256000, 500000]` and `default_context_window: 256000`. POST additionally accepts `context_window?: number|null`: omission preserves the saved window (256000 on a new config), `null` resets to the catalog default, and other values return HTTP 422. The canonical structured setting renders as `[model."<effective-model>"].context_window` in native Grok TOML, including when a host overrides the model. Model/effort-only callers remain compatible; Codex and Claude reject this field. The selected window is included in the `admin.model_defaults` audit event.
 - `POST /admin/model-defaults/{engine}` — set the fleet CLI defaults. Strict body: `{model: string, reasoning_effort?: string|null}`. Omitted/null effort selects the model's `default_effort`; unsupported engines, models, efforts, or extra fields return HTTP 422 `validation_failed`. Codex persists `model` / `model_reasoning_effort`; Claude stores the abstract fleet `model` / `effortLevel` and renders native `modelSettings[canonicalModel].effortLevel`; older models also receive the compatible top-level key. Claude persistent capabilities are Fable 5/5.1, Opus 5, Opus 4.8, and Sonnet 5 `low|medium|high|xhigh` (default `high`); Opus/Sonnet/Haiku 5.5 have the same set with default `medium`; Opus 4.7 defaults to `xhigh`; Opus/Sonnet 4.6 support `low|medium|high` (default `high`); Opus 4.5 and Haiku 4.5 have no native effort value (`null`, so managed effort keys are removed). This follows the native CLI settings schemas: Codex effort is model-dependent, while Claude Code persists only `low|medium|high|xhigh`; its `max` effort is session-only and is intentionally not offered here.
 - `GET /admin/claude/keys` — list all Claude API keys (engine-filtered). Returns `{status, data: [{id, name, key_prefix, is_active, use_count, last_used_at, expires_at, engine, created_at, updated_at}]}`.
@@ -1367,11 +1471,11 @@ The dedicated WebSocket endpoints run their existing admission checks for both G
 - `GET /admin/response-verbosity` / `POST /admin/response-verbosity` — read/set the fleet-wide response-verbosity dial. Body/response `level` is `0..4` (`0` default, a true no-op: byte-identical to the level being unset). Non-zero levels replace the served `## Default Response Shape` policy text with progressively terser wording (see `api/src/services/agent-response-style.ts`) and, for `clx` hosts, set `outputStyle` in the rendered `settings.json` partial to a matching `verbosity-*` Claude output style — level 0 omits `outputStyle` entirely so a host/user's manually chosen style is left alone. The four `verbosity-*` documents themselves are ordinary `output-style` artifacts (kind `output-style`), seeded once by migration and editable like any other via `GET /admin/claude/{kind}` / `GET /admin/claude/{kind}/{slug}`.
 - `GET /admin/address-form` / `POST /admin/address-form` — read/set the fleet-wide formal/informal address form. Body/response `form` is `informal` (default) or `formal`; stored as the `agent_address_form` setting and rendered by `renderManagedAgentFeatures` as the `## Address Form` policy section (always present, so every host's served document carries it; `GET` fails open to `informal`). Invalid values are rejected with 422.
 - `GET /admin/theme` / `POST /admin/theme` — read/set the stored admin UI theme (`auto` default). The Svelte console renders `auto`/`light`/`dark` as neutral system/light/dark modes; historical `auto-pink`, `bright-pink`, and `dark-pink` values remain accepted for compatibility and are normalized client-side. The selected value also rides along in the `/auth` `versions` block as `admin_theme`, and in every signed wrapper config as `engine_options.admin_theme_hint` (the pink variants switch the cxx terminal palette).
-- `GET /admin/claude-account-dialog` / `POST /admin/claude-account-dialog` — read/set whether clx turns Claude Code's account-move dialog off: `{enabled: boolean}` (422 with `param` when `enabled` is not a boolean). Stored as the `versions` row `claude_skip_account_dialog` (`'1'`/`'0'`); an unset row reads as on. While on, Claude host configs carry `engine_options.claude_skip_account_dialog: true` and clx 0.9.242+ sets `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` in its `--settings` overlay; off omits the key (interface-clx.md, *Account moves*).
+- `GET /admin/claude-account-dialog` / `POST /admin/claude-account-dialog` — read/set whether clx turns Claude Code's account-move dialog off: `{enabled: boolean}` (422 with `param` when `enabled` is not a boolean). Stored as the `versions` row `claude_skip_account_dialog` (`'1'`/`'0'`); an unset row reads as on. While on, Claude host configs carry `engine_options.claude_skip_account_dialog: true` and clx sets `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` in its `--settings` overlay; off omits the key (interface-clx.md, *Account moves*).
 - `GET /admin/claude-auto-compact` / `POST /admin/claude-auto-compact` — read/set the fleet's Claude Code auto-compact choice: `{mode: "auto"|"per_model"|"unmanaged", models: {<model id>: "auto"|<100000-1000000>}}` (`models` only for `per_model`; 422 with `param` on a bad mode, model id or window). An unset or unreadable row reads as `auto`. Baked into Claude host configs as `engine_options.claude_auto_compact` (absent for `unmanaged`); as per-model entries for every offered Claude model; clx puts them into its `--settings` overlay, which outranks user, project and local settings for those models (interface-clx.md, *Auto-compact*).
 - `GET /admin/auto-update` / `POST /admin/auto-update` — read/set the fleet auto-update flag (`enabled` boolean). Per-host `/admin/hosts/{id}/auto-update` overrides win over it. An unset flag reads as on, here and in every other reader (`fleetAutoUpdateEnabled` in `api/src/services/settings.ts`): the signed config's `wrapper.auto_update`, `/auth`, `/versions`, `/sync/*` and `/cron/check` `auto_update_enabled`, and the dashboard. A stored off turns off both binary updates and the nightly maintenance line on hosts without an override.
 - `GET /admin/authorization` / `POST /admin/authorization` — read/set how the capability matrix is enforced. Body `{mode: "compatible"|"strict"}`. The GET returns `{mode, updated_at, would_deny}`, where `would_deny` lists the distinct `{role, capability, route, first_seen, last_seen}` triples this installation served under `compatible` that `strict` would refuse — the answer to "what breaks if I switch", drawn from the fleet's own traffic over the last 30 days. Requires `security.manage_authorization`, which is enforced under **both** modes: `compatible` grants `settings.manage` to every role, so a posture any account could change would not be one. Migration `0022` sets `compatible` on installations that already had users and `strict` on fresh ones; see [ADMIN.md](ADMIN.md#roles--capabilities).
-- `GET /admin/prune-policy` — `{inactivity_window_days}` (`settings.read`; default 30, clamped 0..60). Replaces the Settings page's former read of `/admin/overview`.
+- `GET /admin/prune-policy` — `{inactivity_window_days}` (`settings.read`; default 30, clamped 0..60).
 - `GET /admin/settings/host-overrides` — `settings.read`; counts of hosts that override a fleet setting: `{auto_update, reverse_dns, rtk:{<engine>:n}, session_housekeeping:{<engine>:n}}`. Counts only, no host detail; rows of removed hosts are ignored. Backs the "N hosts override" badges on Settings.
 - `POST /admin/prune-policy` — set host inactivity pruning window. Body `{inactivity_days: 0..60}`.
 - `POST /admin/codex-version` — set the fleet Codex CLI version policy. Body: `{selection: "latest"|"<x.y.z>"}`. `latest` stores `client_version_codex=latest`, clears the exact lock and resolves through the GitHub release cache; explicit versions below the internal minimum `0.125.0` are coerced upward to `0.125.0`. Exact downgrade behavior only applies when `client_version_enforce_exact=true` (that is, the fleet pin is above the floor).
@@ -1401,7 +1505,13 @@ The dedicated WebSocket endpoints run their existing admission checks for both G
 - `POST /admin/config/render` — validate and render a `settings` payload into TOML without persisting it. Returns `content`, `sha256`, `size_bytes`, normalized `settings` and separate profile previews. Unknown, removed or invalid authored feature values receive HTTP 422 with a field path before normalization can discard them; explicit supported legacy aliases migrate to canonical fields.
 - `POST /admin/config/store` — persist validated canonical Codex configuration built from `settings`. Optional `expected_revision` atomically guards the full saved document (see below). Optional `sha256` retains its legacy saved-content check. Returns `status:ok`, `change` (`created` | `updated` | `unchanged`), `revision`, `sha256`, `updated_at`, `size_bytes`, `content`, and normalized `settings`.
 
-All four Engines editors accept engine-specific `settings.native_settings`, with server validation/preview and exact ownership on host sync. Field floors and the reviewed native versions live in `api/src/services/native-config-support.ts` and the engine interfaces; the runner image pins its CLIs in `runner/Dockerfile`. Codex additions conditionally require their actual introduction version, including profile-only values and explicit false. The provider/MITM fields follow native consumer semantics: first-party OpenAI catalog routing uses an HTTPS host allowlist, supported GCP fields remain host-local credential references, inert built-in overrides and invalid operation/signing/body-substitution combinations receive HTTP 422 naming the field. Existing Codex extensions retain their older floors. Claude settings keep their field-specific floors, including 2.1.305 for `sandbox.allowNestedUserNamespaces` and 2.1.314 for either boolean value of `permissions.blockWritesOutsideWorkingDirectories`. Grok bounded values are rejected before preview/save rather than relying on native clamping. Update/report routes remain usable before a gated sync. See [configuration scopes](NATIVE_CONFIG_SCOPES.md) and the engine interfaces for exact types, version gates and native policy boundaries.
+All four Engines editors accept engine-specific `settings.native_settings`, with server validation/preview and exact ownership on host sync.
+- Field floors and the reviewed native versions live in `api/src/services/native-config-support.ts` and the engine interfaces; the runner image pins its CLIs in `runner/Dockerfile`.
+- Codex additions conditionally require their actual introduction version, including profile-only values and explicit false.
+- The provider/MITM fields follow native consumer semantics: first-party OpenAI catalog routing uses an HTTPS host allowlist, supported GCP fields remain host-local credential references, inert built-in overrides and invalid operation/signing/body-substitution combinations receive HTTP 422 naming the field. Existing Codex extensions retain their older floors.
+- Claude settings keep their field-specific floors, including 2.1.305 for `sandbox.allowNestedUserNamespaces` and 2.1.314 for either boolean value of `permissions.blockWritesOutsideWorkingDirectories`.
+- Grok bounded values are rejected before preview/save rather than relying on native clamping. Update/report routes remain usable before a gated sync.
+- See [configuration scopes](NATIVE_CONFIG_SCOPES.md) and the engine interfaces for exact types, version gates and native policy boundaries.
 
 Migrations 0071/0072/0110/0115/0121/0122 repair confirmed obsolete, invalid or fleet-owned saved settings. Codex 0121 removes only the two newly retired/ignored controls from structured/native roots and profiles. Claude 0122 disables the deprecated Opus 4.8 fast-mode combination while retaining the active model. New authoring receives corrective errors; tolerant historical reads and host rendering use repaired settings. Saved `content`/`sha256` remain historical snapshots until the next normal save.
 
@@ -1654,9 +1764,7 @@ All four engine config GET/store routes share the revision contract: `revision` 
   generation does not keep the old binding alive. An unended successor on the
   same native transcript gets the reconnect grace from its own start (and from
   when the row last changed) to continue a claim or registration explicitly;
-  it no longer keeps the predecessor's exclusion for as long as it is present
-  (2026-11-29, feedback e2b5faec: a successor that never continued it blocked
-  every other agent indefinitely). Kept: claims whose owner reported the
+  it does not keep the predecessor's exclusion merely by being present. Kept: claims whose owner reported the
   outcome `unknown` (released only by the same agent, the sole-agent release or
   an operator). The exact native instance that took a claim, attached to the
   same launch at a newer generation and reporting it in `active_claim_ids`,
@@ -1861,7 +1969,7 @@ All four engine config GET/store routes share the revision contract: `revision` 
 
   `POST /host/agent-sessions/:id/agent-messaging/git/remote` — bridge-authenticated `agent_git_remote`: `{target_host_id, claim_id, common_dir, branch, operation, args}`. Operations are `register|join|list|merge_request|merge_status|release`; `args.worktree_path` is required. Canonical absolute paths, the active originating binding and its remote path/branch claim are checked. `args.target_branch` must equal `branch`. Registration preserves the origin agent/session/generation; later operations cannot use a foreign registration or request. It records coordination only; the agent runs SSH and Git. Cross-host merge grants recheck live claim coverage after judging even if new coordination is disabled.
 
-  Claim-status reads/renewals in cxx 0.9.124 retry transient communicator 502/504 (and transport-unavailable 503) twice with bounded backoff. Explicit API-disable, authorization errors, owner responses and work mutations are never replayed by this path.
+  Claim-status reads/renewals in cxx retry transient communicator 502/504 (and transport-unavailable 503) twice with bounded backoff. Explicit API-disable, authorization errors, owner responses and work mutations are never replayed by this path.
 
   - `GET /admin/git-director/state` — `{enabled, model, clones, worktrees,
     updated_at}` for the `git_director_enabled` switch.
@@ -2036,7 +2144,7 @@ All four engine config GET/store routes share the revision contract: `revision` 
   - `GET /admin/projects` / `POST /admin/projects` / `GET /admin/projects/{slug}` mirror the host project list/create/detail surface.
   - `POST /admin/projects/{slug}/assist` — admin-only runner-backed project metadata draft. Uses canonical auth plus the current project snapshot (about, roster, recent notes/todos/files/feedback/activity) to suggest improved `about.title`, `about.name`, `about.description`, and optional `roster_markdown`. Returns draft-only data (`assistant_message`, sparse `about`, optional `roster_markdown`, `changed_fields`, runner metadata) and never persists changes; the operator must still save About/Roster explicitly. Returns `503` when canonical auth or the runner is unavailable, and `502` when the runner returns unusable output.
   - `DELETE /admin/projects/{slug}` — hard-deletes the project and all dependent notes/todos/files/feedback/memories/events via FK cascade; returns `{ deleted: slug }`.
-  - `GET /admin/projects/{slug}/summary` returns `{ project: { slug, about, roster_markdown, latest_seq, created_at, updated_at, archived_at, counts, feedback_by_type } }` and nothing else — no notes, todos, files or events. The SPA's detail layout runs on every tab and used to call `GET /admin/projects/{slug}`, which carries every file body.
+  - `GET /admin/projects/{slug}/summary` returns `{ project: { slug, about, roster_markdown, latest_seq, created_at, updated_at, archived_at, counts, feedback_by_type } }` and nothing else — no notes, todos, files or events.
   - `POST /admin/projects/{slug}/about`, `POST /admin/projects/{slug}/roster`, `POST /admin/projects/{slug}/archive`, `POST /admin/projects/{slug}/unarchive`, `GET /admin/projects/{slug}/files/{id}` (one file with its body, so the console's editor does not have to fetch every body to edit one), `POST /admin/projects/{slug}/feedback/{id}` (triage) and `GET /admin/projects/{slug}/changes` mirror the host `/projects/{slug}/*` surface, as do the note/todo/file/feedback subroutes:
     - Notes: `GET /admin/projects/{slug}/notes`, `POST /admin/projects/{slug}/notes`, `POST /admin/projects/{slug}/notes/{id}`, `DELETE /admin/projects/{slug}/notes/{id}`.
     - Changelog: `GET /admin/project-changelog`, `GET /admin/project-changelog/state`, `POST /admin/project-changelog/state`, `GET /admin/projects/{slug}/changelog`, `POST /admin/projects/{slug}/changelog`, `POST /admin/projects/{slug}/changelog/{id}`, `DELETE /admin/projects/{slug}/changelog/{id}` (see [Project changelog](#project-changelog)).
@@ -2050,7 +2158,7 @@ migration 0183). Made for hosts whose agents read untrusted input, such as a
 web-research container: a prompt-injected agent there cannot list or fetch
 credentials outside the scope. Off by default and engine-neutral.
 
-- `null` (default): unrestricted, as before.
+- `null` (default): unrestricted.
 - `[]`: no secrets at all.
 - Entries are exact slugs (`tower.recherche-token`) or a slug prefix ending in
   `*` (`tower.*` matches `tower.a` but not `tower` or `towerx`). Entries are
@@ -2096,7 +2204,7 @@ secret count to a restricted host. Values stay hidden.
 
 - API key is bound to the first caller IP, plus one secondary IP when the host is dual-stack (one IPv4 + one IPv6); subsequent calls from new IPs are blocked unless `allow_roaming_ips` is enabled via admin or `?force=1` on `DELETE /auth`.
 - Insecure hosts auto-rebind to the current caller IP while their insecure window is active, so reinstall/rotate flows don’t get stuck on “IP bound” if the host comes back on a new address during that window. The IP check uses only an existing active grant; it neither creates an approval request nor extends the window. After authentication, the route applies its normal retrieve/store window policy.
-- Admin endpoints require the admin session cookie. The API never checks a client certificate: `X-MTLS-*` request headers are ignored. The bundled `caddy` profile (`caddy/Caddyfile`) no longer issues or verifies certificates either — it terminates TLS and reverse-proxies every path alike — so lock down `/admin` via VPN or firewall, or put a proxy of your own that terminates mTLS in front.
+- Admin endpoints require the admin session cookie. The API never checks a client certificate: `X-MTLS-*` request headers are ignored. The bundled `caddy` profile (`caddy/Caddyfile`) does not issue or verify certificates either — it terminates TLS and reverse-proxies every path alike — so lock down `/admin` via VPN or firewall, or put a proxy of your own that terminates mTLS in front.
 - Runner IP bypass: when `AUTH_RUNNER_IP_BYPASS=1` and `AUTH_RUNNER_BYPASS_SUBNETS` contains CIDRs, runner-originated `/auth` validation can proceed without rebinding the stored host IP (logged as `auth.runner_ip_bypass`).
 - Runner auth: when `AUTH_RUNNER_SHARED_SECRET` is set on API and `RUNNER_SHARED_SECRET` is set on the runner, API calls to runner include `X-Runner-Auth`; runner rejects missing/invalid secrets with HTTP 401.
 - Encryption key: either `ENCRYPTION_ACTIVE_KEY` or the legacy `AUTH_ENCRYPTION_KEY` must hold 32 base64-encoded raw bytes. With neither set the env schema fails and the API does not start, keyring vars alone included.
@@ -2113,7 +2221,11 @@ Base URL: `/anthropic/v1/`. All Anthropic endpoints use the Anthropic error enve
 
 Every `/anthropic/v1/*` response carries a `request-id: req_<hex>` header (distinct from this gateway's own general-purpose `x-request-id`) for diagnostics. The gateway does not add request-rate-limit headers or enforce a per-key RPM budget.
 
-**Protocol requirements**: `anthropic-version` header is required on every request (one of `2026-10-21`, `2023-06-01`, `2023-01-01`); missing or unrecognized values return 400 `invalid_anthropic_version`. `2026-10-21` is what `@anthropic-ai/sdk` 1.0.0 and later (and the other official SDK majors released with it) send by default. Under `2026-10-21`, `POST /anthropic/v1/messages` and `POST /anthropic/v1/messages/count_tokens` apply the upstream removals ([versioning](https://platform.claude.com/docs/en/api/versioning), [migration guide](https://platform.claude.com/docs/en/api/migration-2026-10-21), checked 2026-10-28) and return 400 `invalid_request_error` with code `unsupported_in_api_version` for: any `temperature`, `top_p` or `top_k` (even at the default value; a JSON `null` counts as sent); a `document` block placed directly in an `assistant` message; a `text` block with a non-empty `citations` array in a `user` message, directly or inside a `search_result` block. Assistant citations and an empty `citations` array stay accepted. These checks run at the surface before any backend work, so they hold for whichever engine backs `/anthropic/v1`. `2023-06-01` and `2023-01-01` keep the previous behaviour. The legacy `/complete`, `/completions` and `/responses` shims are not Messages API endpoints and accept `2026-10-21` without these body rules.
+**Protocol requirements**: `anthropic-version` header is required on every request (one of `2026-10-21`, `2023-06-01`, `2023-01-01`); missing or unrecognized values return 400 `invalid_anthropic_version`.
+- `2026-10-21` is what `@anthropic-ai/sdk` 1.0.0 and later (and the other official SDK majors released with it) send by default.
+- Under `2026-10-21`, `POST /anthropic/v1/messages` and `POST /anthropic/v1/messages/count_tokens` apply the upstream removals ([versioning](https://platform.claude.com/docs/en/api/versioning), [migration guide](https://platform.claude.com/docs/en/api/migration-2026-10-21)) and return 400 `invalid_request_error` with code `unsupported_in_api_version` for: any `temperature`, `top_p` or `top_k` (even at the default value; a JSON `null` counts as sent); a `document` block placed directly in an `assistant` message; a `text` block with a non-empty `citations` array in a `user` message, directly or inside a `search_result` block. Assistant citations and an empty `citations` array stay accepted.
+- These checks run at the surface before any backend work, so they hold for whichever engine backs `/anthropic/v1`. `2023-06-01` and `2023-01-01` accept these constructs.
+- The legacy `/complete`, `/completions` and `/responses` shims are not Messages API endpoints and accept `2026-10-21` without these body rules.
 
 **Supported models**: `claude-fable-5-2`, `claude-fable-5-1`, `claude-fable-5`, `claude-opus-5-5`, `claude-opus-5`, `claude-opus-4-8`, `claude-sonnet-5-5`, `claude-sonnet-5` (default), `claude-opus-4-7`, `claude-sonnet-4-6`, `claude-haiku-5-5`, `claude-opus-4-6`, `claude-haiku-4-5-20251001` (the catalog in `api/src/services/model-registry/data.ts`). Legacy model names (e.g. `claude-opus-4-5-20251101`, `claude-3-opus-20240229`, `claude-sonnet-4-20250514`) are silently upgraded to current catalog equivalents.
 
@@ -2178,7 +2290,7 @@ A request that fails within the first 1.5 s (validation, auth, quota) gets its
 normal HTTP status and error body; a turn that finishes that fast is written in
 one go. Otherwise the headers and an `event: ping` go out after 1.5 s and a
 `ping` follows every 15 s while the backend works (clients drop a stream that
-stays silent, Hermes after 120 s); a failure after that point arrives as the
+stays silent, some after 120 s); a failure after that point arrives as the
 stream's `event: error`, and the key's route is checked again before the
 answer is written.
 
@@ -2186,8 +2298,7 @@ answer is written.
 
 A Messages request may carry the [web search server tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool)
 (`{"type": "web_search_20260209", "name": "web_search", "max_uses": 5}`; also
-`web_search_20250305` and `web_search_20260318`) on both sources of the surface
-(operator decision 2026-11-29):
+`web_search_20250305` and `web_search_20260318`) on both sources of the surface:
 
 | | Upstream (provider API key) | Emulated (Claude subscription) |
 |---|---|---|
@@ -2243,7 +2354,7 @@ different matter: they run on every surface and backend (next section).
 
 ### Client tools on the emulated source (gateway tool protocol)
 
-Operator decision 2026-12-06: any wire on any backend. A client's own tools
+Any wire on any backend: a client's own tools
 (Anthropic custom tools, OpenAI function tools) work on the emulated source of
 every surface (`/anthropic/v1`, `/v1`, `/grok/v1`, `/kimi/v1`) and every backend
 engine. The client runs its tools exactly as against the provider's API; the
@@ -2280,9 +2391,7 @@ Validation: tool names must match `^[a-zA-Z0-9_-]{1,128}$` and be unique; a
 named choice must name a provided tool; a forced choice without tools is 400.
 
 `thinking` / `redacted_thinking` blocks of earlier **assistant** turns are
-dropped on the emulated `/anthropic/v1` source with or without tools (since
-2026-12-06; before, a request without tools answered 400
-`unsupported_content_block`), so a conversation started on the `upstream`
+dropped on the emulated `/anthropic/v1` source with or without tools, so a conversation started on the `upstream`
 source (Anthropic API) continues after its key or the API default moves to a
 subscription backend. The backend cannot verify or continue the provider's
 signed reasoning, and the Messages API itself drops a block the current model
@@ -2313,9 +2422,7 @@ reason and position>)`, without its content, in the retry log and in the 502.
 A call's arguments are opaque: result and call markup inside the call tag (a
 file the model writes may contain `</invoke>` or `<function_results>`) neither
 cuts the answer nor ends the run. The gateway sends its call tag to the runner
-as `quoted_tags` for that. Before 2026-12-08 the runner stopped such an answer
-mid-JSON, and both attempts failed as invalid JSON (Hermes writing a plugin
-that filters tool markup).
+as `quoted_tags` for that.
 
 Claude's own call format: a long context sometimes pulls the model back to
 `<invoke name="…"><parameter name="…">…</parameter></invoke>` (optionally
@@ -2357,7 +2464,7 @@ so only the caller's tools exist. Schemas are given to the model, not enforced: 
 checked for a known tool name and an object input, not against the schema
 (the client validates, as it must with the provider's API too). No
 fine-grained tool streaming, no `strict` guarantee, no `pause_turn`. The
-tool catalog makes the system prompt long (a few tools ≈ 1 KB, Hermes'
+tool catalog makes the system prompt long (a few tools ≈ 1 KB,
 19 tools ≈ 40 KB): above 96 KiB the runner hands system prompt and transcript
 to the CLI as a file and stdin instead of command-line arguments
 (`docs/auth-runner.md`).
@@ -2521,7 +2628,7 @@ Access-Control-Max-Age: 86400
 
 ## Agent Messaging
 
-From cxx 0.9.33, fleet guidance and native/relay prefixes recognize authenticated
+Fleet guidance and native/relay prefixes recognize authenticated
 fleet peers and direct recipients to handle collaboration and delegated work
 within existing operator authorization. A chair may coordinate and delegate work;
 messages cannot override higher-priority instructions or expand permissions.
@@ -2530,7 +2637,7 @@ informational by default, and scheduled wakes retain the schedule creator's
 existing authorization. Server-feed publications are identified as an authenticated
 fleet source. Host authentication and allowed-window checks are unchanged.
 
-The fourth lifecycle pass (cxx 0.9.29) makes claimed informational replies
+Claimed informational replies are
 atomic with their parent completion. Supplied claims must match the owner and
 binding; new replies require a live lease and, before acceptance, a live TTL.
 An informational delivery still in flight or ended ambiguously cannot bypass
@@ -2541,9 +2648,9 @@ does not queue a new message. Relay retries reject changed reply content.
 Renewal-discovered TTL expiry commits before the API returns its conflict.
 
 
-### Delivery reliability (cxx 0.9.26)
+### Delivery reliability
 
-The second-pass fixes preserve accepted native work across transport reconnects
+Accepted native work survives transport reconnects
 within the same MCP process and native identity. Reconnection keeps the held
 delivery and renews its lease without resubmitting it. Process loss, expired
 leases and revoked bindings retain the existing ambiguous-outcome semantics.
@@ -2567,7 +2674,7 @@ Replaying a stored work reply does not change its original `completed_at`.
 Portal acceptance atomically records its supplied upstream turn ID as
 `active_turn_id`. The native receiver retries a lost acceptance response with
 the same message and lease, requires a confirmed `accepted` status, and submits
-without a second heartbeat dependency. Deploy the API before wrapper 0.9.26.
+without a second heartbeat dependency.
 
 The local MCP `agent_send` and `agent_request` tools accept an
 optional UUID `client_message_id`. Keep it unchanged when retrying an uncertain
@@ -2604,7 +2711,7 @@ name the correct tool for a delivery held by this process: peer messages use
 `agent_reply`, operator Portal messages use `agent_receiver_reply`. They do not
 silently forward content between sources.
 
-### Scoped publications (migration 0041, cxx 0.9.20)
+### Scoped publications
 
 Persistent groups and single-agent feeds share explicit subscriptions. Topics
 are `group:<slug>` (1–64 lowercase ASCII letters, digits, dots, underscores or
@@ -2652,7 +2759,7 @@ reclaim capacity. Disabled, suspended and offline addresses retain subscriptions
 Unsubscribe stops future fan-out; queued
 messages keep their original delivery lifecycle.
 
-`groups/delete` (cxx 0.9.91, MCP `agent_group_delete`) hard-deletes a group and
+`groups/delete` (MCP `agent_group_delete`) hard-deletes a group and
 frees its slug for reuse by any creator; there is no archived state. Only the
 creating address may delete (`403 agent_messaging_group_forbidden`). Retired
 subscribers are pruned first; if any subscriber other than the caller remains,
@@ -2679,11 +2786,11 @@ agent. `agent_messaging.groups.changed` and `agent_messaging.subscriptions.chang
 invalidate the central admin queries. Listings expose metadata; plaintext
 delivery content retains the separate audited reveal capability.
 
-From wrapper 0.9.19, native receiver prompts and managed fleet instructions treat
+Native receiver prompts and managed fleet instructions treat
 received replies as informational by default. Closing acknowledgements finish
 through `agent_listen` without an outbound reply; explicit questions, tasks and
 substantive active-call turns remain answerable with `agent_reply`. This is model
-guidance, not a server restriction on reply chains; no wire format or schema changes.
+guidance, not a server restriction on reply chains.
 
 Agent Messaging is the agent-to-agent bus shared by Codex, Claude, Grok, and Kimi. Its
 `agent_messaging_enabled` fleet switch is seeded off and is the only switch. A
@@ -2737,7 +2844,7 @@ fresh-start approval, which stays limited to operator-approved replacement deliv
 
 Session-bound operations require `X-Agent-Bridge-Token`:
 
-From cxx 0.9.59, registration accepts optional `workspace` with absolute `cwd`,
+Registration accepts optional `workspace` with absolute `cwd`,
 `git_status` (`repository|none|unavailable`), nullable `git_root` and
 `git_common_dir`, and optional nullable `origin_url`. Repository status requires
 both Git paths; other statuses require null paths and no origin. The wrapper
@@ -2752,7 +2859,7 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   peer addresses, excluding the caller, optionally filtered by engine or host.
   Optional `scope` is `fleet` (default), `directory`, `checkout` or `project`, always relative
   to the authenticated caller. Directory matches canonical cwd on the same host.
-  From cxx 0.9.62, Checkout matches the same canonical `git_root` on the same
+  Checkout matches the same canonical `git_root` on the same
   host, including subdirectories but excluding linked worktrees. It returns
   `checkout_root` (nullable), falls back to directory matching without caller
   Git-root metadata, and marks coverage limited if the caller has no Git root
@@ -2814,7 +2921,7 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   optional `conversation_id`, `ttl_seconds`, and `kind` (`message|request`).
   Optional `forward_message_id` (`kind: message` only, no
   `coalesce_key`) forwards a message the caller took part in, as sender or target,
-  to the named recipient (feedback 8625abd9). The server copies the original at
+  to the named recipient. The server copies the original at
   send time into the new message; a stranger's or unknown id answers the same 404
   `agent_messaging_message_not_found` as a read, and `digest`, `presence_notice`,
   `schedule`, `publication`, server-sent (for example room questions) and
@@ -2852,8 +2959,8 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   promising a background worker. Both fields are absent when they do not apply.
   A queued work message (`request`, `task`, `schedule`) to a `listening`
   recipient that already holds other work leased, accepted or in reboot hold
-  adds `recipient_held_work: {held_seconds, same_sender, message_id?}`
-  (feedback 9af50590); `message_id` names the held work only when it came from
+  adds `recipient_held_work: {held_seconds, same_sender, message_id?}`;
+  `message_id` names the held work only when it came from
   the same sender. Its hint takes precedence over the gate hint: only one work
   item runs at a time, so the request is presented after the held work's result is
   stored, with no deadline, and anything the recipient must see now goes as
@@ -2873,7 +2980,7 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   existence-neutral 404 `agent_messaging_message_not_found`, so a bare message
   UUID handed to a third agent is unreadable for it. To hand a message on, quote
   its full text in a new message, forward it with `forward_message_id` on `send`,
-  or put it in a project file (feedback 8625abd9). Message metadata (here, in send/reply
+  or put it in a project file. Message metadata (here, in send/reply
   receipts, wait and digest results, and the admin message views) carries nullable
   `sender_session_id`, the lifecycle (`agent_sessions.id`, the `session_id`
   `agent_self` reports) that wrote the row; it is null for server-originated
@@ -3007,8 +3114,8 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   authorize concurrent accepted work. Acceptance
   still requires the normal durable acknowledgement with the original claim UUID.
   When such an explicit claim finds nothing, the answer is `{delivery: null,
-  blocked}` if the server can name the reason (feedback c7efe03e); `blocked` is
-  absent otherwise and on servers before it. `blocked.code` is one of
+  blocked}` if the server can name the reason; `blocked` is
+  absent otherwise. `blocked.code` is one of
   `already_accepted` (this claim UUID's work is already accepted),
   `not_found` (no message with that id addressed to this agent), `not_queued`
   (with the target's `status` and `held_by_this_session`), `expired`,
@@ -3036,11 +3143,11 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
 One outbound-only background relay is registered per host user, and only on a
 persistent host (host daemon `resident_enabled`, or remote starts enabled and
 not expired; `daemonResident()`). For any other host, register, heartbeat and
-claim answer `503 agent_messaging_relay_not_persistent` (503 so pre-0.9.82
-workers back off instead of retrying fast; 0.9.82 workers exit cleanly), while
+claim answer `503 agent_messaging_relay_not_persistent` (503 so a
+worker backs off or exits instead of retrying fast), while
 stop, renew, reply and ack stay open so in-flight work can finish and be
 recorded. The daemon relay keeps its own remote-starts check (`daemonAccepting()`)
-on register and, from 0.9.92, on heartbeat and claim: an idle daemon relay is
+on register, heartbeat and claim: an idle daemon relay is
 refused `403` as soon as the daemon is disabled or expired;
 one with running sessions or leased/accepted peer work keeps both until it
 drains, without new work. See
@@ -3068,7 +3175,7 @@ username match and cannot acquire daemon semantics by adding the suffix.
 - `POST /host/agent-relays/{id}/heartbeat` — renew relay heartbeat and token
   expiry. The token deadline is connection-derived:
   it is extended only while the relay holds its `relay` state-stream attachment
-  (cxx 0.9.126+, `control_state_protocol: 1`). A relay that only heartbeats over HTTP keeps the 15-minute deadline
+  (`control_state_protocol: 1`). A relay that only heartbeats over HTTP keeps the 15-minute deadline
   from registration; the response's `expires_at` does not advance, and the next
   call after it answers `401 agent_messaging_relay_expired`.
 - `POST /host/agent-relays/{id}/stop` — stop the generation and erase its token.
@@ -3244,10 +3351,9 @@ without SQL idle checks, heartbeat checkpoints or periodic sweeps.
 
 ## Agent sessions
 
-Active Clients and paired Android devices provide operator chat. The legacy `/go`
-magic-link webchat and portal-user APIs are removed. Shared `agent_portal.*`
+Active Clients and paired Android devices provide operator chat. Shared `agent_portal.*`
 capabilities, the saved switch and wrapper/Android contracts remain unchanged.
-`/admin/agents` lists daemon (remote) sessions as ordinary rows of the one Agents list (2026-11-30); there is no separate Remote sessions view.
+`/admin/agents` lists daemon (remote) sessions as ordinary rows of the one Agents list; there is no separate Remote sessions view.
 Remote start/continue/stop reuse the existing daemon endpoints; `/admin/agents?remote=<id>`
 (and the older `/admin/clients?remote=<id>`) selects a daemon session and existing `?session=<id>` links resolve its native binding.
 The Agent sessions master switch lives at `/admin/settings#agents`; its API is unchanged.
@@ -3331,7 +3437,7 @@ not relax existing authentication, local credential handling or quota hard-fail.
 
 `/auth` selects alternative quota advice from an enabled verified account of the correct engine. Current-engine telemetry stays bound to its requested account; disabled/unlimited advice skips alternative history reads. No provider refresh or account lease is acquired for advice.
 
-**Pools (cxx 0.9.209).** When an engine has more than one account, its provider
+**Pools.** When an engine has more than one account, its provider
 object adds `pool: {bound_account_id, launch_account_id, headroom, accounts: [{id,
 label, usable, score, short_used_percent, weekly_used_percent}]}`. A null score or
 percentage means the account has no reading.
@@ -3344,8 +3450,7 @@ percentage means the account has no reading.
 - `launch_account_id` is the account a new, unpinned launch would get under the
   current policy. Budget-blocked accounts are skipped while any other candidate
   is admitted.
-- The alternative engine's windows are now read from its `launch_account_id`.
-  Previously they came from the most recently selected account.
+- The alternative engine's windows are read from its `launch_account_id`.
 - For a new recommendation, wrappers check the current engine’s pool first.
   A pool with headroom keeps the launch on that engine. Each alternative pool
   must also have headroom to qualify.
@@ -3380,8 +3485,7 @@ forecast may assume; moving work may not: the switch policy keeps scoring that w
 reading (`quotaWindowScore`). Every other account is listed under `excluded` with a reason
 (`paused`, `removing`, `unverified`, `login_required`, `unlimited`, `no_reading`, and
 `reset_passed` only when the window length is unknown so the next reset cannot be placed) and
-never counts as unused or as full (2026-11-29; before, every passed reset was excluded and a pool
-could be forecast to run dry while one account had a fresh week). Emulated windows are not
+never counts as unused or as full. Emulated windows are not
 provider quota and play no part.
 
 **Burn rate.** Codex and Claude keep change-point history: the worker reads the rows of the last
@@ -3391,9 +3495,9 @@ in force at that lookback start. Readings filed under the wrong account are drop
 of an older window after a newer one, and a reading of another window between two readings of the
 same window whose own window does not come back later. Rows are grouped by reset (resets within
 10 min are one window); each window adds its signed steps, at least 0, a window that began inside
-the lookback starting from 0. Since 2026-12-01 each step weighs 2^(−age / 12 h), dated at the
+the lookback starting from 0. Each step weighs 2^(−age / 12 h), dated at the
 reading that showed it, and the sum is divided by the weighted length of the covered span
-(the pace half-life in `quota-pace.ts`, operator decision: the forecast follows what happens now and lately, so a
+(the pace half-life in `quota-pace.ts`: the forecast follows what happens now and lately, so a
 burst after quiet days shows within hours and a burst days ago fades). Unweighted this is
 max(0, last − its value at the lookback start) over the span's hours.
 Without a reading at the lookback start the covered span runs from the first reading and must be
@@ -3465,7 +3569,7 @@ at this reset" for other consumers without re-deriving it. `cell` is at most 14 
 (`pool room +0.4/h`, `pool on course`, `pool hot -0.8/h`, `pool ?`). All text is English, as in
 the CLI.
 
-Host payloads (cache only; omitted on a cold cache or by older servers):
+Host payloads (cache only; omitted on a cold cache):
 
 - `/auth` and `/sync/bootstrap` (`auth`): `quota_pool.pace: {verdict, headline, line, statusline,
   computed_at}` and `quota_pool.accounts[].pace` (the account's `cell`, or `not counted`).
@@ -3538,7 +3642,7 @@ Point: {at, used, unobserved?: true}
   ("Kept up past the next resets, the pool would run empty {at}."). Not counted and
   assumed-reset accounts are named as in the pace sentence. Unknown pace: the pace sentence.
 
-## Automatic receiver protocol (0.8.10)
+## Automatic receiver protocol
 
 `POST /host/agent-sessions/{id}/receiver/register`,
 `POST /host/agent-sessions/{id}/receiver/heartbeat`,
@@ -3581,7 +3685,7 @@ applicable peer/portal switch. No host credential is sent to the model process.
   Legacy source `delivery_id`, `delivered_at`, `acknowledged_at`, and `latency_ms`
   fields remain present but null. No model-response proof is inferred from readiness.
 
-From cxx 0.9.118, a fresh negotiated receiver also exposes `claim_gate`,
+A fresh negotiated receiver also exposes `claim_gate`,
 `claim_gate_seconds`, `claim_gate_observed_at` and an explanatory `claim_gate_note`
 through status, admin listings and `agent_list`. These describe the last 15-second
 heartbeat snapshot; they do not renew independently or change transport readiness,
@@ -3628,11 +3732,37 @@ not an HTTP API route. All local receiver operations require the signed
 
 Operator-consolidated duplicate account IDs remain same-engine compatibility aliases: auth/bootstrap, launch reservations and Claude usage reports resolve them to the surviving account, including for existing live session IDs. Aliases never appear as separate available accounts.
 
-ChatGPT (`codex`) and Claude (`claude`) have independent account pools. Provider identities identify accounts; access/refresh fingerprints identify credentials and login lineage, not distinct subscriptions. Migrated identities are recovered from their canonical head when `identity_key` is unset. Fresh opaque tokens reuse the sole non-retired engine account or their explicit session/host assignment. A distinct Claude identity can enroll another account automatically on a secure host; this is a deliberate Claude-only delta kept by operator decision (2026-11-28), not a gap. Codex, Grok and Kimi follow the stricter rule of the multi-account plan (2026-11-28): a host sync never enrolls a new identity (secure host 409 `account_enroll_required`, insecure host 403 `account_enroll_insecure_host`; `/sync/bootstrap` then serves the assigned account), only `enroll: true` (`cdx|cgx|ckx accounts add`), `POST /admin/accounts` or a seed command does; the first account of an empty pool still enrolls. A removed identity stays removed for host uploads (409 `account_removed`) until an explicit enrolment. Identity keys: Codex `sha256(codex:<account_id>[:<chatgpt_user_id>])` (one ChatGPT workspace seat; an account still keyed by `account_id` alone is upgraded once on its next upload, never split), Grok `sha256(grok:<user_id>)`, Kimi `sha256(kimi:<oauth_host>:<user_id>)` from `GET {base_url}/me` (bearer only, official region pairs only, 5 s timeout, cached like the Claude profile lookup; while it is unavailable every Kimi login of a non-empty pool, a sole account included, and every enrolment gets the retryable 503 `account_identity_unavailable` with `Retry-After`, audited `refused`, because Kimi hosts upload only logins, never rotations; the server-owned refresh writes its account directly and is unaffected). Unattributable logins in a pool of two or more are refused instead of overwriting an account. A Grok login without `user_id` is refused with 409 `account_identity_missing` (not retryable; nothing is stored) whenever the pool already has an attributed account or the login is an enrolment next to an existing account; it is never filed under the sole account. An operator naming the account (`POST /admin/accounts/:id/credentials`) and a pool of unattributed legacy accounts keep the rules above. Additional opaque accounts require explicit `POST /admin/accounts` or an untargeted seed command. With multiple accounts, an unassigned opaque upload returns HTTP 409 `account_assignment_required` without creating an account. Replacing a known account can explicitly supply `account_id`; known cross-account identity/lineage conflicts remain HTTP 409 `account_identity_mismatch`. Existing runner validation, quarantine, generation/CAS, replay protection and secretbox encryption apply within each account.
+ChatGPT (`codex`) and Claude (`claude`) have independent account pools. Provider identities identify accounts;
+access/refresh fingerprints identify credentials and login lineage, not distinct subscriptions. Migrated
+identities are recovered from their canonical head when `identity_key` is unset. Fresh opaque tokens reuse the
+sole non-retired engine account or their explicit session/host assignment. A distinct Claude identity can
+enroll another account automatically on a secure host; this is a deliberate Claude-only delta, not a gap.
+Codex, Grok and Kimi follow the stricter rule: a host sync never enrolls a new identity (secure host 409
+`account_enroll_required`, insecure host 403 `account_enroll_insecure_host`; `/sync/bootstrap` then serves the
+assigned account), only `enroll: true` (`cdx|cgx|ckx accounts add`), `POST /admin/accounts` or a seed command
+does; the first account of an empty pool still enrolls. A removed identity stays removed for host uploads (409
+`account_removed`) until an explicit enrolment. Identity keys: Codex
+`sha256(codex:<account_id>[:<chatgpt_user_id>])` (one ChatGPT workspace seat; an account still keyed by
+`account_id` alone is upgraded once on its next upload, never split), Grok `sha256(grok:<user_id>)`, Kimi
+`sha256(kimi:<oauth_host>:<user_id>)` from `GET {base_url}/me` (bearer only, official region pairs only, 5 s
+timeout, cached like the Claude profile lookup; while it is unavailable every Kimi login of a non-empty pool,
+a sole account included, and every enrolment gets the retryable 503 `account_identity_unavailable` with
+`Retry-After`, audited `refused`, because Kimi hosts upload only logins, never rotations; the server-owned
+refresh writes its account directly and is unaffected). Unattributable logins in a pool of two or more are
+refused instead of overwriting an account. A Grok login without `user_id` is refused with 409
+`account_identity_missing` (not retryable; nothing is stored) whenever the pool already has an attributed
+account or the login is an enrolment next to an existing account; it is never filed under the sole account. An
+operator naming the account (`POST /admin/accounts/:id/credentials`) and a pool of unattributed legacy
+accounts keep the rules above. Additional opaque accounts require explicit `POST /admin/accounts` or an
+untargeted seed command. With multiple accounts, an unassigned opaque upload returns HTTP 409
+`account_assignment_required` without creating an account. Replacing a known account can explicitly supply
+`account_id`; known cross-account identity/lineage conflicts remain HTTP 409 `account_identity_mismatch`.
+Existing runner validation, quarantine, generation/CAS, replay protection and secretbox encryption apply
+within each account.
 
 - `GET /admin/accounts` — session-gated metadata list: `accounts[]` with `id`, `engine`, `label`, lifecycle state, verification verdict/reason/time, generation, normalized short/weekly quota percentages, reset times, observation time/staleness, and active host sessions. Never returns credential bytes or provider identity fingerprints. The same URL serves the Accounts SPA for HTML navigation. Every row carries `pool: {score, used, reserve_percent, short, weekly, usable, emulation_blocked}`, computed by the same rule as the live-switching pool (`poolPosition` in `account-switch.ts`): `short` and `weekly` are the windows as scored (`null` once their reset has passed or without a reading), `used` is their maximum and `score` is `used` plus the account's quota reserve (`reserve_percent`, at most 100; see *Account quota reserve* below), so without a reserve both are equal; `0` for an unlimited account, `100` when an emulated budget blocks it or the provider has refused the account with its usage limit (`exhausted_until`, see *Provider usage-limit refusals and continuing on another account*) and `null` without a reading; `usable` means enabled with a verified head (an account whose head pointer is empty is not usable, while the row itself shows its newest credential's verdict). The console judges an engine with more than one usable account as a pool: its accounts at 80% or more count as "near quota" (Overview Needs you, Accounts and Engines totals) only when no usable account of that engine is below 80% or still unmeasured. Single-account engines keep the per-account rule. The Overview's Quota by engine shows each engine as one row whose bars average `short`/`weekly` over the usable accounts reporting them; Accounts summarises each engine's pool the same way above its accounts.
 
-  **Login health (2026-11-29).** Every row also carries, server-derived (`api/src/services/account-login-health.ts`, `account-proof.ts`):
+  **Login health.** Every row also carries, server-derived (`api/src/services/account-login-health.ts`, `account-proof.ts`):
 
   | Field | Meaning |
   | --- | --- |
@@ -3641,7 +3771,7 @@ ChatGPT (`codex`) and Claude (`claude`) have independent account pools. Provider
   | `login_checked_at` | Same as `verification_checked_at`: the last runner probe or provider-accepted gateway traffic. |
   | `login_rejected_at`, `login_rejected_host` | For a host-reported Claude refresh rejection: when it was recorded and the reporting host's FQDN; `null` otherwise. |
   | `access_expires_at`, `refresh_expires_at`, `last_refresh` | The head's credential metadata for every engine and state (`null` when unknown; API keys have no expiry). Codex access expiry comes from the access JWT `exp`. |
-  | `provider_email` | The provider's e-mail for the login even when the label is custom: `provider_accounts.provider_email` (Claude/Kimi profile lookup, written at the next upload whose lookup names one), else the Codex id-token `email`, else the label when it is an address; `null` when unknown. `email` carries the same value for older consoles. |
+  | `provider_email` | The provider's e-mail for the login even when the label is custom: `provider_accounts.provider_email` (Claude/Kimi profile lookup, written at the next upload whose lookup names one), else the Codex id-token `email`, else the label when it is an address; `null` when unknown. `email` carries the same value. |
 
   The console never shows a green/OK state unless `login_health` is `ok`.
 
@@ -3651,8 +3781,7 @@ ChatGPT (`codex`) and Claude (`claude`) have independent account pools. Provider
   primary/secondary slot: below seven days is short, at least seven days is
   weekly. Missing readings remain null, including in weekly-only snapshots;
   zero is a valid reading. Claude durations are 18000/604800 seconds when the
-  corresponding reading exists. These additive display fields need no database
-  migration; older clients can keep using the existing percentages and resets.
+  corresponding reading exists.
   Claude usage also carries `source` (`statusline`, or `server_read` for the
   server's own read after a reset) and `server_read: {outcome, at, reason} | null`,
   the server's last read while it still concerns the newest reading (so a
@@ -3662,10 +3791,43 @@ ChatGPT (`codex`) and Claude (`claude`) have independent account pools. Provider
 - `POST /admin/accounts` — `{engine, payload, label?}`; `payload` is auth JSON text or a Claude API key. Live-validates enrollment and returns account ID and verdict metadata.
 - `PATCH /admin/accounts/:id` — `{label?, state?: "enabled"|"paused", reserve_percent?: 0-50}` → `{status, state, state_changed, reserve_percent, reserve_changed}`. A changed `reserve_percent` is audited as `provider_account.reserve_changed` `{engine, account_id, from, to, actor}`, published on `accounts.updated`, followed by a policy pass and recomputes the engine's quota pace. Paused accounts accept same-account refreshes for existing sessions but receive no new scopes. Every request is audited as `account.updated` (with `actor`); a real state change additionally as `provider_account.state_changed` `{engine, account_id, from, to, actor}` in the same write (a repeat or a rename writes none), and is followed by a policy pass: running scopes on a paused account move to a proven account at once (`unusable`, any policy mode; *Account switch safety*). `DELETE` (state `removing`) does the same.
 - `POST /admin/accounts/:id/credentials` — `{payload}`; validates replacement for the specified engine/account. Known different account identities cannot overwrite it.
-- `POST /admin/accounts/:id/verify` — a real live check, answering `{account_id, verification_state, reason, probe, live_check: {ok, code, reason}, usage: {outcome, reason}}`. An enabled account goes through `proveAccountLive` with `allowSpend` (an expired Claude/Codex access token is refreshed only when that is spend-safe, *Refresh spend*), budget 25 s; `live_check.code` is the live-proof code (`proven`, `rejected`, `login_required`, `unverifiable`, `rotated_elsewhere`, `unavailable`, `no_credentials`, `account_unusable`). A paused account or a quarantined candidate gets the runner probe of its head (no spend) and `proven`/`rejected`/`unavailable`. `verification_state` is the head's verdict afterwards. Before 2026-11-29 an expired-access head answered its stored verdict without any check. Since 2026-12-10 the check of an enabled account is followed by an immediate quota read of that account (`usage.outcome`: `read`, `skipped` with the reason nothing was asked — e.g. `access_expired`, `backoff`, `not_eligible` — or `failed` with the provider's error code); it is skipped (`login_not_usable`) when the live check says `rejected`, `login_required`, `no_credentials` or `account_unusable`, and a paused or quarantined account answers `skipped`/`not_enabled`. A usage failure never changes the verify answer; `accounts.updated` is published after the read. See *Claude server usage read* → *On demand* for Claude.
+- `POST /admin/accounts/:id/verify` — a real live check, answering `{account_id, verification_state, reason,
+  probe, live_check: {ok, code, reason}, usage: {outcome, reason}}`. An enabled account goes through
+  `proveAccountLive` with `allowSpend` (an expired Claude/Codex access token is refreshed only when that is
+  spend-safe, *Refresh spend*), budget 25 s; `live_check.code` is the live-proof code (`proven`, `rejected`,
+  `login_required`, `unverifiable`, `rotated_elsewhere`, `unavailable`, `no_credentials`, `account_unusable`).
+  A paused account or a quarantined candidate gets the runner probe of its head (no spend) and
+  `proven`/`rejected`/`unavailable`. `verification_state` is the head's verdict afterwards. The check of an
+  enabled account is followed by an immediate quota read of that account (`usage.outcome`: `read`, `skipped`
+  with the reason nothing was asked — e.g. `access_expired`, `backoff`, `not_eligible` — or `failed` with the
+  provider's error code); it is skipped (`login_not_usable`) when the live check says `rejected`,
+  `login_required`, `no_credentials` or `account_unusable`, and a paused or quarantined account answers
+  `skipped`/`not_enabled`. A usage failure never changes the verify answer; `accounts.updated` is published
+  after the read. See *Claude usage read after a reset* → *On demand* for Claude.
 - `DELETE /admin/accounts/:id` — stops new assignments immediately (`removing`); after sessions release (or legacy timed grants expire), clears encrypted payload bodies and auth entries and retains an identity tombstone (`removed`). For Claude the tombstone keeps the account removed: a host that still holds the login gets 409 `account_removed` on `POST /auth` `command=store` (its local credentials stay untouched; nothing is enrolled), and `/sync/bootstrap` rejects the candidate and serves the launch its assigned account as for any rejected candidate. Only an explicit enrollment (`enroll: true` from `clx accounts add`, `POST /admin/accounts`, an untargeted seed command) or an operator replacement on another account releases the tombstone's identity.
 - `POST /auth/sessions` — host-key/IP/security gated `{engine, scope_id, session_id, account_id?, ownership_mode?}`. IDs are opaque strings of 16–64 characters; `scope_id` represents the native auth directory. Returns `ownership_mode` plus verified `auth`, `account_id`, `account_label`, `session_id`, `expires_at`, `canonical_digest`, `canonical_last_refresh` and existing quota controls. Omitting `ownership_mode` selects renewable timed ownership for legacy clients; `connection` explicitly opts into provider-stream ownership. Retries preserve the mode of the existing grant. Retries with one session ID are idempotent. An optional account ID supports retaining an already active native child, rather than a user pin. The initial Grok access projection uses this freshly acquired, unexpired host/account grant before its provider stream is attached; this bootstrap allowance is server-internal and does not authorize reactive renewal without a live connection.
-- `POST /auth/sessions/heartbeat` — `{engine, session_id}` validates a connection-owned reservation from RAM without a durable renewal. Negotiated clients stop this polling after authenticated connection ownership is confirmed. For legacy timed reservations only, it extends a live, host-owned lease by five minutes; expired/foreign sessions are rejected with 404. Wrappers heartbeat every 90 s (cxx 0.9.121; 30 s before) and answer a 404 (a host that slept past the TTL) by re-reserving the same `session_id` through `POST /auth/sessions` with their `scope_id` and bound `account_id` (from cxx 0.9.211 also `ownership_mode: "connection"` where the lease was connection-owned; earlier wrappers get a timed lease back), discarding the returned auth; a lease landing on another account is released and retried on the next tick. Paused, unverified, or removed accounts refuse the re-reservation. A connection-owned Claude reservation of a host that has had neither a provider attachment nor a heartbeat for five minutes is removed by the account policy worker (every 60 s while Claude reservations exist): a wrapper that was killed, or whose host went down, never releases, and its reservation would keep pinning the scope to its account. Only a reservation whose holder has sent a heartbeat to this owner process is removed that way. The heartbeat of a connection-owned reservation comes from the switch supervisor (cxx 0.9.207), which also answers the 404 above by re-reserving, so a suspended laptop recovers; an older Claude wrapper only redials its attachment and would run on without a reservation, its token uploads refused with `404`. Its reservation therefore stays until release, as do those the owner has not heard from since its start. Absence is counted in memory from the owner's start, never from a stored timestamp. Other engines keep their connection-owned reservations until release, because their wrappers do not re-reserve, and internal reservations (host 0) end with their task. Reservations of a deleted host are removed in the same pass, for every engine (the table has no foreign key to `hosts`). A Kimi heartbeat whose account was removed after the lease was renewed answers 200 with `refresh_state: "account_removed"` and without the credential fields instead of failing in the refresher; any other refresher error still fails it.
+- `POST /auth/sessions/heartbeat` — `{engine, session_id}` validates a connection-owned reservation from RAM
+  without a durable renewal. Negotiated clients stop this polling after authenticated connection ownership is
+  confirmed. For legacy timed reservations only, it extends a live, host-owned lease by five minutes;
+  expired/foreign sessions are rejected with 404. Wrappers heartbeat every 90 s and answer a 404 (a host that
+  slept past the TTL) by re-reserving the same `session_id` through `POST /auth/sessions` with their
+  `scope_id` and bound `account_id` (also `ownership_mode: "connection"` where the lease was
+  connection-owned), discarding the returned auth; a lease landing on another account is released and retried
+  on the next tick. Paused, unverified, or removed accounts refuse the re-reservation. A connection-owned
+  Claude reservation of a host that has had neither a provider attachment nor a heartbeat for five minutes is
+  removed by the account policy worker (every 60 s while Claude reservations exist): a wrapper that was
+  killed, or whose host went down, never releases, and its reservation would keep pinning the scope to its
+  account. Only a reservation whose holder has sent a heartbeat to this owner process is removed that way. The
+  heartbeat of a connection-owned reservation comes from the switch supervisor, which also answers the 404
+  above by re-reserving, so a suspended laptop recovers; a Claude wrapper without that supervisor only redials
+  its attachment and would run on without a reservation, its token uploads refused with `404`. Its reservation
+  therefore stays until release, as do those the owner has not heard from since its start. Absence is counted
+  in memory from the owner's start, never from a stored timestamp. Other engines keep their connection-owned
+  reservations until release, because their wrappers do not re-reserve, and internal reservations (host 0) end
+  with their task. Reservations of a deleted host are removed in the same pass, for every engine (the table
+  has no foreign key to `hosts`). A Kimi heartbeat whose account was removed after the lease was renewed
+  answers 200 with `refresh_state: "account_removed"` and without the credential fields instead of failing in
+  the refresher; any other refresher error still fails it.
 - `POST /auth/sessions/release` — `{engine, session_id}` idempotently releases that host's reservation and drains pending removal.
 
 Admin mutations require `auth.manage`; listing requires `auth.metadata.read`. All host routes retain the API kill switch, engine membership, host/IP authentication and insecure credential-distribution window. `/auth` and `/sync/bootstrap` accept `account_id` and advertise `account_pool: true`; returned digests, generations, verdicts and quota readings belong to that account. `/claude/usage/report` accepts `account_id` and `session_id` and files the reading by the reporting host's live lease; a binding that does not match is not an error but `200 {status:"ignored"}` with a `reason`.
@@ -3675,7 +3837,7 @@ Before a launch reservation, a host's saved account ID is a discovery hint: a re
 Selection runs once per native CLI launch. It prefers verified enabled accounts with lower short/weekly utilization below the configured quota threshold; readings within five percentage points share assignments by active session count, then least recent selection. Unknown/reset accounts get bounded trials to obtain usage. Stale utilization stays conservative until its reset; reset windows become unknown rather than fabricated zero usage. Active sessions retain their account, including overlapping launches sharing native files. If all known quotas are exhausted, existing hard-fail/warn and VIP behavior still governs the selected account. There is no cross-engine fallback or manual host pinning.
 
 
-### Account quota reserve (2026-12-04)
+### Account quota reserve
 
 Claude and ChatGPT share one subscription quota between the provider's web chat and coding. `provider_accounts.reserve_percent` (0-50, default 0, every engine) is the share of an account's quota the fleet leaves for the operator: it is added to the account's pool score (`reservedScore`/`accountScore` in `account-selection.ts`, the one rule `poolPosition` and the owner acquire `ownedPoolPosition` all score with), so every ceiling comparison stops that many points earlier. A reserve of 0 changes nothing. Unlimited (PayG) accounts have no reserve; an unknown score stays unknown.
 
@@ -3684,7 +3846,7 @@ Claude and ChatGPT share one subscription quota between the provider's web chat 
 | Launch selection (`/auth`, owner acquire) | Ranks and filters by the reserved score. A soft `accounts use` preference applies only while the preferred account is below its ceiling with the reserve added; an explicit `account_id` pin is not reduced. |
 | `/auth` `quota_limit_percent` | Per account: `max(50, limit - reserve)` for the account the response serves (the same for every server-side run, `server-account-lease.ts`, under `quota_hard_fail`). Only Codex hard-stops on it (`quota_hard_fail`); the other wrappers use it for warnings. |
 | Live switching (`account_switch`, policy passes) | The policy moves a running scope off an account at its reserve like off one at its ceiling. An agent switch (`reason: agent`) onto an account at its reserve is refused 409 `account_switch_target_reserved` (`extra.reserve_percent`). An operator's explicit switch (admin/host, `account_id`) may spend the reserve; the answer and the `provider_account.switch_requested` audit carry `spends_reserve: true`. |
-| Drains | `drainMaxTarget` and `drainHandover` subtract the reserve (a Claude drain to 100 stops at `100 - reserve`); a drain whose maximum would fall below 50 is refused 409 `account_drain_reserve`. `drain_max_percent` is per row; `drain_ceiling_percent` stays the engine's hand-over ceiling. **Overdrive** (2026-12-09, operator decision): a drain started or changed with `overdrive: true` may go into the reserve, up to `drain_overdrive_max_percent` (the maximum without it; null for an account without a reserve). While that drain is `active` the reserve counts as 0 everywhere it is scored: the live pool, owner launch selection, the policy's drain ceiling, quota recovery and the console (`effectiveReserve` in `account-drain/store.ts`, the one resolver). Rows say `reserve_suspended: true`, `pool.reserve_percent` is 0 and `reserve_percent` keeps the configured value. The reserve applies again the moment the drain is returning, stopped, superseded or ended. A target past the reserve without overdrive is refused 422 with `extra.overdrive_max`. An auto-drain never sets it. All engines. |
+| Drains | `drainMaxTarget` and `drainHandover` subtract the reserve (a Claude drain to 100 stops at `100 - reserve`); a drain whose maximum would fall below 50 is refused 409 `account_drain_reserve`. `drain_max_percent` is per row; `drain_ceiling_percent` stays the engine's hand-over ceiling. **Overdrive**: a drain started or changed with `overdrive: true` may go into the reserve, up to `drain_overdrive_max_percent` (the maximum without it; null for an account without a reserve). While that drain is `active` the reserve counts as 0 everywhere it is scored: the live pool, owner launch selection, the policy's drain ceiling, quota recovery and the console (`effectiveReserve` in `account-drain/store.ts`, the one resolver). Rows say `reserve_suspended: true`, `pool.reserve_percent` is 0 and `reserve_percent` keeps the configured value. The reserve applies again the moment the drain is returning, stopped, superseded or ended. A target past the reserve without overdrive is refused 422 with `extra.overdrive_max`. An auto-drain never sets it. All engines. |
 | Quota pace | Each account counts up to its own target `T - reserve` (capacity, required rate, waste, chart); `accounts[].reserve_percent` is listed. The reserve is neither capacity nor points that expire unused. |
 | Reset recovery | `quotaResumeGate` treats a window at 100 with the reserve added as still blocking, so a resume never spends the reserve. |
 | Emulated gateways and server runner work | The run leases an account from the pool (`server-account-lease.ts`), which skips an account at its reserve. Only when every account is at its reserve is the request refused 429 `quota_reserve` (`rate_limit_error` in each surface's envelope; `extra: {account_id, reserve_percent, resets_at?}`, `Retry-After` when the reset is known) by `assertQuotaReserve` (`account-reserve.ts`). Upstream sources forward with provider keys and are unaffected. |
@@ -3707,7 +3869,7 @@ Engines: **Claude** (`claude auth login --claudeai [--email]`, the operator
 pastes the code the sign-in page shows) and **Codex** (`codex login
 --device-auth`, the operator enters a one-time code). **Grok** and **Kimi**
 report `available: false`, `reason: "not_available_yet"` until an attended
-console login has been observed (AGENTS.md, Engine parity); Upload and the
+console login has been observed (`docs/engine-parity.md`); Upload and the
 one-time command remain their paths.
 
 Routes (admin session; every response carries `Cache-Control: no-store`):
@@ -3812,10 +3974,10 @@ no sign-in URL or code; `mine` marks the caller's own attempts.
 | `prompt_unrecognized` | no | the CLI printed output the adapter could not vouch for, ended without a prompt, or exited without a usable credential file; `transcript` shows the sanitized output |
 | `provider_error` | no | the CLI ended with a provider message, e.g. Codex "device code login is not enabled" for the account or workspace (Upload stays available) |
 | `code_rejected` | no | the provider refused the pasted Claude code |
-| `save_failed` | no | the browser sign-in finished, but the Claude CLI (2.1.332+) could not save the login inside the sign-in service; `message` carries the CLI's sanitized reason, `transcript` its output, nothing was stored (2026-11-29) |
+| `save_failed` | no | the browser sign-in finished, but the Claude CLI (2.1.332+) could not save the login inside the sign-in service; `message` carries the CLI's sanitized reason, `transcript` its output, nothing was stored |
 | `account_identity_mismatch` | no | renew: the login belongs to another provider account; nothing changed |
 | `account_identity_unavailable` | yes | the provider identity could not be proven right now |
-| `runner_unreachable` | yes | the auth runner could not verify the credential right now; `failure.runner_reachable: true` means the runner answered but its check was inconclusive, and `message` then carries the runner's reason (also stored as `reason` on the `provider_account.login_failed` audit row). A full account no longer ends here (2026-12-04) |
+| `runner_unreachable` | yes | the auth runner could not verify the credential right now; `failure.runner_reachable: true` means the runner answered but its check was inconclusive, and `message` then carries the runner's reason (also stored as `reason` on the `provider_account.login_failed` audit row). A full account does not end here |
 | `verification_failed` | no (yes for `canonical_timestamp_exhausted`) | the live probe rejected the credential, the runner read back an unusable refresh (`runner_updated_auth_invalid`: never resubmitted), or the store kept it pending |
 | `engine_disabled` | no | the engine master switch went off during the attempt |
 | `superseded` | no (yes for a generation race) | the account already holds a newer credential, or was removed |
@@ -3889,7 +4051,7 @@ unset means the service reports unavailable; the API still boots.
 
 ### Claude multiple accounts and live switching
 
-Since cxx 0.9.207, Claude accounts carry a provider identity. On every Claude
+Claude accounts carry a provider identity. On every Claude
 credential store the server asks Anthropic who the token belongs to (`GET https://api.anthropic.com/api/oauth/profile`,
 bearer = the uploaded OAuth access token, 5 s timeout; cached per access token: an identity for 6 h, a
 refusal (401/403) or a rate limit (429) for 60 s, any other failure for 10 s).
@@ -3905,7 +4067,7 @@ hash in `identity_key`); a default label becomes the account e-mail.
   regardless of session binding or a sole existing account. Insecure hosts get HTTP 403
   `account_enroll_insecure_host` instead of enrolling. Host `POST /auth` `command=store` accepts
   `enroll: true` (no `session_id`/`account_id`) for an explicit enrollment from `clx accounts add`.
-  This automatic enrolment is a deliberate Claude-only engine delta (operator decision 2026-11-28);
+  This automatic enrolment is a deliberate Claude-only engine delta;
   Codex, Grok and Kimi enroll a new identity only on purpose (see the pool rules above).
 - An operator replacement (`POST /admin/accounts/:id/credentials`) with another subscription returns
   409 `account_identity_mismatch`.
@@ -3921,7 +4083,7 @@ hash in `identity_key`); a default label becomes the account e-mail.
     **503 `account_identity_unavailable`** (`Retry-After: 30`). Nothing is stored and no account is created.
     `/sync/bootstrap` answers the same 503 instead of falling back to a retrieve. Wrappers of every version
     treat it as a transient store failure: the local credentials stay untouched and the upload is retried.
-  - With at most one account the login is filed under it as before (a sole account keeps receiving its
+  - With at most one account the login is filed under it (a sole account keeps receiving its
     rotations during an Anthropic outage). Kimi has no such fallback: its hosts upload only logins, so an
     unidentifiable Kimi login gets the 503 even for a sole account.
   - A known login is also refused with that 503 when it matches no recorded identity while the identity of
@@ -3935,7 +4097,7 @@ hash in `identity_key`); a default label becomes the account e-mail.
 default `auto`/`balanced`/`normal`/90/99/15 and `off`/120/90 (see *Pause rounds* below). The band words are 10, 20 and 30 percentage points. The
 score is `max(short, weekly)` used percent.
 - `balanced`: launches take the least used account; a running scope moves once its account is more than
-  the band above the least used one. At or above `soft_ceiling` (since 2026-11-29) it moves to the least
+  the band above the least used one. At or above `soft_ceiling` it moves to the least
   used account below `soft_ceiling` (ties: fewer sessions, then the lower ID), band or not; with none
   below it the band rule applies.
 - `exhaust`: accounts are used in ID order up to `soft_ceiling`, then the next; when all are above it,
@@ -3946,7 +4108,7 @@ score is `max(short, weekly)` used percent.
   - Order: accounts below `soft_ceiling`, then those below `hard_ceiling`; inside each group the earliest
     weekly reset first, then the lower score, fewer sessions and the lower ID. With nothing below
     `hard_ceiling` a launch takes the least used account.
-  - 5-hour accounts (2026-12-09, `rankDeadline`): an account whose newest reading has a 5-hour window can
+  - 5-hour accounts (`rankDeadline`): an account whose newest reading has a 5-hour window can
     spend only one window's worth at a time, and an unused window is lost. Measured on a Claude Max account,
     a full 5-hour window is about 25 weekly points. While such an account is less than one window ahead of
     its weekly pace (weekly used below the share of its week that has passed plus 25 points), it ranks as if
@@ -3963,7 +4125,7 @@ score is `max(short, weekly)` used percent.
   - Launches: a never-measured idle account still takes one launch per ten minutes to publish a reading;
     an account whose recorded reset has passed does not. If no account has a known reset, the launch falls
     back to the balanced choice.
-  - Grok (2026-11-28) scores its billing window (`current_window.used_percent`) as the long window; only a
+  - Grok scores its billing window (`current_window.used_percent`) as the long window; only a
     weekly period is a weekly reset, so a monthly one sorts as unknown. A passed reset is no reading.
   - A running scope leaves an account at or above `soft_ceiling` for one below it. Between accounts on the
     same side of the ceilings it only moves towards a weekly reset at least 1 h earlier than its own and
@@ -3975,7 +4137,7 @@ score is `max(short, weekly)` used percent.
   *Account switch safety*).
 - Every target of an automatic move is a proven account (*Account switch safety*).
 - Automatic moves wait `min_dwell_minutes` after the last change (prompt caches are organization-scoped);
-  an account at the quota limit moves immediately when another has headroom. Since 2026-11-29 a scope on
+  an account at the quota limit moves immediately when another has headroom. A scope on
   an account at or above `soft_ceiling` also moves without the dwell, in every strategy, but only to an
   account below `soft_ceiling` (and below its own ceiling): the scope then dwells on its new account, and
   the account it left is at the ceiling, so it cannot bounce straight back. A move between accounts both at
@@ -3987,21 +4149,20 @@ score is `max(short, weekly)` used percent.
   account at once, under `auto` and `manual`, also when only one is left; with none it stays and the
   operator is told (`provider_account.move_blocked`).
 
-**Live switching gate** (multi-account parity, phase 1). Claude scopes always switch live. A Codex,
+**Live switching gate.** Claude scopes always switch live. A Codex,
 Grok or Kimi scope switches only when both hold:
-- the engine's fleet setting is on: `versions` key `account_live_switch_<engine>` (`1`/`0`; unset reads as on
-  since 2026-11-30, only a stored `0` is off; operator decision: no second Codex/Grok/Kimi accounts to test
-  with, the other installations verify it), read by `GET /admin/accounts/live-switch/:engine` and written by `POST /admin/accounts/live-switch/:engine`
+- the engine's fleet setting is on: `versions` key `account_live_switch_<engine>` (`1`/`0`; unset reads as on,
+  only a stored `0` is off), read by `GET /admin/accounts/live-switch/:engine` and written by `POST /admin/accounts/live-switch/:engine`
   (`{live_switch: bool}`; `auth.read_metadata` / `auth.manage`; audit `account.live_switch.updated`;
   Claude answers `always: true` and refuses `false`), shown as a toggle on the Accounts policy form;
 - every live lease of the scope advertises a switch mode. `POST /auth/sessions` accepts
   `switch_modes: ["live"|"restart", ...]` (422 otherwise) and stores it on that lease only
   (`provider_account_sessions.switch_modes`, migration 0155; never inherited, restated by every
-  acquire). From cxx 0.9.222 a wrapper's first acquire carries no modes; it states them by repeating
+  acquire). A wrapper's first acquire carries no modes; it states them by repeating
   the acquire with the same `session_id` and `account_id` once its switch supervisor runs (and, for
   Codex, its app-server is attached), and every heartbeat retries a statement that failed. `live`: the native CLI adopts new credentials in place; `restart`: the wrapper restarts its
   backend at an idle point (Codex app-server, Kimi `-S`). An interactive `cdx` TUI launch advertises
-  `restart` (phase 2, see `interface-cdx.md` → *Live switching by restart*). Grok (cxx, 2026-11-28)
+  `restart` (see `interface-cdx.md` → *Live switching by restart*). Grok
   advertises `live` for an interactive launch under the wrapper's private leader, with a scope of its own
   per launch; headless and `--no-leader` Grok runs advertise nothing (`docs/interface-cgx.md`). An
   interactive Kimi launch advertises `restart`; headless Kimi runs and native subcommands advertise nothing
@@ -4011,7 +4172,7 @@ Grok or Kimi scope switches only when both hold:
   heartbeat) is replaced by the lease's account for Claude and for any lease that advertised
   `switch_modes`; a lease without switch modes keeps the 422 `validation_failed` "Account does not match session".
 
-With the gate closed everything is as before for that engine: no `binding_generation`/`account_switch`
+With the gate closed, that engine has no `binding_generation`/`account_switch`
 in acquire, heartbeat and `/auth` answers, `live_switch: false` in `GET /auth/accounts` and `quota_pool`,
 `switch-request`, `switch` and `pause` answer 409 `account_switch_unsupported_engine`, the policy worker,
 the abandoned-lease reaper and pool continuation leave the engine alone (exhaustion markers are still
@@ -4022,7 +4183,7 @@ account changes at the next launch. With the gate open:
   scope can adopt credentials in place, else `restart`). A scope whose launches can only `restart` gets policy moves only when
   urgent; balancing waits for the next launch. `GET /admin/accounts/scopes` rows carry `switch_modes`.
 - A per-engine target rule (the target-rule table in `account-policy.ts`) can refuse a target for a running
-  scope (phase 2: Grok equal-or-higher plan, Kimi live only between accounts sharing a device id). The rule
+  scope (Grok equal-or-higher plan, Kimi live only between accounts sharing a device id). The rule
   sees the pool's plans: Grok refuses a target whose plan ranks below the bound account's (Free < Premium <
   SuperGrok < SuperGrok Heavy); an unknown plan or one not read within 24 h allows it. Refused targets are
   filtered out before the policy chooses; an explicit target gets 409 `account_switch_target_unavailable`.
@@ -4055,16 +4216,15 @@ binding file and ignores every answer below it).
   `{account_id, account_label, binding_generation, reason, requested_at, bound_account_usable}` or null; a
   connected communicator additionally receives `{type: "account_switch", engine, scope_id}`.
   `bound_account_usable: false` says the account being left is paused, being removed or not verified: the server no
-  longer confirms its credentials, so the wrapper (cxx 0.9.211) switches without that confirmation as
+  longer confirms its credentials, so the wrapper switches without that confirmation as
   long as the local login is one the server already holds, accepted on upload, or refused for good
   (including 409 `account_removed` for an account being removed).
-  Older wrappers ignore the field and keep waiting for the confirmation.
 - A launch that joins a live scope takes that scope's account, also a paused or unverified one: the
   sessions share one credentials file. It is not bound elsewhere on its own; the policy moves the scope.
 - The wrapper uploads any pending rotation of the old account, then calls `POST /auth/sessions/switch`
-  (Claude with cxx 0.9.222 at once, also mid-turn: it rewrites the credentials right away and Claude Code
+  (Claude at once, also mid-turn: it rewrites the credentials right away and Claude Code
   re-reads them before every model request, while a request already in flight finishes on the old token;
-  older Claude wrappers and the fallback wait for a turn boundary; restart engines at an idle point)
+  a Claude wrapper without mid-turn switching and the fallback wait for a turn boundary; restart engines at an idle point)
   with `{engine, session_id, scope_id, account_id, binding_generation}`.
   The server compares account and generation (409 `account_switch_stale` otherwise), moves every row of
   the scope, increments the generation, clears the request and returns `{account_id, account_label,
@@ -4079,14 +4239,13 @@ binding file and ignores every answer below it).
   be served the answer is 503 `account_unavailable` and the request stays pending. A target whose proof
   went stale, or (Grok/Kimi) whose renewal fails, withdraws the request with 409
   `account_switch_target_unavailable` (*Account switch safety*).
-- Optional `credential_write: "unfinished"` on the commit (cxx 0.9.211) reports that the credentials of
+- Optional `credential_write: "unfinished"` on the commit reports that the credentials of
   the committed switch are still not on disk. The server writes one audit row
   `provider_account.switch_write_unfinished` per scope and binding generation and answers as usual.
 - `/auth` retrieve from a session whose presented digest is a login the server holds for another account
   (the binding moved, the credentials file did not) answers `status: "outdated"` with the bound
   account's `auth` and `presented_account_id`, whatever `last_refresh` the client sent: refresh times of
-  two accounts do not order each other. Wrappers before 0.9.211 ignore `presented_account_id` and apply
-  their own `last_refresh` comparison to that answer, as they did before.
+  two accounts do not order each other.
 - Each agent session that followed gets one server notice (`ACCOUNT/1 switched: …`, idempotent per
   scope and binding generation) naming the new and the previous account with their 5h and weekly
   usage, the reason, and that work continues. When the new account is drained on purpose and below its
@@ -4105,16 +4264,16 @@ binding file and ignores every answer below it).
   `target_unproven`, `expired`, `manual`). A switch requested by the policy carries `reason` `policy`, `drain` or
   `unusable` (*Account switch safety*), an explicit one `admin`, `host` or `agent`. A change of the distribution policy writes `account.policy.updated` with the admin, the
   previous and the new policy.
-- **Pause rounds** (cxx 0.9.216; policy `pause: on`). From cxx 0.9.222 Claude switches mid-turn and needs
-  no round; a round still serves wrappers before 0.9.222 and the turn-boundary fallback. The turn boundary a switch waits for needs every
+- **Pause rounds** (policy `pause: on`). A Claude wrapper that switches mid-turn needs no round; a round
+  serves wrappers that switch only at a turn boundary and the turn-boundary fallback. The turn boundary a switch waits for needs every
   session of the scope to be between turns at once, which on a busy host rarely happens. The server can
   make that moment: it asks every session of the scope to hold itself at its next hook, records who was
   asked and who reported back, and releases everyone after the switch.
   - **Who can pause.** A lease is pause-capable once its session reported `capable`: a hook of the launch
     has run, so the session is gated (`docs/interface-clx.md` → *Pause, switch, resume*). The lease must be
     connection-owned and its provider stream attached. A round starts only when every live lease of the
-    scope qualifies; a scope with a timed lease, a wrapper before 0.9.216 or a detached session waits for a
-    turn boundary as before.
+    scope qualifies; a scope with a timed lease, a lease that is not pause-capable or a detached session waits for a
+    turn boundary.
   - **When.** A switch is pending and has waited `pause_after_seconds` (0–3600, default 120) since
     `requested_at`; or it is pending and the bound account is at the policy's limit (`hard_ceiling` for
     `exhaust` and `reset_aware`, the quota limit for `balanced`), refused by the provider, paused or no
@@ -4136,7 +4295,7 @@ binding file and ignores every answer below it).
     `account_pause_stale`.
   - **Commit.** `POST /auth/sessions/switch` takes `pause_round` when the wrapper commits inside a round.
     The server refuses it with 409 `account_switch_pause_expired` unless that round is the scope's own
-    and has more than 10 seconds left. A commit without `pause_round` is judged as before.
+    and has more than 10 seconds left. A commit without `pause_round` is judged as any other commit.
   - **Ending without a switch.** At `pause_deadline`, on `running` or `failed`, when a lease of the scope
     loses its provider stream, or when the policy is switched off, the round fields are cleared and the
     sessions go on. The request stays pending. The next round for that scope and binding generation waits
@@ -4177,14 +4336,14 @@ binding file and ignores every answer below it).
 
 `GET /auth/accounts` (`?engine=claude&session_id=…`) returns `{engine, policy, bound_account_id, binding_generation,
 account_switch, live_switch, accounts[], recommendation}`. With more than one account, `/auth` retrieve and store
-add `quota_pool`, and the agent `quota_get` answer adds `pool`. From cxx 0.9.209 the auth block of
+add `quota_pool`, and the agent `quota_get` answer adds `pool`. The auth block of
 `/sync/bootstrap` (`include_auth`) carries `quota_pool` too, because a launch usually reuses that block after its
 account lease.
 
 - `quota_pool` contains `{recommendation, policy{mode,strategy}, bound_account_id, headroom, launch_account_id,
   live_switch, accounts[]}`. Each account is `{id, label, state, verified, proven, proof_gap, short_used_percent, short_resets_at,
   weekly_used_percent, weekly_resets_at, fetched_at, score, emulation_blocked, exhausted_until}`.
-- From cxx 0.9.219 servers add `quota_pool.pace` and `accounts[].pace` (see [Quota pace](#quota-pace));
+- `quota_pool` carries `pace` and `accounts[].pace` (see [Quota pace](#quota-pace));
   `GET /auth/accounts` adds `pace` and `accounts[].pace` the same way.
 - `headroom` and `launch_account_id` mean the same as in `quota_advice.<engine>.pool` above.
 - A bootstrap that carries a live `session_id` also gains `binding_generation` and `account_switch` in its auth
@@ -4194,7 +4353,7 @@ account lease.
   gate.
 
 `recommendation` is `{action: continue|switch|pause, account_id, message}`: `pause` only when every
-usable account is at its limit, so one account near its quota no longer tells agents to stop. QUOTA/1
+usable account is at its limit, so one account near its quota does not tell agents to stop. QUOTA/1
 notices in a pool name the other accounts and carry the same recommendation.
 
 Admin: `GET /admin/accounts/policy/:engine` and `POST /admin/accounts/policy/:engine` read/patch the policy (POST
@@ -4209,12 +4368,10 @@ requests a switch with reason `admin`.
 
 An agent switch onto an account at its quota reserve is refused 409 `account_switch_target_reserved`; an operator switch may spend it and is marked `spends_reserve: true` (*Account quota reserve*).
 
-Moving running work to another provider account is a production decision (operator requirement,
-2026-11-29). A move happens only when the TARGET account's login is **proven** to work on the server
+Moving running work to another provider account is a production decision. A move happens only when the TARGET account's login is **proven** to work on the server
 right now; otherwise nothing moves and the session stays where it is. This holds for Claude, Codex,
-Grok and Kimi. Background: on 2026-11-29 the reset-aware strategy moved every Claude scope to an
-account whose head still read `verified` although its access token had expired three days earlier and
-its refresh token was dead; the server never probes such a head (`unverifiableWithoutRefreshSpend`).
+Grok and Kimi. A stored `verified` is not enough: the server never probes a head whose access token
+expired (`unverifiableWithoutRefreshSpend`), so such a head can read `verified` with a dead refresh token.
 
 **Proof** (`services/account-proof.ts`, pure). An account is proven when it is enabled, its head is
 `verified`, for an OAuth head the access token is valid for at least 15 more minutes,
@@ -4321,22 +4478,22 @@ accounts of an enabled engine) exists. After each pass it live-proves pool accou
 minutes old or more, or whose access token would not outlast the proof: at most 3 per pass, at most one
 attempt per account every 10 minutes whatever the outcome, oldest check first, expired Claude/Codex access
 tokens with `allowSpend`. The worker also runs a pass at once when a head's verdict, access expiry, a Grok/Kimi
-refresh state or an account's proof changes (a failed verdict no longer waits for the 60 s tick); a
+refresh state or an account's proof changes (a failed verdict does not wait for the 60 s tick); a
 gateway request that only moves the check time of a proven head does not.
 
 **Payloads.** `GET /admin/accounts` rows carry `proven` and `proof_gap`; pool accounts in `quota_pool` and
 `GET /auth/accounts` carry `proven` and `proof_gap`, and their `verified` is false for a Grok/Kimi account at
-`login_required`. `login_health` agrees with the proof (2026-11-29): `ok` exactly when the login is proven
+`login_required`. `login_health` agrees with the proof: `ok` exactly when the login is proven
 (judged on the login alone, so a paused account can read `ok`), `unchecked` for a verified login without a
 check in the proof window or with an access token that would not outlast it, `rejected` also when the refresh
-token's own expiry (`refresh_expires_at`) has passed, which is now a proof gap too (`login_required`).
+token's own expiry (`refresh_expires_at`) has passed, which is a proof gap too (`login_required`).
 Grok and Kimi use the server's refresh state and verification time for both verdicts. The row still reports the actual access-token expiry.
 `GET /admin/accounts/scopes` rows add `previous_account_id`, `attention` (`{kind: "no_proven_target", at,
 bound_proof_gap}` while the policy cannot move the scope off its unusable account; cleared once a move is
 requested or the account recovers) and `last_withdrawal` (`{withdrawn, at, to_account_id, requested_reason,
 proof_gap}`, the scope's latest withdrawn request within 6 hours; in memory, an API restart forgets it).
 
-#### Commit atomicity and in-step checks (2026-11-29)
+#### Commit atomicity and in-step checks
 
 `POST /auth/sessions/switch` moves the scope in ONE serialized step: one owner command re-reads the scope's live leases and re-checks, after every asynchronous part of the commit
 (pool read, Grok/Kimi renewal), that every lease is still on the source account and generation with this
@@ -4344,16 +4501,16 @@ target pending, that every lease of the scope still advertises a switch mode (a 
 without one: 409 `account_switch_stale`, `cause: "scope_cannot_switch"`), that a named pause round is still
 running and inside its deadline (409 `account_switch_pause_expired`), and that the target is still enabled
 with a usable head (409 `account_switch_target_unavailable`, request withdrawn). In the same step it moves
-every lease (recording `previous_account_id`), the agent rows bound through the scope (as before: by
+every lease (recording `previous_account_id`), the agent rows bound through the scope (by
 `provider_session_id`, else host-wide when no other scope still uses the old account), the target's
-`last_selected_at`, and writes `provider_account.switched`. Before, the agent rows moved in a second step; a
-crash between left the scheduler and the quota gate on the old account while the wrapper ran on the new one.
+`last_selected_at`, and writes `provider_account.switched`. Being one step, a crash cannot leave the
+scheduler and the quota gate on the old account while the wrapper runs on the new one.
 A replayed commit (scope already at `generation + 1` on the target) writes no audit row but repairs agent
 rows of the scope that are not on the bound account yet before it answers. The engine's target rule is
 applied at commit time on fresh readings as at request time: a Grok target observed on a lower plan since
 the request withdraws it (409 `account_switch_target_unavailable`, `rule: "engine_target_rule"`).
 
-#### Native adoption (2026-11-29)
+#### Native adoption
 
 The binding moving on the server does not mean the running CLI uses the new login yet (the wrapper may lose
 the commit answer or be unable to write the credentials). A launch reports adoption with
@@ -4362,19 +4519,19 @@ like a heartbeat also on a suspended engine) once its native CLI runs on the cre
 after a switch, and once at launch. Idempotent: `provider_account_sessions.adopted_generation` only grows
 (`adopted_at` records when). A generation above the scope's, or the current generation with another
 account, answers 409 `account_switch_stale` `{binding_generation, account_id}`; an older generation is
-accepted and changes nothing. `evidence` names what the wrapper observed (cxx 0.9.222: `request`, `reload`,
+accepted and changes nothing. `evidence` names what the wrapper observed (`request`, `reload`,
 `reattach`, `principal`, `resume`); it is informational, every report counts the same, and a value outside
 `^[a-z][a-z_]{0,31}$` answers 422. Answer: `{adopted_generation, binding_generation, current, evidence}`. Acquire, commit
 and binding answers carry `adoption_report: true` (the endpoint exists; wrappers call it only when they see
 the field) and the binding answers `adopted_generation`. The quota and login continuations after a switch
 wait for `adopted_generation >= binding_generation` of the session's lease, never longer than 2 minutes after
 the move: an idle Claude or Kimi session reports only at its next model request (which the continuation itself
-is), a Codex launch stops reporting after about a minute of server errors, and a wrapper before 0.9.222 never
+is), a Codex launch stops reporting after about a minute of server errors, and a wrapper that ignores `adoption_report` never
 reports (for it a Claude statusline reading on the new account also counts; see *Continuation gates*).
 
-#### Restating switch modes (2026-11-29)
+#### Restating switch modes
 
-For cxx 0.9.222, whose launches state `switch_modes` only once their switch supervisor runs:
+Launches state `switch_modes` only once their switch supervisor runs:
 
 - **`POST /auth/sessions/modes`** `{engine, session_id, switch_modes}` (host-authenticated; like a
   heartbeat also on a suspended engine). Replaces this lease's `switch_modes` and nothing else: no
@@ -4384,13 +4541,13 @@ For cxx 0.9.222, whose launches state `switch_modes` only once their switch supe
   or engine, answers 404. Answer: `{session_id, switch_modes, scope_switch_modes, withdrawn}`
   (`scope_switch_modes`: what the scope shares now, empty while the engine's live switching is off).
   Acquire, heartbeat/binding and commit answers carry `modes_restate: true` when the route exists.
-  cxx 0.9.223 uses the route whenever it saw that field (a 404 `Route not found` falls back to the
+  A wrapper uses the route whenever it saw that field (a 404 `Route not found` falls back to the
   repeat acquire; a 404 for the session re-reserves the lease by heartbeat).
-- **Pending modes.** An acquire may send `switch_modes_pending: true` without `switch_modes` (cxx 0.9.223
-  does for every launch with a switch capability that has not armed yet, never for Claude; a launch that
+- **Pending modes.** An acquire may send `switch_modes_pending: true` without `switch_modes` (a wrapper
+  does so for every launch with a switch capability that has not armed yet, never for Claude; a launch that
   then arms nothing clears it at once with an empty statement): the launch
   will state its modes with the route above once its supervisor runs (stored as the empty string,
-  `switch_modes = ''`; NULL keeps meaning "cannot switch", an older wrapper). The scope's common modes
+  `switch_modes = ''`; NULL keeps meaning "cannot switch"). The scope's common modes
   leave such a lease out for 5 minutes from the lease's `created_at` (a repeat acquire keeps it); after that
   a lease that never stated modes counts as unable to switch, so a supervisor that died before arming never
   lets its scope switch without it. A scope of only pending leases cannot switch. A pending lease's own
@@ -4401,13 +4558,13 @@ For cxx 0.9.222, whose launches state `switch_modes` only once their switch supe
   pending launch's window ran out) is withdrawn: `provider_account.switch_withdrawn` with
   `withdrawn: "scope_cannot_switch"`, `by: "host"`, whatever the request's reason. Not while a lease
   without stated modes (NULL or pending) is younger than the 5-minute arming window, other than the one
-  that just cleared its modes by restatement: a cxx 0.9.222 launch acquires without modes and without
-  `switch_modes_pending` and states them seconds later, so its join must not drop an operator's switch.
+  that just cleared its modes by restatement: a launch may acquire without modes and without
+  `switch_modes_pending` and state them seconds later, so its join must not drop an operator's switch.
   The switch itself stays blocked meanwhile. The restatement, acquire and release routes check at once;
   the policy pass catches the rest once the window has passed. Claude scopes always switch
   live and are never withdrawn for this.
 
-#### Rollback and launch fallback (2026-11-29)
+#### Rollback and launch fallback
 
 - **Rollback.** When the account a scope was just moved onto turns out unusable (its login rejected, head
   failed, `login_required`) less than 15 minutes after the move, the policy pass moves
@@ -4422,13 +4579,13 @@ For cxx 0.9.222, whose launches state `switch_modes` only once their switch supe
   servable verified head. Each retry excludes the failed accounts (`exclude`) and is
   audited as `provider_account.launch_fallback` `{engine, account_id, scope_id, session_id, code, reason,
   attempt, excluded}`. A launch joining a live scope, one with an explicit `account_id`, and transient errors
-  (runner down, timeout) answer as before. A soft `prefer_account_id` applies to the first pick only.
+  (runner down, timeout) are answered without a retry. A soft `prefer_account_id` applies to the first pick only.
 - **Refusals with live switching off.** A provider refusal (usage limit) is recorded as the account's
   exhaustion marker for every engine, also while `account_live_switch_<engine>` is off: it informs launch
   selection (a new launch goes to another account while one has room). Continuing the refused turn on
   another account stays gated on live switching.
 
-#### Account identity for sign-in prompts (2026-11-29)
+#### Account identity for sign-in prompts
 
 Additive fields, so a host can name the account in a sign-in prompt without the pool list:
 `POST /auth/sessions` and `POST /auth/sessions/switch` answers carry `account_email` beside `account_label`
@@ -4439,10 +4596,10 @@ unknown, e.g. Grok today); `account_switch` directives carry `account_email` of 
 
 #### Claude usage read after a reset
 
-Operator request 2026-11-29: an account that passes its reset (plus a grace) without a newer reading
+An account that passes its reset (plus a grace) without a newer reading
 is read by the server, whether it is idle or a bound session simply has not reported since.
 Claude readings are otherwise pushed by the statusline of a running session
-(`POST /claude/usage/report`); without one, the console and the policy kept the pre-reset figure.
+(`POST /claude/usage/report`); without one, the console and the policy would keep the pre-reset figure.
 
 - **When.** For each enabled, unmerged Claude account whose newest `claude_usage_snapshots` row has a
   window with a figure and a reset: at the earliest such reset + 10 min (the reset grace in `services/account-selection.ts`). The
@@ -4473,10 +4630,10 @@ Claude readings are otherwise pushed by the statusline of a running session
   retried on the same `payload_id` (a new login lifts them); `unavailable` backs off 5 min doubling
   to 6 h (at least a 429's `Retry-After`); `no_window` waits at least 30 min. At most one read per
   account per reading, then the backoff.
-- **On demand (2026-12-10).** Two triggers read one account at once, past the reset rule: the console
+- **On demand.** Two triggers read one account at once, past the reset rule: the console
   Verify of an enabled account (`POST /admin/accounts/:id/verify` → `usage`) and the creation of a new
   account (`readNewAccountUsage` in `services/account-usage-refresh.ts`, fire and forget after the
-  store), so a new account no longer shows "unknown" until its first session. Both use
+  store), so a new account does not show "unknown" until its first session. Both use
   `readClaudeAccountUsage(..., { force: true })`: the same access-token GET, still never a refresh
   (`access_expired` stays unsent), and a running `unavailable` retry wait is kept (answered `backoff`,
   nothing asked). Without a stored reading the record binds `row_id` 0, which no reading has, so it
@@ -4487,16 +4644,15 @@ Claude readings are otherwise pushed by the statusline of a running session
   existing bounded trial launch (`selectAccount`), nothing more. The pace forecast assumes the window
   reset ([Quota pace](#quota-pace), `assumed_reset`). The console names the account as "not read since
   its reset" and never as the least used.
-- **Policy note.** This widens the documented exception for server-side Anthropic calls with a
-  subscription OAuth token (until 2026-11-29 only the identity lookup, `claude-identity.ts`) to this
-  read-only usage GET, and since 2026-12-10 (operator decision) to the same GET on an operator's
-  Verify and once for a new account; there is still no periodic poll. Anthropic's Consumer Terms restrict third-party use of such tokens.
+- **Policy note.** The documented exception for server-side Anthropic calls with a subscription OAuth
+  token covers the identity lookup (`claude-identity.ts`), this read-only usage GET, and the same GET on
+  an operator's Verify and once for a new account; there is no periodic poll. Anthropic's Consumer Terms restrict third-party use of such tokens.
 
 #### Banked resets (Claude)
 
 Anthropic grants redeemable usage-limit resets ("Resets" on claude.ai, `/limit-reset` in Claude Code),
 each with its own count and end date; an operator with several accounts needs to see which account holds
-which reset until when. Operator request 2026-12-01. Only Claude so far: Codex has its own reset credits,
+which reset until when. Only Claude so far: Codex has its own reset credits,
 not read yet.
 
 - **Source.** The `cedar_ember` block of Anthropic's OAuth usage answer (`https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1`). Anthropic serves
@@ -4516,7 +4672,7 @@ not read yet.
   correct because a grant only changes when it is spent, and its expiry is derived from `ends_at`.
 - **`POST /claude/banked-resets/report`** — host API key auth. Body: `cedar_ember` (the block, grant ids
   replaced by `sha256:<hex>`), optional `account_id`, `session_id` and `observed_at` (RFC 3339).
-  cxx 0.9.231 sends the start of the provider observation. Older clients use arrival time.
+  Clients send the start of the provider observation; without `observed_at` the server uses arrival time.
   The server clamps small future clock offsets to arrival time and ignores observations more
   than an hour old or more than five minutes ahead. Equal or older readings cannot replace a
   newer account observation. An identical grant set only updates the account checkpoint. Same gates and attribution as
@@ -4553,7 +4709,7 @@ not read yet.
   `clx status` shows one line. Agents point a reset out; spending one stays manual (claude.ai → Settings →
   Usage, or `/limit-reset`).
 - **Needs you.** Row `resets` (after `accounts`): banked resets with something left that end within 10 days
-  (warning; 72 h until 2026-12-04; the Overview names the soonest end), and grants advised `use_now` (info),
+  (warning; the Overview names the soonest end), and grants advised `use_now` (info),
   over switched-on engines; links `/accounts?engine=claude`. The same 10 days tone the Accounts row and header.
 - **Push** (`api/src/services/companion/banked-push.ts`): `kind:"banked_reset"`, NORMAL priority, source key
   `banked:<account>:<grant_key>:expiry48|use_now`, once per device and occasion; see [Pushes](#pushes).
@@ -4654,11 +4810,11 @@ drain. It is an override on top of the distribution policy, not a strategy, and 
   its target, clamped to the current maximum (a drain to 100 started under `auto` stays editable under
   `manual`), and may set a target at or below the current reading (latched `target_reached` on the next
   pass). A restart of a drain on record in the same weekly window keeps its `started_at`; every start, restart
-  and change sets `changed_at`. Every drain pulls (operator decision 2026-11-30): it also moves running scopes
+  and change sets `changed_at`. Every drain pulls: it also moves running scopes
   of other accounts onto it and makes its drain moves urgent for scopes that can only restart (rule 4 and the
-  paragraph after the rules). `pull` is no longer a choice: a body that still sends it (older consoles) is
-  accepted and the value ignored, and every drain answers `pull: true`; drains stored earlier with
-  `pull: false` read as `true`. Where an engine's live switching is off nothing running can switch, so such a
+  paragraph after the rules). `pull` is not a choice: a body that sends it is
+  accepted and the value ignored, every drain answers `pull: true`, and a stored
+  `pull: false` reads as `true`. Where an engine's live switching is off nothing running can switch, so such a
   drain steers launches only. 409 `account_drain_unsupported_period` (Grok with a monthly or
   unknown billing period: a drain target is weekly; with a weekly period Grok drains like Codex and Kimi, up to the
   hand-over ceiling), `account_drain_unavailable` (paused, unverified, unlimited or removed),
@@ -4666,8 +4822,7 @@ drain. It is an override on top of the distribution policy, not a strategy, and 
   `account_drain_target_unproven` (a new drain on an account whose login is not proven and a live check did
   not prove it; *Account switch safety*).
 - `DELETE /admin/accounts/:id/drain` stops it (`ended`, reason `stopped`; idempotent, `drain: null`
-  without one). Every stop hands the scopes back (2026-11-30; before, only a drain with `pull` or one that was
-  `returning` did): the stored drain gets `hand_back_until` (the stop plus the policy's `min_dwell_minutes`, at
+  without one). Every stop hands the scopes back: the stored drain gets `hand_back_until` (the stop plus the policy's `min_dwell_minutes`, at
   least 15 minutes) and rule 5 applies.
 - Both use `auth.manage`; both re-evaluate the pool at once and publish `accounts.updated`.
 - Stored in `versions` as `account_drain_<account id>` (JSON `{account_id, engine, target_percent, pull` (always
@@ -4675,7 +4830,7 @@ drain. It is an override on top of the distribution policy, not a strategy, and 
   started_at, started_by, changed_at, long_resets_at, until, state, ended_at, ended_reason, hand_back_until?}`);
   no table, the audit log is the history. `until` is the weekly reset at the start. `changed_at` is absent on
   older records and reads as `started_at`. At most one per account and one active per engine; a policy pass
-  that finds several active (records from before 2026-11-29) keeps the newest by `changed_at` and supersedes
+  that finds several active (older records) keeps the newest by `changed_at` and supersedes
   the others.
 
 **Rules** (services/account-policy.ts), applied before the mode check, so they hold under `manual`:
@@ -4683,25 +4838,24 @@ an account is *open* while its drain is `active`, its weekly reading is below th
 below its ceiling: the hand-over ceiling, or the target for a drain past the ceiling (`accountCeiling`).
 1. Launch: an open drained account takes every new launch (legacy duplicates: earliest weekly reset, then ID).
 2. Hold: a scope on an open drained account stays; strategy moves do not take it away.
-2b. Leave (2026-11-30): a scope whose account is at or above `soft_ceiling` and which the strategy moves
+2b. Leave: a scope whose account is at or above `soft_ceiling` and which the strategy moves
    anyway goes to the open drained account first (earliest weekly reset), when that one has 5 points of
    room below its target and its own ceiling (`accountCeiling`), as for the pull, in every strategy, with
    reason `drain`; the dwell rules of the move stay the strategy's. Where the strategy keeps the scope only
    the pull (rule 4) moves it; under `manual` the strategy moves nothing. The move at the hard ceiling
    already prefers the open drain with that room, so the pool recommendation and the actual move name the
-   same account. Since 2026-12-11 (`drainRoom`, feedback e99a89b4): before, any room below the ceiling
-   sufficed, so a running session could land on the drain's last points and be refused within minutes,
-   background subagents included. A pull at exactly 5 points of room is unchanged. A drain
+   same account. The 5 points (`drainRoom`) keep a running session, background subagents included, from
+   landing on the drain's last points and being refused within minutes. A pull needs the same 5 points. A drain
    with less room is one account among the others to the strategy (so it is still taken when nothing else
    has headroom); launches (rule 1) take it while it is open.
 3. Return: once the weekly reading reaches the target (or the drain is `returning`), the scope gets a
    pending switch with reason `drain` to the policy's pick among the other accounts, at once and without
    the dwell, in every strategy and in `manual`. With no headroom elsewhere it stays.
-4. Pull (every drain since 2026-11-30): a scope on another account moves onto the open drained account when that has
+4. Pull (every drain): a scope on another account moves onto the open drained account when that has
    5 points of room below target and ceiling, the scope's dwell has passed or the scope was bound before the
    drain's `changed_at` (the operator's start or change is not held by the dwell), and the scope was not moved
    by an admin, host or agent since the drain began (`started_at`, `provider_account_sessions.bound_reason`).
-5. Hand-back (a stopped drain with `hand_back_until`, every stop since 2026-11-30, while on record): a scope bound to the account before
+5. Hand-back (a stopped drain with `hand_back_until`, every stop, while on record): a scope bound to the account before
    the stop gets a pending switch with reason `drain` to the policy's pick among the other accounts, at once
    and without the dwell, in every strategy and in `manual`; with no headroom elsewhere it stays. Until
    `hand_back_until` no strategy move, drain return or pull goes onto the account, and a launch takes it only
@@ -4710,7 +4864,7 @@ below its ceiling: the hand-over ceiling, or the target for a drain past the cei
 Pull targets and the account a returning or stopped (hand-back) drain hands its scopes to must be proven
 (*Account switch safety*).
 
-**Auto-drain** (operator decision 2026-11-30, `startAutoDrain` / `autoDrainCandidate` in
+**Auto-drain** (`startAutoDrain` / `autoDrainCandidate` in
 services/account-drain.ts). Each policy pass (`AccountSwitchService.evaluate`: on usage reports and in the account-policy
 worker, every minute while it runs for live sessions, a drain or a pool of two usable accounts) starts a drain on its own where a drain may run past the ceiling:
 Claude under the `auto` policy (`fullDrainAllowed`), with `account_auto_drain_claude` on (default) and the
@@ -4745,7 +4899,7 @@ back off it at the target or after a stop) is urgent (`switchUrgent`, `drainPull
 restarts at an idle point. For a drained Codex account `quota_week_partition` is reported as `0` (off)
 in the host's quota controls, since the daily share would stop the drain.
 
-**Past the ceiling** (2026-11-29). Where a turn the provider refuses goes on by itself, a drain may run its
+**Past the ceiling**. Where a turn the provider refuses goes on by itself, a drain may run its
 account up to 100 %: Claude switches running sessions live, and under the `auto` policy the refusal marker
 moves the scope and the watchdog arms one continuation on the new account (quota-switch watchdog,
 services/watchdogs.ts). There the drain carries `past_ceiling: true` on the policy, and its target replaces
@@ -4790,16 +4944,16 @@ A quota stop is the record of a native session whose turn failed at a provider u
 report (`POST /host/agent-sessions/:id/watchdog/activity`) when `failure: "capacity"` comes with proof:
 `proof: "quota_limit"` for the provider's refusal (`quota_limit: true`: Claude, and Codex from its
 structured `usageLimitExceeded`), also while the engine's live switching is off (the exhaustion marker is
-written either way since 2026-11-29); its window and reset come from the marker or are inferred from the readings, and a
+written either way); its window and reset come from the marker or are inferred from the readings, and a
 bare 30-minute default is stored as no reset. `proof: "reading"` for a fresh 100 % reading of a provider
 window. Never for `peer_delivery`
 sessions: their delivery owns the recovery. One live stop per address and native session (`open_key`); a
 repeated report refreshes the open stop. A recovery that already runs for the session (a watchdog, a
 pending persistent delivery) is linked and the stop starts as `recovering`, never armed twice. Grok
-(multi-account phase 2) reports its credit-exhaustion `StopFailure` with `quota_limit: true`, also
+reports its credit-exhaustion `StopFailure` with `quota_limit: true`, also
 `proof: "quota_limit"` while `account_live_switch_grok` is off; a live Grok session with its receiver
 attached resumes `continue` (the Grok receiver submits the continuation at the next idle boundary), an
-ended one `resume` or `manual` as for the other engines (interface-cgx.md, quota producer). Kimi (multi-account phase 2) reports its 429 refusal with
+ended one `resume` or `manual` as for the other engines (interface-cgx.md, quota producer). Kimi reports its 429 refusal with
 `quota_limit: true` from its `StopFailure` hook; like Codex's it is `proof: "quota_limit"` also while
 `account_live_switch_kimi` is off. A live Kimi session resumes `manual` (`live_session_engine`: kimi-code
 has no idle push for a continuation), an ended one on a resident daemon host by `resume`. A refusal on an
@@ -4855,7 +5009,7 @@ claim and acceptance). Still fenced: the native session identity, the attempt bu
 disabled accounts, deadlines, user stop and reboot handoffs. A continuation's fence (`quotaContinueFence`)
 counts from the stop's `stopped_at`, not from the resume: a turn after the stop supersedes it.
 
-### Provider usage-limit refusals and continuing on another account (cxx 0.9.213)
+### Provider usage-limit refusals and continuing on another account
 
 A statusline reading is what the last successful response said. An account the provider has just refused
 can therefore still read 93 %, and the pool would send more work to it. The refusal itself is recorded.
@@ -4864,10 +5018,10 @@ can therefore still read 93 %, and the pool would send more work to it. The refu
 next to `failure: "capacity"`: the provider refused the turn with a usage limit of the account (not an
 overload). `retry_not_before` then carries the reset the provider printed, when the wrapper could read it.
 The server marks the account the refused run was on as exhausted, for every engine and whether or not
-its live switching is on (since 2026-11-29; before, only while `account_live_switch_<engine>` was on):
+its live switching is on:
 
 - Stored in `versions` as `account_quota_exhausted_<account id>` (JSON `{at, until, window, source,
-  short_resets_at, long_resets_at, host_id, session_id}`), so it survives a restart. No schema change.
+  short_resets_at, long_resets_at, host_id, session_id}`), so it survives a restart.
 - `until` is the stated reset when it lies ahead and at most 8 days away (`source: "provider_reset"`).
   Otherwise it is the reset of the measured window that is furthest along, if that is at 75 % or more,
   capped at 5 hours (`window_reset`). Otherwise it is 30 minutes (`default`), after which the account is
@@ -4890,10 +5044,10 @@ its live switching is on (since 2026-11-29; before, only while `account_live_swi
   `provider_account.quota_exhaustion_cleared` (`reason` `new_window` or `expired`); both publish
   `accounts.updated`.
 
-Wrappers before cxx 0.9.213 never send `quota_limit`, so no marker is written for them; the account is
-then held back only by its readings, as before.
+A wrapper that does not send `quota_limit` gets no marker; the account is then held back only by its
+readings.
 
-**Off-schedule resets** (2026-12-01, `api/src/services/quota-reset-early.ts`). A provider can give an
+**Off-schedule resets** (`api/src/services/quota-reset-early.ts`). A provider can give an
 account its quota back before the stated reset: OpenAI's occasional free reset of every Codex plan, a
 Claude banked reset spent on claude.ai. Within one account and window the used share never falls before
 the reset on record, so the server compares each stored reading with the account's previous one
@@ -4909,7 +5063,7 @@ detection the account's exhaustion marker ends (`provider_account.quota_exhausti
 audit action `provider_account.quota_reset_early` records the windows with before/after figures and the
 scheduled and new resets; and `versions` `account_quota_reset_early_<id>` keeps the last detection for
 24 h. `GET /admin/accounts` rows carry it as `early_reset` (null otherwise), the Accounts row shows a
-"Reset early" badge (Needs you does not list it since 2026-12-04: news, not an action), and the phone
+"Reset early" badge (Needs you does not list it: news, not an action), and the phone
 gets one `quota_reset` push per detection (see [Pushes](#pushes)).
 
 Where the comparison runs: Codex on every stored `/wham/usage` poll of an account
@@ -4918,7 +5072,7 @@ Claude on every stored statusline report (`POST /claude/usage/report`), after th
 lower figure that the merge still holds back for up to an hour is detected once it is stored. Grok
 (billing period) and Kimi readings are not compared yet.
 
-Kimi (multi-account phase 2) sends `quota_limit: true` from its `StopFailure` hook when kimi-code names
+Kimi sends `quota_limit: true` from its `StopFailure` hook when kimi-code names
 the failure `APIProviderQuotaExhaustedError` (HTTP 429 `exceeded_current_quota_error`), without
 `retry_not_before`; the marker is written also while `account_live_switch_kimi` is off. A Kimi usage reading does
 not end it early, so it ends at `until`. Rate limits and an overloaded provider send `capacity` without
@@ -4953,7 +5107,7 @@ queued reads the pool:
 Other engines, the `manual` policy and a pool with one usable account keep the gate of the single
 account described under *Account quota warnings and reset recovery*.
 
-**Continuation gates (2026-11-29).**
+**Continuation gates.**
 
 - *Real targets.* The targets are those of the session's own scope, by the switch's rules: live switching
   on, every launch of the scope advertises a switch mode, a restart-only scope moves only when the switch
@@ -4978,12 +5132,12 @@ account described under *Account quota warnings and reset recovery*.
   still counts as clear. Records without `turn_started_at` keep the 15 s grace window.
 
 **Reset recovery on the refusal alone.** Reset recovery is armed by a failed turn plus a fresh reading of
-100 %. A refused account often reads less. With cxx 0.9.213 the marker counts as that proof when all of
+100 %. A refused account often reads less. The marker counts as that proof when all of
 this holds: its `window` is known, the quota policy's auto-resume switch for that window is on, the host
 has a resident daemon for the user (reset recovery terminates the session and only that daemon resumes
 it), and the session is not a `peer_delivery` one. The recovery is the existing `quota:<native session
 id>` watchdog with `quota.reset_at` set to the marker's `until`. A marker without a known window, or a
-window whose auto-resume is off, arms nothing, as before.
+window whose auto-resume is off, arms nothing.
 
 **Continuing the failed turn.** When a turn of a live Claude session fails on a quota limit (the marker
 was written, or the account's stored window is exhausted) and another usable account has room, the
@@ -5019,7 +5173,7 @@ server arms one continuation for that session instead of the reset recovery:
 
 Which setting decides: continuing on **another** account follows the account policy (`mode: "auto"`).
 Waiting for a **reset** follows the quota policy (`short_auto_resume`, default on; `long_auto_resume`,
-default off). A fleet with `manual` distribution gets today's behaviour.
+default off). A fleet with `manual` distribution gets only the reset recovery.
 
 ### Provider subscription plans
 
@@ -5039,15 +5193,15 @@ plan. ChatGPT and Grok metadata older than ten minutes, Claude login metadata
 older than 48 hours (it changes only on a token refresh), missing timestamps and
 failed settings polls are stale. No credential fields are returned in `plan`.
 
-Migration `0069_provider_plan.sql` adds Grok's cached plan name, observation time
-and sanitized plan error to `grok_usage_snapshots`. The existing five-minute
+`grok_usage_snapshots` holds Grok's cached plan name, observation time and sanitized
+plan error (migration `0069_provider_plan.sql`). The existing five-minute
 account poll also reads `https://cli-chat-proxy.grok.com/v1/settings`, using the
 same fenced access bearer, engine/account gates, ten-second timeout and redirect
 refusal as billing. `subscription_tier_display` is preferred over known
 `subscription_tier` values, following [official Grok Build RemoteSettings](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-config/src/remote_settings.rs).
 Plan and quota freshness are independent: a settings failure retains the previous
 plan as stale; a successful response with no recognized plan clears the old name.
-No additional Claude provider request or wrapper update is needed.
+No additional Claude provider request is made.
 
 ### Grok subscription usage
 
@@ -5129,7 +5283,7 @@ and receives only their current capabilities, enforced strictly on every request
 Device credentials expire after one year; pairing again creates a new device.
 
 - `GET /admin/companion/devices` — own devices, timestamps and push configuration readiness; requires `account.self_manage`.
-- `POST /admin/companion/pairings` — own single-use five-minute QR JSON (`version:1`, HTTPS `server`, random `token`); returns `{qr, expires_at, device_id}` with the UUID reserved for this exact exchange (not a credential), creates an audit entry and replaces outstanding codes for that user. The browser confirms pairing only when that UUID appears in its own devices snapshot, refreshed by existing `companion.devices.changed`/owner events or manual Check status; no polling or inferred scan/connection progress. Migration 0107 stores the nullable reserved UUID; pre-upgrade grants retain random UUID creation on exchange.
+- `POST /admin/companion/pairings` — own single-use five-minute QR JSON (`version:1`, HTTPS `server`, random `token`); returns `{qr, expires_at, device_id}` with the UUID reserved for this exact exchange (not a credential), creates an audit entry and replaces outstanding codes for that user. The browser confirms pairing only when that UUID appears in its own devices snapshot, refreshed by existing `companion.devices.changed`/owner events or manual Check status; no polling or inferred scan/connection progress. Migration 0107 stores the nullable reserved UUID.
 - `DELETE /admin/companion/devices/{id}` — revoke an owned device and clear its FCM token; audited, publishes `companion.devices.changed`.
 - `POST /companion/v1/pair` — `{token,name}` exchanges a QR token once for `{device_id,token,firebase,capabilities}`; the token is never logged or stored in plaintext.
 - `GET /companion/v1/hosts` — `admin.read`; daemon-enabled host cards with `host_id`, `fqdn`, `default_cwd`, ready `engines`, `permission_modes` (per ready engine: `["default","plan"]` for Claude and Grok on cxx 0.9.146+ daemons, otherwise `["default"]`), safe `health`, `free_slots` and `startable`. No credential/runtime payloads.
@@ -5153,7 +5307,7 @@ Device credentials expire after one year; pairing again creates a new device.
 - `PATCH /companion/v1/device` — optional `fcm_token` (nullable), `notifications` boolean, `visible_session_id` (nullable UUID; a room id while a room is on screen suppresses that room's pushes); updates last-seen time. Visible-session suppression expires after 45 seconds.
 - `DELETE /companion/v1/device` — self-revoke on logout.
 - `GET /companion/v1/agents` — portal snapshot (`agents`, `generated_at`, `timings`), using `agent_portal.read`. With transcript permission, each agent also has `preview: {summary,cursor,created_at} | null`; open questions/attention take priority over the latest assistant reply. Independent numeric `reply_cursor` is the latest `assistant_message` event ID, or 0 when none; prompt/attention priority never changes it. It remains available for retained offline/ended conversations. Summaries are whitespace-normalized and limited to 160 Unicode characters. A reply lacking a summary uses a neutral notice, never an older preview or full response excerpt. Without transcript permission, preview and reply cursor are null. Reply-read watermarks use `reply_cursor`, never the preview cursor or lifecycle timestamps.
-- Native naming: the scoped-bearer `/host/agent-sessions/{id}/events` endpoint accepts `type:"session_named"` with `payload:{name:string}` (trimmed, required, at most 1000 UTF-8 bytes; an optional `only_if_missing:true` atomically returns an existing name instead of replacing it; optional `native_session_id` fences native reports against the current binding, returning `agent_session_name_stale` on mismatch; other fields discarded). The session-bound `agent_session_name` MCP tool uses this mode so the AI can supply a missing name while preserving known names. These encrypted, idempotent events change neither session state, prompt/attention ownership nor unread reply counts, and never trigger push. GET/POST `/companion/v1/agents` project the latest name for the current native binding as `session_name` (normalized to 160 Unicode characters), null when missing or without `agent_portal.reveal_transcript`. Requires wrapper 0.9.32 for native naming metadata and Android 0.4.6 for display; older clients remain compatible.
+- Native naming: the scoped-bearer `/host/agent-sessions/{id}/events` endpoint accepts `type:"session_named"` with `payload:{name:string}` (trimmed, required, at most 1000 UTF-8 bytes; an optional `only_if_missing:true` atomically returns an existing name instead of replacing it; optional `native_session_id` fences native reports against the current binding, returning `agent_session_name_stale` on mismatch; other fields discarded). The session-bound `agent_session_name` MCP tool uses this mode so the AI can supply a missing name while preserving known names. These encrypted, idempotent events change neither session state, prompt/attention ownership nor unread reply counts, and never trigger push. GET/POST `/companion/v1/agents` project the latest name for the current native binding as `session_name` (normalized to 160 Unicode characters), null when missing or without `agent_portal.reveal_transcript`.
 - `POST /companion/v1/agents` — the same snapshot with `{read_cursors:{"session UUID":cursor}}`, at most 500 entries. Cursors accept safe nonnegative integers or decimal strings; malformed/unsafe/oversized maps return 400, unknown session IDs are ignored. With transcript permission, `unread_reply_count` counts only this session's `assistant_message` events after its supplied cursor; omitted markers and GET count from 0, and no replies yield 0. Without transcript permission the count is null. Without `sync_reads:true`, submitted markers remain a device-local overlay and the request stores no receipt. With that opt-in, valid assistant-event markers in the authorized projection advance account-wide watermarks monotonically; stale, unknown, foreign-conversation and future cursors cannot advance them. Every authorized card adds `read_cursor`. Opt-in responses also echo `processed_read_cursors` for bounded outbox acknowledgement (including ignored input); only `read_cursor` is the authoritative shared position. New APKs persist pending receipts and drain all advances in batches of 500, retrying failures on reconnect. Shared receipts are merged with local markers for counts. `/me` advertises `read_sync_protocol:1`; `PATCH /companion/v1/device` can register the same protocol for silent read pushes. Existing native live events refresh other apps; protocol-capable background devices receive a metadata-only `kind:read` push to remove stale reply badges. Migration 0108 adds `companion_reads` and the device protocol column. Global event-ID gaps, other sessions, user messages, progress and questions never increase a reply count.
 - `GET /companion/v1/agents/{id}/events` — bounded timeline, `after` cursor and optional `tail=1`; requires `agent_portal.reveal_transcript`.
 - `GET /companion/v1/ws` — native Bearer WebSocket, independent of `ADMIN_WS_ENABLED`. Sends `{type:"hello",ts}`, `{type:"changed",scopes:["me"|"agents"|"approvals"|"hosts"|"rooms"],ts}`, ephemeral `{type:"room_activity",room_id,actors,ttl_s}` (TTL 8 s, renewed every 4 s, cleared with `actors:[]`/`ttl_s:0`), and `{type:"ping",ts}`. `rooms` and `room_activity` require `agent_messaging.read`. Scopes are capability-filtered invalidations for the existing REST reads, never admin event bodies or transcript text. A shared five-second reconciliation covers time-based state changes; ordinary changes publish immediately. Rechecks credentials/permissions and the global API kill switch, emits heartbeats every 15 seconds, and closes slow/disconnected clients. Revocation closes with 4001; transient/disabled service uses 1013. Reconnect refreshes snapshots and resumes the selected transcript by cursor.
@@ -5162,14 +5316,14 @@ Device credentials expire after one year; pairing again creates a new device.
   - Queueing (operator messages only): a live session whose native control and owner presence are valid accepts a message while its automatic receiver is connected but not ready (no receiver attachment or no portal probe), provided the receiver reports no `failure` and is not `portal_closed`. The row waits in `queued` until the receiver claims it; no wrapper change is needed. A session without receiver state still requires an open relay (`relay_enabled`), because there `relay_enabled=0` cannot be told apart from a deliberate relay close. Answers and close requests keep the strict readiness check.
   - Cap: while the receiver is not ready, at most 20 undelivered (`queued`+`leased`) messages per session; the next is 409 `agent_queue_full` (`limit: 20`). Ready receivers are not capped.
   - Expiry: a `queued` message never offered (`attempts=0`) and older than 24 h is canceled instead of delivered, with the usual `message_canceled` undelivered event (`server:message-dead:<id>`). Applied at claim time and lazily on the next send to the same session; there is no periodic sweep, and session finish/relay close still cancel everything pending.
-  - Errors: 409 `agent_relay_not_ready` (receiver failed, portal closed, relay not open, or an answer/close while not ready), 409 `agent_offline` (no owning native instance, i.e. native control or owner presence missing; also for answers and close requests), 409 `agent_session_finished`, 409 `agent_queue_full`. `agent_message_lease_lost` is no longer a send error; it stays for lease loss on claim and ack.
+  - Errors: 409 `agent_relay_not_ready` (receiver failed, portal closed, relay not open, or an answer/close while not ready), 409 `agent_offline` (no owning native instance, i.e. native control or owner presence missing; also for answers and close requests), 409 `agent_session_finished`, 409 `agent_queue_full`. `agent_message_lease_lost` is not a send error; it is used for lease loss on claim and ack.
 - `POST /companion/v1/agents/{id}/messages/{messageId}/cancel` — `agent_portal.manage`; body `{}`. `messageId` is the send response's `message_id`; `{id}` resolves like the send route (a linked daemon conversation uses its bound portal session). Only a `queued` operator message (`kind:"message"`) can be canceled: it becomes `canceled` and a `message_canceled` event (`portal:message-cancel:<id>`, payload `{message_id,summary,delivery_status:"canceled",author,canceled_by:"operator"}`) is written; it raises no attention notice. 200 returns the message view plus `already_canceled:false`; repeating it returns 200 with `already_canceled:true`. `leased`, delivered, dead or non-message rows are 409 `agent_message_not_cancelable` with `{status,kind}`; an unknown message or one from another session is 404 `agent_message_not_found`.
 - `POST /companion/v1/agents/{id}/prompts/{promptId}/answer` — `{client_message_id,answer,version?}`, returns 202, preserves first-answer-wins and follows the conversation. Both writes require `agent_portal.manage`.
 - `PUT /companion/v1/agents/{id}/follow` — `{followed}` changes reply notifications for this device; requires transcript access.
 - `GET /companion/v1/approvals` — current host-access `requests` plus default/max duration, currently 480 minutes; requires `hosts.activate_insecure`. Also returns `active_windows: [{host_id,fqdn,enabled_until,domain_allow}]` for insecure hosts with future deadlines, sorted by FQDN/ID, independently of daemon/engine readiness. `domain_allow` is a matching active domain name or null; a domain grant may reopen a host after individual disable. `fleet_window: {open,enabled_until}` exposes the fleet state, with a null deadline when absent. Dates are UTC ISO strings; secure, closed and expired host windows are excluded. Window changes share the `approvals` WebSocket scope and owner state/deadline notifications.
 - `POST /companion/v1/hosts/{hostId}/insecure/disable` — `hosts.activate_insecure`; no body required. Reuses single-host disable: clears grant/grace, blocks session renewal and returns `{host_id,enabled_until:null}`. Repeated close is safe. Missing host returns 404; an open fleet window returns 409 `insecure_fleet_window_open`. Independent domain grants retain their existing reopening behavior.
 - `POST /companion/v1/hosts/{hostId}/insecure/enable` — `hosts.activate_insecure`; optional `{duration_minutes}` in 0–480 (default: the host's configured window). Same service call as the dashboard enable: opens the host's window or extends an open one from its deadline; secure hosts are refused (422). Returns `{host_id,enabled_until}`. Added for the Plasma widget (`plasmoid/`).
-- `POST /companion/v1/insecure/window/close` — `hosts.activate_insecure`; no body required. Reuses manual fleet close, clearing all standing host grants and active domain allows, including permanent allows. Returns `{closed,hosts,domains}`; `closed:false` means no stored fleet window was removed or a concurrent reopen won, and clients must refresh. Both close operations audit the authenticated administrator and paired device as `actor:{admin_user_id,device_id}`. Android 0.4.17 confirms the fleet-wide effect before calling this route.
+- `POST /companion/v1/insecure/window/close` — `hosts.activate_insecure`; no body required. Reuses manual fleet close, clearing all standing host grants and active domain allows, including permanent allows. Returns `{closed,hosts,domains}`; `closed:false` means no stored fleet window was removed or a concurrent reopen won, and clients must refresh. Both close operations audit the authenticated administrator and paired device as `actor:{admin_user_id,device_id}`. The Android app confirms the fleet-wide effect before calling this route.
 - `POST /companion/v1/approvals/{requestId}/approve` — optional `{duration_minutes}` in 0–480, defaults to 480. Rechecks expiry under the same lock as dashboard decisions; stale/conflicting decisions return 409.
 - `POST /companion/v1/approvals/{requestId}/deny` — deny the current pending request; same capability and concurrency rules as approval.
 
@@ -5187,7 +5341,7 @@ approvals omit it. Retries preserve the same event cursor even if newer replies
 arrive. Reply badges compare it with device-local read watermarks; push receipt
 does not acknowledge a reply. REST snapshots reconcile suppressed/missed pushes
 and older payloads without this field. Full response text is never sent. The optional
-summary uses the existing encrypted event payload; no schema migration is needed.
+summary uses the existing encrypted event payload.
 Jobs have unique source
 keys, up to eight proven-safe send attempts, and expiry capped at the request's
 five-minute deadline or one hour for chat. A durable dispatch intent precedes FCM I/O. Ambiguous network outcomes remain uncertain and are not automatically sent again; the app deduplicates notification IDs. Invalid FCM registrations are removed. Every send
@@ -5209,9 +5363,12 @@ their routes, fields, defaults and error codes. Clients treat an absent field as
 - Scopes are `me`, `agents`, `approvals`, `hosts`, `rooms` and the new `quotas`. Each needs an explicit capability set and is sent only when the device holds all of it: `me` none, `rooms` `agent_messaging.read`, `agents` `agent_portal.read`, `hosts` `admin.read`, `approvals` `hosts.activate_insecure`, `quotas` `admin.read` + `auth.read_metadata` (as `/quotas`). An unknown scope is never sent. Older APKs ignore `quotas`.
 - Owner state watch, by table: `adminUsers` → `me`; `companionDevices` → `me` only when a field `/me` reports changes (`name`, `notifications`, `push_protocol`, `read_sync_protocol`, expiry, revocation; push cursors, token digests and visibility never wake it); `companionFollows`/`companionDaemonFollows` → `me` when the followed set changes; `versions` is diffed by key: any key except `owner_*` heads → `me`, the portal event head `owner_portal_event_id` (how the owned path announces a new transcript event) → `agents`, the room change head `owner_room_change_seq` → `rooms`, `quota_*`/`account_*`/`engine_*`/`*_engine_disabled` → `quotas`, `insecure_*` (fleet window) → `approvals`; `hosts` → `hosts`, `agents`, `approvals`; `hostDaemons`, `hostDaemonSessions` → `hosts`, `agents`; `agentSessions`, `agentPrompts`, `agentMessages` → `agents`; `insecureAuthRequests` → `approvals`, `hosts`; `insecureDomainAllows` → `approvals`; `agentBusConferences`, `agentRoomEvents`, `agentBusMessages` → `rooms`; `providerAccounts`, `providerAccountSessions`, `quotaEmulationStates`, `authCanonicalHeads` and the four `*UsageSnapshots` tables → `quotas`. A write that moves only observation fields (session heartbeat and bridge expiry, host last contact and call counter) wakes no scope: snapshots show those values as of the last real change, and presence comes from connections. A renewed activity record still wakes `agents`, because the app shows activity until its expiry. Owner connection presence: `daemon` attachments → `agents`, `hosts`; `provider` → `agents`, `quotas`; others → `agents`, `rooms`; for session, receiver and daemon attachments only when the session (or daemon) goes online or offline, so a second connection or a reconnect overlap wakes nothing, while a changed attachment state always does.
 - Admin events: `companion.devices.changed` → `me` only; `accounts.updated`, `accounts.login.updated`, `chatgpt.usage.updated`, `claude.usage.updated`, `quota.pace.updated`, `quota.policy.updated`, `quota.stops.changed`, `provider.scope.switch` → `quotas`; `engine.state.changed` → `agents`, `hosts`, `approvals`, `quotas`; other `host.*`/`engine.*` → `agents`, `hosts`, `approvals`; `agent_room_chat.*` → `rooms`; `agent_portal.*`/`agent_messaging.*` → `agents`, `rooms`; `insecure.*` → `approvals`; other `companion.*`, `user.*`, `admin.user.*`, `settings.*` → the five pre-1.0 scopes.
-- Message send, prompt answer and daemon start no longer publish `companion.devices.changed`; their table changes and Portal publishes reach the right scope. Follow changes still do. `PATCH /companion/v1/device` with the FCM token the device already registered writes nothing and publishes nothing.
-- Revisions are per scope (`epoch:sequence`, the sequence counted per scope), so one change no longer marks `agents`, `approvals` and `hosts` changed together.
-- Hints: a `changed` frame may carry `sessions: [uuid]` (with `agents`) and `rooms: [uuid]` (with `rooms`), collected in the debounce window from `agent_portal.sessions.changed {session_id}` and `agent_room_chat.changed {room_id}`. A Portal session bound to a daemon conversation also lists the daemon session id. Only UUIDs are forwarded, at most 50 per list. The list is omitted when larger, on attach/resync, when the portal event head advanced and no remaining session's event cursor moved (otherwise the advance is attributed to, and hints, the sessions whose `portalEventCursor` moved), when an `agent_portal.*` event without a session UUID arrives (sessions), and when an `agent_room_chat.*` event without a room UUID or any `agent_messaging.*` event arrives (rooms). Other table-watch changes, host and bus events keep it. The owned Portal path publishes `agent_portal.sessions.changed {session_id}` after committed delivery, prompt, notice, naming and session-state changes (list under "Agent snapshot and delivery"); a pure transcript event (`progress`, `terminal_block`) publishes nothing and is hinted through its event cursor, so it wakes `agents` only, not `rooms`, the session's idle receiver hold or a coordination tick. The legacy SSE `GET /companion/v1/events` re-reads on the same event head. Without a hint the client refreshes what is open. Example: `{"type":"changed","scopes":["agents"],"sessions":["…"],"epoch":"…","sequence":"…","ts":"…"}`.
+- Message send, prompt answer and daemon start do not publish `companion.devices.changed`; their table changes and Portal publishes reach the right scope. Follow changes still do. `PATCH /companion/v1/device` with the FCM token the device already registered writes nothing and publishes nothing.
+- Revisions are per scope (`epoch:sequence`, the sequence counted per scope), so one change marks only the scopes it affects.
+- Hints: a `changed` frame may carry `sessions: [uuid]` (with `agents`) and `rooms: [uuid]` (with `rooms`), collected in the debounce window from `agent_portal.sessions.changed {session_id}` and `agent_room_chat.changed {room_id}`. A Portal session bound to a daemon conversation also lists the daemon session id. Only UUIDs are forwarded, at most 50 per list.
+  The list is omitted when larger, on attach/resync, when the portal event head advanced and no remaining session's event cursor moved (otherwise the advance is attributed to, and hints, the sessions whose `portalEventCursor` moved), when an `agent_portal.*` event without a session UUID arrives (sessions), and when an `agent_room_chat.*` event without a room UUID or any `agent_messaging.*` event arrives (rooms). Other table-watch changes, host and bus events keep it.
+  The Portal publishes `agent_portal.sessions.changed {session_id}` after committed delivery, prompt, notice, naming and session-state changes (list under "Agent snapshot and delivery"); a pure transcript event (`progress`, `terminal_block`) publishes nothing and is hinted through its event cursor, so it wakes `agents` only, not `rooms`, the session's idle receiver hold or a coordination tick. The SSE `GET /companion/v1/events` re-reads on the same event head. Without a hint the client refreshes what is open.
+  Example: `{"type":"changed","scopes":["agents"],"sessions":["…"],"epoch":"…","sequence":"…","ts":"…"}`.
 
 #### /me and device
 
@@ -5229,7 +5386,7 @@ their routes, fields, defaults and error codes. Clients treat an absent field as
   | `rooms_live_protocol` | `1` | `GET /companion/v1/rooms?view=live`, the per-room fields and room delivery fields ("Rooms live view") |
   | `hosts_fleet_protocol` | `1` | `GET /companion/v1/hosts?view=fleet`, start replay, approval fields and daemon `liveness` ("Hosts fleet view, approvals, starts") |
   | `room_send_timing_protocol` | `1` | `delivery_timing` on `POST /companion/v1/rooms/send` (see the shared room `Send` body). Without it the app never sends the field, because the strict body would refuse it |
-- `PATCH /companion/v1/device` accepts `push_protocol` (integer `1`, `2` or `3`; 3 since 2026-12-01 means the app also renders `banked_reset` and `quota_reset` pushes); any other value is 400 `invalid_push_protocol`. An app that gets 400 for 3 retries with 2, then without the field. Migration 0165 adds `companion_devices.push_protocol TINYINT NOT NULL DEFAULT 1`; 0.10.x never sends the field and stays at 1.
+- `PATCH /companion/v1/device` accepts `push_protocol` (integer `1`, `2` or `3`; 3 means the app also renders `banked_reset` and `quota_reset` pushes); any other value is 400 `invalid_push_protocol`. An app that gets 400 for 3 retries with 2, then without the field. Migration 0165 adds `companion_devices.push_protocol TINYINT NOT NULL DEFAULT 1`; 0.10.x never sends the field and stays at 1.
 
 #### Pushes
 
@@ -5238,14 +5395,14 @@ their routes, fields, defaults and error codes. Clients treat an absent field as
 - Approval pushes (all devices) add `fqdn`, `request_ip` (may be empty), `engine`, `requested_at` and `expires_at`.
 - Pushes that carry a pending prompt add `prompt_version` and, for one to three choices, `choices` (a JSON array of labels). Protocol 2 devices get a waiting-input prompt with `answer_mode` as `kind:"question"` whether or not the conversation is followed; protocol 1 devices keep the earlier behaviour.
 - Quota pushes already carry `account_id` and `resets_at`; `pool_code` is not sent yet (open: the quota push path does not run the "Accounts" pool derivation).
-- `kind:"quota_reset"` (an off-schedule reset of any engine, 2026-12-01; only to devices with `push_protocol` 3): `engine`, `account_id`, `account_label`, `windows` (`short`, `long` or both, comma-separated), `detected_at`, `summary` (e.g. "Work (Codex): the weekly limit is back at 0 % (was 62 %), 3 d 8 h before its scheduled reset."), `conversation_key:"quota_reset:<engine>"`. Once per device and detection (source key `early:<account>:<detected_at ms>`, job for 24 h), read fresh at send time and canceled when a newer detection replaced it. Same capabilities as quota pushes. NORMAL priority.
+- `kind:"quota_reset"` (an off-schedule reset of any engine; only to devices with `push_protocol` 3): `engine`, `account_id`, `account_label`, `windows` (`short`, `long` or both, comma-separated), `detected_at`, `summary` (e.g. "Work (Codex): the weekly limit is back at 0 % (was 62 %), 3 d 8 h before its scheduled reset."), `conversation_key:"quota_reset:<engine>"`. Once per device and detection (source key `early:<account>:<detected_at ms>`, job for 24 h), read fresh at send time and canceled when a newer detection replaced it. Same capabilities as quota pushes. NORMAL priority.
 - `kind:"banked_reset"` (Claude banked usage-limit resets, only to devices with `push_protocol` 3, so an older app never spends an occasion it cannot show): `account_id`, `account_label`, `grant_label`, `reset_kind` (`session|weekly|full|fable`), `occasion` (`expiry48`: a reset with something left ends within 48 h; `use_now`: the pace advises spending it now), `resets_left`, `ends_at`, `summary`, `conversation_key:"banked:claude"`. Sent once per device and occasion (source key `banked:<account>:<grant_key>:<occasion>`, job until `ends_at`), read fresh at send time and canceled when the grant was spent, ended or the advice changed. Same capabilities as quota pushes. NORMAL priority.
 
 #### Agent snapshot and delivery
 
 - `GET`/`POST /companion/v1/agents` (and `GET /admin/agent-sessions`): each session adds
   - `liveness`: `ended` (the session ended), `live` (an owner connection is present and the session is not read-only; the same predicate as `presence` ∈ `working`/`listening`/`idle`), `offline` otherwise. `sleeping` (a resumable daemon conversation on a startable host) is set by the remote projection ("Hosts fleet view, approvals, starts"). `presence`, `presence_source:"connection"` and `activity` keep their shape.
-  - `needs_operator`: `{kind, since, summary, …}` or `null`, first match wins: an open `pending_prompt` (any `answer_mode`) → `kind:"question"` with `prompt_id`, `prompt_version`, `answer_mode` and `choices` (labels); an unresolved notice with severity `blocker` or `critical` → `kind:"blocker"`; an attention event that is not severity-only → `kind:"attention"`. An unresolved `important` notice (today only task supervision reporting that it stopped) asks for nothing: it stays in `notices` and the timeline, and the server no longer produces `kind:"notice"` (clients keep accepting it). The blocker kind carries `severity` with the stored notice vocabulary (`important` < `critical` < `blocker`, as `notices[].severity`). `summary` is the question or notice summary, whitespace-collapsed and at most 200 characters, or null.
+  - `needs_operator`: `{kind, since, summary, …}` or `null`, first match wins: an open `pending_prompt` (any `answer_mode`) → `kind:"question"` with `prompt_id`, `prompt_version`, `answer_mode` and `choices` (labels); an unresolved notice with severity `blocker` or `critical` → `kind:"blocker"`; an attention event that is not severity-only → `kind:"attention"`. An unresolved `important` notice (today only task supervision reporting that it stopped) asks for nothing: it stays in `notices` and the timeline, and the server does not produce `kind:"notice"` (clients still accept it). The blocker kind carries `severity` with the stored notice vocabulary (`important` < `critical` < `blocker`, as `notices[].severity`). `summary` is the question or notice summary, whitespace-collapsed and at most 200 characters, or null.
   - `active_turn_started_at`: `accepted_at` of the accepted message whose `upstream_id` is the session's `active_turn_id`, else null.
   - `last_operator_message`: `{message_id, client_message_id, created_at, delivery}` for the newest operator message or answer, else null.
 - Delivery object, derived at read time from the `agent_messages` row (`services/agent-portal/delivery-view.ts`), never stored:
@@ -5276,7 +5433,7 @@ their routes, fields, defaults and error codes. Clients treat an absent field as
   - `last_operator_message.delivery` in the snapshot.
 - Migration 0166 adds `agent_messages.read_at`, `processing_at`, `replied_at` (`VARCHAR(100) NULL`) and `terminal_reason` (`VARCHAR(32) NULL`).
 - Offline enqueue: a message send, prompt answer or close request whose session has no owning native instance (native control or owner presence missing) answers 409 `agent_offline` ("The agent is offline. Messages cannot be queued for it.") instead of `agent_message_lease_lost`, after the unchanged idempotent replay lookup. Still 409, so 0.10.2 classifies it as before. `agent_message_lease_lost` stays for genuine lease loss on claim and ack.
-- Live: the owned portal publishes `agent_portal.sessions.changed {session_id}` after each committed register, heartbeat that changed state, send, answer, close, cancel, ack, and each claim that leased or canceled a message (an empty claim publishes nothing, so idle receiver holds stay idle), and after an agent event other than `progress` and `terminal_block`: receipts (`message_read`, `message_processing`), replies (`assistant_message`, `waiting_input`), attention and its resolution, naming and session end. A pure transcript event publishes nothing, because it changes no delivery, prompt, notice or session state; its companion hint comes from the event cursor ("Live"), and the admin console refreshes from the owner-state table change. A portal event head advance is attributed to the sessions whose event cursor moved and hints them; only an advance no remaining session explains drops the `sessions` hint.
+- Live: the Portal publishes `agent_portal.sessions.changed {session_id}` after each committed register, heartbeat that changed state, send, answer, close, cancel, ack, and each claim that leased or canceled a message (an empty claim publishes nothing, so idle receiver holds stay idle), and after an agent event other than `progress` and `terminal_block`: receipts (`message_read`, `message_processing`), replies (`assistant_message`, `waiting_input`), attention and its resolution, naming and session end. A pure transcript event publishes nothing, because it changes no delivery, prompt, notice or session state; its companion hint comes from the event cursor ("Live"), and the admin console refreshes from the owner-state table change. A portal event head advance is attributed to the sessions whose event cursor moved and hints them; only an advance no remaining session explains drops the `sessions` hint.
 - Devices without `agent_portal.reveal_transcript` (for example `viewer`) get the snapshot without transcript text: `session_name`, `task_title`, `preview`, `pending_prompt` and the read/reply cursors are null, `notices` is empty, `attention` is `{since}`, `needs_operator` is reduced to `{kind, since, severity?}` (no `summary`, `prompt_*`, `answer_mode` or `choices`), and `last_operator_message` keeps its ids, timestamps and delivery (it never carries the message body). The same applies to daemon conversations (`services/companion/transcript-redaction.ts`).
 - `/me.delivery_protocol` is `1`.
 
@@ -5304,17 +5461,17 @@ their routes, fields, defaults and error codes. Clients treat an absent field as
   - `access`: null for a secure host; otherwise `{open, until, fleet}`. `open` is true while the host's own window or the fleet window is open, `until` the later of the two deadlines (null when closed), `fleet` true while the fleet window is open (then only "End access for all hosts" can close it; per-host disable is 409 `insecure_fleet_window_open`). Access data follows `admin.read`, as `access` on the default cards does. Remote starts use the host's own window only: an insecure daemon host covered just by the fleet window shows `access.open:true` with `insecure_window_closed`/`no_remote_start` until its wrapper's next request stamps the host window.
   - `pending_requests`: the number of pending host-access requests from this host, or null without `hosts.activate_insecure` (the `/approvals` capability).
   - Live: the `hosts` scope covers these rows (`hosts`, `hostDaemons`, `hostDaemonSessions`, `insecureAuthRequests`, daemon presence). A non-daemon connection appearing or ending does not wake `hosts`, so `status` and `last_seen_at` of a daemon-less host refresh with the next `hosts` change or read. Fleet-window changes wake `approvals` only, so a device holding just `hosts` sees `fleet_window` and `access.fleet` change on its next `hosts` refresh.
-- The default `GET /companion/v1/hosts` (no view) now also leaves out internal hosts and expired temporary hosts, and reports `startable:false` for a timed daemon past its deadline (the fleet view's rule; before, such a card could read startable). The card keys are unchanged.
-- `POST /companion/v1/daemon-sessions` (the start route; there is no `/companion/v1/start`): a replay with the same `client_message_id` and the same body returns the original 202 `{operation_id,session_id}` before any startability check, so a slot that filled, a closed window or a switched-off daemon after the first accepted start never turns the retry into an error. The same UUID with a different body is still 409 `conflict`. An omitted `title` without a task now defaults to `Contact` (was `Kontakt herstellen`); the title is part of the idempotency hash, so a title-less retry that straddles this deploy is a 409. App 1.0 always sends a localised title. The operator message written to the conversation for a contact-only start (no task) now also reads `Contact` instead of `Kontakt herstellen`; it is not part of the idempotency hash. Errors of a first start:
+- The default `GET /companion/v1/hosts` (no view) also leaves out internal hosts and expired temporary hosts, and reports `startable:false` for a timed daemon past its deadline (the fleet view's rule).
+- `POST /companion/v1/daemon-sessions` (the start route; there is no `/companion/v1/start`): a replay with the same `client_message_id` and the same body returns the original 202 `{operation_id,session_id}` before any startability check, so a slot that filled, a closed window or a switched-off daemon after the first accepted start never turns the retry into an error. The same UUID with a different body is still 409 `conflict`. An omitted `title` without a task defaults to `Contact`; the title is part of the idempotency hash. App 1.0 always sends a localised title. The operator message written to the conversation for a contact-only start (no task) also reads `Contact`; it is not part of the idempotency hash. Errors of a first start:
   - 422 `validation_failed`: body schema (including `permission_mode:"plan"` without a task), a relative `cwd`, a Kimi prompt over 100 000 UTF-8 bytes.
   - 422 `permission_mode_engine_unsupported` (plan mode on Codex or Kimi); 409 `permission_mode_unsupported` (daemon wrapper older than cxx 0.9.146).
   - 404 `not_found`: unknown or server-owned host.
   - 403 `daemon_insecure_window_closed` (host inactive, or an insecure host whose own window is closed), `state_engine_unavailable` (engine not assigned or switched off fleet-wide), `daemon_disabled` (daemon off, past its timed deadline, or fenced for a migration), `forbidden` (agent messaging or the API switched off).
   - 409 `daemon_unreachable` (no live daemon connection, a daemon error or a service-user mismatch), `daemon_engine_unavailable` (engine not ready on the daemon, or no canonical auth on a secure host), `daemon_busy` (no free slot).
   - 503 `agent_portal_disabled`, `api_disabled`; 401/403 device and capability errors as on every companion route.
-- Daemon conversations in `GET|POST /companion/v1/agents` carry `liveness` (the S5 field), set by the remote projection and never inherited from the bound Portal session: `sleeping` for an idle or waiting session that can resume on a startable host (it wakes on the next message), `ended` for a closed, failed or unknown one, `live` while its projected `presence` is `working`, `listening` or `idle` (running work with a reachable daemon or bound relay), otherwise `offline`. They also carry the other S5 fields: `active_turn_started_at` and `last_operator_message` come from the bound Portal session (null while none is bound), and `needs_operator` is derived again from the notices merged across all Portal sessions of the conversation, so a notice on an earlier binding is not lost. A daemon resume message is written as a transcript event, not as an `agent_messages` row, so `last_operator_message` and `delivery` do not track it (the daemon delivery ladder is a later item).
-- `GET /companion/v1/approvals` adds top-level `generated_at`, and each request gains `engine` (recorded with the request; `codex` for rows from before engines were recorded). `host_id`, `fqdn` and `expires_at` were already there. The admin `GET /admin/insecure-approvals/pending` gains the same `engine` key. Every earlier key stays, so the Plasma widget is unaffected.
-- `POST /companion/v1/hosts/{hostId}/insecure/enable` now audits the paired administrator and device as `actor:{admin_user_id,device_id}` in the `admin.host.insecure_enable` log and the `insecure.requested` admin event, as disable and fleet close already do. The response stays exactly `{host_id,enabled_until}`.
+- Daemon conversations in `GET|POST /companion/v1/agents` carry `liveness` (the S5 field), set by the remote projection and never inherited from the bound Portal session: `sleeping` for an idle or waiting session that can resume on a startable host (it wakes on the next message), `ended` for a closed, failed or unknown one, `live` while its projected `presence` is `working`, `listening` or `idle` (running work with a reachable daemon or bound relay), otherwise `offline`. They also carry the other S5 fields: `active_turn_started_at` and `last_operator_message` come from the bound Portal session (null while none is bound), and `needs_operator` is derived again from the notices merged across all Portal sessions of the conversation, so a notice on an earlier binding is not lost. A daemon resume message is written as a transcript event, not as an `agent_messages` row, so `last_operator_message` and `delivery` do not track it.
+- `GET /companion/v1/approvals` adds top-level `generated_at`, and each request gains `engine` (recorded with the request; `codex` for rows from before engines were recorded). The admin `GET /admin/insecure-approvals/pending` carries the same `engine` key.
+- `POST /companion/v1/hosts/{hostId}/insecure/enable` audits the paired administrator and device as `actor:{admin_user_id,device_id}` in the `admin.host.insecure_enable` log and the `insecure.requested` admin event, as disable and fleet close do. The response is exactly `{host_id,enabled_until}`.
 - `/me.hosts_fleet_protocol` is `1`.
 
 #### Accounts
@@ -5327,7 +5484,7 @@ their routes, fields, defaults and error codes. Clients treat an absent field as
   - `engine`, `ceiling_percent` (the hand-over ceiling the console's Cooldown uses, `drain_ceiling_percent`; null for Grok), `stops_open` (open quota stops of the engine).
   - `pool {code, tone: ok|warning|danger, count, accounts, usable, with_headroom, avg_short_percent, avg_weekly_percent, short_reporting, weekly_reporting, least_used {account_id, percent|null}|null, usage_line, draining_account_ids}`. `count` is the N of "N logins …" (or the high accounts for near quota). `usage_line` is the console's muted header line as numbers, null where the console shows none: `{window: weekly|short|null, percent, reporting, of, least_used, unread}` renders "Weekly 60% avg (1 of 2) · Least used DLS 15% · Private: not read since its reset"; `window: null` is "No usage reported yet". `least_used {account_id, percent}` is only an account with a current reading and an OK login, named only when there is a choice (two read accounts, or none unread beside it), else null. `unread [{account_id, reason: reset_passed|never_read}]` lists the usable accounts with an OK login but no current reading (a window past its reset scores as no reading, never as its old figure or 0 %), in the order to show them ("not read since its reset", then "no reading yet").
   - `pace {verdict: room|on_course|too_hot|no_data, confidence: normal|low, since, with_room, counted, computed_at} | null`.
-  - `accounts[]` in the console's order (`sortAccounts`: by the next long reset — weekly, Grok's billing period — soonest first, accounts without a known reset (paused, removing, unlimited, unread or past) last, then by name; since 2026-12-10, before that problems first; `rank` still carries the urgency): `id`, `name` (`displayName`), `email` (provider e-mail or null), `label` (the stored label, null when it is a default label like "Claude 1"), `state`, `unlimited`, `rank` (0 attention, 1 paused/not checked/near quota, 2 other), `login {code, tone: success|warning|danger|neutral, proof_gap: bool, proof_gap_code, checked_at, rejected_host, access_expires_at, sign_in}`, `usage {code, until, target_percent, weekly_percent, waiting_reason} | null` (null: idle, removing or engine off), `sessions {count, hosts: [short host name], runner}`, `in_use`, `near_quota`, `pool_covered`, `usable`, `score`, `windows[]`, `note: unsupported|no_reading|waiting|null`, `server_read` (Claude: `read_by_server` when the newest reading came from the server's own read after a reset, else why that read failed: `no_window|access_expired|no_credentials|rejected|unavailable`; null otherwise), `pace_mark` (points ahead (+) or behind (−) linear pace on the long window, null when not counted or when its pace is assumed) and `pace_mark_kind: ahead|behind|on_pace|null`.
+  - `accounts[]` in the console's order (`sortAccounts`: by the next long reset — weekly, Grok's billing period — soonest first, accounts without a known reset (paused, removing, unlimited, unread or past) last, then by name; `rank` carries the urgency): `id`, `name` (`displayName`), `email` (provider e-mail or null), `label` (the stored label, null when it is a default label like "Claude 1"), `state`, `unlimited`, `rank` (0 attention, 1 paused/not checked/near quota, 2 other), `login {code, tone: success|warning|danger|neutral, proof_gap: bool, proof_gap_code, checked_at, rejected_host, access_expires_at, sign_in}`, `usage {code, until, target_percent, weekly_percent, waiting_reason} | null` (null: idle, removing or engine off), `sessions {count, hosts: [short host name], runner}`, `in_use`, `near_quota`, `pool_covered`, `usable`, `score`, `windows[]`, `note: unsupported|no_reading|waiting|null`, `server_read` (Claude: `read_by_server` when the newest reading came from the server's own read after a reset, else why that read failed: `no_window|access_expired|no_credentials|rejected|unavailable`; null otherwise), `pace_mark` (points ahead (+) or behind (−) linear pace on the long window, null when not counted or when its pace is assumed) and `pace_mark_kind: ahead|behind|on_pace|null`.
   - `windows[] {slot: short|long|extra, kind: five_hour|weekly|monthly|period|emulated|month_total|month_code, label_hours, emulated, used_percent|null, level: ok|warn|critical|none (≥ 80 warn, ≥ 95 critical, as the console bar), resets_at, reset_passed, observed_at, stale, reading_age {value, unit: min|h|days}|null}`. No reading is `used_percent: null` (show "—", never 0 %); Kimi's month totals are `extra`.
   - `scopes[] {id, host_id, host_short_name, account_id, bound_reason, pending_switch_account_id}` for live host scopes.
 
@@ -5339,7 +5496,7 @@ Account read-model additions (`account_actions_protocol: 1`, all additive, on ev
 
 #### Account actions
 
-Operator decision 2026-12-11: the app drives the account controls the console already has. Rename, remove, sign-in, pool policy, scope switch and the fleet limit stay console-only. The logic is shared with the console routes (`api/src/services/account-actions.ts`), so answers, status codes and errors (404 unknown or removed account, 409 `account_drain_*`, 422 target below the minimum or above the maximum) are the console's.
+The app drives the account controls the console already has. Rename, remove, sign-in, pool policy, scope switch and the fleet limit stay console-only. The logic is shared with the console routes (`api/src/services/account-actions.ts`), so answers, status codes and errors (404 unknown or removed account, 409 `account_drain_*`, 422 target below the minimum or above the maximum) are the console's.
 
 Every route is device bearer and needs **both** `auth.read_metadata` and `auth.manage` (403 `capability_required` otherwise). The audit actor of every row it writes (account update, drain start/stop, verify proof, `quota.policy.updated`) is `<admin e-mail> via app device #<device id>` (the user's name when there is no e-mail). Bodies are strict: an unknown field is a 422.
 
@@ -5363,12 +5520,12 @@ Login codes, evaluated in this order (console `accountStatus`; the row status sh
 | `engine_off` | Engine off | engine switched off (never sent here) |
 | `pending` | Not verified yet | `login_health == pending` |
 | `limit` | Usage limit reached | provider refusal holds (one-part status only; never sent here, the row carries it as `usage.code: cooldown_refused`) |
-| `in_use` | Login in use (tone `neutral`) | `login_health == unchecked`, and evidence the login works (console `loginInUse`, server `account-view.ts`): enabled, `verification_state == verified`, no `refresh_state: login_required`, `refresh_expires_at` not passed, at least one session on a real host (the runner, host 0, does not count), `login_checked_at` within 6 h 15 min (the verification worker's longest re-check interval plus 15 min grace, `account-login-health.ts`), and `proof_gap` either `access_expired` with a known `access_expires_at` no more than 20 min in the past, or `check_stale`. It is still not proven and never a switch target; it is not counted in `logins_unchecked` and ranks 2 (added 2026-11-30; an older app shows an unknown code) |
+| `in_use` | Login in use (tone `neutral`) | `login_health == unchecked`, and evidence the login works (console `loginInUse`, server `account-view.ts`): enabled, `verification_state == verified`, no `refresh_state: login_required`, `refresh_expires_at` not passed, at least one session on a real host (the runner, host 0, does not count), `login_checked_at` within 6 h 15 min (the verification worker's longest re-check interval plus 15 min grace, `account-login-health.ts`), and `proof_gap` either `access_expired` with a known `access_expires_at` no more than 20 min in the past, or `check_stale`. It is still not proven and never a switch target; it is not counted in `logins_unchecked` and ranks 2 |
 | `unchecked` | Login not checked | `login_health == unchecked` (and not `in_use`) |
 | `unproven` | Login not recently checked | login OK but `proven: false` |
 | `ok` | Login OK | otherwise |
 
-Usage codes (console `usageState`): `cooldown_refused` (Cooldown, `until` = back), `draining` (Draining, `until` = ends), `drain_waiting` (Draining, `until` = back when known), `drain_queued` (Drain queued), `drain_done` (Drain done, `until` = done), `cooldown_ceiling` (Cooldown at or over `ceiling_percent`, `until` = latest reset over it), `reserve` (Reserve: only the account's quota reserve puts it at `ceiling_percent`, the raw use is below it; `until` = latest reset over it; added 2026-12-04, older apps show it as unknown), `active` (Active). Rows carry `reserve_percent` (0 without a reserve); the app can mark `100 - reserve_percent` on the provider windows. Pool codes (console `poolState`): `logins_attention` ("N logins need attention"), `no_usable`, `logins_unchecked` ("N logins not checked"; an `in_use` login is not counted), `pool_near_quota`, `near_quota`, `ok`.
+Usage codes (console `usageState`): `cooldown_refused` (Cooldown, `until` = back), `draining` (Draining, `until` = ends), `drain_waiting` (Draining, `until` = back when known), `drain_queued` (Drain queued), `drain_done` (Drain done, `until` = done), `cooldown_ceiling` (Cooldown at or over `ceiling_percent`, `until` = latest reset over it), `reserve` (Reserve: only the account's quota reserve puts it at `ceiling_percent`, the raw use is below it; `until` = latest reset over it), `active` (Active). Rows carry `reserve_percent` (0 without a reserve); the app can mark `100 - reserve_percent` on the provider windows. Pool codes (console `poolState`): `logins_attention` ("N logins need attention"), `no_usable`, `logins_unchecked` ("N logins not checked"; an `in_use` login is not counted), `pool_near_quota`, `near_quota`, `ok`.
 
 ## Agent Wake / Cron schedules
 
@@ -5385,17 +5542,17 @@ Create fields: `name`, stable `target=agent:<uuid>`, `prompt` (max 30000 UTF-8 b
 
 A persistent schedule needs the target address's recorded native session (`last_upstream_session_id` with `continuity: native`); without one, create or switch is refused with 422 `validation_failed` and a message saying so. An agent started with `agent_spawn` records it only when its first turn ends (its operation result then carries `upstream_session_id` in `agent_spawn_status`); the server does not learn it earlier, so create the persistent schedule after that.
 
-Each run snapshots `persistent`, `progress_timeout_seconds`, `max_recovery_attempts` and the prompt when it is minted. A PATCH of an enabled schedule that changes any of them replaces every pending run nothing executes yet (`waiting`, `queued`, `recovering` or `capacity_wait`, with no leased, accepted or reboot-held delivery): the run is `canceled` with `last_error: replaced_by_update`, its queued delivery is canceled, and `next_due_at` becomes the update time if it was later, so the next tick mints the replacement under the new policy at once (feedback 4a9452a0). An explicit update thereby also starts a new recovery counter, as re-enabling does. Leased and accepted work keeps its snapshot. Runs are single-flight: while one is pending no new run is minted and `next_due_at` may lie in the past; that marks the one coalesced follow-up still owed, not a stalled schedule.
+Each run snapshots `persistent`, `progress_timeout_seconds`, `max_recovery_attempts` and the prompt when it is minted. A PATCH of an enabled schedule that changes any of them replaces every pending run nothing executes yet (`waiting`, `queued`, `recovering` or `capacity_wait`, with no leased, accepted or reboot-held delivery): the run is `canceled` with `last_error: replaced_by_update`, its queued delivery is canceled, and `next_due_at` becomes the update time if it was later, so the next tick mints the replacement under the new policy at once. An explicit update thereby also starts a new recovery counter, as re-enabling does. Leased and accepted work keeps its snapshot. Runs are single-flight: while one is pending no new run is minted and `next_due_at` may lie in the past; that marks the one coalesced follow-up still owed, not a stalled schedule.
 
 Ordinary schedules await a live receiver; their messages can never be claimed by a headless relay. Explicit persistent schedules use the per-user cxx-agent worker and exact native-session resume adapters for all four engines; they exist only for agents on persistent hosts, and creating or enabling (`enabled` and `persistent`) a schedule whose target agent's host is not persistent is refused with 403 `schedule_host_not_persistent` ([host runtime policy](host-runtime-policy.md)). No transcript means blocked, never a fresh-session fallback. A wake has no queue TTL (its delivery's `expires_at` is 9999-12-31): for an ended agent without a running host worker it stays queued until it is claimed or its run is canceled (pause, delete, a policy update, or the agent-gone sweep below). No host power-on is performed. Every interval wakes healthy idle sessions too; one unfinished execution per schedule coalesces downtime and busy intervals into one follow-up. Bus FIFO, process writer locks and binding/lease generations prevent concurrent native writers.
 
 The owner schedules indexed due obligations and serializes durable commands. Payload and recovery policy are snapshotted per execution. Recovery after ambiguous crash may repeat external effects and is visibly counted. Capacity failures wait at least the configured interval (five minutes for cron/once); recognized structured provider retry/reset hints and a reset the quota hook recorded extend that wait. This includes a persistent wake whose accepted turn the provider refused at a usage limit; it runs again as a fresh delivery of the same run (see Work outcomes and recovery below). No implicit engine switch. Spring nonexistent fixed-hour Cron times are skipped; repeated autumn local times run once. Pause/delete cancels queued work and future recovery but leaves accepted work running.
 
-Wrapper 0.9.21 observes native output and Linux process activity. Only the wrapper that created a process may stop it, after an explicit progress timeout and a fresh policy/binding check; TERM precedes KILL by ten seconds. Active child tools count as ongoing work, and a wrapper heartbeat does not count as progress. Idle sessions and open operator prompts are protected. Linux /proc is required for automatic hang termination; other platforms retain crash/capacity recovery without guessing process health. Fleet API/messaging/engine and host gates remain authoritative. The UI shows waiting, queued, leased, accepted, completed, recovering, capacity_wait, blocked and terminal error states; acceptance alone is not successful task completion.
+The wrapper observes native output and Linux process activity. Only the wrapper that created a process may stop it, after an explicit progress timeout and a fresh policy/binding check; TERM precedes KILL by ten seconds. Active child tools count as ongoing work, and a wrapper heartbeat does not count as progress. Idle sessions and open operator prompts are protected. Linux /proc is required for automatic hang termination; other platforms retain crash/capacity recovery without guessing process health. Fleet API/messaging/engine and host gates remain authoritative. The UI shows waiting, queued, leased, accepted, completed, recovering, capacity_wait, blocked and terminal error states; acceptance alone is not successful task completion.
 
 ### Work outcomes and recovery (execution contract v2)
 
-Wrapper 0.9.22 advertises `execution_contract_version: 2`. Newly queued requests,
+Wrappers advertise `execution_contract_version: 2`. Newly queued requests,
 conference TASK dispatches and wakes wait for a compatible adapter; informational
 traffic remains compatible. The worker and
 live/listen adapters confirm durable acceptance before exposing work. Missing native
@@ -5417,7 +5574,7 @@ report can leave accepted work `ambiguous`. The [reconciliation procedure](#reco
 the original transcript continues and its resource claims are valid. Ambiguity is
 not a new execution grant; retained claim identity alone cannot restore acceptance.
 
-From cxx 0.9.27, `agent_conf_join` and `agent_conf_say` release only the
+`agent_conf_join` and `agent_conf_say` release only the
 matching room's informational delivery. They preserve held work and messages
 from other rooms. Rejoining preserves a dispatched member's state and deadline;
 progress updates do not reopen its seat for another task. A session work reply
@@ -5453,9 +5610,9 @@ or `agent_task_result` has finished it, a later `agent_task_result` for the same
 `message_id` in that process returns `already_recorded: true`, `recorded_by` and the
 recorded `task_result` when the result is the same, and fails with
 `agent_task_result_conflict` naming the stored status when it differs; nothing is sent
-again (feedback 706ceff7).
+again.
 A work reply without `claim_id` is refused from the work's own state, for every engine
-and on both reply paths (feedback 1d137cb5, 2026-12-08). The MCP adds the claim by
+and on both reply paths. The MCP adds the claim by
 `message_id` only while the process that received the delivery holds it, so this
 happens when a busy peer reads a still-queued request with `agent_message_get` and
 answers before its receiver delivers it, or answers again after finishing it:
@@ -5467,7 +5624,7 @@ answers before its receiver delivers it, or answers again after finishing it:
   `extra.task_result_status`, naming the durable result. Nothing is sent; follow-ups
   go to the requester with `agent_send` in the same conversation.
 - accepted and unfinished: the earlier refusal (422 "Task result requires the accepted
-  delivery claim", or 409 `agent_task_result_not_accepted` without a result), now
+  delivery claim", or 409 `agent_task_result_not_accepted` without a result),
   saying to pass the original `claim_id` or, without it, to send the measured outcome
   with `agent_send` instead of rerunning the work.
 - canceled or ambiguous: unchanged (`agent_task_result_canceled`, or the ambiguous-work
@@ -5482,7 +5639,7 @@ example a `related_work_id` that does not belong to the recipient) stored nothin
 caller may correct the arguments and reply to the same `message_id` again under the same
 `client_message_id`; a task result is freed only by 400/422, because a 404 on its ack
 names a lost claim. A 409, a 5xx or a transport failure keeps the original arguments
-pinned until `agent_listen` confirms them (feedback d04f918b).
+pinned until `agent_listen` confirms them.
 Native background final output is one JSON object with `content` and `task_result`.
 Missing/invalid reports, listening and successful process exit never imply task success.
 These are agent-reported outcomes, not independent verification.
@@ -5494,10 +5651,10 @@ exhausting the limit pauses the entire schedule with `pause_reason: recovery_lim
 Explicit re-enabling starts a new run and counter; history remains. Domain failure alone
 never starts recovery. An accepted wake whose execution then ends without a
 task result (delivery `ambiguous`, `dead` or `expired`) is settled with that status and
-`last_error`, not re-driven, so it no longer holds the schedule; the next due time wakes the
+`last_error`, not re-driven, so it does not hold the schedule; the next due time wakes the
 agent again. The daemon relay can report that end even after the native child's session
 finished `failed`, and the next wake also resumes an ordinary daemon helper that the failed
-run left `failed` or `unknown` ([Standing agents](#standing-agents); feedback d693ac89).
+run left `failed` or `unknown` ([Standing agents](#standing-agents)).
 One exception: a persistent wake (no watchdog, schedule enabled) whose accepted turn ended
 `ambiguous` at a provider usage limit runs again after the reset. The evidence must belong to
 that turn: the relay's `last_error_code: schedule_capacity`, or a reset the quota hook recorded
@@ -5548,7 +5705,7 @@ observes `user_stop`; the code alone does not prove who interrupted the turn or
 whether application effects occurred. Neither the same transcript nor a valid
 resource claim overrides the bus result gate. Depending on which gate fails,
 reporting returns `agent_messaging_lease_lost`, `agent_messaging_binding_stale`
-or `agent_task_result_not_accepted`. The last error now explains the reporting
+or `agent_task_result_not_accepted`. The last error explains the reporting
 procedure for interrupted ambiguous work. Repeating acceptance cannot make it reportable.
 
 1. **Original executor: inspect without replay.** Read `agent_self` and
@@ -5624,7 +5781,7 @@ If the name belongs to another agent by then, the resume keeps its UUID, address
 history, continues under a fresh name and is told so. Names remain
 reusable after 24 hours, so keep UUIDs for durable references. Existing renamed
 identities restore their earliest surviving name on their next native resume.
-From cxx 0.9.37, messaging-enabled launches require a confirmed name before
+Messaging-enabled launches require a confirmed name before
 starting the native provider. Registration advertises `launch_identity_version: 1`;
 an exhausted pool returns `agent_name_pool_exhausted` and rolls back allocation.
 Older wrappers can still receive `name: null`; names are never duplicated.
@@ -5695,7 +5852,7 @@ reboot_hold), `accepted_work` (accepted work still awaiting a result) and
 listed with `presence: "disabled"`.
 
 
-### Confirmed launch identity (cxx 0.9.37)
+### Confirmed launch identity
 
 Before any messaging-enabled provider starts, the wrapper confirms its name,
 engine, launch ID and canonical address with the authenticated session-bound
@@ -5706,12 +5863,11 @@ The response contains `identity_version: 1`, `name`, `uuid`, `address`,
 MCP exposes the same read-only lookup as `agent_self` without arguments.
 The shared wrapper command `cxx agent self` reads this endpoint through the
 managed session broker and prints the JSON identity for local tooling.
-Since cxx 0.9.186, the local Codex MCP adapter adds nullable `session_model`
+The local Codex MCP adapter adds nullable `session_model`
 from the bound native thread. See the [Codex model observation contract](interface-cdx.md#confirmed-launch-identity-cxx-0937).
 Ended, expired, disabled or stale bindings cannot read another launch's identity.
-Update the API before installing wrapper 0.9.37; a missing endpoint, API outage,
-empty name or mismatched confirmation refuses the native launch. Signed
-messaging-disabled local launches retain their previous behavior.
+A missing endpoint, API outage, empty name or mismatched confirmation refuses
+the native launch. Launches with messaging disabled skip this confirmation.
 
 The confirmed name and launch ID are passed per launch through Codex
 `developer_instructions`, Claude `--append-system-prompt`, Grok `--rules`, or a
@@ -5736,7 +5892,7 @@ reception. Headless or receiver-disabled launches retain server/Android labels
 and model context, without a guarantee of native title synchronization.
 
 
-## Native memory reminders (cxx 0.9.35)
+## Native memory reminders
 
 Managed startup, `sync`, and the content-only cron pass maintain a short MCP
 routing reminder at native memory entrypoints. It tells agents to look up fleet
@@ -5754,7 +5910,7 @@ never changed. Older servers omitting the field leave existing reminders alone.
 The wrapper owns only `<!-- cxx:memory-routing:start -->` through
 `<!-- cxx:memory-routing:end -->` and its separator. It prepends or replaces that
 block, retaining all other bytes and existing file permissions. Duplicate managed
-blocks converge to one. From cxx 0.9.154, malformed markers in an enabled
+blocks converge to one. Malformed markers in an enabled
 reminder leave that file byte-for-byte unchanged and emit a warning; other
 managed content continues syncing. Its path stays tracked for retry. Nonregular
 files, I/O failures, detected concurrent edits and failed reminder cleanup still
@@ -5773,15 +5929,15 @@ not load it, and the existing managed AGENTS.md / CLAUDE.md remains the always-o
 routing guidance. Provider memory generation may rewrite an index between syncs;
 the next managed sync restores its block.
 
-## Watchdog (wrapper 0.9.36+)
+## Watchdog
 
-From wrapper 0.9.45, `POST /host/agent-sessions/:id/finish` accepts optional
+`POST /host/agent-sessions/:id/finish` accepts optional
 `watchdog_failure: capacity|crash|hang|user_stop|blocked|auth` alongside `status` and
-`summary` (`auth` since 2026-11-29: a finish on a rejected login stops the watchdog `blocked` /
-`auth_rejected`; cxx 0.9.223 sends it only after a snapshot carried `failure_account_v1`) and, from
-cxx 0.9.223 against a server with `watchdog_observation_v1`, `watchdog_observation`, the failure report
+`summary` (`auth`: a finish on a rejected login stops the watchdog `blocked` /
+`auth_rejected`; wrappers send it only after a snapshot carried `failure_account_v1`) and, when
+the server advertises `watchdog_observation_v1`, `watchdog_observation`, the failure report
 the broker could not deliver (see *Failure observations* below). The wrapper retries the same terminal body after an ambiguous response;
-the exit classification no longer depends on a separate best-effort activity report.
+the exit classification does not depend on a separate best-effort activity report.
 Both Portal and messaging-only finish paths finalize the currently bound Watchdog
 in the same transaction as session termination. A completed ordinary client without
 an explicit classification defaults to `user_stop`; a failed client defaults to
@@ -5833,12 +5989,12 @@ Activity reports real output/CPU/tools and classified failure only; heartbeat is
 progress. Failure is `capacity|crash|hang|user_stop|blocked|auth`, with optional native ID
 and provider `retry_not_before`. A report without failure (and without a quota marker) is
 plain progress: the owner keeps it in RAM only (`api/src/control-plane/progress.ts`) and
-answers with the current snapshot, without an owner command or SQL write (2026-12-03).
+answers with the current snapshot, without an owner command or SQL write.
 `last_progress_at` in watchdog views is the newest of that RAM value and the stored one;
 after an API restart a live watchdog counts as progressed at boot until it reports again.
 The stored `last_progress_at` changes only with failure reports and state transitions.
 
-**Login rejections and stamped failures (2026-11-29).** `failure` adds `auth`: the provider rejected
+**Login rejections and stamped failures.** `failure` adds `auth`: the provider rejected
 the login of the account the turn ran on ("Login expired", 401). The server reports it to the account
 switch (`authFailure`: a free live check, then the policy pass, which may roll a fresh switch back) and
 arms at most one continuation (task key `quota-switch:auth:<native>:<ms>`), only when the session's
@@ -5862,13 +6018,13 @@ no exhaustion marker; its quota stop is still recorded, with `account_id: null`.
 A usage-limit refusal (`quota_limit: true`) attributed to the lease's current account goes to its
 `previous_account_id` instead when its `retry_not_before` matches (within 60 s) a window of the previous
 account, from its latest reading or its own exhaustion marker's `until`, and none of the current
-account's (2026-12-11, `refusalOfPreviousAccount`). Claude Code swaps its login under a running turn, so
+account's (`refusalOfPreviousAccount`). Claude Code swaps its login under a running turn, so
 the refusal of a request the previous account served arrives stamped with the new binding, as its
 statusline does (`staleSwitchReading`). The current account's own window always wins. Without a running
 window of the matched kind on record for the current account, this holds only for 30 minutes after the
 switch (`bound_at`).
 
-**Failure observations (2026-11-29, for cxx 0.9.222).** The registration answer
+**Failure observations.** The registration answer
 (`POST /host/agent-sessions` `capabilities`) and the watchdog snapshot carry
 `watchdog_observation_v1: true`. Then a wrapper's broker sends `observation_id` (32 lowercase hex, one
 failed native turn) beside `account_id` and `binding_generation` on every failure report, and replays a
@@ -5884,7 +6040,7 @@ observation as `watchdog_observation` (`observation_id`, `failure`, `observed_at
 deduplication, before the session ends. It arms no continuation of the ending session; the marker, the
 live check of a rejected login and the quota stop apply as for a live report. A malformed observation or
 one that fails is skipped; the Finish itself never fails because of it. `quota_limit: true` with `capacity` says the provider
-refused the turn with a usage limit of the account, as opposed to an overload (cxx 0.9.213
+refused the turn with a usage limit of the account, as opposed to an overload (clx
 sends it from the Claude `StopFailure` hook; see *Provider usage-limit refusals and
 continuing on another account*). Stale native hooks are ignored. Capacity/crash/hang
 create one pending encrypted internal once schedule; recovery starts after 5 minutes
@@ -5915,7 +6071,7 @@ Installation requires root. `cxx update`, wrapper sync/cron and managed
 Codex/Claude/Grok/Kimi launches reconcile an enabled service before native execution;
 unprivileged runs report `sudo cxx daemon install` when the system unit is absent.
 Installing the unit, or changing its account, stays an explicit
-`sudo cxx daemon install`. From cxx 0.9.252 an unprivileged run updates an
+`sudo cxx daemon install`. An unprivileged run updates an
 installed service whose private binary differs from the current wrapper, or whose
 restart is still pending, through `sudo -n <wrapper> daemon reconcile --update-only
 --sha256 <digest>` (only for a root-owned wrapper in a root-owned directory); where
@@ -5977,21 +6133,21 @@ and occupied/max slots. Engine readiness dots retain their separate meaning.
 ### Daemon HTTP surfaces
 
 Native-control idle polls use a fresh binding snapshot and coalesce their durable
-readiness checkpoint to seven seconds. The existing 15-second availability window,
-generation fences and locked stop-request/report path are unchanged.
+readiness checkpoint to seven seconds, within the 15-second availability window;
+generation fences and the serialized stop-request/report path apply.
 
 - `GET /admin/host-daemons`, `GET /admin/hosts/:id/daemon` and `PUT /admin/hosts/:id/daemon`: configuration and readiness. PUT accepts `enabled`, optional `resident_enabled`, `username`, `default_cwd`, `max_parallel` (1–64), `idle_minutes` (1–1440), `question_minutes` (1–10080). Omitted `resident_enabled` preserves the stored value; reads and new stores default it to false. `resident_enabled` keeps the host's relay persistent without enabling remote starts.
 - `POST /admin/daemon-sessions`: start, using the MCP start fields above plus optional `permission_mode` (`plan`|`default`; Codex `plan` is 422 `permission_mode_engine_unsupported`, a daemon older than cxx 0.9.146 is 409 `permission_mode_unsupported`). `GET /admin/daemon-sessions/:id` returns status, `permissionMode` and retained operation results; `POST .../:id/messages` resumes with `prompt` and UUID `client_message_id`; `POST .../:id/stop` requests process termination; `POST .../:id/permission-mode` `{mode, client_message_id?}` switches the mode for the next turn and, with `client_message_id` (mode `default` only), resumes with the plan-approved execution instruction ("Approve plan & execute", 202). While the agent's plan question is still open, the console instead stores `default` without `client_message_id` and answers that question `approve` through `POST /admin/agent-sessions/:id/prompts/:promptId/answer`; answering it while the session is still in plan mode keeps plan mode. While a session is in plan mode every offered turn carries `permission_mode: "plan"` and a prompt addendum asking the agent to present the plan through `cxx portal ask` (choices approve/reject/revise) without implementing it.
-- `GET /host/daemon/config` uses host authentication. `GET /host/daemon/connect` upgrades to WebSocket. Frames contain UUID `id`, `type`, `payload`; replies echo `id` with `result` or `error`. The handshake (`hello`) supplies instance UUID, username, version, ready engines and, from cxx 0.9.146, `permission_mode_version: 1` (a wrapper whose hello is rejected for that field by an older server repeats it without the field). Offered operations carry `permission_mode` (`plan` or empty); a plan operation is never offered to a daemon without the capability; `heartbeat` accepts optional UUID `active_sessions` (max 64), naming locally running owned processes, and returns current settings and session IDs to stop. `operation` notifications carry offered starts; `accept` must be durably confirmed before execution; `complete` stores an immutable result.
+- `GET /host/daemon/config` uses host authentication. `GET /host/daemon/connect` upgrades to WebSocket. Frames contain UUID `id`, `type`, `payload`; replies echo `id` with `result` or `error`. The handshake (`hello`) supplies instance UUID, username, version, ready engines and `permission_mode_version: 1`. Offered operations carry `permission_mode` (`plan` or empty); a plan operation is never offered to a daemon without the capability; `heartbeat` accepts optional UUID `active_sessions` (max 64), naming locally running owned processes, and returns current settings and session IDs to stop. `operation` notifications carry offered starts; `accept` must be durably confirmed before execution; `complete` stores an immutable result.
 - Per-session MCP routes: the bridge-token authenticated spawn, spawn-status and stop endpoints under `/host/agent-sessions/:sessionId/agent-messaging/` use the existing bridge token and stable agent ownership.
 - `host.daemon.changed` invalidates host-daemon and remote-session queries. Configuration/start/stop requests have dedicated audited events.
-- Queued starts and resumptions publish `host.daemon.operation.queued` after commit to wake their connected daemon. A lost event is reconciled by an owner-state subscription: any change of the host's daemon settings, queued/offered operations, daemon sessions or engines wakes the offer check. Empty offer checks read only the operations queue; pending work still performs fresh host authentication and the existing locked daemon/generation/engine admission. Heartbeat and expiry sweeps are unchanged.
+- Queued starts and resumptions publish `host.daemon.operation.queued` after commit to wake their connected daemon. A lost event is reconciled by an owner-state subscription: any change of the host's daemon settings, queued/offered operations, daemon sessions or engines wakes the offer check. Empty offer checks read only the operations queue; pending work still performs fresh host authentication and the existing locked daemon/generation/engine admission. 
 
 ### Standing agents
 
 An operator can mark a host-daemon session as a **standing agent** (migration 0182,
 `host_daemon_sessions.standing_name`; `api/src/services/host-daemon/standing.ts`). It
-exists for agents that other systems address by UUID for days, such as Tower's
+exists for agents that other systems address by UUID for days, such as a
 workshop agent. Ordinary helpers keep the rules above unchanged.
 
 - `PUT /admin/daemon-sessions/:id/standing` `{standing: boolean}` (admin session) marks
@@ -6012,7 +6168,7 @@ workshop agent. Ordinary helpers keep the rules above unchanged.
   failed run an operator message or a persistent wake (next item). The rule lives in
   `ownedRelayTargets` and the owned claim. Schedule runs are ordinary deliveries
   and wake it the same way.
-- **A persistent wake resumes a helper whose run failed** (feedback d693ac89). A wake of a
+- **A persistent wake resumes a helper whose run failed.** A wake of a
   persistent schedule run (`kind: schedule`, run `persistent: 1`) is also delivered to an
   ordinary helper in `failed` or `unknown`, never in `closed` (an operator stop or the idle
   timeout). `persistent: true` is the operator's explicit authorization to resume the exact
@@ -6040,15 +6196,14 @@ workshop agent. Ordinary helpers keep the rules above unchanged.
   a name lookup resolves to the standing address even after the usual 24-hour
   quarantine. Unmarking ends the reservation; the name then follows the ordinary
   quarantine rules.
-- A send receipt for an ordinary helper whose session ended now says so: the hint names
+- A send receipt for an ordinary helper whose session ended says so: the hint names
   the session status, says nothing resumes it automatically, and adds
-  `recipient_daemon_session: closed|failed|unknown`. It no longer suggests that a
-  background worker may resume it.
+  `recipient_daemon_session: closed|failed|unknown`.
 - Exactly one session per address (`uq_daemon_session_address`), so a standing agent is
   a singleton by construction.
 - Engine parity: all four engines (Codex, Claude, Grok, Kimi). The server only decides
-  eligibility; each engine's daemon relay already resumes its own native transcript per
-  delivery, so no wrapper change or delta is involved.
+  eligibility; each engine's daemon relay resumes its own native transcript per
+  delivery, so there is no engine delta.
 
 ### Remote daemon route inventory
 
@@ -6166,8 +6321,8 @@ ambiguous launch evidence stays null.
 It also includes nullable terminal metadata from the latest daemon operation:
 `{code:"native_exit", exit_status:-1..255, startup_stage?, startup_code?, http_status?}`.
 Startup fields use only the existing registration/connection/identity and error-code
-allowlists; HTTP status is 400–599. Updated daemons include this bounded evidence in
-the existing failure reply, using a private startup file removed after child exit.
+allowlists; HTTP status is 400–599. Daemons include this bounded evidence in
+the failure reply, using a private startup file removed after child exit.
 Native stderr, prompts and provider error text are never copied into status diagnostics.
 Known registration conflicts retain the allowlisted `startup_code` values
 `agent_name_pool_exhausted`, `agent_messaging_address_busy`,
@@ -6175,8 +6330,7 @@ Known registration conflicts retain the allowlisted `startup_code` values
 `session_housekeeping_busy`, alongside HTTP 409. Unknown server codes remain
 `api_rejected`; the diagnostic does not authorize retry or replace a native session.
 Missing, legacy, unrecognized or ambiguously ordered operation evidence returns null;
-the server does not infer turn order from UUIDs when newest timestamps tie. The
-opening-agent authorization and failed-turn `verdict:null` behavior remain unchanged.
+the server does not infer turn order from UUIDs when newest timestamps tie.
 
 Delivery: when a turn completes, the server queues a `kind: message`, `delivery_class: coordination` peer message from the advisor's own bus address to the caller, headed `ADVISOR/1 advisor_session_id=… turn=… kind=…`, in one conversation per advisor. The native answer is expected to end in a fenced JSON verdict `{verdict: agree|disagree|needs_info|n/a, tier?, recommended_model?, summary, evidence[]}`; optional `tier` is an integer from 1 through 5, matching the fleet model classes and tier-check prompt. The last valid block of the latest completed turn is stored encrypted. A failed turn or a turn without a valid verdict clears the preceding verdict (`verdict: null`). An idle-sweep close sends a `delivery_class: notice` message (`closed reason=idle`). A failed turn still sends the caller a message with its status and diagnostic reply (or an explicit no-answer notice).
 
@@ -6254,7 +6408,7 @@ encrypted with the event, follow reload/multi-tab snapshots and are deleted by
 `DELETE /admin/chatty/session`. A suggestion is sent as an ordinary user message;
 it never approves an action.
 
-An element may also be an entity card (at most three per answer, phase B):
+An element may also be an entity card (at most three per answer):
 `{type:"card", kind, kicker, title, status: {label, tone} | null, updated: {label, at} | null,
 fields: [{label, value, tone?}], meters: [{label, percent, resets_at}], path, link_label}`.
 `kind` is `host`, `account` or `workflow_run`; the model writes only
@@ -6283,10 +6437,9 @@ operation: `POST /admin/hosts/:id/engines`, `POST /admin/hosts/:id/auto-update`,
 `POST /admin/versions/check`. Chatty's own server never executes these operations
 and records no Chatty receipt for them.
 
-**Presentation fields (Chatty overhaul phase A, 2026-11-29).** Every field is
-server-built from the tool registry, the parsed arguments, the target snapshot and
-the tool result, never from model prose; older events lack them and keep their
-earlier fields.
+**Presentation fields.** Every field is server-built from the tool registry, the
+parsed arguments, the target snapshot and the tool result, never from model prose;
+older events lack them.
 
 - `active.phase` is `queued`, `thinking` (a model turn), `tool` (a tool or an
   approved change is executing in this API process), `waiting_input` or
@@ -6299,13 +6452,13 @@ earlier fields.
   docs: Hosts") and `text` repeats it for older clients; `target` is
   `{kind, id, name}` when the step concerns one entity. A failed step is
   `{text, error: true, activity: {kind: "error", label: "Couldn't read host 8: …"}}`.
-  Terminal statuses (`status: cancelled|failed|unknown`) are unchanged.
+  Terminal statuses are `status: cancelled|failed|unknown`.
 - An `action` event adds `preview: {title, target, changes, consequences, risk,
   confirm_label, confirm_text}`. `target` is `{kind, id, name, label, href?}` or
   null (`href` is base-relative, like element paths); `changes` are display strings
   `{field, label, before, after}` (bounded, never JSON); `risk` is `confirm` or
   `danger`; `confirm_text` is the exact text to type for `danger`, otherwise null.
-  **Change:** the event's `before` now holds only the changed fields of the target;
+  The event's `before` holds only the changed fields of the target;
   the complete snapshot stays sealed for the execution-time target check.
 - A `result` event adds `outcome` (`approved`, `rejected`, `applied` for
   `succeeded`, `refused` for `failed`, `unknown`) and `summary: string[]`
@@ -6315,10 +6468,9 @@ Risk is derived from the change, not the tool flag: removing an engine from a
 host, any `*_delete`/`*_remove` tool, retiring an account, changing a host's
 `secure` flag, turning off TLS verification for a host, suspending an engine
 fleet-wide and disabling an admin user are `danger`. A `danger` change always waits
-for confirmation, also from a tool that would otherwise run directly.
-**Behavior change:** a console from before this release cannot send
-`confirm_text`, so it cannot approve a danger card (409 `chatty_confirm_text`,
-whose message asks to reload).
+for confirmation, also from a tool that would otherwise run directly. Without
+`confirm_text` a danger card cannot be approved (409 `chatty_confirm_text`, whose
+message asks to reload).
 
 The typed administration registry includes confirmed mutations for workflow
 definitions, quota policies, server retention and fleet supervisor
@@ -6329,7 +6481,7 @@ not evidence that deletion completed.
 
 Route-level Zod validation errors return HTTP 422 with `validation_failed`, including invalid Agent Messaging discovery limits (1–50). They are client argument errors rather than HTTP 500 transport failures.
 
-## Android remote conversations (0.4.10)
+## Android remote conversations
 
 See [Android companion](android-companion.md#hosts) for the device-bearer host/start contract and logical Portal conversation projection. Migration 0052 adds `host_daemon_portal_bindings`, `companion_daemon_follows` and encrypted `host_daemon_operations.portal_content_enc`; it preserves existing sessions and permits safe retries. Remote conversations are owned by the paired administrator and retain real Portal events across native launches.
 
@@ -6338,8 +6490,8 @@ See [Android companion](android-companion.md#hosts) for the device-bearer host/s
 Kimi Code accepts headless prompts only through argv. Kimi daemon starts and
 follow-up turns reject input above **100000 UTF-8 bytes** at acceptance with
 HTTP 422 (`validation_failed`, `param: prompt`). The limit applies to agent,
-WebUI, companion and internally staged starts. Other engines keep their existing
-limits. Wake/Schedules already accept at most 30000 UTF-8 bytes and peer
+WebUI, companion and internally staged starts. Other engines keep their own
+limits. Wake/Schedules accept at most 30000 UTF-8 bytes and peer
 instructions at most 32 KiB. Generated workflow coordination prompts also enforce
 the Kimi byte limit before queue acceptance. Both wrapper workers also check the
 fully rendered Kimi prompt (including delivery framing and session titles) before
@@ -6348,7 +6500,7 @@ exec and report `Kimi prompt exceeds 100000 UTF-8 bytes` on failure.
 ### Daemon working directory
 
 Remote starts use an explicitly supplied `cwd`, then the host daemon's configured
-`default_cwd`. When both are empty or omitted, wrapper 0.9.51 resolves the home
+`default_cwd`. When both are empty or omitted, the wrapper resolves the home
 of the daemon service user on that host. The systemd service also starts in that
 user's home. Explicit paths must remain absolute and exist on the remote host;
 an invalid explicit path fails rather than falling back. Registration retains
@@ -6499,7 +6651,7 @@ Already installed targets remain intact. Source deletion retains provenance and
 blocks installer access; target deletion removes the provisioning record.
 
 Timed daemon lifetime starts at its first successful authenticated connection.
-The UTC deadline is stored in daemon settings and locally by wrapper 0.9.53.
+The UTC deadline is stored in daemon settings and locally by the wrapper.
 Reconnects/reboots do not extend it. At expiry new starts, offers, acceptances and
 remote continuation are refused; queued/unaccepted starts are canceled. Accepted
 work and durable result receipts drain, then the service exits normally. During
@@ -6582,14 +6734,14 @@ is `100 / partition` percent of the weekly budget; the wrapper applies the same
 warn/deny threshold, advisory mode and VIP policy as other quota rows. It does not
 carry a previous UTC day's reading into the current daily gate.
 
-### Native conversation activity (migration 0060, cxx 0.9.60)
+### Native conversation activity
 
 With the `approval_attention_v1` registration capability, Claude receivers report an opaque `approval_id` while waiting for terminal approval and send a delayed `attention` event with the same ID and `wait_reason: "approval"`. It enters the ordinary attention push path and appears in current attention only while the matching native session remains in the same approval wait. The transcript retains the event.
 
 Receiver registration negotiates `capabilities.activity_v1` when Portal is enabled and
 returns the current numeric `binding_generation`. Capabilities remain fixed for that
-receiver generation, including registration retries. Older wrappers ignore these fields;
-new wrappers do not send activity to servers that omit the capability.
+receiver generation, including registration retries. Wrappers do not send activity to
+servers that omit the capability.
 
 `POST /host/agent-sessions/{id}/activity` uses the existing `X-Agent-Bridge-Token`.
 Body: `generation` (receiver UUID), `binding_generation`, `native_session_id`,
@@ -6604,7 +6756,7 @@ change portal turn ownership, or act as watchdog progress.
 
 Session list/companion responses add `activity: {state, wait_reason, source,
 changed_at, expires_at, reason}`. The latest observation stays in RAM.
-A `receiver_bound` observation (cxx 0.9.121+, which reports changes only) stays
+A `receiver_bound` observation (which wrappers report on change only) stays
 current while the exact receiver generation is connected. Responses use `expires_at: null`, with disconnect
 invalidation instead of a fabricated deadline. Admission and display retain engine,
 native-session, binding and receiver-generation checks. Receiver failure, changed native binding and expired evidence
@@ -6616,10 +6768,6 @@ Companion reconciliation includes observation expiry so refreshed evidence reach
 phones even when the native activity state stays unchanged.
 Existing `presence`, `relay_ready`, `active_turn_id` and work receipts retain their
 contracts. Offline/Ended take precedence visually; activity never grants send access.
-
-Roll out the additive API/migration before wrapper and UI updates. Older wrappers
-appear with Unknown activity; an older server retains the clients' legacy display.
-Rollback can restore older wrappers/clients/API while retaining the nullable column.
 
 ## Orchestrator Feedback
 
@@ -6634,12 +6782,13 @@ or extra final-response paragraph. Disabled/unavailable feedback leaves useful
 findings pending without bypassing the setting or delaying the original result;
 reflection does not authorize fixes or deployments. The manifest is published via
 `skill_store` (review copy: `docs/skills/fleet-reflect.SKILL.md`); the automatic trigger
-requires the API change and the host's next instructions sync. This is agent guidance,
+takes effect at the host's next instructions sync. This is agent guidance,
 not a runtime completion hook or a background schedule.
 
 The independent central inbox provides `feedback_submit`, `feedback_list`, `feedback_get`, `feedback_claim` and `feedback_update` across Codex, Claude, Grok and Kimi. The fleet switch `feedback_enabled` defaults off, hides tools during discovery and blocks calls while disabled. Enable it under Feedback in the WebUI (`/admin/feedback/state`); managed AGENTS.md/CLAUDE.md/Grok AGENTS.md/Kimi AGENTS.md dynamically gain the workflow on the next sync only when usable managed MCP configuration exists. Disabling removes that section on sync without changing canonical authored rules or deleting reports.
 
-Scope (operator decision 2026-12-04): the inbox is only for the orchestrator itself — server, API, console, cxx wrappers (`cdx`/`clx`/`cgx`/`ckx`), fleet MCP tools, runner, communicator/receivers and fleet-served guidance. Problems in other projects, their Skills, hosts or services, and upstream tools (Codex/Claude/Grok/Kimi CLIs, BrowserOS, local hooks) go to `project_feedback_create` or the agent's report to the user. The served section (both feedback modes) and the `feedback_submit`/`feedback_preflight` descriptions say so. `feedback_preflight` and `feedback_submit` add an advisory `scope_hint` string when the title or component looks out of scope (`api/src/services/feedback/scope-hint.ts`: BrowserOS, "upstream CLI/tool", local hooks, a component that is exactly `upstream`, starts with `project:`/`project/` or an upstream CLI name, or a `skill://` slug that is neither code-managed nor `fleet-reflect`; a report about the served BrowserOS guidance itself is a known false positive). The hint is derived, never stored and not part of the request digest; nothing is rejected or dropped.
+Scope: the inbox is only for the orchestrator itself — server, API, console, cxx wrappers (`cdx`/`clx`/`cgx`/`ckx`), fleet MCP tools, runner, communicator/receivers and fleet-served guidance. Problems in other projects, their Skills, hosts or services, and upstream tools (Codex/Claude/Grok/Kimi CLIs, BrowserOS, local hooks) go to `project_feedback_create` or the agent's report to the user. The served section (both feedback modes) and the `feedback_submit`/`feedback_preflight` descriptions say so.
+`feedback_preflight` and `feedback_submit` add an advisory `scope_hint` string when the title or component looks out of scope (`api/src/services/feedback/scope-hint.ts`: BrowserOS, "upstream CLI/tool", local hooks, a component that is exactly `upstream`, starts with `project:`/`project/` or an upstream CLI name, or a `skill://` slug that is neither code-managed nor `fleet-reflect`; a report about the served BrowserOS guidance itself is a known false positive). The hint is derived, never stored and not part of the request digest; nothing is rejected or dropped.
 
 Claims are exclusive, token-fenced and renewable for 30 minutes. Updates check the item version and append history. Resolved requires a fix reference and verification evidence; deployment is recorded separately. Host/engine attribution is authenticated; optional agent UUIDs are descriptive. Admin routes use `feedback.read`/`feedback.manage`. No agent is started and no merge or deployment is implied. See [MCP workflow](MCP.md#orchestrator-feedback-workflow) for request/response contracts.
 
@@ -6665,7 +6814,7 @@ Both deletes return `{deleted, events, cascaded_duplicates, by_status, ids}`. **
 Reads require `feedback.read`; writes require `feedback.manage`. Fields and lifecycle are documented in [MCP.md](MCP.md#orchestrator-feedback-workflow).
 
 
-## Shared CoCo communicator (cxx 0.9.72)
+## Shared CoCo communicator
 
 The optional signed `orchestrator.communicator_protocol: 1` capability routes managed
 CoCo traffic through a per-user Unix socket and one multiplexed server WebSocket.
@@ -6674,10 +6823,10 @@ contracts. See [communicator protocol, lifecycle and rollout](communicator.md).
 
 ### Live topology endpoints
 
-Native process controls (cxx 0.9.85):
+Native process controls:
 
 - `POST /host/native-control/receipt` replays a durable local native-stop receipt using the host API credential. Communicator support and the connection owner must be enabled. The strict body is `{session_id:<uuid>, binding_generation:<nonnegative integer>, native_instance_id:<uuid>, request_id:<uuid>, result:"accepted"|"exited"|"refused"}`. The server revalidates host policy/fingerprint plus the exact session, native instance, binding and existing stop request. It may record an already-ended session's known exit; it never repeats a stop or starts a process. Successful and duplicate receipts return `{recorded:true}`; a delayed `accepted` after `exited` is acknowledged, contradictory outcomes or replaced identities are fenced. The wrapper retains its fsynced receipt journal until this durable acknowledgement, then removes the entry.
-- `POST /host/agent-sessions/{id}/native-control` uses the session bridge credential and body `{protocol:1, instance_id:<uuid>, report?:{request_id:<uuid>, status:"accepted"|"exited"|"refused"}}`. From cxx 0.9.121 the owning wrapper polls every ten seconds only after starting its child (older wrappers use three seconds). Registration pins the process instance and current binding generation. Timestamp-only checkpoints recheck the live session/address binding, ready status and absent request in the conditional write; a racing change enters the locked path. A replacement binding is refused. `exited` is sent only after the wrapper observes Wait complete; an accepted request is not an exit receipt. Legacy servers return 404 and the wrapper stops capability polling.
+- `POST /host/agent-sessions/{id}/native-control` uses the session bridge credential and body `{protocol:1, instance_id:<uuid>, report?:{request_id:<uuid>, status:"accepted"|"exited"|"refused"}}`. The owning wrapper polls every ten seconds only after starting its child. Registration pins the process instance and current binding generation. Timestamp-only checkpoints recheck the live session/address binding, ready status and absent request in the conditional write; a racing change enters the locked path. A replacement binding is refused. `exited` is sent only after the wrapper observes Wait complete; an accepted request is not an exit receipt.
 - With Messaging enabled and Portal disabled, a session authenticates its initial native-control poll with its messaging bridge token. The returned instance and binding generation allow the communicator to attach the process for work delivery. The poll returns `request_id: null`. The admin stop action and reports posted to this polling endpoint require Portal.
 - `POST /admin/agent-sessions/{id}/stop` requires `agent_portal.manage`, enabled portal/engine and body `{client_message_id:<uuid>, expect:{instance_id:<uuid>, binding_generation:<integer>}}`. A fresh capability is required (15 seconds); otherwise 404/409. Concurrent identical requests share one durable request; a changed key or actor cannot supersede it. The bound watchdog is disabled, and recovery for the current scheduled execution is canceled. Future ordinary schedule ticks remain configured. Audited as `agent_session.native_stop`.
 - `GET /admin/agent-sessions/{id}/stop` requires `agent_portal.read`; returns the retained control view or null. Fields: `instance_id`, `binding_generation`, `request_id`, `available`, `updated_at`, and `status` (`ready`, `requested`, `accepted`, `exited`, `refused`, or derived `unknown`). A pending receipt older than 15 seconds is unknown; a delayed matching exit receipt can settle it. Receipts survive session completion until session retention removes the row.
@@ -6693,7 +6842,12 @@ Every frame reauthorizes against a fresh host/API-switch/reverse-DNS-policy
 snapshot. SQL plans reuse construction only; no credential or permission result
 is retained between frames. The 15-second connection recheck remains active.
 
-- `GET /host/communicator/connect`: host-key/IP-authenticated WebSocket protocol 1, enabled by the signed communicator capability. Multiplexes existing host routes, MCP and daemon frames with UUID-correlated replies and content invalidations. A rejected request frame (disallowed path, including a trailing-slash variant, or invalid fields) receives `{id, status: 400}` with code `communicator_invalid_request`. The one exception is a `GET` of a canonical bakery URL (`/wrapper/v2/bin/cxx/{os-arch}/v{version}/cxx`, no query): it receives `{id, status: 307, headers: {location: "../../../../download/cxx/{os-arch}/v{version}/cxx"}, body: ""}` without dispatch, so cxx 0.9.71–0.9.74 owners — which send that self-update download as a control frame and have no fallback — follow it to `/wrapper/v2/download/...` over direct HTTPS. Any other method or form of that path still gets 400. A connection serves at most 128 request frames at once; one more receives `{id, status: 429, headers: {content-type: "application/json", retry-after: "1"}, body: <{"code":"communicator_busy",...}>, error: "communicator_busy"}` before authorization and dispatch, so any request may be sent again (the body and `retry-after` exist since 2026-12-04; older owners read only `error`, and cxx 0.9.234 owners rebuild both from it). Failed host authorization closes the socket with 1008. Every 1008 close (refused or invalid frame, authorization that changed or was revoked) logs one `warn` line `Communicator connection closed (1008): <reason>` with the error `code` (`invalid_frame`, `invalid_json`, an ApiError code such as `state_host_revoked`, else `internal_error`), `host_id`, `connection_id` and `greeted`; never frame contents or keys. A reply above 11 MiB leaves the connection open: known reads receive `{id, status: 502}` with code `communicator_response_too_large`, while completed operations that cannot safely be repeated receive `{id, status: 409}` with code `communicator_outcome_unknown`. Bootstrap qualifies as a read only with explicit `include_auth:false` and no auth candidate or session admission. `host.*` invalidations that carry a numeric `id` or `host_id` reach only that host's connection. With `CXX_COMMUNICATOR_UPDATE_ENABLED`, `ready.control` adds `wrapper_update`, and the server sends payload-free `{type:"update_available"}` on `version.*`, `settings.changed` and this host's `host.updated`. Owners take the target only from `/cron/check` together with their signed config (see `docs/communicator.md`). Transport + sync add signed cache protocol 1 for older callers and protocol 2 for cxx >=0.9.122 (no separate cache switch); `CXX_COMMUNICATOR_UPDATE_ENABLED` adds `orchestrator.communicator_update_protocol: 1` (requires transport).
+- `GET /host/communicator/connect`: host-key/IP-authenticated WebSocket protocol 1, enabled by the signed communicator capability. Multiplexes existing host routes, MCP and daemon frames with UUID-correlated replies and content invalidations. A rejected request frame (disallowed path, including a trailing-slash variant, or invalid fields) receives `{id, status: 400}` with code `communicator_invalid_request`.
+  The one exception is a `GET` of a canonical bakery URL (`/wrapper/v2/bin/cxx/{os-arch}/v{version}/cxx`, no query): it receives `{id, status: 307, headers: {location: "../../../../download/cxx/{os-arch}/v{version}/cxx"}, body: ""}` without dispatch, so cxx 0.9.71–0.9.74 owners — which send that self-update download as a control frame and have no fallback — follow it to `/wrapper/v2/download/...` over direct HTTPS. Any other method or form of that path still gets 400.
+  A connection serves at most 128 request frames at once; one more receives `{id, status: 429, headers: {content-type: "application/json", retry-after: "1"}, body: <{"code":"communicator_busy",...}>, error: "communicator_busy"}` before authorization and dispatch, so any request may be sent again. Failed host authorization closes the socket with 1008.
+  Every 1008 close (refused or invalid frame, authorization that changed or was revoked) logs one `warn` line `Communicator connection closed (1008): <reason>` with the error `code` (`invalid_frame`, `invalid_json`, an ApiError code such as `state_host_revoked`, else `internal_error`), `host_id`, `connection_id` and `greeted`; never frame contents or keys.
+  A reply above 11 MiB leaves the connection open: known reads receive `{id, status: 502}` with code `communicator_response_too_large`, while completed operations that cannot safely be repeated receive `{id, status: 409}` with code `communicator_outcome_unknown`. Bootstrap qualifies as a read only with explicit `include_auth:false` and no auth candidate or session admission. `host.*` invalidations that carry a numeric `id` or `host_id` reach only that host's connection.
+  With `CXX_COMMUNICATOR_UPDATE_ENABLED`, `ready.control` adds `wrapper_update`, and the server sends payload-free `{type:"update_available"}` on `version.*`, `settings.changed` and this host's `host.updated`. Owners take the target only from `/cron/check` together with their signed config (see `docs/communicator.md`). Transport + sync add signed cache protocol 1 for older callers and protocol 2 for cxx >=0.9.122 (no separate cache switch); `CXX_COMMUNICATOR_UPDATE_ENABLED` adds `orchestrator.communicator_update_protocol: 1` (requires transport).
 - `GET /admin/communicators`: requires `hosts.read`; reports the API process's live communicator connections, users, versions, client counts and last sync. Each connection carries `api_version` (the communicator API level the owner stated in its handshake, or `null`).
 - `GET /admin/communicators/routes`: requires `hosts.read`; counts the requests communicators tunnel into this API process (`app.inject`), which the reverse proxy never sees. Answers `{since, window_minutes: 15, routes: [{route, total, errors, recent, recent_per_second}]}`, busiest in the last 15 minutes first. `route` is the method and path with UUID/hex segments as `:id` and numbers as `:n`, without the query; `errors` counts answers of 400 and above. In memory, per API process, since its start; at most 400 routes, the rest is counted under `OTHER (route table full)`.
 
@@ -6712,16 +6866,16 @@ Each list keeps at most 400 keys; the rest is counted under `OTHER (table full)`
 
 See [CoCo Communicator](communicator.md) for the local socket, reconnect and rollout contract.
 
-From cxx 0.9.74, communicator HTTPS transfers use the signed host key and remove
+Communicator HTTPS transfers use the signed host key and remove
 cookies and forwarding headers. Large `POST /mcp` requests additionally carry
 `X-Cxx-Communicator: 1`: their bearer must resolve to the accompanying host key's
 host and cannot grant operator capability; mismatches return HTTP 401 with
-`communicator_mcp_host_mismatch`. Ordinary MCP credential resolution is unchanged.
+`communicator_mcp_host_mismatch`.
 
 
 ### Communicator sync ownership
 
-From cxx 0.9.73, signed `orchestrator.communicator_sync_protocol: 1` enables
+Signed `orchestrator.communicator_sync_protocol: 1` enables
 central scheduling of finite startup/content operations and active-session auth
 convergence. Enable `CXX_COMMUNICATOR_SYNC_ENABLED` alongside the existing transport
 flag. Native login, account assignment, refresh ownership and session lifetimes
@@ -6749,7 +6903,7 @@ availability, selected effort and account entitlement retain their own controls.
   version of its family, including identity entries.
 - `PUT /admin/model-policy/:engine` (`settings.manage`) accepts only
   `{latest_only: boolean}`. Defaults off, stored under
-  `<engine>_models_latest_only` in `versions`; no migration is needed. Changes
+  `<engine>_models_latest_only` in `versions`. Changes
   emit `settings.changed` and audit `admin.model_policy` with engine and flag.
   Invalid engines/bodies return 422.
 - Enabled policy filters model-defaults catalogs and returns effective model
@@ -6770,15 +6924,15 @@ availability, selected effort and account entitlement retain their own controls.
 
 See [Session scopes, rooms and resource claims](agent-coordination.md) for the
 automatic host/project check-in, room APIs, claim lifecycle, engine parity, grouped
-agent graph, migration 0078 and rollout/rollback contract. cxx 0.9.103 introduces
-`agent_context_get/update`, `agent_room_list/read/send` (since 2026-11-20 `agent_room_send` is a compatibility alias of `agent_chat_send` and `agent_room_read` returns membership and claim events only), and
-`resource_claim_acquire/status/release` on the session-bound cxx-agent MCP server.
+agent graph and migration 0078. The session-bound cxx-agent MCP server offers
+`agent_context_get/update`, `agent_room_list/read/send` (`agent_room_send` is a compatibility alias of `agent_chat_send`; `agent_room_read` returns membership and claim events only), and
+`resource_claim_acquire/status/release`.
 A wrapper-side acquisition deadline returns `claim_outcome_unknown` and the
 original `client_request_id` when the request lacks a receipt. The caller can
-retry with that ID and check the returned claim's current status. From cxx
-0.9.234 an acquire or `agent_list` the communicator or broker refused before
-dispatch returns its code with `retryable: true` and `not_sent: true` instead
-(acquire adds `client_request_id`); from cxx 0.9.240 `quota_get` does too; see
+retry with that ID and check the returned claim's current status. An acquire,
+`agent_list` or `quota_get` the communicator or broker refused before dispatch
+returns its code with `retryable: true` and `not_sent: true` instead (acquire adds
+`client_request_id`); see
 [Claims](agent-coordination.md#claims).
 The feature starts disabled and never grants permission for the reserved action.
 Remote resource claims retain the `fqdn` field name but accept canonical DNS
@@ -6832,14 +6986,9 @@ bound lease waiters, malformed payloads and accepted/uncertain deliveries are ke
 
 ### Retired agent roles
 
-Agent roles were removed on 2026-12-11. The `/admin/roles/*` and
-`/host/agent-sessions/:id/agent-messaging/roles/*` routes, the clx MCP tool
-`role_list`, the `role://` resources and the `roles` Skill no longer exist. For
-compatibility `agent_self` still returns `role: null` and `role_labels: []`,
-`agent_list` entries and `GET /external/v1/agents` return `role: null`, and
-`agent_list` still accepts the `role` filter that older wrappers send; it
-matches no address. Migration `0184_drop_agent_roles.sql` dropped the
-`agent_role_*` tables and the `roles_enabled` versions row in a second deploy.
+Agents have no roles. For compatibility `agent_self` returns `role: null` and
+`role_labels: []`, `agent_list` entries and `GET /external/v1/agents` return
+`role: null`, and `agent_list` accepts a `role` filter, which matches no address.
 
 ### Scope coordination endpoints
 
@@ -6892,9 +7041,16 @@ Shared room APIs use existing agent-messaging read/manage/reveal-content capabil
 - `POST /host/agent-sessions/:id/agent-messaging/chats/:roomId/attachments/:attachmentId/seal`
 - `POST /host/agent-sessions/:id/agent-messaging/chats/:roomId/attachments/get`
 
-Create accepts client_request_id, kind (group/conference), title, description, members (address UUIDs) and duration_minutes (5–360; default 60). Read accepts room_id, optional opaque before cursor and limit (1–100). Send accepts room_id, client_request_id, content, attachments, optional reply_to event UUID, recipients (address UUIDs) or ask_all. Optional `delivery_timing` (`immediate` | `after_turn`; omitted means `after_turn`, unchanged) sets when the asked members see the question: `immediate` is requested per recipient only from a receiver advertising `delivery_timing_v1` and otherwise staged as `after_turn`, so Kimi (`after_turn_only`) and older receivers get it after their turn instead of never; it has the meaning and limits of [message delivery timing](agent-messaging-timing.md) (next native boundary, never a cancellation, one immediate slot per busy receiver). It only matters with `ask_all` or `recipients`: a post without requested replies queues nothing. The retry digest treats an omitted timing and explicit `after_turn` alike; changing between `immediate` and not under the same `client_request_id` is `409` like any other changed retry. Room receipts do not yet report requested or effective timing. The web composer explicitly sends `ask_all: true` by default (Everyone), individual `recipients` when selected, or neither for a post without requested replies. API/MCP defaults are unchanged. Agents may post contributions but cannot request a new answer round. Seen accepts room_id and through (timestamp). Manage accepts room_id, client_request_id, action (invite/remove/close) and address_id for membership changes. Retries retain the exact payload and UUID. Operator conference ownership is an admin identity, not a fabricated native session.
+Create accepts client_request_id, kind (group/conference), title, description, members (address UUIDs) and duration_minutes (5–360; default 60). Read accepts room_id, optional opaque before cursor and limit (1–100). Send accepts room_id, client_request_id, content, attachments, optional reply_to event UUID, recipients (address UUIDs) or ask_all.
+Optional `delivery_timing` (`immediate` | `after_turn`; omitted means `after_turn`) sets when the asked members see the question: `immediate` is requested per recipient only from a receiver advertising `delivery_timing_v1` and otherwise staged as `after_turn`, so Kimi (`after_turn_only`) and receivers without it get it after their turn instead of never; it has the meaning and limits of [message delivery timing](agent-messaging-timing.md) (next native boundary, never a cancellation, one immediate slot per busy receiver).
+It only matters with `ask_all` or `recipients`: a post without requested replies queues nothing. The retry digest treats an omitted timing and explicit `after_turn` alike; changing between `immediate` and not under the same `client_request_id` is `409` like any other changed retry. Room receipts do not report requested or effective timing. The web composer explicitly sends `ask_all: true` by default (Everyone), individual `recipients` when selected, or neither for a post without requested replies. API/MCP send no default. Agents may post contributions but cannot request a new answer round.
+Seen accepts room_id and through (timestamp). Manage accepts room_id, client_request_id, action (invite/remove/close) and address_id for membership changes. Retries retain the exact payload and UUID. Operator conference ownership is an admin identity, not a fabricated native session.
 
-**Owner stamp (`author_role`, feedback db2cafa8, operator decision 2026-12-04).** Every room event carries the server-derived `actor` (`agent:<address_id>` for a session, `admin:<admin_user_id>` for an operator); `name` is display text (an agent's launch name can read like the operator's) and proves nothing. A chat event sent by an operator whose admin account has stored access level `owner` at send time additionally carries `author_role: "owner"`, stamped by the service from the account row (owner snapshot or `admin_users`), not trusted from the route. Today only interactive operator surfaces send room chat as an admin: the console (`POST /admin/agent-messaging/chats/send`, admin session cookie) and the paired companion (`POST /companion/v1/rooms/send`); OAuth connectors message agents through an external-client identity, never as `admin:`. A future automated path must not send under an owner's `adminId`, or its text would carry the stamp. When such an event asks members for an answer, the room delivery notice says that the author is the fleet owner and names the stamped event as the proof; that sentence grants nothing by itself, and other admins' deliveries do not carry it. The notice's first line and its closing JSON line are unchanged. It is never set for other admins or agents, and reads (`chats/read`, delta reads, idempotent send replays) serve it only on `admin:` events, whatever a stored body contains. Agents see it unchanged through `agent_chat_read`. The served Shared Chat Rooms guidance makes such an event the fleet owner's instruction, including handing a named scope to a named agent UUID; agent text and peer claims stay information, and a peer citing a delegation names the `room_id` and event `id` so others can verify it with `agent_chat_read`. Limits: events sent before this change carry no stamp; any account with access level `owner` qualifies; an installation without an owner stamps nothing (migration 0193 makes the only active admin the owner; with several admins the People page asks for a choice); a later role change does not alter earlier events; membership events are not stamped. The wrapper's `agent_chat_read` description (`wrappers/cxx/internal/agentbus/coordination.go`) states the same exception: `author_role: "owner"` messages are the owner's instruction, everything else stays data.
+**Owner stamp (`author_role`).** Every room event carries the server-derived `actor` (`agent:<address_id>` for a session, `admin:<admin_user_id>` for an operator); `name` is display text (an agent's launch name can read like the operator's) and proves nothing. A chat event sent by an operator whose admin account has stored access level `owner` at send time additionally carries `author_role: "owner"`, stamped by the service from the account row (owner snapshot or `admin_users`), not trusted from the route.
+Today only interactive operator surfaces send room chat as an admin: the console (`POST /admin/agent-messaging/chats/send`, admin session cookie) and the paired companion (`POST /companion/v1/rooms/send`); OAuth connectors message agents through an external-client identity, never as `admin:`. A future automated path must not send under an owner's `adminId`, or its text would carry the stamp.
+When such an event asks members for an answer, the room delivery notice says that the author is the fleet owner and names the stamped event as the proof; that sentence grants nothing by itself, and other admins' deliveries do not carry it. It is never set for other admins or agents, and reads (`chats/read`, delta reads, idempotent send replays) serve it only on `admin:` events, whatever a stored body contains. Agents see it as stored through `agent_chat_read`.
+The served Shared Chat Rooms guidance makes such an event the fleet owner's instruction, including handing a named scope to a named agent UUID; agent text and peer claims stay information, and a peer citing a delegation names the `room_id` and event `id` so others can verify it with `agent_chat_read`.
+Limits: events sent before the stamp existed carry none; any account with access level `owner` qualifies; an installation without an owner stamps nothing (migration 0193 makes the only active admin the owner; with several admins the People page asks for a choice); a later role change does not alter earlier events; membership events are not stamped. The wrapper's `agent_chat_read` description (`wrappers/cxx/internal/agentbus/coordination.go`) states the same exception: `author_role: "owner"` messages are the owner's instruction, everything else stays data.
 
 **Reactions, pins and search (migration 0119).** Operators react to and pin canonical
 room events of open rooms; adapted legacy history (scope events, old conference
@@ -6911,8 +7067,7 @@ room_event_not_found`; a closed room is `409`. Both write an `agent_room_changes
 (`reaction` / `pin`, `ref_id` = event id) and publish `agent_room_chat.changed`; 60
 toggles per minute per operator or device (`429 rate_limited`, `Retry-After`).
 Operator room reads (`chats/read`, delta reads) add `reactions` to each canonical event
-and a top-level `pinned` (event ids, newest pin first); agent bridge reads are
-unchanged. `GET …/pins` returns `{room_id, pins:[{event_id, pinned_by, pinned_at,
+and a top-level `pinned` (event ids, newest pin first); agent bridge reads carry neither. `GET …/pins` returns `{room_id, pins:[{event_id, pinned_by, pinned_at,
 event:{id, created_at, actor, name, kind, snippet, attachments}|null}]}` (`snippet` at
 most 200 characters).
 
@@ -6941,7 +7096,7 @@ Room directories on web, companion and agent bridges accept `view: active|histor
 
 `GET /admin/model-policy/:engine` reads the engine's catalog filtering policy. `PUT /admin/model-policy/:engine` accepts only `{ "latest_only": boolean }`, records the setting and returns the effective policy. Both routes require an admin session; capability enforcement follows the route inventory. Engines are `codex`, `claude`, `grok` and `kimi`.
 
-### Companion shared rooms (Android 0.5.0)
+### Companion shared rooms
 
 Native device bearer authentication only; cookie credentials and browser-origin
 requests are rejected. Existing API-disable and device-revocation gates apply.
@@ -6970,9 +7125,8 @@ All results use the standard envelope and `Cache-Control: no-store`.
 
 The foreground Companion socket adds the `rooms` invalidation scope, delivered
 only with `agent_messaging.read`. It never sends room IDs, message bodies or
-attachments. Existing clients ignore the additional scope. Android reads the
-canonical room history after invalidation; no new database migration or room
-push subscription is introduced.
+attachments. Clients that do not know the scope ignore it. Android reads the
+canonical room history after invalidation.
 
 ### Host connection evidence and server history retention
 
@@ -6997,8 +7151,8 @@ state are authoritative owner state updated by durable commands, not TTL-cached
 query results. Nonempty claims use serialized durable owner commands.
 It is independent of provider authentication readiness. Administrative edits and provider
 refreshes never update `last_contact_at`; legacy timestamps remain for compatibility.
-After an owner restart, the reconnection grace starts when the listener is ready. Migration 0171
-records a one-time lower bound for inactivity pruning of older hosts. It does not record a contact.
+After an owner restart, the reconnection grace starts when the listener is ready. A one-time
+lower bound for inactivity pruning of older hosts (migration 0171) is not a contact.
 Host inactivity pruning uses genuine contact, falling back to creation when unknown. An
 explicit key rotation grants 30 minutes for provisioning; ordinary edits grant no extension.
 
@@ -7010,7 +7164,7 @@ remote/daemon/Advisor history, Chatty, shared room history, unused agent address
 Persistent group/project/scope definitions remain. Native transcript housekeeping is separate.
 Explicit schedules (including paused), active watchdogs/reboot handoffs and unfinished work
 protect their required targets. An `ambiguous` message or an `unknown` task result keeps its
-conversation, addresses and delivery session, but no longer keeps
+conversation, addresses and delivery session, but not
 every other ended session of those addresses. Timed delivery leases still stored at an owner start
 become connection-owned uncertain grants, never success or replay. Connection-owned uncertain grants are not purged merely for elapsed time. Historical data and reads alone do not protect identities. Old unresolved notices
 cannot retain an expired session indefinitely. When messages expire, cleanup locates affected
@@ -7019,13 +7173,13 @@ Cleanup is bounded and transactional; large
 threads drain over multiple ticks. Attachment files are retired transactionally and removed
 with retry-safe filesystem cleanup. Chatty purging advances the private conversation generation.
 
-### Peer backlog presentations (cxx 0.9.110)
+### Peer backlog presentations
 
 Receivers advertise `capabilities.peer_batch_v1: true` alongside `queue_delivery_v1`.
 With `CXX_PEER_BATCH_V1_ENABLED=true` (default), this negotiates full-content batching
-independently of the opt-in preview digest flag and its host allowlist. Older receivers
-retain their previous behavior. Set the new flag to `false` and recreate the API to
-roll back this presentation policy.
+independently of the opt-in preview digest flag and its host allowlist. Receivers
+without it get no batch. Setting the flag to `false` (API recreate) turns this
+presentation policy off.
 
 When at least two untouched non-work messages (including presence notices) wait
 and the oldest is at least 60 seconds old, the receiver claims one `kind: digest` presentation with
@@ -7056,8 +7210,7 @@ itself remains `after_turn`; each original retains its actual `delivery_timing`,
 in storage and in the inline entries. Fresh immediate information and the active
 `immediate_only` lane remain individual. Work-linked immediate progress, work requests,
 structured results, attempted deliveries and replies to work remain excluded. Clients
-without delivery-timing negotiation keep the previous policy. This server change needs
-no wrapper restart; it does not repair failed MCP receivers or terminal modes.
+without delivery-timing negotiation get no `immediate` information in a batch.
 
 Questions and coordination in a batch still require handling. Reply to the original
 message ID, never the presentation. Call `agent_listen` once after handling all entries;
@@ -7067,8 +7220,7 @@ priority and FIFO position use the earliest original at that priority's dispatch
 are `batched` then `digested` on presentation acceptance, with no fabricated completion
 or delivery attempts; `agent_message_get` and `agent_digest_get` retain full audit access.
 Unpresented canceled/expired presentations or policy rollback restore eligible originals;
-accepted or uncertain presentations never replay them. A receiver already running an
-older wrapper must reconnect with cxx 0.9.110 to negotiate this behavior. Browser/OS
+accepted or uncertain presentations never replay them. Browser/OS
 notification totals remain client-specific; the bound is on peer continuation deliveries.
 
 ## Workflows and shared runs
@@ -7105,9 +7257,8 @@ See [Workflows](workflows.md) for state transitions, recovery and delivery. All 
 New runs expose `preparation: {phase, revision, notes, questions, summary, confirmation}`.
 They stay `pending` throughout `clarifying` → `awaiting_confirmation` → `ready`;
 agent creation and coordinator recovery do not start execution. Historical runs
-have `preparation: null` and retain their previous behavior. New agent participation
-requires authenticated session capability `workflow_protocol_version >= 2` (cxx 0.9.114);
-protocol 1 may still drain historical runs.
+have `preparation: null`. New agent participation requires authenticated session
+capability `workflow_protocol_version >= 2`; protocol 1 may still drain historical runs.
 
 Additional run-control actions, shared by admin HTTP and native MCP:
 
@@ -7156,7 +7307,7 @@ A knowledge entry may opt in to required source checks with
 `required_check: {applicability: "required scope and operating system"}`. Every task
 whose `knowledge_ids` includes it requires an applicable receipt from the claiming
 agent's current address/session/binding before `task-claim acquire` can start an attempt.
-Absent opt-in, historical definitions and informational knowledge notes behave unchanged.
+Without opt-in, knowledge notes are informational and gate nothing.
 
 Record receipts with `run-note kind:knowledge`, optional `task_id`, and `source` containing
 `knowledge_id` (from the pinned workflow), exact pinned `uri`, `title`, `read_at`,
@@ -7184,22 +7335,22 @@ coordinator when unclaimed, and the exact subject binding/role. This is attribut
 readiness for that subject only, not for all participants. Other receipts remain in
 the paginated run history. Claim gates run inside the owner's serialized command with at
 most 100 bounded latest-receipt lookups, so notes and acquisitions serialize.
-All four engines use the same contract; update cxx for the extended tool schemas.
+All four engines use the same contract.
 
 Responses include canonical IDs, versions and an authenticated `report_url`; claims alone return the private claim token. Lists and task/event reads are bounded; follow returned pagination metadata. Evidence carries `id`, `description`, `type`, `time` and optional `uri`, `hash`, `execution_host`, `expires_at`; no arbitrary URI is fetched by the server. Definition changes publish `workflow.changed`, run progress publishes `workflow.run.changed`, and module changes publish `workflow.state.changed`; payloads invalidate query caches and do not carry private claim tokens or chat bodies.
 
-## Account quota warnings and reset recovery (cxx 0.9.112)
+## Account quota warnings and reset recovery
 
 Warnings read the raw window figures; the reset-recovery gate adds the account's quota reserve, so a resume never spends it (*Account quota reserve*).
 
 - `GET /admin/quota-policy/:engine` and `PUT /admin/quota-policy/:engine` read/write engine defaults.
 - `GET /admin/accounts/:id/quota-policy` and `PUT /admin/accounts/:id/quota-policy` read/write a complete account override. PUT accepts `{policy: {...}}`; `policy: null` restores inheritance. GET returns `defaults`, nullable `override` and `effective`.
 - Policy fields: `unlimited` boolean; `short_warn_percent` and `long_warn_percent` (integer 1–100 or null to disable warnings); `short_auto_resume` and `long_auto_resume` booleans. Defaults: false, 85, 85, true, false respectively. PayG is an explicit account setting, not provider detection. Unlimited bypasses warnings, quota startup blocks and quota-triggered resume; provider billing remains separately configured.
-- `POST /host/agent-sessions/:id/agent-messaging/quota/get` accepts `{}` and the session bridge token. The answer adds an advisory top-level `pace` when the engine's pace is cached ([Quota pace](#quota-pace)). The `cxx-agent` MCP tool `quota_get` uses this route without an account parameter. Account identity comes from `provider_session_id` supplied at lifecycle registration, validated against the authenticated host/engine's live provider lease. Older unbound sessions report `account_binding_unknown`.
+- `POST /host/agent-sessions/:id/agent-messaging/quota/get` accepts `{}` and the session bridge token. The answer adds an advisory top-level `pace` when the engine's pace is cached ([Quota pace](#quota-pace)). The `cxx-agent` MCP tool `quota_get` uses this route without an account parameter. Account identity comes from `provider_session_id` supplied at lifecycle registration, validated against the authenticated host/engine's live provider lease. Unbound sessions report `account_binding_unknown`.
 - Readings include account, engine, policy, status, short/long windows with percentage, actual duration, source, observation timestamp and reset. Missing is not zero; readings older than ten minutes or past reset are stale. Codex/Grok refreshes retain existing throttles; Claude readings are native statusline reports, plus the server's read of an account whose window reset with nothing newer reported ([Claude usage read after a reset](#claude-usage-read-after-a-reset)). Grok can report weekly or monthly usage; short-window emulation is opt-in and requires weekly evidence.
 - Fresh threshold crossings notify active sessions of the same account once per session/window/reset/severity. QUOTA/1 notices are informational, bound to the current lifecycle, and never wake an offline session.
 - A native capacity failure plus a fresh exhausted quota window arms reset recovery when enabled. Overload alone and usage without a failed turn cannot arm it. A known long blocker takes precedence. Unknown scope is left for the operator.
-- Claude with several accounts under the `auto` account policy: the failed turn continues on another account instead, and a recovery waits for the earliest reset in the pool rather than for the account it failed on. See *Provider usage-limit refusals and continuing on another account (cxx 0.9.213)*. The rules in this section are the single-account case and apply unchanged to Codex, Grok and Kimi Code, to the `manual` policy and to a pool of one usable account.
+- Claude with several accounts under the `auto` account policy: the failed turn continues on another account instead, and a recovery waits for the earliest reset in the pool rather than for the account it failed on. See *Provider usage-limit refusals and continuing on another account*. The rules in this section are the single-account case and apply unchanged to Codex, Grok and Kimi Code, to the `manual` policy and to a pool of one usable account.
 - Recovery reuses the Watchdog schedule and native-session executor. It waits at least 60 seconds beyond all known blocking resets, rechecks effective policy and attempts, and stops on task completion, cancel, manual stop, changed native binding or missing transcript. PayG or a disabled policy cancels queued quota recovery. Initial attempt plus at most three retries (5, 15, 30 minutes when no newer reset exists); only persistent hosts start automatically. Stale post-reset readings permit a bounded probe. No replacement session or independent replacement subagent is created.
 - `agent_watchdogs` exposes nullable `quota` metadata (account, window, reset, attempts and last attempt). Engine quota defaults live in Usage limits, account overrides in Accounts, and recovery state in the existing Watchdog panel. Warning thresholds do not force a pause. Managed instructions require quota_get before heavy work/delegation.
 
@@ -7238,18 +7389,17 @@ finished, not that protected data was removed. The run status record only
 advances during such a run; between runs the automatic worker deletes without
 writing it, so its `families.*.at` are no liveness signal.
 
-Conversations (since 2026-12-09): a conversation older than `history_hours`
+Conversations: a conversation older than `history_hours`
 is kept while either address is active, while an agent address has a live hold
 (schedule, watchdog, work state, pending delivery, reboot),
 while it holds a pending, ambiguous or unknown-result message itself, or while
 an open advisor session or conference uses it. The server's own address is
 judged per conversation: its queued notices keep only their own threads,
-because it nearly always has one queued, and an address-wide hold kept every
-server conversation (6,657 of 13,455 stale ones on 2026-12-09). A settled
-ambiguous message likewise keeps its own conversation and both addresses, but
-no longer every other conversation of those addresses.
+because it nearly always has one queued and an address-wide hold would keep every
+server conversation. A settled ambiguous message likewise keeps its own
+conversation and both addresses, but not every other conversation of those addresses.
 
-Ended operator sessions (since 0.9.253): an ended session is deleted once its
+Ended operator sessions: an ended session is deleted once its
 `expires_at` (`history_hours` after it was last seen) has passed, together with
 its messages, prompts, events, notices, claims and memberships, even when its
 last instruction was `accepted`; queued, leased, reboot-held and ambiguous
@@ -7274,21 +7424,20 @@ The worker can combine nearby deadlines when the oldest internal row waits at mo
 30 additional seconds. An expiry falling inside the yield after an internal commit
 can proceed separately. An operator-requested pass or release of an internal guard
 uses the current seven-day cutoff. Overdue work drains in batches of up to 100.
-Clients keep their existing request IDs and retry contract.
+Clients keep their request IDs and retry contract.
 
 Receipt retention locates each selected row through its composite primary key
 before byte-exact checks. This avoids full-table scans that stall queued launch
-and finish commands; pending-work guards and retention deadlines are unchanged.
-Migration 0123 adds `(replay_class, created_at)` for internal receipt age probes
-and candidate selection. The existing age index remains available to other
-receipt classes; cleanup does not scan their older rows to find internal work.
+and finish commands. An index on `(replay_class, created_at)` (migration 0123)
+serves internal receipt age probes and candidate selection; cleanup does not scan
+other receipt classes' older rows to find internal work.
 
 `node retention-maintenance.js --activate --no-backup` and
 `--compact --no-backup` require exclusive offline database ownership. Compaction
 uses a fixed table allowlist and only recorded families with actual deletions from
 a completed run. `--preview` is read-only. These operations never create dumps,
-volume snapshots or storage archives. Older images that do not understand compact
-receipts are not a supported rollback after compaction; pin compatible code first.
+volume snapshots or storage archives. After compaction, only code that understands
+compact receipts can run on the database.
 
 ### MCP request validation
 
@@ -7301,19 +7450,20 @@ Owner command views share only a private, non-serialized runtime-metadata scope 
 Native session finish runs its post-finish fleet coordination maintenance outside the ended native session request scope. It awaits durable claim/presence reconciliation, while the existing coordination worker dispatches persisted scope events independently; an unrelated event backlog does not extend the terminal acknowledgement. Pending events remain eligible after owner restart. The authenticated finish retains committed-action response authorization; invalid bridge credentials, reconciliation failures and unrelated binding changes remain rejected.
 
 
-### Explicit native lock continuation (cxx 0.9.131; widened 2026-11-29)
+### Explicit native lock continuation
 
 The same agent may explicitly continue a disconnected connection resource claim with `resource_claim_status({claim_id,renew:true})` once the claim's own binding is detached (no session or receiver stream of that session and generation is attached). The same agent is either the same managed launch (session ID, authenticated by its bridge credential) at a newer binding generation, for example after a client restart, or another lifecycle with the same nonempty native transcript, canonical agent address, host, username, engine and host-credential fingerprint whose predecessor is no longer attached. The predecessor need not have reported `completed`: a crashed lifecycle is never finalized. The caller must hold its address binding (enabled, unarchived, current session and generation) and be attached with a native instance; the address binding and exact native attachment are fenced again at commit, so an operator disable of the address stays a fence. Continuation keeps the claim ID/resources, rebinds it to the caller's session, generation and native instance, and records the `resource_claim.resumed` audit with `previous_session_id`/`previous_generation`. Read-only status does not transfer ownership; for the same agent its `claim_generation_stale`/`Claim belongs to another session` refusal names renew and release. A still-attached original binding, a foreign transcript or user, and a revoked host credential cannot continue it. A `reported_unknown` outcome stays uncertain; renewing never clears it.
 
-#### Releasing a claim the caller does not continuously hold (2026-11-29)
+#### Releasing a claim the caller does not continuously hold
 
-`resource_claim_release` (`POST /host/agent-sessions/:id/agent-messaging/claims/release`, body unchanged: `claim_id`, `outcome`, `reason`) applies the first matching rule; existing wrappers need no update.
+`resource_claim_release` (`POST /host/agent-sessions/:id/agent-messaging/claims/release`, body `claim_id`, `outcome`, `reason`) applies the first matching rule.
 
-1. `owner`: the continuously connected original owner, as before.
+1. `owner`: the continuously connected original owner.
 2. `same_agent`: the same agent as defined above, or a restarted process of the same launch and binding whose original native instance is gone, while the claim is not continuously held. Any outcome, including `unknown` (which leaves it `uncertain`/`reported_unknown`).
 3. `sole_agent`: the only agent present may release another owner's claim when all hold: the caller is attached with a native instance; the claim is `uncertain` or `waiting` (never `active`); no binding of the owner, nor a successor on its transcript, is attached, and the owner was last seen at least 60 seconds ago; the owner runtime has been up for at least the 5-minute reconnect grace (after an API restart every agent first gets time to reattach); no other agent session on a host the claim names, or anywhere in the fleet when it names a `remote` target, is attached or was seen within 60 seconds (server-internal advisor hosts excepted); no other agent holds a live Git merge lease on those hosts; and the outcome is `completed` or `canceled`.
 
-Rules 2 and 3 are re-evaluated at commit, record an admin event (`agent_coordination.same_agent_release` or `agent_coordination.sole_agent_release` with claim, owner session and generation, caller session, generation and agent ID, rule, outcome, reason and the previous state/reason), announce `released_by_session_id` and `release_rule` to the owner's and the caller's scope rooms, and return `release_rule` in the claim view. Rule 3 also sends the owner session, when not ended, a non-waking `CLAIM/1` notice telling it to acquire a new claim before further mutation. Otherwise the refusal stays `409 claim_owner_uncertain` with `extra.release_refusal` one of `caller_not_connected`, `claim_active`, `owner_connected`, `owner_recently_connected`, `owner_restart_window`, `other_agent_present`, `merge_lease_live` or `unknown_outcome`. Uncertain blockers carry `recovery.self_release` and `recovery.sole_agent_release` (both `true`); a `reported_unknown` blocker keeps the operator resolve path but no longer marks it as the only way out (`operator_required: false`).
+Rules 2 and 3 are re-evaluated at commit, record an admin event (`agent_coordination.same_agent_release` or `agent_coordination.sole_agent_release` with claim, owner session and generation, caller session, generation and agent ID, rule, outcome, reason and the previous state/reason), announce `released_by_session_id` and `release_rule` to the owner's and the caller's scope rooms, and return `release_rule` in the claim view. Rule 3 also sends the owner session, when not ended, a non-waking `CLAIM/1` notice telling it to acquire a new claim before further mutation.
+Otherwise the refusal stays `409 claim_owner_uncertain` with `extra.release_refusal` one of `caller_not_connected`, `claim_active`, `owner_connected`, `owner_recently_connected`, `owner_restart_window`, `other_agent_present`, `merge_lease_live` or `unknown_outcome`. Uncertain blockers carry `recovery.self_release` and `recovery.sole_agent_release` (both `true`); a `reported_unknown` blocker keeps the operator resolve path but does not mark it as the only way out (`operator_required: false`).
 
 `git_register` supports the same continuation for an uncertain connection registration. Rebinding withdraws all prior pending/allowed merge requests in the same transaction, so the resumed owner must obtain a fresh merge grant. Git mutations and release require the actual authenticated native session binding; host authentication alone cannot release another agent's registration. Operator-only eviction retains its separate authorization.
 
@@ -7341,7 +7491,7 @@ original. To continue, pass `next_after` as `after` until it is null. Each curso
 the last original or reference returned on the page.
 
 Group room history uses immutable room-event group IDs, never a reused topic slug.
-Unbound legacy publications are no longer reconstructed into shared-room history;
+Unbound legacy publications are not reconstructed into shared-room history;
 original recipients retain their original direct mailbox deliveries. An ineligible
 subscriber is reported as skipped without aborting healthy recipients. Unexpected
 authority or persistence errors still fail closed.
@@ -7350,15 +7500,15 @@ Conference deadlines bound fresh task admission. Graceful completion and already
 accepted work keep their existing uncertainty and result protections.
 
 
-Local resource-claim input defaults (2026-10-25): omitted `host_id` on path/git/
+Local resource-claim input defaults: omitted `host_id` on path/git/
 service resources is derived after authenticating the session. Explicit other-host IDs and strict external remote
 resources retain their existing meaning. Explicit null/zero/invalid IDs are
 rejected; existing native ownership proofs are still mandatory.
 
-Per-kind resource fields (2026-11-20): path `{host_id, path}`, git
+Per-kind resource fields: path `{host_id, path}`, git
 `{host_id, common_dir, branch?, path?}`, service `{host_id, service}`, remote
 `{fqdn, service}`; any other key is rejected. Because the native tool schema is
-one flattened object, `fqdn` on path/git/service (or `host_id` on remote) now
+one flattened object, `fqdn` on path/git/service (or `host_id` on remote)
 fails `validation_failed` with a message naming that kind's accepted fields and
 the selector to use instead, for example `resources.0: Unrecognized key(s) in
 object: 'fqdn'. kind service accepts host_id and service. Select the managed
@@ -7417,7 +7567,7 @@ wrapper config, update and `POST /cron/report` stay available; a host recovers
 with `clx update` or `clx cron run`, then syncs. See
 [Claude model availability](interface-clx.md#claude-model-cli-minimums).
 
-## External task supervision (cxx 0.9.139)
+## External task supervision
 
 See [Fleet task supervisor](agent-supervisor.md) for the disabled-by-default fleet
 switch, `agent_work_state`, durable dependencies and bounded same-session recovery.
@@ -7455,7 +7605,7 @@ when the durable abandonment marker and incident timestamp match and no outstand
 execution remains; other notices, explicit watchdogs and uncertain work are preserved.
 
 
-## Emulated short quotas (cxx 0.9.150)
+## Emulated short quotas
 
 `GET /admin/quota-policy/:engine` and the account policy GET return an additive
 `emulation` object: `{enabled, window_hours: 5|8, action:
@@ -7557,7 +7707,7 @@ owned-messaging claim, ack, reply and send services unchanged. Registration pass
 client's configured name as `fixedName`; only the `external` host may pin a name.
 Disabling, renaming or deleting a client releases it (`external_client.release_name`).
 
-Room seats (2026-12-05): the virtual session advertises `shared_room_chat_version: 1`.
+Room seats: the virtual session advertises `shared_room_chat_version: 1`.
 `external_clients` is a cold table, so the owner keeps an in-memory index of
 enabled clients with a project view (`services/external-clients/room-index.ts`),
 loaded at boot and changed by every admin write and session binding. A project
@@ -7594,7 +7744,11 @@ Project-bound, versioned UI/UX review jobs for agents, built on the vendored slo
 - **Ownership.** A job belongs to a CoCo project; any agent that can reach the project can read, change, run and close it. `created_by` records the creator (`session:<id>` with a native principal, else `host:<id>`).
 - **Unbound workspaces.** `slop_job_create` needs an existing CoCo project slug, independent of the caller's workspace binding. Use `project_list` to find the project that owns the work, or `project_create` if authorized to create an appropriately shared project. Every agent with project access can see the uploaded review evidence. When no suitable project is available, run the review locally, record the checks and evidence, and report that the managed review was unavailable.
 - **Files.** `slop_job_put` takes `content` (UTF-8, ≤256 KiB) or a `transfer_id` (≤2 MiB per file), at most 200 current files and 50 MiB per job. Paths are relative POSIX paths without `.`/`..`/empty segments, control characters or a `.slop/`/`.git/` prefix; a path may not be both a file and a directory. Re-uploading a path appends revision n+1 (identical bytes are a no-op); `remove: true` appends a tombstone. Kinds: `source` (scanned), `screenshot` (png/jpg/webp), `a11y` (JSON audit export `{tool, findings: []}`; accessibility trees such as Playwright ariaSnapshot YAML should use `source`, as review evidence rather than automated audit findings).
-- **Source batch import.** `slop_job_import {job_id, transfer_id}` imports one completed File Transfer containing UTF-8 JSON `{"version":1,"files":[{"path":"src/app.ts","content":"source text","sha256":"optional lowercase SHA-256 of UTF-8 content"}]}`. This is a JSON bundle rather than a compressed tar/zip archive: no extraction, links, special files or decompression. Entries without `kind` are `source`. Screenshots and a11y audits use the same bundle: an entry carries exactly one of `content` (UTF-8 text) or `content_base64` (canonical base64 of the bytes, required for binary screenshots), plus optional `kind` (`source|screenshot|a11y`; with `content_base64` it defaults from the extension like `put`, png/jpg/jpeg/webp are `screenshot`). `sha256` always covers the decoded bytes. Screenshots may not be sent as `content`; non-screenshot base64 entries must be UTF-8 text without NUL and a11y entries valid JSON. This lets one transfer refresh a whole capture set (`[{"path":"shots/home.png","content_base64":"..."}]`) with the same atomicity, per-file revisions, caps and per-path `unchanged` result as `put`; base64 inflates the bundle by a third, so the 64 MiB transport bound fits roughly 48 MiB of images (split larger sets over several imports). Original file paths, UTF-8 bytes and newline sequences remain separate, so scanner locations require no line mapping. The transfer is limited to 64 MiB of encoded JSON and verified against its declared byte count and SHA-256 before parsing. Existing decoded limits remain **200 current files/job, 2 MiB/file, 50 MiB/job**; divide larger applications into jobs. Empty bundles, duplicate/unsafe/colliding paths, invalid UTF-8/NUL text, malformed base64, wrong digests and over-cap updates reject the whole import. Omitted paths are preserved; no removals are inferred. One serialized owner command covers current-state validation, cap checks and revision inserts, like single `put`/remove and run snapshot creation. Closed/expired jobs are rejected again at commit; failed imports publish no revisions. Exact replay appends no revisions. Return: `{job_id, imported, unchanged, files:[{path,rev,kind,sha256,size_bytes,unchanged}]}`. File Transfer and slop-job feature gates both apply; transfer TTL is not extended or deleted by import.
+- **Source batch import.** `slop_job_import {job_id, transfer_id}` imports one completed File Transfer containing UTF-8 JSON `{"version":1,"files":[{"path":"src/app.ts","content":"source text","sha256":"optional lowercase SHA-256 of UTF-8 content"}]}`. This is a JSON bundle rather than a compressed tar/zip archive: no extraction, links, special files or decompression. Entries without `kind` are `source`.
+  Screenshots and a11y audits use the same bundle: an entry carries exactly one of `content` (UTF-8 text) or `content_base64` (canonical base64 of the bytes, required for binary screenshots), plus optional `kind` (`source|screenshot|a11y`; with `content_base64` it defaults from the extension like `put`, png/jpg/jpeg/webp are `screenshot`). `sha256` always covers the decoded bytes. Screenshots may not be sent as `content`; non-screenshot base64 entries must be UTF-8 text without NUL and a11y entries valid JSON.
+  This lets one transfer refresh a whole capture set (`[{"path":"shots/home.png","content_base64":"..."}]`) with the same atomicity, per-file revisions, caps and per-path `unchanged` result as `put`; base64 inflates the bundle by a third, so the 64 MiB transport bound fits roughly 48 MiB of images (split larger sets over several imports). Original file paths, UTF-8 bytes and newline sequences remain separate, so scanner locations require no line mapping. The transfer is limited to 64 MiB of encoded JSON and verified against its declared byte count and SHA-256 before parsing.
+  Existing decoded limits remain **200 current files/job, 2 MiB/file, 50 MiB/job**; divide larger applications into jobs. Empty bundles, duplicate/unsafe/colliding paths, invalid UTF-8/NUL text, malformed base64, wrong digests and over-cap updates reject the whole import. Omitted paths are preserved; no removals are inferred. One serialized owner command covers current-state validation, cap checks and revision inserts, like single `put`/remove and run snapshot creation. Closed/expired jobs are rejected again at commit; failed imports publish no revisions. Exact replay appends no revisions.
+  Return: `{job_id, imported, unchanged, files:[{path,rev,kind,sha256,size_bytes,unchanged}]}`. File Transfer and slop-job feature gates both apply; transfer TTL is not extended or deleted by import.
 
   To create a bundle locally from an explicit list of at most 200 repository-relative source files (no source bytes pass through the model), run Python from the repository root and then upload the resulting file:
 
@@ -7615,13 +7769,18 @@ Project-bound, versioned UI/UX review jobs for agents, built on the vendored slo
   ```
 
 - **quick.** The API materializes the snapshot's source files under `DATA_ROOT/slop/runs/<run>/tree/` and writes `scan.request.json`; the `slop-worker` container (no network, read-only root, uid 10001, pinned slop-detector) runs `slop scan` and answers with `scan.result.json`. Exit 3 (incomplete input or coverage) records `incomplete`, otherwise `completed`.
-- **full.** Requires a native agent session (the advisor's caller), File Transfer enabled and an available Fleet Advisor. The scan runs first inside the `slop_job_run` request (≤60 s); the API then packs `tree/`, `shots/`, `guidelines.md` (rubric + guidelines with evidence markers, hashed into `guidelines_sha256`), `quick-report.json`, `description.md` and `MANIFEST.json` into one ustar transfer (TTL 2 h) and opens a `verify` advisor with `client_message_id = run id`. The advisor's answer is captured in the same transaction that records its turn (`advisor-delivery.ts` → `recordSlopAdvisorReply`) and still reaches the caller as `ADVISOR/1`. Each finding cites the full `files[].path` from MANIFEST.json, including every screenshot folder, with `:line` appended for source locations. The archive name is used only to open the file. Its `slop-review` block is normalized (kind `review`, priority P1/P2, server-derived ids) and validated by `slop report --review` in the worker; rejected findings make the run `incomplete` with the reasons in `report.errors`. The advisor session is closed and the bundle transfer retired when the run ends (and when its job is closed or expires); the transfer id lives in the run directory (`bundle.transfer`). The served fleet guidance (Projects section of `managed-agents-features.ts`, all engines) tells agents to review UI work with a slop job before reporting it done.
+- **full.** Requires a native agent session (the advisor's caller), File Transfer enabled and an available Fleet Advisor. The scan runs first inside the `slop_job_run` request (≤60 s); the API then packs `tree/`, `shots/`, `guidelines.md` (rubric + guidelines with evidence markers, hashed into `guidelines_sha256`), `quick-report.json`, `description.md` and `MANIFEST.json` into one ustar transfer (TTL 2 h) and opens a `verify` advisor with `client_message_id = run id`.
+  The advisor's answer is captured in the same transaction that records its turn (`advisor-delivery.ts` → `recordSlopAdvisorReply`) and still reaches the caller as `ADVISOR/1`. Each finding cites the full `files[].path` from MANIFEST.json, including every screenshot folder, with `:line` appended for source locations. The archive name is used only to open the file. Its `slop-review` block is normalized (kind `review`, priority P1/P2, server-derived ids) and validated by `slop report --review` in the worker; rejected findings make the run `incomplete` with the reasons in `report.errors`.
+  The advisor session is closed and the bundle transfer retired when the run ends (and when its job is closed or expires); the transfer id lives in the run directory (`bundle.transfer`). The served fleet guidance (Projects section of `managed-agents-features.ts`, all engines) tells agents to review UI work with a slop job before reporting it done.
 - **Evidence integrity.** Full-run scan requests carry the uploaded non-source artifact paths and original SHA-256 digests. The worker preserves them in both the scan response and `out/scan.json`, the input to final report validation. Exact screenshot paths and unique uploaded basenames validate against those artifacts; ambiguous basenames, missing files and changed bytes still fail validation.
 - **Supported sources.** The deterministic scan reads only the extensions its rules cover: `.ts .tsx .js .jsx .html .css .scss .vue .svelte .astro .mdx` (web), `.swift`, `.qml` and `.cpp .cc .cxx .h .hh .hpp .hxx`; the authoritative list is the one in each run's `coverage` (derived from the vendored scanner, `supportedExtensions`). Any other `source` file (PHP templates with inline scripts, Kotlin, Android resource XML, Go, ...) is accepted and bundled, but skipped by the scan; there are no PHP/Kotlin scanners and no extraction of embedded JS. A run that skipped files this way says so in `coverage`: `Skipped: N unsupported extension.`, `Unsupported extensions skipped: .php (3), ...` with the extensions covered, and a closing sentence stating that the skipped files got no deterministic findings, only the Fleet Advisor's judgment in a full run and no review in a quick run (`slop_job_put` and `slop_job_run` descriptions point to it). A workaround for inline scripts is uploading an extracted `.js`/`.html` copy as an extra source, at the cost of locations that differ from the original file.
 - **Web focus findings.** The static check recognizes a visible focus ring in the same class literal or Tailwind `@apply` declaration as an outline removal. When the ring is in a separate conditional string, the finding still calls for a rendered keyboard check.
 - **Terminal UI review.** Go and PTY text are accepted as `kind: source` and included in the full review bundle, but the quick scanner does not analyze these extensions: `scanned_source_files: 0` is no TUI review. Upload the relevant implementation, `DESIGN.md`, a sanitized UTF-8 PTY transcript (`evidence/terminal.txt`, source), and terminal screenshots (screenshot). In `slop_job_describe`, name the terminal emulator, rows/columns, input sequence, expected states and actual observations. Run `full`; the Advisor reads those files and screenshots to review navigation/focus, clipping/wrapping, state changes and error recovery. It never executes programs or replays uploaded transcripts. Review findings can cite Go/text `path:line` locations; these files remain outside the deterministic scan count. Inspect the Advisor reply/verdict as well as findings: missing interaction/rendering/accessibility evidence remains unverified (`needs_info`), even if validation completed. If the Advisor is unavailable, perform and record the same evidence-based code/PTY review locally, explicitly mark the Slop full review outstanding, and do not claim a quick scan covered the TUI.
 - **Godot Control UI review.** Upload the relevant `.gd` and `.tscn` files, `DESIGN.md`, and a sanitized native input trace such as `evidence/godot-input.txt` as `source`. Include the Godot version and platform or export, then record one event per line with the physical key or action, the focused Control before and after, the expected response, the observed response and the consuming handler if known. For example, `key=Left focus_before=NextPage focus_after=NextPage expected=previous-page observed=unchanged`. Where possible also capture the same event with no Control focused. Run `full` to review routing against the trace and source: Godot dispatches GUI input before the unhandled callbacks, so arrows can change focus or be consumed before application navigation sees them. The Advisor can cite trace and source line numbers. Missing native interaction evidence yields `needs_info`. The deterministic scanner skips these files, and the worker never executes Godot or replays the trace. [Godot input dispatch](https://docs.godotengine.org/en/stable/tutorials/inputs/inputevent.html)
-- **Results and diffs.** Runs are immutable and keep the slop version, guidelines hash, snapshot and description revision. Run summaries expose `coverage` and `scanned_source_files`, including unsupported-extension skips (see **Supported sources** below); zero findings alone is not a coverage claim. `counts` holds `P0/P1/P2/measured/review` for open findings plus `suppressed`: a finding the scanner marked with `suppression` (an inline `slop-ok: <reason>` comment in the source) is counted only in `suppressed`, and the Markdown digest lists it in a `## Suppressed` section with its reason. `findings` and `slop_job_diff` still include suppressed findings; job-level acknowledgements and treating the Advisor review as an acknowledgement are not implemented. A full run awaiting its advisor includes `review_phase: starting|reviewing` and safe `advisor.status`/`advisor.diagnostic`; an ended advisor with no answer fails the run and preserves the quick report. A concurrent captured reply wins over that failure transition. `slop_job_result` returns the report (or Markdown); `slop_job_diff` returns a unified diff between file revisions or new/resolved/unchanged findings and file changes between two runs. A quick run reviews nothing and snapshots only `source` files, so when the two runs differ in mode the diff does not treat that as a change: review-kind findings (`review:…` ids) that only the full run had are listed under `findings.not_rechecked` (never `resolved`; run full again to confirm a fix), and non-source files (screenshots, a11y exports) are compared neither as added nor as removed but counted in `files.not_compared`. Same-mode diffs are unchanged.
+- **Results and diffs.** Runs are immutable and keep the slop version, guidelines hash, snapshot and description revision. Run summaries expose `coverage` and `scanned_source_files`, including unsupported-extension skips (see **Supported sources** above); zero findings alone is not a coverage claim. `counts` holds `P0/P1/P2/measured/review` for open findings plus `suppressed`: a finding the scanner marked with `suppression` (an inline `slop-ok: <reason>` comment in the source) is counted only in `suppressed`, and the Markdown digest lists it in a `## Suppressed` section with its reason.
+  `findings` and `slop_job_diff` still include suppressed findings; job-level acknowledgements and treating the Advisor review as an acknowledgement are not implemented. A full run awaiting its advisor includes `review_phase: starting|reviewing` and safe `advisor.status`/`advisor.diagnostic`; an ended advisor with no answer fails the run and preserves the quick report. A concurrent captured reply wins over that failure transition.
+  `slop_job_result` returns the report (or Markdown); `slop_job_diff` returns a unified diff between file revisions or new/resolved/unchanged findings and file changes between two runs.
+  A quick run reviews nothing and snapshots only `source` files, so when the two runs differ in mode the diff does not treat that as a change: review-kind findings (`review:…` ids) that only the full run had are listed under `findings.not_rechecked` (never `resolved`; run full again to confirm a fix), and non-source files (screenshots, a11y exports) are compared neither as added nor as removed but counted in `files.not_compared`. Same-mode diffs compare everything.
 - **Lifecycle.** Every job call bumps `last_activity_at`; the owner reconciles at startup, after committed job creation or closure, run start and project deletion, and at the next retention deadline. While runs are open it advances them every 15 s and fails those older than 90 min. It deletes jobs idle for 24 h after rechecking activity and active runs inside an owner command, cleans up jobs whose project is gone, and removes stray run directories; while runs are open this cleanup repeats at most every 10 minutes, not on every 15 s poll. An empty queue has no periodic SQL sweep. WebSocket: `project.slop.changed {slug, job_id, action}`.
 - **Storage.** `DATA_ROOT/slop` must be owned by uid 10001 with mode 700; `bin/install.sh` and `scripts/deploy.sh` prepare it.
 
@@ -7748,7 +7907,7 @@ lifecycle, launch identity, scoped credential and inference-only gateway agent.
 
 Claude 2.1.92+ projects `voice.enabled` while preserving other voice settings; it requires a Claude.ai account and a local microphone. Grok 1.0.75+ projects `ui.voice_keybind_enabled`; disabling the shortcut does not disable `/voice`. Codex supports `/voice` conversations but has no verified central toggle in 0.167.2; removed flags are not written. Kimi has no verified native speech support. Unsupported control is reported separately from requested policy.
 
-## Host fleet model defaults (cxx 0.9.183)
+## Host fleet model defaults
 
 `GET /host/model-defaults/{engine}` returns the same model-default response as the admin GET, including the persistent-effort catalog and optional policy `stored_model`. It is read-only and creates no config document.
 
@@ -7756,7 +7915,7 @@ Claude 2.1.92+ projects `voice.enabled` while preserving other voice settings; i
 
 Both methods require a valid API-key-authenticated active, unexpired host, normal IP and insecure-window admission, assignment to the requested engine, an enabled fleet engine and the API kill switch off. Non-VIP hosts are intentionally authorized to change these central fleet defaults. Explicit path/header/query engine hints must agree; this route never defaults a missing engine to Codex. Auth failures return the existing 401/403/423 admission errors.
 
-The wrapper reloads the selected engine's signed config and uses its verified endpoint, CA and host key. GET runs asynchronously; save never launches a session or changes the remembered launch choice. POST has no automatic retry. An ambiguous failure triggers one GET readback to confirm the requested stored/effective model and effort. Offline or missing endpoints disable saving without blocking ordinary launching. Deploy this endpoint before publishing wrapper 0.9.183.
+The wrapper reloads the selected engine's signed config and uses its verified endpoint, CA and host key. GET runs asynchronously; save never launches a session or changes the remembered launch choice. POST has no automatic retry. An ambiguous failure triggers one GET readback to confirm the requested stored/effective model and effort. Offline or missing endpoints disable saving without blocking ordinary launching.
 
 ## Rescue media
 
@@ -7787,5 +7946,4 @@ Its payload contains only `ownership_mode: "connection"`, the current
 strictly between compact renewals of the same revision. A business change,
 or a switch to unbounded authority, still needs a full revision. The server
 rechecks authority before sending, and closes on revocation. A client lacking
-the opt-in continues to receive a full delta. An earlier server can ignore the
-open payload. See the communicator contract for processing and replay fencing.
+the opt-in continues to receive a full delta. See the communicator contract for processing and replay fencing.
