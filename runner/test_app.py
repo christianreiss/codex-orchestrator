@@ -2747,3 +2747,17 @@ class KimiVerificationRouteTest(unittest.TestCase):
             self.assertEqual(200, response.status_code)
             verify.assert_called_once_with({"test": "canonical"}, 5)
             self.assertNotIn("updated_auth", response.json())
+
+
+class VerifyClaudeTimeoutTest(unittest.TestCase):
+    """A timeout that escapes the Claude probe answers 504, as /verify does."""
+
+    def test_verify_claude_answers_a_timeout_with_504(self):
+        client = TestClient(runner_app.app, raise_server_exceptions=False)
+        for path, target in (("/verify", codex), ("/verify-claude", claude)):
+            with self.subTest(path=path), \
+                    patch.object(runner_app, "RUNNER_SHARED_SECRET", "s"), \
+                    patch.object(target, "verify", side_effect=subprocess.TimeoutExpired("cli", 1)):
+                response = client.post(path, json={"auth_json": {}}, headers={"x-runner-auth": "s"})
+                self.assertEqual(504, response.status_code, response.text)
+                self.assertEqual({"detail": "probe timeout"}, response.json())

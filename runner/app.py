@@ -187,15 +187,7 @@ def verify_grok(payload: VerifyRequest, request: Request):
 @app.post("/verify-claude")
 def verify_claude(payload: VerifyRequest, request: Request):
     _require_runner_auth(request)
-
-    try:
-        return claude.verify(payload)
-    except NativeOutputError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
-    except HTTPException:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=500, detail=str(exc))
+    return _answer(lambda: claude.verify(payload), "probe timeout")
 
 
 class RefreshRequest(BaseModel):
