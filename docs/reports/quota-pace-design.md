@@ -185,42 +185,42 @@ C is the total counted capacity, W the simulated waste, S_dry the total dry hour
 
 **Inputs (Claude):**
 
-- T = 95, 7d windows, now = t0. All three accounts are fresh, verified and counted. Private and DLS have no 5h reading; ICS has 5h 16 % with its reset in 4 h.
-- Demand D = 0.667 pp/h: over the last 24 h Private gained 10 pp, ICS 6 pp, DLS 0, so 16/24.
+- T = 95, 7d windows, now = t0. All three accounts are fresh, verified and counted. Account A and Account C have no 5h reading; Account B has 5h 16 % with its reset in 4 h.
+- Demand D = 0.667 pp/h: over the last 24 h Account A gained 10 pp, Account B 6 pp, Account C 0, so 16/24.
 - Last 60 min: 1.2 pp/h with 2 sessions, so r_s = 0.6 pp/h.
 
 | Account | 7d used | Reset in | Elapsed e | Linear 95·e | Delta | Mark | Capacity T − u | Needed alone |
 |---|---|---|---|---|---|---|---|---|
-| Private | 86 | 24 h | 6/7 = 0.857 | 81.4 | +4.6 | on pace | 9 | 0.375 pp/h |
-| ICS | 52 | 72 h | 4/7 = 0.571 | 54.3 | −2.3 | on pace | 43 | 0.597 pp/h |
-| DLS | 15 | 120 h | 2/7 = 0.286 | 27.1 | −12.1 | behind | 80 | 0.667 pp/h |
+| Account A | 86 | 24 h | 6/7 = 0.857 | 81.4 | +4.6 | on pace | 9 | 0.375 pp/h |
+| Account B | 52 | 72 h | 4/7 = 0.571 | 54.3 | −2.3 | on pace | 43 | 0.597 pp/h |
+| Account C | 15 | 120 h | 2/7 = 0.286 | 27.1 | −12.1 | behind | 80 | 0.667 pp/h |
 
 H = 120 h, C = 132 pp.
 
 **Band:**
 
 - D_lo = max(9/24, 52/72, 132/120) = max(0.375, 0.722, **1.10**) = **1.10 pp/h**.
-- D_hi = min(132/24, (132+95)/72, (132+95+95)/120) = min(5.5, 3.15, **2.68**) = **2.68 pp/h**. The refills are Private at 24 h and ICS at 72 h.
+- D_hi = min(132/24, (132+95)/72, (132+95+95)/120) = min(5.5, 3.15, **2.68**) = **2.68 pp/h**. The refills are Account A at 24 h and Account B at 72 h.
 
 **Case A, D = 0.667: Room to spare.**
 
-- Private is empty at 13.5 h, before its reset, so nothing is lost there.
-- ICS runs from 13.5 h to 72 h and uses 39 pp; **4 pp expire** at 72 h.
-- DLS runs from 72 h to 120 h and uses 32 pp; **48 pp expire**.
+- Account A is empty at 13.5 h, before its reset, so nothing is lost there.
+- Account B runs from 13.5 h to 72 h and uses 39 pp; **4 pp expire** at 72 h.
+- Account C runs from 72 h to 120 h and uses 32 pp; **48 pp expire**.
 - W = 52 ≥ 13.2, so the verdict is Room to spare. Agents: floor (1.10 − 0.667) / 0.6 = 0.72, so about 1; ceiling (2.68 − 0.667) / 0.6 = 3.36, so up to 3.
-- Sentence: "Room to spare: at 0.67 points/h (last 24 h) 52 points expire unused, 4 on ICS in 3 d and 48 on DLS in 5 d. At least 1.1 points/h (+0.43, about 1 more agent running continuously) uses them; above 2.7 points/h (+2.0, about 3 more) the pool runs dry before DLS resets."
-- Right-now line: "5 h: ICS 16 % has room; Private and DLS have no 5-hour reading (not counted for right now)." This is the unknown path; neither shows as 0 %.
+- Sentence: "Room to spare: at 0.67 points/h (last 24 h) 52 points expire unused, 4 on Account B in 3 d and 48 on Account C in 5 d. At least 1.1 points/h (+0.43, about 1 more agent running continuously) uses them; above 2.7 points/h (+2.0, about 3 more) the pool runs dry before Account C resets."
+- Right-now line: "5 h: Account B 16 % has room; Account A and Account C have no 5-hour reading (not counted for right now)." This is the unknown path; neither shows as 0 %.
 
 **Case B, D = 1.5: On course.**
 
-- Private is empty at 6 h, ICS at 34.7 h, DLS at 88 h. Private's new window (refilled at 24 h) then covers until 120 h.
+- Account A is empty at 6 h, Account B at 34.7 h, Account C at 88 h. Account A's new window (refilled at 24 h) then covers until 120 h.
 - W = 0, dry time 0. Ceiling headroom is +1.18 pp/h.
 
 **Case C, D = 3.5: Too hot.**
 
-- Private is empty at 2.6 h, ICS at 14.9 h, DLS at 37.7 h. Private's new window then lasts until 64.9 h.
-- **Dry 64.9–72 h**, until ICS refills. ICS's new window lasts until 99.1 h. **Dry 99.1–120 h.** S_dry = 28 h.
-- Sentence: "Too hot: at 3.5 points/h the pool runs dry in 2 d 17 h, until ICS resets 7 h later. Stay below 2.7 points/h (−0.8, about 1–2 fewer agents)."
+- Account A is empty at 2.6 h, Account B at 14.9 h, Account C at 37.7 h. Account A's new window then lasts until 64.9 h.
+- **Dry 64.9–72 h**, until Account B refills. Account B's new window lasts until 99.1 h. **Dry 99.1–120 h.** S_dry = 28 h.
+- Sentence: "Too hot: at 3.5 points/h the pool runs dry in 2 d 17 h, until Account B resets 7 h later. Stay below 2.7 points/h (−0.8, about 1–2 fewer agents)."
 
 **Hysteresis.** Starting in Room to spare, W falls to 12: it stays Room to spare, because the exit level is max(5, 6.6). W falls to 6: it becomes On course once the 15-minute dwell has passed.
 

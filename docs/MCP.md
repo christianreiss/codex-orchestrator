@@ -135,7 +135,7 @@ curl -s "$BASE/mcp" \
     "jsonrpc":"2.0",
     "id":3,
     "method":"tools/call",
-    "params":{"name":"shared_memory_search","arguments":{"query":"crane rollback","limit":5}}
+    "params":{"name":"shared_memory_search","arguments":{"query":"deploy rollback","limit":5}}
   }' | jq .
 ```
 
