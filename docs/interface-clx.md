@@ -3494,7 +3494,7 @@ Supported current native layouts are Codex
 state_5/thread_history_1/goals_1/queue_1/logs_2/memories_1/memories_v2_1/turn_metadata_1 SQLite
 databases, Claude project transcripts/subagent artifacts/session indexes together with what Claude
 Code names after a session (`file-history/<id>`, `session-env/<id>`, `tasks/<id>`,
-`debug/<id>.txt`, and from older versions `todos/<id>-agent-*.json`; cxx 0.9.254 and later; a session whose such file is a link or not a regular file is kept as `unsafe_native_artifact` while the others are cleaned, and one of these folders that is itself a link is left alone with everything in it), Grok native session
+`debug/<id>.txt`, and from older versions `todos/<id>-agent-*.json`; cxx 0.9.254 and later; a session whose such file is a link or not a regular file is kept as `unsafe_native_artifact` while the others are cleaned, and one of these folders that is itself a link is left alone with everything in it; a session id in several project folders is one session whose copies are kept or deleted together, with these shared files and its prompt-history entries going only with the last copy and counted once), Grok native session
 directories plus external-content FTS search, and Kimi session directories with
 `session_index.jsonl` (`docs/interface-ckx.md` → *Session housekeeping*). General logs, provider
 auth/config and project memory files are not removed.

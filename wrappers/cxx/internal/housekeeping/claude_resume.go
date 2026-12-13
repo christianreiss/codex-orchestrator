@@ -147,10 +147,14 @@ func setAside(root string, ids []string) bool {
 // delete. A session whose fence a launch holds is kept instead.
 func fenceDeletions(root string, sessions []asideSession, keep map[string]bool) ([]*ipc.Lock, error) {
 	var fences []*ipc.Lock
+	fenced := map[string]bool{}
 	for _, s := range sessions {
-		if keep[s.ID] {
+		// One fence per session: a second try from this process on the
+		// same file would find it held and keep the session forever.
+		if keep[s.ID] || fenced[s.ID] {
 			continue
 		}
+		fenced[s.ID] = true
 		if err := ensureRealDir(root, filepath.Dir(resumeLockPath(root, s.ID))); err != nil {
 			return fences, err
 		}

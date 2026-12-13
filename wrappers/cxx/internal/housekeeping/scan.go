@@ -231,6 +231,7 @@ func scan(root, engine string) ([]session, error) {
 		if err != nil {
 			return nil, err
 		}
+		byID := map[string]int{}
 		var todos []os.DirEntry
 		if claudeExtraDirUsable(root, "todos") {
 			todos, err = os.ReadDir(filepath.Join(root, "todos"))
@@ -255,22 +256,34 @@ func scan(root, engine string) ([]session, error) {
 				if f.IsDir() || !strings.HasSuffix(f.Name(), ".jsonl") || !uuidRE.MatchString(id) {
 					continue
 				}
-				s := session{ID: id, IDs: []string{id}}
-				if err = addArtifact(root, filepath.Join(base, f.Name()), &s); err != nil {
+				// One id in several project folders (a session resumed from
+				// another directory) is one session: its copies share what
+				// Claude Code keeps per id, so they are kept or deleted
+				// together and the shared files count once.
+				i, copied := byID[id]
+				if !copied {
+					i = len(result)
+					byID[id] = i
+					result = append(result, session{ID: id, IDs: []string{id}})
+				}
+				s := &result[i]
+				if err = addArtifact(root, filepath.Join(base, f.Name()), s); err != nil {
 					return nil, err
 				}
 				artifacts := filepath.Join(base, id)
 				if _, err = os.Lstat(artifacts); err == nil {
-					if err = addTree(root, artifacts, &s); err != nil {
+					if err = addTree(root, artifacts, s); err != nil {
 						return nil, err
 					}
 				} else if !os.IsNotExist(err) {
 					return nil, err
 				}
-				if err = addClaudeExtras(root, id, todos, &s); err != nil {
+				if copied {
+					continue
+				}
+				if err = addClaudeExtras(root, id, todos, s); err != nil {
 					return nil, err
 				}
-				result = append(result, s)
 			}
 		}
 	case "grok":
