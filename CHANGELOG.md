@@ -1,5 +1,13 @@
 # 2026-12-13
 
+**Later the same day: cxx 0.9.251**
+
+- Every way cxx updates itself (`cxx update`, `cdx`/`clx`/`cgx`/`ckx update`, the engine cron ticks, the launch-time repair and the communicator) now runs through one update transaction. The order of steps, the version checks and the outputs stay as they were; tests pin each route.
+- A launch that repairs a stale cdx or clx wrapper first uploads an unsent login, and does not replace the wrapper while that upload is refused.
+- cgx and ckx: an inherited restart marker can no longer get past the loop guard after a wrapper update.
+- Background maintenance resolves a relative `CLAUDE_CONFIG_DIR` and a padded config path the same way the starting process does.
+- The communicator's update check reports the installed native CLI version. The server no longer plans a native install for a CLI that is already current, and hosts without the package bakery no longer get a 503 from it.
+
 **Later the same day: server and cxx 0.9.250**
 
 - MCP tools check arguments against everything their schema advertises (types, ranges, lengths, patterns, list sizes). For now a mismatch is logged and the call still runs; `MCP_SCHEMA_ENFORCE=1` refuses it with an error that names the field. An optional argument sent as `null` counts as absent; `project_card_update` takes `null` to clear `due_at` or `blocked_reason`.
