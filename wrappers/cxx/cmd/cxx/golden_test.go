@@ -11,11 +11,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/buildinfo"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 	ui "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
@@ -192,6 +194,14 @@ func TestHostUpdateWrapperTransactionGolden(t *testing.T) {
 
 // What both update routes ask the server.
 func TestUpdateRoutesWireGolden(t *testing.T) {
+	// The client names its platform and build; the golden was recorded on
+	// linux/amd64 (CI) with an unstamped build.
+	if runtime.GOOS+"/"+runtime.GOARCH != "linux/amd64" {
+		t.Skip("update_wire.golden is recorded on linux/amd64")
+	}
+	oldBuild := buildinfo.Version
+	buildinfo.Version = "dev"
+	t.Cleanup(func() { buildinfo.Version = oldBuild })
 	var (
 		mu  sync.Mutex
 		log strings.Builder
