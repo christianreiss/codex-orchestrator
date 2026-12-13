@@ -49,7 +49,30 @@ import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 export const POLL_MAX_WAIT_SECONDS = 25;
 /** An open poll or heartbeat keeps the client "listening" for this long. */
 export const PRESENCE_GRACE_MS = 90_000;
-const TOUCH_INTERVAL_MS = 60_000;
+/**
+ * How often a poll's time is stored. Readers of `last_poll_at` (the console's
+ * "listening" rule: a poll within 90 s) see the live time from memory
+ * (`liveLastPoll`); the stored value only has to survive a restart, after which
+ * a listening client polls again within seconds.
+ */
+const TOUCH_INTERVAL_MS = 10 * 60_000;
+const lastPolls = new WeakMap<object, Map<string, string>>();
+function pollTimes(db: Database): Map<string, string> {
+  let key: object = db;
+  try {
+    key = ownerRuntimeFor(db);
+  } catch {
+    /* no owner bound (boot, tests): the handle itself */
+  }
+  let times = lastPolls.get(key);
+  if (!times) lastPolls.set(key, (times = new Map()));
+  return times;
+}
+/** The newest poll time of a client: the stored one, or a later one seen by this owner. */
+export function liveLastPoll(db: Database, clientId: string, stored: string | null): string | null {
+  const live = pollTimes(db).get(clientId);
+  return live && (!stored || Date.parse(live) > Date.parse(stored)) ? live : stored;
+}
 /** How long a registered virtual session is reused before it is re-registered. */
 const ENSURE_CACHE_MS = 30_000;
 export const ADAPTER_PROTOCOL = 'external-rest-v1';
@@ -243,12 +266,14 @@ export class ExternalBridge {
   }
 
   private async touch(client: ExternalClient): Promise<void> {
-    // Each write is an owner command; one a minute is plenty for "last seen".
+    const at = nowIso();
+    pollTimes(this.db).set(client.id, at);
+    // Each write is an owner command; memory serves the live time in between.
     const last = this.touched.get(client.id) ?? 0;
     if (Date.now() - last < TOUCH_INTERVAL_MS) return;
     this.touched.set(client.id, Date.now());
     await writeExternalClients(this.db, 'external_client.touch', { id: client.id }, (tx) =>
-      tx.update(externalClients).set({ lastPollAt: nowIso() }).where(eq(externalClients.id, client.id)),
+      tx.update(externalClients).set({ lastPollAt: at }).where(eq(externalClients.id, client.id)),
     );
   }
 

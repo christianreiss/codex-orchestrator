@@ -3,6 +3,7 @@ import * as schema from '../../../src/db/schema.js';
 import type { ExternalClient } from '../../../src/db/schema.js';
 import type { Env } from '../../../src/env.js';
 import { ExternalBridge } from '../../../src/services/external-clients/bridge.js';
+import { ExternalClientsService } from '../../../src/services/external-clients/index.js';
 import { stopSessionActivity, trackSessionActivity } from '../../../src/control-plane/state/owner-liveness.js';
 import { clearExternalRoomIndex } from '../../../src/services/external-clients/room-index.js';
 import { memoryOwner, persisted } from '../../helpers/memory-owner.js';
@@ -45,6 +46,7 @@ function harness() {
   return { ...memory, bridge, client };
 }
 
+const iso = (ms: number) => new Date(ms).toISOString().replace('.000Z', 'Z');
 const ownedWrites = (fake: ReturnType<typeof harness>['fake']) =>
   fake.updates.filter((u) => u.table === schema.agentSessions || u.table === schema.agentBusAddresses).length;
 
@@ -70,5 +72,27 @@ describe('external bridge on an idle client', () => {
     expect(ownedWrites(fake)).toBe(writes);
     // Only the once-a-minute last_poll_at touch remains.
     expect(fake.transactions.length - transactions).toBeLessThanOrEqual(2);
+  });
+
+  it('keeps last_poll_at live in memory and stores it every ten minutes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const start = Date.parse('2026-12-13T10:00:00.000Z');
+    vi.setSystemTime(start);
+    const { bridge, client, db, fake } = harness();
+    const pollWrites = () => fake.updates.filter((u) => u.table === schema.externalClients && 'lastPollAt' in u.set).length;
+    await bridge.poll(client(), 0);
+    expect(pollWrites()).toBe(1);
+    // The console's "listening" rule is a poll within 90 s: every poll is visible at once.
+    const admin = new ExternalClientsService(db, {} as Env, testKeyring());
+    for (const minutes of [2, 4, 6, 8]) {
+      vi.setSystemTime(start + minutes * 60_000);
+      await bridge.poll(client(), 0);
+      expect((await admin.get(client().id)).last_poll_at).toBe(iso(start + minutes * 60_000));
+    }
+    expect(pollWrites()).toBe(1);
+    vi.setSystemTime(start + 10 * 60_000);
+    await bridge.poll(client(), 0);
+    expect(pollWrites()).toBe(2);
+    expect((await admin.list())[0]!.last_poll_at).toBe(iso(start + 10 * 60_000));
   });
 });

@@ -138,7 +138,10 @@ recipient. Before 2026-12-08 such a message made every poll fail with
 
 **Presence.** An open poll is the client's presence. `POST /heartbeat` keeps it
 between polls. After the last poll or heartbeat the client stays *listening*
-for 90 seconds, then shows as not listening; mail for it stays queued.
+for 90 seconds, then shows as not listening; mail for it stays queued. The
+console's `last_poll_at` is the live time of the last poll; the server stores
+it at most every ten minutes, so after a server restart it may be up to ten
+minutes old until the client polls again.
 
 ### `POST /inbox/ack`
 
