@@ -558,26 +558,13 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 	authFailure := make(chan error, 1)
 	defer func() { stop(); <-refreshDone }()
 	runReadiness := func(refreshCtx context.Context) {
-		ticker := time.NewTicker(30 * time.Second)
-		defer ticker.Stop()
-		for {
+		accessonly.Readiness(refreshCtx, accessonly.ReadinessInterval, rt.RefreshConfirmed, native.FatalAuthError, func() {
 			select {
-			case <-refreshCtx.Done():
-				return
-			case <-ticker.C:
-				// A 404 is re-checked before it counts: a lease without a live
-				// provider attachment answers it for under a second at a time.
-				err := rt.RefreshConfirmed(refreshCtx, 6*time.Second)
-				if native.FatalAuthError(err) {
-					select {
-					case authFailure <- errKimiAuthEnded:
-					default:
-					}
-					stopSession(errKimiAuthEnded)
-					return
-				}
+			case authFailure <- errKimiAuthEnded:
+			default:
 			}
-		}
+			stopSession(errKimiAuthEnded)
+		})
 	}
 	// The readiness loop and the communicator auth watch pin the account they
 	// started with; an account switch pauses them across the commit and

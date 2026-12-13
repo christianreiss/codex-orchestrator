@@ -15,13 +15,16 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/accessonly"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/grok"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/kimi"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	grokengine "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/grok"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
+	kimiengine "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/kimi"
 	orchestrator "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 )
 
@@ -36,9 +39,10 @@ var engines = []struct {
 	printsSyncFailure bool
 	// reminderInAgents: Kimi's memory reminder is a prefix of AGENTS.md.
 	reminderInAgents bool
+	fatalAuth        func(error) bool
 }{
-	{"grok", "cgx", "Grok", "GROK_HOME", "CGX_GROK_BIN", "1.0.46", grok.AccessCore(), []string{"--resume"}, false, false},
-	{"kimi", "ckx", "Kimi", "KIMI_CODE_HOME", "CKX_KIMI_BIN", "2.5.1", kimi.AccessCore(), []string{"-S"}, true, true},
+	{"grok", "cgx", "Grok", "GROK_HOME", "CGX_GROK_BIN", "1.0.46", grok.AccessCore(), []string{"--resume"}, false, false, grokengine.FatalAuthError},
+	{"kimi", "ckx", "Kimi", "KIMI_CODE_HOME", "CKX_KIMI_BIN", "2.5.1", kimi.AccessCore(), []string{"-S"}, true, true, kimiengine.FatalAuthError},
 }
 
 // isolate gives an engine a throwaway home, native home and runtime dir.
@@ -343,6 +347,44 @@ func TestEnginesStartLease(t *testing.T) {
 			if lease != nil || code != 1 || err == nil || !strings.Contains(sessions, `"engine":"`+e.name+`"`) || rt.applied != 0 || rt.initialized != 0 {
 				t.Fatalf("refused lease: %v %d %v body %s rt %+v", lease, code, err, sessions, rt)
 			}
+		})
+	}
+}
+
+func TestEnginesReadiness(t *testing.T) {
+	for _, e := range engines {
+		t.Run(e.name, func(t *testing.T) {
+			// Each engine's own fatal-auth classification decides; a
+			// transient failure keeps the loop running.
+			fatal := e.fatalAuth
+			calls := 0
+			ended := make(chan struct{})
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				accessonly.Readiness(context.Background(), time.Millisecond, func(_ context.Context, timeout time.Duration) error {
+					calls++
+					if timeout != 6*time.Second {
+						t.Errorf("call timeout %s", timeout)
+					}
+					if calls < 3 {
+						return errors.New("transient")
+					}
+					return &orchestrator.HTTPError{StatusCode: http.StatusUnauthorized, Code: "auth_revoked"}
+				}, fatal, func() { close(ended) })
+			}()
+			<-done
+			select {
+			case <-ended:
+			default:
+				t.Fatal("fatal credential did not end the session")
+			}
+			if calls != 3 || !fatal(&orchestrator.HTTPError{StatusCode: http.StatusUnauthorized, Code: "auth_revoked"}) {
+				t.Fatalf("calls %d", calls)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			accessonly.Readiness(ctx, time.Millisecond, func(context.Context, time.Duration) error { t.Error("refreshed after cancel"); return nil }, fatal, func() { t.Error("ended after cancel") })
 		})
 	}
 }
