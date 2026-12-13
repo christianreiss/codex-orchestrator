@@ -112,36 +112,8 @@ func RunNative(args []string, stdout, stderr io.Writer) int {
 }
 
 func nativeOptions(args []string) (options, error) {
-	path, err := config.DefaultPathForEngine(config.EngineGrok)
-	if err != nil {
-		return options{}, err
-	}
-	o := options{configPath: path, command: "run", args: append([]string(nil), args...), skipBoot: true, nativeInvocation: true}
-	command, at := nativeargs.Command("grok", args)
-	if refusal := managedNativeRefusal(args); refusal == installRefusal {
-		return options{}, errors.New(installRefusal)
-	}
-	if !isHelpPassthrough(args) && !nativeAnyFlag(args, "--version") {
-		if command == "login" || command == "logout" {
-			if err := nativeargs.ValidateAuth("grok", args); err != nil {
-				return options{}, err
-			}
-			o.command = command
-			// Native root session options/prompt do not apply to its login command.
-			// Preserve global diagnostics, which native accepts on either side.
-			o.args = []string{}
-			for i := 0; i < at; i++ {
-				name, _, end := nativeargs.Option("grok", args, i)
-				if name == "--debug" || name == "--debug-file" || name == "--leader-socket" {
-					o.args = append(o.args, args[i:end+1]...)
-				}
-				i = end
-			}
-			o.args = append(o.args, args[at+1:]...)
-		}
-	}
-
-	return o, nil
+	o, err := accessonly.NativeOptions(core, args)
+	return fromShared(o), err
 }
 
 const (
@@ -157,35 +129,7 @@ const (
 // home) and native sign-in requests. Help and a root version request (--version before any
 // subcommand, which native answers before parsing the rest, or `version`)
 // still pass through; option values spelled like these stay values.
-func managedNativeRefusal(args []string) string {
-	if isHelpPassthrough(args) || nativeVersionCommand(args) {
-		return ""
-	}
-	command, at := nativeargs.Command("grok", args)
-	root := args
-	if at >= 0 {
-		root = args[:at]
-	}
-	if nativeAnyFlag(root, "--version") {
-		return ""
-	}
-	switch command {
-	case "update", "upgrade", "install":
-		return installRefusal
-	case "setup":
-		return setupRefusal
-	case "mcp":
-		if grokSubcommand(args, at) == "login" {
-			return mcpLoginRefusal
-		}
-	}
-	for _, flag := range []string{"--force-login", "--oauth", "--reauth"} {
-		if nativeFlag(args, flag) {
-			return fmt.Sprintf(authRefusal, flag)
-		}
-	}
-	return ""
-}
+func managedNativeRefusal(args []string) string { return accessonly.Refusal(core, args) }
 
 // grokSubcommand is the first positional word after the native command at
 // `at`; option values (`mcp add --env login`) are skipped as values.
@@ -1072,12 +1016,7 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 	return code, nil
 }
 func nativeAnyFlag(args []string, names ...string) bool {
-	for _, name := range names {
-		if nativeFlag(args, name) {
-			return true
-		}
-	}
-	return false
+	return accessonly.NativeAnyFlag(config.EngineGrok, args, names...)
 }
 
 func hasArg(args []string, names ...string) bool { return accessonly.HasArg(args, names...) }

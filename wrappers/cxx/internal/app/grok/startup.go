@@ -3,6 +3,7 @@ package grok
 import (
 	"errors"
 	"fmt"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/accessonly"
 	"io"
 	"math"
 	"os"
@@ -408,14 +409,12 @@ func previewRuntimeModelPolicy(cfg *config.Config, args []string, rt *native.Run
 func nativeArgument(args []string, names ...string) string {
 	return nativeargs.Value("grok", args, names...)
 }
-func nativeFlag(args []string, name string) bool { return nativeargs.Has("grok", args, name) }
-func nativeCommand(args []string) string {
-	command, _ := nativeargs.Command("grok", args)
-	return command
+func nativeFlag(args []string, name string) bool {
+	return accessonly.NativeFlag(config.EngineGrok, args, name)
 }
+func nativeCommand(args []string) string { return accessonly.NativeCommand(config.EngineGrok, args) }
 func nativeVersionCommand(args []string) bool {
-	command := nativeCommand(args)
-	return command == "version" || command == "v"
+	return accessonly.NativeVersionCommand(config.EngineGrok, args)
 }
 
 func interactiveArgs(args []string, headless, skipBoot bool) []string {

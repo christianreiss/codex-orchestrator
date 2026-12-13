@@ -1,6 +1,7 @@
 package accessonly_test
 
 import (
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -46,6 +47,41 @@ func TestEnginesParse(t *testing.T) {
 				if !reflect.DeepEqual(got, tc.want) {
 					t.Fatalf("%q:\n got %+v\nwant %+v", tc.argv, got, tc.want)
 				}
+			}
+		})
+	}
+}
+
+func TestEnginesRefusal(t *testing.T) {
+	for _, e := range engines {
+		t.Run(e.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			install := e.core.InstallRefusal()
+			for _, tc := range []struct {
+				argv []string
+				want string
+			}{
+				{[]string{"update"}, install},
+				{[]string{"upgrade", "--force"}, install},
+				{[]string{"update", "--help"}, ""},
+				{[]string{"--version", "update"}, ""},
+				{[]string{"--oauth"}, fmt.Sprintf(e.core.AuthRefusal(), "--oauth")},
+				{[]string{"--", "update"}, ""},
+				{[]string{"fix", "it"}, ""},
+			} {
+				if got := accessonly.Refusal(e.core, tc.argv); got != tc.want {
+					t.Fatalf("%q: refusal %q, want %q", tc.argv, got, tc.want)
+				}
+			}
+			if _, err := accessonly.NativeOptions(e.core, []string{"update"}); err == nil || err.Error() != install {
+				t.Fatalf("native update: %v", err)
+			}
+			o, err := accessonly.NativeOptions(e.core, []string{"login"})
+			if err != nil || o.Command != "login" || !o.NativeInvocation || !o.SkipBoot {
+				t.Fatalf("native login: %+v %v", o, err)
+			}
+			if !accessonly.HelpPassthrough(e.name, []string{"mcp", "--help"}) || accessonly.HelpPassthrough(e.name, []string{"--", "--help"}) {
+				t.Fatal("help passthrough")
 			}
 		})
 	}

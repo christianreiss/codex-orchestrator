@@ -9,4 +9,5 @@ package accessonly
 // Engine is everything an engine package provides to the shared flow.
 type Engine interface {
 	ParseCore
+	RefusalCore
 }

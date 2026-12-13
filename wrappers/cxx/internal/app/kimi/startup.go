@@ -3,6 +3,7 @@ package kimi
 import (
 	"encoding/json"
 	"errors"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/accessonly"
 	"io"
 	"math"
 	"os"
@@ -410,14 +411,12 @@ func previewRuntimeModelPolicy(cfg *config.Config, args []string, rt *native.Run
 func nativeArgument(args []string, names ...string) string {
 	return nativeargs.Value("kimi", args, names...)
 }
-func nativeFlag(args []string, name string) bool { return nativeargs.Has("kimi", args, name) }
-func nativeCommand(args []string) string {
-	command, _ := nativeargs.Command("kimi", args)
-	return command
+func nativeFlag(args []string, name string) bool {
+	return accessonly.NativeFlag(config.EngineKimi, args, name)
 }
+func nativeCommand(args []string) string { return accessonly.NativeCommand(config.EngineKimi, args) }
 func nativeVersionCommand(args []string) bool {
-	command := nativeCommand(args)
-	return command == "version" || command == "v"
+	return accessonly.NativeVersionCommand(config.EngineKimi, args)
 }
 
 func interactiveArgs(args []string, headless, skipBoot bool) []string { return args }

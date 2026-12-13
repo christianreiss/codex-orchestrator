@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/accessonly"
 	"io"
 	"net/http"
 	"net/url"
@@ -14,7 +15,6 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	hostcron "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/cron"
 	hostmaintenance "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/maintenance"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeargs"
 	orchestrator "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 )
@@ -72,17 +72,7 @@ func cronCommand(ctx context.Context, cfg *config.Config, client *orchestrator.C
 // `ckx help`, `ckx mcp --help`). It must not lease an account, sync, or start
 // a private runtime: argv goes straight to the native binary.
 func isHelpPassthrough(args []string) bool {
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if arg == "--" {
-			return false
-		}
-		if nativeFlag([]string{arg}, "--help") || (arg == "help" && nativeCommand(args) == "help") {
-			return true
-		}
-		i = nativeargs.ValueEnd("kimi", args, i)
-	}
-	return false
+	return accessonly.HelpPassthrough(config.EngineKimi, args)
 }
 
 // kimiAuthChecker adapts the shared client to the insecure-host approval box.
