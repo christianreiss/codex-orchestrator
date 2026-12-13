@@ -56,6 +56,8 @@ func testPolicy(t *testing.T, raw []byte) (*config.Config, *int) {
 		w.Write(raw)
 	}))
 	t.Cleanup(srv.Close)
+	// Background readiness reports finish before the server and HOME go.
+	t.Cleanup(pendingReports.Wait)
 	sum := sha256.Sum256(raw)
 	return &config.Config{Engine: "codex", Orchestrator: config.Orchestrator{BaseURL: srv.URL, APIKey: "fixture-key"}, RTK: &config.RTKPolicy{Enabled: true, Protocol: 1, Version: Version, AdapterMode: "instructions", Artifacts: map[string]config.RTKArtifact{runtime.GOOS + "/" + runtime.GOARCH: {URL: srv.URL + "/wrapper/v2/rtk/v1.2.0/fixture", SHA256: hex.EncodeToString(sum[:])}}}}, calls
 }
