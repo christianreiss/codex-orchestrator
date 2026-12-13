@@ -62,6 +62,24 @@ func TestMCPToolsListGolden(t *testing.T) {
 }
 
 func TestMCPErrorAnswersGolden(t *testing.T) {
+	compareMCPGolden(t, "mcp_error_answers.golden", []byte(mcpErrorAnswers(t)))
+}
+
+// The read-only tools classify a refusal before dispatch like quota_get and
+// agent_list do: fixed "Not sent ... Retry shortly" wording plus the typed
+// retryable fields (GOBUS-06). Their rows are pinned apart from the rest.
+func TestMCPReadToolRefusalsGolden(t *testing.T) {
+	var out strings.Builder
+	for _, line := range strings.SplitAfter(mcpErrorAnswers(t), "\n") {
+		parts := strings.SplitN(line, "\t", 3)
+		if len(parts) == 3 && (parts[1] == "upstream-429-busy" || parts[1] == "upstream-503-unavailable") && mcpTools[parts[0]].notSentSafe {
+			out.WriteString(line)
+		}
+	}
+	compareMCPGolden(t, "mcp_error_answers_unified.golden", []byte(out.String()))
+}
+
+func mcpErrorAnswers(t *testing.T) string {
 	t.Setenv("CXX_AGENT_PORTAL_ENGINE", "")
 	previous := requestRebootAdapter
 	requestRebootAdapter = func(ctx context.Context, client *sessionClient, args map[string]any, _ io.Writer) (map[string]any, error) {
@@ -162,5 +180,5 @@ func TestMCPErrorAnswersGolden(t *testing.T) {
 			call(tool.Name+"\t"+refusal.label, client, tracker, params)
 		}
 	}
-	compareMCPGolden(t, "mcp_error_answers.golden", []byte(out.String()))
+	return out.String()
 }

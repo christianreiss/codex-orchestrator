@@ -80,7 +80,7 @@ func callMCPTool(ctx context.Context, client *sessionClient, channelState *chann
 // mcpToolEntry is one row of the tool table. The catalogue (mcp_catalog.go)
 // owns the name and input schema; a test keeps both in step.
 //
-// notSentSafe marks a read whose refusal before dispatch is reported as
+// notSentSafe marks a read-only tool (no state changes upstream) whose refusal before dispatch is reported as
 // "not sent, retry shortly" (notSentFailure). Tools whose handlers classify
 // their own outcome (claim acquire, publish, send) do their own mapping.
 type mcpToolEntry struct {
@@ -90,21 +90,21 @@ type mcpToolEntry struct {
 
 var mcpTools = map[string]mcpToolEntry{
 	"quota_get":                   {handler: toolQuotaGet, notSentSafe: true},
-	"account_status":              {handler: toolAccountStatus},
+	"account_status":              {handler: toolAccountStatus, notSentSafe: true},
 	"account_switch":              {handler: toolAccountStatus},
-	"watchdog_get":                {handler: toolWatchdogGet},
+	"watchdog_get":                {handler: toolWatchdogGet, notSentSafe: true},
 	"watchdog_enable":             {handler: toolWatchdogGet},
 	"watchdog_disable":            {handler: toolWatchdogGet},
 	"watchdog_finish":             {handler: toolWatchdogGet},
 	"advisor_ask":                 {handler: toolAdvisorAsk},
 	"advisor_close":               {handler: toolAdvisorAsk},
-	"advisor_status":              {handler: toolAdvisorAsk},
+	"advisor_status":              {handler: toolAdvisorAsk, notSentSafe: true},
 	"host_insecure_enable":        {handler: toolHostInsecureEnable},
 	"agent_spawn":                 {handler: toolHostInsecureEnable},
-	"agent_spawn_status":          {handler: toolHostInsecureEnable},
+	"agent_spawn_status":          {handler: toolHostInsecureEnable, notSentSafe: true},
 	"agent_stop":                  {handler: toolHostInsecureEnable},
 	"agent_reboot":                {handler: toolAgentReboot},
-	"agent_reboot_status":         {handler: toolAgentRebootStatus},
+	"agent_reboot_status":         {handler: toolAgentRebootStatus, notSentSafe: true},
 	"agent_portal_say":            {handler: toolAgentPortalSay},
 	"agent_portal_ask":            {handler: toolAgentPortalSay},
 	"agent_portal_resolve":        {handler: toolAgentPortalSay},
@@ -136,8 +136,8 @@ var mcpTools = map[string]mcpToolEntry{
 	"agent_workflow_run_finish":   {handler: toolAgentWorkflowCreate},
 	"agent_workflow_run_evaluate": {handler: toolAgentWorkflowCreate},
 	"agent_work_state":            {handler: toolAgentWorkState},
-	"agent_self":                  {handler: toolAgentSelf},
-	"agent_translate":             {handler: toolAgentTranslate},
+	"agent_self":                  {handler: toolAgentSelf, notSentSafe: true},
+	"agent_translate":             {handler: toolAgentTranslate, notSentSafe: true},
 	"agent_session_name":          {handler: toolAgentSessionName},
 	"agent_receiver_status":       {handler: toolAgentReceiverStatus},
 	"agent_receiver_reply":        {handler: toolAgentReceiverReply},
@@ -152,19 +152,19 @@ var mcpTools = map[string]mcpToolEntry{
 	"agent_publish":               {handler: toolAgentGroupList},
 	"agent_send":                  {handler: toolAgentSend},
 	"agent_request":               {handler: toolAgentSend},
-	"agent_wait":                  {handler: toolAgentWait},
+	"agent_wait":                  {handler: toolAgentWait, notSentSafe: true},
 	"agent_task_result":           {handler: toolAgentTaskResult},
 	"agent_reply":                 {handler: toolAgentReply},
-	"agent_digest_get":            {handler: toolAgentDigestGet},
-	"agent_message_get":           {handler: toolAgentMessageGet},
+	"agent_digest_get":            {handler: toolAgentDigestGet, notSentSafe: true},
+	"agent_message_get":           {handler: toolAgentMessageGet, notSentSafe: true},
 	"agent_cancel":                {handler: toolAgentCancel},
 	"agent_accept":                {handler: toolAgentAccept},
 	"agent_listen":                {handler: toolAgentListen},
 	"agent_conf_open":             {handler: toolAgentConfOpen},
 	"agent_conf_invite":           {handler: toolAgentConfInvite},
 	"agent_conf_join":             {handler: toolAgentConfJoin},
-	"agent_conf_roster":           {handler: toolAgentConfRoster},
-	"agent_conf_list":             {handler: toolAgentConfList},
+	"agent_conf_roster":           {handler: toolAgentConfRoster, notSentSafe: true},
+	"agent_conf_list":             {handler: toolAgentConfList, notSentSafe: true},
 	"agent_conf_say":              {handler: toolAgentConfSay},
 	"agent_conf_dispatch":         {handler: toolAgentConfDispatch},
 	"agent_conf_adjourn":          {handler: toolAgentConfAdjourn},
