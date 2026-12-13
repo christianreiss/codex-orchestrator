@@ -340,10 +340,10 @@ options with the initial prompt and session choice: `-S <id>` alone resumes
 the session and switches into its worktree.
 
 The checked-in help snapshot
-(`wrappers/cxx/internal/nativeargs/testdata/kimi-help.json`) records actual 2.9.1
+(`wrappers/cxx/internal/nativeargs/testdata/kimi-help.json`) records actual 2.10.0
 output (binary SHA-256
-`238682d3febac908feba6777c2fc393fdbba7d7df173c532d2acc8e4d6d87aee`, source
-commit `7216a4ce554d24dc36c6584ff3a763d11369764c`) plus separately labeled
+`065a41113b5d7f917e3a9d67314d0ba3620f79fcfd9b2ed29071293918083b14`, source
+commit `1597e9c3553f7e1cebbf534717275237f39da741`) plus separately labeled
 hidden option and command evidence (`hidden_source_options`,
 `hidden_source_commands`). The hidden `--socket`/`--managed-by` options of
 `web`/`server`/`rc` are deliberately not tabled: those commands are refused by
@@ -811,7 +811,7 @@ Claude projects `voice.enabled` while preserving other voice settings; it requir
 
 ## Native configuration maintenance
 
-The reviewed native baseline is Kimi Code 2.9.1, which the runner image pins.
+The reviewed native baseline is Kimi Code 2.10.0, which the runner image pins.
 The Engines editor validates user `config.toml` defaults against the
 source-tagged [Kimi Code configuration sections](https://github.com/MoonshotAI/kimi-code/tree/56145f849caa305d42acd09b67fb65d11146f887/packages/agent-core-v2/src)
 plus the 2.9.0 additions below (`[experimental]` tables, `[mcp] startup_wait_ms`,
