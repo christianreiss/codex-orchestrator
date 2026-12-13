@@ -178,7 +178,7 @@ describe('checkArguments: observe and enforce', () => {
     ['enum miss on a closed schema', closed({ type: 'string', enum: ['a', 'b'] }), { field: 'c' }, "'field' must be one of: a, b"],
   ];
   it.each(legacyRefusals)('observe mode still refuses: %s', (_label, schema, args, message) => {
-    expect(checkArguments(schema, args)).toEqual({ refusal: message, observed: null });
+    expect(checkArguments(schema, args)).toEqual({ refusal: message, observed: [] });
   });
 
   const newChecks: Array<[label: string, schema: Schema, args: Record<string, unknown>, keyword: string, valueType: string]> = [
@@ -196,26 +196,41 @@ describe('checkArguments: observe and enforce', () => {
   it.each(newChecks)('observe mode accepts and reports: %s', (_label, schema, args, keyword, valueType) => {
     const check = checkArguments(schema, args);
     expect(check.refusal).toBeNull();
-    expect(check.observed).toMatchObject({ keyword, valueType });
-    expect(check.observed?.path).toMatch(/^field/);
+    expect(check.observed).toHaveLength(1);
+    expect(check.observed[0]).toMatchObject({ keyword, valueType });
+    expect(check.observed[0]!.path).toMatch(/^field/);
   });
   it.each(newChecks)('enforce mode refuses: %s', (_label, schema, args) => {
     const check = checkArguments(schema, args, { enforce: true });
-    expect(check).toEqual({ refusal: schemaViolation(schema, args)?.message, observed: null });
+    expect(check).toEqual({ refusal: schemaViolation(schema, args)?.message, observed: [] });
     expect(check.refusal).toMatch(/^'field/);
   });
 
   it('reports a field pattern without array indexes or caller-chosen keys', () => {
     const tags = object({ tags: { type: 'array', items: { type: 'string' } } });
-    expect(checkArguments(tags, { tags: ['a', 5] }).observed).toMatchObject({ path: 'tags[1]', field: 'tags[]' });
+    expect(checkArguments(tags, { tags: ['a', 5] }).observed).toMatchObject([{ path: 'tags[1]', field: 'tags[]' }]);
     const files = object({ files: object({}, { additionalProperties: { type: 'string' } }) });
-    expect(checkArguments(files, { files: { 'secret/path.txt': 1 } }).observed).toMatchObject({ path: 'files.secret/path.txt', field: 'files.*' });
+    expect(checkArguments(files, { files: { 'secret/path.txt': 1 } }).observed).toMatchObject([{ path: 'files.secret/path.txt', field: 'files.*' }]);
     const nested = object({ items: { type: 'array', items: object({ name: { type: 'string' } }) } });
-    expect(checkArguments(nested, { items: [{ name: 'x' }, { name: 2 }] }).observed).toMatchObject({ path: 'items[1].name', field: 'items[].name' });
+    expect(checkArguments(nested, { items: [{ name: 'x' }, { name: 2 }] }).observed).toMatchObject([{ path: 'items[1].name', field: 'items[].name' }]);
+  });
+
+  it('observe mode reports every violation of a call, in the order enforce mode would refuse them', () => {
+    const schema = object({
+      a: { type: 'integer' },
+      b: { type: 'string', maxLength: 1 },
+      c: { type: 'array', items: { type: 'string' } },
+      d: object({ e: { type: 'boolean' } }, { required: ['e'] }),
+    });
+    const args = { a: '1', b: 'xy', c: [1, 'ok', 2], d: {} };
+    const check = checkArguments(schema, args);
+    expect(check.refusal).toBeNull();
+    expect(check.observed.map(({ path, keyword }) => `${path} ${keyword}`)).toEqual(['a type', 'b maxLength', 'c[0] type', 'c[2] type', 'd.e required']);
+    expect(check.observed[0]!.message).toBe(schemaViolation(schema, args)?.message);
   });
 
   it('observe mode reports nothing for valid arguments', () => {
-    expect(checkArguments(required({ type: 'integer' }), { field: 5 })).toEqual({ refusal: null, observed: null });
+    expect(checkArguments(required({ type: 'integer' }), { field: 5 })).toEqual({ refusal: null, observed: [] });
   });
 
   it('keeps every legacy refusal in enforce mode as well', () => {
@@ -397,6 +412,17 @@ describe('McpToolsRegistry.dispatch', () => {
     expect(log.warn.mock.calls.map(([fields]) => fields)).toEqual([
       { tool: 'memory_search', field: 'limit', keyword: 'type', valueType: 'string' },
       { tool: 'memory_search', field: 'tags', keyword: 'type', valueType: 'string' },
+    ]);
+  });
+
+  it('logs every bad field of one call', async () => {
+    const { search, log, registry } = setup();
+    expect(await registry.dispatch('memory_search', { query: 'q', limit: '5', tags: 'a,b' }, HOST)).toMatchObject({ isError: false });
+    expect(search).toHaveBeenCalledOnce();
+    // In schema order: memory_search declares tags before limit.
+    expect(log.warn.mock.calls.map(([fields]) => fields)).toEqual([
+      { tool: 'memory_search', field: 'tags', keyword: 'type', valueType: 'string' },
+      { tool: 'memory_search', field: 'limit', keyword: 'type', valueType: 'string' },
     ]);
   });
 

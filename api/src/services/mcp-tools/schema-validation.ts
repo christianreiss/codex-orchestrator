@@ -57,10 +57,10 @@ export interface SchemaViolation {
   message: string;
 }
 
-/** What `checkArguments` decided: the message to refuse with, and a violation it only observed. */
+/** What `checkArguments` decided: the message to refuse with, and the violations it only observed. */
 export interface ArgumentCheck {
   refusal: string | null;
-  observed: SchemaViolation | null;
+  observed: SchemaViolation[];
 }
 
 /**
@@ -69,19 +69,18 @@ export interface ArgumentCheck {
  * With `enforce`, every keyword the schema advertises refuses (`schemaViolation`).
  * Without it, which is the default, only what the validator refused before the
  * full check existed still refuses (`legacyViolation`), with its old message;
- * anything stricter is returned as `observed`, for the caller to log, and the
- * call goes ahead.
+ * every stricter violation is returned in `observed`, for the caller to log,
+ * and the call goes ahead.
  */
 export function checkArguments(
   schema: Record<string, unknown>,
   args: Record<string, unknown>,
   options: { emptyStringField?: string; enforce?: boolean } = {},
 ): ArgumentCheck {
-  const full = schemaViolation(schema, args, options.emptyStringField);
-  if (options.enforce) return { refusal: full?.message ?? null, observed: null };
+  if (options.enforce) return { refusal: schemaViolation(schema, args, options.emptyStringField)?.message ?? null, observed: [] };
   const legacy = legacyViolation(schema, args, options.emptyStringField);
-  if (legacy) return { refusal: legacy, observed: null };
-  return { refusal: null, observed: full };
+  if (legacy) return { refusal: legacy, observed: [] };
+  return { refusal: null, observed: schemaViolations(schema, args, options.emptyStringField) };
 }
 
 /**
@@ -140,7 +139,22 @@ export function schemaViolation(
   args: Record<string, unknown>,
   emptyStringField?: string,
 ): SchemaViolation | null {
-  return objectViolation('', '', schema, args, emptyStringField);
+  for (const violation of objectViolations('', '', schema, args, emptyStringField)) return violation;
+  return null;
+}
+
+/**
+ * Every violation, in the order `schemaViolation` meets them: the first is the
+ * one enforcement refuses with. One per offending value, so a field that is
+ * both too long and off-pattern counts once; the items of an array and the
+ * fields of an object each count on their own.
+ */
+export function schemaViolations(
+  schema: Record<string, unknown>,
+  args: Record<string, unknown>,
+  emptyStringField?: string,
+): SchemaViolation[] {
+  return [...objectViolations('', '', schema, args, emptyStringField)];
 }
 
 /**
@@ -185,7 +199,7 @@ export function legacyViolation(
   return null;
 }
 
-function objectViolation(path: string, field: string, schema: Schema, value: Record<string, unknown>, emptyStringField?: string): SchemaViolation | null {
+function* objectViolations(path: string, field: string, schema: Schema, value: Record<string, unknown>, emptyStringField?: string): Generator<SchemaViolation> {
   const required = requiredKeys(schema);
   const properties = declaredProperties(schema);
   // Missing-required is checked BEFORE undeclared-argument, and the order is
@@ -200,7 +214,7 @@ function objectViolation(path: string, field: string, schema: Schema, value: Rec
     const mayBeEmpty = sent === '' && (properties[key]?.['minLength'] === 0 || key === emptyStringField);
     if (sent === undefined || sent === null || (sent === '' && !mayBeEmpty)) {
       const at = join(path, key);
-      return { path: at, field: join(field, key), keyword: 'required', valueType: jsonType(sent), message: quote(at) + ' is required' };
+      yield { path: at, field: join(field, key), keyword: 'required', valueType: jsonType(sent), message: quote(at) + ' is required' };
     }
   }
   const additional = schema['additionalProperties'];
@@ -211,25 +225,37 @@ function objectViolation(path: string, field: string, schema: Schema, value: Rec
       // `false` closes the object; a schema types every undeclared key, as
       // `skill_store.files` does for its path-to-body map.
       if (additional === false) {
-        return { path: at, field: join(field, '*'), keyword: 'additionalProperties', valueType: jsonType(value[key]), message: quote(at) + ' is not allowed' };
+        yield { path: at, field: join(field, '*'), keyword: 'additionalProperties', valueType: jsonType(value[key]), message: quote(at) + ' is not allowed' };
+        continue;
       }
       const sent = value[key];
       if (sent === undefined || (sent === null && nullCountsAsAbsent(additional))) continue;
-      const error = valueViolation(at, join(field, '*'), additional, sent);
-      if (error) return error;
+      yield* valueViolations(at, join(field, '*'), additional, sent);
     }
   }
   for (const [key, property] of Object.entries(properties)) {
     const sent = value[key];
     if (sent === undefined || !isPlainObject(property)) continue;
     if (sent === null && !required.includes(key) && nullCountsAsAbsent(property)) continue;
-    const error = valueViolation(join(path, key), join(field, key), property, sent);
-    if (error) return error;
+    yield* valueViolations(join(path, key), join(field, key), property, sent);
   }
-  return null;
 }
 
-function valueViolation(path: string, field: string, schema: Schema, value: unknown): SchemaViolation | null {
+function* valueViolations(path: string, field: string, schema: Schema, value: unknown): Generator<SchemaViolation> {
+  const own = ownViolation(path, field, schema, value);
+  if (own) {
+    yield own;
+    return;
+  }
+  const items = schema['items'];
+  if (Array.isArray(value) && isPlainObject(items)) {
+    for (const [index, item] of value.entries()) yield* valueViolations(`${path}[${index}]`, `${field}[]`, items, item);
+  }
+  if (isPlainObject(value)) yield* objectViolations(path, field, schema, value);
+}
+
+/** The first keyword the value itself breaks, not counting its items or fields. */
+function ownViolation(path: string, field: string, schema: Schema, value: unknown): SchemaViolation | null {
   const fail = (keyword: string, message: string): SchemaViolation => ({ path, field, keyword, valueType: jsonType(value), message });
   const types = declaredTypes(schema['type']);
   if (types && !types.some((type) => matchesType(type, value))) {
@@ -275,16 +301,7 @@ function valueViolation(path: string, field: string, schema: Schema, value: unkn
     if (maxItems !== null && value.length > maxItems) {
       return fail('maxItems', `${quote(path)} must have at most ${maxItems} item${maxItems === 1 ? '' : 's'}`);
     }
-    const items = schema['items'];
-    if (isPlainObject(items)) {
-      for (const [index, item] of value.entries()) {
-        const error = valueViolation(`${path}[${index}]`, `${field}[]`, items, item);
-        if (error) return error;
-      }
-    }
   }
-
-  if (isPlainObject(value)) return objectViolation(path, field, schema, value);
   return null;
 }
 

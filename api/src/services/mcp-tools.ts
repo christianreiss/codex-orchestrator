@@ -221,7 +221,7 @@ export class McpToolsRegistry {
     if (check.refusal) {
       return wrapContent('Invalid params: ' + check.refusal, true);
     }
-    if (check.observed) this.observe(normalized, check.observed);
+    for (const violation of check.observed) this.observe(normalized, violation);
     try {
       const result = await entry.handler(argsObj, host, engine);
       return wrapContent(result);
