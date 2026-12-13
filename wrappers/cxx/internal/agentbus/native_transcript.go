@@ -35,9 +35,10 @@ var nativeSetAsideWait = 2 * time.Minute
 // and the run keeps a session whose fence is held. Past nativeSetAsideWait it
 // goes ahead without the fence, and a session still set aside is
 // errNativeTranscriptSetAside, never missing. Release the fence once the
-// native process has ended. Codex, Grok and Kimi runs need an idle engine and
-// reserve it on the server, so they set nothing aside beside a delivery and
-// are only checked.
+// native process has ended. Codex, Grok and Kimi are only checked: their
+// runs move sessions under the exclusive maintenance lock, with no native
+// process running and a server reservation, and this fence does not cover
+// them.
 func holdNativeResume(ctx context.Context, engine, id string) (func(), error) {
 	release := func() {}
 	if engine != config.EngineClaude {
