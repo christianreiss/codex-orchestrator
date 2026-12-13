@@ -249,7 +249,7 @@ export class ServerRetentionService {
         await tx.execute(sql`DELETE FROM chatty_runs WHERE user_id = ${id}`);
         await tx.execute(sql`DELETE FROM chatty_conversations WHERE user_id = ${id}`);
         await tx.execute(
-          sql`UPDATE chatty_sessions SET generation = generation + 1, summary_enc = NULL WHERE user_id = ${id}`,
+          sql`UPDATE chatty_sessions SET generation = generation + 1 WHERE user_id = ${id}`,
         );
         this.projection.removeWhere('chattyActions', (row) => String(row.userId) === String(id));
         this.projection.removeWhere('chattyRuns', (row) => String(row.userId) === String(id));

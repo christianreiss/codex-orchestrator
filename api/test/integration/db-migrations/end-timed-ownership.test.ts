@@ -5,6 +5,7 @@ import { loadMigrations } from '../../../src/db/migrator.js';
 import { getTestDb } from '../../helpers/test-db.js';
 
 const handle = await getTestDb();
+const RETIRED_MODE_TABLES = ['workflow_run_tasks', 'coord_project_cards'] as const;
 describe.skipIf(!handle)('migration 0196: claims from before connection ownership', () => {
   afterAll(async () => { await handle?.pool.end(); });
 
@@ -15,8 +16,10 @@ describe.skipIf(!handle)('migration 0196: claims from before connection ownershi
     const mark = `mig-0196-${timed.slice(0, 8)}`;
     const one = async (query: string, id: string) => (await connection.query<RowDataPacket[]>(query, [id]))[0][0]!;
     try {
-      // The rows only need the columns the migration reads.
+      // The rows only need the columns the migration reads. Migration 0197 dropped
+      // the timed-claim columns, so recreate them for the duration of the test.
       await connection.query("SET SESSION sql_mode='', SESSION foreign_key_checks=0");
+      for (const table of RETIRED_MODE_TABLES) await connection.query(`ALTER TABLE ${table} ADD COLUMN claim_ownership_mode VARCHAR(16) NULL`);
       for (const [id, mode] of [[timed, 'timed'], [held, 'connection']] as const) {
         const instance = mode === 'timed' ? null : randomUUID();
         await connection.query('INSERT INTO agent_resource_claims (id, session_id, request_id, state, ownership_mode) VALUES (?, ?, ?, \'active\', ?)', [id, id, id, mode]);
@@ -48,6 +51,11 @@ describe.skipIf(!handle)('migration 0196: claims from before connection ownershi
     } finally {
       for (const table of ['agent_resource_claims', 'workflow_run_tasks', 'coord_project_cards'])
         await connection.query(`DELETE FROM ${table} WHERE id IN (?, ?)`, [timed, held]);
+      for (const table of RETIRED_MODE_TABLES) {
+        const [present] = await connection.query<RowDataPacket[]>(
+          `SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME='claim_ownership_mode'`, [table]);
+        if (present.length) await connection.query(`ALTER TABLE ${table} DROP COLUMN claim_ownership_mode`);
+      }
       connection.destroy();
     }
   });

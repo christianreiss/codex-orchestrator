@@ -884,6 +884,9 @@ export const coordProjectBoards = mysqlTable(
     slug: varchar('slug', { length: 64 }).notNull().default('default'),
     title: varchar('title', { length: 255 }).notNull(),
     nextCardNumber: bigint('next_card_number', { mode: 'number', unsigned: true }).notNull().default(1),
+    // Unused since timed claims ended; migration 0026's seed names it, and every
+    // migration must stay re-appliable.
+    claimTtlSeconds: int('claim_ttl_seconds', { unsigned: true }),
     archivedAt: varchar('archived_at', { length: 100 }),
     createdAt: varchar('created_at', { length: 100 }).notNull(),
     updatedAt: varchar('updated_at', { length: 100 }).notNull(),
@@ -951,6 +954,9 @@ export const coordProjectCards = mysqlTable(
     labels: json('labels'),
     priority: int('priority').notNull().default(0),
     blockedReason: varchar('blocked_reason', { length: 500 }),
+    // The todo a card was backfilled from (migration 0026). Nothing reads it, but
+    // 0026's backfill names it, and every migration must stay re-appliable.
+    sourceTodoId: bigint('source_todo_id', { mode: 'number', unsigned: true }),
     // When the work is due, as an RFC3339 instant. See migration 0032.
     dueAt: varchar('due_at', { length: 100 }),
     createdByHostId: bigint('created_by_host_id', { mode: 'number', unsigned: true }),
