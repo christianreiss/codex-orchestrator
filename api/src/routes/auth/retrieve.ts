@@ -54,124 +54,8 @@ export async function handleRetrieve(
     const answer = await handleRetrieve(app, ctx, host, rest, engine, runnerValidation, projectVersions, authStore);
     return { ...answer, rejected_canonical_result: outcome.result };
   }
-  if (engine === ENGINE_GROK) {
-    if (payload.metadata_only === true) {
-      // Startup must reach account selection even when the old/default head
-      // needs login. Doctor must never spend a rotating refresh credential.
-      const row = await runnerValidation.resolveCanonicalPayload(engine, accountIdFrom(payload.account_id));
-      const snapshot = row ? runnerValidation.validateCanonicalPayload(row) : null;
-      const base = await buildRetrieveBaseResponse(ctx, host, payload, engine, projectVersions, row?.accountId ?? accountIdFrom(payload.account_id));
-      return {
-        ...base,
-        account_pool: true,
-        metadata_only: true,
-        status: snapshot ? 'available' : 'missing',
-        verification_state: row?.verificationState ?? 'unknown',
-        canonical_generation: row?.generation ?? null,
-        canonical_last_refresh: snapshot?.last_refresh ?? null,
-        ...(snapshot ? grokProjectionMetadata(snapshot.auth) : {}),
-        // status/verification_state describe one head; a launch leases from the
-        // pool, so status also needs to know whether any account is leasable.
-        pool_verified_accounts: await new ProviderAccountsService(ctx.db, ctx.keyring).countLeasable(engine),
-        usage: { supported: false },
-      };
-    }
-    const refresh = payload.refresh_if_generation;
-    if (refresh !== undefined && (!Number.isSafeInteger(refresh) || Number(refresh) < 0))
-      throw new ValidationError('refresh_if_generation must be a non-negative integer', {
-        param: 'refresh_if_generation',
-      });
-    const snapshot = await createGrokAuthOwner({
-      db: ctx.db,
-      keyring: ctx.keyring,
-      runner: createRunnerClient({ env: ctx.env }),
-    }).ensureFresh({
-      accountId: accountIdFrom(payload.account_id),
-      sourceHostId: host.id,
-      sessionId: typeof payload.session_id === 'string' ? payload.session_id : undefined,
-      refreshIfGeneration: refresh === undefined ? undefined : Number(refresh),
-    });
-    projectVersions.invalidate();
-    const base = await buildRetrieveBaseResponse(ctx, host, payload, engine, projectVersions, snapshot.row.accountId ?? undefined);
-    await touchHostAuthState(ctx.db, host.id, snapshot.row.id, snapshot.digest, engine);
-    await touchHostAuthFields(ctx.db, host.id, snapshot.last_refresh, snapshot.digest, engine);
-    return {
-      ...base,
-      account_pool: true,
-      account_id: snapshot.row.accountId,
-      canonical_digest: snapshot.digest,
-      canonical_last_refresh: snapshot.last_refresh,
-      canonical_generation: snapshot.canonical_generation,
-      ...grokProjectionMetadata(snapshot.auth),
-      verification_state: 'verified',
-      refresh_state: snapshot.refresh_state,
-      status: extractDigest(payload, false) === snapshot.digest ? 'valid' : 'outdated',
-      auth: snapshot.auth,
-      usage: {
-        supported: false,
-        short_used_percent: null,
-        short_resets_at: null,
-        weekly_used_percent: null,
-        weekly_resets_at: null,
-      },
-    };
-  }
-if (engine === ENGINE_KIMI) {
-    if (payload.metadata_only === true) {
-      // Startup must reach account selection even when the old/default head
-      // needs login. Doctor must never spend a rotating refresh credential.
-      const row = await runnerValidation.resolveCanonicalPayload(engine, accountIdFrom(payload.account_id));
-      const snapshot = row ? runnerValidation.validateCanonicalPayload(row) : null;
-      const base = await buildRetrieveBaseResponse(ctx, host, payload, engine, projectVersions, row?.accountId ?? accountIdFrom(payload.account_id));
-      return {
-        ...base,
-        account_pool: true,
-        metadata_only: true,
-        status: snapshot ? 'available' : 'missing',
-        verification_state: row?.verificationState ?? 'unknown',
-        canonical_generation: row?.generation ?? null,
-        canonical_last_refresh: snapshot?.last_refresh ?? null,
-        ...(snapshot ? kimiProjectionMetadata(snapshot.auth) : {}),
-        // status/verification_state describe one head; a launch leases from the
-        // pool, so status also needs to know whether any account is leasable.
-        pool_verified_accounts: await new ProviderAccountsService(ctx.db, ctx.keyring).countLeasable(engine),
-        usage: row?.accountId ? await readKimiUsage(ctx.db, row.accountId) : { supported: false },
-      };
-    }
-    const refresh = payload.refresh_if_generation;
-    if (refresh !== undefined && (!Number.isSafeInteger(refresh) || Number(refresh) < 0))
-      throw new ValidationError('refresh_if_generation must be a non-negative integer', {
-        param: 'refresh_if_generation',
-      });
-    const snapshot = await createKimiAuthOwner({
-      db: ctx.db,
-      keyring: ctx.keyring,
-      runner: createRunnerClient({ env: ctx.env }),
-    }).ensureFresh({
-      accountId: accountIdFrom(payload.account_id),
-      sourceHostId: host.id,
-      sessionId: typeof payload.session_id === 'string' ? payload.session_id : undefined,
-      refreshIfGeneration: refresh === undefined ? undefined : Number(refresh),
-    });
-    projectVersions.invalidate();
-    const base = await buildRetrieveBaseResponse(ctx, host, payload, engine, projectVersions, snapshot.row.accountId ?? undefined);
-    await touchHostAuthState(ctx.db, host.id, snapshot.row.id, snapshot.digest, engine);
-    await touchHostAuthFields(ctx.db, host.id, snapshot.last_refresh, snapshot.digest, engine);
-    return {
-      ...base,
-      account_pool: true,
-      account_id: snapshot.row.accountId,
-      canonical_digest: snapshot.digest,
-      canonical_last_refresh: snapshot.last_refresh,
-      canonical_generation: snapshot.canonical_generation,
-      access_token_digest: snapshot.access_token_digest, expires_at: snapshot.expires_at,
-      verification_state: 'verified',
-      refresh_state: snapshot.refresh_state,
-      status: extractDigest(payload, false) === snapshot.digest ? 'valid' : 'outdated',
-      auth: snapshot.auth,
-      usage: await readKimiUsage(ctx.db, snapshot.row.accountId!),
-    };
-  }
+  if (engine === ENGINE_GROK || engine === ENGINE_KIMI)
+    return await retrieveProjection(ctx, host, payload, engine, runnerValidation, projectVersions);
   const providedDigest = extractDigest(payload, false);
   const incomingLast =
     typeof payload.last_refresh === 'string' && payload.last_refresh.trim() !== ''
@@ -338,4 +222,85 @@ export function compareOptionalAuthStamps(a: string | null, b: string | null): n
   if (!a) return b ? -1 : 0;
   if (!b) return 1;
   return compareRfc3339(a, b) ?? -1;
+}
+
+/**
+ * Grok and Kimi retrieve: the server is the single refresher, so a host gets
+ * the access-only projection of its account instead of the canonical head.
+ * The two engines differ only in their auth owner, the projection metadata
+ * and the usage block; the rest of the answer is shared.
+ */
+async function retrieveProjection(
+  ctx: RouteContext,
+  host: Host,
+  payload: Record<string, unknown>,
+  engine: typeof ENGINE_GROK | typeof ENGINE_KIMI,
+  runnerValidation: ReturnType<typeof createRunnerValidationService>,
+  projectVersions: RequestVersionProjector,
+): Promise<Record<string, unknown>> {
+  const kimi = engine === ENGINE_KIMI;
+  if (payload.metadata_only === true) {
+    // Startup must reach account selection even when the old/default head
+    // needs login. Doctor must never spend a rotating refresh credential.
+    const row = await runnerValidation.resolveCanonicalPayload(engine, accountIdFrom(payload.account_id));
+    const snapshot = row ? runnerValidation.validateCanonicalPayload(row) : null;
+    const base = await buildRetrieveBaseResponse(ctx, host, payload, engine, projectVersions, row?.accountId ?? accountIdFrom(payload.account_id));
+    return {
+      ...base,
+      account_pool: true,
+      metadata_only: true,
+      status: snapshot ? 'available' : 'missing',
+      verification_state: row?.verificationState ?? 'unknown',
+      canonical_generation: row?.generation ?? null,
+      canonical_last_refresh: snapshot?.last_refresh ?? null,
+      ...(snapshot ? (kimi ? kimiProjectionMetadata(snapshot.auth) : grokProjectionMetadata(snapshot.auth)) : {}),
+      // status/verification_state describe one head; a launch leases from the
+      // pool, so status also needs to know whether any account is leasable.
+      pool_verified_accounts: await new ProviderAccountsService(ctx.db, ctx.keyring).countLeasable(engine),
+      usage: kimi && row?.accountId ? await readKimiUsage(ctx.db, row.accountId) : { supported: false },
+    };
+  }
+  const refresh = payload.refresh_if_generation;
+  if (refresh !== undefined && (!Number.isSafeInteger(refresh) || Number(refresh) < 0))
+    throw new ValidationError('refresh_if_generation must be a non-negative integer', {
+      param: 'refresh_if_generation',
+    });
+  const snapshot = await (kimi ? createKimiAuthOwner : createGrokAuthOwner)({
+    db: ctx.db,
+    keyring: ctx.keyring,
+    runner: createRunnerClient({ env: ctx.env }),
+  }).ensureFresh({
+    accountId: accountIdFrom(payload.account_id),
+    sourceHostId: host.id,
+    sessionId: typeof payload.session_id === 'string' ? payload.session_id : undefined,
+    refreshIfGeneration: refresh === undefined ? undefined : Number(refresh),
+  });
+  projectVersions.invalidate();
+  const base = await buildRetrieveBaseResponse(ctx, host, payload, engine, projectVersions, snapshot.row.accountId ?? undefined);
+  await touchHostAuthState(ctx.db, host.id, snapshot.row.id, snapshot.digest, engine);
+  await touchHostAuthFields(ctx.db, host.id, snapshot.last_refresh, snapshot.digest, engine);
+  return {
+    ...base,
+    account_pool: true,
+    account_id: snapshot.row.accountId,
+    canonical_digest: snapshot.digest,
+    canonical_last_refresh: snapshot.last_refresh,
+    canonical_generation: snapshot.canonical_generation,
+    ...(kimi
+      ? { access_token_digest: snapshot.access_token_digest, expires_at: snapshot.expires_at }
+      : grokProjectionMetadata(snapshot.auth)),
+    verification_state: 'verified',
+    refresh_state: snapshot.refresh_state,
+    status: extractDigest(payload, false) === snapshot.digest ? 'valid' : 'outdated',
+    auth: snapshot.auth,
+    usage: kimi
+      ? await readKimiUsage(ctx.db, snapshot.row.accountId!)
+      : {
+          supported: false,
+          short_used_percent: null,
+          short_resets_at: null,
+          weekly_used_percent: null,
+          weekly_resets_at: null,
+        },
+  };
 }
