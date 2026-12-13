@@ -221,13 +221,25 @@ func updateHost(ctx context.Context, args []string, w io.Writer, caps ui.Caps, d
 					worst = 1
 				} else {
 					row.SetVersion(Version + " → " + wrapper.TargetVersion)
-					err := protectHostUpdate(wrapperCtx, engines, deps)
-					exe := ""
-					if err == nil {
-						exe, err = deps.installWrapper(wrapperCtx, seed.cfg, wrapper)
-					}
-					if err == nil {
-						err = protectHostUpdate(wrapperCtx, engines, deps)
+					exe, err := coreupdate.Transaction{
+						// installWrapper resolves the offer against the signed
+						// config itself (selfupdate.Install), so tests can
+						// replace resolution and install together.
+						Resolve: coreupdate.Resolved(seed.cfg),
+						Protect: func(ctx context.Context) error { return protectHostUpdate(ctx, engines, deps) },
+						Install: func(ctx context.Context, cfg *config.Config) (string, error) {
+							return deps.installWrapper(ctx, cfg, wrapper)
+						},
+						Reexec: func(exe string) error {
+							row.Finish(ui.ToneOK, Version+" → "+wrapper.TargetVersion, "updated · restarting")
+							return deps.reexec(exe, wrapper.TargetVersion, args)
+						},
+					}.Run(wrapperCtx)
+					var continuation *coreupdate.ReexecError
+					if errors.As(err, &continuation) {
+						fmt.Fprintln(w, "cxx update: wrapper installed; continuation failed:", continuation.Err)
+						skipUpdateEngines(w, caps, engines, "wrapper continuation failed")
+						return 1
 					}
 					if err != nil {
 						reason := operatorerror.Summary(err, "cxx")
@@ -240,12 +252,6 @@ func updateHost(ctx context.Context, args []string, w io.Writer, caps ui.Caps, d
 						// Do not sync away unconfirmed native credentials or run
 						// installers with old code after a failed wrapper handoff.
 						skipUpdateEngines(w, caps, engines, "wrapper update failed")
-						return 1
-					}
-					row.Finish(ui.ToneOK, Version+" → "+wrapper.TargetVersion, "updated · restarting")
-					if err := deps.reexec(exe, wrapper.TargetVersion, args); err != nil {
-						fmt.Fprintln(w, "cxx update: wrapper installed; continuation failed:", err)
-						skipUpdateEngines(w, caps, engines, "wrapper continuation failed")
 						return 1
 					}
 					return 0 // successful exec never returns
