@@ -5,7 +5,7 @@ import type { Env } from '../../../src/env.js';
 import { ExternalBridge } from '../../../src/services/external-clients/bridge.js';
 import { ExternalClientsService } from '../../../src/services/external-clients/index.js';
 import { stopSessionActivity, trackSessionActivity } from '../../../src/control-plane/state/owner-liveness.js';
-import { clearExternalRoomIndex } from '../../../src/services/external-clients/room-index.js';
+import { clearExternalRoomIndex, externalProjectScopeKey } from '../../../src/services/external-clients/room-index.js';
 import { memoryOwner, persisted } from '../../helpers/memory-owner.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 
@@ -23,7 +23,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function harness() {
+function harness(view: string | null = null) {
   const memory = memoryOwner({
     hosts: [{
       id: 7, fqdn: 'external.internal', apiKey: 'external-key', apiKeyHash: 'a'.repeat(64), status: 'active',
@@ -34,7 +34,7 @@ function harness() {
       id: CLIENT, name: 'Quiet', nameKey: 'quiet', description: '', trust: 'trusted', enabled: 1,
       keyHash: 'b'.repeat(64), keyPrefix: 'cxe_test', bridgeSecret: 'c'.repeat(64), sessionId: null, addressId: null,
       lastPollAt: null, createdByAdminId: null, createdAt: '2026-12-13T09:00:00Z', updatedAt: '2026-12-13T09:00:00Z',
-      disabledAt: null, projectRepositoryKey: null,
+      disabledAt: null, projectRepositoryKey: view,
     }],
   });
   open.push(memory.close);
@@ -94,5 +94,59 @@ describe('external bridge on an idle client', () => {
     await bridge.poll(client(), 0);
     expect(pollWrites()).toBe(2);
     expect((await admin.list())[0]!.last_poll_at).toBe(iso(start + 10 * 60_000));
+  });
+});
+
+/**
+ * Holds the first `external_clients` read of a re-registration until `release`, so an
+ * admin change can land between that read and the room-index write. The fake takes its
+ * rows when `from()` is called, so the held read returns the row as it was before.
+ */
+function holdFirstClientRead(fake: ReturnType<typeof harness>['fake']) {
+  let release!: () => void, reached!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const read = new Promise<void>((resolve) => (reached = resolve));
+  const select = fake.select.bind(fake);
+  let held = false;
+  fake.select = (fields?: unknown) => {
+    const query = select(fields) as { from(table: unknown): unknown };
+    return {
+      ...query,
+      from(table: unknown) {
+        const rows = query.from(table);
+        if (held || table !== schema.externalClients) return rows;
+        held = true;
+        const chain = rows as { where(w: unknown): { limit(n: number): Promise<unknown> } };
+        return {
+          where: (w: unknown) => ({
+            limit: async (n: number) => {
+              const result = await chain.where(w).limit(n);
+              reached();
+              await gate;
+              return result;
+            },
+          }),
+        };
+      },
+    };
+  };
+  return { read, release };
+}
+
+describe('external bridge against admin changes during registration', () => {
+  it('a client deleted during its re-registration does not come back into the room index', async () => {
+    const { db, fake, client, owner } = harness('example.org/acme/tower');
+    const env = { AGENT_PORTAL_BRIDGE_TTL_SECONDS: 900, AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS: 45 } as Env;
+    const service = new ExternalClientsService(db, env, testKeyring());
+    const row = client();
+    const { read, release } = holdFirstClientRead(fake);
+    const registering = service.bridge.ensure(row).catch((error: unknown) => error);
+    await read;
+    await service.remove(row.id);
+    release();
+    const result = await registering;
+    const addressId = (result as { addressId?: string }).addressId;
+    expect(addressId).toBeTruthy();
+    expect(externalProjectScopeKey(owner.state.snapshot(), addressId!)).toBeNull();
   });
 });

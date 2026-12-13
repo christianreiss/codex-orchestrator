@@ -155,12 +155,16 @@ export class ExternalBridge {
     this.rowEpoch.set(clientId, (this.rowEpoch.get(clientId) ?? 0) + 1);
   }
 
-  /** The client is gone: its in-memory poll time and write bookkeeping go with it. */
+  /**
+   * The client is gone: its in-memory poll time and write bookkeeping go with it.
+   * Its row epoch is bumped, never dropped: a registration that read the row before
+   * the delete must still see a change and re-read, or it would re-seat the client.
+   */
   forgetPolls(clientId: string): void {
     pollTimes(this.db).delete(clientId);
     this.touched.delete(clientId);
     this.unsaved.delete(clientId);
-    this.rowEpoch.delete(clientId);
+    this.rowEpoch.set(clientId, (this.rowEpoch.get(clientId) ?? 0) + 1);
   }
 
   /** Store the poll times still held in memory; called when the server shuts down. */
