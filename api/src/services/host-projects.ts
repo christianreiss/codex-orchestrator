@@ -329,7 +329,7 @@ export class HostProjectsService {
           ctx,
           { slug, about, roster },
           host.id,
-          () => new ConflictError('Project already exists'),
+          () => new ConflictError('Project already exists', 'project_slug_taken'),
         );
         ctx.write(async (tx) =>
           persistAuditLog(tx, {

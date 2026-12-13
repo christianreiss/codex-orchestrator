@@ -145,6 +145,9 @@ const SCENARIOS: Scenario[] = [
   { name: 'project: slug with a space', ...create({ slug: 'a b' }), expected: invalid('slug') },
   { name: 'project: object slug', ...create({ slug: { s: 1 } }), expected: invalid('slug') },
   { name: 'project: about array', ...create({ slug: 'p2', about: ['x'] }), expected: invalid('about') },
+  // The messages differ (`Project already exists` over MCP, `slug already exists` in
+  // the console); the code is what callers branch on.
+  { name: 'project: slug taken', ...create({ slug: 'demo' }), expected: { rejected: '(none)', status: 409, code: 'project_slug_taken' } },
   { name: 'about: replaced', ...about({ purpose: ' x ', n: 2 }), expected: { accepted: { purpose: 'x', n: 2 } } },
   { name: 'about: string', ...about('text'), expected: invalid('about') },
   { name: 'roster: trimmed', ...roster('  # Team  '), expected: { accepted: '# Team' } },
