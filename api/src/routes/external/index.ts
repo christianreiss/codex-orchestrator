@@ -93,6 +93,8 @@ export async function registerExternalClientRoutes(app: FastifyInstance, ctx: Ro
   const service = new ExternalClientsService(ctx.db, ctx.env, ctx.keyring);
   const events = new AdminEventsService(ctx.db);
   const windows = new Map<string, { start: number; count: number }>();
+  // The live poll times are stored every few minutes only; keep the newest across a restart.
+  app.addHook('preClose', () => service.bridge.flushPolls().catch((err) => app.log.warn({ err }, 'external poll flush failed')));
 
   function fail(reply: FastifyReply, error: unknown): FastifyReply {
     let status = 500;

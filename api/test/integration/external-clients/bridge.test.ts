@@ -1,6 +1,6 @@
 import { protectOwnerReadHandle, scopedDatabase } from '../../../src/db/fresh-read.js';
 import { randomUUID } from 'node:crypto';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { eq } from 'drizzle-orm';
 import { getTestDb } from '../../helpers/test-db.js';
@@ -18,6 +18,7 @@ import { bindOwnerRuntime, mutateOwnerState, type OwnerRuntime } from '../../../
 import { registerOwnedMessagingSession } from '../../../src/control-plane/state/session-registration.js';
 import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
 import { ExternalClientsService } from '../../../src/services/external-clients/index.js';
+import { liveLastPoll } from '../../../src/services/external-clients/bridge.js';
 import { ensureExternalHost } from '../../../src/ops/ensure-external-host.js';
 import { sha256Hex } from '../../../src/security/hash.js';
 
@@ -283,7 +284,33 @@ describe.skipIf(!handle)('external clients over the owned messaging bus', () => 
       expect(store.snapshot().addresses.get(row.addressId!)?.launchName).toBe(`Jessica ${suffix}`);
       const rotated = await service.rotateKey(client.id);
       await expect(service.authenticate(created.key)).rejects.toMatchObject({ code: 'key_invalid' });
-      expect((await service.authenticate(rotated.key)).id).toBe(client.id);
+      const current = await service.authenticate(rotated.key);
+      expect(current.id).toBe(client.id);
+
+      // A 30 s re-registration reads the client row once; an admin change in between reads it again.
+      service.bridge.forget(client.id);
+      const selects = vi.spyOn(guarded, 'select');
+      await service.bridge.heartbeat(current);
+      expect(selects).toHaveBeenCalledTimes(1);
+      selects.mockClear();
+      service.bridge.forget(client.id);
+      const ensuring = service.bridge.ensure(current);
+      await new Promise((resolve) => setImmediate(resolve)); // the registration is under way
+      service.bridge.forget(client.id);
+      await ensuring;
+      expect(selects).toHaveBeenCalledTimes(2);
+      selects.mockRestore();
+
+      // Poll times held in memory are stored on shutdown and dropped with a deleted client.
+      await service.bridge.heartbeat(current);
+      const live = liveLastPoll(guarded, client.id, null)!;
+      const stored = async () =>
+        (await handle!.db.select().from(schema.externalClients).where(eq(schema.externalClients.id, client.id)))[0]!.lastPollAt;
+      await handle!.db.update(schema.externalClients).set({ lastPollAt: '2000-01-01T00:00:00Z' }).where(eq(schema.externalClients.id, client.id));
+      await service.bridge.flushPolls();
+      expect(await stored()).toBe(live);
+      await service.remove(client.id);
+      expect(liveLastPoll(guarded, client.id, null)).toBeNull();
     } finally {
       await close?.();
       for (const id of clientIds) await handle!.db.delete(schema.externalClients).where(eq(schema.externalClients.id, id));

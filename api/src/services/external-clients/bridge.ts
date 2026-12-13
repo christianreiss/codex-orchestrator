@@ -122,6 +122,10 @@ export class ExternalBridge {
 
   private readonly ensuring = new Map<string, Promise<unknown>>();
   private readonly touched = new Map<string, number>();
+  /** Clients whose newest poll time lives in memory only; written on shutdown. */
+  private readonly unsaved = new Set<string>();
+  /** Bumped when an admin change makes a client row stale (`forget`, `drop`). */
+  private readonly rowEpoch = new Map<string, number>();
   private readonly cache = new Map<string, { at: number; value: Virtual }>();
 
   /**
@@ -148,9 +152,32 @@ export class ExternalBridge {
   /** Forget the cached session binding, e.g. after the client row changed. */
   forget(clientId: string): void {
     this.cache.delete(clientId);
+    this.rowEpoch.set(clientId, (this.rowEpoch.get(clientId) ?? 0) + 1);
+  }
+
+  /** The client is gone: its in-memory poll time and write bookkeeping go with it. */
+  forgetPolls(clientId: string): void {
+    pollTimes(this.db).delete(clientId);
+    this.touched.delete(clientId);
+    this.unsaved.delete(clientId);
+    this.rowEpoch.delete(clientId);
+  }
+
+  /** Store the poll times still held in memory; called when the server shuts down. */
+  async flushPolls(): Promise<void> {
+    const times = pollTimes(this.db);
+    for (const id of [...this.unsaved]) {
+      const at = times.get(id);
+      this.unsaved.delete(id);
+      if (!at) continue;
+      await writeExternalClients(this.db, 'external_client.touch', { id }, (tx) =>
+        tx.update(externalClients).set({ lastPollAt: at }).where(eq(externalClients.id, id)),
+      );
+    }
   }
 
   private async ensureLocked(given: ExternalClient): Promise<Virtual> {
+    const epoch = this.rowEpoch.get(given.id) ?? 0;
     const [stored] = await this.db.select().from(externalClients).where(eq(externalClients.id, given.id)).limit(1);
     const client = stored ?? given;
     // A disable racing an in-flight call must not re-take the name it just released.
@@ -200,8 +227,13 @@ export class ExternalBridge {
           .where(eq(externalClients.id, client.id)),
       );
     }
-    // Re-read: a disable or cleared project view during registration must not be re-seated.
-    const [current] = await this.db.select().from(externalClients).where(eq(externalClients.id, client.id)).limit(1);
+    // A disable or cleared project view during registration must not be re-seated. Admin changes
+    // go through the service, which calls `forget`/`drop`: re-read only when one did, so the
+    // common 30 s re-registration reads the row once.
+    const changed = (this.rowEpoch.get(client.id) ?? 0) !== epoch;
+    const [current] = changed
+      ? await this.db.select().from(externalClients).where(eq(externalClients.id, client.id)).limit(1)
+      : [client];
     setExternalRoomEntry(current ? { ...current, addressId: address.id } : null, client.id);
     const snapshot = runtime.state.snapshot();
     const instanceId = snapshot.table('agentNativeControls').get(sessionId)?.instanceId ?? randomUUID();
@@ -270,8 +302,12 @@ export class ExternalBridge {
     pollTimes(this.db).set(client.id, at);
     // Each write is an owner command; memory serves the live time in between.
     const last = this.touched.get(client.id) ?? 0;
-    if (Date.now() - last < TOUCH_INTERVAL_MS) return;
+    if (Date.now() - last < TOUCH_INTERVAL_MS) {
+      this.unsaved.add(client.id);
+      return;
+    }
     this.touched.set(client.id, Date.now());
+    this.unsaved.delete(client.id);
     await writeExternalClients(this.db, 'external_client.touch', { id: client.id }, (tx) =>
       tx.update(externalClients).set({ lastPollAt: at }).where(eq(externalClients.id, client.id)),
     );
@@ -675,6 +711,7 @@ export class ExternalBridge {
   /** Server-side end of the client's presence (disable/rotate/delete). */
   drop(clientId: string): void {
     this.cache.delete(clientId);
+    this.rowEpoch.set(clientId, (this.rowEpoch.get(clientId) ?? 0) + 1);
     const entry = this.presence.get(clientId);
     if (!entry) return;
     this.presence.delete(clientId);
