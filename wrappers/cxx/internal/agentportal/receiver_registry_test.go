@@ -11,8 +11,15 @@ func TestLocalReceiversDropsSessionsThatWereKilled(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	// Unix socket paths are limited to about 100 bytes; t.TempDir() grows with
+	// the test name and TMPDIR, so the sockets get their own short directory.
+	sockets, err := os.MkdirTemp("/tmp", "rr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockets) })
 	listen := func(name string) (*net.UnixListener, string) {
-		socket := filepath.Join(home, name)
+		socket := filepath.Join(sockets, name)
 		listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
 		if err != nil {
 			t.Fatal(err)
@@ -25,7 +32,7 @@ func TestLocalReceiversDropsSessionsThatWereKilled(t *testing.T) {
 	dead.SetUnlinkOnClose(false) // what a killed broker leaves behind
 	dead.Close()
 	entries := map[string]string{}
-	for session, socket := range map[string]string{"live": liveSocket, "dead": deadSocket, "removed": filepath.Join(home, "gone.sock")} {
+	for session, socket := range map[string]string{"live": liveSocket, "dead": deadSocket, "removed": filepath.Join(sockets, "gone.sock")} {
 		path, err := LocalReceiver{SessionID: session, Socket: socket, Engine: "codex"}.register()
 		if err != nil {
 			t.Fatal(err)
