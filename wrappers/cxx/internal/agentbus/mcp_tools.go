@@ -39,7 +39,6 @@ func accountToolsSupported() bool {
 }
 
 func callMCPTool(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
-	var out map[string]any
 	if channelState != nil {
 		if err := channelState.restoreReboot(ctx); err != nil {
 			return nil, err
@@ -63,431 +62,650 @@ func callMCPTool(ctx context.Context, client *sessionClient, channelState *chann
 			}
 		}
 	}
-	switch name {
-	case "quota_get":
-		var out map[string]any
-		err := client.post(ctx, "quota/get", args, &out)
+	entry, ok := mcpTools[name]
+	if !ok {
+		return nil, fmt.Errorf("unknown agent tool %q", name)
+	}
+	out, err := entry.handler(ctx, client, channelState, name, args)
+	if err != nil && entry.notSentSafe {
 		// A read refused before dispatch (API restart, deploy) is transient:
 		// say so, with the outage fields, instead of a bare upstream error.
 		if refused, ok := notSentFailure(err, ""); ok {
 			return nil, refused
 		}
-		return out, err
-	case "account_status", "account_switch":
-		if !accountToolsSupported() {
-			return nil, errors.New(name + " is not available for this engine")
+	}
+	return out, err
+}
+
+// mcpToolEntry is one row of the tool table. The catalogue (mcp_catalog.go)
+// owns the name and input schema; a test keeps both in step.
+//
+// notSentSafe marks a read whose refusal before dispatch is reported as
+// "not sent, retry shortly" (notSentFailure). Tools whose handlers classify
+// their own outcome (claim acquire, publish, send) do their own mapping.
+type mcpToolEntry struct {
+	handler     func(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error)
+	notSentSafe bool
+}
+
+var mcpTools = map[string]mcpToolEntry{
+	"quota_get":                   {handler: toolQuotaGet, notSentSafe: true},
+	"account_status":              {handler: toolAccountStatus},
+	"account_switch":              {handler: toolAccountStatus},
+	"watchdog_get":                {handler: toolWatchdogGet},
+	"watchdog_enable":             {handler: toolWatchdogGet},
+	"watchdog_disable":            {handler: toolWatchdogGet},
+	"watchdog_finish":             {handler: toolWatchdogGet},
+	"advisor_ask":                 {handler: toolAdvisorAsk},
+	"advisor_close":               {handler: toolAdvisorAsk},
+	"advisor_status":              {handler: toolAdvisorAsk},
+	"host_insecure_enable":        {handler: toolHostInsecureEnable},
+	"agent_spawn":                 {handler: toolHostInsecureEnable},
+	"agent_spawn_status":          {handler: toolHostInsecureEnable},
+	"agent_stop":                  {handler: toolHostInsecureEnable},
+	"agent_reboot":                {handler: toolAgentReboot},
+	"agent_reboot_status":         {handler: toolAgentRebootStatus},
+	"agent_portal_say":            {handler: toolAgentPortalSay},
+	"agent_portal_ask":            {handler: toolAgentPortalSay},
+	"agent_portal_resolve":        {handler: toolAgentPortalSay},
+	"agent_attachment_upload":     {handler: toolAgentPortalSay},
+	"agent_attachment_get":        {handler: toolAgentPortalSay},
+	"agent_git_remote":            {handler: toolAgentGitRemote},
+	"agent_chat_list":             {handler: toolAgentGitRemote},
+	"agent_chat_read":             {handler: toolAgentGitRemote},
+	"agent_chat_send":             {handler: toolAgentGitRemote},
+	"agent_context_get":           {handler: toolAgentGitRemote},
+	"agent_context_update":        {handler: toolAgentGitRemote},
+	"agent_room_list":             {handler: toolAgentGitRemote},
+	"agent_room_read":             {handler: toolAgentGitRemote},
+	"agent_room_send":             {handler: toolAgentGitRemote},
+	"resource_claim_acquire":      {handler: toolAgentGitRemote},
+	"resource_claim_status":       {handler: toolAgentGitRemote},
+	"resource_claim_release":      {handler: toolAgentGitRemote},
+	"agent_workflow_create":       {handler: toolAgentWorkflowCreate},
+	"agent_workflow_revise":       {handler: toolAgentWorkflowCreate},
+	"agent_workflow_archive":      {handler: toolAgentWorkflowCreate},
+	"agent_workflow_run_create":   {handler: toolAgentWorkflowCreate},
+	"agent_workflow_run_control":  {handler: toolAgentWorkflowCreate},
+	"agent_workflow_run_current":  {handler: toolAgentWorkflowCreate},
+	"agent_workflow_invite":       {handler: toolAgentWorkflowCreate},
+	"agent_workflow_membership":   {handler: toolAgentWorkflowCreate},
+	"agent_workflow_task_claim":   {handler: toolAgentWorkflowCreate},
+	"agent_workflow_task_update":  {handler: toolAgentWorkflowCreate},
+	"agent_workflow_run_note":     {handler: toolAgentWorkflowCreate},
+	"agent_workflow_run_finish":   {handler: toolAgentWorkflowCreate},
+	"agent_workflow_run_evaluate": {handler: toolAgentWorkflowCreate},
+	"agent_work_state":            {handler: toolAgentWorkState},
+	"agent_self":                  {handler: toolAgentSelf},
+	"agent_translate":             {handler: toolAgentTranslate},
+	"agent_session_name":          {handler: toolAgentSessionName},
+	"agent_receiver_status":       {handler: toolAgentReceiverStatus},
+	"agent_receiver_reply":        {handler: toolAgentReceiverReply},
+	"agent_list":                  {handler: toolAgentList, notSentSafe: true},
+	"agent_group_list":            {handler: toolAgentGroupList},
+	"agent_group_create":          {handler: toolAgentGroupList},
+	"agent_group_members":         {handler: toolAgentGroupList},
+	"agent_group_delete":          {handler: toolAgentGroupList},
+	"agent_subscribe":             {handler: toolAgentGroupList},
+	"agent_unsubscribe":           {handler: toolAgentGroupList},
+	"agent_subscriptions":         {handler: toolAgentGroupList},
+	"agent_publish":               {handler: toolAgentGroupList},
+	"agent_send":                  {handler: toolAgentSend},
+	"agent_request":               {handler: toolAgentSend},
+	"agent_wait":                  {handler: toolAgentWait},
+	"agent_task_result":           {handler: toolAgentTaskResult},
+	"agent_reply":                 {handler: toolAgentReply},
+	"agent_digest_get":            {handler: toolAgentDigestGet},
+	"agent_message_get":           {handler: toolAgentMessageGet},
+	"agent_cancel":                {handler: toolAgentCancel},
+	"agent_accept":                {handler: toolAgentAccept},
+	"agent_listen":                {handler: toolAgentListen},
+	"agent_conf_open":             {handler: toolAgentConfOpen},
+	"agent_conf_invite":           {handler: toolAgentConfInvite},
+	"agent_conf_join":             {handler: toolAgentConfJoin},
+	"agent_conf_roster":           {handler: toolAgentConfRoster},
+	"agent_conf_list":             {handler: toolAgentConfList},
+	"agent_conf_say":              {handler: toolAgentConfSay},
+	"agent_conf_dispatch":         {handler: toolAgentConfDispatch},
+	"agent_conf_adjourn":          {handler: toolAgentConfAdjourn},
+}
+
+// toolQuotaGet serves quota_get.
+func toolQuotaGet(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	err := client.post(ctx, "quota/get", args, &out)
+	return out, err
+}
+
+// toolAccountStatus serves account_status, account_switch.
+func toolAccountStatus(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	if !accountToolsSupported() {
+		return nil, errors.New(name + " is not available for this engine")
+	}
+	err := client.post(ctx, "provider-account/"+strings.TrimPrefix(name, "account_"), args, &out)
+	return out, err
+}
+
+// toolWatchdogGet serves watchdog_get, watchdog_enable, watchdog_disable, watchdog_finish.
+func toolWatchdogGet(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	err := client.post(ctx, "watchdog/"+strings.TrimPrefix(name, "watchdog_"), args, &out)
+	return out, err
+}
+
+// toolAdvisorAsk serves advisor_ask, advisor_close, advisor_status.
+func toolAdvisorAsk(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	err := client.post(ctx, "advisor/"+strings.TrimPrefix(name, "advisor_"), args, &out)
+	return out, err
+}
+
+// toolHostInsecureEnable serves host_insecure_enable, agent_spawn, agent_spawn_status, agent_stop.
+func toolHostInsecureEnable(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	suffix := map[string]string{"host_insecure_enable": "insecure-enable", "agent_spawn": "spawn", "agent_spawn_status": "spawn-status", "agent_stop": "stop"}[name]
+	err := client.post(ctx, suffix, args, &out)
+	return out, err
+}
+
+// toolAgentReboot serves agent_reboot.
+func toolAgentReboot(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	return requestRebootAdapter(ctx, client, args, io.Discard)
+}
+
+// toolAgentRebootStatus serves agent_reboot_status.
+func toolAgentRebootStatus(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	err := client.post(ctx, "reboot/status", args, &out)
+	return out, err
+}
+
+// toolAgentPortalSay serves agent_portal_say, agent_portal_ask, agent_portal_resolve, agent_attachment_upload, agent_attachment_get.
+func toolAgentPortalSay(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	return callChatTool(ctx, client, name, args)
+}
+
+// toolAgentGitRemote serves agent_git_remote, agent_chat_list, agent_chat_read, agent_chat_send, agent_context_get, agent_context_update, agent_room_list, agent_room_read, agent_room_send, resource_claim_acquire, resource_claim_status, resource_claim_release.
+func toolAgentGitRemote(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	return callCoordinationTool(ctx, client, name, args)
+}
+
+// toolAgentWorkflowCreate serves agent_workflow_create, agent_workflow_revise, agent_workflow_archive, agent_workflow_run_create, agent_workflow_run_control, agent_workflow_run_current, agent_workflow_invite, agent_workflow_membership, agent_workflow_task_claim, agent_workflow_task_update, agent_workflow_run_note, agent_workflow_run_finish, agent_workflow_run_evaluate.
+func toolAgentWorkflowCreate(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	return callWorkflowTool(ctx, client, name, args)
+}
+
+// toolAgentWorkState serves agent_work_state.
+func toolAgentWorkState(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	err := client.post(ctx, "work-state", args, &out)
+	return out, err
+}
+
+// toolAgentSelf serves agent_self.
+func toolAgentSelf(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	if err := client.post(ctx, "self", map[string]any{}, &out); err != nil {
+		return nil, err
+	}
+	if stringArg(out, "engine") == "codex" {
+		out["session_model"] = observeCodexSessionModel(ctx, os.Getenv("CXX_CODEX_SOCKET"), stringArg(out, "native_session_id"))
+	}
+	return out, nil
+}
+
+// toolAgentTranslate serves agent_translate.
+func toolAgentTranslate(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	if err := client.post(ctx, "translate", map[string]any{"value": stringArg(args, "value")}, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// toolAgentSessionName serves agent_session_name.
+func toolAgentSessionName(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	return assignSessionName(ctx, client, args)
+}
+
+// toolAgentReceiverStatus serves agent_receiver_status.
+func toolAgentReceiverStatus(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	if channelState == nil || channelState.receiver == nil {
+		return nil, errors.New("automatic receiver unavailable")
+	}
+	return channelState.receiver.reportStatus(ctx, args)
+}
+
+// toolAgentReceiverReply serves agent_receiver_reply.
+func toolAgentReceiverReply(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	if channelState.receiver == nil {
+		return nil, errors.New("automatic receiver unavailable")
+	}
+	return channelState.receiver.reply(ctx, args)
+}
+
+// toolAgentList serves agent_list.
+func toolAgentList(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	body := map[string]any{"include_offline": !boolArg(args, "online")}
+	if value := stringArg(args, "engine"); value != "" {
+		body["engine"] = value
+	}
+	copyOptional(args, body, "scope", "name", "fqdn", "limit", "offset")
+	return client.listPeers(ctx, body)
+}
+
+// toolAgentGroupList serves agent_group_list, agent_group_create, agent_group_members, agent_group_delete, agent_subscribe, agent_unsubscribe, agent_subscriptions, agent_publish.
+func toolAgentGroupList(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	return callPublicationTool(ctx, client, name, args)
+}
+
+// toolAgentSend serves agent_send, agent_request.
+func toolAgentSend(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	to, content := stringArg(args, "to"), stringArg(args, "content")
+	if to == "" || strings.TrimSpace(content) == "" {
+		return nil, errors.New("to and content are required")
+	}
+	if ttl, present := args["ttl_seconds"]; present && ttl != nil {
+		seconds := intArg(args, "ttl_seconds", -1)
+		if seconds < 60 || seconds > 604800 {
+			return nil, errors.New("ttl_seconds must be between 60 and 604800")
 		}
-		err := client.post(ctx, "provider-account/"+strings.TrimPrefix(name, "account_"), args, &out)
-		return out, err
-	case "watchdog_get", "watchdog_enable", "watchdog_disable", "watchdog_finish":
-		var out map[string]any
-		err := client.post(ctx, "watchdog/"+strings.TrimPrefix(name, "watchdog_"), args, &out)
-		return out, err
-	case "advisor_ask", "advisor_close", "advisor_status":
-		err := client.post(ctx, "advisor/"+strings.TrimPrefix(name, "advisor_"), args, &out)
-		return out, err
-	case "host_insecure_enable", "agent_spawn", "agent_spawn_status", "agent_stop":
-		suffix := map[string]string{"host_insecure_enable": "insecure-enable", "agent_spawn": "spawn", "agent_spawn_status": "spawn-status", "agent_stop": "stop"}[name]
-		err := client.post(ctx, suffix, args, &out)
-		return out, err
-	case "agent_reboot":
-		return requestRebootAdapter(ctx, client, args, io.Discard)
-	case "agent_reboot_status":
-		err := client.post(ctx, "reboot/status", args, &out)
-		return out, err
-	case "agent_portal_say", "agent_portal_ask", "agent_portal_resolve", "agent_attachment_upload", "agent_attachment_get":
-		return callChatTool(ctx, client, name, args)
-	case "agent_git_remote", "agent_chat_list", "agent_chat_read", "agent_chat_send", "agent_context_get", "agent_context_update", "agent_room_list", "agent_room_read", "agent_room_send", "resource_claim_acquire", "resource_claim_status", "resource_claim_release":
-		return callCoordinationTool(ctx, client, name, args)
-	case "agent_workflow_create", "agent_workflow_revise", "agent_workflow_archive", "agent_workflow_run_create", "agent_workflow_run_control", "agent_workflow_run_current", "agent_workflow_invite", "agent_workflow_membership", "agent_workflow_task_claim", "agent_workflow_task_update", "agent_workflow_run_note", "agent_workflow_run_finish", "agent_workflow_run_evaluate":
-		return callWorkflowTool(ctx, client, name, args)
-	case "agent_work_state":
-		var out map[string]any
-		err := client.post(ctx, "work-state", args, &out)
-		return out, err
-	case "agent_self":
-		if err := client.post(ctx, "self", map[string]any{}, &out); err != nil {
-			return nil, err
-		}
-		if stringArg(out, "engine") == "codex" {
-			out["session_model"] = observeCodexSessionModel(ctx, os.Getenv("CXX_CODEX_SOCKET"), stringArg(out, "native_session_id"))
-		}
-		return out, nil
-	case "agent_translate":
-		if err := client.post(ctx, "translate", map[string]any{"value": stringArg(args, "value")}, &out); err != nil {
-			return nil, err
-		}
-		return out, nil
-	case "agent_session_name":
-		return assignSessionName(ctx, client, args)
-	case "agent_receiver_status":
-		if channelState == nil || channelState.receiver == nil {
-			return nil, errors.New("automatic receiver unavailable")
-		}
-		return channelState.receiver.reportStatus(ctx, args)
-	case "agent_receiver_reply":
-		if channelState.receiver == nil {
-			return nil, errors.New("automatic receiver unavailable")
-		}
-		return channelState.receiver.reply(ctx, args)
-	case "agent_list":
-		body := map[string]any{"include_offline": !boolArg(args, "online")}
-		if value := stringArg(args, "engine"); value != "" {
-			body["engine"] = value
-		}
-		copyOptional(args, body, "scope", "name", "fqdn", "limit", "offset")
-		out, err := client.listPeers(ctx, body)
-		if refused, ok := notSentFailure(err, ""); ok {
-			return nil, refused
-		}
-		return out, err
-	case "agent_group_list", "agent_group_create", "agent_group_members", "agent_group_delete", "agent_subscribe", "agent_unsubscribe", "agent_subscriptions", "agent_publish":
-		return callPublicationTool(ctx, client, name, args)
-	case "agent_send", "agent_request":
-		to, content := stringArg(args, "to"), stringArg(args, "content")
-		if to == "" || strings.TrimSpace(content) == "" {
-			return nil, errors.New("to and content are required")
-		}
-		if ttl, present := args["ttl_seconds"]; present && ttl != nil {
-			seconds := intArg(args, "ttl_seconds", -1)
-			if seconds < 60 || seconds > 604800 {
-				return nil, errors.New("ttl_seconds must be between 60 and 604800")
-			}
-		}
-		if name == "agent_request" {
-			seconds := intArg(args, "wait_seconds", 25)
-			if seconds < 0 || seconds > 25 {
-				return nil, errors.New("wait_seconds must be between 0 and 25")
-			}
-		}
-		// The tool name is not the wire kind. Trimming "agent_" happened to
-		// produce a valid "request" and an invalid "send", so agent_send has
-		// always failed with a 500 (`invalid_enum_value` on `kind`) while
-		// agent_request worked — which is why the CLI, whose mapping is
-		// correct, was the only send path that ever functioned.
-		clientID := stringArg(args, "client_message_id")
-		if _, present := args["client_message_id"]; present && !publicationUUIDPattern.MatchString(clientID) {
-			return nil, errors.New("client_message_id must be a UUID")
-		}
-		if clientID == "" {
-			clientID = newUUID()
-		}
-		body := map[string]any{"to": to, "content": content, "client_message_id": clientID, "kind": messageKindFor(name)}
-		copyOptional(args, body, "conversation_id", "ttl_seconds")
-		if name == "agent_send" {
-			// Sent unconditionally: an older server's strict schema rejects it as a
-			// validation error (422) instead of silently dropping the forward.
-			copyOptional(args, body, "forward_message_id")
-		}
-		if err := copyDeliveryTiming(args, body, name == "agent_request"); err != nil {
-			return nil, err
-		}
-		defaultCoordinationImmediate(args, body, name == "agent_request")
-		copyQueuePolicy(args, body, channelState)
-		if err := client.post(ctx, "send", body, &out); err != nil || name == "agent_send" {
-			if err != nil {
-				return nil, uncertainSendError(err, "send", clientID)
-			}
-			return out, err
-		}
-		message, _ := out["message"].(map[string]any)
-		conversationID, _ := message["conversation_id"].(string)
-		var waited map[string]any
+	}
+	if name == "agent_request" {
 		seconds := intArg(args, "wait_seconds", 25)
-		err := client.post(ctx, "wait", map[string]any{"conversation_id": conversationID, "after": messageSequence(message), "seconds": seconds}, &waited)
-		result := map[string]any{"sent": out, "result": waited}
+		if seconds < 0 || seconds > 25 {
+			return nil, errors.New("wait_seconds must be between 0 and 25")
+		}
+	}
+	// The tool name is not the wire kind. Trimming "agent_" happened to
+	// produce a valid "request" and an invalid "send", so agent_send has
+	// always failed with a 500 (`invalid_enum_value` on `kind`) while
+	// agent_request worked — which is why the CLI, whose mapping is
+	// correct, was the only send path that ever functioned.
+	clientID := stringArg(args, "client_message_id")
+	if _, present := args["client_message_id"]; present && !publicationUUIDPattern.MatchString(clientID) {
+		return nil, errors.New("client_message_id must be a UUID")
+	}
+	if clientID == "" {
+		clientID = newUUID()
+	}
+	body := map[string]any{"to": to, "content": content, "client_message_id": clientID, "kind": messageKindFor(name)}
+	copyOptional(args, body, "conversation_id", "ttl_seconds")
+	if name == "agent_send" {
+		// Sent unconditionally: an older server's strict schema rejects it as a
+		// validation error (422) instead of silently dropping the forward.
+		copyOptional(args, body, "forward_message_id")
+	}
+	if err := copyDeliveryTiming(args, body, name == "agent_request"); err != nil {
+		return nil, err
+	}
+	defaultCoordinationImmediate(args, body, name == "agent_request")
+	copyQueuePolicy(args, body, channelState)
+	if err := client.post(ctx, "send", body, &out); err != nil || name == "agent_send" {
 		if err != nil {
-			// The send has already committed. An MCP error here would discard its
-			// receipt and invite the model to submit the same work again.
-			result["wait_error"] = err.Error()
-			result["next_action"] = "The request was sent. Use agent_wait with the sent conversation_id; do not resend the work."
+			return nil, uncertainSendError(err, "send", clientID)
 		}
-		return result, nil
-	case "agent_wait":
-		conversationID := stringArg(args, "conversation_id")
-		if conversationID == "" {
-			return nil, errors.New("conversation_id is required")
+		return out, err
+	}
+	message, _ := out["message"].(map[string]any)
+	conversationID, _ := message["conversation_id"].(string)
+	var waited map[string]any
+	seconds := intArg(args, "wait_seconds", 25)
+	err := client.post(ctx, "wait", map[string]any{"conversation_id": conversationID, "after": messageSequence(message), "seconds": seconds}, &waited)
+	result := map[string]any{"sent": out, "result": waited}
+	if err != nil {
+		// The send has already committed. An MCP error here would discard its
+		// receipt and invite the model to submit the same work again.
+		result["wait_error"] = err.Error()
+		result["next_action"] = "The request was sent. Use agent_wait with the sent conversation_id; do not resend the work."
+	}
+	return result, nil
+}
+
+// toolAgentWait serves agent_wait.
+func toolAgentWait(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	conversationID := stringArg(args, "conversation_id")
+	if conversationID == "" {
+		return nil, errors.New("conversation_id is required")
+	}
+	if err := client.post(ctx, "wait", map[string]any{"conversation_id": conversationID, "after": intArg(args, "after", 0), "seconds": intArg(args, "seconds", 25)}, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// toolAgentTaskResult serves agent_task_result.
+func toolAgentTaskResult(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	messageID := stringArg(args, "message_id")
+	pending := channelState.get(messageID)
+	claim, err := resultClaim(args, pending)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := args["task_result"]; !ok {
+		return nil, errors.New("task_result is required")
+	}
+	if pending == nil {
+		if entry, ok := channelState.finishedResult(messageID); ok {
+			return alreadyFinished(messageID, entry, args["task_result"])
 		}
-		if err := client.post(ctx, "wait", map[string]any{"conversation_id": conversationID, "after": intArg(args, "after", 0), "seconds": intArg(args, "seconds", 25)}, &out); err != nil {
+		if claim == "" {
+			// Name the likely states, not only the missing claim: busy peers that
+			// had read a still-queued request gave up on task_result (feedback 1d137cb5).
+			return nil, errors.New("this process does not hold that delivery, so it has no claim to add. Read it with agent_message_get: status queued or leased means it has not been delivered to you yet (your receiver delivers it at your next turn boundary, or accept a queued one now with agent_accept), then report the result; a task_result_status means it is already finished, so send any follow-up to the requester with agent_send in the same conversation. Supply claim_id only with the original claim of a delivery you accepted; never rerun the work")
+		}
+		// A local tracker is not authority to recreate a lease. Let the broker
+		// validate the original explicit claim; never accept or execute work here.
+		if err := client.post(ctx, "deliveries/"+messageID+"/ack", map[string]any{"claim_id": claim, "outcome": "completed", "task_result": args["task_result"]}, &out); err != nil {
 			return nil, err
 		}
+		channelState.rememberFinished(messageID, "agent_task_result", args["task_result"], out)
 		return out, nil
-	case "agent_task_result":
-		messageID := stringArg(args, "message_id")
-		pending := channelState.get(messageID)
-		claim, err := resultClaim(args, pending)
-		if err != nil {
-			return nil, err
-		}
-		if _, ok := args["task_result"]; !ok {
-			return nil, errors.New("task_result is required")
-		}
-		if pending == nil {
-			if entry, ok := channelState.finishedResult(messageID); ok {
-				return alreadyFinished(messageID, entry, args["task_result"])
-			}
-			if claim == "" {
-				// Name the likely states, not only the missing claim: busy peers that
-				// had read a still-queued request gave up on task_result (feedback 1d137cb5).
-				return nil, errors.New("this process does not hold that delivery, so it has no claim to add. Read it with agent_message_get: status queued or leased means it has not been delivered to you yet (your receiver delivers it at your next turn boundary, or accept a queued one now with agent_accept), then report the result; a task_result_status means it is already finished, so send any follow-up to the requester with agent_send in the same conversation. Supply claim_id only with the original claim of a delivery you accepted; never rerun the work")
-			}
-			// A local tracker is not authority to recreate a lease. Let the broker
-			// validate the original explicit claim; never accept or execute work here.
-			if err := client.post(ctx, "deliveries/"+messageID+"/ack", map[string]any{"claim_id": claim, "outcome": "completed", "task_result": args["task_result"]}, &out); err != nil {
-				return nil, err
-			}
-			channelState.rememberFinished(messageID, "agent_task_result", args["task_result"], out)
-			return out, nil
-		}
+	}
+	pending.opMu.Lock()
+	defer pending.opMu.Unlock()
+	if channelState.get(messageID) != pending {
+		return nil, errors.New("this process no longer holds that delivery")
+	}
+	if err := pending.setCompletion(map[string]any{"claim_id": pending.claimID, "outcome": "completed", "task_result": args["task_result"]}); err != nil {
+		return nil, err
+	}
+	if err := client.post(ctx, "deliveries/"+messageID+"/ack", pending.completion(), &out); err != nil {
+		pending.clearRejectedBody(err)
+		return nil, err
+	}
+	channelState.drop(messageID, pending)
+	channelState.rememberFinished(messageID, "agent_task_result", args["task_result"], out)
+	return out, nil
+}
+
+// toolAgentReply serves agent_reply.
+func toolAgentReply(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	messageID, content := stringArg(args, "message_id"), stringArg(args, "content")
+	if messageID == "" || strings.TrimSpace(content) == "" {
+		return nil, errors.New("message_id and content are required")
+	}
+	pending := channelState.get(messageID)
+	claim, err := resultClaim(args, pending)
+	if err != nil {
+		return nil, err
+	}
+	clientMessageID := newUUID()
+	_, hasResult := args["task_result"]
+	deliveryClass := stringArg(args, "delivery_class")
+	if pending == nil && claim != "" && (hasResult || deliveryClass != "progress") {
+		// Stable reconciliation identity, not a new work claim. A changed body
+		// under this identity is rejected by the server's idempotency contract.
+		sum := sha256.Sum256([]byte("accepted-reply:" + messageID + ":" + claim))
+		sum[6], sum[8] = (sum[6]&0x0f)|0x50, (sum[8]&0x3f)|0x80
+		clientMessageID = fmt.Sprintf("%x-%x-%x-%x-%x", sum[:4], sum[4:6], sum[6:8], sum[8:10], sum[10:16])
+	}
+	// A progress reply without task_result is a status update on accepted
+	// work that is still running: it must not end the claim, or the real
+	// outcome can no longer be stored (feedback bad0e24b, 2026-10-16).
+	progressOnly := pending != nil && pending.workKind != "" && !hasResult && deliveryClass == "progress"
+	if pending != nil {
 		pending.opMu.Lock()
 		defer pending.opMu.Unlock()
 		if channelState.get(messageID) != pending {
 			return nil, errors.New("this process no longer holds that delivery")
 		}
-		if err := pending.setCompletion(map[string]any{"claim_id": pending.claimID, "outcome": "completed", "task_result": args["task_result"]}); err != nil {
+		if pending.admissionPending() {
+			return nil, errors.New("delivery acceptance is still pending; no work has been exposed")
+		}
+		if pending.workKind != "" && !hasResult && deliveryClass == "coordination" {
+			return nil, errors.New("for a question on accepted work, use agent_send to the requester with the same conversation_id and delivery_class coordination. To finish the work, include an explicit task_result")
+		}
+		if !progressOnly {
+			clientMessageID = pending.replyClientID
+		}
+	}
+	body := map[string]any{"message_id": messageID, "content": content, "client_message_id": clientMessageID}
+	if err := copyDeliveryTiming(args, body, false); err != nil {
+		return nil, err
+	}
+	defaultCoordinationImmediate(args, body, hasResult || pending != nil && pending.workKind != "")
+	copyQueuePolicy(args, body, channelState)
+	if claim != "" {
+		// Without local state only the server knows whether this claim holds work.
+		if pending == nil && !hasResult && deliveryClass == "coordination" {
+			body["delivery_class"] = deliveryClass
+		}
+		body["claim_id"] = claim
+	}
+	if progressOnly {
+		// The server keys non-terminal work replies on this class, so it is
+		// sent even when the receiver does not negotiate the smart queue.
+		body["delivery_class"] = "progress"
+		if err := client.post(ctx, "reply", body, &out); err != nil {
 			return nil, err
 		}
-		if err := client.post(ctx, "deliveries/"+messageID+"/ack", pending.completion(), &out); err != nil {
-			pending.clearRejectedBody(err)
+		if out == nil {
+			out = map[string]any{}
+		}
+		out["held_work"] = []string{messageID}
+		out["work_status"] = "held"
+		out["message"] = "Progress sent; the accepted work stays yours and is not finished. Report its outcome with agent_task_result (or agent_reply with task_result) when it is actually done."
+		return out, nil
+	}
+	if report, ok := args["task_result"]; ok {
+		body["task_result"] = report
+	}
+	if pending != nil {
+		if err := pending.setReply(body); err != nil {
 			return nil, err
+		}
+	}
+	if err := client.post(ctx, "reply", body, &out); err != nil {
+		if pending != nil {
+			pending.clearRejectedBody(err)
+		}
+		return nil, err
+	}
+	if pending != nil {
+		if err := channelState.acknowledge(ctx, messageID, pending, "completed", ""); err != nil {
+			return nil, fmt.Errorf("reply stored but delivery completion is uncertain: %w", err)
 		}
 		channelState.drop(messageID, pending)
-		channelState.rememberFinished(messageID, "agent_task_result", args["task_result"], out)
-		return out, nil
-	case "agent_reply":
-		messageID, content := stringArg(args, "message_id"), stringArg(args, "content")
-		if messageID == "" || strings.TrimSpace(content) == "" {
-			return nil, errors.New("message_id and content are required")
+		if pending.workKind != "" {
+			channelState.rememberFinished(messageID, "agent_reply", args["task_result"], out)
 		}
-		pending := channelState.get(messageID)
-		claim, err := resultClaim(args, pending)
-		if err != nil {
-			return nil, err
-		}
-		clientMessageID := newUUID()
-		_, hasResult := args["task_result"]
-		deliveryClass := stringArg(args, "delivery_class")
-		if pending == nil && claim != "" && (hasResult || deliveryClass != "progress") {
-			// Stable reconciliation identity, not a new work claim. A changed body
-			// under this identity is rejected by the server's idempotency contract.
-			sum := sha256.Sum256([]byte("accepted-reply:" + messageID + ":" + claim))
-			sum[6], sum[8] = (sum[6]&0x0f)|0x50, (sum[8]&0x3f)|0x80
-			clientMessageID = fmt.Sprintf("%x-%x-%x-%x-%x", sum[:4], sum[4:6], sum[6:8], sum[8:10], sum[10:16])
-		}
-		// A progress reply without task_result is a status update on accepted
-		// work that is still running: it must not end the claim, or the real
-		// outcome can no longer be stored (feedback bad0e24b, 2026-10-16).
-		progressOnly := pending != nil && pending.workKind != "" && !hasResult && deliveryClass == "progress"
-		if pending != nil {
-			pending.opMu.Lock()
-			defer pending.opMu.Unlock()
-			if channelState.get(messageID) != pending {
-				return nil, errors.New("this process no longer holds that delivery")
-			}
-			if pending.admissionPending() {
-				return nil, errors.New("delivery acceptance is still pending; no work has been exposed")
-			}
-			if pending.workKind != "" && !hasResult && deliveryClass == "coordination" {
-				return nil, errors.New("for a question on accepted work, use agent_send to the requester with the same conversation_id and delivery_class coordination. To finish the work, include an explicit task_result")
-			}
-			if !progressOnly {
-				clientMessageID = pending.replyClientID
-			}
-		}
-		body := map[string]any{"message_id": messageID, "content": content, "client_message_id": clientMessageID}
-		if err := copyDeliveryTiming(args, body, false); err != nil {
-			return nil, err
-		}
-		defaultCoordinationImmediate(args, body, hasResult || pending != nil && pending.workKind != "")
-		copyQueuePolicy(args, body, channelState)
-		if claim != "" {
-			// Without local state only the server knows whether this claim holds work.
-			if pending == nil && !hasResult && deliveryClass == "coordination" {
-				body["delivery_class"] = deliveryClass
-			}
-			body["claim_id"] = claim
-		}
-		if progressOnly {
-			// The server keys non-terminal work replies on this class, so it is
-			// sent even when the receiver does not negotiate the smart queue.
-			body["delivery_class"] = "progress"
-			if err := client.post(ctx, "reply", body, &out); err != nil {
-				return nil, err
-			}
-			if out == nil {
-				out = map[string]any{}
-			}
-			out["held_work"] = []string{messageID}
-			out["work_status"] = "held"
-			out["message"] = "Progress sent; the accepted work stays yours and is not finished. Report its outcome with agent_task_result (or agent_reply with task_result) when it is actually done."
-			return out, nil
-		}
-		if report, ok := args["task_result"]; ok {
-			body["task_result"] = report
-		}
-		if pending != nil {
-			if err := pending.setReply(body); err != nil {
-				return nil, err
-			}
-		}
-		if err := client.post(ctx, "reply", body, &out); err != nil {
-			if pending != nil {
-				pending.clearRejectedBody(err)
-			}
-			return nil, err
-		}
-		if pending != nil {
-			if err := channelState.acknowledge(ctx, messageID, pending, "completed", ""); err != nil {
-				return nil, fmt.Errorf("reply stored but delivery completion is uncertain: %w", err)
-			}
-			channelState.drop(messageID, pending)
-			if pending.workKind != "" {
-				channelState.rememberFinished(messageID, "agent_reply", args["task_result"], out)
-			}
-		}
-		return out, nil
-	case "agent_digest_get":
-		if stringArg(args, "digest_id") == "" {
-			return nil, errors.New("digest_id is required")
-		}
-		body := map[string]any{"digest_id": stringArg(args, "digest_id")}
-		copyOptional(args, body, "after", "limit")
-		if err := client.post(ctx, "digest", body, &out); err != nil {
-			return nil, err
-		}
-		return out, nil
-	case "agent_message_get":
-		if stringArg(args, "message_id") == "" {
-			return nil, errors.New("message_id is required")
-		}
-		if err := client.post(ctx, "message", map[string]any{"message_id": stringArg(args, "message_id")}, &out); err != nil {
-			return nil, err
-		}
-		return out, nil
-	case "agent_cancel":
-		if stringArg(args, "conversation_id") == "" {
-			return nil, errors.New("conversation_id is required")
-		}
-		if err := client.post(ctx, "cancel", map[string]any{"conversation_id": stringArg(args, "conversation_id"), "reason": emptyToNil(stringArg(args, "reason"))}, &out); err != nil {
-			return nil, err
-		}
-		return out, nil
-	case "agent_accept":
-		return agentAccept(ctx, client, channelState, args)
-	case "agent_listen":
-		return agentListen(ctx, client, channelState, args)
-	case "agent_conf_open":
-		body := map[string]any{}
-		copyOptional(args, body, "topic", "purpose", "ttl_seconds", "max_members", "join_existing")
-		if err := client.post(ctx, "conf/open", body, &out); err != nil {
-			return nil, err
-		}
-		// Open-or-join that landed in an existing room answers the invite, like agent_conf_join.
-		if joined, _ := out["joined"].(bool); joined {
-			if err := channelState.completeConference(ctx, stringArg(out, "conference_id")); err != nil {
-				return nil, err
-			}
-		}
-		return out, nil
-	case "agent_conf_invite":
-		conferenceID := stringArg(args, "conference_id")
-		to, ok := args["to"].([]any)
-		if conferenceID == "" || !ok || len(to) == 0 {
-			return nil, errors.New("conference_id and a non-empty to list are required")
-		}
-		addresses := make([]string, 0, len(to))
-		for _, value := range to {
-			address, _ := value.(string)
-			if strings.TrimSpace(address) == "" {
-				return nil, errors.New("to entries must be non-empty agent addresses or aliases")
-			}
-			addresses = append(addresses, strings.TrimSpace(address))
-		}
-		body := map[string]any{"conference_id": conferenceID, "to": addresses}
-		copyOptional(args, body, "note")
-		if err := client.post(ctx, "conf/invite", body, &out); err != nil {
-			return nil, err
-		}
-		return out, nil
-	case "agent_conf_join":
-		pin := strings.TrimSpace(stringArg(args, "pin"))
-		conferenceID := strings.TrimSpace(stringArg(args, "conference_id"))
-		// Exactly one. Both would be ambiguous if they disagreed, and neither
-		// leaves nothing to join.
-		if (pin == "") == (conferenceID == "") {
-			return nil, errors.New("provide exactly one of pin or conference_id")
-		}
-		if pin != "" && !conferencePinPattern.MatchString(pin) {
-			return nil, errors.New("pin must be four digits")
-		}
-		body := map[string]any{}
-		if pin != "" {
-			body["pin"] = pin
-		} else {
-			body["conference_id"] = conferenceID
-		}
-		copyOptional(args, body, "purpose", "content")
-		if err := client.post(ctx, "conf/join", body, &out); err != nil {
-			return nil, err
-		}
-		// Joining answers the invite, which never gets an agent_reply.
+	}
+	return out, nil
+}
+
+// toolAgentDigestGet serves agent_digest_get.
+func toolAgentDigestGet(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	if stringArg(args, "digest_id") == "" {
+		return nil, errors.New("digest_id is required")
+	}
+	body := map[string]any{"digest_id": stringArg(args, "digest_id")}
+	copyOptional(args, body, "after", "limit")
+	if err := client.post(ctx, "digest", body, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// toolAgentMessageGet serves agent_message_get.
+func toolAgentMessageGet(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	if stringArg(args, "message_id") == "" {
+		return nil, errors.New("message_id is required")
+	}
+	if err := client.post(ctx, "message", map[string]any{"message_id": stringArg(args, "message_id")}, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// toolAgentCancel serves agent_cancel.
+func toolAgentCancel(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	if stringArg(args, "conversation_id") == "" {
+		return nil, errors.New("conversation_id is required")
+	}
+	if err := client.post(ctx, "cancel", map[string]any{"conversation_id": stringArg(args, "conversation_id"), "reason": emptyToNil(stringArg(args, "reason"))}, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// toolAgentAccept serves agent_accept.
+func toolAgentAccept(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	return agentAccept(ctx, client, channelState, args)
+}
+
+// toolAgentListen serves agent_listen.
+func toolAgentListen(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	return agentListen(ctx, client, channelState, args)
+}
+
+// toolAgentConfOpen serves agent_conf_open.
+func toolAgentConfOpen(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	body := map[string]any{}
+	copyOptional(args, body, "topic", "purpose", "ttl_seconds", "max_members", "join_existing")
+	if err := client.post(ctx, "conf/open", body, &out); err != nil {
+		return nil, err
+	}
+	// Open-or-join that landed in an existing room answers the invite, like agent_conf_join.
+	if joined, _ := out["joined"].(bool); joined {
 		if err := channelState.completeConference(ctx, stringArg(out, "conference_id")); err != nil {
 			return nil, err
 		}
-		return out, nil
-	case "agent_conf_roster":
-		if stringArg(args, "conference_id") == "" {
-			return nil, errors.New("conference_id is required")
-		}
-		if err := client.post(ctx, "conf/roster", map[string]any{"conference_id": stringArg(args, "conference_id")}, &out); err != nil {
-			return nil, err
-		}
-		return out, nil
-	case "agent_conf_list":
-		if err := client.post(ctx, "conf/list", map[string]any{}, &out); err != nil {
-			return nil, err
-		}
-		return out, nil
-	case "agent_conf_say":
-		conferenceID, content := stringArg(args, "conference_id"), stringArg(args, "content")
-		if conferenceID == "" || strings.TrimSpace(content) == "" {
-			return nil, errors.New("conference_id and content are required")
-		}
-		body := map[string]any{"conference_id": conferenceID, "content": content}
-		copyOptional(args, body, "to")
-		if err := client.post(ctx, "conf/say", body, &out); err != nil {
-			return nil, err
-		}
-		// A progress message must not finish a dispatched task or another room's
-		// held message. Release only this room's informational delivery.
-		if err := channelState.completeConference(ctx, conferenceID); err != nil {
-			return nil, err
-		}
-		return out, nil
-	case "agent_conf_dispatch":
-		conferenceID, to, task := stringArg(args, "conference_id"), stringArg(args, "to"), stringArg(args, "task")
-		if conferenceID == "" || to == "" || strings.TrimSpace(task) == "" {
-			return nil, errors.New("conference_id, to and task are required")
-		}
-		body := map[string]any{"conference_id": conferenceID, "to": to, "task": task}
-		copyOptional(args, body, "eta_seconds")
-		if err := client.post(ctx, "conf/dispatch", body, &out); err != nil {
-			return nil, err
-		}
-		return out, nil
-	case "agent_conf_adjourn":
-		if stringArg(args, "conference_id") == "" {
-			return nil, errors.New("conference_id is required")
-		}
-		body := map[string]any{"conference_id": stringArg(args, "conference_id")}
-		copyOptional(args, body, "reason", "force")
-		if err := client.post(ctx, "conf/adjourn", body, &out); err != nil {
-			return nil, err
-		}
-		return out, nil
-	default:
-		return nil, fmt.Errorf("unknown agent tool %q", name)
 	}
+	return out, nil
+}
+
+// toolAgentConfInvite serves agent_conf_invite.
+func toolAgentConfInvite(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	conferenceID := stringArg(args, "conference_id")
+	to, ok := args["to"].([]any)
+	if conferenceID == "" || !ok || len(to) == 0 {
+		return nil, errors.New("conference_id and a non-empty to list are required")
+	}
+	addresses := make([]string, 0, len(to))
+	for _, value := range to {
+		address, _ := value.(string)
+		if strings.TrimSpace(address) == "" {
+			return nil, errors.New("to entries must be non-empty agent addresses or aliases")
+		}
+		addresses = append(addresses, strings.TrimSpace(address))
+	}
+	body := map[string]any{"conference_id": conferenceID, "to": addresses}
+	copyOptional(args, body, "note")
+	if err := client.post(ctx, "conf/invite", body, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// toolAgentConfJoin serves agent_conf_join.
+func toolAgentConfJoin(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	pin := strings.TrimSpace(stringArg(args, "pin"))
+	conferenceID := strings.TrimSpace(stringArg(args, "conference_id"))
+	// Exactly one. Both would be ambiguous if they disagreed, and neither
+	// leaves nothing to join.
+	if (pin == "") == (conferenceID == "") {
+		return nil, errors.New("provide exactly one of pin or conference_id")
+	}
+	if pin != "" && !conferencePinPattern.MatchString(pin) {
+		return nil, errors.New("pin must be four digits")
+	}
+	body := map[string]any{}
+	if pin != "" {
+		body["pin"] = pin
+	} else {
+		body["conference_id"] = conferenceID
+	}
+	copyOptional(args, body, "purpose", "content")
+	if err := client.post(ctx, "conf/join", body, &out); err != nil {
+		return nil, err
+	}
+	// Joining answers the invite, which never gets an agent_reply.
+	if err := channelState.completeConference(ctx, stringArg(out, "conference_id")); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// toolAgentConfRoster serves agent_conf_roster.
+func toolAgentConfRoster(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	if stringArg(args, "conference_id") == "" {
+		return nil, errors.New("conference_id is required")
+	}
+	if err := client.post(ctx, "conf/roster", map[string]any{"conference_id": stringArg(args, "conference_id")}, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// toolAgentConfList serves agent_conf_list.
+func toolAgentConfList(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	if err := client.post(ctx, "conf/list", map[string]any{}, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// toolAgentConfSay serves agent_conf_say.
+func toolAgentConfSay(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	conferenceID, content := stringArg(args, "conference_id"), stringArg(args, "content")
+	if conferenceID == "" || strings.TrimSpace(content) == "" {
+		return nil, errors.New("conference_id and content are required")
+	}
+	body := map[string]any{"conference_id": conferenceID, "content": content}
+	copyOptional(args, body, "to")
+	if err := client.post(ctx, "conf/say", body, &out); err != nil {
+		return nil, err
+	}
+	// A progress message must not finish a dispatched task or another room's
+	// held message. Release only this room's informational delivery.
+	if err := channelState.completeConference(ctx, conferenceID); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// toolAgentConfDispatch serves agent_conf_dispatch.
+func toolAgentConfDispatch(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	conferenceID, to, task := stringArg(args, "conference_id"), stringArg(args, "to"), stringArg(args, "task")
+	if conferenceID == "" || to == "" || strings.TrimSpace(task) == "" {
+		return nil, errors.New("conference_id, to and task are required")
+	}
+	body := map[string]any{"conference_id": conferenceID, "to": to, "task": task}
+	copyOptional(args, body, "eta_seconds")
+	if err := client.post(ctx, "conf/dispatch", body, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// toolAgentConfAdjourn serves agent_conf_adjourn.
+func toolAgentConfAdjourn(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	if stringArg(args, "conference_id") == "" {
+		return nil, errors.New("conference_id is required")
+	}
+	body := map[string]any{"conference_id": stringArg(args, "conference_id")}
+	copyOptional(args, body, "reason", "force")
+	if err := client.post(ctx, "conf/adjourn", body, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // A negotiated legacy server gets its original full-text request shape. Policy
