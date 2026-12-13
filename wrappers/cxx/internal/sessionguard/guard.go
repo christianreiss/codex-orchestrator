@@ -3,6 +3,7 @@ package sessionguard
 
 import (
 	"errors"
+	engines "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	"os"
 	"path/filepath"
@@ -13,11 +14,11 @@ func Root(engine string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	env := map[string]string{"codex": "CODEX_HOME", "claude": "CLAUDE_CONFIG_DIR", "grok": "GROK_HOME", "kimi": "KIMI_CODE_HOME"}[engine]
-	if env == "" {
+	d, ok := engines.Lookup(engine)
+	if !ok {
 		return "", errors.New("unknown housekeeping engine")
 	}
-	root := os.Getenv(env)
+	root := os.Getenv(d.HomeEnv)
 	// Managed Claude deliberately strips CLAUDE_CONFIG_DIR before launch:
 	// credentials and native session storage stay in the default ~/.claude.
 	if engine == "claude" {
