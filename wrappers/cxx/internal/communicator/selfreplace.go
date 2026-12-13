@@ -85,7 +85,7 @@ var (
 // shared call, sync worker or scope pass in flight. Native sessions of the user no longer hold it: an owner that serves
 // account-switch-critical work (auth sync, provider leases and their state
 // streams, switch routes) from old code for hours is the worse failure
-// (biest.eulie.de, 2026-11-29: 0.9.215 owner logic under 0.9.220 installed).
+// (host01.example.org, 2026-11-29: 0.9.215 owner logic under 0.9.220 installed).
 // Their clients survive an owner exit the way they survive a crash, a console
 // terminate or the below-minimum RetireNow: lease and state streams redial
 // every one to five seconds and start the installed owner, connection-owned

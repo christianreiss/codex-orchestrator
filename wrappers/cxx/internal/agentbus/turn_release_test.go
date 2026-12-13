@@ -21,7 +21,7 @@ import (
 )
 
 // transcriptLines renders Claude Code transcript entries the way the live
-// biest transcripts record a channel delivery: a queue-operation when the
+// host01 transcripts record a channel delivery: a queue-operation when the
 // notification is queued, and a user entry once it is dequeued into the turn.
 func channelText(id string) string {
 	return `<channel source="plugin:cxx-receiver:cxx-agent" message_id="` + id + `">` + "\nbody\n</channel>"

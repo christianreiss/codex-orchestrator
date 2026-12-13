@@ -192,7 +192,7 @@ describe('client-config: renderToml', () => {
       host: { id: 7, fqdn: 'host.example', secure: 1 } as never,
       baseUrl: 'https://coord.example/',
       apiKey: 'abc123',
-      home: '/home/chris',
+      home: '/home/operator',
     });
     expect(rendered.content).toContain('[mcp_servers.cdx]');
     expect(rendered.content).toContain('url = "https://coord.example/mcp"');
@@ -203,7 +203,7 @@ describe('client-config: renderToml', () => {
     expect(rendered.content).toContain('[[skills.config]]');
     expect(rendered.content).toContain('name = "skill-creator"');
     expect(rendered.content).toContain('enabled = false');
-    expect(rendered.content).toContain('[projects."/home/chris"]');
+    expect(rendered.content).toContain('[projects."/home/operator"]');
     expect(rendered.content).toContain('trust_level = "trusted"');
   });
 
@@ -255,7 +255,7 @@ describe('client-config: renderToml', () => {
       host: { id: 7, fqdn: 'host.example', secure: 1, browserosMcpEnabled: 1 } as never,
       baseUrl: 'https://coord.example/',
       apiKey: 'abc123',
-      home: '/home/chris',
+      home: '/home/operator',
     });
     expect(rendered.content).toContain('[mcp_servers.browseros]');
     expect(rendered.content).toContain('url = "http://127.0.0.1:9000/mcp"');
@@ -784,7 +784,7 @@ describe('client-config: renderClaudeSettingsPartial permissions.defaultMode', (
 describe('client-config: memory curation permissions', () => {
   const withServer = (extra: Record<string, unknown> = {}) =>
     normalizeSettings(
-      { mcp_servers: [{ name: 'clx', url: 'https://codex-auth.uggs.io/mcp' }], ...extra },
+      { mcp_servers: [{ name: 'clx', url: 'https://auth.example.org/mcp' }], ...extra },
       { applyCodexDefaults: false },
     );
 

@@ -103,7 +103,7 @@ var runtimeLinkedAssets = []string{"sessions", "skills", "agents", "store", "blo
 // managedMCPStartupWaitMS bounds how long Kimi 2.9.0+ waits for the initial
 // MCP servers before it fixes the session's tool list. cxx-agent answered
 // tools/list 8-15 ms after spawn and the fleet communicator MCP 82-103 ms
-// (biest, 2026-12-04); 5 s leaves room for slow hosts and networks, while a
+// (host01, 2026-12-04); 5 s leaves room for slow hosts and networks, while a
 // dead user server delays a start by at most 5 s instead of its 30 s timeout.
 const managedMCPStartupWaitMS = int64(5000)
 

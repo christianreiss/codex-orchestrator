@@ -21,9 +21,9 @@ describe('normalizeRemote', () => {
   it('collapses the ssh and https spellings of one repository onto one string', () => {
     // The whole point of the column. If these ever diverge, clones of one repo
     // silently stop grouping across hosts and there is no error to notice.
-    const ssh = normalizeRemote('git@git.alpha-labs.net:chris/codex-orchestrator.git');
-    const https = normalizeRemote('https://git.alpha-labs.net/chris/codex-orchestrator');
-    expect(ssh).toBe('git.alpha-labs.net/chris/codex-orchestrator');
+    const ssh = normalizeRemote('git@git.example.org:chris/codex-orchestrator.git');
+    const https = normalizeRemote('https://git.example.org/chris/codex-orchestrator');
+    expect(ssh).toBe('git.example.org/chris/codex-orchestrator');
     expect(https).toBe(ssh);
   });
 

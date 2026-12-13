@@ -9,7 +9,7 @@ package communicator
 // in-process stub API in an isolated HOME/XDG/runtime root, and reports where a
 // launch's wall time goes: gate wait + worker spawn, API frames (count, bytes,
 // injected latency) and local apply. Content is generated to match the managed
-// fleet set measured on biest (46 skills / 125 files / ~318 KB by default; the
+// fleet set measured on host01 (46 skills / 125 files / ~318 KB by default; the
 // functional rig tests in this package use a small set unless the knobs say otherwise).
 //
 // Knobs: CXX_STARTUP_PROFILE_LATENCY_MS (per API frame, default 0),
@@ -660,7 +660,7 @@ func (r profRun) summary() string {
 func ms(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
 
 // standingLeases holds n auth-session leases on the claude scope, like n running
-// sessions sharing one HOME (biest: 24 leases over a handful of scopes).
+// sessions sharing one HOME (host01: 24 leases over a handful of scopes).
 func (p *profRig) standingLeases(n int) func() {
 	p.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())

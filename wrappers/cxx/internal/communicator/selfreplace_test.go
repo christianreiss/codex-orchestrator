@@ -224,7 +224,7 @@ func expectStopped(t *testing.T, served chan error, wait time.Duration, why stri
 	}
 }
 
-// biest.eulie.de, 2026-11-29: an on-demand owner ran 0.9.215 logic for hours
+// host01.example.org, 2026-11-29: an on-demand owner ran 0.9.215 logic for hours
 // under 0.9.220 installed because some managed session always ran. A replaced
 // owner whose own work is quiet now hands over while native sessions run,
 // once the settle period has passed, and records that it did.

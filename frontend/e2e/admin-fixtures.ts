@@ -294,7 +294,7 @@ export function fixture(pathname: string): Record<string, unknown> {
           {
             id: "11111111-1111-4111-8111-111111111111",
             engine: "claude",
-            host: "biest.example",
+            host: "host01.example",
             host_id: 1,
             username: "chris",
             cwd: "/srv/repo/api",

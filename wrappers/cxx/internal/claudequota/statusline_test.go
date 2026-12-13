@@ -113,7 +113,7 @@ func TestExtractRateLimitsMalformedJSON(t *testing.T) {
 func TestRenderStatusLineIncludesModelDirAndQuota(t *testing.T) {
 	payload := parsePayload([]byte(`{
 		"model": {"id": "claude-sonnet-5", "display_name": "Sonnet 5"},
-		"workspace": {"current_dir": "/home/chris/Documents/codex-orchestrator"}
+		"workspace": {"current_dir": "/home/operator/Documents/codex-orchestrator"}
 	}`))
 	fiveHour := &reportWindow{UsedPercent: 41.6, ResetsAt: "x"}
 	sevenDay := &reportWindow{UsedPercent: 12, ResetsAt: "y"}
@@ -215,12 +215,12 @@ func TestStatusLineNamesTheBoundAccountOnlyInAPool(t *testing.T) {
 		return accountpool.Load("claude", authPath, base)
 	}
 	pool := observe(`{"status":"valid","account_id":8,"verification_state":"verified","account_pool":true,
-		"quota_pool":{"accounts":[{"id":1,"label":"email@christian-reiss.example"},{"id":8,"label":"christian.reiss@dalason.example"}]}}`)
-	if got := accountSegment(pool); got != "#8 christian.reiss@dalason…" {
+		"quota_pool":{"accounts":[{"id":1,"label":"email@example-company.example"},{"id":8,"label":"firstname.lastname@acme.example"}]}}`)
+	if got := accountSegment(pool); got != "#8 firstname.lastname@acme…" {
 		t.Fatalf("pool segment = %q", got)
 	}
 	payload := parsePayload([]byte(`{"model":{"display_name":"Opus"},"cwd":"/p/repo"}`))
-	if line := renderStatusLineAt(payload, &reportWindow{UsedPercent: 12}, nil, "", accountSegment(pool)); line != "Opus · repo · 5h 12% · #8 christian.reiss@dalason…" {
+	if line := renderStatusLineAt(payload, &reportWindow{UsedPercent: 12}, nil, "", accountSegment(pool)); line != "Opus · repo · 5h 12% · #8 firstname.lastname@acme…" {
 		t.Fatalf("line = %q", line)
 	}
 	// The relayed /sync/bootstrap shape carries the same block under "auth".

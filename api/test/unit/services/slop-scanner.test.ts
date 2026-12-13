@@ -10,7 +10,7 @@ describe('vendored slop source coverage and typography', () => {
   it('ignores product text and identifiers but detects declared font choices', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'slop-font-'));
     try {
-      await writeFile(join(dir, 'app.html'), `<title>DALASON Internal Services</title>\n<option>International</option>\n<script>new IntersectionObserver(() => {})</script>\n<style>body { font-family: Inter, sans-serif; }</style>\n<div style="font-family: Internal">Internal</div>`);
+      await writeFile(join(dir, 'app.html'), `<title>ACME Internal Services</title>\n<option>International</option>\n<script>new IntersectionObserver(() => {})</script>\n<style>body { font-family: Inter, sans-serif; }</style>\n<div style="font-family: Internal">Internal</div>`);
       const report = await scan(dir, ['app.html']);
       expect(report.findings.filter((f: { rule: string }) => f.rule === 'type-default').map((f: { location: string }) => f.location)).toEqual(['app.html:4']);
     } finally { await rm(dir, { recursive: true, force: true }); }

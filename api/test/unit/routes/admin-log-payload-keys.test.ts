@@ -50,12 +50,12 @@ async function logsOf(url: string): Promise<Array<Record<string, unknown>>> {
   const mock = createMockDb();
   const ctx = { db: mock.db, env: {} as never, keyring: {} as never } as RouteContext;
   await registerAdminOverviewRoutes(app, ctx);
-  mock.insertRow('hosts', { id: 4, fqdn: 'crane.alpha-labs.net' });
+  mock.insertRow('hosts', { id: 4, fqdn: 'host01.example.org' });
   mock.insertRow('logs', {
     id: 1,
     host_id: 4,
     action: 'admin.host.insecure_disable',
-    details: '{"fqdn":"crane.alpha-labs.net"}',
+    details: '{"fqdn":"host01.example.org"}',
     created_at: '2026-07-28T10:00:00.000Z',
     engine: 'codex',
   });
@@ -76,7 +76,7 @@ describe('admin log payload keys', () => {
     expect(row).toMatchObject({
       host_id: 4,
       action: 'admin.host.insecure_disable',
-      details: '{"fqdn":"crane.alpha-labs.net"}',
+      details: '{"fqdn":"host01.example.org"}',
       created_at: '2026-07-28T10:00:00.000Z',
     });
   });

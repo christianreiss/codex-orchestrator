@@ -14,8 +14,8 @@ func pct(v int) *int { return &v }
 // without a reading and the target of a pending switch.
 func productionPool() []QuotaAccount {
 	return []QuotaAccount{
-		{ID: 1, Label: "email@christian-reiss.example", Short: pct(12), Weekly: pct(87), Bound: true, Note: "in use", WarnAtPct: 85, BlockAtPct: 95},
-		{ID: 8, Label: "christian.reiss@dalason.example", Target: true, Note: "switching here", WarnAtPct: 85, BlockAtPct: 95},
+		{ID: 1, Label: "email@example-company.example", Short: pct(12), Weekly: pct(87), Bound: true, Note: "in use", WarnAtPct: 85, BlockAtPct: 95},
+		{ID: 8, Label: "firstname.lastname@acme.example", Target: true, Note: "switching here", WarnAtPct: 85, BlockAtPct: 95},
 	}
 }
 

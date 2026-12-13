@@ -596,18 +596,18 @@ describe('Git Director feedback sweep (registration state, remotes, nesting, lis
 
   it('refuses to replace a live clone remote with a different repository (00c4d271)', async () => {
     const h = setup();
-    const real = 'ssh://git@git.alpha-labs.net:2222/eulotorium/nekoma2.git';
+    const real = 'ssh://git@git.example.org:2222/team/project.git';
     await as(h, () => h.git.register({ ...base, remote_url: real }, h.host));
     const clone = () => h.state.snapshot().table('gitClones').all()[0]!;
     const key = clone().remoteKey;
-    await expect(as(h, () => h.git.register({ ...base, remote_url: 'ssh://git@git@git.alpha-labs.net:2222/eulotorium/nekoma2.git' }, h.host))).rejects.toMatchObject({
+    await expect(as(h, () => h.git.register({ ...base, remote_url: 'ssh://git@git@git.example.org:2222/team/project.git' }, h.host))).rejects.toMatchObject({
       code: 'git_director_remote_mismatch',
       message: expect.stringContaining(real),
     });
     expect(clone().remoteKey).toBe(key);
     expect(clone().remoteUrl).toBe(real);
     // Another spelling of the same repository is not a change.
-    await as(h, () => h.git.register({ ...base, remote_url: 'https://git.alpha-labs.net/eulotorium/nekoma2' }, h.host));
+    await as(h, () => h.git.register({ ...base, remote_url: 'https://git.example.org/team/project' }, h.host));
     expect(clone().remoteKey).toBe(key);
     // With no live registration left, a genuine move is accepted.
     await as(h, () => h.git.release({ worktree_path: '/repo', deregister: true }, h.host));

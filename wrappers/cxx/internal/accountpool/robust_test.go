@@ -14,7 +14,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 )
 
-// Regression (2026-11-29, biest): a live switch moved the scope to #9, and a
+// Regression (2026-11-29, host01): a live switch moved the scope to #9, and a
 // process without a lease that had read the binding file while it still said
 // #1 wrote #1 back from an /auth answer for its own stale account.
 func TestStaleLeaselessWriterNeverPutsBackAnOldBinding(t *testing.T) {

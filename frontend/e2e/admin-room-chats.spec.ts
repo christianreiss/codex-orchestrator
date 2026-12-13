@@ -59,7 +59,7 @@ async function fixture(page: Page) {
   let pinned: string[] = [];
   // The member's agent: rooms only count as current while it is an online agent.
   const agents: Record<string, unknown>[] = [{
-    id: AGENT, engine: "codex", host_id: 1, host: "biest.example", username: "operator", cwd: "/srv/fleet",
+    id: AGENT, engine: "codex", host_id: 1, host: "host01.example", username: "operator", cwd: "/srv/fleet",
     invocation_kind: "interactive", upstream_session_id: null, status: "active", presence: "listening",
     relay_ready: true, relay_enabled: true, relay_heartbeat_at: now, active_turn_id: null, active_turn_started_at: null,
     started_at: now, heartbeat_at: now, last_event_at: now, attention: null, ended_at: null, expires_at: null,
@@ -147,7 +147,7 @@ async function fixture(page: Page) {
             ...member,
             address: `agent:${AGENT}`,
             alias: null,
-            fqdn: "biest.example",
+            fqdn: "host01.example",
           },
         ],
       });

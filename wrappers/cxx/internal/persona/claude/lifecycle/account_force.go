@@ -9,7 +9,7 @@
 // turn (account_turn.go), or for a pause round the server drives
 // (account_pause.go). On a busy host neither may come: two sessions with
 // background subagents never leave a common gap, and sessions the server
-// does not count as pause-capable get no round at all (2026-11-29, biest: an
+// does not count as pause-capable get no round at all (2026-11-29, host01: an
 // admin switch off an account at 99 % waited 50 minutes and never ran).
 //
 // So a switch that may no longer wait (accountpool.Context.ForceDue: urgent

@@ -29,7 +29,7 @@ func nebulaScenes() map[string]ScreenInput {
 	full := 95
 	base := ScreenInput{
 		Prefix: "clx", EngineName: "claude", Model: "claude-opus-5-5", Effort: "high",
-		HostFQDN: "biest.eulie.de", APICalls: 698000, EngineVersion: "2.1.336", WrapperVersion: "0.9.234",
+		HostFQDN: "host01.example.org", APICalls: 698000, EngineVersion: "2.1.336", WrapperVersion: "0.9.234",
 		Dots: []HealthDot{{Name: "api", Tone: ToneOK}, {Name: "auth", Tone: ToneOK}, {Name: "daemon", Tone: ToneWarn}},
 		QuotaRows: []QuotaRow{
 			{Label: "5h", Used: 18, ResetAfter: 3*time.Hour + 31*time.Minute, WindowDuration: 5 * time.Hour, Projection: "~62% at reset", Projected: 62, ProjectionTone: ToneDim},
