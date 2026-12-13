@@ -1,5 +1,51 @@
 # 2026-12-13
 
+**Later the same day: server and cxx 0.9.252**
+
+- **Quieter server.** Writes that change nothing are skipped:
+  - an unchanged session re-registration (names, binding, fingerprint, heartbeat while connected);
+  - an external client's poll;
+  - host call counters and gateway key counters, which are now collected in memory and stored every few minutes.
+
+  On an idle fleet this cuts SQL statements by about five times and commits by more than ten.
+- The Android app is no longer told to reload its agent list for heartbeats or extra connections.
+- **Traffic census.** The API logs one line every 15 minutes (`TRAFFIC_CENSUS_INTERVAL_SECONDS`) counting requests, WebSocket frames, timer ticks and SQL by source. Admins can read the same numbers at `GET /admin/traffic`.
+- The external host is read from memory instead of scanning `hosts`, and the slop job housekeeping runs at most every 10 minutes while runs are open.
+- **Host daemon updates.** After a cxx update, the host daemon updates itself with passwordless `sudo -n` on hosts where the wrapper is root-owned. It restarts only once no remote start or delivery is running.
+
+  Where sudo needs a password, the pending update is shown once per version, with the reason, instead of at every launch. Root cron, root launches and `sudo cxx daemon install` no longer restart a busy daemon.
+- **Wrapper.**
+  - Layout locks no longer depend on TMPDIR, so cron, background sync and shells exclude each other.
+  - The RTK readiness report is sent in the background and only when it changes (at least every 12 hours), so launches no longer wait for it.
+  - The background sync owner ignores unrelated file writes in native home directories.
+  - Claude: Claude Code's own session cleanup is switched off only while cxx housekeeping really runs, and it can no longer delete a session that housekeeping protects.
+- **Gateway.**
+  - A prompt that starts with `/` reaches the model on Claude and Grok, instead of being taken as a CLI command.
+  - Runner turns skip Grok's extra turn-summary request.
+  - Chatty keeps Grok's whole runner environment.
+- **Accounts and pool.**
+  - Every pool reader applies one rule for the last good reading, an account without a login, unlimited quotas and a kept Kimi reading. The console's pool order now matches what launches and switches use.
+  - Every failed password check takes the same minimum time.
+- **Speed.**
+  - Knowledge search patches its index per document instead of rebuilding it: about 5 ms instead of 1.3 s after a write.
+  - Owner start reads recent project events and merge requests in one pass and keeps content sizes as running totals. The API logs how long each boot phase took.
+  - The API warns at boot when its static root holds no console build.
+- **Console.**
+  - Every form field, select and checkbox uses the shared controls.
+  - Every region shows loading, load failure, stale data, no access, no matches and switched-off engines the same way, with Retry where it helps.
+  - On Connectors, a failed revocation shows in its row and a failed copy beside its field.
+  - Every control's accessible name contains its visible text, so voice control can use what is on screen.
+  - On the host page, "Needs attention" follows engine readiness, so a host pinned below the fleet version no longer shows as drifted.
+  - The console runs on svelte-query 6 and TypeScript 6.
+- **Android.**
+  - The companion's `/me` names the dictation service (`COMPANION_DICTATION_URL`), so the app no longer has a built-in address.
+  - The app trusts a private certificate authority only after you confirm it while pairing; pairings that rely on one must pair again.
+  - A message that was not delivered says so instead of "unknown error".
+- **Images.** The API image and the auth runner ship Node.js 22.24.0; the auth runner runs Python 3.12.16 with updated FastAPI, uvicorn and pydantic. The API's development tools have no open advisories.
+- **Coming in the next release:** two retention changes that delete data.
+  - Session housekeeping will stop keeping an agent's last session for ever. It will keep it only while work, a wake, a watchdog or an open quota stop still needs it, for a standing agent, or while the agent was active within `retention_days` (30 days by default). A later message to such an agent fails with `native_transcript_missing`.
+  - Ended operator sessions will be deleted 24 hours (`history_hours`) after they end, even when their last message was accepted, together with their messages, prompts, events, notices, claims and memberships.
+
 **Later the same day: cxx 0.9.251**
 
 - Every way cxx updates itself (`cxx update`, `cdx`/`clx`/`cgx`/`ckx update`, the engine cron ticks, the launch-time repair and the communicator) now runs through one update transaction. The order of steps, the version checks and the outputs stay as they were; tests pin each route.
