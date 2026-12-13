@@ -157,7 +157,7 @@ Native-scoped MCP reads obtain a fresh server identity decision for every read.
 Protocol 3 remains a compatible fresh-reply carrier for existing clients, but
 neither side grants local response reuse from a host-only content grant. This
 preserves bridge expiry, binding and revocation checks. Host-only local content
-hits retain their existing behavior; owner-mode authorization remains RAM-based.
+hits retain their existing behavior; authorization remains RAM-based.
 
 For high local `cxx` CPU, inspect the command as well as the executable name:
 `__cxx-grok-private-reaper` is a Grok private-directory cleanup helper, separate
@@ -329,7 +329,7 @@ and resource bytes share the existing 64 MiB / 256-scope budget; no disk cache o
 second database is introduced. Owner status exposes `local_hits` alongside the
 existing cache counters. Protocol 2 below remains a compatibility contract.
 
-Owner-mode signed configs also select `communicator_state_protocol:1`; the API
+Signed configs with the communicator enabled also select `communicator_state_protocol:1`; the API
 honors actual authenticated attachments when an old cached config omitted the
 capability declaration. It still refuses detached or wrong-generation execution.
 
@@ -350,8 +350,7 @@ The protocol-1 description below applies only to those older callers.
 Protocol 2 never treats `primed`, a connected socket, a push UUID or a TTL as
 permission to serve bytes. Each selected content/auth/Skill read sends
 `POST /sync/cache` with a fresh UUID and its known resource revisions. The server
-runs the original authorization and read paths, using the authoritative owner RAM snapshot. The legacy unowned test adapter
-uses a repeatable-read database snapshot; production reads open no transaction. Credential
+runs the original authorization and read paths, using the authoritative owner RAM snapshot, and open no transaction. Credential
 exchange and account admission retain their existing transactions and refresh
 owners, outside the content snapshot. A bootstrap carries its auth candidate
 only once; failure to deliver the subsequent result is an unknown outcome.
@@ -874,9 +873,9 @@ They converge at the next launch or nightly `cxx cron run --due`.
 `GET /host/communicator/connect` upgrades to WebSocket protocol 1, authenticated
 with the host key and the existing IP policy. Every frame still performs fresh
 authorization. Its host row, API kill switch and inherited reverse-DNS default
-come from one database admission snapshot; the latter is evaluated at that
-snapshot rather than after any IP-binding write. Compiled query plans retain no
-credentials or result rows, and the 15-second connection recheck remains active.
+come from the owner's in-memory state; the latter is evaluated at that
+state rather than after any IP-binding write. The 15-second connection recheck
+remains active.
 A `hello` identifies protocol,
 username and cxx version. UUID-correlated `request`/response frames preserve HTTP
 method, relative path, permitted headers, status and base64 body. Account lease
