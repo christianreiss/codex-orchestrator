@@ -1,7 +1,9 @@
 import { wsPublisher } from '../../ws/publisher.js';
 import { trafficCensus } from '../../observability/traffic-census.js';
 import type { OwnedTableName, StateRow } from '../../control-plane/state/catalog.js';
-import type { OwnerStateChanges, OwnerStateSnapshot } from '../../control-plane/state/store.js';
+import { semanticTableToken, type OwnerStateChanges, type OwnerStateSnapshot } from '../../control-plane/state/store.js';
+import type { ConnectionPresence, PresenceChange } from '../../control-plane/presence.js';
+import { OBSERVATION_FIELDS } from '../../control-plane/state/observation-fields.js';
 
 export type CompanionScope = 'me' | 'agents' | 'approvals' | 'hosts' | 'rooms' | 'quotas';
 /** What a source change without a scope list wakes (the pre-API-2 behaviour). */
@@ -145,6 +147,32 @@ function followKeys(snapshot: OwnerStateSnapshot, table: 'companionFollows' | 'c
     .sort()
     .join(',');
 }
+/**
+ * Every changed row of `table` moved only `OBSERVATION_FIELDS`. Narrower than the
+ * reconcilers' `semanticTableToken`: a renewed activity record (its sequence and
+ * expiry) is a change here, because phones show the activity until it expires.
+ */
+function observationOnly(
+  table: OwnedTableName, previous: OwnerStateSnapshot, next: OwnerStateSnapshot, changes: OwnerStateChanges | undefined,
+): boolean {
+  const fields = OBSERVATION_FIELDS[table] as readonly string[] | undefined;
+  if (!fields || semanticTableToken(previous, table) !== semanticTableToken(next, table)) return false;
+  const moved = (before: object | undefined, after: object | undefined) => {
+    if (!before || !after) return true;
+    const a = before as Record<string, unknown>, b = after as Record<string, unknown>;
+    return Object.keys({ ...a, ...b }).some((field) => !fields.includes(field) && a[field] !== b[field] &&
+      JSON.stringify(a[field]) !== JSON.stringify(b[field]));
+  };
+  let substantive = false;
+  if (changes) changes.forEach(table, (before, after) => { substantive ||= moved(before, after); });
+  else {
+    const before = previous.table(table) as unknown as { all(): object[]; get(key: unknown): object | undefined };
+    const after = next.table(table) as unknown as { all(): Array<{ id: unknown }> };
+    substantive = before.all().length !== after.all().length ||
+      after.all().some((row) => moved(before.get(row.id), row));
+  }
+  return !substantive;
+}
 /** The scopes an owner state transition invalidates. */
 export function ownedScopeChanges(
   previous: OwnerStateSnapshot, next: OwnerStateSnapshot, changes?: OwnerStateChanges,
@@ -154,6 +182,11 @@ export function ownedScopeChanges(
     if (!changes && previous.table(table) === next.table(table)) continue;
     const mapped = mappedScopes[table];
     if (mapped) {
+      // Only observation fields moved (heartbeat, bridge expiry, contact time,
+      // call counter). Views show them as of their last real change: a host's
+      // last contact is live from its connection while it is connected, and a
+      // session's presence comes from its attachments (presenceChangeScopes).
+      if (observationOnly(table, previous, next, changes)) continue;
       for (const scope of mapped) scopes.add(scope);
       continue;
     }
@@ -219,6 +252,30 @@ export function presenceScopes(topic: string | undefined): CompanionScope[] {
   if (topic === 'daemon') return ['agents', 'hosts'];
   if (topic === 'provider') return ['agents', 'quotas'];
   return ['agents', 'rooms'];
+}
+/**
+ * Scopes one presence change wakes. A connection that joins an already
+ * connected session, receiver, relay or daemon, or leaves one that stays
+ * connected, changes nothing a view shows (presence is per session, not per
+ * connection), so it wakes nothing; a first attach, a last detach and a
+ * changed attachment state do.
+ */
+export function presenceChangeScopes(change: PresenceChange, presence: ConnectionPresence): CompanionScope[] {
+  const scopes = presenceScopes(change.attachment.scope.topic);
+  if (change.kind === 'metadata') return scopes;
+  const remaining = sameRoleAttachments(change.attachment, presence);
+  if (remaining === null) return scopes;
+  return remaining === (change.connected ? 1 : 0) ? scopes : [];
+}
+/** Live attachments sharing the changed attachment's role; null when the topic has no such count. */
+function sameRoleAttachments(attachment: PresenceChange['attachment'], presence: ConnectionPresence): number | null {
+  const { scope } = attachment;
+  if ((scope.topic === 'session' || scope.topic === 'receiver') && scope.session_id && scope.binding_generation !== undefined)
+    return presence.session(scope.session_id, scope.binding_generation, scope.topic).length;
+  if (scope.topic === 'daemon' && scope.native_instance_id)
+    return presence.all().filter((other) =>
+      other.hostId === attachment.hostId && other.scope.topic === 'daemon' && other.scope.native_instance_id === scope.native_instance_id).length;
+  return null;
 }
 /** Per-scope `epoch:sequence` revisions, advanced only by changes mapped to that scope. */
 export class ScopeRevisions {
