@@ -133,8 +133,12 @@ export async function commitCandidate(
     if (promotesCanonical) {
       await writeHead(tx,engine, accountId, payloadId, nextGeneration, now);
     }
-    // A verified Grok/Kimi head is a login the refresh owner has not spent:
-    // its fence ends with the same commit that makes it the head.
+    // Every store that makes a Grok/Kimi row the head settles the account's
+    // refresh ledger to idle (attempt, base, pending candidate, captured
+    // answer, backoff and error cleared) in this same write: an uploaded
+    // login as well as a runner writeback from launch verification
+    // (re-verify, normalize, reissue). The owner's own renewals are promoted
+    // by promotePendingQuarantine and settle their ledger themselves.
     if (promotesCanonical && (engine === ENGINE_GROK || engine === ENGINE_KIMI)) {
       await settleRefreshState(tx, engine, accountId!, now);
     }
