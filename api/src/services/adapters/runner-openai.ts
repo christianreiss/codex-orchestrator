@@ -11,8 +11,8 @@ import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, ENGINE_LABELS, t
 import type { Env } from '../../env.js';
 
 /**
- * Talks to the codex runner over HTTP using the same shared-secret header the
- * legacy PHP `RunnerBackendAdapter` used (`X-Runner-Auth`). The runner exposes
+ * Talks to the codex runner over HTTP using the shared-secret header the runner
+ * expects (`X-Runner-Auth`). The runner exposes
  * a `/exec` endpoint that takes a flat prompt + optional images and returns a
  * `{ status: 'ok', output, input_tokens, output_tokens }` payload. We translate
  * OpenAI-shape requests into the runner's contract here and serialize the
@@ -155,9 +155,8 @@ export interface RunnerOpenAiConfig {
   timeoutSeconds: number;
   /**
    * Optional auth-snapshot provider. When set, the adapter attaches the latest
-   * canonical auth.json to every request just like the PHP adapter did. In the
-   * Node rewrite the host-auth worktree owns the snapshot service; the OpenAI
-   * worktree consumes it through this hook to avoid a hard import cycle.
+   * canonical auth.json to every request. The host-auth code owns the snapshot service; the adapter
+   * consumes it through this hook to avoid a hard import cycle.
    */
   authSnapshot?: () => Promise<unknown | null>;
   /**

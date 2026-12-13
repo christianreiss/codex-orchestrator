@@ -204,23 +204,23 @@ describe('cross-field refinements', () => {
   });
 
   it('refuses ADMIN_WEBAUTHN_RP_ID without ADMIN_WEBAUTHN_ORIGIN', async () => {
-    const message = await envError({ ADMIN_WEBAUTHN_RP_ID: 'codex-auth.uggs.io' });
+    const message = await envError({ ADMIN_WEBAUTHN_RP_ID: 'auth.example.org' });
 
     expect(message).toContain(
       '  - ADMIN_WEBAUTHN_ORIGIN: ADMIN_WEBAUTHN_ORIGIN is required when ADMIN_WEBAUTHN_RP_ID is set',
     );
     const env = await envWith({
-      ADMIN_WEBAUTHN_RP_ID: 'codex-auth.uggs.io',
-      ADMIN_WEBAUTHN_ORIGIN: 'https://codex-auth.uggs.io',
+      ADMIN_WEBAUTHN_RP_ID: 'auth.example.org',
+      ADMIN_WEBAUTHN_ORIGIN: 'https://auth.example.org',
     });
-    expect(env.ADMIN_WEBAUTHN_ORIGIN).toBe('https://codex-auth.uggs.io');
+    expect(env.ADMIN_WEBAUTHN_ORIGIN).toBe('https://auth.example.org');
   });
 
   it('lists every problem in one message rather than stopping at the first', async () => {
     const message = await envError({
       ENCRYPTION_ACTIVE_KEY: undefined,
       AUTH_RUNNER_URL: 'http://runner:8081',
-      ADMIN_WEBAUTHN_RP_ID: 'codex-auth.uggs.io',
+      ADMIN_WEBAUTHN_RP_ID: 'auth.example.org',
     });
 
     // One boot, one fix list: an operator should not have to restart three

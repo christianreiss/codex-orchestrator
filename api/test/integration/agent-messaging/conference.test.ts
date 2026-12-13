@@ -174,7 +174,7 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
     const opened = await service.openConference(chair.sessionId, chair.bridgeToken, {
       ttlSeconds,
       topic: 'migration 0021',
-      purpose: 'land it on crane',
+      purpose: 'land it on host01',
     });
     const conferenceId = String(opened.conference_id);
     const pin = String(opened.pin);
@@ -424,7 +424,7 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
     const dispatched = await service.conferenceDispatch(chair.sessionId, chair.bridgeToken, {
       conferenceId,
       to: one.address,
-      task: 'check migration 0021 on crane',
+      task: 'check migration 0021 on host01',
       etaSeconds: 60,
     });
     expect((await memberRow(conferenceId, one.addressId))?.state).toBe('dispatched');

@@ -153,7 +153,7 @@ func TestReconcilePersonaLinksSkipsSymlinkToDifferentTarget(t *testing.T) {
 	}
 }
 
-// The lab.uggs.io layout: the artifact lives off PATH and the PATH directory
+// The lab.example.org layout: the artifact lives off PATH and the PATH directory
 // holds absolute persona links (a healed transition shim). EnsureAliases and
 // RemoveAlias only look beside the artifact, so an engine change left the
 // stale cdx in place and never created clx.

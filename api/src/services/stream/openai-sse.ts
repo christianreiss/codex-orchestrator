@@ -5,8 +5,7 @@ import { SSE_EARLY_FAILURE_MS, settledWithin } from '../../http/stream/anthropic
 /**
  * Server-Sent Events writer for OpenAI streaming endpoints. Each chunk is
  * emitted as one `data: <json>\n\n` frame and the stream is terminated with
- * `data: [DONE]\n\n` — matching the legacy PHP `OpenAiResponse::streamEvents`
- * shape exactly.
+ * `data: [DONE]\n\n` — the framing OpenAI clients expect.
  *
  * Setting `reply.envelopeRaw = true` opts the response out of the JSON
  * envelope onSend hook, so the framing reaches the wire unmodified.

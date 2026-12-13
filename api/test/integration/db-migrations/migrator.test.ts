@@ -193,7 +193,7 @@ describe.skipIf(!handle)('migration runner against a real database', { timeout: 
     }
   });
 
-  // The adoption path for crane: a database migrated by hand for months, where
+  // The adoption path for a long-lived production database: a database migrated by hand for months, where
   // re-running the historical files is pointless work at best.
   it('baselines historical migrations without executing them', async () => {
     const files = await loadMigrations();

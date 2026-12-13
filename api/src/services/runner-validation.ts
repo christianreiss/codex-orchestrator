@@ -31,10 +31,9 @@ const AUTH_TARGETS: Record<Engine, string> = {
 };
 
 /**
- * Lightweight port of RunnerValidationService. The full PHP service handles
- * runner preflight + backoff + GitHub-release client-version refresh; that
- * preflight logic now lives in a separate worker (out of scope for the
- * host-api worktree). What we keep here:
+ * Canonical auth payload validation. Runner preflight and backoff are not
+ * done here; the auth-verification worker owns them and the client-version
+ * refresh lives in version-snapshot. This module provides:
  *
  *   - resolveCanonicalPayload(engine)   → latest stored payload for the engine
  *   - validateCanonicalPayload(row)     → parses body, checks last_refresh

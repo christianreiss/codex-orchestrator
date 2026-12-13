@@ -27,9 +27,8 @@ import {
 } from './project-rules.js';
 import type { Json } from '../control-plane/commands.js';
 /**
- * Host-facing project coordination service. Mirrors the legacy
- * src/Services/ProjectCoordinationService.php API surface (and its
- * ProjectNormalizer companion) but issued against the Drizzle schema.
+ * Host-facing project coordination service. Reads and writes
+ * projects, notes, todos, files and feedback through the Drizzle schema.
  *
  * Every mutation records a `coord_project_events` row (audit log) and
  * publishes a matching `project.*` WS event. The host (the authenticated

@@ -165,7 +165,7 @@ func TestWorkerExitsWhenTheHostLosesItsPersistentFlag(t *testing.T) {
 }
 
 // Feedback d69d6e38: persistence belongs to the daemon's account. Another OS
-// user on a persistent host (root on biest, whose daemon runs as chris) is a
+// user on a persistent host (root on host01, whose daemon runs as the operator) is a
 // normal user and gets no worker.
 func TestWorkerPolicyRequiresTheDaemonUser(t *testing.T) {
 	persistentForChris := daemonSettings{Enabled: true, Username: "chris"}

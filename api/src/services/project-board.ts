@@ -958,7 +958,7 @@ export class ProjectBoardService {
     };
   }
 
-  /** fqdn lookup for the holder line, so "held by chris on crane" is possible. */
+  /** fqdn lookup for the holder line, so "held by alice on host01" is possible. */
   private async hostLabels(ids: readonly (number | null)[]): Promise<Map<number, string>> {
     const unique = [...new Set(ids.filter((id): id is number => typeof id === 'number'))];
     const state=this.snapshot();return new Map(state.hosts.all().filter(row=>unique.includes(row.id)).map(row=>[row.id,row.fqdn]));

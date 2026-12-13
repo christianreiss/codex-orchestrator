@@ -1,9 +1,9 @@
 # Public OAuth connector origin. Fleet TLS vhost remains separate.
-connectors.codex-auth.uggs.io {
+connectors.auth.example.org {
     tls {
         client_auth {
             mode verify_if_given
-            trusted_ca_cert_file /etc/ssl/al-ca/alpha-labs.net.ca.crt
+            trusted_ca_cert_file /etc/ssl/ca/example.org.ca.crt
         }
     }
 
@@ -11,7 +11,7 @@ connectors.codex-auth.uggs.io {
     @admin_ws path /admin/ws
     @bad_ws {
         path /admin/ws
-        not header Origin https://connectors.codex-auth.uggs.io
+        not header Origin https://connectors.auth.example.org
     }
     @unsafe path_regexp unsafe (?i)(%|\\|(^|/)\.\.(/|$))
     @outside not path /healthz /.well-known/oauth-authorization-server /.well-known/oauth-protected-resource/connectors/mcp /oauth/* /connectors/mcp /admin /admin/*

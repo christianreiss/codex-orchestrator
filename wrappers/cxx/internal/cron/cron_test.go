@@ -1558,7 +1558,7 @@ type ownedFileInfo struct {
 
 func (f ownedFileInfo) Sys() any { return &posix.Stat_t{Uid: f.uid} }
 
-// Regression for lab.uggs.io (engines codex -> claude on 2026-11-26): the
+// Regression for lab.example.org (engines codex -> claude on 2026-11-26): the
 // artifact lived off PATH and the PATH directory held an absolute cdx link.
 // The authoritative refresh must create clx there and retire the stale cdx,
 // not only adjust the aliases beside the artifact.

@@ -3,7 +3,7 @@ import type { ApiError } from '../errors.js';
 /**
  * OpenAI returns the raw model body on success and wraps errors as
  *   { error: { message, type, code, param } }
- * This mirrors the PHP App\Http\OpenAiResponse helper.
+ * This formats errors for the OpenAI-compatible surface.
  */
 
 export interface OpenAiError {

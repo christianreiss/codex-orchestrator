@@ -1,12 +1,12 @@
 import {persistAuditLog} from './audit-log.js';
 import { ownerRuntimeFor, mutateOwnerState, withOwnerBackgroundScope } from '../control-plane/state/runtime.js';
 /**
- * AI-assisted skill drafting. Port of `App\Services\SkillDraftService`. When
+ * AI-assisted skill drafting. When
  * the runner integration is wired (db + runner client + runner validation),
  * the service POSTs canonical auth + prompt to the runner's
  * `/skills/{generate,assist}` endpoints, normalizes the returned draft, and
- * renders a manifest. Without deps it returns the legacy 503
- * `runner_unavailable` shape so the WebUI can show an actionable prompt.
+ * renders a manifest. Without deps it returns a 503
+ * `runner_unavailable` response so the WebUI can show an actionable prompt.
  */
 import { ApiError, ValidationError } from '../http/errors.js';
 import type { Database } from '../db/client.js';

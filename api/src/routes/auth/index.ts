@@ -30,8 +30,8 @@ export { readQuotaControls } from '../../services/auth-quota-view.js';
 export { switchCommitShape } from './switch.js';
 
 /**
- * Registers the wrapper-facing /auth (+ /sync/*) routes. The legacy PHP
- * AuthService is split across:
+ * Registers the wrapper-facing /auth (+ /sync/*) routes. The auth logic
+ * is split across:
  *   - host-auth         (validate API key → host row)
  *   - insecure-window   (sliding window + grace + approval)
  *   - runner-validation (canonical payload + digest)

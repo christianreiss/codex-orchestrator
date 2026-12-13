@@ -33,15 +33,15 @@ const CODEX_OPTS = {
 describe('client-config: home/username hints are Claude-invariant', () => {
   it('renders byte-identical config for engine=claude with and without the hints', () => {
     const bare = renderTomlForHost(CLAUDE_OPTS);
-    const hinted = renderTomlForHost({ ...CLAUDE_OPTS, home: '/home/chris', username: 'chris' });
+    const hinted = renderTomlForHost({ ...CLAUDE_OPTS, home: '/home/operator', username: 'operator' });
 
     expect(hinted.content).toBe(bare.content);
     expect(hinted.sha256).toBe(bare.sha256);
     expect(hinted.content).not.toContain('trust_level');
-    expect(hinted.content).not.toContain('/home/chris');
+    expect(hinted.content).not.toContain('/home/operator');
 
     // username-only (the server derives /home/<user> from it for codex) is inert too.
-    const userOnly = renderTomlForHost({ ...CLAUDE_OPTS, username: 'chris' });
+    const userOnly = renderTomlForHost({ ...CLAUDE_OPTS, username: 'operator' });
     expect(userOnly.content).toBe(bare.content);
     expect(userOnly.sha256).toBe(bare.sha256);
   });
@@ -50,8 +50,8 @@ describe('client-config: home/username hints are Claude-invariant', () => {
     const bare = renderClaudeSettingsPartialForHost(CLAUDE_OPTS);
     const hinted = renderClaudeSettingsPartialForHost({
       ...CLAUDE_OPTS,
-      home: '/home/chris',
-      username: 'chris',
+      home: '/home/operator',
+      username: 'operator',
     });
 
     expect(hinted.partial).toEqual(bare.partial);
@@ -63,15 +63,15 @@ describe('client-config: home/username hints are Claude-invariant', () => {
 
   it('bakes the trusted project stanza for engine=codex, changing the sha', () => {
     const bare = renderTomlForHost(CODEX_OPTS);
-    const hinted = renderTomlForHost({ ...CODEX_OPTS, home: '/home/chris' });
+    const hinted = renderTomlForHost({ ...CODEX_OPTS, home: '/home/operator' });
 
     expect(bare.content).not.toContain('trust_level');
-    expect(hinted.content).toContain('[projects."/home/chris"]');
+    expect(hinted.content).toContain('[projects."/home/operator"]');
     expect(hinted.content).toContain('trust_level = "trusted"');
     expect(hinted.sha256).not.toBe(bare.sha256);
 
-    const fromUsername = renderTomlForHost({ ...CODEX_OPTS, username: 'chris' });
-    expect(fromUsername.content).toContain('[projects."/home/chris"]');
+    const fromUsername = renderTomlForHost({ ...CODEX_OPTS, username: 'operator' });
+    expect(fromUsername.content).toContain('[projects."/home/operator"]');
     expect(fromUsername.sha256).toBe(hinted.sha256);
   });
 });

@@ -14,7 +14,7 @@ import type { Json } from '../control-plane/commands.js';
  *  - resolves the parent project by slug,
  *  - mutates the child row,
  *  - writes a `coord_project_events` audit row BEFORE publishing the WS event,
- *  - returns a snake_cased payload that mirrors the legacy PHP responses.
+ *  - returns a snake_cased payload, the shape host and admin clients already read.
  */
 import { and, eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';

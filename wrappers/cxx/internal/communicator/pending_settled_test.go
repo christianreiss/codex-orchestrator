@@ -11,7 +11,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 )
 
-// Regression (2026-11-29, host biest): a retrieve-only dead-token heal that
+// Regression (2026-11-29, host01): a retrieve-only dead-token heal that
 // failed without an HTTP status left an "upload outcome unknown" marker that
 // no later pass could clear, so the rejected-canonical report never went out.
 func TestPendingMarkerSettlesWhenNoCandidateWasOffered(t *testing.T) {

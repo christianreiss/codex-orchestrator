@@ -5,7 +5,7 @@
   "fqdn": "build01.example.org",
   "host_id": 7,
   "username": "chris",
-  "cwd": "/home/chris/src/codex-orchestrator",
+  "cwd": "/home/operator/src/codex-orchestrator",
   "launch_name": "Liliana",
   "task_title": "Release notes for 0.9.224",
   "presence": "idle",

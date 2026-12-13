@@ -77,7 +77,7 @@ describe('loginHealth', () => {
 
 describe('hostLoginRejectionHost', () => {
   it('reads the host from the reason the server wrote, and nothing else', () => {
-    expect(hostLoginRejectionHost(hostLoginRejectionReason('biest.example.org', '2026-11-29T07:54:00Z'))).toBe('biest.example.org');
+    expect(hostLoginRejectionHost(hostLoginRejectionReason('host01.example.org', '2026-11-29T07:54:00Z'))).toBe('host01.example.org');
     expect(hostLoginRejectionHost('Runner said no')).toBeNull();
     expect(hostLoginRejectionHost(null)).toBeNull();
   });

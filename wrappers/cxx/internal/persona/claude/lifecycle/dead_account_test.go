@@ -24,7 +24,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/poolview"
 )
 
-// Incident fixtures (host biest, 2026-11-29): a live switch moved the scope
+// Incident fixtures (host01, 2026-11-29): a live switch moved the scope
 // onto account 1, whose head (payload 934) had an access token expired for
 // days and a dead refresh token, still marked verified on the server.
 
@@ -33,7 +33,7 @@ func expiredHead() json.RawMessage {
 }
 
 // writeStaleMarker leaves the worker's pending-auth marker naming the current
-// native file, as the failed retrieve-only heal did on biest.
+// native file, as the failed retrieve-only heal did on host01.
 func writeStaleMarker(t *testing.T, path string) {
 	t.Helper()
 	raw, err := os.ReadFile(path)

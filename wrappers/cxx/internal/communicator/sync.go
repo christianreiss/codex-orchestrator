@@ -88,7 +88,12 @@ const contentPeriod = 5 * time.Minute
 // plus one scheduler tick.
 const initialContentGrace = 1500 * time.Millisecond
 
-var syncEnvKeys = []string{"HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "GROK_HOME", "KIMI_CODE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "CDX_CONFIG_PATH", "CLX_CONFIG_PATH", "CGX_CONFIG_PATH", "CKX_CONFIG_PATH"}
+// layoutLockDirEnv is set by tests only: it moves the layout lock files into the
+// test's own directory. A worker that lacked it would lock in the real /tmp.
+const layoutLockDirEnv = "CXX_LAYOUT_LOCK_DIR"
+
+// syncEnvKeys are the caller settings a sync worker runs with.
+var syncEnvKeys = []string{"HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "GROK_HOME", "KIMI_CODE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "CDX_CONFIG_PATH", "CLX_CONFIG_PATH", "CGX_CONFIG_PATH", "CKX_CONFIG_PATH", layoutLockDirEnv}
 
 func RegisterSync(engine string) {
 	if os.Getenv("CXX_COMMUNICATOR_SYNC") == "1" {
@@ -448,6 +453,11 @@ func (s *server) executeSync(ctx context.Context, in SyncRequest) (out SyncResul
 	cmd := exec.CommandContext(work, exe, "communicator-worker")
 	env := communicatorEnvironment(os.Environ())
 	for _, prefix := range append(append([]string{}, syncEnvKeys...), "CXX_PROVIDER_ACCOUNT_ID", "CXX_PROVIDER_SESSION_ID", "CXX_COMMUNICATOR_SYNC") {
+		if prefix == layoutLockDirEnv {
+			// The caller's value (appended below) wins; a caller without one
+			// leaves the owner's in place instead of locking in the real /tmp.
+			continue
+		}
 		for i := len(env) - 1; i >= 0; i-- {
 			if strings.HasPrefix(env[i], prefix+"=") {
 				env = append(env[:i], env[i+1:]...)

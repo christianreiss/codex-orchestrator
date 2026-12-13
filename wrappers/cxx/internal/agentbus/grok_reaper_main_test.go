@@ -2,6 +2,7 @@ package agentbus
 
 import (
 	native "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/grok"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 	"os"
 	"testing"
 )
@@ -14,5 +15,6 @@ func TestMain(m *testing.M) {
 	// touch real homes from service install tests (foreign_workers_test.go
 	// enables the sweep against a fake root).
 	foreignSweepEnabled = func() bool { return false }
-	os.Exit(m.Run())
+	// A directory per run keeps layout lock files (reboot.go) out of the real /tmp.
+	os.Exit(testhome.Run(m))
 }

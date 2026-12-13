@@ -9,7 +9,7 @@ package agentbus
 // message mid-work, reacts with agent_send to someone else and ends its turn
 // leaves the session idle with reception closed: every later message, schedule
 // wake included, queues behind it until a human types and the UserPromptSubmit
-// ring finally shows "calls waiting". Seen live on biest on 2026-10-12, where 24
+// ring finally shows "calls waiting". Seen live on host01 on 2026-10-12, where 24
 // of 117 Claude deliveries in one day waited more than ten minutes on an idle
 // session.
 //

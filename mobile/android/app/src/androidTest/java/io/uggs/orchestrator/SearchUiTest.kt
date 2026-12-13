@@ -103,7 +103,7 @@ class SearchUiTest {
         Assert.assertFalse(compose.exists("search-agent:search-policy"))
         Assert.assertFalse(compose.exists("search-agent:$session"))
 
-        compose.onNodeWithTag("search-field").performTextReplacement("API-OTHER.UGGS.IO")
+        compose.onNodeWithTag("search-field").performTextReplacement("API-OTHER.EXAMPLE.ORG")
         waitFor("search-agent:search-policy")
         compose.onNode(hasText("api-other.example.org", substring = true) and hasAnyAncestor(hasTestTag("search-agent:search-policy")), useUnmergedTree = true).assertExists()
         Assert.assertFalse(compose.exists("search-agent:search-payment"))

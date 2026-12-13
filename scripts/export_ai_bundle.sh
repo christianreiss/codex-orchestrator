@@ -6,7 +6,7 @@ SCRIPT_VERSION="1.0.0"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUNDLE_PREFIX="codex-orchestrator"
-DEFAULT_OUTPUT_DIR="/home/chris/Downloads"
+DEFAULT_OUTPUT_DIR="$HOME/Downloads"
 DEFAULT_DATE_FORMAT="%F"
 DATE_FORMAT="${DEFAULT_DATE_FORMAT}"
 OUTPUT_PATH=""
@@ -36,7 +36,7 @@ Options:
   -h, --help                Show this help
 
 Default output:
-  /home/chris/Downloads/codex-orchestrator-{api|frontend|wrappers|runner|docs}-YYYY-MM-DD-HH_MM.txt
+  $HOME/Downloads/codex-orchestrator-{api|frontend|wrappers|runner|docs}-YYYY-MM-DD-HH_MM.txt
 
 Cleanup (default on):
   Removes old export files matching

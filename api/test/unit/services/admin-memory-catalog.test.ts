@@ -140,7 +140,7 @@ function hostSelection(overrides: Record<string, unknown> = {}): Record<string, 
       engine: 'codex',
       ...overrides,
     },
-    host: 'crane.alpha-labs.net',
+    host: 'host01.example.org',
   };
 }
 
@@ -163,7 +163,7 @@ function projectSelection(overrides: Record<string, unknown> = {}): Record<strin
     },
     projectId: 7,
     projectSlug: 'orchestrator',
-    sourceHost: 'worker.alpha-labs.net',
+    sourceHost: 'worker.example.org',
   };
 }
 
@@ -191,7 +191,7 @@ function sharedSelection(overrides: Record<string, unknown> = {}): Record<string
       deletedAt: null,
       ...overrides,
     },
-    sourceHost: 'crane.alpha-labs.net',
+    sourceHost: 'host01.example.org',
   };
 }
 
@@ -212,7 +212,7 @@ describe('AdminMemoryCatalog.loadRow', () => {
       contentLength: HOST_CONTENT.length,
       preview: HOST_CONTENT.slice(0, 280),
       ownerHostId: 4,
-      ownerHost: 'crane.alpha-labs.net',
+      ownerHost: 'host01.example.org',
       projectId: null,
       projectSlug: null,
       sourceHostId: null,
@@ -256,7 +256,7 @@ describe('AdminMemoryCatalog.loadRow', () => {
       projectId: 7,
       projectSlug: 'orchestrator',
       sourceHostId: 9,
-      sourceHost: 'worker.alpha-labs.net',
+      sourceHost: 'worker.example.org',
       engine: null,
       revision: null,
       createdAt: CREATED_AT,
@@ -299,7 +299,7 @@ describe('AdminMemoryCatalog.loadRow', () => {
       projectId: null,
       projectSlug: null,
       sourceHostId: 4,
-      sourceHost: 'crane.alpha-labs.net',
+      sourceHost: 'host01.example.org',
       engine: 'claude',
       revision: 12,
       createdAt: CREATED_AT,

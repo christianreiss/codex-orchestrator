@@ -504,8 +504,8 @@ export class AdminPasskeyService {
     if (stored.startsWith(PUBLIC_KEY_PREFIX)) {
       return new Uint8Array(Buffer.from(stored.slice(PUBLIC_KEY_PREFIX.length), 'base64'));
     }
-    // Legacy PEM stored by the PHP backend — not natively decodable by
-    // simplewebauthn. Surface a clear error so the user can re-register.
+    // Older credentials stored a PEM public key, which simplewebauthn cannot
+    // decode natively. Surface a clear error so the user can re-register.
     throw new ConflictError(
       'Legacy passkey encoding not supported; please re-register this credential',
       'passkey_legacy_pem',

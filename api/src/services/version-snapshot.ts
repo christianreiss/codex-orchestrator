@@ -15,8 +15,8 @@ import {
 } from './client-versions.js';
 
 /**
- * Port of AuthService::versionSummary + availableClientVersion. The PHP
- * version polled GitHub releases inline; we read the cached result out of the
+ * Builds the `versions` block of /auth responses and the available-client
+ * version. Nothing polls GitHub inline; we read the cached result out of the
  * `versions` key/value table and refresh it lazily, from inside the request
  * that needs it (`refreshLatestClientVersion` below). There is no background
  * worker — the served target is therefore only as fresh as `CACHE_TTL_SECONDS`
@@ -182,8 +182,9 @@ export function createVersionSnapshotService(deps: VersionSnapshotDeps): Version
   }
 
   function latestClientVersion(map: Map<string, string>, engine: Engine): string | null {
-    // Claude has no legacy fallback: the engine postdates the PHP server, so
-    // `github_release_claude-cli` is the only row anything ever writes.
+    // Claude has no legacy fallback: the engine arrived after the old
+    // `client_available_*` rows, so `github_release_claude-cli` is the only row
+    // anything ever writes.
     if (engine !== ENGINE_CODEX) return releaseVersion(map.get(releaseCacheKey(engine)));
     return (
       releaseVersion(map.get('github_release_codex-cli')) ??

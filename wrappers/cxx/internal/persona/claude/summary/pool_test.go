@@ -22,10 +22,10 @@ func bootstrapPoolAuth(t *testing.T, headroom bool, siblingScore string) *orches
 	at := func(d time.Duration) string { return now.Add(d).Format(time.RFC3339) }
 	raw := `{"status":"valid","account_pool":true,"account_id":1,"verification_state":"verified","quota_limit_percent":95,
 	"claude_usage":{"status":"ok","fetched_at":"` + at(-4*time.Minute) + `","five_hour_used_percent":12,"five_hour_resets_at":"` + at(2*time.Hour) + `","seven_day_used_percent":87,"seven_day_resets_at":"` + at(72*time.Hour) + `"},
-	"quota_pool":{"recommendation":{"action":"continue","account_id":null,"message":"Account email@christian-reiss.example is at 87%."},
+	"quota_pool":{"recommendation":{"action":"continue","account_id":null,"message":"Account email@example-company.example is at 87%."},
 	"policy":{"mode":"auto","strategy":"balanced"},"bound_account_id":1,"headroom":` + map[bool]string{true: "true", false: "false"}[headroom] + `,"launch_account_id":8,"live_switch":true,
-	"accounts":[{"id":1,"label":"email@christian-reiss.example","state":"enabled","verified":true,"short_used_percent":12,"weekly_used_percent":87,"score":87,"fetched_at":"` + at(-4*time.Minute) + `"},
-	{"id":8,"label":"christian.reiss@dalason.example","state":"enabled","verified":true,"short_used_percent":null,"weekly_used_percent":` + siblingScore + `,"score":` + siblingScore + `,"fetched_at":null}]}}`
+	"accounts":[{"id":1,"label":"email@example-company.example","state":"enabled","verified":true,"short_used_percent":12,"weekly_used_percent":87,"score":87,"fetched_at":"` + at(-4*time.Minute) + `"},
+	{"id":8,"label":"firstname.lastname@acme.example","state":"enabled","verified":true,"short_used_percent":null,"weekly_used_percent":` + siblingScore + `,"score":` + siblingScore + `,"fetched_at":null}]}}`
 	var auth orchestrator.AuthRetrieveResponse
 	if err := json.Unmarshal([]byte(raw), &auth); err != nil {
 		t.Fatal(err)
@@ -57,8 +57,8 @@ func TestPoolWithHeadroomListsAccountsWithoutQuotaAttention(t *testing.T) {
 	ui.PrintMinimalScreen(&buf, got)
 	out := strings.NewReplacer("\n", " ").Replace(buf.String())
 	for _, want := range []string{
-		"account | id=1 | label=email@christian-reiss.example | 5h=12% | 7d=87% | bound=true | in use",
-		"account | id=8 | label=christian.reiss@dalason.example | usage=none",
+		"account | id=1 | label=email@example-company.example | 5h=12% | 7d=87% | bound=true | in use",
+		"account | id=8 | label=firstname.lastname@acme.example | usage=none",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("minimal card misses %q:\n%s", want, buf.String())
@@ -157,9 +157,9 @@ func TestStatusPoolShowsBindingAndPendingSwitch(t *testing.T) {
 	withClaudeVersion(t, "2.1.206")
 	var view poolview.View
 	raw := `{"engine":"claude","policy":{"mode":"manual","strategy":"balanced"},"bound_account_id":1,"binding_generation":3,
-	"account_switch":{"account_id":8,"account_label":"christian.reiss@dalason.example","binding_generation":3,"reason":"host","requested_at":null},
+	"account_switch":{"account_id":8,"account_label":"firstname.lastname@acme.example","binding_generation":3,"reason":"host","requested_at":null},
 	"live_switch":true,"accounts":[{"id":1,"label":"a@example.com","state":"enabled","verified":true,"short_used_percent":5,"weekly_used_percent":40,"score":40},
-	{"id":8,"label":"christian.reiss@dalason.example","state":"enabled","verified":true,"short_used_percent":null,"weekly_used_percent":null,"score":null}],
+	{"id":8,"label":"firstname.lastname@acme.example","state":"enabled","verified":true,"short_used_percent":null,"weekly_used_percent":null,"score":null}],
 	"recommendation":{"action":"continue","account_id":null,"message":"Account a@example.com is at 40%."}}`
 	if err := json.Unmarshal([]byte(raw), &view); err != nil {
 		t.Fatal(err)

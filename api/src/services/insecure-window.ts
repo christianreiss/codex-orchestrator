@@ -16,7 +16,7 @@ import { wsPublisher } from '../ws/publisher.js';
 import { sha256Hex } from '../security/hash.js';
 
 /**
- * Port of InsecureHostWindowService.php. Tracks per-host insecure access
+ * Tracks per-host insecure access
  * windows with sliding extension on each hit, grace period after closure,
  * domain-allow auto-extension, and the optional approval workflow.
  *

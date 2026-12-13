@@ -24,8 +24,8 @@ func productionComparison(headroom bool, siblingScore *float64) *Comparison {
 		BoundAccountID: iptr(1),
 		Headroom:       headroom,
 		Accounts: []PoolAccount{
-			{ID: 1, Label: "email@christian-reiss.example", Usable: true, Score: fptr(87), ShortUsed: fptr(12), WeeklyUsed: fptr(87)},
-			{ID: 8, Label: "christian.reiss@dalason.example", Usable: true, Score: siblingScore},
+			{ID: 1, Label: "email@example-company.example", Usable: true, Score: fptr(87), ShortUsed: fptr(12), WeeklyUsed: fptr(87)},
+			{ID: 8, Label: "firstname.lastname@acme.example", Usable: true, Score: siblingScore},
 		},
 	}
 	return c
@@ -91,14 +91,14 @@ func TestFullPoolStillRecommendsAndListsTheAccounts(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 	text := out.String()
-	for _, want := range []string{"Recommend OpenAI (cdx)", "Claude (clx) pool:", "#1 email@christian-reiss.example 5h 12% 7d 87% (in use)", "#8 christian.reiss@dalason.example 5h 40% 7d 99%"} {
+	for _, want := range []string{"Recommend OpenAI (cdx)", "Claude (clx) pool:", "#1 email@example-company.example 5h 12% 7d 87% (in use)", "#8 firstname.lastname@acme.example 5h 40% 7d 99%"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in:\n%s", want, text)
 		}
 	}
 	// The interactive body lists the same pool under the engine bars.
 	body := strings.Join(poolBody(terminalui.Caps{UTF8: true}, 100, namedPool{name: Name("claude"), pool: c.Claude.Pool}), "\n")
-	for _, want := range []string{"Claude (clx) accounts", "#1 email@christian-reiss.ex", "in use", "99%"} {
+	for _, want := range []string{"Claude (clx) accounts", "#1 email@example-company.ex", "in use", "99%"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q in body:\n%s", want, body)
 		}
