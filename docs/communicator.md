@@ -226,8 +226,10 @@ ends every process of the service, so a restart while busy would kill daemon
 work.
 
 - A daemon from 0.9.252 checks every minute, and whenever an operation ends,
-  whether its running image or the marker differs from what it started with.
-  When it is idle it exits non-zero, and the unit's `Restart=on-failure` (in
+  whether the deployment marker differs from the one it started with. It
+  reacts to the marker, not to the replaced binary, because the marker follows
+  `daemon-reload` and a restart for it starts binary and unit together. When it
+  is idle it exits non-zero, and the unit's `Restart=on-failure` (in
   every unit cxx has written, 0.9.251 included; the unit text is unchanged)
   starts the staged binary. It records its PID in `~/.cxx/daemon/self-restart`
   so reconciles leave the restart to it, and it exits at most once per staged
@@ -240,6 +242,13 @@ work.
   accepts work in the moment between them loses it. This applies once, to the
   upgrade from 0.9.251 or older.
 - A stopped service is started at once.
+- Until it restarts, a busy daemon keeps its old image, but the operations it
+  starts run the staged wrapper: the child is started from the private path,
+  which already names the new binary.
+- A pending restart is recorded before the first file changes and removed only
+  once the service runs the staged deployment, or a daemon that restarts itself
+  has it, so a pass that fails half way is retried by the next sync, cron or
+  launch.
 
 **Who stages.** A root-run sync, cron or launch (and `sudo cxx daemon install`)
 stages directly. An unprivileged run whose wrapper differs from the private copy,
@@ -260,9 +269,11 @@ Concurrent reconciles (cron and an interactive launch, root and an escalated
 user) serialize on the layout lock of the private copy; a reconcile that waits
 more than five seconds leaves the work to the one holding it.
 
-A restart also ends a communicator owner the daemon started, since it runs in
-the same control group; its clients reconnect to a new owner. The idle gate
-does not wait for that owner's other clients.
+A restart also ends a communicator owner that the daemon itself started (only
+when no owner was running for its account), since it runs in the same control
+group; the next managed call starts a new one. That is unchanged from every
+earlier daemon restart, and the idle gate does not wait for that owner's other
+clients.
 
 ## Warm-cache launches (cxx 0.9.81)
 

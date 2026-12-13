@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -536,7 +537,15 @@ func TestDaemonRestartsItselfOnceWhenIdle(t *testing.T) {
 	if _, due := u.due(); due {
 		t.Fatal("a current daemon wanted to restart")
 	}
+	// Staging replaces the binary first; the daemon must wait for the marker,
+	// which follows daemon-reload, or it could restart twice.
 	if err := replaceServiceBinary(daemonInstalledBinary(), []byte("staged build")); err != nil {
+		t.Fatal(err)
+	}
+	if _, due := u.due(); due {
+		t.Fatal("restarted before the staged unit was reloaded")
+	}
+	if err := writePublicFile(daemonDeploymentMarker(), []byte("deployment-2\n")); err != nil {
 		t.Fatal(err)
 	}
 	var mu sync.Mutex
@@ -598,5 +607,111 @@ func TestHostDaemonUnitUnchangedSince0_9_251(t *testing.T) {
 	got := hostDaemonUnit("svc", "/home/svc", "Environment=\"CDX_CONFIG_PATH=/home/svc/c.json\"\n", "/usr/local/lib/cxx-daemon/cxx")
 	if got != want {
 		t.Fatalf("unit changed:\n%s", got)
+	}
+}
+
+func TestAFailedRestartLeavesTheUpdatePending(t *testing.T) {
+	h := newFakeDaemonHost(t)
+	daemonSystemctl = func(_, _ io.Writer, args ...string) error {
+		if args[0] == "restart" {
+			return errors.New("systemctl restart: exit status 1")
+		}
+		return nil
+	}
+	if err := installHostDaemon(daemonModeReconcile, "", io.Discard, io.Discard); err == nil {
+		t.Fatal("a failed restart was reported as success")
+	}
+	// The binary is staged now, so only the pending record says the old
+	// daemon still runs. The next unprivileged pass must ask again.
+	daemonEUID = func() int { return 1000 }
+	if err := ReconcileHostDaemon(io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.sudoArgs) != 1 {
+		t.Fatal("a half-finished update went quiet", h.sudoArgs)
+	}
+}
+
+func TestUnprivilegedReconcileTreatsAnyOwnSudoRefusalAsBlocked(t *testing.T) {
+	h := newFakeDaemonHost(t)
+	daemonEUID = func() int { return 1000 }
+	if err := os.WriteFile(daemonUnitPath, []byte("[Service]\nUser=svc\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.sudoOut, h.sudoErr = "sudo: Ein Passwort ist notwendig\n", errors.New("exit status 1")
+	if err := ReconcileHostDaemon(io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "sudo refused") {
+		t.Fatalf("err %v", err)
+	}
+	if err := ReconcileHostDaemon(io.Discard, io.Discard); err != nil || len(h.sudoArgs) != 1 {
+		t.Fatalf("a localized refusal was retried or shown again: %v %v", err, h.sudoArgs)
+	}
+}
+
+func TestDaemonStateBusyNeverFollowsALink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(t.TempDir(), "elsewhere.json")
+	if err := os.WriteFile(target, []byte(`{"operation":{},"result":{"status":"completed"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dir, "op.json")); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+	if busy, err := daemonStateBusy(dir); busy != 1 || err != nil {
+		t.Fatalf("a linked journal was read as finished: busy=%d err=%v", busy, err)
+	}
+}
+
+// The argv the unprivileged side hands to sudo is a working root command.
+func TestEscalatedArgvRunsTheUpdate(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux service")
+	}
+	h := newFakeDaemonHost(t)
+	daemonEUID = func() int { return 1000 }
+	if err := os.WriteFile(daemonUnitPath, []byte("[Service]\nUser=svc\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReconcileHostDaemon(io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.sudoArgs) != 1 || h.sudoArgs[0][0] != h.exe || h.sudoArgs[0][1] != "daemon" {
+		t.Fatalf("sudo argv %q", h.sudoArgs)
+	}
+	daemonEUID = func() int { return 0 }
+	var stderr bytes.Buffer
+	if code := RunDaemonCommand(h.sudoArgs[0][2:], io.Discard, &stderr, "test"); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if h.installed() != "new build" {
+		t.Fatal("the escalated command staged nothing")
+	}
+}
+
+// runHostDaemon wires the drain into its loop: a staged update ends an idle
+// daemon with errDaemonUpdateRestart, which RunDaemonCommand turns into exit 1.
+func TestIdleDaemonExitsForAStagedUpdate(t *testing.T) {
+	state := selfUpdateFixture(t)
+	t.Setenv("HOME", filepath.Dir(filepath.Dir(state)))
+	t.Setenv("INVOCATION_ID", "unit-test")
+	old := workerLoadConfigs
+	t.Cleanup(func() { workerLoadConfigs = old })
+	workerLoadConfigs = func() (map[string]*config.Config, *config.Config, error) {
+		return nil, nil, errors.New("server unreachable")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- runHostDaemon(ctx, "test", io.Discard, io.Discard) }()
+	time.Sleep(200 * time.Millisecond)
+	if err := writePublicFile(daemonDeploymentMarker(), []byte("deployment-2\n")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, errDaemonUpdateRestart) {
+			t.Fatalf("err %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("an idle daemon kept running after an update was staged")
 	}
 }

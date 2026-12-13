@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	engines "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
@@ -52,7 +53,10 @@ var (
 	}
 	daemonLookPath = exec.LookPath
 	daemonSudo     = func(ctx context.Context, args ...string) ([]byte, error) {
-		return exec.CommandContext(ctx, "sudo", append([]string{"-n"}, args...)...).CombinedOutput()
+		cmd := exec.CommandContext(ctx, "sudo", append([]string{"-n"}, args...)...)
+		// sudo's own refusals are told apart by their C-locale text.
+		cmd.Env = append(os.Environ(), "LC_ALL=C")
+		return cmd.CombinedOutput()
 	}
 	daemonTrustedExecutable = rootOwnedExecutable
 	// daemonEscalationRetry spaces out retries of an escalated update that
@@ -87,7 +91,13 @@ const (
 func installHostDaemon(mode daemonMode, expectSHA string, stdout, stderr io.Writer) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	configs, _, settings, err := daemonLoadConfig(ctx)
+	configTimeout := 2 * time.Minute
+	if mode != daemonModeInstall {
+		configTimeout = 10 * time.Second // the launch path waits for this
+	}
+	configCtx, stopConfig := context.WithTimeout(ctx, configTimeout)
+	configs, _, settings, err := daemonLoadConfig(configCtx)
+	stopConfig()
 	if err != nil {
 		return err
 	}
@@ -153,39 +163,65 @@ func installHostDaemon(mode daemonMode, expectSHA string, stdout, stderr io.Writ
 		return err
 	}
 	defer lock.Release()
+	// The idle gate reads the state of the account the running daemon uses,
+	// which differs from the configured one while an account change is staged.
+	stateHome := account.HomeDir
+	if running := installedDaemonUser(daemonUnitPath); running != "" && running != settings.Username {
+		previous, err := daemonLookupUser(running)
+		if err != nil {
+			return fmt.Errorf("daemon account %s of the running service: %w", running, err)
+		}
+		stateHome = previous.HomeDir
+	}
 	d := daemonDeployment{
 		installed: installed,
 		unitPath:  daemonUnitPath,
 		marker:    daemonDeploymentMarker(),
 		pending:   daemonRestartPendingPath(),
 		procRoot:  daemonProcRoot,
-		stateDir:  filepath.Join(account.HomeDir, ".cxx", "daemon"),
+		stateDir:  filepath.Join(stateHome, ".cxx", "daemon"),
 	}
-	changed, id, err := d.stage(body, digest, []byte(unit), stdout, stderr)
+	pid, err := daemonMainPID()
 	if err != nil {
 		return err
 	}
-	return d.activate(id, changed, stdout, stderr)
+	changed, id, err := d.stage(pid, body, digest, []byte(unit), stdout, stderr)
+	if err != nil {
+		return err
+	}
+	return d.activate(pid, id, changed, stdout, stderr)
+}
+
+// installedDaemonUser is the User= of the installed unit, or "" without one.
+func installedDaemonUser(unitPath string) string {
+	body, err := os.ReadFile(unitPath)
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(body), "\n") {
+		if value, ok := strings.CutPrefix(line, "User="); ok {
+			return value
+		}
+	}
+	return ""
 }
 
 // daemonUpdateAllowed requires an installed unit that already runs as user.
 func daemonUpdateAllowed(unitPath, username string) error {
-	body, err := os.ReadFile(unitPath)
-	if err != nil {
+	if _, err := os.Stat(unitPath); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return errors.New("the system service is not installed: run 'sudo cxx daemon install'")
 		}
 		return err
 	}
-	for _, line := range strings.Split(string(body), "\n") {
-		if value, ok := strings.CutPrefix(line, "User="); ok {
-			if value == username {
-				return nil
-			}
-			return fmt.Errorf("the daemon account changed from %s to %s: run 'sudo cxx daemon install'", value, username)
-		}
+	switch value := installedDaemonUser(unitPath); value {
+	case username:
+		return nil
+	case "":
+		return errors.New("the installed unit names no account: run 'sudo cxx daemon install'")
+	default:
+		return fmt.Errorf("the daemon account changed from %s to %s: run 'sudo cxx daemon install'", value, username)
 	}
-	return errors.New("the installed unit names no account: run 'sudo cxx daemon install'")
 }
 
 type daemonDeployment struct {
@@ -195,13 +231,22 @@ type daemonDeployment struct {
 // stage writes what changed and records the deployment that systemd now has
 // loaded. The marker is written last, after daemon-reload, so a daemon that
 // restarts for it always starts the definition it names.
-func (d daemonDeployment) stage(body []byte, digest string, unit []byte, stdout, stderr io.Writer) (bool, string, error) {
+func (d daemonDeployment) stage(pid int, body []byte, digest string, unit []byte, stdout, stderr io.Writer) (bool, string, error) {
 	if err := os.MkdirAll(filepath.Dir(d.installed), 0o755); err != nil {
 		return false, "", err
 	}
 	binaryChanged := true
 	if current, err := fileSHA256(d.installed); err == nil && current == digest {
 		binaryChanged = false
+	}
+	existing, _ := os.ReadFile(d.unitPath)
+	if binaryChanged || !bytes.Equal(existing, unit) {
+		// Recorded before the first change and removed only once the service
+		// runs it: a pass that fails half way still leaves the next
+		// unprivileged reconcile a reason to ask again.
+		if err := writePublicFile(d.pending, []byte(strconv.Itoa(pid)+"\n")); err != nil {
+			return false, "", err
+		}
 	}
 	if binaryChanged {
 		if err := replaceServiceBinary(d.installed, body); err != nil {
@@ -231,16 +276,12 @@ func (d daemonDeployment) stage(body []byte, digest string, unit []byte, stdout,
 // when it is stale and idle. A stale busy daemon keeps running; a restart
 // pending marker (world-readable) lets the next unprivileged reconcile ask
 // again.
-func (d daemonDeployment) activate(id string, changed bool, stdout, stderr io.Writer) error {
-	pid, err := daemonMainPID()
-	if err != nil {
-		return err
-	}
+func (d daemonDeployment) activate(pid int, id string, changed bool, stdout, stderr io.Writer) error {
 	started := func() error {
-		_ = os.Remove(d.pending)
 		if err := daemonSystemctl(stdout, stderr, "start", daemonServiceUnit); err != nil {
 			return err
 		}
+		_ = os.Remove(d.pending)
 		fmt.Fprintf(stdout, "host daemon: %s enabled · started (connection: cxx daemon status)\n", daemonServiceUnit)
 		return nil
 	}
@@ -297,26 +338,24 @@ func daemonStateBusy(dir string) (int, error) {
 		if filepath.Base(path) == "deadline.json" {
 			continue
 		}
-		body, err := os.ReadFile(path)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			return busy, err
+		body, err := readDaemonStateFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
 		}
 		var j daemonJournal
-		if json.Unmarshal(body, &j) != nil || j.Result == nil {
-			busy++
+		if err != nil || json.Unmarshal(body, &j) != nil || j.Result == nil {
+			busy++ // unreadable counts as busy: the restart waits
 		}
 	}
 	receipts, _ := filepath.Glob(filepath.Join(dir, "receipts", "*.json"))
 	for _, path := range receipts {
-		body, err := os.ReadFile(path)
+		body, err := readDaemonStateFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			return busy, err
+			busy++
+			continue
 		}
 		var receipt map[string]any
 		if json.Unmarshal(body, &receipt) != nil {
@@ -335,9 +374,31 @@ type daemonSelfRestartRecord struct {
 	Deployment string `json:"deployment"`
 }
 
+// daemonStateFileLimit bounds what a root reconcile reads from the daemon
+// account's state directory; a journal holds at most a prompt and a reply.
+const daemonStateFileLimit = 8 << 20
+
+// readDaemonStateFile reads a file the daemon account owns without following
+// a symlink, blocking on a FIFO or reading without bound.
+func readDaemonStateFile(path string) ([]byte, error) {
+	f, err := posix.OpenFile(path, os.O_RDONLY|posix.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > daemonStateFileLimit {
+		return nil, fmt.Errorf("%s is not a daemon state file", path)
+	}
+	return io.ReadAll(io.LimitReader(f, daemonStateFileLimit))
+}
+
 func readDaemonSelfRestart(stateDir string) (daemonSelfRestartRecord, bool) {
 	var record daemonSelfRestartRecord
-	body, err := os.ReadFile(filepath.Join(stateDir, "self-restart"))
+	body, err := readDaemonStateFile(filepath.Join(stateDir, "self-restart"))
 	if err != nil || json.Unmarshal(body, &record) != nil || record.PID <= 0 {
 		return daemonSelfRestartRecord{}, false
 	}
@@ -486,6 +547,9 @@ func sudoFailureReason(out []byte, err error) (string, bool) {
 		return "sudo -n needs a password on this host", true
 	case strings.Contains(lower, "not allowed to execute"), strings.Contains(lower, "not in the sudoers"), strings.Contains(lower, "may not run sudo"):
 		return "sudo does not permit 'cxx daemon reconcile' for this user", true
+	case strings.HasPrefix(lower, "sudo:"):
+		// sudo refused before running anything, in words of its own.
+		return "sudo refused: " + strings.TrimSpace(strings.SplitN(text, "\n", 2)[0]), true
 	}
 	if text == "" {
 		return err.Error(), false
@@ -583,15 +647,14 @@ func (u *daemonSelfUpdate) due() (string, bool) {
 	if u == nil || !u.eligible {
 		return "", false
 	}
-	info, err := os.Stat(u.installed)
-	if err != nil {
-		return "", false
-	}
+	// The marker names binary and unit together and is written after
+	// daemon-reload, so a restart for it starts both. Reacting to the binary
+	// alone could restart before the unit is reloaded, and then again.
 	marker := readDaemonMarker(u.marker)
-	if marker == u.started && sameFilePath(u.self, u.installed) {
+	if marker == "" || marker == u.started {
 		return "", false
 	}
-	target := fmt.Sprintf("%s|%d|%d", marker, info.Size(), info.ModTime().UnixNano())
+	target := marker
 	if previous, err := os.ReadFile(u.guard); err == nil && bytes.Equal(previous, []byte(target)) {
 		if u.warned != target {
 			u.warned = target
