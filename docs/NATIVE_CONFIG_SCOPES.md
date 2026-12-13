@@ -183,6 +183,11 @@ Grok 1.0.93 adds `features.keybindings` and `telemetry.otel_headers_helper`,
 each requires its observed version. `features.login_dpop`, `features.unify_team_ask`
 and `ui.permission_mode = "bypassPermissions"` receive specific refusals. See the
 [1.0.100 fields](interface-cgx.md#grok-10100-settings).
+Grok 1.0.111 adds `features.saved_cloud_turns`, `features.collapsed_shortcuts_footer`
+and `features.cursor_project_policy` (each requires 1.0.111); the requirements-only
+pins (`features.headless_team_check`, `first_party_plugin_list_check`,
+`third_party_plugin_import_check`, `endpoints.backend_url`) and `sandbox.profiles`
+are refused with a reason. See the [1.0.112 fields](interface-cgx.md#grok-10112-settings).
 
 ## Native version compatibility
 
@@ -256,7 +261,7 @@ enforces its 1.0.50 native floor. Grok additions use exact conditional floors:
 1.0.63 for hook args/program status, 1.0.67 for inherited worktree approvals,
 1.0.68 for Vim keys (1.0.71 for `keys.vim = "all"`), 1.0.70 for additions without
 a proven earlier release, 1.0.71–1.0.77 for the 1.0.77 audit's additions, and
-1.0.93/1.0.94 for the 1.0.100 audit's additions.
+1.0.93/1.0.94 for the 1.0.100 audit's additions, 1.0.105/1.0.106 for the next two, and 1.0.111 for the 1.0.112 audit's.
 Only applicable version overrides contribute to the floor. Native experiments
 and independent Cursor-worker settings are rejected because they require separate
 rollout-state and auth/session-lifecycle ownership. Project Grok configuration
