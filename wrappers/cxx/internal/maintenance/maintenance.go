@@ -328,7 +328,8 @@ func childEnv(engine, source string, env []string) ([]string, error) {
 // state directory.
 //
 // HOME and Claude's native home (CLAUDE_CONFIG_DIR) are made absolute but not
-// trimmed: os.UserHomeDir and the agent bus read them raw. XDG_DATA_HOME is
+// trimmed: os.UserHomeDir and the agent bus, which resolve paths from them,
+// read them raw (only the root-home check trims HOME). XDG_DATA_HOME is
 // passed through unchanged: cxx never resolves it, and the XDG base directory
 // specification has its readers ignore a relative value, which making it
 // absolute would turn into a used one.
