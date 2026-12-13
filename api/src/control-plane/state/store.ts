@@ -451,6 +451,8 @@ const EMPTY_BUCKET = IndexBucket.of([]);
 type Views = { [K in OwnedTableName]: EntityView<K> };
 const privateContents = new WeakMap<object, CoreContents>();
 const contentSizes = new WeakMap<CoreContents, number>();
+const contentEntryBytes = (key: string, body: string | null | undefined) =>
+  Buffer.byteLength(key) + (body == null ? 0 : Buffer.byteLength(body));
 const snapshotScopes = new WeakMap<OwnerStateSnapshot, object>();
 /** Private runtime metadata follows composed views, never serialized state or a reconstructed owner. */
 export function ownerSnapshotScope(snapshot: OwnerStateSnapshot): object {
@@ -503,10 +505,7 @@ export class OwnerStateSnapshot {
     privateContents.set(this, this.#contents);
     let bytes = contentSizes.get(this.#contents);
     if (bytes === undefined) {
-      bytes = [...this.#contents].reduce(
-        (sum, [key, body]) => sum + Buffer.byteLength(key) + (body === null ? 0 : Buffer.byteLength(body)),
-        0,
-      );
+      bytes = [...this.#contents].reduce((sum, [key, body]) => sum + contentEntryBytes(key, body), 0);
       contentSizes.set(this.#contents, bytes);
     }
     this.contentBytes = bytes;
@@ -686,6 +685,9 @@ export class PreparedOwnerState {
 
 export class OwnerStateDraft {
   #contents: Map<string, string | null> | undefined;
+  /** The measured size of `#contents`, kept as it changes: measuring every body per commit
+   * cost milliseconds once the owner held tens of megabytes of documents. */
+  #contentBytes = 0;
   #contentsPublished = false;
   /** Only the keys this draft wrote, per touched table: a row, or DELETED. The base table is
    * never copied, so a write costs O(1) whatever the table's size. */
@@ -756,7 +758,7 @@ export class OwnerStateDraft {
     for (const field of CORE_CONTENT_FIELDS[name] ?? []) {
       const value = (row as RecordRow)[field];
       if (typeof value === 'string' || value === null) {
-        this.#writableContents().set(coreContentKey(name, key, field), value);
+        this.#setContent(coreContentKey(name, key, field), value);
       }
     }
   }
@@ -781,14 +783,31 @@ export class OwnerStateDraft {
   #dropContents(name: OwnedTableName, key: string): void {
     const fields = CORE_CONTENT_FIELDS[name];
     if (!fields?.length) return;
+    for (const field of fields) this.#setContent(coreContentKey(name, key, field), undefined);
+  }
+  /** Sets one body, or removes it for `undefined`. */
+  #setContent(key: string, value: string | null | undefined): void {
     const contents = this.#writableContents();
-    for (const field of fields) contents.delete(coreContentKey(name, key, field));
+    if (contents.has(key)) this.#contentBytes -= contentEntryBytes(key, contents.get(key));
+    if (value === undefined) contents.delete(key);
+    else {
+      contents.set(key, value);
+      this.#contentBytes += contentEntryBytes(key, value);
+    }
   }
   #writableContents(): Map<string, string | null> {
     this.#viewCache = undefined;
-    if (!this.#contents) this.#contents = this.base.copyContents();
-    else if (this.#contentsPublished) this.#contents = new Map(this.#contents);
+    if (!this.#contents) {
+      this.#contents = this.base.copyContents();
+      this.#contentBytes = this.base.contentBytes;
+    } else if (this.#contentsPublished) this.#contents = new Map(this.#contents);
     this.#contentsPublished = false;
+    return this.#contents;
+  }
+  /** The contents a snapshot of this draft gets, with their size already known. */
+  #publishedContents(): CoreContents {
+    if (!this.#contents) return privateContents.get(this.base)!;
+    contentSizes.set(this.#contents, this.#contentBytes);
     return this.#contents;
   }
   /** Read the command's composed changes without sealing or publishing them. */
@@ -802,7 +821,7 @@ export class OwnerStateDraft {
       this.base,
       new Set(this.#deltas.keys()),
       this.#messagingTotals,
-      this.#contents ?? privateContents.get(this.base)!,
+      this.#publishedContents(),
     ));
   }
   seal(next: StateRevision): PreparedOwnerState {
@@ -815,7 +834,7 @@ export class OwnerStateDraft {
       this.base,
       new Set(this.#deltas.keys()),
       this.#messagingTotals,
-      this.#contents ?? privateContents.get(this.base)!,
+      this.#publishedContents(),
     );
     this.#sealed = true;
     const tokens = new Map(semanticTokens.get(this.base) ?? []);
