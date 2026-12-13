@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,6 +19,14 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MCP_DOC = resolve(HERE, '../../../../docs/MCP.md');
 const REGISTRY = resolve(HERE, '../../../src/services/mcp-tools.ts');
+/** The registry and the per-domain modules that hold the tool definitions. */
+const REGISTRY_FILES = [
+  REGISTRY,
+  ...readdirSync(resolve(HERE, '../../../src/services/mcp-tools'))
+    .filter((name) => name.endsWith('.ts'))
+    .sort()
+    .map((name) => resolve(HERE, '../../../src/services/mcp-tools', name)),
+];
 
 /** The catalog bullets, in doc order. Each names one group's tools and nothing else. */
 const GROUPS = [
@@ -64,7 +72,7 @@ function collectDocGroups(): Map<string, string[]> {
 }
 
 function collectRegisteredTools(): string[] {
-  return [...readFileSync(REGISTRY, 'utf8').matchAll(REGISTRATION)].map((match) => (match[1] ?? match[2])!);
+  return [...REGISTRY_FILES.map((file) => readFileSync(file, 'utf8')).join('\n').matchAll(REGISTRATION)].map((match) => (match[1] ?? match[2])!);
 }
 
 const docGroups = collectDocGroups();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 /**
@@ -17,8 +17,13 @@ import { resolve } from 'node:path';
  * `buildEntries` needs a full set of service dependencies to call.
  */
 
-const REGISTRY = resolve(import.meta.dirname, '../../../src/services/mcp-tools.ts');
-const source = readFileSync(REGISTRY, 'utf8');
+const REGISTRY_DIR = resolve(import.meta.dirname, '../../../src/services/mcp-tools');
+/** The per-domain modules hold the tool definitions; the registry only composes them. */
+const source = readdirSync(REGISTRY_DIR)
+  .filter((name) => name.endsWith('.ts'))
+  .sort()
+  .map((name) => readFileSync(resolve(REGISTRY_DIR, name), 'utf8'))
+  .join('\n');
 
 interface ToolSchema {
   name: string;
@@ -69,7 +74,7 @@ describe('project tool schemas', () => {
     ['project_memory_upsert', 'memory_id', 'host-projects.ts normalizeMemoryPayload key fallback'],
     ['project_memory_upsert', 'text', 'host-projects.ts normalizeMemoryPayload content fallback'],
     ['project_memory_search', 'q', 'host-projects.ts searchMemories query fallback'],
-    ['project_changes', 'since_seq', 'mcp-tools.ts project_changes handler'],
+    ['project_changes', 'since_seq', 'mcp-tools/projects.ts project_changes handler'],
   ];
 
   for (const [tool, alias, readAt] of ALIASES) {

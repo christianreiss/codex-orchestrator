@@ -11,7 +11,7 @@ one-off scripts once no code or current guide refers to it; git keeps it.
 | --- | --- | --- |
 | HTTP routes, auth and capabilities | `api/src/routes/`, `api/src/security/route-capabilities.ts`, `api/src/security/capabilities.ts` | `API.md`, `interface-api.md`, `ADMIN.md`, `LOGIN.md` |
 | Tables, columns and settings | `api/src/db/schema.ts`, migrations, `api/src/env.ts` | `interface-db.md`, `INSTALL.md`, `SECURITY.md` |
-| MCP tools and resources | `api/src/services/mcp-tools.ts`, MCP route handlers and service schemas | `MCP.md`, relevant interface and feature guides |
+| MCP tools and resources | `api/src/services/mcp-tools.ts` (registry) and `api/src/services/mcp-tools/` (one module per domain), MCP route handlers and service schemas | `MCP.md`, relevant interface and feature guides |
 | Server ownership and background work | `api/src/server.ts`, `api/src/control-plane/`, `api/src/ops/` | `OVERVIEW.md`, `control-plane-owner.md`, `owner-cutover.md`, `api/README.md` |
 | Host lifecycle and commands | `wrappers/cxx/`, `wrappers/Makefile`, host config schemas | `interface-cdx.md`, `interface-clx.md`, `interface-cgx.md`, `wrappers/README.md` |
 | Installation and delivery | `bin/install.sh`, `bin/orchestrator`, `scripts/deploy.sh`, `docker-compose.yml` | `INSTALL.md`, rollout and recovery guides |
