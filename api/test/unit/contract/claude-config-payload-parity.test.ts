@@ -18,7 +18,7 @@ import { resolve } from 'node:path';
  */
 
 const FRONTEND_FILE = 'frontend/src/lib/api/types.ts';
-const SERVICE_FILE = 'api/src/services/client-config.ts';
+const SERVICE_FILE = 'api/src/services/client-config/types.ts';
 const REPO_ROOT = resolve(import.meta.dirname, '../../../..');
 
 /** Service interface -> the frontend interface that restates its payload. */

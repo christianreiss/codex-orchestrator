@@ -1,0 +1,19 @@
+{
+  "ok": {
+    "content": "[ui]\ntheme = \"dark\"\npermission_mode = \"ask\"\n\n[models]\ndefault = \"grok-4.7\"\ndefault_reasoning_effort = \"high\"\n\n[model]\n\n[model.\"grok-4.7\"]\ncontext_window = 256000\n\n[mcp_servers]\n\n[mcp_servers.cgx]\ncommand = \"cxx\"\nargs = [\"communicator\", \"mcp\", \"grok\"]\nstartup_timeout_sec = 30\n\n[mcp_servers.cgx.env]\nCXX_MCP_BEARER = \"fixture-key\"\n\n[mcp_servers.fromnative]\nurl = \"https://n.example/mcp\"\n\n[mcp_servers.g1]\nurl = \"https://g.example/mcp\"\n\n[mcp_servers.g1.headers]\nAuthorization = \"Bearer x\"\n\n[mcp_servers.g2]\ncommand = \"node\"\nargs = [\"a\"]\n",
+    "sha256": "11a6a3c33f54c246a5efd760bf5d42f82108f11d24d5295351fc2b0c9424b742",
+    "size_bytes": 535,
+    "owned_paths": [
+      "ui.theme",
+      "ui.permission_mode",
+      "models.default",
+      "models.default_reasoning_effort",
+      "model.grok-4.7.context_window",
+      "mcp_servers.cgx",
+      "mcp_servers.fromnative",
+      "mcp_servers.g1",
+      "mcp_servers.g2"
+    ],
+    "settings_sha256": "51efaee1428bc61d28c225f2d461aff44f3c70a539e3d66e4d6827c3d613a134"
+  }
+}
