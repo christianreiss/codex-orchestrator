@@ -3,8 +3,10 @@ import * as schema from '../../../src/db/schema.js';
 import { acquireOwnedProvider } from '../../../src/control-plane/streams/provider-leases.js';
 import { isLiveLease, leaseExpired } from '../../../src/control-plane/streams/provider-lease-rules.js';
 import { continueLeases } from '../../../src/services/quota-pool.js';
+import { AccountSwitchService } from '../../../src/services/account-switch.js';
+import { testKeyring } from '../../helpers/test-keyring.js';
 import { memoryOwner } from '../../helpers/memory-owner.js';
-import { storedRow } from '../../helpers/owner-rows.js';
+import { changeRow, storedRow } from '../../helpers/owner-rows.js';
 
 const NOW = Date.parse('2026-12-10T12:00:00.500Z');
 /** An expiry half a second ago, written without milliseconds: after `NOW` as text, before it as a time. */
@@ -56,6 +58,15 @@ describe('provider lease timing', () => {
     const lease = await acquireOwnedProvider(h.owner, 1, 'claude', 'scope', 'n'.repeat(32), 95);
     expect(lease.joined).toBe(false);
     expect(lease.account.id).toBe(2);
+  });
+
+  it('lets the switch see a lease lapse at its exact time, not at the end of its second', async () => {
+    // Expired 300 ms ago; a "now" cut to whole seconds (nowIso) would still be before it.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-10T12:00:00.800Z') });
+    const h = harness();
+    await changeRow(h.db, 'providerAccountSessions', 'l'.repeat(32), { expiresAt: '2026-12-10T12:00:00.500Z' });
+    const svc = new AccountSwitchService(h.db, testKeyring());
+    expect(await svc.scopeOf(1, 'claude', 'l'.repeat(32))).toBeNull();
   });
 
   it('gives a continuation no lease that has lapsed', async () => {

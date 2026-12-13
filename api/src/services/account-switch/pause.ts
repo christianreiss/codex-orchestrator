@@ -411,10 +411,9 @@ export class AccountPauseRounds {
     const owner = this.owner();
     if (!(await readLiveSwitch(this.db, engine))) return { started: 0, aborted: 0 };
     const memory = memoryOf(owner);
-    const iso = new Date(now).toISOString();
     const groups = new Map<string, Lease[]>();
     for (const row of owner.state.snapshot().table('providerAccountSessions').all()) {
-      if (row.engine !== engine || row.hostId <= 0 || !isLiveLease(row, iso)) continue;
+      if (row.engine !== engine || row.hostId <= 0 || !isLiveLease(row, now)) continue;
       const key = scopeKey(row.hostId, engine, row.scopeId);
       groups.set(key, [...(groups.get(key) ?? []), row]);
     }

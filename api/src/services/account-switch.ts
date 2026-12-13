@@ -444,7 +444,6 @@ export class AccountSwitchService {
   }
 
   private async leases(filter: { hostId?: number; engine: Engine; scopeId?: string }): Promise<Lease[]> {
-    const now = nowIso();
     const owner = ownerRuntimeFor(this.db);
     owner.assertOwner();
     return owner.state
@@ -456,7 +455,7 @@ export class AccountSwitchService {
           r.engine === filter.engine &&
           (filter.hostId === undefined || r.hostId === filter.hostId) &&
           (filter.scopeId === undefined || r.scopeId === filter.scopeId) &&
-          isLiveLease(r, now),
+          isLiveLease(r),
       );
   }
 
@@ -599,9 +598,8 @@ export class AccountSwitchService {
   async restateModes(input: { hostId: number; engine: Engine; sessionId: string; switchModes: unknown }): Promise<{ session_id: string; switch_modes: SwitchMode[]; scope_switch_modes: SwitchMode[]; withdrawn: boolean }> {
     const { hostId, engine, sessionId } = input;
     const stored = encodeSwitchModes(input.switchModes);
-    const now = nowIso();
     const check = (row: Lease | undefined) => {
-      if (!row || row.hostId !== hostId || row.engine !== engine || !isLiveLease(row, now)) throw new NotFoundError('Account session not found');
+      if (!row || row.hostId !== hostId || row.engine !== engine || !isLiveLease(row)) throw new NotFoundError('Account session not found');
       return row;
     };
     const owner = ownerRuntimeFor(this.db);
@@ -678,7 +676,7 @@ export class AccountSwitchService {
     const accountId = (await this.accounts.canonicalId(input.accountId, engine)) ?? input.accountId;
     const now = nowIso();
     const check = (row: Lease | undefined) => {
-      if (!row || row.hostId !== hostId || row.engine !== engine || !isLiveLease(row, now)) throw new NotFoundError('Account session not found');
+      if (!row || row.hostId !== hostId || row.engine !== engine || !isLiveLease(row)) throw new NotFoundError('Account session not found');
       const bound = generationOf(row);
       if (generation > bound || (generation === bound && row.accountId !== accountId))
         throw new ConflictError('The reported binding is not this session\'s', 'account_switch_stale', { binding_generation: bound, account_id: row.accountId });
@@ -831,7 +829,7 @@ export class AccountSwitchService {
         const rows = snapshot
           .table('providerAccountSessions')
           .all()
-          .filter((r) => r.hostId === hostId && r.engine === engine && r.scopeId === scopeId && isLiveLease(r, now));
+          .filter((r) => r.hostId === hostId && r.engine === engine && r.scopeId === scopeId && isLiveLease(r));
         matches(rows);
         for (const row of rows) draft.upsert('providerAccountSessions', { ...row, ...changes });
         write(async (tx) => {
@@ -1230,7 +1228,7 @@ export class AccountSwitchService {
       payload: { hostId, engine, scopeId, sessionId, target, generation, pauseRound: input.pauseRound ?? null, repair: input.audit === null } as never,
       prepare(command) {
         const { snapshot, draft, write } = command;
-        const all = snapshot.table('providerAccountSessions').all().filter((r) => r.hostId === hostId && r.engine === engine && isLiveLease(r, now));
+        const all = snapshot.table('providerAccountSessions').all().filter((r) => r.hostId === hostId && r.engine === engine && isLiveLease(r));
         const rows = all.filter((r) => r.scopeId === scopeId);
         const { replayed, session } = decide(rows, () => {
           const account = ownedAccount(snapshot, target, engine);
