@@ -4315,6 +4315,24 @@ definitive rejection is stored by the probe (head `failed`; Grok/Kimi `login_req
 published as `accounts.updated`; a timeout or runner outage stores nothing. Concurrent checks of one account
 share one probe.
 
+**Pool readers.** Three readers judge an engine's pool: the launch pick (`projectPool` and
+`pickLaunchAccount` in `control-plane/streams/provider-pool.ts`, from the owner snapshot), the switch and
+advice pool (`AccountSwitchService.pool` / `poolView`, from the account list, also behind `quota_pool` and
+`GET /auth/accounts`) and the quota recovery (`poolQuotaState`). They share usable, proven and the quota
+reserve. Deltas kept on purpose:
+- Credential metadata: the launch pick runs inside an owner command and reads only the head's metadata
+  columns, so a head stored without credential kind or access expiry is judged by its check alone (see
+  *Proof* above). The account list reads the expiry from the encrypted body when the column is empty, so its
+  `proven` can be stricter for such a head.
+- Emulated budget: the switch pool scores an account its emulated budget blocks as full (100), so nothing
+  moves onto it; the launch pick skips it while another account is admitted and is refused only when all
+  are blocked. Both keep work off the blocked account.
+- Codex windows: the pool scores a window shorter than 7 days as short and one of 7 days or more as weekly;
+  quota emulation asks whether the provider reports a window shorter than one day (then it emulates none) and
+  takes its weekly baseline only from an exact 7-day window. The questions differ.
+- `poolQuotaState` scores the measured windows of `quotaSnapshot` and adds when each blocking window resets,
+  because it decides when a stopped session can continue.
+
 **Pre-verification.** The policy worker runs while a live scope, a drain or a pool (two or more usable
 accounts of an enabled engine) exists. After each pass it live-proves pool accounts whose check is 20
 minutes old or more, or whose access token would not outlast the proof: at most 3 per pass, at most one

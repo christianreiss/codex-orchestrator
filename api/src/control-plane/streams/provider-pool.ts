@@ -6,10 +6,11 @@
  * Pure reads of a snapshot: callable inside an owner command.
  *
  * Two other pool readers stay separate on purpose, because their rules
- * differ from the pick's: `AccountSwitchService.pool` reads the console's
- * account list (credential metadata from the body, the newest payload for an
- * empty head pointer, readings with a provider error, an emulated block as
- * full), and `poolQuotaState` scores the windows of `quotaSnapshot`.
+ * differ from the pick's (docs/interface-api.md -> Pool readers):
+ * `AccountSwitchService.pool` reads the console's account list (credential
+ * metadata from the body, the newest payload for an empty head pointer,
+ * readings with a provider error, an emulated block as full), and
+ * `poolQuotaState` scores the windows of `quotaSnapshot`.
  */
 import type { OwnerStateSnapshot } from '../state/store.js';
 import { ConflictError } from '../../http/errors.js';
