@@ -1,6 +1,8 @@
 import { appendAuditLog } from '../../../services/audit-log.js';
 import { gatewayKeyHandlers } from '../keys/gateway-keys.js';
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { bodyOf, parseZod } from '../parse.js';
 import type { RouteContext } from '../../index.js';
 import { ApiError, ValidationError } from '../../../http/errors.js';
 import { SettingsService } from '../../../services/settings.js';
@@ -48,7 +50,7 @@ export async function registerAdminGrokRoutes(app: FastifyInstance, ctx: RouteCo
   app.get('/admin/grok/models', { preHandler: app.requireAdmin }, async () => ({ models: await models.catalog() }));
   app.post('/admin/grok/models/:model/toggle', { preHandler: app.requireAdmin }, async req => {
     const model = normalizeGrokModel((req.params as { model: string }).model);
-    const enabled = normalizeBool((req.body as { enabled?: unknown })?.enabled);
+    const { enabled } = parseZod(bodyOf({ enabled: z.unknown().transform((value) => normalizeBool(value)) }), req.body);
     if (!model || enabled === null) throw new ValidationError('Valid model and enabled flag are required');
     await models.setEnabled(model as GrokModel, enabled);
     await audit('grok.model.toggle', { model, enabled });

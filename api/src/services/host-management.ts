@@ -27,7 +27,7 @@ import { hosts, installTokens, hostAuthDigests} from '../db/schema.js';
 import type { Host } from '../db/schema.js';
 import { decryptOrNull, encrypt as sboxEncrypt } from '../security/secret-box.js';
 import { nowIso, isoOffsetSeconds } from '../util/timestamp.js';
-import { ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI, ENGINES, ENGINE_LABELS, isEngine, type Engine } from '../util/engine.js';
+import { ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI, ENGINES, ENGINE_HOST_FIELDS, ENGINE_LABELS, isEngine, type Engine } from '../util/engine.js';
 import { normalizeGrokEffort, normalizeGrokModel } from './grok-models.js';
 import { normalizeKimiEffort, normalizeKimiModel } from './kimi-models.js';
 import { normalizeClaudeModelReference } from './claude-models.js';
@@ -190,6 +190,25 @@ export interface QuickRegisterRequest {
 export interface MintInstallerOptions {
   curlInsecure?: boolean;
 }
+
+/** What differs between the engines' per-host client version pins. */
+const VERSION_OVERRIDES: Record<Engine, {
+  notSemver: string;
+  /** Same floor the fleet-wide lock applies (Codex): coerce, do not refuse. */
+  pin?: (normalized: string) => string;
+  unsupported?: { accepts: (normalized: string) => boolean; message: string };
+}> = {
+  codex: { notSemver: 'selection must be a semantic version like 0.125.0', pin: coerceCodexVersionToMinimum },
+  claude: { notSemver: 'selection must be a semantic version like 1.2.3' },
+  grok: {
+    notSemver: `selection must be a semantic version like ${GROK_MIN_CLIENT_VERSION}`,
+    unsupported: { accepts: isSupportedGrokVersion, message: `Grok requires version ${GROK_MIN_CLIENT_VERSION} or later` },
+  },
+  kimi: {
+    notSemver: `selection must be a semantic version like ${KIMI_MIN_CLIENT_VERSION}`,
+    unsupported: { accepts: isSupportedKimiVersion, message: `Kimi requires version ${KIMI_MIN_CLIENT_VERSION} or later` },
+  },
+};
 
 export class HostManagementService {
   constructor(private readonly opts: HostManagementOptions) {}
@@ -737,57 +756,31 @@ if (payload.kimi_reasoning_effort_override !== undefined) {
     }, host);
   }
 
-  async setCodexVersionOverride(id: number, selection: string | null): Promise<ManagedHost> {
+  /**
+   * Pins one engine's client version on a host, or clears the pin (`null`). A
+   * pin below the engine's floor is coerced upward (Codex) or refused (Grok,
+   * Kimi), because a host pinned there would get a config its CLI refuses.
+   */
+  async setVersionOverride(id: number, engine: Engine, selection: string | null): Promise<ManagedHost> {
     const host = await this.requireById(id);
+    const policy = VERSION_OVERRIDES[engine];
     let stored: string | null = null;
     if (selection !== null) {
       const normalized = normalizeSemver(selection);
       if (!isSemanticVersion(normalized)) {
-        throw new ValidationError('selection must be a semantic version like 0.125.0', {
-          param: 'selection',
-        });
+        throw new ValidationError(policy.notSemver, { param: 'selection' });
       }
-      // Same floor the fleet-wide lock applies: a host pinned below it would
-      // get a config.toml its CLI refuses.
-      stored = coerceCodexVersionToMinimum(normalized);
-    }
-    return this.patchOwned(id, { clientVersionOverride: stored, updatedAt: nowIso() }, 'admin.host.client_version_override', {
-      fqdn: host.fqdn,
-      client_version_override: stored,
-    }, host);
-  }
-
-  async setClaudeVersionOverride(id: number, selection: string | null): Promise<ManagedHost> {
-    const host = await this.requireById(id);
-    let stored: string | null = null;
-    if (selection !== null) {
-      const normalized = normalizeSemver(selection);
-      if (!isSemanticVersion(normalized)) {
-        throw new ValidationError('selection must be a semantic version like 1.2.3', {
-          param: 'selection',
-        });
+      if (policy.unsupported && !policy.unsupported.accepts(normalized)) {
+        throw new ValidationError(policy.unsupported.message, { param: 'selection' });
       }
-      stored = normalized;
+      stored = policy.pin ? policy.pin(normalized) : normalized;
     }
-    return this.patchOwned(id, { claudeClientVersionOverride: stored, updatedAt: nowIso() }, 'admin.host.claude_client_version_override', {
+    const column = ENGINE_HOST_FIELDS[engine].clientVersionOverride;
+    const key = engine === ENGINE_CODEX ? 'client_version_override' : `${engine}_client_version_override`;
+    return this.patchOwned(id, { [column]: stored, updatedAt: nowIso() } as Partial<Host>, `admin.host.${key}`, {
       fqdn: host.fqdn,
-      claude_client_version_override: stored,
+      [key]: stored,
     }, host);
-  }
-
-  async setGrokVersionOverride(id: number, selection: string | null): Promise<ManagedHost> {
-    const host = await this.requireById(id);
-    const stored = selection === null ? null : normalizeSemver(selection);
-    if (stored !== null && !isSemanticVersion(stored)) throw new ValidationError(`selection must be a semantic version like ${GROK_MIN_CLIENT_VERSION}`, { param: 'selection' });
-    if (stored !== null && !isSupportedGrokVersion(stored)) throw new ValidationError(`Grok requires version ${GROK_MIN_CLIENT_VERSION} or later`, { param: 'selection' });
-    return this.patchOwned(id, { grokClientVersionOverride: stored, updatedAt: nowIso() }, 'admin.host.grok_client_version_override', { fqdn: host.fqdn, grok_client_version_override: stored }, host);
-  }
-async setKimiVersionOverride(id: number, selection: string | null): Promise<ManagedHost> {
-    const host = await this.requireById(id);
-    const stored = selection === null ? null : normalizeSemver(selection);
-    if (stored !== null && !isSemanticVersion(stored)) throw new ValidationError(`selection must be a semantic version like ${KIMI_MIN_CLIENT_VERSION}`, { param: 'selection' });
-    if (stored !== null && !isSupportedKimiVersion(stored)) throw new ValidationError(`Kimi requires version ${KIMI_MIN_CLIENT_VERSION} or later`, { param: 'selection' });
-    return this.patchOwned(id, { kimiClientVersionOverride: stored, updatedAt: nowIso() }, 'admin.host.kimi_client_version_override', { fqdn: host.fqdn, kimi_client_version_override: stored }, host);
   }
 
   async setAgentsDocumentOverride(id: number, selection: string | number | null): Promise<ManagedHost> {

@@ -45,6 +45,7 @@ import { ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI, ENGINE_HOST_FIEL
 import { nowIso, parseIso } from '../../../util/timestamp.js';
 import { wsPublisher } from '../../../ws/publisher.js';
 import { adminSpaHtmlPreHandler } from '../pages/static.js';
+import { engineMessage } from '../parse.js';
 import { CLAUDE_DEFAULT_MODEL } from '../../../services/claude-models.js';
 import { assertFleetEngineEnabledForAdmin, disabledEngines, readFleetEngineState } from '../../../services/engine-switch.js';
 
@@ -852,7 +853,7 @@ app.post('/admin/runner/run-kimi', { preHandler: app.requireAdmin }, async (req)
     const body = (req.body ?? {}) as { engine?: unknown; payload?: unknown; account_id?: number };
     const engineRaw = typeof body.engine === 'string' ? body.engine.trim().toLowerCase() : '';
     if (!isEngine(engineRaw)) {
-      throw new ValidationError('engine must be "codex", "claude", "grok" or "kimi"', { param: 'engine' });
+      throw new ValidationError(engineMessage(), { param: 'engine' });
     }
     const engine: Engine = engineRaw;
     if (typeof body.payload !== 'string' || body.payload.trim() === '') {

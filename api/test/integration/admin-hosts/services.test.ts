@@ -369,14 +369,14 @@ describe('HostManagementService version overrides', () => {
   it('rejects non-semver codex selections', async () => {
     const { fake, svc } = hostManagement();
     seedHost(fake, { fqdn: 'z.example.com', secure: 1 });
-    await expect(svc.setCodexVersionOverride(1, 'latest')).rejects.toThrow(/semantic version/);
-    await expect(svc.setClaudeVersionOverride(1, 'latest')).rejects.toThrow(/semantic version/);
+    await expect(svc.setVersionOverride(1, 'codex', 'latest')).rejects.toThrow(/semantic version/);
+    await expect(svc.setVersionOverride(1, 'claude', 'latest')).rejects.toThrow(/semantic version/);
   });
 
   it('accepts a normalized v-prefixed semver', async () => {
     const { fake, svc } = hostManagement();
     seedHost(fake, { fqdn: 'z.example.com', secure: 1 });
-    const host = await svc.setCodexVersionOverride(1, 'v0.125.0');
+    const host = await svc.setVersionOverride(1, 'codex', 'v0.125.0');
     expect(host.clientVersionOverride).toBe('0.125.0');
   });
 });

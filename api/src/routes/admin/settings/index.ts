@@ -10,7 +10,8 @@ import { appendAuditLog } from '../../../services/audit-log.js';
  * even after enabling it. Authentication (requireAdmin) still applies.
  */
 
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import type { RouteContext } from '../../index.js';
 import { readQuotaAdvice, parseQuotaAdvice, QUOTA_ADVICE_KEY } from '../../../services/quota-advice.js';
 import { readQuotaLimits } from '../../../services/quota-limits.js';
@@ -43,10 +44,12 @@ import { ModelDefaultsService } from '../../../services/model-defaults.js';
 import { assertFleetEngineEnabledForAdmin } from '../../../services/engine-switch.js';
 import { ValidationError } from '../../../http/errors.js';
 import { ok } from '../../../http/reply.js';
+import { bodyOf, checked, engineMessage, flagField, lenientBoolean, parseZod, plainBody } from '../parse.js';
 import { nowIso } from '../../../util/timestamp.js';
-import { ENGINE_LABELS, ENGINES, isEngine, parseEngine, type Engine } from '../../../util/engine.js';
+import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, ENGINE_LABELS, ENGINES, isEngine, parseEngine, type Engine } from '../../../util/engine.js';
 import {
   API_SURFACES,
+  API_SURFACE_IDS,
   isApiSurfaceId,
   listApiSurfaces,
   storedBackend,
@@ -115,17 +118,98 @@ const SURFACE_STATE_AUDIT: Record<ApiSurfaceId, string> = {
   kimi: 'admin.kimi_api.state',
 };
 
-function normalizeBool(value: unknown): boolean | null {
-  if (value === true || value === false) return value;
-  if (typeof value === 'string') {
-    const s = value.trim().toLowerCase();
-    if (s === '1' || s === 'true' || s === 'yes' || s === 'on') return true;
-    if (s === '0' || s === 'false' || s === 'no' || s === 'off') return false;
-  }
-  if (value === 1) return true;
-  if (value === 0) return false;
-  return null;
+/**
+ * The settings that are one boolean flag: body/response field, `versions` key,
+ * default, audit action. `read` replaces the plain flag read where the stored
+ * value needs a service's own default (fleet auto-update).
+ */
+interface FlagSetting {
+  field: string;
+  key: string;
+  fallback: boolean;
+  audit: string;
+  read?: (settings: SettingsService) => Promise<boolean>;
 }
+const FLAGS = {
+  apiState: { field: 'disabled', key: 'api_disabled', fallback: false, audit: 'admin.api.state' },
+  cdxSilent: { field: 'silent', key: 'cdx_silent', fallback: false, audit: 'admin.cdx_silent' },
+  apiKeysInChat: { field: 'enabled', key: API_KEYS_IN_CHAT_ALLOWED_KEY, fallback: false, audit: 'admin.api_keys_in_chat' },
+  // Default on: the Model Class Check ships to every host until switched off.
+  modelTierCheck: { field: 'enabled', key: MODEL_TIER_CHECK_ENABLED_KEY, fallback: true, audit: 'admin.model_tier_check' },
+  subagentModelSelection: { field: 'enabled', key: SUBAGENT_MODEL_SELECTION_ENABLED_KEY, fallback: false, audit: 'admin.subagent_model_selection' },
+  reverseDns: { field: 'enabled', key: 'reverse_dns_enabled', fallback: false, audit: 'admin.reverse_dns' },
+  autoUpdate: { field: 'enabled', key: AUTO_UPDATE_ENABLED_KEY, fallback: false, audit: 'admin.auto_update', read: (settings) => settings.getFleetAutoUpdate() },
+  insecureApproval: { field: 'enabled', key: 'insecure_approval_enabled', fallback: false, audit: 'admin.insecure_approval' },
+} satisfies Record<string, FlagSetting>;
+
+type VersionLock = { locked_version: string | null; locked_at: string | null };
+
+/** What differs between the engines' fleet-wide client version locks. */
+interface VersionLockPolicy {
+  /** Answer for a missing or blank `selection`. */
+  missing: string;
+  /** Answer for a version the engine cannot run. */
+  invalid: string;
+  accepts: (normalized: string) => boolean;
+  /** Pins below the supported floor are coerced upward (Codex), not rejected. */
+  pin: (normalized: string) => string;
+  setLock: (versions: ClientVersionsService, version: string | null) => Promise<VersionLock>;
+}
+const VERSION_LOCKS: Record<Engine, VersionLockPolicy> = {
+  codex: {
+    missing: 'selection must be one of: latest, or a version like 0.125.0',
+    invalid: 'selection must be a semantic version like 0.125.0',
+    accepts: isSemanticVersion,
+    pin: coerceCodexVersionToMinimum,
+    setLock: (versions, version) => versions.setCodexVersionLock(version),
+  },
+  claude: {
+    missing: 'selection must be one of: latest, or a version like 2.1.170',
+    invalid: 'selection must be a semantic version like 2.1.170',
+    accepts: isSemanticVersion,
+    pin: (normalized) => normalized,
+    setLock: (versions, version) => versions.setClaudeVersionLock(version),
+  },
+  // Grok and Kimi targets stay isolated from Codex/Claude and start at their verified baselines.
+  grok: {
+    missing: `selection must be latest, or a version at least ${GROK_MIN_CLIENT_VERSION}`,
+    invalid: `selection must be a supported semantic version at least ${GROK_MIN_CLIENT_VERSION}`,
+    accepts: isSupportedGrokVersion,
+    pin: (normalized) => normalized,
+    setLock: (versions, version) => versions.setGrokVersionLock(version),
+  },
+  kimi: {
+    missing: `selection must be latest, or a version at least ${KIMI_MIN_CLIENT_VERSION}`,
+    invalid: `selection must be a supported semantic version at least ${KIMI_MIN_CLIENT_VERSION}`,
+    accepts: isSupportedKimiVersion,
+    pin: (normalized) => normalized,
+    setLock: (versions, version) => versions.setKimiVersionLock(version),
+  },
+};
+
+/** `POST /admin/quota-mode`: `limit_percent` and `week_partition` keep their stored value when absent or null. */
+const QUOTA_MODE_BODY = bodyOf({
+  hard_fail: flagField('hard_fail must be boolean'),
+  limit_percent: z.unknown().transform((value, ctx): number | null => {
+    if (value === undefined || value === null) return null;
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 50 || n > 100) {
+      ctx.issues.push({ code: 'custom', message: 'limit_percent must be between 50 and 100', input: value });
+      return z.NEVER;
+    }
+    return Math.trunc(n);
+  }),
+  week_partition: z.unknown().transform((value, ctx): string | null => {
+    if (value === undefined || value === null) return null;
+    const s = String(value).trim().toLowerCase();
+    if (!['off', '5', '7'].includes(s)) {
+      ctx.issues.push({ code: 'custom', message: 'week_partition must be one of: off, 5, 7', input: value });
+      return z.NEVER;
+    }
+    return s;
+  }),
+  advice: z.unknown(),
+});
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
   const n = typeof value === 'number' ? value : Number(value);
@@ -135,7 +219,7 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
 
 function requireEngine(value: unknown): Engine {
   if (!isEngine(value)) {
-    throw new ValidationError('engine must be one of: codex, claude', { param: 'engine' });
+    throw new ValidationError(engineMessage(), { param: 'engine' });
   }
   return value;
 }
@@ -165,58 +249,38 @@ export async function registerAdminSettingsRoutes(
   const clientVersions = new ClientVersionsService(settings, app.log);
   const modelDefaults = new ModelDefaultsService(ctx.db);
 
-  // ── api/state — kill switch (GET allowed even when killed) ────────────────
-  app.get('/admin/api/state', { preHandler: app.requireAdmin }, async () => {
-    return ok({ disabled: await settings.getFlag('api_disabled', false) });
-  });
-  app.post('/admin/api/state', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { disabled?: unknown };
-    const disabled = normalizeBool(body.disabled);
-    if (disabled === null) throw new ValidationError('disabled must be boolean', { param: 'disabled' });
-    await settings.setFlag('api_disabled', disabled);
-    await recordLog(ctx, 'admin.api.state', { disabled });
-    return ok({ disabled });
-  });
-
-  // ── cdx-silent ────────────────────────────────────────────────────────────
-  app.get('/admin/cdx-silent', { preHandler: app.requireAdmin }, async () => {
-    return ok({ silent: await settings.getFlag('cdx_silent', false) });
-  });
-  app.post('/admin/cdx-silent', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { silent?: unknown };
-    const silent = normalizeBool(body.silent);
-    if (silent === null) throw new ValidationError('silent must be boolean', { param: 'silent' });
-    await settings.setFlag('cdx_silent', silent);
-    await recordLog(ctx, 'admin.cdx_silent', { silent });
-    return ok({ silent });
-  });
-
-  // ── api-keys-in-chat ─────────────────────────────────────────────────────
-  app.get('/admin/api-keys-in-chat', { preHandler: app.requireAdmin }, async () => {
-    return ok({ enabled: await settings.getFlag(API_KEYS_IN_CHAT_ALLOWED_KEY, false) });
-  });
-  app.post('/admin/api-keys-in-chat', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { enabled?: unknown };
-    const enabled = normalizeBool(body.enabled);
-    if (enabled === null) throw new ValidationError('enabled must be boolean', { param: 'enabled' });
-    await settings.setFlag(API_KEYS_IN_CHAT_ALLOWED_KEY, enabled);
-    await recordLog(ctx, 'admin.api_keys_in_chat', { enabled });
-    return ok({ enabled });
-  });
-
-  // ── model-tier-check ─────────────────────────────────────────────────────
-  // Default on: the Model Class Check ships to every host until switched off.
-  app.get('/admin/model-tier-check', { preHandler: app.requireAdmin }, async () => {
-    return ok({ enabled: await settings.getFlag(MODEL_TIER_CHECK_ENABLED_KEY, true) });
-  });
-  app.post('/admin/model-tier-check', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { enabled?: unknown };
-    const enabled = normalizeBool(body.enabled);
-    if (enabled === null) throw new ValidationError('enabled must be boolean', { param: 'enabled' });
-    await settings.setFlag(MODEL_TIER_CHECK_ENABLED_KEY, enabled);
-    await recordLog(ctx, 'admin.model_tier_check', { enabled });
-    return ok({ enabled });
-  });
+  // ── boolean flags ─────────────────────────────────────────────────────────
+  // Each pair reads one flag from `versions` and writes it back from
+  // `{ <field>: boolean }`, with an `admin.<setting>` audit row. The kill
+  // switch `/admin/api/state` GET stays outside the kill switch itself, so
+  // admins can flip it back; authentication still applies (see the header).
+  const flagGet = (flag: FlagSetting) => async () =>
+    ok({ [flag.field]: flag.read ? await flag.read(settings) : await settings.getFlag(flag.key, flag.fallback) });
+  const flagPost = (flag: FlagSetting) => {
+    const bodySchema = bodyOf({ [flag.field]: flagField(`${flag.field} must be boolean`) });
+    return async (req: FastifyRequest) => {
+      const value = parseZod(bodySchema, req.body)[flag.field] as boolean;
+      await settings.setFlag(flag.key, value);
+      await recordLog(ctx, flag.audit, { [flag.field]: value });
+      return ok({ [flag.field]: value });
+    };
+  };
+  app.get('/admin/api/state', { preHandler: app.requireAdmin }, flagGet(FLAGS.apiState));
+  app.post('/admin/api/state', { preHandler: app.requireAdmin }, flagPost(FLAGS.apiState));
+  app.get('/admin/cdx-silent', { preHandler: app.requireAdmin }, flagGet(FLAGS.cdxSilent));
+  app.post('/admin/cdx-silent', { preHandler: app.requireAdmin }, flagPost(FLAGS.cdxSilent));
+  app.get('/admin/api-keys-in-chat', { preHandler: app.requireAdmin }, flagGet(FLAGS.apiKeysInChat));
+  app.post('/admin/api-keys-in-chat', { preHandler: app.requireAdmin }, flagPost(FLAGS.apiKeysInChat));
+  app.get('/admin/model-tier-check', { preHandler: app.requireAdmin }, flagGet(FLAGS.modelTierCheck));
+  app.post('/admin/model-tier-check', { preHandler: app.requireAdmin }, flagPost(FLAGS.modelTierCheck));
+  app.get('/admin/subagent-model-selection', { preHandler: app.requireAdmin }, flagGet(FLAGS.subagentModelSelection));
+  app.post('/admin/subagent-model-selection', { preHandler: app.requireAdmin }, flagPost(FLAGS.subagentModelSelection));
+  app.get('/admin/reverse-dns', { preHandler: app.requireAdmin }, flagGet(FLAGS.reverseDns));
+  app.post('/admin/reverse-dns', { preHandler: app.requireAdmin }, flagPost(FLAGS.reverseDns));
+  app.get('/admin/auto-update', { preHandler: app.requireAdmin }, flagGet(FLAGS.autoUpdate));
+  app.post('/admin/auto-update', { preHandler: app.requireAdmin }, flagPost(FLAGS.autoUpdate));
+  app.get('/admin/insecure-approval', { preHandler: app.requireAdmin }, flagGet(FLAGS.insecureApproval));
+  app.post('/admin/insecure-approval', { preHandler: app.requireAdmin }, flagPost(FLAGS.insecureApproval));
 
   // ── model-tiers ──────────────────────────────────────────────────────────
   // The registry sets each model's default tier; the operator's placements are
@@ -233,7 +297,7 @@ export async function registerAdminSettingsRoutes(
   };
   app.get('/admin/model-tiers', { preHandler: app.requireAdmin }, async () => ok(await modelTierView()));
   app.post('/admin/model-tiers', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { tiers?: unknown };
+    const body = parseZod(bodyOf({ tiers: z.unknown() }), req.body);
     const { overrides, errors } = validateModelTierOverrides(body.tiers);
     if (errors.length) throw new ValidationError(errors.join('; '), { param: 'tiers' });
     const before = modelTierCatalog(tierResolver(await settings.getRaw(MODEL_TIER_OVERRIDES_KEY)));
@@ -244,18 +308,6 @@ export async function registerAdminSettingsRoutes(
     const changes = after.flatMap((entry, index) => (entry.tier === before[index]?.tier ? [] : [{ engine: entry.engine, model: entry.id, from: before[index]?.tier ?? null, to: entry.tier }]));
     if (changes.length) await recordLog(ctx, 'admin.model_tiers', { changes });
     return ok(await modelTierView());
-  });
-
-  app.get('/admin/subagent-model-selection', { preHandler: app.requireAdmin }, async () => {
-    return ok({ enabled: await settings.getFlag(SUBAGENT_MODEL_SELECTION_ENABLED_KEY, false) });
-  });
-  app.post('/admin/subagent-model-selection', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { enabled?: unknown };
-    const enabled = normalizeBool(body.enabled);
-    if (enabled === null) throw new ValidationError('enabled must be boolean', { param: 'enabled' });
-    await settings.setFlag(SUBAGENT_MODEL_SELECTION_ENABLED_KEY, enabled);
-    await recordLog(ctx, 'admin.subagent_model_selection', { enabled });
-    return ok({ enabled });
   });
 
   // ── agents-generation-mode ───────────────────────────────────────────────
@@ -270,11 +322,12 @@ export async function registerAdminSettingsRoutes(
     });
   });
   app.post('/admin/agents-generation-mode', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { mode?: unknown };
-    const mode = parseAgentsGenerationMode(body.mode);
-    if (mode === null) {
-      throw new ValidationError(`mode must be one of: ${AGENTS_GENERATION_MODES.join(', ')}`, { param: 'mode' });
-    }
+    const { mode } = parseZod(
+      bodyOf({
+        mode: checked(`mode must be one of: ${AGENTS_GENERATION_MODES.join(', ')}`, parseAgentsGenerationMode),
+      }),
+      req.body,
+    );
     await settings.set(AGENTS_GENERATION_MODE_KEY, mode);
     await recordLog(ctx, 'admin.agents_generation_mode', { mode });
     return ok({ mode, modes: AGENTS_GENERATION_MODES });
@@ -289,8 +342,10 @@ export async function registerAdminSettingsRoutes(
     return ok({ level, levels: RESPONSE_VERBOSITY_LEVEL_DEFINITIONS.map((d) => ({ level: d.level, label: d.label })) });
   });
   app.post('/admin/response-verbosity', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { level?: unknown };
-    const level = clampInt(body.level, 0, 4, 0);
+    const { level } = parseZod(
+      bodyOf({ level: z.unknown().transform((value) => clampInt(value, 0, 4, 0)) }),
+      req.body,
+    );
     await settings.setInt(RESPONSE_VERBOSITY_SETTINGS_KEY, level);
     await recordLog(ctx, 'admin.response_verbosity', { level });
     return ok({ level });
@@ -304,10 +359,16 @@ export async function registerAdminSettingsRoutes(
     return ok({ form, forms: ADDRESS_FORM_DEFINITIONS.map((d) => ({ form: d.form, label: d.label, description: d.description })) });
   });
   app.post('/admin/address-form', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { form?: unknown };
-    if (typeof body.form !== 'string' || !(ADDRESS_FORMS as readonly string[]).includes(body.form.trim().toLowerCase()))
-      throw new ValidationError(`form must be one of: ${ADDRESS_FORMS.join(', ')}`, { param: 'form' });
-    const form = normalizeAddressForm(body.form);
+    const { form } = parseZod(
+      bodyOf({
+        form: checked(`form must be one of: ${ADDRESS_FORMS.join(', ')}`, (value) =>
+          typeof value === 'string' && (ADDRESS_FORMS as readonly string[]).includes(value.trim().toLowerCase())
+            ? normalizeAddressForm(value)
+            : null,
+        ),
+      }),
+      req.body,
+    );
     await settings.set(ADDRESS_FORM_SETTINGS_KEY, form);
     await recordLog(ctx, 'admin.address_form', { form });
     return ok({ form });
@@ -319,40 +380,13 @@ export async function registerAdminSettingsRoutes(
     return ok({ theme: normalizeTheme(raw) ?? 'auto' });
   });
   app.post('/admin/theme', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { theme?: unknown };
-    const theme = normalizeTheme(body.theme);
-    if (!theme) {
-      throw new ValidationError(`theme must be one of: ${ADMIN_THEMES.join(', ')}`, { param: 'theme' });
-    }
+    const { theme } = parseZod(
+      bodyOf({ theme: checked(`theme must be one of: ${ADMIN_THEMES.join(', ')}`, normalizeTheme) }),
+      req.body,
+    );
     await settings.set('admin_theme', theme);
     await recordLog(ctx, 'admin.theme', { theme });
     return ok({ theme });
-  });
-
-  // ── reverse-dns ───────────────────────────────────────────────────────────
-  app.get('/admin/reverse-dns', { preHandler: app.requireAdmin }, async () => {
-    return ok({ enabled: await settings.getFlag('reverse_dns_enabled', false) });
-  });
-  app.post('/admin/reverse-dns', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { enabled?: unknown };
-    const enabled = normalizeBool(body.enabled);
-    if (enabled === null) throw new ValidationError('enabled must be boolean', { param: 'enabled' });
-    await settings.setFlag('reverse_dns_enabled', enabled);
-    await recordLog(ctx, 'admin.reverse_dns', { enabled });
-    return ok({ enabled });
-  });
-
-  // ── auto-update ───────────────────────────────────────────────────────────
-  app.get('/admin/auto-update', { preHandler: app.requireAdmin }, async () => {
-    return ok({ enabled: await settings.getFleetAutoUpdate() });
-  });
-  app.post('/admin/auto-update', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { enabled?: unknown };
-    const enabled = normalizeBool(body.enabled);
-    if (enabled === null) throw new ValidationError('enabled must be boolean', { param: 'enabled' });
-    await settings.setFlag(AUTO_UPDATE_ENABLED_KEY, enabled);
-    await recordLog(ctx, 'admin.auto_update', { enabled });
-    return ok({ enabled });
   });
 
   // ── claude-auto-compact ───────────────────────────────────────────────────
@@ -372,23 +406,12 @@ export async function registerAdminSettingsRoutes(
     return ok({ enabled: await loadClaudeSkipAccountDialog(settings) });
   });
   app.post('/admin/claude-account-dialog', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { enabled?: unknown };
-    if (typeof body.enabled !== 'boolean') throw new ValidationError('enabled must be a boolean', { param: 'enabled' });
-    await settings.set(CLAUDE_SKIP_ACCOUNT_DIALOG_KEY, body.enabled ? '1' : '0');
-    await recordLog(ctx, 'admin.claude_account_dialog', { enabled: body.enabled });
-    return ok({ enabled: body.enabled });
-  });
-
-  // ── insecure-approval ─────────────────────────────────────────────────────
-  app.get('/admin/insecure-approval', { preHandler: app.requireAdmin }, async () => {
-    return ok({ enabled: await settings.getFlag('insecure_approval_enabled', false) });
-  });
-  app.post('/admin/insecure-approval', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { enabled?: unknown };
-    const enabled = normalizeBool(body.enabled);
-    if (enabled === null) throw new ValidationError('enabled must be boolean', { param: 'enabled' });
-    await settings.setFlag('insecure_approval_enabled', enabled);
-    await recordLog(ctx, 'admin.insecure_approval', { enabled });
+    const { enabled } = parseZod(
+      bodyOf({ enabled: checked('enabled must be a boolean', (value) => (typeof value === 'boolean' ? value : null)) }),
+      req.body,
+    );
+    await settings.set(CLAUDE_SKIP_ACCOUNT_DIALOG_KEY, enabled ? '1' : '0');
+    await recordLog(ctx, 'admin.claude_account_dialog', { enabled });
     return ok({ enabled });
   });
 
@@ -396,11 +419,15 @@ export async function registerAdminSettingsRoutes(
     ok(await readModelPolicy(ctx.db, requireEngine(req.params.engine))));
   app.put<{ Params: { engine: string }; Body: { latest_only?: unknown } }>('/admin/model-policy/:engine', { preHandler: app.requireAdmin }, async (req) => {
     const engine = requireEngine(req.params.engine);
-    if (!req.body || typeof req.body.latest_only !== 'boolean' || Object.keys(req.body).some(key => key !== 'latest_only')) {
+    // Only `latest_only` is accepted; any other key is refused the same way.
+    const { latest_only: latestOnly } = parseZod(
+      bodyOf({ latest_only: checked('latest_only must be boolean', (v) => (typeof v === 'boolean' ? v : null)) }),
+      req.body,
+    );
+    if (Object.keys(plainBody(req.body)).some((key) => key !== 'latest_only'))
       throw new ValidationError('latest_only must be boolean', { param: 'latest_only' });
-    }
-    await settings.setFlag(modelPolicyKey(engine), req.body.latest_only);
-    await recordLog(ctx, 'admin.model_policy', { engine, latest_only: req.body.latest_only });
+    await settings.setFlag(modelPolicyKey(engine), latestOnly);
+    await recordLog(ctx, 'admin.model_policy', { engine, latest_only: latestOnly });
     return ok(await readModelPolicy(ctx.db, engine));
   });
 
@@ -426,40 +453,37 @@ export async function registerAdminSettingsRoutes(
     },
   );
 
-  // ── codex-version ─────────────────────────────────────────────────────────
-  app.post('/admin/codex-version', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { selection?: unknown };
-    if (typeof body.selection !== 'string' || body.selection.trim() === '') {
-      throw new ValidationError('selection must be one of: latest, or a version like 0.125.0', {
-        param: 'selection',
-      });
-    }
-    const selection = body.selection.trim();
-    const lower = selection.toLowerCase();
-    let logSelection: string = 'latest';
-    let lock: { locked_version: string | null; locked_at: string | null };
-    if (lower === 'latest' || lower === 'auto') {
-      await settings.set('client_version_codex', 'latest');
-      lock = await clientVersions.setCodexVersionLock(null);
-      void clientVersions.availableClientVersion(true);
-    } else {
-      const normalized = normalizeVersion(selection);
-      if (!normalized || !isSemanticVersion(normalized)) {
-        throw new ValidationError('selection must be a semantic version like 0.125.0', {
-          param: 'selection',
-        });
-      }
-      // Pins below the supported floor are coerced upward, not rejected.
-      const pinned = coerceCodexVersionToMinimum(normalized);
-      lock = await clientVersions.setCodexVersionLock(pinned);
-      logSelection = pinned;
-    }
-    await recordLog(ctx, 'admin.codex_version', {
-      selection: logSelection,
-      locked_version: lock.locked_version,
+  // ── client version locks (codex, claude, grok, kimi) ──────────────────────
+  const versionLockPost = (engine: Engine) => {
+    const policy = VERSION_LOCKS[engine];
+    const bodySchema = bodyOf({
+      selection: checked(policy.missing, (value) => (typeof value === 'string' && value.trim() !== '' ? value.trim() : null)),
     });
-    return ok(lock);
-  });
+    return async (req: FastifyRequest) => {
+      const { selection } = parseZod(bodySchema, req.body);
+      let logSelection = 'latest';
+      let lock: VersionLock;
+      if (['latest', 'auto'].includes(selection.toLowerCase())) {
+        await settings.set(`client_version_${engine}`, 'latest');
+        lock = await policy.setLock(clientVersions, null);
+        void clientVersions.availableClientVersion(true, engine);
+      } else {
+        const normalized = normalizeVersion(selection);
+        if (!normalized || !policy.accepts(normalized)) {
+          throw new ValidationError(policy.invalid, { param: 'selection' });
+        }
+        const pinned = policy.pin(normalized);
+        lock = await policy.setLock(clientVersions, pinned);
+        logSelection = pinned;
+      }
+      await recordLog(ctx, `admin.${engine}_version`, {
+        selection: logSelection,
+        locked_version: lock.locked_version,
+      });
+      return ok(lock);
+    };
+  };
+  app.post('/admin/codex-version', { preHandler: app.requireAdmin }, versionLockPost(ENGINE_CODEX));
 
   // ── quota-mode ────────────────────────────────────────────────────────────
   app.get('/admin/quota-mode', { preHandler: app.requireAdmin }, async () => {
@@ -469,40 +493,10 @@ export async function registerAdminSettingsRoutes(
     return ok({ hard_fail: hardFail, limit_percent: limitPercent, week_partition: partition, advice: await readQuotaAdvice(settings) });
   });
   app.post('/admin/quota-mode', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as {
-      hard_fail?: unknown;
-      limit_percent?: unknown;
-      week_partition?: unknown;
-      advice?: unknown;
-    };
-    const hardFail = normalizeBool(body.hard_fail);
-    if (hardFail === null) throw new ValidationError('hard_fail must be boolean', { param: 'hard_fail' });
-
-    let limitPercent: number;
-    if (body.limit_percent === undefined || body.limit_percent === null) {
-      ({ limitPercent } = await readQuotaLimits(ctx.db));
-    } else {
-      const n = Number(body.limit_percent);
-      if (!Number.isFinite(n) || n < 50 || n > 100) {
-        throw new ValidationError('limit_percent must be between 50 and 100', {
-          param: 'limit_percent',
-        });
-      }
-      limitPercent = Math.trunc(n);
-    }
-
-    let weekPartition: string;
-    if (body.week_partition === undefined || body.week_partition === null) {
-      weekPartition = (await settings.getString('quota_week_partition', 'off')) ?? 'off';
-    } else {
-      const s = String(body.week_partition).trim().toLowerCase();
-      if (!['off', '5', '7'].includes(s)) {
-        throw new ValidationError('week_partition must be one of: off, 5, 7', {
-          param: 'week_partition',
-        });
-      }
-      weekPartition = s;
-    }
+    const body = parseZod(QUOTA_MODE_BODY, req.body);
+    const hardFail = body.hard_fail;
+    const limitPercent = body.limit_percent ?? (await readQuotaLimits(ctx.db)).limitPercent;
+    const weekPartition = body.week_partition ?? ((await settings.getString('quota_week_partition', 'off')) ?? 'off');
 
     const advice = body.advice === undefined ? await readQuotaAdvice(settings) : parseQuotaAdvice(body.advice);
     await settings.setFlag('quota_hard_fail', hardFail);
@@ -528,14 +522,15 @@ export async function registerAdminSettingsRoutes(
     return ok(await readHostOverrideCounts(ctx.db));
   });
   app.post('/admin/prune-policy', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { inactivity_days?: unknown };
-    const n = Number(body.inactivity_days);
-    if (!Number.isFinite(n)) {
-      throw new ValidationError('inactivity_days must be an integer between 0 and 60', {
-        param: 'inactivity_days',
-      });
-    }
-    const days = Math.max(0, Math.min(60, Math.trunc(n)));
+    const { inactivity_days: days } = parseZod(
+      bodyOf({
+        inactivity_days: checked('inactivity_days must be an integer between 0 and 60', (value) => {
+          const n = Number(value);
+          return Number.isFinite(n) ? Math.max(0, Math.min(60, Math.trunc(n))) : null;
+        }),
+      }),
+      req.body,
+    );
     await settings.setInt('inactivity_window_days', days);
     await recordLog(ctx, 'admin.prune_policy', { inactivity_window_days: days });
     return ok({ inactivity_window_days: days });
@@ -567,21 +562,30 @@ export async function registerAdminSettingsRoutes(
     return ok(await communicatorApiState());
   });
   app.post('/admin/communicator/api-version', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { min_api?: unknown };
+    // `null` clears the override; anything else must be a level this server knows.
+    const { min_api: minApi } = parseZod(
+      bodyOf({
+        min_api: z.unknown().transform((value, ctx): number | null => {
+          if (value === null) return null;
+          try {
+            return validateMinApiInput(value);
+          } catch (err) {
+            ctx.issues.push({
+              code: 'custom',
+              message: `${(err as Error).message} (current API version ${COMMUNICATOR_API_VERSION}); send null to clear the override`,
+              input: value,
+            });
+            return z.NEVER;
+          }
+        }),
+      }),
+      req.body,
+    );
     const previous = communicatorApiLevels(await settings.getRaw(COMMUNICATOR_MIN_API_KEY)).min_api;
-    if (body.min_api === null) {
+    if (minApi === null) {
       await settings.delete(COMMUNICATOR_MIN_API_KEY);
     } else {
-      let min: number;
-      try {
-        min = validateMinApiInput(body.min_api);
-      } catch (err) {
-        throw new ValidationError(
-          `${(err as Error).message} (current API version ${COMMUNICATOR_API_VERSION}); send null to clear the override`,
-          { param: 'min_api' },
-        );
-      }
-      await settings.set(COMMUNICATOR_MIN_API_KEY, String(min));
+      await settings.set(COMMUNICATOR_MIN_API_KEY, String(minApi));
     }
     const state = await communicatorApiState();
     await recordLog(ctx, 'admin.communicator_min_api', {
@@ -616,88 +620,9 @@ kimi_versions: summaryKimi,
     });
   });
 
-  // ── claude/version ────────────────────────────────────────────────────────
-  app.post('/admin/claude/version', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { selection?: unknown };
-    if (typeof body.selection !== 'string' || body.selection.trim() === '') {
-      throw new ValidationError('selection must be one of: latest, or a version like 2.1.170', {
-        param: 'selection',
-      });
-    }
-    const selection = body.selection.trim();
-    const lower = selection.toLowerCase();
-    let logSelection: string = 'latest';
-    let lock: { locked_version: string | null; locked_at: string | null };
-    if (lower === 'latest' || lower === 'auto') {
-      await settings.set('client_version_claude', 'latest');
-      lock = await clientVersions.setClaudeVersionLock(null);
-      void clientVersions.availableClientVersion(true, 'claude');
-    } else {
-      const normalized = normalizeVersion(selection);
-      if (!normalized || !isSemanticVersion(normalized)) {
-        throw new ValidationError('selection must be a semantic version like 2.1.170', {
-          param: 'selection',
-        });
-      }
-      lock = await clientVersions.setClaudeVersionLock(normalized);
-      logSelection = normalized;
-    }
-    await recordLog(ctx, 'admin.claude_version', {
-      selection: logSelection,
-      locked_version: lock.locked_version,
-    });
-    return ok(lock);
-  });
-
-  // Grok targets remain isolated from Codex/Claude and start at the verified baseline.
-  app.post('/admin/grok/version', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { selection?: unknown };
-    if (typeof body.selection !== 'string' || body.selection.trim() === '') {
-      throw new ValidationError(`selection must be latest, or a version at least ${GROK_MIN_CLIENT_VERSION}`, { param: 'selection' });
-    }
-    const selection = body.selection.trim();
-    let lock: { locked_version: string | null; locked_at: string | null };
-    let logSelection: string;
-    if (['latest', 'auto'].includes(selection.toLowerCase())) {
-      await settings.set('client_version_grok', 'latest');
-      lock = await clientVersions.setGrokVersionLock(null);
-      void clientVersions.availableClientVersion(true, 'grok');
-      logSelection = 'latest';
-    } else {
-      const normalized = normalizeVersion(selection);
-      if (!normalized || !isSupportedGrokVersion(normalized)) {
-        throw new ValidationError(`selection must be a supported semantic version at least ${GROK_MIN_CLIENT_VERSION}`, { param: 'selection' });
-      }
-      lock = await clientVersions.setGrokVersionLock(normalized);
-      logSelection = normalized;
-    }
-    await recordLog(ctx, 'admin.grok_version', { selection: logSelection, locked_version: lock.locked_version });
-    return ok(lock);
-  });
-  app.post('/admin/kimi/version', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { selection?: unknown };
-    if (typeof body.selection !== 'string' || body.selection.trim() === '') {
-      throw new ValidationError(`selection must be latest, or a version at least ${KIMI_MIN_CLIENT_VERSION}`, { param: 'selection' });
-    }
-    const selection = body.selection.trim();
-    let lock: { locked_version: string | null; locked_at: string | null };
-    let logSelection: string;
-    if (['latest', 'auto'].includes(selection.toLowerCase())) {
-      await settings.set('client_version_kimi', 'latest');
-      lock = await clientVersions.setKimiVersionLock(null);
-      void clientVersions.availableClientVersion(true, 'kimi');
-      logSelection = 'latest';
-    } else {
-      const normalized = normalizeVersion(selection);
-      if (!normalized || !isSupportedKimiVersion(normalized)) {
-        throw new ValidationError(`selection must be a supported semantic version at least ${KIMI_MIN_CLIENT_VERSION}`, { param: 'selection' });
-      }
-      lock = await clientVersions.setKimiVersionLock(normalized);
-      logSelection = normalized;
-    }
-    await recordLog(ctx, 'admin.kimi_version', { selection: logSelection, locked_version: lock.locked_version });
-    return ok(lock);
-  });
+  app.post('/admin/claude/version', { preHandler: app.requireAdmin }, versionLockPost(ENGINE_CLAUDE));
+  app.post('/admin/grok/version', { preHandler: app.requireAdmin }, versionLockPost(ENGINE_GROK));
+  app.post('/admin/kimi/version', { preHandler: app.requireAdmin }, versionLockPost(ENGINE_KIMI));
 
   // ── api/surfaces — exposed API → backend engine routing ──────────────────
   // One row per exposed API. The backend column decides which engine answers;
@@ -708,20 +633,33 @@ kimi_versions: summaryKimi,
       backends: ENGINES.map((engine) => ({ engine, label: ENGINE_LABELS[engine] })),
     });
   });
-  app.post('/admin/api/surfaces/:surface', { preHandler: app.requireAdmin }, async (req) => {
-    const { surface } = req.params as { surface?: string };
+  app.post<{ Params: { surface?: string } }>('/admin/api/surfaces/:surface', { preHandler: app.requireAdmin }, async (req) => {
+    const { surface } = req.params;
     if (!isApiSurfaceId(surface)) {
-      throw new ValidationError('surface must be "openai", "anthropic", "grok" or "kimi"', { param: 'surface' });
+      const ids = API_SURFACE_IDS.map((id) => `"${id}"`);
+      throw new ValidationError(`surface must be ${ids.slice(0, -1).join(', ')} or ${ids[ids.length - 1]}`, { param: 'surface' });
     }
-    const body = (req.body ?? {}) as { backend?: unknown; disabled?: unknown };
-    const backend = body.backend === undefined ? undefined : parseEngine(body.backend);
-    const disabled = body.disabled === undefined ? undefined : normalizeBool(body.disabled);
-    if (disabled === null) throw new ValidationError('disabled must be boolean', { param: 'disabled' });
-    if (backend === undefined && disabled === undefined) {
-      throw new ValidationError('backend or disabled is required', { param: 'backend' });
-    }
+    const { backend, disabled } = parseZod(
+      bodyOf({
+        // `parseEngine` refuses an unknown engine with its own answer.
+        backend: z.unknown().transform((value) => (value === undefined ? null : parseEngine(value))),
+        disabled: z.unknown().transform((value, ctx): boolean | null => {
+          if (value === undefined) return null;
+          const flag = lenientBoolean(value);
+          if (flag === null) {
+            ctx.issues.push({ code: 'custom', message: 'disabled must be boolean', input: value });
+            return z.NEVER;
+          }
+          return flag;
+        }),
+      }).refine((value) => value.backend !== null || value.disabled !== null, {
+        message: 'backend or disabled is required',
+        path: ['backend'],
+      }),
+      req.body,
+    );
     const def = API_SURFACES[surface];
-    if (backend !== undefined) {
+    if (backend !== null) {
       const previous = storedBackend(await settings.getRaw(def.backendFlag), surface);
       // Routing an API onto an engine that is switched off fleet-wide would
       // just turn it into a 503. Leaving it where it already is stays allowed.
@@ -729,7 +667,7 @@ kimi_versions: summaryKimi,
       await settings.set(def.backendFlag, backend);
       await recordLog(ctx, 'admin.api.surface_backend', { surface, backend, previous });
     }
-    if (disabled !== undefined) {
+    if (disabled !== null) {
       await settings.setFlag(def.disabledFlag, disabled);
       await recordLog(ctx, SURFACE_STATE_AUDIT[surface], { disabled });
     }
@@ -747,25 +685,42 @@ kimi_versions: summaryKimi,
     return ok({ default_model: model, max_tokens: maxTokens, disabled });
   });
   app.post('/admin/claude/settings', { preHandler: app.requireAdmin }, async (req) => {
-    const body = (req.body ?? {}) as { default_model?: unknown; max_tokens?: unknown };
+    const body = parseZod(
+      bodyOf({
+        // A blank or non-string model leaves the stored one alone.
+        default_model: z.unknown().transform((value, ctx): string | null => {
+          if (typeof value !== 'string' || value.trim() === '') return null;
+          const model = value.trim().toLowerCase();
+          if (!(CLAUDE_SUPPORTED_MODELS as readonly string[]).includes(model)) {
+            ctx.issues.push({
+              code: 'custom',
+              message: `default_model must be one of: ${CLAUDE_SUPPORTED_MODELS.join(', ')}`,
+              input: value,
+            });
+            return z.NEVER;
+          }
+          return model;
+        }),
+        max_tokens: z.unknown().transform((value, ctx): number | null => {
+          if (value === undefined || value === null) return null;
+          const n = Number(value);
+          if (!Number.isFinite(n) || n < 256 || n > 200_000) {
+            ctx.issues.push({ code: 'custom', message: 'max_tokens must be 256..200000', input: value });
+            return z.NEVER;
+          }
+          return Math.trunc(n);
+        }),
+      }),
+      req.body,
+    );
     const writes: Record<string, unknown> = {};
-    if (typeof body.default_model === 'string' && body.default_model.trim() !== '') {
-      const model = body.default_model.trim().toLowerCase();
-      if (!(CLAUDE_SUPPORTED_MODELS as readonly string[]).includes(model)) {
-        throw new ValidationError(`default_model must be one of: ${CLAUDE_SUPPORTED_MODELS.join(', ')}`, {
-          param: 'default_model',
-        });
-      }
-      await settings.set('claude_default_model', model);
-      writes.default_model = model;
+    if (body.default_model !== null) {
+      await settings.set('claude_default_model', body.default_model);
+      writes.default_model = body.default_model;
     }
-    if (body.max_tokens !== undefined && body.max_tokens !== null) {
-      const n = Number(body.max_tokens);
-      if (!Number.isFinite(n) || n < 256 || n > 200_000) {
-        throw new ValidationError('max_tokens must be 256..200000', { param: 'max_tokens' });
-      }
-      await settings.setInt('claude_max_tokens', Math.trunc(n));
-      writes.max_tokens = Math.trunc(n);
+    if (body.max_tokens !== null) {
+      await settings.setInt('claude_max_tokens', body.max_tokens);
+      writes.max_tokens = body.max_tokens;
     }
     await recordLog(ctx, 'admin.claude_settings', writes);
 
@@ -796,16 +751,17 @@ kimi_versions: summaryKimi,
   app.post('/admin/authorization', { preHandler: app.requireAdmin }, async (req) => {
     const service = app.authorizationMode;
     if (!service) throw new ValidationError('Authorization mode is unavailable');
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    const raw = typeof body.mode === 'string' ? body.mode : '';
-    if (!isAuthorizationMode(raw)) {
-      throw new ValidationError(`mode must be one of ${AUTHORIZATION_MODES.join(', ')}`, {
-        param: 'mode',
-      });
-    }
+    const { mode } = parseZod(
+      bodyOf({
+        mode: checked(`mode must be one of ${AUTHORIZATION_MODES.join(', ')}`, (value) =>
+          typeof value === 'string' && isAuthorizationMode(value) ? value : null,
+        ),
+      }),
+      req.body,
+    );
     const actor = req.admin!.user;
-    await service.setMode(raw, { id: actor.id, username: actor.username });
-    await recordLog(ctx, 'admin.authorization_mode', { mode: raw });
+    await service.setMode(mode, { id: actor.id, username: actor.username });
+    await recordLog(ctx, 'admin.authorization_mode', { mode });
     return ok(await service.state());
   });
 }

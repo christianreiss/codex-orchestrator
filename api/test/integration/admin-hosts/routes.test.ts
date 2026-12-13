@@ -156,13 +156,10 @@ function makeMocks() {
       calls.push({ method: 'setModelOverrides', args: [id, payload] });
       return fakeHost({ id });
     },
-    setCodexVersionOverride: async (id: number, sel: string | null) => {
-      calls.push({ method: 'setCodexVersionOverride', args: [id, sel] });
-      return fakeHost({ id, clientVersionOverride: sel });
-    },
-    setClaudeVersionOverride: async (id: number, sel: string | null) => {
-      calls.push({ method: 'setClaudeVersionOverride', args: [id, sel] });
-      return fakeHost({ id, claudeClientVersionOverride: sel });
+    setVersionOverride: async (id: number, engine: string, sel: string | null) => {
+      calls.push({ method: 'setVersionOverride', args: [id, engine, sel] });
+      const column = engine === 'codex' ? 'clientVersionOverride' : `${engine}ClientVersionOverride`;
+      return fakeHost({ id, [column]: sel });
     },
     setAgentsExtra: async (id: number, content: unknown) => {
       calls.push({ method: 'setAgentsExtra', args: [id, content] });
@@ -818,8 +815,8 @@ describe('admin hosts routes', () => {
         payload: { selection: '0.125.0' },
       });
       expect(r.statusCode).toBe(200);
-      const call = calls.find((c) => c.method === 'setCodexVersionOverride');
-      expect(call?.args).toEqual([42, '0.125.0']);
+      const call = calls.find((c) => c.method === 'setVersionOverride');
+      expect(call?.args).toEqual([42, 'codex', '0.125.0']);
       await app.close();
     });
 
@@ -831,8 +828,8 @@ describe('admin hosts routes', () => {
         payload: { selection: 'global' },
       });
       expect(r.statusCode).toBe(200);
-      const call = calls.find((c) => c.method === 'setCodexVersionOverride');
-      expect(call?.args).toEqual([42, null]);
+      const call = calls.find((c) => c.method === 'setVersionOverride');
+      expect(call?.args).toEqual([42, 'codex', null]);
       await app.close();
     });
 
@@ -844,8 +841,26 @@ describe('admin hosts routes', () => {
         payload: { claude_client_version_override: '1.2.3' },
       });
       expect(r.statusCode).toBe(200);
-      const call = calls.find((c) => c.method === 'setClaudeVersionOverride');
-      expect(call?.args).toEqual([42, '1.2.3']);
+      const call = calls.find((c) => c.method === 'setVersionOverride');
+      expect(call?.args).toEqual([42, 'claude', '1.2.3']);
+      await app.close();
+    });
+
+    it.each(['codex', 'claude', 'grok', 'kimi'])('%s-version routes its own engine and aliases', async (engine) => {
+      const { app, calls } = await build({ authenticated: true });
+      const field = engine === 'codex' ? 'client_version_override' : `${engine}_client_version_override`;
+      const r = await app.inject({ method: 'POST', url: `/admin/hosts/42/${engine}-version`, payload: { [field]: '1.2.3' } });
+      expect(r.statusCode).toBe(200);
+      expect(calls.find((c) => c.method === 'setVersionOverride')?.args).toEqual([42, engine, '1.2.3']);
+      await app.close();
+    });
+
+    it.each(['codex', 'claude', 'grok', 'kimi'])('%s-version rejects a non-string selection', async (engine) => {
+      const { app, calls } = await build({ authenticated: true });
+      const r = await app.inject({ method: 'POST', url: `/admin/hosts/42/${engine}-version`, payload: { selection: 5 } });
+      expect(r.statusCode).toBe(422);
+      expect(JSON.parse(r.payload).code).toBe('validation_failed');
+      expect(calls.find((c) => c.method === 'setVersionOverride')).toBeUndefined();
       await app.close();
     });
 

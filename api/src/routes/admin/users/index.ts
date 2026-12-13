@@ -2,10 +2,11 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RouteContext } from '../../index.js';
 import { ok } from '../../../http/reply.js';
-import { NotFoundError, UnauthorizedError, ValidationError } from '../../../http/errors.js';
+import { NotFoundError, UnauthorizedError } from '../../../http/errors.js';
 import { createAdminAuthService } from '../../../services/admin-auth.js';
 import { createAdminUsersService } from '../../../services/admin-users.js';
 import { adminSpaHtmlPreHandler } from '../pages/static.js';
+import { bodyOf, checked, parseZod } from '../parse.js';
 
 /**
  * `/admin/users/*`. Every route is admin-authenticated; the index endpoint
@@ -93,10 +94,7 @@ export async function registerAdminUsersRoutes(
     async (req: FastifyRequest) => {
       const adminCtx = req.admin;
       if (!adminCtx) throw new UnauthorizedError();
-      const body = (req.body ?? {}) as { confirm?: unknown };
-      if (body.confirm !== 'WIPE') {
-        throw new ValidationError('Confirmation required', { param: 'confirm' });
-      }
+      parseZod(bodyOf({ confirm: checked('Confirmation required', (value) => (value === 'WIPE' ? value : null)) }), req.body);
       const result = await users.wipe(adminCtx.user.id);
       return ok({ removed: result.removed });
     },

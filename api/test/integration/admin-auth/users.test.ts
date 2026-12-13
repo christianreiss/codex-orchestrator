@@ -116,6 +116,13 @@ describe('POST /admin/users/wipe', () => {
       payload: { confirm: 'nope' },
     });
     expect(r.statusCode).toBe(422);
+    const wrongType = await app.inject({
+      method: 'POST',
+      url: '/admin/users/wipe',
+      headers: { cookie },
+      payload: { confirm: 5 },
+    });
+    expect(wrongType.statusCode).toBe(422);
     await app.close();
   });
 

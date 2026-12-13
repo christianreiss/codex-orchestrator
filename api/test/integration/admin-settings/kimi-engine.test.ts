@@ -174,6 +174,10 @@ describe('Kimi engine administration', () => {
     expect(
       (await app.inject({ method: 'POST', url: '/admin/kimi/models/k3/toggle', payload: {} })).statusCode,
     ).toBe(422);
+    // A wrong type is refused like a missing flag, also for a model that exists.
+    expect(
+      (await app.inject({ method: 'POST', url: '/admin/kimi/models/kimi-for-coding/toggle', payload: { enabled: {} } })).statusCode,
+    ).toBe(422);
     await service.setEnabled('kimi-for-coding', true);
     expect(await service.resolveRequestedModel('kimi-for-coding')).toBe('kimi-for-coding');
     // The fake appends where MySQL upserts: the last row is the stored setting.

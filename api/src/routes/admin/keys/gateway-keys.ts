@@ -29,7 +29,7 @@ import {
 import { API_SURFACES, API_SURFACE_IDS } from '../../../services/api-surfaces.js';
 import { assertFleetEngineEnabledForAdmin } from '../../../services/engine-switch.js';
 import type { UpdateKeyChanges } from '../../../services/openai-keys.js';
-import { isEngine } from '../../../util/engine.js';
+import { ENGINES, isEngine } from '../../../util/engine.js';
 import { appendAuditLog } from '../../../services/audit-log.js';
 import { normalizeBool } from '../../../services/config-normalizer.js';
 import { OpenAiKeyService } from '../../../services/openai-keys.js';
@@ -177,7 +177,7 @@ export function gatewayKeyHandlers(ctx: Pick<RouteContext, 'db' | 'keyring'>, su
       if (body.name !== undefined) changes.name = parseName(body.name);
       if (body.backend_engine !== undefined) {
         if (body.backend_engine !== null && !isEngine(body.backend_engine)) {
-          throw invalid('backend_engine must be codex, claude, grok, kimi or null', 'backend_engine');
+          throw invalid(`backend_engine must be ${ENGINES.join(', ')} or null`, 'backend_engine');
         }
         changes.backendEngine = body.backend_engine;
       }

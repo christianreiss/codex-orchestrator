@@ -1,0 +1,114 @@
+{
+  "status": 200,
+  "keys": [
+    "host",
+    "api_calls",
+    "versions",
+    "quota_unlimited",
+    "quota_snapshot",
+    "quota_hard_fail",
+    "quota_limit_percent",
+    "quota_week_partition",
+    "cdx_silent",
+    "engine",
+    "kimi_usage",
+    "quota_advice",
+    "account_pool",
+    "metadata_only",
+    "status",
+    "verification_state",
+    "canonical_generation",
+    "canonical_last_refresh",
+    "pool_verified_accounts",
+    "usage"
+  ],
+  "data": {
+    "api_calls": 1,
+    "quota_unlimited": false,
+    "quota_snapshot": null,
+    "quota_hard_fail": true,
+    "quota_limit_percent": 95,
+    "quota_week_partition": 0,
+    "cdx_silent": false,
+    "engine": "kimi",
+    "kimi_usage": {
+      "status": "unavailable"
+    },
+    "quota_advice": {
+      "settings": {
+        "mode": "ask",
+        "high_usage_percent": 85,
+        "projected_usage_percent": 100,
+        "min_pressure_gap": 20,
+        "max_age_minutes": 30,
+        "remember_day": true
+      },
+      "codex": {
+        "available": true,
+        "status": "unavailable",
+        "fetched_at": null,
+        "limit_reached": false,
+        "windows": [
+          {
+            "used_percent": null,
+            "limit_seconds": null,
+            "reset_at": null
+          },
+          {
+            "used_percent": null,
+            "limit_seconds": null,
+            "reset_at": null
+          }
+        ]
+      },
+      "claude": {
+        "available": true,
+        "status": "unavailable",
+        "fetched_at": null,
+        "limit_reached": false,
+        "windows": [
+          {
+            "used_percent": null,
+            "limit_seconds": 18000,
+            "reset_at": null
+          },
+          {
+            "used_percent": null,
+            "limit_seconds": 604800,
+            "reset_at": null
+          }
+        ]
+      },
+      "grok": {
+        "available": true,
+        "status": "unavailable",
+        "fetched_at": null,
+        "limit_reached": false,
+        "windows": [
+          {
+            "used_percent": null,
+            "limit_seconds": null,
+            "reset_at": null
+          }
+        ]
+      },
+      "kimi": {
+        "available": true,
+        "status": "unavailable",
+        "fetched_at": null,
+        "limit_reached": false,
+        "windows": []
+      }
+    },
+    "account_pool": true,
+    "metadata_only": true,
+    "status": "missing",
+    "verification_state": "unknown",
+    "canonical_generation": null,
+    "canonical_last_refresh": null,
+    "pool_verified_accounts": 0,
+    "usage": {
+      "supported": false
+    }
+  }
+}

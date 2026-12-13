@@ -2,7 +2,7 @@
  * The per-host Codex pin has to respect CODEX_MIN_CLIENT_VERSION the same way
  * the fleet-wide lock in /admin/settings does — an admin pinning one host below
  * the floor would hand its CLI a config.toml it refuses. The only other
- * coverage of `setCodexVersionOverride` lives in the DB-gated integration
+ * coverage of `setVersionOverride` lives in the DB-gated integration
  * suite, so the floor is asserted here as well.
  */
 import { describe, expect, it } from 'vitest';
@@ -39,11 +39,11 @@ function createHarness() {
 async function storedOverride(selection: string | null): Promise<unknown> {
   const { service, fake } = createHarness();
   await changeRow(fake, 'hosts', 7, { clientVersionOverride: '9.9.9' });
-  await service.setCodexVersionOverride(7, selection);
+  await service.setVersionOverride(7, 'codex', selection);
   return fake.tables.get(hosts)?.[0]?.clientVersionOverride;
 }
 
-describe('setCodexVersionOverride floor', () => {
+describe('setVersionOverride floor', () => {
   it('raises a below-floor pin to CODEX_MIN_CLIENT_VERSION', async () => {
     expect(await storedOverride('0.10.0')).toBe('0.125.0');
     expect(await storedOverride('v0.124.9')).toBe('0.125.0');
@@ -60,7 +60,7 @@ describe('setCodexVersionOverride floor', () => {
 
   it('rejects a non-semver selection before any write', async () => {
     const { service, fake } = createHarness();
-    await expect(service.setCodexVersionOverride(7, 'latest')).rejects.toBeInstanceOf(
+    await expect(service.setVersionOverride(7, 'codex', 'latest')).rejects.toBeInstanceOf(
       ValidationError,
     );
     expect(fake.updates).toHaveLength(0);
@@ -83,5 +83,22 @@ describe('setCodexVersionOverride floor', () => {
     const served = applyHostClientVersionPin(snapshot, { clientVersionOverride: stored }, 'codex');
     expect(served.client_version_override).toBe('0.125.0');
     expect(served.client_version_enforce_exact).toBe(true);
+  });
+});
+
+describe('setVersionOverride per engine', () => {
+  it.each([
+    ['grok', 'Grok requires version'],
+    ['kimi', 'Kimi requires version'],
+  ] as const)('refuses a %s pin below its floor and writes nothing', async (engine, message) => {
+    const { service, fake } = createHarness();
+    await expect(service.setVersionOverride(7, engine, '0.0.1')).rejects.toThrow(message);
+    expect(fake.updates).toHaveLength(0);
+  });
+
+  it('stores a claude pin without a floor, in its own column', async () => {
+    const { service, fake } = createHarness();
+    await service.setVersionOverride(7, 'claude', 'v2.1.3');
+    expect(fake.tables.get(hosts)?.[0]?.claudeClientVersionOverride).toBe('2.1.3');
   });
 });

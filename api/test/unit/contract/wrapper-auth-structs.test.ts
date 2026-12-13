@@ -16,7 +16,7 @@ import { resolve } from 'node:path';
  * that happens to collide with a key of the other payload still fails.
  */
 
-const AUTH_ROUTE = resolve(import.meta.dirname, '../../../src/routes/auth/index.ts');
+const AUTH_ROUTE = resolve(import.meta.dirname, '../../../src/routes/auth/host-payload.ts');
 const VERSION_SNAPSHOT = resolve(import.meta.dirname, '../../../src/services/version-snapshot.ts');
 const CDX_AUTH = resolve(import.meta.dirname, '../../../../wrappers/cxx/internal/persona/codex/orchestrator/auth.go');
 const CLX_AUTH = resolve(import.meta.dirname, '../../../../wrappers/cxx/internal/persona/claude/orchestrator/auth.go');

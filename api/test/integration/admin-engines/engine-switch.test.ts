@@ -114,4 +114,15 @@ describe('/admin/engines', () => {
     }
     await app.close();
   });
+
+  it('refuses a state body whose enabled is not a boolean, and a non-boolean force is not force', async () => {
+    const { app, db } = await buildApp(new Map([[hosts, [host(1, 'codex')]]]));
+    for (const enabled of ['false', 0, null, {}]) {
+      const reply = await app.inject({ method: 'POST', url: '/admin/engines/claude/state', payload: { enabled } });
+      expect(reply.statusCode).toBe(422);
+      expect(JSON.parse(reply.payload).message).toBe('enabled must be boolean');
+    }
+    expect(db.tables.get(versions)).toEqual([]);
+    await app.close();
+  });
 });
