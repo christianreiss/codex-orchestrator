@@ -1,0 +1,361 @@
+{
+  "authCanonicalHeads": [
+    {
+      "engine": "claude",
+      "generation": 1,
+      "id": 1,
+      "payloadId": 1,
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "engine": "claude",
+      "generation": 2,
+      "id": 2,
+      "payloadId": 2,
+      "updatedAt": "2026-12-01T12:00:00Z"
+    }
+  ],
+  "authEntries": [],
+  "authPayloads": [
+    {
+      "accessExpiresAt": "2026-12-01T20:00:00.000Z",
+      "accessFingerprint": "dc8c7d002d4bebb81a3fec6b348ac1cdcfe1e882d7692c58d73e8a4f6d547773",
+      "accountId": 1,
+      "body": {
+        "last_refresh": "2026-12-01T10:00:00Z",
+        "auths": {
+          "api.anthropic.com": {
+            "token": "sk-ant-oat01-a-access",
+            "token_type": "bearer"
+          }
+        },
+        "claudeAiOauth": {
+          "accessToken": "sk-ant-oat01-a-access",
+          "refreshToken": "a-refresh",
+          "expiresAt": 1796155200000,
+          "refreshTokenExpiresAt": 1798718400000,
+          "accountUuid": "uuid-a"
+        }
+      },
+      "createdAt": "2026-12-01T12:00:00Z",
+      "credentialIssuedAt": null,
+      "credentialKind": "claude_oauth",
+      "engine": "claude",
+      "fingerprintKid": "legacy",
+      "generation": 1,
+      "id": 1,
+      "lastRefresh": "2026-12-01T10:00:00Z",
+      "pairFingerprint": "de348d0d37694b69b59cfce90b7a78434279b68eb2365c19d89994a8dfc58e28",
+      "parentPayloadId": null,
+      "purgeAfter": "2027-05-30T12:00:00.000Z",
+      "refreshExpiresAt": "2026-12-31T12:00:00.000Z",
+      "refreshFingerprint": "9e1b9a653492e25733d401b65abb5cf31a0a9f2b53f5b1cc6af53eeb49610057",
+      "sha256": "d7f8fd6dd5183ac406850bdbe8f42324897f7aa309610348acd388c8e2807976",
+      "sourceHostId": null,
+      "sourceKind": "legacy",
+      "supersededAt": "2026-12-01T12:00:00Z",
+      "verificationCheckedAt": "2026-12-01T12:00:00Z",
+      "verificationReason": null,
+      "verificationState": "verified"
+    },
+    {
+      "accessExpiresAt": "2026-12-01T12:01:00.000Z",
+      "accessFingerprint": "37395c78a11ad6c3d8a26472d2c34e2a4b16cd5d2e111c6b67f110292014fe34",
+      "accountId": 1,
+      "body": {
+        "last_refresh": "2026-12-01T11:00:00Z",
+        "auths": {
+          "api.anthropic.com": {
+            "token": "sk-ant-oat01-b-access",
+            "token_type": "bearer"
+          }
+        },
+        "claudeAiOauth": {
+          "accessToken": "sk-ant-oat01-b-access",
+          "refreshToken": "b-refresh",
+          "expiresAt": 1796126460000,
+          "refreshTokenExpiresAt": 1798718400000,
+          "accountUuid": "uuid-a"
+        }
+      },
+      "createdAt": "2026-12-01T12:00:00Z",
+      "credentialIssuedAt": null,
+      "credentialKind": "claude_oauth",
+      "engine": "claude",
+      "fingerprintKid": "legacy",
+      "generation": 2,
+      "id": 2,
+      "lastRefresh": "2026-12-01T11:00:00Z",
+      "pairFingerprint": "98597c680721590cdf96bad70b4f091f8f74c8d3d765e3699fdf738a7b98656e",
+      "parentPayloadId": 1,
+      "purgeAfter": null,
+      "refreshExpiresAt": "2026-12-31T12:00:00.000Z",
+      "refreshFingerprint": "7b54b873d4a137897b68883b52920fde68378104fdb71abf420b46188e3febfc",
+      "sha256": "986decdfc4d3fdce3a66fedfec718bd04a351986cac3aabf65ffbe005478f334",
+      "sourceHostId": null,
+      "sourceKind": "runner",
+      "supersededAt": null,
+      "verificationCheckedAt": "2026-12-01T12:00:00Z",
+      "verificationReason": "Claude Code on upload-7.test could not refresh this login (rejected by the provider) at 2026-12-01T12:00:00Z",
+      "verificationState": "failed"
+    }
+  ],
+  "events": [
+    {
+      "payload": {
+        "account_id": 1,
+        "engine": "claude",
+        "generation": 1
+      },
+      "type": "auth.canonical"
+    },
+    {
+      "payload": {
+        "account_id": 1,
+        "engine": "claude",
+        "generation": 2
+      },
+      "type": "auth.canonical"
+    },
+    {
+      "payload": {
+        "account_id": 1,
+        "engine": "claude"
+      },
+      "type": "auth.invalidated"
+    },
+    {
+      "payload": {
+        "account_id": 1
+      },
+      "type": "accounts.updated"
+    }
+  ],
+  "grokAuthRefreshState": [],
+  "hostAuthDigests": [],
+  "hostAuthStates": [],
+  "hosts": [
+    {
+      "engines": "codex,claude,grok,kimi",
+      "fqdn": "upload-7.test",
+      "id": 7,
+      "status": "active"
+    }
+  ],
+  "kimiAuthRefreshState": [],
+  "logs": [
+    {
+      "action": "golden.store",
+      "createdAt": "2026-12-01T12:00:00Z",
+      "details": {
+        "account_id": 1,
+        "candidate_result": "accepted",
+        "digest": "d7f8fd6dd5183ac406850bdbe8f42324897f7aa309610348acd388c8e2807976",
+        "engine": "claude",
+        "runner_applied": false,
+        "source_kind": "legacy",
+        "status": "updated"
+      },
+      "hostId": null,
+      "id": 1
+    },
+    {
+      "action": "golden.store",
+      "createdAt": "2026-12-01T12:00:00Z",
+      "details": {
+        "account_id": 1,
+        "candidate_result": "accepted",
+        "digest": "986decdfc4d3fdce3a66fedfec718bd04a351986cac3aabf65ffbe005478f334",
+        "engine": "claude",
+        "runner_applied": false,
+        "source_kind": "runner",
+        "status": "updated"
+      },
+      "hostId": null,
+      "id": 2
+    },
+    {
+      "action": "provider_account.login_rejected",
+      "createdAt": "2026-12-01T12:00:00Z",
+      "details": {
+        "account_id": 1,
+        "canonical_last_refresh": "2026-12-01T11:00:00Z",
+        "host_id": 7,
+        "payload_id": 2,
+        "reason": "refresh_rejected",
+        "reported_last_refresh": "2026-12-01T11:00:00.000Z"
+      },
+      "engine": "claude",
+      "hostId": 7,
+      "id": 3
+    }
+  ],
+  "outcomes": [
+    {
+      "outcome": {
+        "result": {
+          "detail": "engine does not report login rejections",
+          "result": "declined"
+        }
+      },
+      "step": "codex report"
+    },
+    {
+      "outcome": {
+        "result": {
+          "detail": "digest names no account payload",
+          "result": "stale"
+        }
+      },
+      "step": "unknown digest"
+    },
+    {
+      "outcome": {
+        "result": {
+          "account_id": 1,
+          "auth": {
+            "auths": {
+              "api.anthropic.com": {
+                "token": "sk-ant-oat01-a-access",
+                "token_type": "bearer"
+              }
+            },
+            "claudeAiOauth": {
+              "accessToken": "sk-ant-oat01-a-access",
+              "accountUuid": "uuid-a",
+              "expiresAt": 1796155200000,
+              "refreshToken": "a-refresh",
+              "refreshTokenExpiresAt": 1798718400000
+            },
+            "last_refresh": "2026-12-01T10:00:00Z"
+          },
+          "candidate_result": "accepted",
+          "canonical_digest": "d7f8fd6dd5183ac406850bdbe8f42324897f7aa309610348acd388c8e2807976",
+          "canonical_generation": 1,
+          "canonical_last_refresh": "2026-12-01T10:00:00Z",
+          "engine": "claude",
+          "pending_payload_id": 1,
+          "runner_applied": false,
+          "status": "updated",
+          "verification_state": "verified"
+        }
+      },
+      "step": "live head"
+    },
+    {
+      "outcome": {
+        "result": {
+          "accountId": 1,
+          "detail": "head access token is not due for refresh",
+          "payloadId": 1,
+          "result": "declined"
+        }
+      },
+      "step": "head not due for refresh"
+    },
+    {
+      "outcome": {
+        "result": {
+          "account_id": 1,
+          "auth": {
+            "auths": {
+              "api.anthropic.com": {
+                "token": "sk-ant-oat01-b-access",
+                "token_type": "bearer"
+              }
+            },
+            "claudeAiOauth": {
+              "accessToken": "sk-ant-oat01-b-access",
+              "accountUuid": "uuid-a",
+              "expiresAt": 1796126460000,
+              "refreshToken": "b-refresh",
+              "refreshTokenExpiresAt": 1798718400000
+            },
+            "last_refresh": "2026-12-01T11:00:00Z"
+          },
+          "candidate_result": "accepted",
+          "canonical_digest": "986decdfc4d3fdce3a66fedfec718bd04a351986cac3aabf65ffbe005478f334",
+          "canonical_generation": 2,
+          "canonical_last_refresh": "2026-12-01T11:00:00Z",
+          "engine": "claude",
+          "pending_payload_id": 2,
+          "runner_applied": false,
+          "status": "updated",
+          "verification_state": "verified"
+        }
+      },
+      "step": "due head"
+    },
+    {
+      "outcome": {
+        "result": {
+          "accountId": 1,
+          "detail": "digest is not the account head",
+          "result": "stale"
+        }
+      },
+      "step": "older digest of the account"
+    },
+    {
+      "outcome": {
+        "result": {
+          "accountId": 1,
+          "detail": "cleared login names another Claude account",
+          "payloadId": 2,
+          "result": "declined"
+        }
+      },
+      "step": "another Claude account"
+    },
+    {
+      "outcome": {
+        "result": {
+          "accountId": 1,
+          "payloadId": 2,
+          "result": "applied"
+        }
+      },
+      "step": "applied"
+    },
+    {
+      "outcome": {
+        "result": {
+          "accountId": 1,
+          "payloadId": 2,
+          "result": "already_failed"
+        }
+      },
+      "step": "already failed"
+    }
+  ],
+  "providerAccounts": [
+    {
+      "engine": "claude",
+      "generation": 2,
+      "id": 1,
+      "payloadId": 2,
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "engine": "codex",
+      "generation": 0,
+      "id": 2,
+      "payloadId": null,
+      "updatedAt": "2026-11-30T12:00:00.000Z"
+    },
+    {
+      "engine": "grok",
+      "generation": 0,
+      "id": 3,
+      "payloadId": null,
+      "updatedAt": "2026-11-30T12:00:00.000Z"
+    },
+    {
+      "engine": "kimi",
+      "generation": 0,
+      "id": 4,
+      "payloadId": null,
+      "updatedAt": "2026-11-30T12:00:00.000Z"
+    }
+  ]
+}
