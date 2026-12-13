@@ -220,6 +220,28 @@ func (e *HTTPError) OperatorHTTPResponse() operatorerror.HTTPResponse {
 	return operatorerror.HTTPResponse{Status: e.StatusCode, Code: e.Code, Scope: e.Scope, Body: e.Body}
 }
 
+// ServerMessage extracts the human sentence from an orchestrator error body.
+func (e *HTTPError) ServerMessage() string {
+	var env struct {
+		Message string `json:"message"`
+		Error   any    `json:"error"`
+	}
+	if json.Unmarshal([]byte(e.Body), &env) == nil {
+		if env.Message != "" {
+			return env.Message
+		}
+		if nested, ok := env.Error.(map[string]any); ok {
+			if m, _ := nested["message"].(string); m != "" {
+				return m
+			}
+		}
+		if m, ok := env.Error.(string); ok && m != "" {
+			return m
+		}
+	}
+	return e.Error()
+}
+
 // parseErrorCode pulls the machine code out of the orchestrator's error
 // envelopes. Host sync routes normally use the standard top-level `code`
 // field, but keep the OpenAI/Anthropic nested shape working too so callers can
