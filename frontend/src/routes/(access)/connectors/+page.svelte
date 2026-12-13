@@ -42,11 +42,15 @@
     },
   }));
   const request = $derived(page.url.searchParams.get("request"));
-  async function copy(value: string) {
+  /** The copied field whose copy failed; the failure stays beside it (INT-5). */
+  let copyFailed = $state<string | null>(null);
+  async function copy(value: string, field: string) {
     try {
       await navigator.clipboard.writeText(value);
+      copyFailed = null;
       toast.success("Copied");
     } catch {
+      copyFailed = field;
       toast.error("Copy failed; select and copy the displayed value.");
     }
   }
@@ -102,8 +106,9 @@
                 <p class="mb-1 font-medium">{field.label}</p>
                 <div class="flex min-w-0 items-center gap-2 rounded border border-input bg-background p-2">
                   <code class="min-w-0 flex-1 select-all break-all text-body-sm">{field.value}</code>
-                  <Button variant="outline" onclick={() => copy(field.value)} aria-label={`Copy ${field.label}`}>Copy</Button>
+                  <Button variant="outline" onclick={() => copy(field.value, field.label)} aria-label={`Copy ${field.label}`}>Copy</Button>
                 </div>
+                {#if copyFailed === field.label}<p class="mt-1 text-body-sm text-destructive" role="alert">Copy failed; select and copy the displayed value.</p>{/if}
               </div>
             {/each}
             <div class="mt-4"><p class="mb-1 font-medium">Authentication</p><p class="rounded border border-input bg-background p-2">OAuth</p></div>
@@ -140,10 +145,11 @@
               Client ID created: <code>{manualClient.id}</code>
               <Button
                 variant="outline"
-                onclick={() => manualClient && copy(manualClient.id)}
+                onclick={() => manualClient && copy(manualClient.id, "client ID")}
                 >Copy client ID</Button
               >
-            </p>{/if}
+            </p>
+            {#if copyFailed === "client ID"}<p class="mt-1 text-body-sm text-destructive" role="alert">Copy failed; select and copy the displayed value.</p>{/if}{/if}
           <p class="mt-2 break-all">
             Authorization: <code>{c.issuer}/oauth/authorize</code><br />Token:
             <code>{c.issuer}/oauth/token</code><br />Scope:

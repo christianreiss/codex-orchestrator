@@ -290,3 +290,27 @@ test("navigation preserves an unsaved policy when discard is declined", async ({
     page.getByLabel("Enable connector access", { exact: false }),
   ).toBeChecked();
 });
+
+test("a failed revocation and a failed copy stay beside what failed", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("denied")) } });
+  });
+  await fixture(page, true);
+  const connection = (id: string) => ({ id, provider: "claude", userId: 1, createdAt: "2026-12-01T00:00:00Z", last_call_at: null, scope: empty, operations: [] });
+  await page.route("**/admin/connectors/connections", (route) =>
+    route.fulfill({ json: { status: "ok", data: { connections: [connection("first-grant"), connection("second-grant")] } } }));
+  await page.route("**/admin/connectors/connections/second-grant", (route) =>
+    route.request().method() === "DELETE"
+      ? route.fulfill({ status: 503, json: { status: "error", message: "Grant store unavailable" } })
+      : route.fallback());
+  await page.goto("/admin/connectors");
+  const rows = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Revoke" }) });
+  const second = rows.filter({ hasText: "second-grant" });
+  await second.getByRole("button", { name: "Revoke" }).click();
+  await expect(second.getByRole("alert")).toContainText("Revocation failed: Grant store unavailable");
+  await expect(rows.filter({ hasText: "first-grant" }).getByRole("alert")).toHaveCount(0);
+
+  const serverUrl = page.getByText(/Server URL$/).locator("..");
+  await serverUrl.getByRole("button", { name: /^Copy .*Server URL$/ }).click();
+  await expect(serverUrl.getByRole("alert")).toContainText("Copy failed");
+});

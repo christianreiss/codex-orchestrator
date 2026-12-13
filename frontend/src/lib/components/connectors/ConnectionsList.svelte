@@ -47,11 +47,11 @@
             disabled={revoke.isPending}
             onclick={() => revoke.mutate(connection.id)}>Revoke</Button
           >
+          {#if revoke.error && revoke.variables === connection.id}<p class="basis-full text-body-sm text-destructive" role="alert">
+              Revocation failed: {revoke.error.message}. Access may still be
+              active; retry.
+            </p>{/if}
         </li>{/each}
     </ul>
   {/if}
-  {#if revoke.error}<p class="text-destructive" role="alert">
-      Revocation failed: {revoke.error.message}. Access may still be
-      active; retry.
-    </p>{/if}
 </Section>
