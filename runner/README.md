@@ -14,6 +14,18 @@ All four engines are supported:
   through the native Claude CLI so account-login tokens are not treated as public
   API keys.
 
+## Source layout
+
+`app.py` keeps the FastAPI app, the request models of `/verify`, `/refresh-*`
+and `/exec`, the shared-secret guard, the routes and the `/exec` flow. Each
+engine has one module with the same function names (`prepare_env`,
+`build_command`, `parse_result`, `run`, `version`, `verify`): `codex.py`,
+`claude.py`, `grok.py`, `kimi.py`. `assist.py` holds the skill and project
+drafts, `engines.py` the engine dispatch the drafts and Chatty share, and
+`engine_env.py` what every engine module shares (home parent, minimal
+subprocess environment, how a failed probe is classified). The `Dockerfile`
+copies modules by name; `test_dockerfile_claims.py` fails when one is missing.
+
 ## Build
 
 ```bash
