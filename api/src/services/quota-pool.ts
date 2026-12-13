@@ -15,7 +15,7 @@ import {
 import { readGrokUsage } from './grok-usage.js';
 import { quotaWindowScore, reservedScore } from './account-selection.js';
 import { effectiveReserve, readStoredDrains } from './account-drain/store.js';
-import { poolPosition } from './account-switch.js';
+import { poolPosition, trustedPlan } from './account-switch.js';
 import { quotaAttemptGate, quotaRecoveryAllowed, quotaResumeGate, quotaSnapshot, type QuotaRecovery } from './quota-observation.js';
 import { readQuotaExhaustion, type QuotaExhaustion } from './quota-exhaustion.js';
 import type { QuotaPolicy } from './quota-policy.js';
@@ -179,9 +179,6 @@ export async function continueLeases(db: PersistenceTransaction, engine: Engine,
 /** Why a running scope has no account a switch would really move it to. */
 export type ScopeMoveBlock = 'live_switch_off' | 'no_scope' | 'scope_cannot_switch' | 'restart_not_urgent' | 'no_eligible_target';
 
-/** A Grok plan reading keeps deciding the target rule this long (as `SWITCH_PLAN_TRUST_MS` in account-switch.ts). */
-const PLAN_TRUST_MS = 24 * 3_600_000;
-
 /**
  * The accounts a running scope could REALLY be moved to now, by the rules the
  * switch itself applies (account-switch.ts `rebalance` / `requestSwitch`):
@@ -216,9 +213,7 @@ export async function scopeMoveTargets(
     const now = Date.now();
     const plans = await Promise.all(
       [input.fromAccountId, ...targets.map((a) => a.id)].map(async (id) => {
-        const plan = engine === 'grok' ? (await readGrokUsage(db, id)).plan : null;
-        const at = plan?.observed_at ? Date.parse(plan.observed_at) : NaN;
-        return { id, plan: plan?.name && Number.isFinite(at) && now - at <= PLAN_TRUST_MS ? plan.name : null };
+        return { id, plan: trustedPlan(engine === 'grok' ? (await readGrokUsage(db, id)).plan : null, now) };
       }),
     );
     targets = targets.filter((a) => rule({ engine, from: input.fromAccountId, to: a.id, modes, pool: plans }));

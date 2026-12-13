@@ -28,7 +28,7 @@ import type { Keyring } from '../security/keyring.js';
 import { ServiceUnavailableError } from '../http/errors.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
 import { patchCanonicalPayload } from '../control-plane/streams/canonical-state.js';
-import { DETACHED_LEASE_GRACE_MS } from '../control-plane/streams/provider-leases.js';
+import { DETACHED_LEASE_GRACE_MS, isLiveLease, PROVIDER_LEASE_TTL_MS } from '../control-plane/streams/provider-leases.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, type Engine } from '../util/engine.js';
 import { nowIso } from '../util/timestamp.js';
@@ -44,8 +44,7 @@ import type { RunnerClient, RunnerRefreshResult } from './runner-client.js';
 import { createRunnerValidationService } from './runner-validation.js';
 import type { MessagingHost } from './agent-messaging/types.js';
 
-/** Timed provider leases live this long per acquire/renew (provider-accounts.ts). */
-export const PROVIDER_LEASE_TTL_MS = 300_000;
+export { PROVIDER_LEASE_TTL_MS };
 /** A host that fetched the head this recently may still be running on it. */
 export const HOLDER_SEEN_WINDOW_MS = PROVIDER_LEASE_TTL_MS + DETACHED_LEASE_GRACE_MS;
 /**
@@ -135,7 +134,7 @@ export async function findRefreshSpendHolders(
 
   const leases = snapshot.table('providerAccountSessions').all().filter((row) => row.accountId === accountId);
   for (const lease of leases) {
-    if (lease.ownershipMode === 'connection' || Date.parse(lease.expiresAt) > now)
+    if (isLiveLease(lease, now))
       holders.push({ kind: 'lease', detail: `live ${lease.engine} lease on host ${lease.hostId}` });
   }
 

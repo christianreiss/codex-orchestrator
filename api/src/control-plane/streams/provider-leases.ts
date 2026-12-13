@@ -22,6 +22,9 @@ import { grokPoolWindow } from '../../services/grok-usage.js';
 import type { Engine } from '../../util/engine.js';
 import type { Json } from '../commands.js';
 import { accountProof, accountUsable, proofInput, type Proof } from '../../services/account-proof.js';
+import { isLiveLease, leaseExpired, PROVIDER_LEASE_TTL_MS } from './provider-lease-rules.js';
+
+export { isLiveLease, leaseExpired, PROVIDER_LEASE_TTL_MS };
 
 /**
  * The binding generation of a scope without a live lease. A scope's rows are
@@ -158,11 +161,16 @@ export function ownedAccount(s: OwnerStateSnapshot, id: number, engine?: Engine)
 }
 type OwnedAccountRow = NonNullable<ReturnType<typeof ownedAccount>>;
 
+/** The Grok/Kimi central refresh row of an account (undefined for Claude and Codex, or none recorded). */
+export function ownedRefreshRow(s: OwnerStateSnapshot, account: Pick<OwnedAccountRow, 'id' | 'engine'>) {
+  if (account.engine === 'grok') return s.table('grokAuthRefreshState').get(account.id);
+  if (account.engine === 'kimi') return s.table('kimiAuthRefreshState').get(account.id);
+  return undefined;
+}
+
 /** The Grok/Kimi central refresh state of an account (null for Claude and Codex, or none recorded). */
 export function ownedRefreshState(s: OwnerStateSnapshot, account: Pick<OwnedAccountRow, 'id' | 'engine'>): string | null {
-  if (account.engine === 'grok') return s.table('grokAuthRefreshState').get(account.id)?.state ?? null;
-  if (account.engine === 'kimi') return s.table('kimiAuthRefreshState').get(account.id)?.state ?? null;
-  return null;
+  return ownedRefreshRow(s, account)?.state ?? null;
 }
 
 /** Whether an account's login is proven right now (services/account-proof.ts), from the owner snapshot. */
@@ -188,7 +196,7 @@ export function ownedProviderSession(owner: OwnerRuntime, hostId: number, engine
     !row ||
     row.hostId !== hostId ||
     row.engine !== engine ||
-    (row.ownershipMode !== 'connection' && Date.parse(row.expiresAt) <= Date.now())
+    leaseExpired(row)
   )
     throw new NotFoundError('Account session not found');
   return row;
@@ -347,7 +355,7 @@ export async function acquireOwnedProvider(
       // A previously timed grant is never silently upgraded by a connection.
       // A new acquire after expiration is an ordinary new durable grant.
       const mode = previous?.ownershipMode ?? ownershipMode;
-      const expiresAt = previous?.expiresAt ?? new Date(Date.now() + 300000).toISOString();
+      const expiresAt = previous?.expiresAt ?? new Date(Date.now() + PROVIDER_LEASE_TTL_MS).toISOString();
       // A lease joining a live scope inherits its binding generation and any
       // pending switch; a new scope starts at a generation above any it had.
       const scope = previous ?? pinned;
@@ -434,7 +442,7 @@ export async function drainOwnedProviders(owner: OwnerRuntime) {
     s
       .table('providerAccountSessions')
       .all()
-      .some((r) => r.ownershipMode !== 'connection' && Date.parse(r.expiresAt) <= Date.now()) ||
+      .some((r) => leaseExpired(r)) ||
     s.accounts
       .all()
       .some(
@@ -449,7 +457,7 @@ export async function drainOwnedProviders(owner: OwnerRuntime) {
       const expired = s
         .table('providerAccountSessions')
         .all()
-        .filter((r) => r.ownershipMode !== 'connection' && Date.parse(r.expiresAt) <= Date.now());
+        .filter((r) => leaseExpired(r));
       const ids = new Set(expired.map((r) => r.id));
       for (const row of expired) draft.remove('providerAccountSessions', row.id);
       if (expired.length)

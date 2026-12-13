@@ -1,7 +1,7 @@
 import { quotaSnapshot } from './quota-observation.js';
 import {persistAuditLog} from './audit-log.js';
 import { ownerRuntimeFor, mutateOwnerState, type OwnerRuntime } from '../control-plane/state/runtime.js';
-import { ownedAccount, ownedAccountUsable, ownedProviderSession, acquireOwnedProvider, releaseOwnedProvider, drainOwnedProviders, noteProviderRenewal } from '../control-plane/streams/provider-leases.js';
+import { ownedAccount, ownedAccountUsable, ownedProviderSession, acquireOwnedProvider, releaseOwnedProvider, drainOwnedProviders, noteProviderRenewal, ownedRefreshRow, PROVIDER_LEASE_TTL_MS } from '../control-plane/streams/provider-leases.js';
 import { readQuotaPolicy } from './quota-policy.js';
 import { readQuotaExhaustion } from './quota-exhaustion.js';
 import { readEarlyReset } from './quota-reset-early.js';
@@ -659,7 +659,7 @@ export class ProviderAccountsService {
           // only a new login repairs it, which is what `login_required` says.
           const loginRejected =
             a.engine === 'claude' && payload?.verificationState === 'failed' && isHostLoginRejection(payload.verificationReason);
-          const refresh = a.engine === 'kimi' ? owner.state.snapshot().table('kimiAuthRefreshState').get(a.id) : a.engine === 'grok' ? owner.state.snapshot().table('grokAuthRefreshState').get(a.id) : null;
+          const refresh = ownedRefreshRow(owner.state.snapshot(), a);
           const refreshState = loginRejected ? 'login_required' : ['grok','kimi'].includes(a.engine) ? refresh?.state ?? 'idle' : null;
           const verificationState = payload?.verificationState ?? 'pending';
           const verificationCheckedAt = payload?.verificationCheckedAt ?? null;
@@ -808,7 +808,7 @@ export class ProviderAccountsService {
     if (account.state === 'removed') throw new ConflictError('Account removed');
     const owner = ownerRuntimeFor(this.db);
     if(session.ownershipMode==='connection'){noteProviderRenewal(owner,id);return {account_id:session.accountId,expires_at:session.expiresAt};}
-    const expiresAt = new Date(Date.now() + 300_000).toISOString();
+    const expiresAt = new Date(Date.now() + PROVIDER_LEASE_TTL_MS).toISOString();
     await mutateOwnerState(owner,{kind:'provider.session.renew',payload:{hostId,engine,id},prepare({snapshot,draft,write}){
       const current=snapshot.table('providerAccountSessions').get(id);
       if(!current||current.hostId!==hostId||current.engine!==engine||Date.parse(current.expiresAt)<=Date.now())throw new NotFoundError('Account session not found');

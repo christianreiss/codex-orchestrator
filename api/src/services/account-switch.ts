@@ -155,7 +155,7 @@ export interface PoolAccount {
 export const SWITCH_PLAN_TRUST_MS = 24 * 3_600_000;
 
 /** A listed plan's name while it is recent enough for a target rule; one failed poll does not discard it. */
-function trustedPlan(plan: { name: string | null; observed_at: string | null } | null | undefined, now: number): string | null {
+export function trustedPlan(plan: { name: string | null; observed_at: string | null } | null | undefined, now: number): string | null {
   const at = plan?.observed_at ? Date.parse(plan.observed_at) : NaN;
   return plan?.name && Number.isFinite(at) && now - at <= SWITCH_PLAN_TRUST_MS ? plan.name : null;
 }

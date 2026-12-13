@@ -8,7 +8,7 @@ import { AccountSwitchService } from '../services/account-switch.js';
 import { liveSwitchEnginesFrom } from '../services/account-policy.js';
 import { requireOwnerRuntime } from '../control-plane/state/runtime.js';
 import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
-import { ownedAccountProof, ownedAccountUsable, ownedRefreshState, reapAbandonedProviders } from '../control-plane/streams/provider-leases.js';
+import { isLiveLease, ownedAccountProof, ownedAccountUsable, ownedRefreshState, reapAbandonedProviders } from '../control-plane/streams/provider-leases.js';
 import { anyOwnedDrain } from '../services/account-drain/store.js';
 import { accountProverFor, type AccountProver } from '../services/account-live-proof.js';
 import { ACCESS_PROOF_MARGIN_MS, PROOF_MAX_AGE_MS } from '../services/account-proof.js';
@@ -77,7 +77,7 @@ export function accountPolicyObligations(snapshot: OwnerStateSnapshot, now: numb
   const live = snapshot
     .table('providerAccountSessions')
     .all()
-    .some((r) => engines.has(r.engine as never) && r.hostId > 0 && (r.ownershipMode === 'connection' || Date.parse(r.expiresAt) > now));
+    .some((r) => engines.has(r.engine as never) && r.hostId > 0 && isLiveLease(r, now));
   // A pool keeps the worker running for pre-verification: launches and moves
   // then find a fresh proof even while nothing runs.
   if (!live && !anyOwnedDrain(snapshot.settings) && !poolEngines(snapshot).length) return [];
