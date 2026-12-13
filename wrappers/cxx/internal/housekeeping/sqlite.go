@@ -125,8 +125,9 @@ const desktopState = ".codex-global-state.sqlite"
 
 // desktopStore is the desktop app's own database. Its automations may run
 // into an existing thread (target_thread_id); those threads stay. It is read
-// for that only and never written, and a store without automations (or
-// without thread targets) protects nothing.
+// for that only and never written. A store whose targets cannot be read (no
+// automations table, or no target_thread_id) is an unknown layout: Codex
+// housekeeping is skipped rather than lose a target thread.
 var desktopStore = filepath.Join("sqlite", "codex.db")
 
 var versionedDatabase = regexp.MustCompile(`^([a-z][a-z_]*?)_([0-9]+)\.sqlite$`)
@@ -311,6 +312,8 @@ func nativeDatabases(root, engine string) ([]database, error) {
 			err = d.require("turns", "rollout")
 		case desktopState:
 			err = d.require("settings", "key", "value")
+		case filepath.Base(desktopStore):
+			err = d.require("automations", "target_thread_id")
 		case "session_search.sqlite":
 			err = d.require("session_docs", "session_id", "title", "content")
 			if err == nil {
@@ -403,9 +406,6 @@ func databaseProtection(dbs []database, sessions []session) ([]session, error) {
 				return nil
 			})
 		case filepath.Base(desktopStore):
-			if !d.tables["automations"]["target_thread_id"] {
-				break
-			}
 			// No real target was seen yet: take any thread id in the value.
 			err = query(`SELECT DISTINCT target_thread_id FROM automations WHERE target_thread_id IS NOT NULL`, func(rs *sql.Rows) error {
 				var value string

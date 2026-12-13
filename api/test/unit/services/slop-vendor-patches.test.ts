@@ -27,7 +27,9 @@ describe('vendored slop-detector patches', () => {
     const dir = await mkdtemp(join(tmpdir(), 'slop-vendor-'));
     work.push(dir);
     const copy = join(dir, 'slop-detector');
-    await cp(tree, copy, { recursive: true });
+    // Keep symlinks as they are: an installed node_modules has relative .bin links, which a
+    // resolving copy would turn into absolute ones and report as a difference.
+    await cp(tree, copy, { recursive: true, verbatimSymlinks: true });
     const files = (await readdir(patches)).filter((name) => name.endsWith('.patch')).sort();
     for (const name of [...files].reverse()) git(copy, 'apply', '--reverse', join(patches, name));
     // The base is the upstream archive: the local-only module is gone again.

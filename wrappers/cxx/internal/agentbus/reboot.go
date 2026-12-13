@@ -586,8 +586,12 @@ func runRebootContinuation(r rebootresume.Record, readiness map[string]any, stdo
 	}
 	defer lock.Release()
 	// A one-use continuation is stricter than other resumes: it must find the
-	// exact transcript before it starts anything.
-	if err = checkNativeTranscript(r.Engine, r.NativeID); err != nil {
+	// exact transcript before it starts anything. Fenced for the whole
+	// continuation, so housekeeping neither has the session set aside during
+	// the check nor deletes it during the turn.
+	releaseResume, err := holdNativeResume(context.Background(), r.Engine, r.NativeID)
+	defer releaseResume()
+	if err != nil {
 		return err
 	}
 	interactive := r.ExecutionMode == "tmux"

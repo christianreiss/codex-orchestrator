@@ -127,3 +127,161 @@ func TestClaudeArtifactsComeBackWithTheSession(t *testing.T) {
 	}
 	noLeftovers(t, root)
 }
+
+// An extra of one session that is a link or not a regular file keeps only
+// that session; the run goes on for the others.
+func TestClaudeUnsafeArtifactKeepsOnlyItsSession(t *testing.T) {
+	outside := fileAt(t, t.TempDir(), "secret", 40)
+	for name, link := range map[string]string{
+		"link inside the edit backups": "file-history/" + idOld + "/3f2a@v3",
+		"debug log is a link":          "debug/" + idOld + ".txt",
+		"todo list is a link":          "todos/" + idOld + "-agent-" + idChild + ".json",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			for _, id := range []string{idOld, idOther} {
+				claudeSession(t, root, id, 40)
+				claudeExtras(t, root, id, 40)
+			}
+			_ = os.Remove(filepath.Join(root, link))
+			if err := os.Symlink(outside, filepath.Join(root, link)); err != nil {
+				t.Fatal(err)
+			}
+			r, err := Run(context.Background(), claudeOpts(root, testServer(), func() liveSessions { return open() }))
+			if err != nil || r.Outcome != "completed" || r.Deleted != 1 || len(r.IDs) != 1 || r.IDs[0] != idOther {
+				t.Fatalf("%+v %v", r, err)
+			}
+			held := false
+			for _, h := range r.Held {
+				held = held || h.Reason == "unsafe_native_artifact" && h.Sessions == 1
+			}
+			if !held {
+				t.Fatalf("the session is not held for its unsafe artifact: %+v", r.Held)
+			}
+			exists(t, filepath.Join(root, "projects/p", idOld+".jsonl"), true)
+			exists(t, filepath.Join(root, "projects/p", idOther+".jsonl"), false)
+			exists(t, outside, true)
+			noLeftovers(t, root)
+		})
+	}
+}
+
+// A per-session folder that is itself a link (debug, todos) is left alone:
+// the sessions are cleaned, the files behind the link stay.
+func TestClaudeLinkedArtifactFolderIsLeftAlone(t *testing.T) {
+	root := t.TempDir()
+	claudeSession(t, root, idOld, 40)
+	claudeExtras(t, root, idOld, 40)
+	elsewhere := t.TempDir()
+	for _, dir := range []string{"debug", "todos"} {
+		if err := os.Rename(filepath.Join(root, dir), filepath.Join(elsewhere, dir)); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(elsewhere, dir), filepath.Join(root, dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := Run(context.Background(), claudeOpts(root, testServer(), func() liveSessions { return open() }))
+	if err != nil || r.Outcome != "completed" || r.Deleted != 1 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	exists(t, filepath.Join(root, "projects/p", idOld+".jsonl"), false)
+	exists(t, filepath.Join(root, "file-history", idOld), false)
+	exists(t, filepath.Join(elsewhere, "debug", idOld+".txt"), true)
+	exists(t, filepath.Join(elsewhere, "todos", idOld+"-agent-"+idOld+".json"), true)
+	noLeftovers(t, root)
+}
+
+// claudeCopy writes the session's bundle into another project folder, as
+// Claude Code does when a session is resumed from another directory.
+func claudeCopy(t *testing.T, root, project, id string, age int) {
+	t.Helper()
+	for _, p := range []string{id + ".jsonl", id + "/subagents/agent-a.jsonl"} {
+		fileAt(t, root, "projects/"+project+"/"+p, age)
+	}
+}
+
+func sizeOf(t *testing.T, root string, prefixes ...string) int64 {
+	t.Helper()
+	var n int64
+	for _, prefix := range prefixes {
+		_ = filepath.WalkDir(filepath.Join(root, prefix), func(path string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				st, _ := d.Info()
+				n += st.Size()
+			}
+			return nil
+		})
+	}
+	return n
+}
+
+// The same session id in two project folders shares what Claude Code keeps
+// per id (extras, prompt history). The copies are one session: kept while one
+// of them is young, deleted together otherwise, with the shared files counted
+// once.
+func TestClaudeSessionInTwoProjectsSharesItsExtras(t *testing.T) {
+	extras := []string{"file-history", "session-env", "tasks", "debug", "todos"}
+	for name, youngCopy := range map[string]bool{"one copy stays": true, "both copies go": false} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			claudeSession(t, root, idOld, 40)
+			claudeExtras(t, root, idOld, 40)
+			age := 40
+			if youngCopy {
+				age = 1
+			}
+			claudeCopy(t, root, "q", idOld, age)
+			history := filepath.Join(root, "history.jsonl")
+			if err := os.WriteFile(history, []byte(`{"display":"x","sessionId":"`+idOld+`"}`+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			p, q, extraBytes := sizeOf(t, root, "projects/p"), sizeOf(t, root, "projects/q"), sizeOf(t, root, extras...)
+			before := homeTree(t, root)
+			r, err := Run(context.Background(), claudeOpts(root, testServer(), func() liveSessions { return open() }))
+			if err != nil || r.Outcome != "completed" || r.BytesBefore != p+q+extraBytes {
+				t.Fatalf("%+v %v (want %d bytes before)", r, err, p+q+extraBytes)
+			}
+			after := homeTree(t, root)
+			kept, _ := os.ReadFile(history)
+			if youngCopy {
+				if r.Deleted != 0 || !maps.Equal(before, after) {
+					t.Fatalf("%+v: a session with a young copy changed", r)
+				}
+				if !strings.Contains(string(kept), idOld) {
+					t.Fatal("the prompt history of the remaining copy was removed")
+				}
+			} else {
+				if r.Deleted != 1 || r.FreedBytes != p+q+extraBytes {
+					t.Fatalf("%+v, want %d bytes freed", r, p+q+extraBytes)
+				}
+				for path := range after {
+					if strings.Contains(path, idOld) {
+						t.Fatalf("left behind: %s", path)
+					}
+				}
+				if strings.Contains(string(kept), idOld) {
+					t.Fatal("the prompt history of a deleted session stayed")
+				}
+			}
+			noLeftovers(t, root)
+		})
+	}
+}
+
+// A session written to in one of its folders while it is set aside moves back
+// with all of its copies.
+func TestClaudeSessionInTwoProjectsMovesBackTogether(t *testing.T) {
+	root := t.TempDir()
+	claudeSession(t, root, idOld, 40)
+	claudeExtras(t, root, idOld, 40)
+	claudeCopy(t, root, "q", idOld, 40)
+	o := claudeOpts(root, testServer(), func() liveSessions { return open() })
+	o.setAside = func() { fileAt(t, root, "projects/p/"+idOld+".jsonl", 0) }
+	r, err := Run(context.Background(), o)
+	if err != nil || r.Outcome != "completed" || r.Deleted != 0 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	exists(t, filepath.Join(root, "projects/q", idOld+".jsonl"), true)
+	exists(t, filepath.Join(root, "file-history", idOld), true)
+}

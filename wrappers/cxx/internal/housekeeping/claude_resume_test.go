@@ -1,10 +1,13 @@
 package housekeeping
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -71,15 +74,18 @@ func TestClaudeResumeDuringTheRunKeepsTheSession(t *testing.T) {
 	noLeftovers(t, root)
 }
 
-// A deleted session's fence goes with it.
+// A deleted session's fence goes with it, also one a launch left behind.
 func TestClaudeDeletionRemovesTheFence(t *testing.T) {
 	root := t.TempDir()
 	claudeSession(t, root, idOld, 40)
-	release, err := HoldClaudeResume(context.Background(), root, []string{"--resume", idOld})
+	if err := ensureRealDir(root, filepath.Dir(resumeLockPath(root, idOld))); err != nil {
+		t.Fatal(err)
+	}
+	left, err := ipc.TryAcquireSharedPath(resumeLockPath(root, idOld))
 	if err != nil {
 		t.Fatal(err)
 	}
-	release()
+	_ = left.Release()
 	exists(t, resumeLockPath(root, idOld), true)
 	r, err := Run(context.Background(), claudeOpts(root, testServer(), func() liveSessions { return open() }))
 	if err != nil || r.Deleted != 1 {
@@ -150,4 +156,58 @@ func TestClaudeResumeWaitIsBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	release()
+}
+
+// The last launch to let go of a session's fence removes its file, so the
+// fences of sessions resumed once do not pile up; one still held stays.
+func TestClaudeResumeFenceFileGoesWithItsLastHolder(t *testing.T) {
+	root := t.TempDir()
+	first, err := HoldClaudeResume(context.Background(), root, []string{"--resume", idOld})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := HoldClaudeResume(context.Background(), root, []string{"-r", strings.ToUpper(idOld)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first()
+	exists(t, resumeLockPath(root, idOld), true)
+	second()
+	exists(t, resumeLockPath(root, idOld), false)
+	if left, _ := os.ReadDir(filepath.Dir(resumeLockPath(root, idOld))); len(left) != 0 {
+		t.Fatalf("fences left behind: %v", left)
+	}
+}
+
+// A fence that cannot be taken never refuses the launch: like a wait past its
+// bound, the launch goes ahead without it and says so once.
+func TestClaudeResumeWithoutAUsableFenceGoesAhead(t *testing.T) {
+	for name, prepare := range map[string]func(t *testing.T, root string){
+		"symlinked housekeeping directory": func(t *testing.T, root string) {
+			if err := os.Symlink(t.TempDir(), filepath.Join(root, ".cxx-housekeeping")); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"fence path is a directory": func(t *testing.T, root string) {
+			if err := os.MkdirAll(resumeLockPath(root, idOld), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			prepare(t, root)
+			var warned bytes.Buffer
+			defer func(w io.Writer) { resumeWarn = w }(resumeWarn)
+			resumeWarn = &warned
+			release, err := HoldClaudeResume(context.Background(), root, []string{"--resume", idOld, "--session-id", idKeep})
+			if err != nil {
+				t.Fatalf("the launch was refused: %v", err)
+			}
+			release()
+			if n := strings.Count(warned.String(), "\n"); n != 1 || !strings.Contains(warned.String(), "fence") {
+				t.Fatalf("want one warning, got %q", warned.String())
+			}
+		})
+	}
 }

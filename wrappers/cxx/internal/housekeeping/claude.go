@@ -27,11 +27,13 @@ import (
 // finished by it. No launch is refused, neither locally nor on the server: a
 // session gains a fleet binding from a process that has it open, or from new
 // work for the address it is the last session of (a message, wake or
-// watchdog), and step 3 asks for both again. A resume through clx is fenced
-// (claude_resume.go): it waits while its session is set aside, and one that
-// starts after step 3 either keeps its session or, once the deletion is
-// decided, waits for it to end. Work that resumes a session only after that
-// finds it gone and is settled dead (native_transcript_missing).
+// watchdog), and step 3 asks for both again. A resume is fenced
+// (claude_resume.go): a clx launch, and the host's message and wake
+// deliveries, daemon operations and reboot continuations before they look
+// for the transcript (agentbus). It waits while its session is set aside, and
+// one that starts after step 3 either keeps its session or, once the deletion
+// is decided, waits for it to end. Work that resumes a session only after
+// that finds it gone and is settled dead (native_transcript_missing).
 
 const (
 	claudeSettle   = 20 * time.Second
@@ -43,11 +45,16 @@ type asideFile struct {
 	Size     int64     `json:"size"`
 	Modified time.Time `json:"modified"`
 }
+
+// asideSession is one project folder's copy of a session. A session in
+// several folders has one entry per folder; the first one carries the places
+// outside projects/ and their bytes, the others are marked NoExtras.
 type asideSession struct {
-	ID      string      `json:"id"`
-	Project string      `json:"project"`
-	Bytes   int64       `json:"bytes"`
-	Files   []asideFile `json:"files"`
+	ID       string      `json:"id"`
+	Project  string      `json:"project"`
+	Bytes    int64       `json:"bytes"`
+	Files    []asideFile `json:"files"`
+	NoExtras bool        `json:"no_extras,omitempty"`
 }
 type aside struct {
 	Version  int            `json:"version"`
@@ -87,7 +94,11 @@ func (a *aside) quarantine(root string) string {
 // lists come from the record, so a run restores exactly what it moved.
 func (s asideSession) parts() []string {
 	base := filepath.Join("projects", s.Project, s.ID)
-	parts := append([]string{base + ".jsonl", base}, claudeExtraParts(s.ID)...)
+	parts := []string{base + ".jsonl", base}
+	if s.NoExtras {
+		return parts
+	}
+	parts = append(parts, claudeExtraParts(s.ID)...)
 	for _, f := range s.Files {
 		if filepath.Dir(f.Path) == "todos" && claudeTodo(filepath.Base(f.Path), s.ID) {
 			parts = append(parts, f.Path)
@@ -173,7 +184,7 @@ func runClaude(ctx context.Context, o Options, r Result) (Result, error) {
 		}
 		a := &aside{Version: 1, Token: uuid.NewString()}
 		for _, s := range chosen {
-			a.Sessions = append(a.Sessions, newAsideSession(o.Root, s))
+			a.Sessions = append(a.Sessions, newAsideSessions(o.Root, s)...)
 		}
 		if err = writeJSON(asidePath(o.Root), a); err != nil {
 			return r, err
@@ -259,14 +270,34 @@ func protectClaude(root string, sessions []session, remote []string, live liveSe
 	return sessions, nil
 }
 
-func newAsideSession(root string, s session) asideSession {
-	// scan puts the transcript first: projects/<project>/<id>.jsonl.
-	a := asideSession{ID: s.ID, Project: filepath.Base(filepath.Dir(s.Files[0].Path)), Bytes: s.Bytes}
+// newAsideSessions records a session per project folder it is in (scan
+// merges the copies of one id).
+func newAsideSessions(root string, s session) []asideSession {
+	var out, extras []asideSession
+	at := map[string]int{}
 	for _, f := range s.Files {
 		rel, _ := filepath.Rel(root, f.Path)
-		a.Files = append(a.Files, asideFile{Path: rel, Size: f.Size, Modified: f.Modified})
+		file := asideFile{Path: rel, Size: f.Size, Modified: f.Modified}
+		dirs := strings.Split(rel, string(filepath.Separator))
+		if len(dirs) < 3 || dirs[0] != "projects" {
+			extras = append(extras, asideSession{Bytes: f.Size, Files: []asideFile{file}})
+			continue
+		}
+		i, ok := at[dirs[1]]
+		if !ok {
+			i = len(out)
+			at[dirs[1]] = i
+			out = append(out, asideSession{ID: s.ID, Project: dirs[1], NoExtras: i > 0})
+		}
+		out[i].Files = append(out[i].Files, file)
+		out[i].Bytes += f.Size
 	}
-	return a
+	// scan puts a transcript first, so there is a first folder.
+	for _, e := range extras {
+		out[0].Files = append(out[0].Files, e.Files...)
+		out[0].Bytes += e.Bytes
+	}
+	return out
 }
 
 // settle moves the sessions away, waits and returns those that must move back.
@@ -312,14 +343,15 @@ func (a *aside) settle(ctx context.Context, o Options, policy Policy, r *Result)
 		if err != nil {
 			return nil, err
 		}
-		keep[s.ID] = moved[i].Protected || !same
+		// Copies of one session move back together.
+		keep[s.ID] = keep[s.ID] || moved[i].Protected || !same
 	}
 	return keep, nil
 }
 
 func (a *aside) move(root string) error {
 	for _, s := range a.Sessions {
-		for _, part := range s.parts() {
+		for _, part := range usableClaudeParts(root, s.parts()) {
 			from, to := filepath.Join(root, part), filepath.Join(a.quarantine(root), part)
 			if _, err := os.Lstat(from); os.IsNotExist(err) {
 				continue
@@ -346,7 +378,7 @@ func (a *aside) unchanged(root string, s asideSession) (bool, error) {
 		want[f.Path] = f
 	}
 	same := true
-	for _, part := range s.parts() {
+	for _, part := range usableClaudeParts(root, s.parts()) {
 		if _, err := os.Lstat(filepath.Join(root, part)); err == nil {
 			return false, nil
 		} else if !os.IsNotExist(err) {
@@ -467,6 +499,9 @@ func moveNoReplace(from, to string) (bool, error) {
 func (a *aside) finish(ctx context.Context, root string, r *Result) error {
 	ids := map[string]bool{}
 	for _, s := range a.Sessions {
+		if !ids[s.ID] {
+			r.Deleted++ // a session, however many folders it was in
+		}
 		ids[s.ID] = true
 		for _, part := range s.parts() {
 			top := filepath.Join(a.quarantine(root), part)
@@ -481,7 +516,6 @@ func (a *aside) finish(ctx context.Context, root string, r *Result) error {
 			}
 			removeEmptyParents(root, filepath.Dir(top))
 		}
-		r.Deleted++
 		r.FreedBytes += s.Bytes
 	}
 	if len(ids) > 0 {
