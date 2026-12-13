@@ -274,7 +274,13 @@ export class AgentSupervisor {
         )
           return null;
         if (input.version !== undefined && old?.version !== input.version)
-          throw new ConflictError('Work state changed');
+          throw new ConflictError(
+            old
+              ? `Work state changed: the current version is ${old.version}. Read agent_work_state, then resend with version ${old.version} if your report still applies.`
+              : 'Work state changed: no work state is recorded yet. Resend without version.',
+            'agent_work_state_version_conflict',
+            { current_version: old?.version ?? null },
+          );
         if (sameTask && old.state === 'completed' && WORK_LIVE.includes(input.state))
           throw new ConflictError(
             'This task key is completed. Use a new task key for new work.',

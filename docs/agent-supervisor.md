@@ -13,7 +13,10 @@ several outstanding dependencies. An agent can explicitly report its current tas
 with `agent_work_state`; empty arguments read its state. Required write fields:
 `state` (`working`, `waiting_agent`, `waiting_user`, `completed`, `canceled`) and
 `task_key` or `message_id`. Optional fields: `reason`, `waiting_for` (canonical
-`agent:UUID`), `coordinator`, and optimistic `version`. A report without `task_key`
+`agent:UUID`), `coordinator`, and optimistic `version`: the version last read, not
+the next one. A report whose `version` no longer matches returns
+`409 agent_work_state_version_conflict` with `current_version` (null while no state
+is recorded) and the current version in its message. A report without `task_key`
 derives it from `message_id` as `message:<id>`; a `waiting_agent` report without
 `task_key` continues the current task of the same native session. A wait needs an
 agent or a work message. Only participants can reference a work message. Task keys

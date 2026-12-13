@@ -262,6 +262,7 @@
        "type": "string"
       },
       "version": {
+       "description": "Optional compare-and-set: the version you last read from agent_work_state, not the next one. If the state changed since, the report is refused with agent_work_state_version_conflict naming the current version.",
        "minimum": 1,
        "type": "integer"
       },
@@ -4596,6 +4597,7 @@
        "type": "string"
       },
       "version": {
+       "description": "Optional compare-and-set: the version you last read from agent_work_state, not the next one. If the state changed since, the report is refused with agent_work_state_version_conflict naming the current version.",
        "minimum": 1,
        "type": "integer"
       },
@@ -8893,6 +8895,7 @@
        "type": "string"
       },
       "version": {
+       "description": "Optional compare-and-set: the version you last read from agent_work_state, not the next one. If the state changed since, the report is refused with agent_work_state_version_conflict naming the current version.",
        "minimum": 1,
        "type": "integer"
       },
