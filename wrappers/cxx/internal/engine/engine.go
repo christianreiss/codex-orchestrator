@@ -1,6 +1,6 @@
 // Package engine holds the facts that differ between the four engines the
 // wrapper drives: names, config file and variable, native home and binary
-// variables, and the marker of a wrapper continuation.
+// variables, the marker of a wrapper continuation, and its label.
 //
 // It is a leaf (standard library only), so every package can use it,
 // including update, maintenance and communicator. Per-engine operations
@@ -13,6 +13,8 @@ package engine
 type Descriptor struct {
 	// Name is the engine name in configs and API requests.
 	Name string
+	// Label is the engine's name for people.
+	Label string
 	// Wrapper is the alias that selects the engine (cdx, clx, cgx, ckx).
 	Wrapper string
 	// ConfigFile is the signed config's file name under
@@ -30,13 +32,13 @@ type Descriptor struct {
 
 // all is in the fixed order every engine walk uses.
 var all = []Descriptor{
-	{Name: "codex", Wrapper: "cdx", ConfigFile: "cdx.json", ConfigEnv: "CDX_CONFIG_PATH",
+	{Name: "codex", Label: "Codex", Wrapper: "cdx", ConfigFile: "cdx.json", ConfigEnv: "CDX_CONFIG_PATH",
 		HomeEnv: "CODEX_HOME", BinEnv: "CDX_CODEX_BIN", RestartedEnv: "CODEX_WRAPPER_RESTARTED"},
-	{Name: "claude", Wrapper: "clx", ConfigFile: "clx.json", ConfigEnv: "CLX_CONFIG_PATH",
+	{Name: "claude", Label: "Claude", Wrapper: "clx", ConfigFile: "clx.json", ConfigEnv: "CLX_CONFIG_PATH",
 		HomeEnv: "CLAUDE_CONFIG_DIR", BinEnv: "CLX_CLAUDE_BIN", RestartedEnv: "CLAUDE_WRAPPER_RESTARTED"},
-	{Name: "grok", Wrapper: "cgx", ConfigFile: "cgx.json", ConfigEnv: "CGX_CONFIG_PATH",
+	{Name: "grok", Label: "Grok", Wrapper: "cgx", ConfigFile: "cgx.json", ConfigEnv: "CGX_CONFIG_PATH",
 		HomeEnv: "GROK_HOME", BinEnv: "CGX_GROK_BIN", RestartedEnv: "CGX_WRAPPER_RESTARTED"},
-	{Name: "kimi", Wrapper: "ckx", ConfigFile: "ckx.json", ConfigEnv: "CKX_CONFIG_PATH",
+	{Name: "kimi", Label: "Kimi Code", Wrapper: "ckx", ConfigFile: "ckx.json", ConfigEnv: "CKX_CONFIG_PATH",
 		HomeEnv: "KIMI_CODE_HOME", BinEnv: "CKX_KIMI_BIN", RestartedEnv: "CKX_WRAPPER_RESTARTED"},
 }
 

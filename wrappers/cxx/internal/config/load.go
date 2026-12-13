@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	engines "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/homeowner"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/httpguard"
 	"os"
@@ -180,20 +181,12 @@ func DefaultPath() string {
 // DefaultPathForEngine resolves the engine-specific override and filename.
 // The two signed configs remain separate even though their loader is shared.
 func DefaultPathForEngine(engine string) (string, error) {
-	var envName, filename string
-	switch engine {
-	case EngineCodex:
-		envName, filename = "CDX_CONFIG_PATH", "cdx.json"
-	case EngineClaude:
-		envName, filename = "CLX_CONFIG_PATH", "clx.json"
-	case EngineGrok:
-		envName, filename = "CGX_CONFIG_PATH", "cgx.json"
-	case EngineKimi:
-		envName, filename = "CKX_CONFIG_PATH", "ckx.json"
-	default:
+	d, ok := engines.Lookup(engine)
+	if !ok {
 		return "", fmt.Errorf("unsupported engine %q", engine)
 	}
-	if env := strings.TrimSpace(os.Getenv(envName)); env != "" {
+	filename := d.ConfigFile
+	if env := strings.TrimSpace(os.Getenv(d.ConfigEnv)); env != "" {
 		return env, nil
 	}
 	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
