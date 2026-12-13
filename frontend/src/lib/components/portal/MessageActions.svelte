@@ -10,7 +10,7 @@
 </script>
 <Popover.Root>
   <Popover.Trigger>
-    {#snippet child({ props })}<button {...props} type="button" aria-label="Message actions" class="min-h-8 px-2 underline-offset-4 hover:underline pointer-coarse:min-h-11">More</button>{/snippet}
+    {#snippet child({ props })}<button {...props} type="button" aria-label="More message actions" class="min-h-8 px-2 underline-offset-4 hover:underline pointer-coarse:min-h-11">More</button>{/snippet}
   </Popover.Trigger>
   <Popover.Content align="start" class="flex w-64 flex-wrap items-center gap-3 text-body-sm">
     <button type="button" class="min-h-8 underline-offset-4 hover:underline pointer-coarse:min-h-11" onclick={copy}>Copy full message</button>

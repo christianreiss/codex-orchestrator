@@ -44,6 +44,10 @@
       return member ? (roomPersonName(member) ?? "Unnamed agent") : "Former member";
     }),
   );
+  // The trigger shows "To: …"; its name starts with that text (WCAG 2.5.3).
+  const recipientsText = $derived(
+    `To: ${draft.audience === "note" ? "No reply requested" : draft.audience === "selected" ? selectedNames.join(", ") || "Choose agents" : "Everyone"}`,
+  );
   const immediate = $derived(roomSendImmediate(draft));
   const replyTarget = $derived(draft.replyTo ? events.find((e) => e.id === draft.replyTo) : undefined);
   // Honest before sending: a passive line, never a block. The draft and Send stay as they are.
@@ -125,14 +129,10 @@
                 {...props}
                 type="button"
                 disabled={busy || !!draft.pending}
-                aria-label="Choose recipients"
+                aria-label={`${recipientsText}, choose recipients`}
                 class="min-h-9 max-w-full rounded border border-input px-3 text-left text-body-sm pointer-coarse:min-h-11"
               >
-                To: {draft.audience === "note"
-                  ? "No reply requested"
-                  : draft.audience === "selected"
-                    ? selectedNames.join(", ") || "Choose agents"
-                    : "Everyone"}
+                {recipientsText}
               </button>{/snippet}
           </Popover.Trigger>
           <Popover.Content align="start" class="max-h-[min(20rem,var(--bits-popover-content-available-height))]">

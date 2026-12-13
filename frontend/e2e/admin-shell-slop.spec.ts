@@ -20,7 +20,7 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ["light", "dark"]
     await shell(page);
     await page.goto(`/admin/projects/${LONG}/board`);
     const header = page.locator("header").filter({ has: page.getByRole("navigation", { name: "Breadcrumb" }) });
-    await expect(header.getByRole("link", { name: "1234 unhandled reports" })).toBeVisible();
+    await expect(header.getByRole("link", { name: "1234 open reports nobody has claimed" })).toBeVisible();
     const crumbs = header.getByRole("navigation", { name: "Breadcrumb" });
     await expect(crumbs).toContainText("Board");
     // Labels must wrap rather than be clipped inside an overflowing element.
@@ -84,10 +84,10 @@ test("top-bar controls share one height and the healthy live connection takes no
   await page.goto("/admin/dashboard");
   const header = page.locator("header").filter({ has: page.getByRole("navigation", { name: "Breadcrumb" }) });
   const controls = [
-    header.getByRole("button", { name: "Live updates are disabled; reload to refresh displayed information", exact: true }),
-    header.getByRole("link", { name: "1 temporary access window open", exact: true }),
-    header.getByRole("link", { name: "1234 unhandled reports", exact: true }),
-    header.getByRole("button", { name: "Open command palette" }).locator("visible=true"),
+    header.getByRole("button", { name: "Updates paused: Live updates are disabled; reload to refresh displayed information", exact: true }),
+    header.getByRole("link", { name: "1 access window open (temporary access)", exact: true }),
+    header.getByRole("link", { name: "1234 open reports nobody has claimed", exact: true }),
+    header.getByRole("button", { name: /^(Open command palette|Search fleet & commands)/ }).locator("visible=true"),
   ];
   const heights = new Set<number>();
   for (const control of controls) {
@@ -97,7 +97,7 @@ test("top-bar controls share one height and the healthy live connection takes no
   expect([...heights]).toEqual([36]);
   // Header and sidebar brand share one 48 px rule line.
   const aside = page.getByRole("complementary", { name: "Fleet workspace" });
-  const brand = aside.getByRole("link", { name: "Codex Orchestrator overview" });
+  const brand = aside.getByRole("link", { name: "Codex Orchestrator", exact: true });
   expect(Math.round((await header.boundingBox())!.height)).toBe(48);
   expect(Math.round((await brand.boundingBox())!.height)).toBe(48);
   // The rail's utilities sit in the account menu, not in a row of bare icons.
@@ -118,7 +118,7 @@ test("a live connection that never settles still claims a chip after the grace p
   await page.goto("/admin/dashboard");
   const header = page.locator("header").filter({ has: page.getByRole("navigation", { name: "Breadcrumb" }) });
   await expect(header.getByRole("status")).not.toHaveText("Live updates connected");
-  await expect(header.getByRole("button", { name: /^(Connecting to live updates|Live updates disconnected; displayed information may be stale)$/ })).toBeVisible();
+  await expect(header.getByRole("button", { name: /^(Connecting: Connecting to live updates|Disconnected: Live updates disconnected; displayed information may be stale)$/ })).toBeVisible();
 });
 
 

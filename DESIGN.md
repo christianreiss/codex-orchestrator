@@ -255,7 +255,7 @@ Values are rem-based; pixel equivalents assume the default 16 px root. Browser t
 
 ## 6. Accessibility, responsive behavior and performance
 
-**ACC-1 — Semantic access [A/M; S1/S9].** Target WCAG 2.2 AA across the complete task. Use native headings, landmarks, links, buttons, labels and table relationships before custom ARIA. Declare the page language and meaningful language changes. All actions need keyboard access and meaningful accessible names. Provide a skip link and logical focus order. Board dragging needs a non-drag action. Do not rely on a tooltip for an essential instruction.
+**ACC-1 — Semantic access [A/M; S1/S9].** Target WCAG 2.2 AA across the complete task. Use native headings, landmarks, links, buttons, labels and table relationships before custom ARIA. Declare the page language and meaningful language changes. All actions need keyboard access and meaningful accessible names. An `aria-label` on a control with visible text starts with or contains that text in its order (WCAG 2.5.3, axe `label-content-name-mismatch`), so a voice user can say what they see; extra context goes after it ("More message actions", "Run verification of the Codex runner"). Provide a skip link and logical focus order. Board dragging needs a non-drag action. Do not rely on a tooltip for an essential instruction.
 
 **ACC-2 — Contrast [A/V; S2/S3].** Normal text requires 4.5:1; large text may use 3:1 (at least 24 CSS px regular or approximately 18.67 CSS px bold). Required graphical/control cues need 3:1 against adjacent colors. Test hover, selected, error, focus and overlay combinations in both themes. A decorative separator is different from a required input boundary. Disabled-control exceptions must not make the reason for disabling unreadable.
 

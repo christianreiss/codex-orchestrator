@@ -155,7 +155,7 @@
             class="max-sm:ml-auto"
             onclick={() => run(engine)}
             disabled={disabledRun(engine)}
-            aria-label={`Run ${ENGINE_META[engine].label} runner verification`}
+            aria-label={pending(engine) ? `Verifying the ${ENGINE_META[engine].label} runner` : `Run verification of the ${ENGINE_META[engine].label} runner`}
           >
             {#if pending(engine)}<Loader2 class="h-4 w-4 animate-spin" />{/if}
             {pending(engine) ? "Verifying…" : "Run verification"}

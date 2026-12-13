@@ -118,7 +118,7 @@
     {#if wsIndicator}
       <Tooltip.Provider>
         <Tooltip.Root>
-          <Tooltip.Trigger class={cn(chip, tones[wsIndicator.tone], "cursor-default")} aria-label={wsIndicator.tooltip}>
+          <Tooltip.Trigger class={cn(chip, tones[wsIndicator.tone], "cursor-default")} aria-label={`${wsIndicator.label}: ${wsIndicator.tooltip}`}>
             {#if $wsStatus === "closed"}<WifiOff class="h-4 w-4 shrink-0" aria-hidden="true" />
             {:else if $wsStatus === "disabled"}<Pause class="h-4 w-4 shrink-0" aria-hidden="true" />
             {:else}<RefreshCw class="h-4 w-4 shrink-0" aria-hidden="true" />{/if}
@@ -129,26 +129,26 @@
       </Tooltip.Provider>
     {/if}
     {#if fleetWindowUntil}
-      <a href={`${base}/hosts?insecure=1`} class={cn(chip, tones.danger)} aria-label="Fleet temporary access open">
-        <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="hidden sm:inline">Fleet open</span><span class="sm:hidden">Open</span><InsecureCountdown until={fleetWindowUntil} class="hidden border-0 bg-transparent p-0 font-sans tabular-nums text-current sm:inline" />
+      <a href={`${base}/hosts?insecure=1`} class={cn(chip, tones.danger)}>
+        <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="max-sm:sr-only">Fleet open</span><span class="sm:hidden" aria-hidden="true">Open</span><span class="sr-only">(temporary access)</span><InsecureCountdown until={fleetWindowUntil} class="hidden border-0 bg-transparent p-0 font-sans tabular-nums text-current sm:inline" />
       </a>
     {:else if activeWindows > 0}
-      <a href={`${base}/hosts?insecure=1`} class={cn(chip, tones.warning)} aria-label={`${activeWindows} temporary access ${activeWindows === 1 ? "window" : "windows"} open`}>
-        <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="tabular-nums">{activeWindows}</span><span class="hidden sm:inline">access {activeWindows === 1 ? "window" : "windows"}</span>
+      <a href={`${base}/hosts?insecure=1`} class={cn(chip, tones.warning)} aria-label={`${activeWindows} access ${activeWindows === 1 ? "window" : "windows"} open (temporary access)`}>
+        <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="tabular-nums">{activeWindows}</span> <span class="hidden sm:inline">access {activeWindows === 1 ? "window" : "windows"}</span>
       </a>
     {/if}
     {#if openReports > 0}
       <a
         href={`${base}/reports`}
         class={cn(chip, tones.info)}
-        aria-label={`${openReports} unhandled ${openReports === 1 ? "report" : "reports"}`}
+        aria-label={`${openReports} open ${openReports === 1 ? "report" : "reports"} nobody has claimed`}
         title={`${openReports} open ${openReports === 1 ? "report" : "reports"} nobody has claimed`}
       >
-        <Inbox class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="tabular-nums">{openReports}</span><span class="hidden sm:inline">open</span>
+        <Inbox class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="tabular-nums">{openReports}</span> <span class="hidden sm:inline">open</span>
       </a>
     {/if}
     <!-- Rightmost and always present, so it never moves when a chip appears. -->
-    <button type="button" class="hidden h-9 w-72 shrink-0 items-center gap-2 whitespace-nowrap rounded border border-input bg-background px-3 text-body-sm text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring xl:flex" onclick={() => commandPalette.open()} aria-label="Open command palette"><Search class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="min-w-0 flex-1 truncate text-left">Search fleet &amp; commands</span><kbd class="keyboard-key shrink-0">{modifierKey} K</kbd></button>
+    <button type="button" class="hidden h-9 w-72 shrink-0 items-center gap-2 whitespace-nowrap rounded border border-input bg-background px-3 text-body-sm text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring xl:flex" onclick={() => commandPalette.open()} aria-keyshortcuts="Control+K Meta+K"><Search class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="min-w-0 flex-1 truncate text-left">Search fleet &amp; commands</span><kbd class="keyboard-key shrink-0">{modifierKey} K</kbd></button>
     <Button variant="outline" size="icon" class="shrink-0 text-muted-foreground xl:hidden" onclick={() => commandPalette.open()} aria-label="Open command palette"><Search class="h-4 w-4" aria-hidden="true" /></Button>
   </div>
   {#if appearance.failed}

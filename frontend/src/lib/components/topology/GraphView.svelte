@@ -62,14 +62,14 @@
     <div class="mb-2 flex flex-wrap items-center gap-2" role="group" aria-label="Host group chats">
       <span class="text-caption text-muted-foreground">Host chats</span>
       {#each hostRooms as host (host.id)}
-        <Button size="sm" variant="outline" class="max-w-full" title={host.title} onclick={() => { roomId = host.id; agents.chatOpen = false; }} aria-label={`Open ${host.title} host chat`}><span class="min-w-0 truncate">{host.title}</span><span class="shrink-0">· {host.member_count}</span></Button>
+        <Button size="sm" variant="outline" class="max-w-full" title={host.title} onclick={() => { roomId = host.id; agents.chatOpen = false; }} aria-label={`Open ${host.title} · ${host.member_count} members, host chat`}><span class="min-w-0 truncate">{host.title}</span><span class="shrink-0">· {host.member_count}</span></Button>
       {/each}
     </div>
   {/if}
   {#if groups.length}
     <div class="mb-2 flex flex-wrap gap-2" aria-label="Scope groups">
       {#each groups as group, i (group.id)}
-        <Button size="sm" variant="outline" onclick={() => { roomId = group.id; agents.chatOpen = false; }} aria-label={`Open ${group.title} chat`}><span class="h-2 w-2 rounded-full" style:background={palette[i % palette.length]}></span>{group.title} · {group.agents.length}</Button>
+        <Button size="sm" variant="outline" onclick={() => { roomId = group.id; agents.chatOpen = false; }} aria-label={`Open ${group.title} · ${group.agents.length} agents, chat`}><span class="h-2 w-2 rounded-full" style:background={palette[i % palette.length]}></span>{group.title} · {group.agents.length}</Button>
       {/each}
     </div>
   {/if}

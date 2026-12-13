@@ -12,6 +12,12 @@
     label?: string;
     /** Label shown instead of `label` while the "copied" state is active. */
     copiedLabel?: string;
+    /**
+     * What is copied ("Responses URL"), when several copy buttons share a view. The accessible
+     * name is the visible label followed by it ("Copy Responses URL", then "Copied Responses URL"),
+     * so the name always contains the visible text (WCAG 2.5.3).
+     */
+    subject?: string;
     variant?: ButtonVariant;
     size?: ButtonSize;
     class?: string;
@@ -23,6 +29,7 @@
     value,
     label,
     copiedLabel,
+    subject,
     variant = "outline",
     size = "default",
     class: className,
@@ -53,7 +60,7 @@
   {variant}
   {size}
   class={className}
-  aria-label={label ?? "Copy"}
+  aria-label={currentLabel ? (subject ? `${currentLabel} ${subject}` : undefined) : subject ? `Copy ${subject}` : "Copy"}
   onclick={copy}
   {...rest}
 >

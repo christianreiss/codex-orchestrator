@@ -408,7 +408,7 @@ test('groups agents by project and directory and posts an operator message to th
   await expect(page.locator('[data-node]')).toHaveCount(5);
   await expect(page.locator('[data-scope]')).toHaveCount(1);
   await expect(page.locator(`[data-node="${A1}"]`)).toHaveCount(1);
-  await page.getByRole('button', { name: 'Open Shared project chat' }).click();
+  await page.getByRole('button', { name: /^Open Shared project · \d+ agents, chat$/ }).click();
   await page.getByLabel('Message all active members').fill('Coordinate this deployment first.');
   await page.getByRole('button', { name: 'Send as operator' }).click();
   await expect(page.getByText('Coordinate this deployment first.', { exact: true })).toBeVisible();
@@ -452,9 +452,9 @@ test('host group chats reach the full host room independently of filters and clo
   });
   await open(page);
   await expect(page.getByLabel('Group clouds')).toHaveText('None');
-  const shortcut = page.getByRole('button', { name: 'Open web01.example host chat' });
+  const shortcut = page.getByRole('button', { name: /^Open web01\.example · \d+ members, host chat$/ });
   await expect(shortcut).toHaveText(/web01\.example\s*· 3/);
-  await expect(page.getByRole('button', { name: 'Open single.example host chat' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Open single\.example · / })).toHaveCount(0);
   await chooseOption(page.getByRole('combobox', { name: 'Engine', exact: true }), 'Claude');
   await expect(page.locator('.node--agent')).toHaveCount(1);
   await page.getByRole('textbox', { name: 'Find a node' }).fill('Raffaela');
@@ -481,7 +481,7 @@ test('host group chats reach the full host room independently of filters and clo
   rooms[0].title = 'web01.with-an-extraordinarily-long-name.office.example';
   await page.setViewportSize({ width: 320, height: 844 });
   await page.reload();
-  await expect(page.getByRole('button', { name: `Open ${rooms[0].title} host chat` })).toBeVisible();
+  await expect(page.getByRole('button', { name: `Open ${rooms[0].title} · ${rooms[0].member_count} members, host chat` })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 });
 
@@ -503,7 +503,7 @@ test('clouds omit singletons and avoid unrelated rendered nodes and labels acros
   const cloud = page.locator('path[data-scope]').filter({ has: page.locator('title', { hasText: /^Pair ·/ }) });
   await expect(cloud).toHaveCount(1);
   await expect(page.locator('path[data-scope]').filter({ has: page.locator('title', { hasText: /^Singleton ·/ }) })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Open Singleton chat' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Open Singleton · \d+ agents, chat$/ })).toBeVisible();
   const checkClearance = async () => {
     await expect(cloud).toHaveCount(1);
     const contacts = await cloud.evaluate((outline, memberIds) => {
@@ -577,7 +577,7 @@ for (const grouping of ['host', 'scopes']) test(`migrates saved ${grouping} grou
   state.topology.agents[1].cwd = '/srv/third-worktree';
   await page.reload();
   await expect(page.locator('[data-node]')).toHaveCount(5);
-  await expect(page.getByRole('button', { name: 'Open project chat' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Open project · \d+ agents, chat$/ })).toBeVisible();
   await expect(page.locator('path[data-scope]')).toHaveCount(0);
 });
 

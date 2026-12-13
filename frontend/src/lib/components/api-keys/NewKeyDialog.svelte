@@ -207,7 +207,7 @@
               <div class="min-w-0">
                 <div class="mb-1 flex items-center justify-between gap-2">
                   <span class="text-caption font-medium">{url.label}{url.label === "Base URL" ? " · SDK setting" : ""}</span>
-                  <CopyButton value={url.value} label="Copy" aria-label={`Copy ${url.label}`} copiedLabel="Copied" variant="ghost" size="sm" class="shrink-0" />
+                  <CopyButton value={url.value} label="Copy" subject={url.label} copiedLabel="Copied" variant="ghost" size="sm" class="shrink-0" />
                 </div>
                 <code class="block break-all rounded-md border bg-muted/40 px-3 py-2 font-mono text-caption">{url.value}</code>
               </div>

@@ -193,7 +193,7 @@ test('administrator can release an active claim with a reason', async ({ page })
 test('the top bar shows unhandled reports and links to them', async ({ page }) => {
   await fixture(page);
   await page.goto('/admin/dashboard');
-  const badge = page.getByRole('link', { name: '1 unhandled report' });
+  const badge = page.getByRole('link', { name: '1 open report nobody has claimed' });
   await expect(badge).toBeVisible();
   await badge.click();
   await expect(page).toHaveURL(/\/admin\/reports$/);
@@ -204,5 +204,5 @@ test('the indicator stays hidden without feedback.read', async ({ page }) => {
   await page.route('**/admin/auth/status', (route) => route.fulfill({ json: { authenticated: true, enforced: true, user: { id: 2, username: 'viewer', roles: ['viewer'] }, capabilities: ['admin.read'] } }));
   await page.goto('/admin/dashboard');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  await expect(page.getByRole('link', { name: /unhandled report/ })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /nobody has claimed/ })).toHaveCount(0);
 });

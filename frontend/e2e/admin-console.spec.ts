@@ -1768,12 +1768,12 @@ for (const engine of ["codex", "claude", "grok", "kimi"] as const) {
       await route.fulfill({ contentType: "application/json", body: JSON.stringify({ status: "fail", engine, reason: `${label} credential rejected` }) });
     });
     await page.goto("/admin/dashboard");
-    await page.getByRole("button", { name: `Run ${label} runner verification` }).click();
+    await page.getByRole("button", { name: `Run verification of the ${label} runner` }).click();
     await expect(page.getByRole("list", { name: "Verification by engine" }).getByRole("listitem").filter({ hasText: label })).toContainText("Verifying…");
-    await expect(page.getByRole("button", { name: `Run ${other} runner verification` })).toBeDisabled();
+    await expect(page.getByRole("button", { name: `Run verification of the ${other} runner` })).toBeDisabled();
     release();
     await expect(page.getByText(`${label} credential rejected`, { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: `Run ${other} runner verification` })).toBeEnabled();
+    await expect(page.getByRole("button", { name: `Run verification of the ${other} runner` })).toBeEnabled();
   });
 }
 
@@ -1980,7 +1980,7 @@ test("temporary access is counted on every route and its link opens the panel on
     : undefined);
   // The badge counts the open window without the Hosts page ever being visited.
   await page.goto("/admin/dashboard");
-  const badge = page.getByRole("banner").getByRole("link", { name: "1 temporary access window open" });
+  const badge = page.getByRole("banner").getByRole("link", { name: "1 access window open (temporary access)" });
   await expect(badge).toHaveAttribute("href", "/admin/hosts?insecure=1");
   // A directly loaded access link opens the panel, then drops the parameter so
   // a reload does not reopen it.

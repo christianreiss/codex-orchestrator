@@ -305,13 +305,15 @@
   function describeCommunicator(item: (typeof model.communicators)[number]): string {
     const c = item.node;
     const kids = c.agent_ids.length;
-    return `Communicator ${communicatorLabel(c)}, cxx ${c.version}, ${item.ghost ? "disconnected" : c.health}, ${kids} ${kids === 1 ? "agent" : "agents"}`;
+    // Starts with the node's visible text, in its order: label, version or "disconnected", agent count.
+    return `Communicator ${communicatorLabel(c)}, ${item.ghost ? "disconnected" : `cxx ${c.version}`}, ${kids} ${kids === 1 ? "agent" : "agents"}${item.ghost ? "" : `, ${c.health}`}`;
   }
   function describeAgent(item: (typeof model.agents)[number]): string {
     const a = item.node;
     const where =
       a.association.state === "unattributed" ? "communicator not established" : a.association.state === "stale" ? "carried by a communicator, link quiet" : "carried by a communicator";
-    return `Agent ${a.name}, ${engineLabel(a.engine)}, ${item.ghost ? "ended" : a.presence}, ${where}`;
+    // The visible glyph is the engine code and then the name, so the name starts with both (WCAG 2.5.3).
+    return `${engineCode(a.engine)} ${a.name}, ${engineLabel(a.engine)} agent, ${item.ghost ? "ended" : a.presence}, ${where}`;
   }
   const preview = $derived([...model.communicators, ...model.agents].find(item => item.node.id === (hoverId ?? focusId)));
 </script>
@@ -433,15 +435,16 @@
           {#if state === "closing"}<circle r="30" fill="none" stroke="hsl(var(--destructive))" stroke-width="2" class="pulse" />{/if}
           <circle r="24" fill="hsl(var(--info) / .16)" stroke={healthColor(state)} stroke-width="2.75" stroke-dasharray={state === "live" ? undefined : "5 4"} />
           <RadioTowerIcon x={-10} y={-10} size={20} style="color: hsl(var(--info))" />
+          <!-- Labels before the count badge: the visible text then reads in the order of the accessible name (WCAG 2.5.3). -->
+          {#if scale >= 0.35 || lit}
+            <text y="46" text-anchor="middle" class="node-label node-label--strong">{communicatorLabel(item.node)}</text>{" "}
+            <text y="61" text-anchor="middle" class="node-label node-label--muted">{item.ghost ? "disconnected" : `cxx ${item.node.version}`}</text>{" "}
+          {/if}
           {#if item.node.agent_ids.length > 0}
             <g transform="translate(18 -18)">
               <circle r="10" fill="hsl(var(--primary))" />
               <text y="4.2" text-anchor="middle" class="count">{item.node.agent_ids.length}</text>
             </g>
-          {/if}
-          {#if scale >= 0.35 || lit}
-            <text y="46" text-anchor="middle" class="node-label node-label--strong">{communicatorLabel(item.node)}</text>
-            <text y="61" text-anchor="middle" class="node-label node-label--muted">{item.ghost ? "disconnected" : `cxx ${item.node.version}`}</text>
           {/if}
         </g>
       {/each}
@@ -475,7 +478,7 @@
           {#if item.node.presence === "working" && !item.ghost}<circle r="16" fill="none" stroke="hsl(var(--success))" stroke-width="1.5" class="pulse" />{/if}
           <circle r="16" fill="hsl(var(--card))" stroke={presenceColor(item.node.presence)} stroke-width="2.25" stroke-dasharray={offline ? "3 3" : undefined} />
           <circle r="11" fill={engineColor(item.node.engine)} opacity={offline ? 0.55 : 1} />
-          <text y="4.2" text-anchor="middle" class="engine-code">{engineCode(item.node.engine)}</text>
+          <text y="4.2" text-anchor="middle" class="engine-code">{engineCode(item.node.engine)}</text>{" "}
           {#if item.node.association.state === "stale"}
             <circle cx="12" cy="-12" r="4.5" fill="hsl(var(--warning))" stroke="hsl(var(--card))" stroke-width="1.5" />
           {/if}

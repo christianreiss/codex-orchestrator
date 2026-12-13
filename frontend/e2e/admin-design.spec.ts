@@ -136,7 +136,7 @@ test("coarse pointer controls stay usable on phones and hybrid desktops", async 
     }
     expect(await navigation.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
     if (width < 768) {
-      const pausedUpdates = page.getByRole("button", { name: "Live updates are disabled; reload to refresh displayed information", exact: true });
+      const pausedUpdates = page.getByRole("button", { name: "Updates paused: Live updates are disabled; reload to refresh displayed information", exact: true });
       await expect(pausedUpdates.locator("svg")).toBeVisible();
       const overviewLabel = navigation.getByRole("link", { name: "Overview", exact: true }).locator("span");
       expect(await overviewLabel.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
