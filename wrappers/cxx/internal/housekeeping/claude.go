@@ -28,7 +28,7 @@ import (
 // server: a session gains a fleet binding from a process that has it open, or
 // from new work for the address it is the last session of (a message, wake or
 // watchdog), and step 3 asks for both again. Work that arrives after step 3
-// finds the session gone and ends native_transcript_missing.
+// finds the session gone and is settled dead (native_transcript_missing).
 
 const (
 	claudeSettle   = 20 * time.Second

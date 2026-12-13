@@ -75,7 +75,7 @@
   stacked
   label="Clean up old agent sessions"
   help="Keep recent conversations and remove older sessions to reclaim disk space, per engine and local user."
-  details="Deletion permanently removes transcripts and their session history. Active sessions, pins, open goals, queued work and fleet resume or wake bindings stay protected. Protected or young sessions may exceed the budget. Claude is cleaned beside running sessions; the other engines are cleaned once none of their processes runs, at most daily."
+  details="Deletion permanently removes transcripts and their session history. Active sessions, pins, open goals, queued work and fleet resume or wake bindings stay protected. An agent's last session stays while it has pending work or a wake, or was active within the retention period. Protected or young sessions may exceed the budget. Claude is cleaned beside running sessions; the other engines are cleaned once none of their processes runs, at most daily."
   overrideCount={overrides.data?.session_housekeeping?.[engine] ?? null}
   overrideNoun={`${ENGINE_META[engine].label} rule`}
 >

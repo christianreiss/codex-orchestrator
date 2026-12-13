@@ -15,21 +15,26 @@ import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtim
 import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import { ownerPresence, type ConnectionPresence } from '../control-plane/presence.js';
 import { retentionFacts } from './server-retention/ram.js';
+import { daemonSessionDeliverable } from './host-daemon/standing.js';
 
 /**
  * Native sessions the host must keep. A running session, a live watchdog's and
  * an open quota stop's session always stay. An address's last native session
  * stays only while work can still resume it (a retention live hold: wake,
- * watchdog, open work or dependency, reboot, unsettled message) or while the
- * address was seen within the host's own housekeeping `retention_days`; after
- * that it is an idle session like any other. A message sent later to such an
- * address ends `native_transcript_missing` once the host removed the session.
+ * watchdog, open work or dependency, reboot, unsettled message; or a daemon
+ * session the relay may still deliver to, which every standing agent is) or
+ * while the address was seen within the host's own housekeeping
+ * `retention_days`; after that it is an idle session like any other. A message
+ * sent later to such an address is settled dead `native_transcript_missing`
+ * by the host's relay (agentbus checkNativeTranscript), never a fresh session.
  */
 function ownedProtection(snapshot: OwnerStateSnapshot, hostId: number, engine: Engine, presence: ConnectionPresence, now = Date.now()): string[] {
   const seenSince = new Date(now - ownedPolicy(snapshot, engine, hostId).retention_days * 86_400_000).toISOString();
-  const held = retentionFacts(snapshot, new Date(now).toISOString(), presence).sessionPinningAddresses;
+  const held = new Set(retentionFacts(snapshot, new Date(now).toISOString(), presence).sessionPinningAddresses);
   const addresses = snapshot.addresses.by('hostId', hostId).filter(row => row.engine === engine);
   const ids = new Set(addresses.map(row => row.id));
+  for (const daemon of snapshot.table('hostDaemonSessions').by('hostId', hostId))
+    if (daemon.addressId && daemonSessionDeliverable(daemon)) held.add(daemon.addressId);
   const kept = addresses.filter(row => held.has(row.id) || (!row.archivedAt && row.lastSeenAt > seenSince));
   const sessions = snapshot.sessions.by('hostId', hostId).filter(row => row.engine === engine && !row.endedAt);
   const watchdogs = snapshot.table('agentWatchdogs').all().filter(row => ids.has(row.targetAddressId) && ['watching','recovering','capacity_wait'].includes(row.status));
