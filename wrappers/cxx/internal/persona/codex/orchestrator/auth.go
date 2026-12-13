@@ -248,11 +248,11 @@ func IsDefinitiveAuthCandidateRejection(err error) bool {
 // IsUnsafeRunnerUpdatedAuthError identifies the one infrastructure response
 // that invalidates the pre-request token too: the runner rotated/changed auth
 // but returned an unusable replacement. Falling back to the old local token is
-// unsafe and usually produces a refresh-token reuse loop.
+// unsafe and usually produces a refresh-token reuse loop. The server sends
+// the code only with 503, so the code alone decides, as for Claude.
 func IsUnsafeRunnerUpdatedAuthError(err error) bool {
 	var he *HTTPError
 	return errors.As(err, &he) &&
-		he.StatusCode == http.StatusServiceUnavailable &&
 		strings.EqualFold(strings.TrimSpace(he.Code), "runner_updated_auth_invalid")
 }
 

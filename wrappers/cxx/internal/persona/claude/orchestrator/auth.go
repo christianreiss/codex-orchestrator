@@ -121,7 +121,8 @@ func (r *AuthRetrieveResponse) HostSecurity() (secure bool, known bool) {
 // AuthCandidateAccepted reports whether the server accepted the exact auth
 // candidate carried by an AuthStore or /sync/bootstrap request. In particular,
 // an "outdated" response is a successful arbitration response but does not
-// acknowledge the candidate: its canonical auth won instead.
+// acknowledge the candidate: its canonical auth won instead. The server's
+// store answers are updated, valid and outdated; nothing else acknowledges.
 func (r *AuthRetrieveResponse) AuthCandidateAccepted() bool {
 	if r == nil ||
 		r.CandidateRejectedDefinitive ||
@@ -130,7 +131,7 @@ func (r *AuthRetrieveResponse) AuthCandidateAccepted() bool {
 		return false
 	}
 	switch strings.ToLower(strings.TrimSpace(r.Status)) {
-	case "valid", "updated", "current", "ok", "unchanged":
+	case "valid", "updated":
 		return true
 	default:
 		return false
