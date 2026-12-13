@@ -339,6 +339,18 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_, _, live = proof.Snapshot(nil)
 		}
 		if !live {
+			if refusal := b.sessionRefusal(requestCtx); refusal != nil {
+				// Waiting for the attachment cannot help when the server refuses
+				// the session itself (an ineligible host, a closed window, an
+				// ended session). Name that refusal instead of the retryable 503.
+				extra := map[string]any{}
+				for key, value := range refusal.Extra {
+					extra[key] = value
+				}
+				extra["not_sent"] = true
+				writeBrokerErrorExtra(w, refusal.Status, refusal.Code, "Not sent; no claim was changed. "+refusal.Message, extra)
+				return
+			}
 			writeBrokerError(w, 503, "native_attachment_unavailable", "Native process attachment is reconnecting")
 			return
 		}
@@ -376,6 +388,29 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(output)
+}
+
+// sessionRefusal asks the server, read-only, whether it still accepts this
+// session while its native attachment is down. It returns the server's refusal
+// when waiting for the attachment cannot help, and nil for anything else
+// (accepted, unreachable, temporary), which keeps the reconnect wait.
+func (b *Broker) sessionRefusal(ctx context.Context) *PortalError {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var ignored json.RawMessage
+	err := b.session.bridgeJSON(ctx, http.MethodPost, "/host/agent-sessions/"+url.PathEscape(b.session.ID)+"/agent-messaging/self", map[string]any{}, &ignored)
+	var refusal *PortalError
+	if !errors.As(err, &refusal) {
+		return nil
+	}
+	switch refusal.Status {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusGone:
+		return refusal
+	}
+	if isTerminalBridgeError(err) {
+		return refusal
+	}
+	return nil
 }
 
 // requiresReceivePlanePolicy reports whether a path pulls peer content toward

@@ -157,7 +157,9 @@ for the attachment, or `429 communicator_busy`) instead keeps that code and
 returns `retryable: true`, `not_sent: true` and the `client_request_id` in its
 error details, with "Retry the identical acquire with client_request_id …" in
 the message. It is not `claim_outcome_unknown`: the refused attempt was never dispatched.
-`agent_list` answers the same refusals the same way, without a request ID. For
+`agent_list` answers the same refusals the same way, without a request ID;
+from cxx 0.9.254 `resource_claim_status` and `resource_claim_release` do so for
+`503 native_attachment_unavailable`. For
 `communicator_unavailable` both carry the owner's validated outage fields
 (`cause`, `handshake_http_status`, `disconnected_since`, `last_attempt_at`,
 `failed_attempts`) and a sentence in fixed wording; the owner's own text is not
@@ -401,12 +403,19 @@ these diagnostics bypasses a registration, claim or merge exclusion.
 
 The shared Codex, Claude, Grok and Kimi MCP client keeps retrying after a
 `503 native_attachment_unavailable` response from the private session broker on
-claim acquire, status or release. The wait itself is bounded at two minutes, but
-acquire runs inside its 25-second call budget (cxx 0.9.224), so an acquire waits
-at most about 25 seconds and then returns the typed not-sent error described
-under [Claims](#claims); status and release are bounded by the caller's own
-deadline, in practice the native client's tool-call timeout. The broker rejects this request before
-upstream dispatch while the exact native process attachment reconnects. Retries
+claim acquire, status or release. From cxx 0.9.254 the wait is bounded at 20
+seconds (before: two minutes, which outlived the native client's 35-second
+tool-call timeout and showed as a silent hang). Acquire, status and release
+then return the typed not-sent error described under [Claims](#claims)
+(`retryable: true`, `not_sent: true`; acquire also its `client_request_id`).
+The broker rejects this request before
+upstream dispatch while the exact native process attachment reconnects. Before
+it does, it asks the server read-only whether it still accepts the session
+(the `agent_self` read). When the server refuses it (for example
+`403 agent_messaging_host_ineligible` or `agent_messaging_insecure_window_closed`),
+the broker returns that refusal at once with `not_sent: true` instead of the
+503, because waiting for the attachment cannot help; no claim was changed.
+Retries
 retain the original operation body, request UUID and claim ID, with delays from
 250 ms to two seconds. Every attempt must pass the broker's live proof check;
 waiting neither grants a claim nor restores an uncertain claim.

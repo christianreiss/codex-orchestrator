@@ -58,6 +58,14 @@ func callCoordinationTool(ctx context.Context, client *sessionClient, name strin
 			return nil, refused
 		}
 	}
+	var api *APIError
+	if (name == "resource_claim_status" || name == "resource_claim_release") && errors.As(err, &api) && api.Code == "native_attachment_unavailable" {
+		// Same pre-dispatch refusal after the bounded attachment wait: say
+		// "not sent" instead of letting the tools/call timeout hide it.
+		if refused, ok := notSentFailure(err, ""); ok {
+			return nil, refused
+		}
+	}
 	if name == "resource_claim_acquire" && errors.Is(err, context.DeadlineExceeded) {
 		var serverError *APIError
 		if !errors.As(err, &serverError) {

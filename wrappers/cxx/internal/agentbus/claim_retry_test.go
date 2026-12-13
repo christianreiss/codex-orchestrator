@@ -295,3 +295,42 @@ func TestQuotaGetReportsNotSentOutage(t *testing.T) {
 		t.Fatalf("rejection turned retryable: %v", err)
 	}
 }
+
+// A broker that keeps refusing before dispatch must not hold status or
+// release past the native client's 35-second tools/call timeout: the caller
+// gets a typed not-sent answer instead of a silent hang (feedback c3d5679b).
+func TestClaimAttachmentWaitEndsBeforeToolTimeout(t *testing.T) {
+	if claimAttachmentWait <= 0 || claimAttachmentWait > 25*time.Second {
+		t.Fatalf("attachment wait %s does not end well inside the 35 s tool timeout", claimAttachmentWait)
+	}
+	old := claimAttachmentWait
+	claimAttachmentWait = 300 * time.Millisecond
+	defer func() { claimAttachmentWait = old }()
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"resource_claim_status", map[string]any{"claim_id": "same-claim"}},
+		{"resource_claim_release", map[string]any{"claim_id": "same-claim", "outcome": "completed", "reason": "done"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			client := &sessionClient{id: "session", http: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls++
+				return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader(`{"status":"error","code":"native_attachment_unavailable","message":"Native process attachment is reconnecting"}`)), Header: http.Header{}}, nil
+			})}}
+			started := time.Now()
+			_, err := callMCPTool(context.Background(), client, nil, tc.name, tc.args)
+			if elapsed := time.Since(started); elapsed > 3*time.Second {
+				t.Fatalf("wait not bounded: %s", elapsed)
+			}
+			var failure *APIError
+			if !errors.As(err, &failure) || failure.Code != "native_attachment_unavailable" || failure.Details["not_sent"] != true || failure.Details["retryable"] != true || calls < 2 {
+				t.Fatalf("untyped refusal: calls=%d err=%v", calls, err)
+			}
+			if errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "Not sent") {
+				t.Fatalf("refusal text: %v", err)
+			}
+		})
+	}
+}
