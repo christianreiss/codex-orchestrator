@@ -32,6 +32,10 @@ type Transaction struct {
 	// Protect secures the engine's local credentials. Nil when the engine
 	// has none to lose (Grok and Kimi hold access-only projections).
 	Protect func(context.Context) error
+	// Protected says the route already ran Protect before it resolved the
+	// release, as `cdx update` and `clx update` do ahead of their up-to-date
+	// check. Run then protects only after the swap.
+	Protected bool
 	// Install stages, self-checks and swaps the release Resolve returned.
 	// Nil means Install.
 	Install func(context.Context, *config.Config) (string, error)
@@ -66,8 +70,10 @@ func (t Transaction) Run(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := t.protect(ctx); err != nil {
-		return "", err
+	if !t.Protected {
+		if err := t.protect(ctx); err != nil {
+			return "", err
+		}
 	}
 	exe, err := t.install(ctx, signed)
 	if err != nil {

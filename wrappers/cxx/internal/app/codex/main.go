@@ -48,6 +48,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/selfupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/sessionguard"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
+	coreupdate "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/update"
 )
 
 // maxRestartDepth caps how many times the wrapper may re-exec itself after a
@@ -742,26 +743,38 @@ func runMode(args []string, stdout, stderr io.Writer, native bool, choices ...*q
 			return cmdSync(ctx, cfg, f, logger, stderr)
 		}
 		fmt.Fprintln(stderr, ui.UpdateProgress(errCaps, "cdx", "wrapper", Version, offer.Version))
-		exe, err := selfupdate.Install(ctx, cfg, offer, Version, logger)
+		exe, err := coreupdate.Transaction{
+			// selfupdate.Install resolves the offer against the signed
+			// configuration before it stages anything.
+			Resolve: coreupdate.Resolved(cfg),
+			// Protected before resolving the target, above.
+			Protected: true,
+			Protect:   func(ctx context.Context) error { return protectUpdateAuth(ctx, cfg, logger) },
+			Install: func(ctx context.Context, signed *config.Config) (string, error) {
+				return selfupdate.Install(ctx, signed, offer, Version, logger)
+			},
+			// A new binary alone leaves the host stale: AGENTS.md, config.toml
+			// and the skills fingerprint only ever converge inside a lifecycle.
+			// Re-exec into the freshly installed wrapper and sync there, so
+			// managed content is written by the new code rather than the one
+			// being replaced. syscall.Exec never returns on success, so
+			// announce the restart first.
+			Reexec: func(exe string) error {
+				outCaps := commandCaps(ui.DetectCapsFor(stdout, theme), f.minimal)
+				fmt.Fprintln(stdout, ui.UpdateComplete(outCaps, "cdx", "wrapper", offer.Version, true))
+				return update.ReExecAfterUpdateAs(exe, layout.EngineCodex, postUpdateSyncArgv(f))
+			},
+		}.Run(ctx)
+		if continuation, ok := errors.AsType[*coreupdate.ReexecError](err); ok {
+			fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "cdx", "wrapper", offer.Version, continuation.Err))
+			ui.Say(stderr, "cdx", ui.ToneWarn, "update", "the new wrapper is installed but managed content was not synced; run `cdx sync`")
+			return 1
+		}
 		if err != nil {
 			fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "cdx", "wrapper", offer.Version, err))
-			return 1
-		}
-		if err := protectUpdateAuth(ctx, cfg, logger); err != nil {
-			fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "cdx", "wrapper", offer.Version, err))
-			ui.Say(stderr, "cdx", ui.ToneWarn, "update", "the new wrapper is installed; credentials retained, run `cdx sync` after connectivity recovers")
-			return 1
-		}
-		// A new binary alone leaves the host stale: AGENTS.md, config.toml and
-		// the skills fingerprint only ever converge inside a lifecycle. Re-exec
-		// into the freshly installed wrapper and sync there, so managed content
-		// is written by the new code rather than the one being replaced.
-		// syscall.Exec never returns on success, so announce the restart first.
-		outCaps := commandCaps(ui.DetectCapsFor(stdout, theme), f.minimal)
-		fmt.Fprintln(stdout, ui.UpdateComplete(outCaps, "cdx", "wrapper", offer.Version, true))
-		if err := update.ReExecAfterUpdateAs(exe, layout.EngineCodex, postUpdateSyncArgv(f)); err != nil {
-			fmt.Fprintln(stderr, ui.UpdateFailure(errCaps, "cdx", "wrapper", offer.Version, err))
-			ui.Say(stderr, "cdx", ui.ToneWarn, "update", "the new wrapper is installed but managed content was not synced; run `cdx sync`")
+			if exe != "" { // installed; protecting the credentials afterwards failed
+				ui.Say(stderr, "cdx", ui.ToneWarn, "update", "the new wrapper is installed; credentials retained, run `cdx sync` after connectivity recovers")
+			}
 			return 1
 		}
 		return 0

@@ -77,6 +77,25 @@ func TestTransactionOrderAndFailures(t *testing.T) {
 	}
 }
 
+// A route that protected the credentials before resolving the release is
+// protected again only after the swap.
+func TestTransactionProtectedBeforeResolve(t *testing.T) {
+	var calls []string
+	exe, err := Transaction{
+		Resolve:   Resolved(&config.Config{Engine: config.EngineClaude}),
+		Protected: true,
+		Protect:   func(context.Context) error { calls = append(calls, "protect"); return nil },
+		Install: func(context.Context, *config.Config) (string, error) {
+			calls = append(calls, "install")
+			return "/new/cxx", nil
+		},
+		Reexec: func(string) error { calls = append(calls, "reexec"); return nil },
+	}.Run(context.Background())
+	if got := strings.Join(calls, " "); exe != "/new/cxx" || err != nil || got != "install protect reexec" {
+		t.Fatalf("%q %v calls %q", exe, err, got)
+	}
+}
+
 // Optional steps may be left out; Resolve may not.
 func TestTransactionOptionalSteps(t *testing.T) {
 	signed := &config.Config{Engine: config.EngineGrok}
