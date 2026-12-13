@@ -33,8 +33,6 @@ func TestEveryDescriptorFieldIsSet(t *testing.T) {
 					t.Errorf("%s: %s %q is shared with another engine", d.Name, field.Name, value.String())
 				}
 				seen[field.Name][value.String()] = true
-			case reflect.Bool:
-				// Both values are valid; listed so a new kind fails below.
 			default:
 				t.Errorf("%s: field %s has kind %s; extend this test", d.Name, field.Name, value.Kind())
 			}

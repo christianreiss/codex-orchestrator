@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/buildinfo"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	engines "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/posix"
@@ -326,13 +327,13 @@ func childEnv(engine, source string, env []string) ([]string, error) {
 
 // pathVariables names the variables the child resolves as paths: trimmed
 // like their resolvers, then made absolute because the child runs in the
-// state directory. HOME is made absolute but not trimmed. Claude's native
-// home is neither: the wrapper removes it from the CLI's environment.
+// state directory. HOME is made absolute but not trimmed, and Claude's native
+// home (CLAUDE_CONFIG_DIR) is passed through unchanged, as they always were.
 func pathVariables() (trim, absolute map[string]bool) {
 	trim = map[string]bool{"XDG_CONFIG_HOME": true}
 	for _, d := range engines.All() {
 		trim[d.ConfigEnv], trim[d.BinEnv] = true, true
-		if d.WrapperHome {
+		if d.Name != config.EngineClaude {
 			trim[d.HomeEnv] = true
 		}
 	}

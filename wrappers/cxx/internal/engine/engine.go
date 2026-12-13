@@ -22,9 +22,6 @@ type Descriptor struct {
 	ConfigEnv string
 	// HomeEnv is the native CLI's home variable.
 	HomeEnv string
-	// WrapperHome is true when the wrapper itself honours HomeEnv. Claude's
-	// is removed from the CLI's environment instead (internal/claude/env.go).
-	WrapperHome bool
 	// BinEnv overrides the native CLI executable.
 	BinEnv string
 	// RestartedEnv marks the continuation after a wrapper self-update.
@@ -34,13 +31,13 @@ type Descriptor struct {
 // all is in the fixed order every engine walk uses.
 var all = []Descriptor{
 	{Name: "codex", Wrapper: "cdx", ConfigFile: "cdx.json", ConfigEnv: "CDX_CONFIG_PATH",
-		HomeEnv: "CODEX_HOME", WrapperHome: true, BinEnv: "CDX_CODEX_BIN", RestartedEnv: "CODEX_WRAPPER_RESTARTED"},
+		HomeEnv: "CODEX_HOME", BinEnv: "CDX_CODEX_BIN", RestartedEnv: "CODEX_WRAPPER_RESTARTED"},
 	{Name: "claude", Wrapper: "clx", ConfigFile: "clx.json", ConfigEnv: "CLX_CONFIG_PATH",
-		HomeEnv: "CLAUDE_CONFIG_DIR", WrapperHome: false, BinEnv: "CLX_CLAUDE_BIN", RestartedEnv: "CLAUDE_WRAPPER_RESTARTED"},
+		HomeEnv: "CLAUDE_CONFIG_DIR", BinEnv: "CLX_CLAUDE_BIN", RestartedEnv: "CLAUDE_WRAPPER_RESTARTED"},
 	{Name: "grok", Wrapper: "cgx", ConfigFile: "cgx.json", ConfigEnv: "CGX_CONFIG_PATH",
-		HomeEnv: "GROK_HOME", WrapperHome: true, BinEnv: "CGX_GROK_BIN", RestartedEnv: "CGX_WRAPPER_RESTARTED"},
+		HomeEnv: "GROK_HOME", BinEnv: "CGX_GROK_BIN", RestartedEnv: "CGX_WRAPPER_RESTARTED"},
 	{Name: "kimi", Wrapper: "ckx", ConfigFile: "ckx.json", ConfigEnv: "CKX_CONFIG_PATH",
-		HomeEnv: "KIMI_CODE_HOME", WrapperHome: true, BinEnv: "CKX_KIMI_BIN", RestartedEnv: "CKX_WRAPPER_RESTARTED"},
+		HomeEnv: "KIMI_CODE_HOME", BinEnv: "CKX_KIMI_BIN", RestartedEnv: "CKX_WRAPPER_RESTARTED"},
 }
 
 // All returns every engine in the fixed order codex, claude, grok, kimi.
