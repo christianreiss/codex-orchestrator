@@ -41,16 +41,19 @@ export type PortalAckOutcome = (typeof PORTAL_ACK_OUTCOMES)[number];
  * with `agent_queue_full`.
  */
 export const AGENT_PORTAL_MAX_WAITING_MESSAGES = 20;
-/** A never-leased queued message older than this is reported undelivered instead of delivered. */
+/**
+ * A never-leased queued message older than this is reported undelivered instead of delivered.
+ * An answer counts too: a plain message that answered the open question is stored as one.
+ */
 export const AGENT_PORTAL_QUEUED_MESSAGE_TTL_SECONDS = 24 * 3600;
-/** True for a queued operator message that was never offered and has outlived its TTL. */
+/** True for a queued operator message or answer that was never offered and has outlived its TTL. */
 export function queuedMessageExpired(
   row: { kind: string; status: string; attempts: number; createdAt: string },
   nowMs = Date.now(),
 ): boolean {
   const created = Date.parse(row.createdAt);
   return (
-    row.kind === 'message' &&
+    (row.kind === 'message' || row.kind === 'answer') &&
     row.status === 'queued' &&
     row.attempts === 0 &&
     Number.isFinite(created) &&

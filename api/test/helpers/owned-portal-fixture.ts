@@ -99,7 +99,7 @@ export function fixture(options: { receiver?: Record<string, unknown> | null; re
     }
   };
   /** Insert a queued row directly, as if accepted long ago. */
-  const seedQueued = (createdAt: string, content = 'old') => {
+  const seedQueued = (createdAt: string, content = 'old', extra: { kind?: string; promptId?: string } = {}) => {
     const messageId = randomUUID(),
       rows = (db.tables.get(schema.agentMessages) ?? []) as Array<Record<string, unknown>>,
       row = {
@@ -108,8 +108,8 @@ export function fixture(options: { receiver?: Record<string, unknown> | null; re
         sessionId: id,
         portalUserId: null,
         adminUserId: 7,
-        kind: 'message',
-        promptId: null,
+        kind: extra.kind ?? 'message',
+        promptId: extra.promptId ?? null,
         clientMessageId: randomUUID(),
         contentEnc: encrypt(content, keyring),
         metadataEnc: encrypt('{}', keyring),
@@ -136,6 +136,29 @@ export function fixture(options: { receiver?: Record<string, unknown> | null; re
     state.publish(draft.seal({ ...state.revision(), sequence: state.revision().sequence + 1n }));
     return messageId;
   };
+  /** An `agent_portal_ask` question in RAM; `answerMessageId` marks it answered by that message. */
+  const seedPrompt = (answerMode = 'text', answerMessageId: string | null = null) => {
+    const promptId = randomUUID(),
+      at = new Date().toISOString();
+    upsert('agentPrompts', {
+      id: promptId,
+      sessionId: id,
+      eventId: null,
+      questionEnc: encrypt('How wide is the shelf?', keyring),
+      optionsEnc: null,
+      answerMode,
+      choicesEnc: null,
+      status: answerMessageId ? 'answered' : 'open',
+      answeredByUserId: answerMessageId ? 7 : null,
+      answerMessageId,
+      version: answerMessageId ? 2 : 1,
+      createdAt: at,
+      answeredAt: answerMessageId ? at : null,
+      expiresAt: null,
+    });
+    return promptId;
+  };
+  const prompt = (promptId: string) => state.snapshot().table('agentPrompts').get(promptId);
   const patchSession = (patch: Record<string, unknown>) => {
     const draft = state.begin();
     draft.upsert('agentSessions', { ...draft.table('agentSessions').get(id)!, ...patch } as never);
@@ -161,6 +184,8 @@ export function fixture(options: { receiver?: Record<string, unknown> | null; re
     message,
     aliasBodies,
     seedQueued,
+    seedPrompt,
+    prompt,
     patchSession,
     attachReceiver,
     sessionAttachment,

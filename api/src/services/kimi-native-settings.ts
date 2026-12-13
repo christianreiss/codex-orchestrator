@@ -144,8 +144,7 @@ function record(value: unknown): Record<string, unknown> | undefined {
 function reject(path: string, message: string): never {
   throw new ValidationError(`Kimi native_settings.${path}: ${message}`, { param: `settings.native_settings.${path}` });
 }
-/** `stored` reads keep the removed search keys visible for correction; new input refuses them. */
-export function normalizeKimiNativeSettings(value: unknown, stored = false): Record<string, unknown> | undefined {
+export function normalizeKimiNativeSettings(value: unknown): Record<string, unknown> | undefined {
   if (value === undefined || value === null) return undefined;
   const input = record(value);
   if (!input) throw new ValidationError('Kimi native_settings must be an object', { param: 'settings.native_settings' });
@@ -156,7 +155,7 @@ export function normalizeKimiNativeSettings(value: unknown, stored = false): Rec
     reject(`secondary_model.${key}`, key === 'force' ? 'removed; default_model already pins a single-model pool' : 'removed; configure tuning on the referenced models entry');
   for (const section of ['task', 'background']) if (Object.hasOwn(record(input[section]) ?? {}, 'max_running_tasks'))
     reject(`${section}.max_running_tasks`, 'removed in Kimi 2.6; no current replacement');
-  if (!stored) for (const key of removedKimiSearchKeys) if (Object.hasOwn(record(input.database) ?? {}, key))
+  for (const key of removedKimiSearchKeys) if (Object.hasOwn(record(input.database) ?? {}, key))
     reject(`database.${key}`, 'removed in Kimi 2.10; ignored with a warning because global search no longer exists');
   if (Object.hasOwn(input, 'cron')) reject('cron', 'internal environment-bound controls are not persistent user settings');
   if (Object.hasOwn(input, 'hosts')) reject('hosts', 'SSH hosts are consumed only by the Kimi web/desktop server bridge, which is outside the managed ckx lifecycle');
@@ -190,6 +189,12 @@ export function migrateStoredKimiNativeSettings(value: unknown): unknown {
   for (const section of ['task', 'background']) {
     const tasks = record(root[section]);
     if (tasks) delete tasks.max_running_tasks;
+  }
+  // Kimi 2.10 ignores the global search keys; the next save drops them from the stored document.
+  const database = record(root.database);
+  if (database && removedKimiSearchKeys.some(key => Object.hasOwn(database, key))) {
+    for (const key of removedKimiSearchKeys) delete database[key];
+    if (Object.keys(database).length === 0) delete root.database;
   }
   // Retired managed models (K3, K3 256K): their managed entries go, since the
   // fleet no longer renders them and a partial entry would lack a provider;

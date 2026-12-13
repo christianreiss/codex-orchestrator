@@ -21,7 +21,7 @@ import type { EngineRenderer } from './renderer.js';
 
 export function normalizeKimiSettings(raw: unknown, stored = false): NormalizedSettings {
   const input = asRecord(raw);
-  const native = normalizeKimiNativeSettings(stored ? migrateStoredKimiNativeSettings(input.native_settings) : input.native_settings, stored);
+  const native = normalizeKimiNativeSettings(stored ? migrateStoredKimiNativeSettings(input.native_settings) : input.native_settings);
   const requestedModel = input.model ?? input.default_model ?? native?.default_model?.toString().replace(/^kimi-code\//, '');
   // A retired id heals to its successor (registry `upgradesFrom`).
   const model = normalizeKimiModel(requestedModel) ?? KIMI_DEFAULT_MODEL;
@@ -65,7 +65,7 @@ export function normalizeKimiSettings(raw: unknown, stored = false): NormalizedS
 export function kimiSettingsDocument(settings: NormalizedSettings, transportMcp = true): Record<string, unknown> {
   const document = structuredClone(settings.native_settings ?? {});
   const model = normalizeKimiModel(settings.model) ?? KIMI_DEFAULT_MODEL;
-  // Stored search keys stay visible in the settings but are never published.
+  // Normalization already refuses or drops the removed search keys; never publish them.
   const database = { ...asRecord(document.database) };
   for (const key of removedKimiSearchKeys) delete database[key];
   if (Object.keys(database).length) document.database = database;

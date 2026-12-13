@@ -894,8 +894,11 @@ Kimi 2.10 removed global full-text search: new input refuses
 `database.global_search`, `database.search`, `database.search_sync_session_cap`
 and `database.search_sync_debounce_ms` (the CLI ignores them with a warning);
 `database.base` stays valid. The refusal is not gated on the host version, so
-hosts below 2.10 cannot be given these keys either. Stored values stay visible in
-the editor for correction and are never written to the rendered `config.toml`.
+hosts below 2.10 cannot be given these keys either. A stored value is removed on
+read, like the other retirements above: the editor no longer shows it, the next
+save (including a model or effort change through `POST /admin/model-defaults/kimi`
+or `/host/model-defaults`) drops it from the stored document, and it is never
+written to the rendered `config.toml`. An emptied `[database]` table goes with it.
 Internal environment-bound `cron` controls and `thinking.forced_effort` are not
 persistent user settings; the latter uses `KIMI_MODEL_THINKING_EFFORT`, while
 `thinking.effort` remains the user default. The `[hosts."<name>"]` section

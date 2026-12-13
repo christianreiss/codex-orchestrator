@@ -23,6 +23,7 @@ const PARTIAL: Readonly<Record<string, { engines: readonly Engine[]; why: string
   'api/src/services/chatty/contracts.ts#settingsSchema': { engines: ['codex', 'claude', 'grok'], why: 'recognizes the stored three-engine order and appends Kimi' },
   'api/src/services/host-daemon/permission-mode.ts#PLAN_ENGINES': { engines: ['claude', 'grok'], why: 'only these CLIs take --permission-mode plan with a prompt' },
   'api/src/services/model-tiers.ts#FAMILY_ENGINES': { engines: ['codex', 'claude'], why: 'only these providers name models by family' },
+  'api/src/services/model-tiers.ts#REGISTERED_BEFORE_INHERITANCE': { engines: ['codex', 'claude'], why: 'only family engines inherit tier placements' },
   'api/src/services/native-config-support.ts#NATIVE_CONFIG_MIN_VERSIONS': { engines: ['codex', 'claude'], why: 'Grok and Kimi derive the minimum from the fields in use' },
   'api/src/services/provider-accounts.ts#LOOKUP_ENGINES': { engines: ['claude', 'kimi'], why: 'credentials of the others name their owner' },
   'api/src/services/auth-retention-rule.ts#RENEWED_LOGIN_ENGINES': { engines: ['grok', 'kimi'], why: 'the server renews only these logins, so only their history grows by itself' },

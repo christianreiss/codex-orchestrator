@@ -32,26 +32,38 @@ retired later is ignored. When a family is split by a placement (for example onl
 family's newest member. Engine-maintenance runs keep registry tiers current and leave
 the operator's placements alone.
 
-### A new family member inherits the family's placement (2026-12-13)
+### A model added later inherits the family's placement (2026-12-13, 0.9.255)
 
-A model with no placement of its own takes the placement of the older members of its
-family. "Family" is the registry's `family` field, for Codex and Claude (Grok's and Kimi's
-families mix generations and keep exact-id tiers). Members are listed newest first, so a
-model's older members are the ones after it in the registry. It inherits when at least one
-older member is placed and all placed older members share one tier; the placed member
-closest to it is shown as the source. Mixed placements, or no placed older member (the
-model is the oldest, or older than every placed one), leave the registry default. A
-placement of the model itself always wins, including a pin back to its registry tier. The
-registry default applies only to a family with no placement.
+A Codex or Claude model that enters the registry after 0.9.255 and has no placement of its
+own takes the tier of the older members of its family. "Family" is the registry's `family`
+field (Grok's and Kimi's families mix generations and keep exact-id tiers). Members are listed
+newest first, so a model's older members are the ones after it in the registry. A placed
+older member counts at its placement; an unplaced member registered at 0.9.255 counts at the
+tier it keeps (its registry tier), as if that tier had been pinned; an unplaced member added
+later does not count. The model inherits when at least one older member is placed and every
+counted older member has the same tier; the closest of them is shown as the source. Mixed
+tiers, or no placed older member, leave the registry default. A placement of the model itself
+always wins, including a pin back to its registry tier.
 
-Example: `gpt-6-astra` and `gpt-6.2-astra` placed at Tier 4, then `gpt-6.3-astra` (registry
-Tier 5) is added: it counts as Tier 4 in the Model Class Check, Subagent Model Selection
-and the advisor, and the console shows it as inherited from GPT-6.2 Astra. The registry
-does not record when a model was added, so "new" means newer than a placed member:
-moving only an old model also moves the newer ones that have no placement, until the
-operator places them. A save from the console leaves an unmoved inherited model out of
-the stored placements, so it keeps following its family; a placement equal to the
-registry tier is stored only as such a pin.
+Every Codex and Claude model registered at 0.9.255 keeps the tier it had before: its own
+placement, else its registry tier (`REGISTERED_BEFORE_INHERITANCE` in
+`api/src/services/model-tiers.ts`, never extended). The console used to drop placements
+equal to the registry tier, so the stored placements cannot tell "left at the default on
+purpose" from "never looked at"; inheriting into existing models would re-tier them at
+deploy, for example every newer Opus after the operator moved only an old one. The list is
+fixed in code, so the result does not depend on when the release is deployed or when a
+placement is made. GPT-6.3 Astra is one of these models: with older Astras placed at Tier 4
+it stays at Tier 5 until the operator places it. Likewise, an operator who moved only an old
+Opus keeps every current Opus at Tier 4, and a later Opus stays at its registry tier too,
+because the family's counted tiers are mixed.
+
+Example: `gpt-6-astra`, `gpt-6.2-astra` and `gpt-6.3-astra` placed at Tier 4, then a later
+Astra (registry Tier 5) is added: it counts as Tier 4 in the Model Class Check, Subagent
+Model Selection and the advisor, and the console shows it as inherited from GPT-6.3 Astra.
+With only the two older Astras placed, GPT-6.3 Astra counts at Tier 5 and the later Astra
+keeps its registry tier. A save from the
+console leaves an unmoved inherited model out of the stored placements, so it keeps
+following its family; a placement equal to the registry tier is stored only as such a pin.
 
 The operator set this table after a seven-agent fleet review (4 Codex, 3 Claude) had first put Sonnet,
 Opus and Sol together in Tier 3: that flattened three models nobody considers equal. It is a judgment
@@ -73,8 +85,9 @@ and it follows the Model Class Check switch.
 
 `gpt-6.3-astra`: unlisted → Tier 5, matching its active Astra family. The
 [provider release](https://openai.com/index/introducing-gpt-6-3-astra/) positions it as
-the flagship at GPT-6.2 Astra's API prices. An operator's placement of the older Astra ids carries over
-to it (see the inheritance rule above); a placement of 6.3 itself overrides that. All other tiers remain unchanged.
+the flagship at GPT-6.2 Astra's API prices. It was registered before family inheritance
+(0.9.255), so an operator's placement of the older Astra ids does not carry over to it;
+place it directly. All other tiers remain unchanged.
 
 ## Sol 6.2 addition (2026-11-18)
 
