@@ -11,3 +11,11 @@ export const ENGINE_RENDERERS: Record<Engine, EngineRenderer> = {
   grok: grokRenderer,
   kimi: kimiRenderer,
 };
+
+/**
+ * The renderer for an engine. A key that names no engine renders as Codex, as
+ * the engine ternaries this table replaced did.
+ */
+export function rendererFor(engine: Engine): EngineRenderer {
+  return ENGINE_RENDERERS[engine] ?? codexRenderer;
+}

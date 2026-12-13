@@ -17,7 +17,7 @@ import { applyHostModelOverrides } from './client-config/host-overrides.js';
 import { injectManagedMcp } from './client-config/managed-mcp.js';
 import { applyPostureToSettings } from './client-config/posture.js';
 import { asRecord, normalizeName, sortEntriesByName } from './client-config/records.js';
-import { ENGINE_RENDERERS } from './client-config/renderers.js';
+import { rendererFor } from './client-config/renderers.js';
 import {
   PROFILE_FILE_NAME,
   codexUsesProfileFiles,
@@ -86,7 +86,7 @@ export function renderTomlForHost(opts: HostRenderOptions): RenderResult {
   );
   if (engine === ENGINE_CODEX) assertCodexSettingsModelSupport(settingsWithOverrides, opts.host, opts.modelPolicy);
   if (engine === ENGINE_CLAUDE) assertClaudeSettingsModelSupport(settingsWithOverrides, opts.host, opts.modelPolicy);
-  const renderer = ENGINE_RENDERERS[engine];
+  const renderer = rendererFor(engine);
   const normalized = renderer.normalize(settingsWithOverrides, { stored: true, codexUpgrades });
   let withManaged = injectManagedMcp(renderer.prepareManaged ? renderer.prepareManaged(normalized) : normalized, {
     host: opts.host,
@@ -160,7 +160,7 @@ export class ClientConfigService {
     try {
       // Preserve supported historical read migrations before applying current
       // rendering checks; authoring-only coercion rules still govern new writes.
-      const normalized = ENGINE_RENDERERS[engine].normalize(settings, { stored: true });
+      const normalized = rendererFor(engine).normalize(settings, { stored: true });
       const rendered = this.render(normalized, engine);
       return { settings: rendered.settings, rendered };
     } catch (error) {
@@ -176,7 +176,7 @@ export class ClientConfigService {
   }
 
   render(settingsInput: unknown, engine: Engine = ENGINE_CODEX): RenderResult {
-    const renderer = ENGINE_RENDERERS[engine];
+    const renderer = rendererFor(engine);
     renderer.validateAuthoring?.(settingsInput);
     const normalized = renderer.normalize(settingsInput);
     const ctx = { forHost: false, host: null };
