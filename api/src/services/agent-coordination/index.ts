@@ -6,16 +6,12 @@ import { pendingScopeEvents, SCOPE_DISPATCH_PAGE } from '../../control-plane/sta
 import { coordinationSession, stageScopeReconciliation, scopeSnapshot, scopeMembers, scopeMemberView, requireScopeMembership, stageScopeDispatch } from '../../control-plane/state/coordination.js';
 import { claimReconciliationNeeded, stageClaimReconciliation, ownedClaimView } from '../../control-plane/state/resource-claims.js';
 import { livenessReconciliationNeeded, stageOwnerLiveness } from '../../control-plane/state/session-abandonment.js';
-import { sessionTaskTitles } from '../agent-messaging/task-titles.js';
 import { and, asc, desc, eq, gt, inArray, lt, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
 import {
   agentScopeBindings,
-  agentScopeMembers,
   agentScopeEvents,
-  agentSessions,
-  hosts,
   versions,
   type AgentSession,
 } from '../../db/schema.js';
@@ -29,8 +25,6 @@ import { AgentRoomChat } from '../agent-room-chat/index.js';
 import type { AgentMessagingDb } from '../agent-messaging/types.js';
 import { normalizeWorkspace, readWorkspace, workspaceInputSchema } from '../agent-messaging/workspace.js';
 import { isFreshPresenceTimestamp } from '../agent-presence.js';
-import { messagingHostEligible } from '../agent-messaging/eligibility.js';
-import { activeHostEngines, readFleetEngineState } from '../engine-switch.js';
 import { compactContextAck, repositoryIdentity, roomReadSchema, roomSendSchema } from './model.js';
 import { ResourceClaims } from './claims.js';
 
@@ -97,31 +91,6 @@ export class AgentCoordination {
   }
   decode(event: Event): Record<string, unknown> {
     return JSON.parse(decrypt(event.bodyEnc, this.keyring)) as Record<string, unknown>;
-  }
-  async members(tx: AgentMessagingDb, scopeId: string) {
-    const rows = await tx
-      .select({ member: agentScopeMembers, session: agentSessions, host: hosts })
-      .from(agentScopeMembers)
-      .innerJoin(agentSessions, eq(agentScopeMembers.sessionId, agentSessions.id))
-      .innerJoin(hosts, eq(agentSessions.hostId, hosts.id))
-      .where(and(eq(agentScopeMembers.scopeId, scopeId), eq(agentScopeMembers.state, 'active')));
-    const engines = await readFleetEngineState(tx);
-    const titles = await sessionTaskTitles(
-      tx,
-      rows.map((r) => r.session),
-    );
-    return rows
-      .map((r) => ({ ...r, taskTitle: titles.get(r.session.id) ?? null }))
-      .filter(
-        (r) =>
-          this.present(r.session) &&
-          r.host.status === 'active' &&
-          !r.host.internalRole &&
-          messagingHostEligible(r.host) &&
-          activeHostEngines(r.host.engines, engines).includes(
-            r.session.engine as 'codex' | 'claude' | 'grok' | 'kimi',
-          ),
-      );
   }
   async context(id: string | null, token: string | null) {
     const owner = ownerRuntimeFor(this.db);
