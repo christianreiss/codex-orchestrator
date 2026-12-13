@@ -158,7 +158,7 @@ returns `retryable: true`, `not_sent: true` and the `client_request_id` in its
 error details, with "Retry the identical acquire with client_request_id …" in
 the message. It is not `claim_outcome_unknown`: the refused attempt was never dispatched.
 `agent_list` answers the same refusals the same way, without a request ID;
-from cxx 0.9.254 `resource_claim_status` and `resource_claim_release` do so for
+from cxx 0.9.255 `resource_claim_status` and `resource_claim_release` do so for
 `503 native_attachment_unavailable`. For
 `communicator_unavailable` both carry the owner's validated outage fields
 (`cause`, `handshake_http_status`, `disconnected_since`, `last_attempt_at`,
@@ -403,7 +403,7 @@ these diagnostics bypasses a registration, claim or merge exclusion.
 
 The shared Codex, Claude, Grok and Kimi MCP client keeps retrying after a
 `503 native_attachment_unavailable` response from the private session broker on
-claim acquire, status or release. From cxx 0.9.254 the wait is bounded at 20
+claim acquire, status or release. From cxx 0.9.255 the wait is bounded at 20
 seconds (before: two minutes, which outlived the native client's 35-second
 tool-call timeout and showed as a silent hang). Acquire, status and release
 then return the typed not-sent error described under [Claims](#claims)

@@ -3998,7 +3998,7 @@ Applies equally to Codex, Claude, Grok and Kimi; native resume stays engine-spec
 
 ### Resource claim reconnect waiting
 
-The shared MCP client waits up to 20 seconds (cxx 0.9.254; before: two
+The shared MCP client waits up to 20 seconds (cxx 0.9.255; before: two
 minutes) for the broker's explicit pre-dispatch
 `503 native_attachment_unavailable` rejection of claim operations, retaining
 request IDs and respecting cancellation. An acquire, status or release still
