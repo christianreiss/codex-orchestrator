@@ -828,7 +828,7 @@ The inventory covers default model/provider, permission/plan defaults, skill and
 agent paths, telemetry/session-title/survey flags, providers/models and model
 overrides, model catalog refresh, thinking, loop control, token counting,
 task/background, subagent/swarm timeouts, MCP timeouts, identity, tool selection,
-read/image limits, database/search/watch, workspace trust requirement,
+read/image limits, database base/watch, workspace trust requirement,
 experimental flags, the two built-in service configurations, permission rules,
 remote declarations and lifecycle hooks. Separate native `tui.toml`, projects
 registry/trust records, private authentication and remote-runtime provisioning
@@ -889,6 +889,13 @@ secondary tuning fields (`max_context_size`, `max_input_size`, `max_output_size`
 `task.max_running_tasks` / `background.max_running_tasks`, which have no
 replacement. Other engines, literal map names, sibling settings and stored TOML
 body/hash snapshots are preserved. New input cannot reintroduce removed keys.
+
+Kimi 2.10 removed global full-text search: new input refuses
+`database.global_search`, `database.search`, `database.search_sync_session_cap`
+and `database.search_sync_debounce_ms` (the CLI ignores them with a warning);
+`database.base` stays valid. The refusal is not gated on the host version, so
+hosts below 2.10 cannot be given these keys either. Stored values stay visible in
+the editor for correction and are never written to the rendered `config.toml`.
 Internal environment-bound `cron` controls and `thinking.forced_effort` are not
 persistent user settings; the latter uses `KIMI_MODEL_THINKING_EFFORT`, while
 `thinking.effort` remains the user default. The `[hosts."<name>"]` section

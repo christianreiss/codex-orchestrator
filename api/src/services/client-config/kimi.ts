@@ -13,7 +13,7 @@ import {
   normalizeKimiEffort,
   normalizeKimiModel,
 } from '../kimi-models.js';
-import { kimiNativeOwnedPaths, migrateStoredKimiNativeSettings, normalizeKimiNativeSettings, renderKimiNativeToml } from '../kimi-native-settings.js';
+import { kimiNativeOwnedPaths, removedKimiSearchKeys, migrateStoredKimiNativeSettings, normalizeKimiNativeSettings, renderKimiNativeToml } from '../kimi-native-settings.js';
 import { asRecord } from './records.js';
 import type { EngineRenderer } from './renderer.js';
 
@@ -21,7 +21,7 @@ import type { EngineRenderer } from './renderer.js';
 
 export function normalizeKimiSettings(raw: unknown, stored = false): NormalizedSettings {
   const input = asRecord(raw);
-  const native = normalizeKimiNativeSettings(stored ? migrateStoredKimiNativeSettings(input.native_settings) : input.native_settings);
+  const native = normalizeKimiNativeSettings(stored ? migrateStoredKimiNativeSettings(input.native_settings) : input.native_settings, stored);
   const requestedModel = input.model ?? input.default_model ?? native?.default_model?.toString().replace(/^kimi-code\//, '');
   // A retired id heals to its successor (registry `upgradesFrom`).
   const model = normalizeKimiModel(requestedModel) ?? KIMI_DEFAULT_MODEL;
@@ -65,6 +65,11 @@ export function normalizeKimiSettings(raw: unknown, stored = false): NormalizedS
 export function kimiSettingsDocument(settings: NormalizedSettings, transportMcp = true): Record<string, unknown> {
   const document = structuredClone(settings.native_settings ?? {});
   const model = normalizeKimiModel(settings.model) ?? KIMI_DEFAULT_MODEL;
+  // Stored search keys stay visible in the settings but are never published.
+  const database = { ...asRecord(document.database) };
+  for (const key of removedKimiSearchKeys) delete database[key];
+  if (Object.keys(database).length) document.database = database;
+  else delete document.database;
   document.default_model = `kimi-code/${model}`;
   document.default_permission_mode = settings.permissionMode ?? 'manual';
   document.telemetry = false;

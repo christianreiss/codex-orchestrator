@@ -107,6 +107,28 @@ describe('Kimi native settings schema and retirements', () => {
   });
 });
 
+describe('Kimi 2.10 removed global search settings', () => {
+  const removed = { global_search: true, search: false, search_sync_session_cap: 100, search_sync_debounce_ms: 500 };
+  it.each(Object.entries(removed))('refuses database.%s for new input with the reason', (key, value) => {
+    const input = { database: { [key]: value } };
+    expect(() => normalizeKimiNativeSettings(input)).toThrow(new RegExp(`database\\.${key}: removed in Kimi 2\\.10.*ignored with a warning`));
+    expect(() => service.render({ native_settings: input }, 'kimi')).toThrow(/removed in Kimi 2\.10/);
+  });
+  it('still accepts database.base', () => {
+    expect(normalizeKimiNativeSettings({ database: { base: true } })).toEqual({ database: { base: true } });
+  });
+  it('keeps stored values visible but never renders them', () => {
+    const input = { database: { base: true, ...removed } };
+    const rendered = renderTomlForHost({ settings: { native_settings: input }, engine: 'kimi', host: null, baseUrl: null, apiKey: null });
+    expect(rendered.settings.native_settings).toEqual(input);
+    for (const key of Object.keys(removed)) expect(rendered.content).not.toContain(key);
+    expect(rendered.content).toContain('[database]');
+    expect(rendered.content).toContain('base = true');
+    const only = renderTomlForHost({ settings: { native_settings: { database: removed } }, engine: 'kimi', host: null, baseUrl: null, apiKey: null });
+    expect(only.content).not.toContain('database');
+  });
+});
+
 describe('Kimi native conditional capabilities', () => {
   const render = (version: string | null, native: unknown) => renderTomlForHost({ settings: { native_settings: native }, engine: 'kimi',
     host: { kimiClientVersion: version } as never, baseUrl: null, apiKey: null });
