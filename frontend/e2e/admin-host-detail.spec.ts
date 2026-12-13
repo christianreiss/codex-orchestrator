@@ -80,6 +80,27 @@ test('page order: problems first, then engines and access, Advanced collapsed, D
   await expect(page.getByRole('listitem').filter({ hasText: 'Grok is switched off fleet-wide' })).toBeVisible();
 });
 
+test('Needs attention reads engine readiness from the detail answer, not a compare with the fleet latest', async ({ page }) => {
+  const { host } = await fixture(page);
+  const ready = (cli: string) => ({ state: 'ready', reasons: [], cli_version: cli, cli_target: cli, wrapper_version: '0.9.40', wrapper_target: '0.9.40' });
+  // The detail answer carries readiness like the list (N-70). Claude is pinned to 2.3.4 while the
+  // fleet's latest is 2.9.9: readiness says ready, so no version line may appear for it.
+  await page.route('**/admin/hosts/1/detail', route => route.fulfill({ json: { status: 'ok', data: {
+    host: { ...host, claude_client_version_override: '2.3.4', claude_reasoning_effort_override: null, engine_readiness: {
+      codex: { ...ready('1.2.3'), state: 'attention', reasons: ['cli_outdated'], cli_target: '1.3.0' },
+      claude: ready('2.3.4'),
+      grok: { ...ready('1.0.50'), state: 'attention', reasons: ['wrapper_outdated'], wrapper_target: '0.9.50' },
+      kimi: { ...ready(''), state: 'inactive', reasons: ['not_assigned'] },
+    } },
+    overview: { versions: { client_version: '1.3.0', claude_version: '2.9.9', grok_version: '1.0.50', kimi_version: null } },
+  } } }));
+  await page.goto('/admin/hosts/1');
+  const attention = page.getByRole('list', { name: 'Problems on this host' });
+  await expect(attention.getByRole('listitem').filter({ hasText: 'Codex CLI is not at the target version' })).toBeVisible();
+  await expect(attention).not.toContainText('Claude is on');
+  await expect(attention).not.toContainText('the fleet is on');
+});
+
 test('Fix on a host without credentials produces the install command', async ({ page }) => {
   const { writes } = await fixture(page, false, true, false, false);
   await page.goto('/admin/hosts/1');

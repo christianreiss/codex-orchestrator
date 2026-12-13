@@ -157,6 +157,33 @@ describe('GET /admin/hosts', () => {
     });
     await local.close();
   });
+  it('sends the same engine readiness and Claude effort pin in the detail response as in the list', async () => {
+    const db = createDbFake();
+    for (const [name, version] of [
+      ['client_version_codex', '1.2.3'], ['client_version_claude', '1.0.0'], ['wrapper_version', '0.9.40'],
+    ]) seedVersion(db, name!, version!);
+    seedHost(db, {
+      id: 4, fqdn: 'detail.example.test', engines: 'codex,claude', secure: 1,
+      clientVersion: '1.2.0', claudeClientVersion: '1.0.0', wrapperVersion: '0.9.40', claudeWrapperVersion: '0.9.40',
+      authDigest: 'codex-auth', claudeAuthDigest: 'claude-auth', claudeReasoningEffortOverride: 'high',
+    });
+    const local = Fastify({ logger: false });
+    await local.register(cookie); await local.register(requestIdPlugin); await local.register(envelopePlugin);
+    local.decorate('requireAdmin', async () => undefined); local.decorate('resolveAdmin', async () => null);
+    await registerAdminOverviewRoutes(local, { db: db as never, env: { ...loadTestEnv(), ADMIN_WS_ENABLED: false }, keyring: testKeyring() });
+    try {
+      const list = (await local.inject({ method: 'GET', url: '/admin/hosts', headers: { accept: 'application/json' } })).json().data.hosts[0];
+      const response = await local.inject({ method: 'GET', url: '/admin/hosts/4/detail' });
+      expect(response.statusCode).toBe(200);
+      const host = response.json().data.host;
+      expect(host.claude_reasoning_effort_override).toBe('high');
+      expect(host.engine_readiness.codex).toMatchObject({ state: 'attention', reasons: ['cli_outdated'], cli_version: '1.2.0', cli_target: '1.2.3' });
+      expect(host.engine_readiness.claude).toMatchObject({ state: 'ready' });
+      expect(host.engine_readiness.grok).toMatchObject({ state: 'inactive', reasons: ['not_assigned'] });
+      expect(host.engine_readiness).toEqual(list.engine_readiness);
+    } finally { await local.close(); }
+  });
+
   it('returns independent Grok host metadata and release freshness in the detail response', async () => {
     const db = createDbFake();
     const fetchedAt = new Date().toISOString();

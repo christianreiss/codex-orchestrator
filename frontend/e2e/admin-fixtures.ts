@@ -811,6 +811,12 @@ export function fixture(pathname: string): Record<string, unknown> {
           claude_reasoning_effort_override: null,
           engines: "codex,claude",
           engines_list: ["codex", "claude"],
+          engine_readiness: {
+            codex: { state: "ready", reasons: [], cli_version: "1.0.0", cli_target: "1.0.0", wrapper_version: "2.4.0", wrapper_target: "2.4.0" },
+            claude: { state: "ready", reasons: [], cli_version: "2.0.0", cli_target: "2.0.0", wrapper_version: "2.4.0", wrapper_target: "2.4.0" },
+            grok: { state: "inactive", reasons: ["not_assigned"], cli_version: null, cli_target: null, wrapper_version: null, wrapper_target: null },
+            kimi: { state: "inactive", reasons: ["not_assigned"], cli_version: null, cli_target: null, wrapper_version: null, wrapper_target: null },
+          },
           auto_update_override: null,
           effective_auto_update_enabled: true,
           auto_update_label: "Current",

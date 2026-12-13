@@ -114,6 +114,9 @@ export interface HostsListResponse {
 
 /** `host` of `GET /admin/hosts/:id/detail`. */
 export interface HostDetailRow<Time = string> extends HostRowCommon<Time> {
+  /** Same rules and cached targets as the list row's `engine_readiness`. */
+  engine_readiness: Record<Engine, HostEngineReadiness>;
+  claude_reasoning_effort_override: string | null;
   agents_document_id_override: number | null;
   effective_auto_update_enabled: boolean;
   /** Always null. Kept until the announced removal (FE-09). */
