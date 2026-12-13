@@ -1,0 +1,7 @@
+"codex": true $HOME/.config/codex-orchestrator/cdx.json
+"claude": true $HOME/.config/codex-orchestrator/clx.json
+"grok": true $HOME/.config/codex-orchestrator/cgx.json
+"kimi": true $HOME/.config/codex-orchestrator/ckx.json
+"": false 
+"Codex": false 
+"other": false 
