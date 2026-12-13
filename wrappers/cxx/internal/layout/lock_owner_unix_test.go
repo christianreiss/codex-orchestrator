@@ -166,3 +166,23 @@ func TestLayoutLockTrustsTargetOwner(t *testing.T) {
 	pretendOwner(t, map[string]uint32{path: other, dir: other})
 	mustNotAcquire(t, target, "the target owner's held layout lock was ignored")
 }
+
+// The own file stays private even when its name links to a file others can
+// open, such as another target's shared lock file.
+func TestLayoutLockOwnFileMustBePrivate(t *testing.T) {
+	otherUID(t)
+	fixed := lockDirFixture(t)
+	target := filepath.Join(t.TempDir(), "cxx")
+	shared := filepath.Join(fixed, "elsewhere.lock")
+	if err := os.WriteFile(shared, nil, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(shared, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(shared, ownLockPathForTarget(target, os.Geteuid())); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(holdRaw(t, shared))
+	assertSameUserExcludes(t, target, fixed)
+}

@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -158,22 +159,28 @@ func targetOwner(target string) (uint32, bool) {
 	}
 }
 
-// privateLockDir is ~/.cxx/locks, when the home directory belongs to this
-// user: no other account can create anything there. It is made only when a
-// lock needs it.
+// privateLockDir is .cxx/locks in a home directory that belongs to this
+// user, so that no other account can create anything there: HOME, or else
+// the account's home (root may run with another user's HOME). It is made
+// only when a lock needs it.
 func privateLockDir() (string, bool) {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return "", false
+	homes := []string{os.Getenv("HOME")}
+	if u, err := user.Current(); err == nil {
+		homes = append(homes, u.HomeDir)
 	}
-	info, err := os.Stat(home)
-	if err != nil {
-		return "", false
+	for _, home := range homes {
+		if home == "" {
+			continue
+		}
+		info, err := os.Stat(home)
+		if err != nil {
+			continue
+		}
+		if uid, ok := lockFileOwner(info); ok && int64(uid) == int64(os.Geteuid()) {
+			return filepath.Join(home, ".cxx", "locks"), true
+		}
 	}
-	if uid, ok := lockFileOwner(info); !ok || int64(uid) != int64(os.Geteuid()) {
-		return "", false
-	}
-	return filepath.Join(home, ".cxx", "locks"), true
+	return "", false
 }
 
 // lockFileOwner reads a file's owner; a variable so tests can stand in for
@@ -199,13 +206,17 @@ func notOurs(spec lockFile, info os.FileInfo, cause error) error {
 	path := spec.path
 	if info != nil {
 		if uid, ok := lockFileOwner(info); ok && int64(uid) != int64(os.Geteuid()) {
-			if _, seen := warnedLockFiles.LoadOrStore(path, true); !seen && !spec.quiet {
-				fmt.Fprintf(os.Stderr, "cxx: not using layout lock %s: owned by uid %d\n", path, uid)
-			}
+			warnLockFile(spec, fmt.Sprintf("owned by uid %d", uid))
 			return fmt.Errorf("%w: %s owned by uid %d", errLockFileUnusable, path, uid)
 		}
 	}
 	return cause
+}
+
+func warnLockFile(spec lockFile, why string) {
+	if _, seen := warnedLockFiles.LoadOrStore(spec.path, true); !seen && !spec.quiet {
+		fmt.Fprintf(os.Stderr, "cxx: not using layout lock %s: %s\n", spec.path, why)
+	}
 }
 
 // acquireLockFile opens and flocks one lock file. It returns nil, nil when the
@@ -248,6 +259,13 @@ func acquireLockFile(ctx context.Context, spec lockFile, held []*os.File) (*os.F
 	if !info.Mode().IsRegular() || (spec.shared && info.Mode().Perm()&0o004 == 0) {
 		_ = f.Close()
 		return nil, notOurs(spec, info, fmt.Errorf("unsafe cxx layout lock %s", path))
+	}
+	if !spec.shared && info.Mode().Perm()&0o077 != 0 {
+		// A private file others can open (perhaps a link to a shared one)
+		// is skipped, never changed: the inode may be another lock's.
+		_ = f.Close()
+		warnLockFile(spec, fmt.Sprintf("mode %#o", info.Mode().Perm()))
+		return nil, fmt.Errorf("%w: %s is not private", errLockFileUnusable, path)
 	}
 	if uid, ok := lockFileOwner(info); ok && !spec.trusted(uid) {
 		_ = f.Close()
