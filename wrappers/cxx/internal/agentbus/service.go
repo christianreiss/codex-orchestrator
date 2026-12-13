@@ -20,6 +20,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/buildinfo"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	engines "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/homeowner"
 )
 
@@ -574,27 +575,19 @@ func runServiceProcess(stdout, stderr io.Writer, name string, args ...string) er
 
 func serviceConfigEnvironment() (map[string]string, error) {
 	environment := make(map[string]string, 4)
-	for _, item := range []struct {
-		key    string
-		engine string
-	}{
-		{key: "CDX_CONFIG_PATH", engine: config.EngineCodex},
-		{key: "CLX_CONFIG_PATH", engine: config.EngineClaude},
-		{key: "CGX_CONFIG_PATH", engine: config.EngineGrok},
-		{key: "CKX_CONFIG_PATH", engine: config.EngineKimi},
-	} {
-		path, err := config.DefaultPathForEngine(item.engine)
+	for _, d := range engines.All() {
+		path, err := config.DefaultPathForEngine(d.Name)
 		if err != nil {
 			return nil, err
 		}
 		path, err = filepath.Abs(path)
 		if err != nil {
-			return nil, fmt.Errorf("resolve %s: %w", item.key, err)
+			return nil, fmt.Errorf("resolve %s: %w", d.ConfigEnv, err)
 		}
 		if strings.ContainsAny(path, "\x00\r\n") {
-			return nil, fmt.Errorf("%s contains an invalid character", item.key)
+			return nil, fmt.Errorf("%s contains an invalid character", d.ConfigEnv)
 		}
-		environment[item.key] = path
+		environment[d.ConfigEnv] = path
 	}
 	// A detached service does not inherit the invoking shell. Pin the same
 	// credential store as the wrapper, including its default, so the service
