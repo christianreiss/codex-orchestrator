@@ -477,10 +477,18 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 	launchPool.Capable = pool.Capable
 	launchPool.SwitchModes = launchSwitchModes(headless, o.args)
 	pool, client.Pool, rt.Pool = launchPool, launchPool, launchPool
-	release, lease, leaseCode, err := accessonly.StartLease(ctx, "Kimi", cfg, client, pool, rt, o.args, headless)
+	release, lease, leaseCode, err := accessonly.StartLease(ctx, "Kimi", client, pool, rt)
 	defer release()
 	if lease == nil {
 		return leaseCode, err
+	}
+	// The lease supplies the comparison for the selected account. A return
+	// here runs the normal lease and private-home cleanup before dispatch.
+	if stop, code, err := quotaadvice.BeforeStart(ctx, cfg, lease.LaunchAdvice(), o.args, headless, false); stop {
+		return code, err
+	}
+	if err := rt.Initialize(ctx, lease); err != nil {
+		return 1, errors.New("Kimi leased credentials unavailable")
 	}
 	initial = leasedStartupAuth(initial, lease)
 	if err := rt.StartAuthBroker(ctx); err != nil {

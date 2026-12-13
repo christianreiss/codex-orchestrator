@@ -523,10 +523,18 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 		switcher.Adoption = &accountpool.AdoptionWatch{Pool: pool, Client: client, Logger: client.Logger}
 		switcher.Logger = client.Logger
 	}
-	release, lease, leaseCode, err := accessonly.StartLease(ctx, "Grok", cfg, client, pool, rt, o.args, headless)
+	release, lease, leaseCode, err := accessonly.StartLease(ctx, "Grok", client, pool, rt)
 	defer release()
 	if lease == nil {
 		return leaseCode, err
+	}
+	// The lease supplies the comparison for the selected account. A return
+	// here runs the normal lease and private-home cleanup before dispatch.
+	if stop, code, err := quotaadvice.BeforeStart(ctx, cfg, lease.LaunchAdvice(), o.args, headless, false); stop {
+		return code, err
+	}
+	if err := rt.Initialize(ctx, lease); err != nil {
+		return 1, errors.New("Grok leased credentials unavailable")
 	}
 	initial = leasedStartupAuth(initial, lease)
 	if err := rt.StartAuthBroker(ctx); err != nil {

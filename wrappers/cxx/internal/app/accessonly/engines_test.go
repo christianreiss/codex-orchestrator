@@ -305,14 +305,9 @@ func TestEnginesStartupAuth(t *testing.T) {
 	}
 }
 
-type fakeLeaseRuntime struct{ applied, initialized int }
+type fakeLeaseRuntime struct{ applied int }
 
 func (f *fakeLeaseRuntime) Apply(json.RawMessage, int64) error { f.applied++; return nil }
-func (f *fakeLeaseRuntime) Initialize(context.Context, ...*accountpool.LeaseResponse) error {
-	f.initialized++
-	return nil
-}
-func (f *fakeLeaseRuntime) StartAuthBroker(context.Context) error { return nil }
 
 func TestEnginesStartLease(t *testing.T) {
 	for _, e := range engines {
@@ -335,16 +330,16 @@ func TestEnginesStartLease(t *testing.T) {
 			label := e.core.Label()
 
 			pool.Capable = false
-			release, lease, code, err := accessonly.StartLease(context.Background(), label, &config.Config{}, client, pool, rt, nil, true)
+			release, lease, code, err := accessonly.StartLease(context.Background(), label, client, pool, rt)
 			release()
 			if lease != nil || code != 1 || err == nil || err.Error() != label+" account lease unavailable" {
 				t.Fatalf("lease without pool: %v %d %v", lease, code, err)
 			}
 
 			pool.Capable = true
-			release, lease, code, err = accessonly.StartLease(context.Background(), label, &config.Config{}, client, pool, rt, nil, true)
+			release, lease, code, err = accessonly.StartLease(context.Background(), label, client, pool, rt)
 			release()
-			if lease != nil || code != 1 || err == nil || !strings.Contains(sessions, `"engine":"`+e.name+`"`) || rt.applied != 0 || rt.initialized != 0 {
+			if lease != nil || code != 1 || err == nil || !strings.Contains(sessions, `"engine":"`+e.name+`"`) || rt.applied != 0 {
 				t.Fatalf("refused lease: %v %d %v body %s rt %+v", lease, code, err, sessions, rt)
 			}
 		})
