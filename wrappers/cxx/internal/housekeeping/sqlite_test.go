@@ -248,13 +248,17 @@ func TestCodexDesktopStateProtectsItsThreads(t *testing.T) {
 
 // A desktop-app automation may run into an existing thread (target_thread_id in
 // sqlite/codex.db); that thread stays, whatever its age. No real target was
-// seen yet, so the id is found in the value whatever its case or prefix. The
-// store is never written.
+// seen yet, so the id is found in the value whatever its case or prefix. A
+// store where cxx cannot read the targets (no automations table, or one
+// without target_thread_id) is a layout it does not know: nothing is deleted,
+// the run is skipped and does not fail. The store is never written.
 func TestCodexAutomationTargetThreadIsProtected(t *testing.T) {
 	for name, schema := range map[string]string{
 		"automations": `CREATE TABLE automations(id TEXT PRIMARY KEY,name TEXT NOT NULL,prompt TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'ACTIVE',kind TEXT NOT NULL DEFAULT 'cron',target_thread_id TEXT);
 			INSERT INTO automations VALUES('a1','daily','go','ACTIVE','heartbeat','` + idKeep + `'),('a2','paused','go','PAUSED','heartbeat','thread:` + strings.ToUpper(idChild) + `'),('a3','new chat','go','ACTIVE','cron',NULL)`,
-		"no automations yet": `CREATE TABLE inbox_items(id TEXT PRIMARY KEY,title TEXT)`,
+		"no target column": `CREATE TABLE automations(id TEXT PRIMARY KEY,name TEXT NOT NULL,prompt TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'ACTIVE',kind TEXT NOT NULL DEFAULT 'cron',thread TEXT);
+			INSERT INTO automations VALUES('a1','daily','go','ACTIVE','heartbeat','` + idKeep + `')`,
+		"no automations table": `CREATE TABLE inbox_items(id TEXT PRIMARY KEY,title TEXT)`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
@@ -268,17 +272,22 @@ func TestCodexAutomationTargetThreadIsProtected(t *testing.T) {
 			createDB(t, path, schema)
 			before, _ := os.ReadFile(path)
 			r, err := Run(context.Background(), opts(root, "codex", testServer()))
-			targets := name == "automations"
-			want := 3
-			if targets {
-				want = 1
-			}
-			if err != nil || r.Deleted != want {
+			if err != nil {
 				t.Fatalf("%+v %v", r, err)
 			}
-			exists(t, old, false)
-			exists(t, target, targets)
-			exists(t, paused, targets)
+			if name == "automations" {
+				if r.Deleted != 1 {
+					t.Fatalf("%+v", r)
+				}
+				exists(t, old, false)
+			} else {
+				if r.Deleted != 0 || r.Outcome != "skipped" || r.Reason != "unsupported_native_database" || !strings.Contains(r.Detail, "codex.db/automations") {
+					t.Fatalf("%+v", r)
+				}
+				exists(t, old, true)
+			}
+			exists(t, target, true)
+			exists(t, paused, true)
 			if after, _ := os.ReadFile(path); string(after) != string(before) {
 				t.Fatal("the desktop app's store was written to")
 			}
