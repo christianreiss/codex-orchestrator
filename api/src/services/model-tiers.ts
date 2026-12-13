@@ -7,7 +7,9 @@
  * deviations under `model_tier_overrides`. A `TierResolver` combines both: an
  * exact id or alias resolves to its placement; a Claude `[1m]` variant or a dated
  * snapshot to its base id; other unknown Codex and Claude ids (the CLI's bare
- * aliases, a new version) to their family. A family split by an override falls
+ * aliases, a new version) to their family. A model with no placement of its own
+ * that is newer than the placed members of its family takes their placement
+ * (see `inheritedPlacement`). A family split by an override falls
  * back to its newest member (the first registry entry). Grok and Kimi rank by
  * exact id only. The engine-maintenance prompt
  * (docs/prompts/engine-maintenance.md) owns keeping the registry current.
@@ -36,8 +38,49 @@ const isTier = (value: unknown): value is ModelTier => (MODEL_TIERS as readonly 
 const accepted = (engine: Engine): readonly ModelEntry[] => registryModels(engine).filter((entry) => entry.status !== 'retired');
 const FAMILY_ENGINES: readonly Engine[] = [ENGINE_CODEX, ENGINE_CLAUDE];
 
+/** A placement a model takes from older members of its family, and the member it came from. */
+export interface InheritedPlacement {
+  tier: ModelTier;
+  from: ModelEntry;
+}
+
+/**
+ * What a model with no placement of its own inherits (operator decision 2026-12-13). The family is
+ * the registry's `family` field (Codex and Claude only; Grok's and Kimi's families mix generations).
+ * Members are listed newest first, so "older" means later in the registry. The model inherits when
+ * at least one older member is placed (`explicit`: id -> tier) and all placed older members share
+ * one tier; the source is the newest of them. Mixed placements, or no placed older member (the
+ * model is the oldest or older than every placed one), leave the registry default. A model that is
+ * placed itself never inherits, so its own placement always wins.
+ */
+export function inheritedPlacement(engine: Engine, entry: ModelEntry, explicit: Readonly<Record<string, ModelTier>> | undefined): InheritedPlacement | null {
+  if (!FAMILY_ENGINES.includes(engine) || !explicit || explicit[entry.id] !== undefined) return null;
+  const members = accepted(engine).filter((member) => member.family === entry.family);
+  const older = members.slice(members.indexOf(entry) + 1).filter((member) => explicit[member.id] !== undefined);
+  const first = older[0];
+  if (!first || older.some((member) => explicit[member.id] !== explicit[first.id])) return null;
+  const tier = explicit[first.id]!;
+  return tier === entry.tier ? null : { tier, from: first };
+}
+
+/**
+ * Drops the placements that change nothing: a tier equal to the registry's, unless the model would
+ * inherit another tier without it (then it is the operator's pin back to the default and stays).
+ * Walks oldest to newest, so a pin is judged against the placements kept among older members.
+ * A placement that differs from the registry is always kept, even when it equals what the model
+ * would inherit: the operator made it, and it must not change when an older member is moved.
+ */
+function normalizePlacements(engine: Engine, submitted: Readonly<Record<string, ModelTier>>): Record<string, ModelTier> {
+  const kept: Record<string, ModelTier> = {};
+  for (const entry of [...accepted(engine)].reverse()) {
+    const tier = submitted[entry.id];
+    if (tier !== undefined && (tier !== entry.tier || inheritedPlacement(engine, entry, kept) !== null)) kept[entry.id] = tier;
+  }
+  return kept;
+}
+
 function createResolver(overrides: ModelTierOverrides): TierResolver {
-  const placed = (engine: Engine, entry: ModelEntry): ModelTier => overrides[engine]?.[entry.id] ?? entry.tier;
+  const placed = (engine: Engine, entry: ModelEntry): ModelTier => overrides[engine]?.[entry.id] ?? inheritedPlacement(engine, entry, overrides[engine])?.tier ?? entry.tier;
   const exact = {} as Record<Engine, Map<string, ModelTier>>;
   const family = {} as Record<Engine, Map<string, ModelTier>>;
   for (const engine of ENGINES) {
@@ -93,7 +136,7 @@ export const DEFAULT_TIER_RESOLVER: TierResolver = createResolver({});
 
 /**
  * Tolerant read of the stored placements: an unknown engine, a retired or unknown id, an invalid
- * tier or a placement equal to the registry default is dropped, so a registry update never breaks
+ * tier or a placement equal to the registry default (unless it pins a model against an inherited tier) is dropped, so a registry update never breaks
  * the guidance.
  */
 export function parseModelTierOverrides(raw: string | null | undefined): ModelTierOverrides {
@@ -108,19 +151,21 @@ export function parseModelTierOverrides(raw: string | null | undefined): ModelTi
   const out: ModelTierOverrides = {};
   for (const [engine, models] of Object.entries(value as Record<string, unknown>)) {
     if (!isEngine(engine) || !models || typeof models !== 'object' || Array.isArray(models)) continue;
+    const valid: Record<string, ModelTier> = {};
     for (const [id, tier] of Object.entries(models as Record<string, unknown>)) {
-      const entry = accepted(engine).find((candidate) => candidate.id === id);
-      if (!entry || !isTier(tier) || tier === entry.tier) continue;
-      (out[engine] ??= {})[id] = tier;
+      if (accepted(engine).some((candidate) => candidate.id === id) && isTier(tier)) valid[id] = tier;
     }
+    const kept = normalizePlacements(engine, valid);
+    if (Object.keys(kept).length > 0) out[engine] = kept;
   }
   return out;
 }
 
-/** Strict check of an admin write; placements equal to the registry default are dropped. */
+/** Strict check of an admin write; placements equal to the registry default are dropped, except a pin against an inherited tier. */
 export function validateModelTierOverrides(input: unknown): { overrides: ModelTierOverrides; errors: string[] } {
   const errors: string[] = [];
   const out: ModelTierOverrides = {};
+  const valid: Partial<Record<Engine, Record<string, ModelTier>>> = {};
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { overrides: out, errors: ['tiers must be an object of engine -> model id -> tier'] };
   for (const [engine, models] of Object.entries(input as Record<string, unknown>)) {
     if (!isEngine(engine)) { errors.push(`unknown engine ${engine}`); continue; }
@@ -129,8 +174,12 @@ export function validateModelTierOverrides(input: unknown): { overrides: ModelTi
       const entry = accepted(engine).find((candidate) => candidate.id === id);
       if (!entry) { errors.push(`${engine}/${id} is not a registered model`); continue; }
       if (!isTier(tier)) { errors.push(`${engine}/${id}: tier must be 1 to 5`); continue; }
-      if (tier !== entry.tier) (out[engine] ??= {})[id] = tier;
+      (valid[engine] ??= {})[id] = tier;
     }
+  }
+  for (const [engine, models] of Object.entries(valid) as [Engine, Record<string, ModelTier>][]) {
+    const kept = normalizePlacements(engine, models);
+    if (Object.keys(kept).length > 0) out[engine] = kept;
   }
   return { overrides: out, errors };
 }
@@ -167,20 +216,27 @@ export interface ModelTierCatalogEntry {
   family: string;
   status: ModelEntry['status'];
   default_tier: ModelTier;
+  /** Effective tier: the model's own placement, else the one it inherits, else the registry's. */
   tier: ModelTier;
+  /** The family member whose placement this model inherits; null when placed itself or not inheriting. */
+  inherited_from: { id: string; label: string } | null;
 }
 
 /** Every non-retired registry model with its default and effective tier, in canonical order. */
 export function modelTierCatalog(resolver: TierResolver): ModelTierCatalogEntry[] {
-  return ENGINES.flatMap((engine) => accepted(engine).map((entry) => ({
-    engine,
-    id: entry.id,
-    label: entry.label,
-    family: entry.family,
-    status: entry.status,
-    default_tier: entry.tier,
-    tier: resolver.overrides[engine]?.[entry.id] ?? entry.tier,
-  })));
+  return ENGINES.flatMap((engine) => accepted(engine).map((entry) => {
+    const inherited = inheritedPlacement(engine, entry, resolver.overrides[engine]);
+    return {
+      engine,
+      id: entry.id,
+      label: entry.label,
+      family: entry.family,
+      status: entry.status,
+      default_tier: entry.tier,
+      tier: resolver.overrides[engine]?.[entry.id] ?? inherited?.tier ?? entry.tier,
+      inherited_from: inherited ? { id: inherited.from.id, label: inherited.from.label } : null,
+    };
+  }));
 }
 
 /** Provider named in the session greeting; the engine is fixed per host section. */

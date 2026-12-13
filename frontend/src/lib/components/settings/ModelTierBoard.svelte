@@ -140,6 +140,8 @@
                     <span class="text-caption text-muted-foreground">{engineName(model)}</span>
                     {#if unsaved}
                       <span class="text-caption text-primary">· unsaved, was Tier {model.tier}</span>
+                    {:else if model.inherited_from}
+                      <span class="text-caption text-muted-foreground" data-testid="tier-inherited">· inherited from {model.inherited_from.label} (default Tier {model.default_tier})</span>
                     {:else if tier !== model.default_tier}
                       <span class="text-caption text-muted-foreground">· default Tier {model.default_tier}</span>
                     {/if}

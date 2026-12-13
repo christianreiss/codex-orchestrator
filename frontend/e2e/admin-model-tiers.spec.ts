@@ -12,12 +12,15 @@ const CATALOG = [
 ] as const;
 
 /** A stand-in for `/admin/model-tiers`: stores what the console posts, as the server does. */
-async function serve(page: Page, opts: { manage?: boolean; saved?: Record<string, Record<string, number>> } = {}) {
+async function serve(page: Page, opts: { manage?: boolean; saved?: Record<string, Record<string, number>>; inherited?: { id: string; tier: number; from: { id: string; label: string } } } = {}) {
   const posts: Record<string, Record<string, number>>[] = [];
   let placed: Record<string, Record<string, number>> = opts.saved ?? {};
   const view = () => ({
     levels: LEVELS,
-    models: CATALOG.map((m) => ({ ...m, tier: placed[m.engine]?.[m.id] ?? m.default_tier })),
+    models: CATALOG.map((m) => {
+      const inherits = opts.inherited?.id === m.id && placed[m.engine]?.[m.id] === undefined ? opts.inherited : undefined;
+      return { ...m, tier: placed[m.engine]?.[m.id] ?? inherits?.tier ?? m.default_tier, inherited_from: inherits?.from ?? null };
+    }),
     updated_at: Object.keys(placed).length ? '2026-11-26T10:00:00Z' : null,
   });
   await installFixtures(page, (path, body) => {
@@ -96,6 +99,21 @@ test('moves a model without dragging and resets it to the default', async ({ pag
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0]!.claude).toEqual({ 'claude-fable-5-2': 5, 'claude-opus-5-5': 4, 'claude-sonnet-5-5': 3 });
   await expect(page.getByRole('button', { name: 'Reset all to defaults' })).toBeDisabled();
+});
+
+test('shows a model that inherits its family placement, and sends it only once it moves', async ({ page }) => {
+  const posts = await serve(page, {
+    saved: { claude: { 'claude-sonnet-5-5': 4 } },
+    inherited: { id: 'claude-opus-5-5', tier: 3, from: { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' } },
+  });
+  await page.goto('/admin/settings?group=agents#model-tiers');
+  await expect(column(page, 3).getByText('Opus 5.5')).toBeVisible();
+  await expect(card(page, 'claude:claude-opus-5-5').getByTestId('tier-inherited')).toContainText('inherited from Sonnet 5.5 (default Tier 4)');
+
+  await card(page, 'claude:claude-sonnet-5-5').dragTo(column(page, 2));
+  await page.getByRole('button', { name: 'Save tiers' }).click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0]!.claude).toEqual({ 'claude-fable-5-2': 5, 'claude-sonnet-5-5': 2 });
 });
 
 test('is read-only without settings.manage and reflows at phone width', async ({ browser }) => {
