@@ -12,18 +12,11 @@ import (
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/buildinfo"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/selfcheck"
 )
 
 const selfCheckTimeout = 30 * time.Second
-
-// configPathEnv names the variable that selects an engine's signed config.
-var configPathEnv = map[string]string{
-	config.EngineCodex:  "CDX_CONFIG_PATH",
-	config.EngineClaude: "CLX_CONFIG_PATH",
-	config.EngineGrok:   "CGX_CONFIG_PATH",
-	config.EngineKimi:   "CKX_CONFIG_PATH",
-}
 
 // RefusedError means a release was not installed on purpose: the signed
 // configuration does not name it, or it cannot serve this host. The running
@@ -75,8 +68,9 @@ func runSelfCheck(ctx context.Context, path string, overrides map[string]string)
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(checkCtx, path, selfcheck.Command, "--json")
 	cmd.Env = os.Environ()
-	for engine, source := range overrides {
-		cmd.Env = append(cmd.Env, configPathEnv[engine]+"="+source)
+	for name, source := range overrides {
+		d, _ := engine.Lookup(name)
+		cmd.Env = append(cmd.Env, d.ConfigEnv+"="+source)
 	}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	runErr := cmd.Run()

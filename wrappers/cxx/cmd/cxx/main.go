@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/housekeeping"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/projectfiles"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/rtk"
@@ -89,10 +90,11 @@ func run(invokedAs string, args []string, stdout, stderr io.Writer) (code int) {
 	}
 	// Dispatch before configuring the communicator or reconciling native entries.
 	if len(args) > 0 && args[0] == "emergency" {
-		switch persona := personaForProgramName(invokedAs); persona {
-		case "common":
+		persona := personaForProgramName(invokedAs)
+		if persona == "common" {
 			return emergency.Run(args[1:], stdout, stderr)
-		case "codex", "claude", "grok", "kimi":
+		}
+		if _, ok := engine.Lookup(persona); ok {
 			return emergency.Run(append([]string{persona}, args[1:]...), stdout, stderr)
 		}
 	}
@@ -120,22 +122,18 @@ func run(invokedAs string, args []string, stdout, stderr io.Writer) (code int) {
 	if len(args) > 0 && (args[0] == "reboot" || args[0] == "watchdog") {
 		return runExplicit(args, stdout, stderr)
 	}
-	switch personaForProgramName(invokedAs) {
-	case "codex":
-		return runPersona("codex", args, stdout, stderr)
-	case "claude":
-		return runPersona("claude", args, stdout, stderr)
-	case "grok":
-		return runPersona("grok", args, stdout, stderr)
-	case "kimi":
-		return runPersona("kimi", args, stdout, stderr)
+	persona := personaForProgramName(invokedAs)
+	if _, ok := engine.Lookup(persona); ok {
+		return runPersona(persona, args, stdout, stderr)
+	}
+	switch persona {
 	case "common":
 		return runExplicit(args, stdout, stderr)
 	default:
 		// Update sanity checks execute a uniquely named temporary cxx artifact.
 		// Permit only explicit/global cxx grammar for such paths; never guess a
 		// persona from an arbitrary filename.
-		if len(args) > 0 && (args[0] == "codex" || args[0] == "claude" || args[0] == "grok" || args[0] == "kimi" || strings.HasPrefix(args[0], "-") || args[0] == "help") {
+		if len(args) > 0 && (isEngineName(args[0]) || strings.HasPrefix(args[0], "-") || args[0] == "help") {
 			return runExplicit(args, stdout, stderr)
 		}
 		fmt.Fprintf(stderr, "cxx: cannot select an engine from invocation name %q\n", invokedAs)
@@ -152,6 +150,9 @@ func runExplicit(args []string, stdout, stderr io.Writer) int {
 		printSelectorHelp(stderr)
 		return 2
 	}
+	if isEngineName(args[0]) {
+		return runPersona(args[0], args[1:], stdout, stderr)
+	}
 	switch args[0] {
 	case "project":
 		return projectfiles.Command(args[1:], "", stdout, stderr)
@@ -165,14 +166,6 @@ func runExplicit(args []string, stdout, stderr io.Writer) int {
 		return runNative(args[1:], stdout, stderr)
 	case "native-entry":
 		return runNativeEntry(args[1:], stdout, stderr)
-	case "codex":
-		return runPersona("codex", args[1:], stdout, stderr)
-	case "claude":
-		return runPersona("claude", args[1:], stdout, stderr)
-	case "grok":
-		return runPersona("grok", args[1:], stdout, stderr)
-	case "kimi":
-		return runPersona("kimi", args[1:], stdout, stderr)
 	case "grok-auth":
 		return grok.RunAuthAccessor(context.Background(), stdout, stderr)
 	case "cron":
@@ -303,7 +296,11 @@ func runHostSync(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	code := syncEngines(passthrough, stdout, stderr, codexapp.Run, claudeapp.Run, grokapp.Run, kimiapp.Run)
+	var runners []engineRunner
+	for _, name := range engine.Names() {
+		runners = append(runners, hostEngineOps[name].run)
+	}
+	code := syncEngines(passthrough, stdout, stderr, runners[0], runners[1], runners[2:]...)
 	if code == 0 {
 		if err := agentbus.ReconcileHostDaemon(stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, "host daemon:", err)
@@ -316,24 +313,17 @@ func runHostSync(args []string, stdout, stderr io.Writer) int {
 // uses and returns the worst exit code, so one broken engine cannot hide behind
 // a healthy one.
 func syncEngines(passthrough []string, stdout, stderr io.Writer, runCodex, runClaude engineRunner, extra ...engineRunner) int {
-	engines := []struct {
+	type engineRun struct {
 		name string
 		run  engineRunner
-	}{
-		{"codex", runCodex},
-		{"claude", runClaude},
 	}
-	if len(extra) > 0 {
-		engines = append(engines, struct {
-			name string
-			run  engineRunner
-		}{"grok", extra[0]})
-	}
-	if len(extra) > 1 {
-		engines = append(engines, struct {
-			name string
-			run  engineRunner
-		}{"kimi", extra[1]})
+	var engines []engineRun
+	names := engine.Names()
+	for i, runner := range append([]engineRunner{runCodex, runClaude}, extra...) {
+		if i == len(names) {
+			break
+		}
+		engines = append(engines, engineRun{names[i], runner})
 	}
 	worst := 0
 	found := false
@@ -374,9 +364,14 @@ func configPathFor(engine string) (string, error) {
 	return path, nil
 }
 
-func explicitConfigPath(engine string) bool {
-	name := map[string]string{"codex": "CDX_CONFIG_PATH", "claude": "CLX_CONFIG_PATH", "grok": "CGX_CONFIG_PATH", "kimi": "CKX_CONFIG_PATH"}[engine]
-	return strings.TrimSpace(os.Getenv(name)) != ""
+func explicitConfigPath(name string) bool {
+	d, ok := engine.Lookup(name)
+	return ok && strings.TrimSpace(os.Getenv(d.ConfigEnv)) != ""
+}
+
+func isEngineName(name string) bool {
+	_, ok := engine.Lookup(name)
+	return ok
 }
 
 // personaForProgramName recognizes the stable aliases and the versioned
@@ -385,20 +380,15 @@ func explicitConfigPath(engine string) bool {
 // names do not get an implicit engine.
 func personaForProgramName(name string) string {
 	name = normalizeProgramName(name)
-	switch {
-	case name == "cdx" || hasVersionedAlias(name, "cdx"):
-		return "codex"
-	case name == "clx" || hasVersionedAlias(name, "clx"):
-		return "claude"
-	case name == "ckx" || hasVersionedAlias(name, "ckx"):
-		return "kimi"
-	case name == "cgx" || hasVersionedAlias(name, "cgx"):
-		return "grok"
-	case name == "cxx":
+	if name == "cxx" {
 		return "common"
-	default:
-		return ""
 	}
+	for _, d := range engine.All() {
+		if name == d.Wrapper || hasVersionedAlias(name, d.Wrapper) {
+			return d.Name
+		}
+	}
+	return ""
 }
 
 func hasVersionedAlias(name, alias string) bool {
@@ -515,19 +505,12 @@ func runPersona(engine string, args []string, stdout, stderr io.Writer) int {
 		return housekeeping.Command(args[1:], engine, stdout, stderr)
 	}
 	return dispatchChoice(engine, args, stdout, stderr, func(e string, a []string, s *quotaadvice.Session) int {
-		switch e {
-		case config.EngineCodex:
-			return codexapp.RunWithChoice(a, stdout, stderr, s)
-		case config.EngineClaude:
-			return claudeapp.RunWithChoice(a, stdout, stderr, s)
-		case config.EngineGrok:
-			return grokapp.RunWithChoice(a, stdout, stderr, s)
-		case config.EngineKimi:
-			return kimiapp.RunWithChoice(a, stdout, stderr, s)
-		default:
+		ops, ok := hostEngineOps[e]
+		if !ok {
 			fmt.Fprintf(stderr, "cxx: unknown engine %q\n", e)
 			return 2
 		}
+		return ops.runWithChoice(a, stdout, stderr, s)
 	})
 }
 func dispatchChoice(engine string, args []string, stdout, stderr io.Writer, run func(string, []string, *quotaadvice.Session) int) int {
@@ -561,15 +544,9 @@ func dispatchChoice(engine string, args []string, stdout, stderr io.Writer, run 
 	return code
 }
 
-func personaPrefix(engine string) string {
-	switch engine {
-	case "claude":
-		return "clx"
-	case "grok":
-		return "cgx"
-	case "kimi":
-		return "ckx"
-	default:
-		return "cdx"
+func personaPrefix(name string) string {
+	if d, ok := engine.Lookup(name); ok {
+		return d.Wrapper
 	}
+	return "cdx"
 }

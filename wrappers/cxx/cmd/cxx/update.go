@@ -15,20 +15,11 @@ import (
 	"syscall"
 	"time"
 
-	claudeapp "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/claude"
-	codexapp "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/codex"
-	grokapp "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/grok"
-	kimiapp "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/kimi"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	hostcron "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/cron"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/grok"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/kimi"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/maintenance"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/operatorerror"
-	claudelifecycle "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/lifecycle"
-	codexlifecycle "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/lifecycle"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 	personaUpdate "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/update"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/selfupdate"
@@ -131,7 +122,7 @@ func updateHost(ctx context.Context, args []string, w io.Writer, caps ui.Caps, d
 		wrapperRow = ui.StartUpdateRow(w, caps, "cxx", Version)
 	}
 	var engines []engineUpdate
-	for _, name := range []string{"codex", "claude", "grok", "kimi"} {
+	for _, name := range engine.Names() {
 		path, err := deps.resolve(name)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -311,8 +302,9 @@ func protectHostUpdate(ctx context.Context, engines []engineUpdate, deps hostUpd
 	return nil
 }
 
-func nativeOverride(engine string) bool {
-	return strings.TrimSpace(os.Getenv(map[string]string{"codex": "CDX_CODEX_BIN", "claude": "CLX_CLAUDE_BIN", "grok": "CGX_GROK_BIN", "kimi": "CKX_KIMI_BIN"}[engine])) != ""
+func nativeOverride(name string) bool {
+	d, ok := engine.Lookup(name)
+	return ok && strings.TrimSpace(os.Getenv(d.BinEnv)) != ""
 }
 
 func updateClient(cfg *config.Config) (*orchestrator.Client, error) {
@@ -369,42 +361,20 @@ func defaultHostUpdateDeps() hostUpdateDeps {
 			return client.CronCheck(ctx, orchestrator.CronCheckRequest{Engine: cfg.Engine, ClientVersion: version, WrapperVersion: Version, Probe: true})
 		},
 		version: func(ctx context.Context, engine string) string {
-			probe, cancel := context.WithTimeout(ctx, 5*time.Second)
-			defer cancel()
-			switch engine {
-			case "codex":
-				return knownNativeVersion(codex.Version(probe))
-			case "claude":
-				return knownNativeVersion(claude.Version(probe))
-			case "grok":
-				path, err := grok.FindCLI()
-				if err != nil {
-					return ""
-				}
-				version, _ := grok.ProbeVersion(probe, path)
-				return version
-			case "kimi":
-				path, err := kimi.FindCLI()
-				if err != nil {
-					return ""
-				}
-				version, _ := kimi.ProbeVersion(probe, path)
-				return version
-			default:
+			ops, ok := hostEngineOps[engine]
+			if !ok {
 				return ""
 			}
+			probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			return ops.version(probe)
 		},
 		protect: func(ctx context.Context, cfg *config.Config) error {
-			switch cfg.Engine {
-			case "codex":
-				return codexapp.ProtectUpdateAuth(ctx, cfg, logger)
-			case "claude":
-				return claudeapp.ProtectUpdateAuth(ctx, cfg, logger)
-			case "grok", "kimi":
-				return nil // Access-only host projections.
-			default:
+			ops, ok := hostEngineOps[cfg.Engine]
+			if !ok {
 				return fmt.Errorf("unsupported engine %q", cfg.Engine)
 			}
+			return ops.protect(ctx, cfg, logger)
 		},
 		installWrapper: func(ctx context.Context, cfg *config.Config, artifact *orchestrator.CronWrapperBlock) (string, error) {
 			return selfupdate.Install(ctx, cfg, selfupdate.Offer{Version: artifact.TargetVersion, SHA256: artifact.SHA256}, Version, logger)
@@ -421,51 +391,18 @@ func defaultHostUpdateDeps() hostUpdateDeps {
 			return personaUpdate.ReExecAfterUpdateAs(exe, "", append([]string{"update"}, args...))
 		},
 		install: func(ctx context.Context, cfg *config.Config, target string, exact bool) error {
-			engine := cfg.Engine
-			switch engine {
-			case "codex":
-				return codex.EnsureCodexBackground(ctx, cfg, target, exact, logger)
-			case "claude":
-				return claude.EnsureClaudeBackground(ctx, target, exact, logger)
-			case "grok":
-				current := ""
-				if path, err := grok.FindCLI(); err == nil {
-					current, _ = grok.ProbeVersion(ctx, path)
-				}
-				if !exact && current != "" && current != target && !codex.SemverGT(target, current) {
-					return nil
-				}
-				_, err := grok.Install(ctx, target)
-				return err
-			case "kimi":
-				current := ""
-				if path, err := kimi.FindCLI(); err == nil {
-					current, _ = kimi.ProbeVersion(ctx, path)
-				}
-				if !exact && current != "" && !codex.SemverGT(target, current) {
-					return nil
-				}
-				_, err := kimi.Install(ctx, target)
-				return err
-			default:
-				return fmt.Errorf("unsupported engine %q", engine)
-			}
-		},
-		sync: func(ctx context.Context, cfg *config.Config) error {
-			switch cfg.Engine {
-			case "codex":
-				_, err := codexlifecycle.Run(ctx, codexlifecycle.Options{Config: cfg, SyncOnly: true, SkipBoot: true, Headless: true, Logger: logger, WrapperVersion: Version})
-				return err
-			case "claude":
-				_, err := claudelifecycle.Run(ctx, claudelifecycle.Options{Config: cfg, SyncOnly: true, SkipBoot: true, Headless: true, Logger: logger, WrapperVersion: Version})
-				return err
-			case "grok":
-				return grokapp.SyncForUpdate(ctx, cfg, logger)
-			case "kimi":
-				return kimiapp.SyncForUpdate(ctx, cfg, logger)
-			default:
+			ops, ok := hostEngineOps[cfg.Engine]
+			if !ok {
 				return fmt.Errorf("unsupported engine %q", cfg.Engine)
 			}
+			return ops.install(ctx, cfg, target, exact, logger)
+		},
+		sync: func(ctx context.Context, cfg *config.Config) error {
+			ops, ok := hostEngineOps[cfg.Engine]
+			if !ok {
+				return fmt.Errorf("unsupported engine %q", cfg.Engine)
+			}
+			return ops.sync(ctx, cfg, logger)
 		},
 		report: func(ctx context.Context, cfg *config.Config, version string) error {
 			client, err := updateClient(cfg)
@@ -485,18 +422,11 @@ func defaultHostUpdateDeps() hostUpdateDeps {
 }
 
 func guardUpdateHost(cfg *config.Config) error {
-	switch cfg.Engine {
-	case "codex":
-		return codex.GuardFQDN(cfg)
-	case "claude":
-		return claude.GuardFQDN(cfg)
-	case "grok":
-		return grok.GuardFQDN(cfg)
-	case "kimi":
-		return kimi.GuardFQDN(cfg)
-	default:
+	ops, ok := hostEngineOps[cfg.Engine]
+	if !ok {
 		return fmt.Errorf("unsupported engine %q", cfg.Engine)
 	}
+	return ops.guard(cfg)
 }
 
 func knownNativeVersion(version string) string {

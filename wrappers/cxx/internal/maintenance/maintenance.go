@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/buildinfo"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	engines "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/posix"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/sessionnotice"
@@ -159,7 +159,7 @@ func request(engine, configPath string, force bool) error {
 	if os.Getenv("CXX_BACKGROUND_MAINTENANCE") == "0" {
 		return nil
 	}
-	if engine != config.EngineCodex && engine != config.EngineClaude && engine != config.EngineGrok && engine != config.EngineKimi {
+	if _, ok := engines.Lookup(engine); !ok {
 		return errors.New("unknown maintenance engine")
 	}
 	exe, err := os.Executable()
@@ -290,14 +290,12 @@ func childEnv(engine, source string, env []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	// An engine without a descriptor keeps the historical Codex key.
 	key := "CDX_CONFIG_PATH"
-	if engine == config.EngineClaude {
-		key = "CLX_CONFIG_PATH"
-	} else if engine == config.EngineKimi {
-		key = "CKX_CONFIG_PATH"
-	} else if engine == config.EngineGrok {
-		key = "CGX_CONFIG_PATH"
+	if d, ok := engines.Lookup(engine); ok {
+		key = d.ConfigEnv
 	}
+	trim, absolute := pathVariables()
 	drop := map[string]bool{
 		key: true, "CXX_CRON_ENGINE_ONLY": true, "CXX_CRON_COORDINATED": true,
 		"CODEX_WRAPPER_RESTART_DEPTH": true, "CLAUDE_WRAPPER_RESTART_DEPTH": true,
@@ -312,11 +310,10 @@ func childEnv(engine, source string, env []string) ([]string, error) {
 			continue
 		}
 		// Match each resolver's whitespace semantics before changing directory.
-		switch name {
-		case "CDX_CONFIG_PATH", "CLX_CONFIG_PATH", "CGX_CONFIG_PATH", "CKX_CONFIG_PATH", "KIMI_CODE_HOME", "CKX_KIMI_BIN", "CODEX_HOME", "GROK_HOME", "CDX_CODEX_BIN", "CLX_CLAUDE_BIN", "CGX_GROK_BIN", "XDG_CONFIG_HOME":
+		if trim[name] {
 			value = strings.TrimSpace(value)
 		}
-		if value != "" && (name == "CDX_CONFIG_PATH" || name == "CLX_CONFIG_PATH" || name == "CGX_CONFIG_PATH" || name == "CKX_CONFIG_PATH" || name == "KIMI_CODE_HOME" || name == "CKX_KIMI_BIN" || name == "CODEX_HOME" || name == "GROK_HOME" || name == "XDG_CONFIG_HOME" || name == "HOME" || name == "CDX_CODEX_BIN" || name == "CLX_CLAUDE_BIN" || name == "CGX_GROK_BIN") {
+		if value != "" && absolute[name] {
 			value, err = filepath.Abs(value)
 			if err != nil {
 				return nil, err
@@ -325,6 +322,25 @@ func childEnv(engine, source string, env []string) ([]string, error) {
 		result = append(result, name+"="+value)
 	}
 	return append(result, key+"="+source), nil
+}
+
+// pathVariables names the variables the child resolves as paths: trimmed
+// like their resolvers, then made absolute because the child runs in the
+// state directory. HOME is made absolute but not trimmed. Claude's native
+// home is neither: the wrapper removes it from the CLI's environment.
+func pathVariables() (trim, absolute map[string]bool) {
+	trim = map[string]bool{"XDG_CONFIG_HOME": true}
+	for _, d := range engines.All() {
+		trim[d.ConfigEnv], trim[d.BinEnv] = true, true
+		if d.WrapperHome {
+			trim[d.HomeEnv] = true
+		}
+	}
+	absolute = map[string]bool{"HOME": true}
+	for name := range trim {
+		absolute[name] = true
+	}
+	return trim, absolute
 }
 
 func spawn(exe, dir string, env []string, due bool) error {
