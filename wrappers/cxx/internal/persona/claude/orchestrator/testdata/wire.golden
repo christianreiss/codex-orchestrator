@@ -1,0 +1,235 @@
+> POST /auth
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: clx/wrapper-v2
+>   X-Api-Key: sk-claude-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"command":"retrieve","digest":"d0","engine":"claude"}
+= auth retrieve without pool, first answer binds
+  value {"account_id":8,"status":"valid","digest":"d1","auth":{"claudeAiOauth":{"accessToken":"a"}},"verification_state":"verified"}
+  binding 8 ""
+
+> POST /auth
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: clx/wrapper-v2
+>   X-Api-Key: sk-claude-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"account_id":8,"auth":{"claudeAiOauth":{"accessToken":"a"}},"command":"store","engine":"claude"}
+= auth store without pool carries the binding
+  value {"account_id":8,"status":"valid","digest":"d1","auth":{"claudeAiOauth":{"accessToken":"a"}},"verification_state":"verified"}
+  binding 8 ""
+
+> POST /auth
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: clx/wrapper-v2
+>   X-Api-Key: sk-claude-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"account_id":8,"command":"retrieve","engine":"claude"}
+= auth retrieve fleet suspension
+  value {"status":"suspended","message":"engine disabled fleet-wide"}
+  binding 8 ""
+
+> POST /auth
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: clx/wrapper-v2
+>   X-Api-Key: sk-claude-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"account_id":8,"command":"retrieve","engine":"claude"}
+= auth retrieve host removal
+  value {"status":"disabled","message":"engine disabled for this host"}
+  binding 8 ""
+
+> POST /auth
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: clx/wrapper-v2
+>   X-Api-Key: sk-claude-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"account_id":8,"command":"retrieve","engine":"claude"}
+= auth retrieve insecure pending
+  value {"status":"insecure"}
+  binding 8 ""
+
+> POST /auth
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: clx/wrapper-v2
+>   X-Api-Key: sk-claude-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"account_id":8,"auth":{"claudeAiOauth":{}},"command":"store","engine":"claude"}
+= auth store nested error envelope
+  error "POST /auth -> 422: {\"error\":{\"code\":\"candidate_rejected_definitive\",\"scope\":\"Host\",\"message\":\"no\"}}"
+  status 422
+  code "candidate_rejected_definitive"
+  value null
+  binding 8 ""
+
+  operator HTTP 422: {"error":{"code":"candidate_rejected_definitive","scope":"Host","message":"no"}}
+
+> POST /sync/bootstrap
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: clx/wrapper-v2
+>   X-Api-Key: sk-claude-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"account_id":8,"engine":"claude","include_auth":true,"auth_digest":"d1","home":"/home/u","username":"u"}
+= bootstrap with auth and a loaded binding
+  value {"status":"ok","auth":{"account_id":8,"status":"valid","digest":"d1","auth":{"claudeAiOauth":{"accessToken":"a"}},"verification_state":"verified"}}
+  binding 8 ""
+
+> POST /sync/bootstrap
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: clx/wrapper-v2
+>   X-Api-Key: sk-claude-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"engine":"claude","include_auth":false,"home":"/home/u"}
+= bootstrap without auth
+  value {"status":"ok","auth":{"account_id":8,"status":"valid","digest":"d1","auth":{"claudeAiOauth":{"accessToken":"a"}},"verification_state":"verified"}}
+  binding 8 ""
+
+> POST /sync/bootstrap
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: clx/wrapper-v2
+>   X-Api-Key: sk-claude-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"account_id":8,"session_id":"live-session","engine":"claude","include_auth":true}
+= bootstrap with auth and a leased pool
+  value {"status":"ok","auth":{"account_id":8,"status":"valid","digest":"d1","auth":{"claudeAiOauth":{"accessToken":"a"}},"verification_state":"verified"}}
+  binding 8 ""
+
+> POST /cron/check
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: clx/wrapper-v2
+>   X-Api-Key: sk-claude-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"engine":"claude","client_version":"1.2.3","wrapper_version":"0.9.1","probe":true}
+= cron check
+  value {"action":"update","wrapper":{"action":"no_update","target_version":"","sha256":"","url":""},"client_version":"1.2.4"}
+  binding 8 ""
+
+> POST /cron/report
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: clx/wrapper-v2
+>   X-Api-Key: sk-claude-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"engine":"claude","client_version":"1.2.3","wrapper_version":"0.9.1"}
+= cron report
+  binding 8 ""
+
+> GET /skills?engine=claude
+>   Accept: application/json
+>   User-Agent: clx/wrapper-v2
+>   X-Api-Key: sk-claude-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+= skills
+  value [{"slug":"a","sha256":"x"}]
+  binding 8 ""
+
+> POST /sync/status
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: clx/wrapper-v2
+>   X-Api-Key: sk-claude-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"engine":"claude"}
+> POST /sync/status
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: clx/wrapper-v2
+>   X-Api-Key: sk-claude-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"engine":"claude"}
+= sync status retried after a server error
+  value {"status":"ok","data":{"x":1}}
+  binding 8 ""
+
+> POST /sync/status
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: clx/wrapper-v2
+>   X-Api-Key: sk-claude-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"engine":"claude"}
+> POST /sync/status
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: clx/wrapper-v2
+>   X-Api-Key: sk-claude-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"engine":"claude"}
+= sync status keeps failing
+  error "POST /sync/status -> 502: upstream"
+  status 502
+  code ""
+  value null
+  binding 8 ""
+
+> GET /missing
+>   Accept: application/json
+>   User-Agent: clx/wrapper-v2
+>   X-Api-Key: sk-claude-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+= get unknown path
+  error "GET /missing -> 404: {\"code\":\"not_found\"}"
+  status 404
+  code "not_found"
+  value null
+  binding 8 ""
+
+> GET /skills?engine=claude
+>   Accept: application/json
+>   User-Agent: clx/wrapper-v2
+>   X-Api-Key: sk-claude-golden
+>   X-Cxx-Api: 1
+>   X-Cxx-Unattended: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+= unattended skills
+  value [{"slug":"a","sha256":"x"}]
+  binding 8 ""
+
+= request outside the origin
+  error "refusing authenticated request outside orchestrator origin"
+  binding 8 ""
+

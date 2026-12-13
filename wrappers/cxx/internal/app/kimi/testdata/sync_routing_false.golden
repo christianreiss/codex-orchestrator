@@ -1,0 +1,16 @@
+sync 1: err=<nil> summary={Skills:{Checked:true Updated:false Failed:false} Config:{Checked:true Updated:true Failed:false} Sessions:<nil> Concurrent:false}
+sync 2: err=<nil> summary={Skills:{Checked:true Updated:false Failed:false} Config:{Checked:true Updated:false Failed:false} Sessions:<nil> Concurrent:false}
+> POST /sync/bootstrap {"engine":"kimi","include_auth":false,"home":"<home>/native"}
+> GET /skills?engine=kimi 
+> POST /host/users <user and host>
+> POST /sync/bootstrap {"engine":"kimi","include_auth":false,"home":"<home>/native"}
+> GET /skills?engine=kimi 
+> POST /host/users <user and host>
+native home:
+  AGENTS.md -rw-------
+    | # Fleet instructions
+  config.toml -rw-------
+    | 
+    | [models]
+    |   default = "m-1"
+    |   user_setting = "keep"

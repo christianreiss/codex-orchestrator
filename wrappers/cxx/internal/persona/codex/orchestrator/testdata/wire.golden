@@ -1,0 +1,295 @@
+> POST /sync/bootstrap
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"engine":"codex","include_auth":true,"auth_digest":"d0","home":"/home/u","username":"u","skills":{"a":"x"},"codex_skill_entries":true}
+= bootstrap with auth on an unbound scope
+  value {"status":"ok","auth":{"account_id":8,"status":"valid","digest":"d1","auth":{"tokens":{"access_token":"a"},"last_refresh":"2026-12-01T00:00:00Z"},"verification_state":"verified"},"kimi_skills":null}
+  binding 8 ""
+
+> POST /sync/bootstrap
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"engine":"codex","include_auth":false,"home":"/home/u"}
+= bootstrap without auth
+  value {"status":"ok","auth":{"account_id":8,"status":"valid","digest":"d1","auth":{"tokens":{"access_token":"a"},"last_refresh":"2026-12-01T00:00:00Z"},"verification_state":"verified"},"kimi_skills":null}
+  binding 8 ""
+
+> POST /auth
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"account_id":8,"command":"retrieve","digest":"d0","engine":"codex"}
+= auth retrieve loads the pool and carries the binding
+  value {"account_id":8,"status":"valid","digest":"d1","auth":{"tokens":{"access_token":"a"},"last_refresh":"2026-12-01T00:00:00Z"},"verification_state":"verified"}
+  binding 8 ""
+
+> POST /auth
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"account_id":8,"auth":{"tokens":{"access_token":"a"}},"command":"store","engine":"codex"}
+= auth store with the retrieved pool
+  value {"account_id":8,"status":"valid","digest":"d1","auth":{"tokens":{"access_token":"a"},"last_refresh":"2026-12-01T00:00:00Z"},"verification_state":"verified"}
+  binding 8 ""
+
+> POST /auth
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"account_id":8,"command":"retrieve","engine":"codex"}
+= auth retrieve fleet suspension
+  value {"status":"suspended","message":"engine disabled fleet-wide"}
+  binding 8 ""
+
+> POST /auth
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"account_id":8,"command":"retrieve","engine":"codex"}
+= auth retrieve host removal
+  value {"status":"disabled","message":"engine disabled for this host"}
+  binding 8 ""
+
+> POST /auth
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"account_id":8,"command":"retrieve","engine":"codex"}
+= auth retrieve insecure denied
+  value {"status":"insecure-denied"}
+  binding 8 ""
+
+> POST /auth
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"account_id":8,"auth":{"tokens":{}},"command":"store","engine":"codex"}
+= auth store nested error envelope
+  error "POST /auth -> 422: {\"error\":{\"code\":\"candidate_rejected_definitive\",\"scope\":\"Host\",\"message\":\"no\"}}"
+  status 422
+  code "candidate_rejected_definitive"
+  value null
+  binding 8 ""
+
+  operator HTTP 422: {"error":{"code":"candidate_rejected_definitive","scope":"Host","message":"no"}}
+
+> POST /cron/check
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"engine":"codex","client_version":"1.2.3","wrapper_version":"0.9.1","probe":true}
+= cron check
+  value {"action":"update","wrapper":{"action":"no_update","target_version":"","sha256":"","url":""},"client_version":"1.2.4"}
+  binding 8 ""
+
+> POST /cron/report
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"engine":"codex","client_version":"1.2.3","wrapper_version":"0.9.1"}
+= cron report
+  binding 8 ""
+
+> GET /host/lane
+>   Accept: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+= get lane
+  value "normal"
+  binding 8 ""
+
+> POST /host/lane
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"lane":"normal"}
+= set lane
+  binding 8 ""
+
+> POST /host/lane
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"lane":null}
+= clear lane
+  binding 8 ""
+
+> GET /skills?engine=codex
+>   Accept: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+= skills
+  value [{"slug":"a","sha256":"x"}]
+  binding 8 ""
+
+> GET /skills?engine=codex
+>   Accept: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Cxx-Unattended: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+= unattended skills
+  value [{"slug":"a","sha256":"x"}]
+  binding 8 ""
+
+> POST /sync/status
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"engine":"codex"}
+> POST /sync/status
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"engine":"codex"}
+= sync status retried after a server error
+  value {"status":"ok","data":{"x":1}}
+  binding 8 ""
+
+> POST /sync/status
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"engine":"codex"}
+> POST /sync/status
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"engine":"codex"}
+= sync status keeps failing
+  error "POST /sync/status -> 502: upstream"
+  status 502
+  code ""
+  value null
+  binding 8 ""
+
+> GET /envelope
+>   Accept: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+= envelope
+  value {"status":"ok","message":"m","data":{"n":1},"errors":{"e":"x"}}
+  binding 8 ""
+
+> GET /missing
+>   Accept: application/json
+>   User-Agent: cdx/wrapper-v2
+>   X-Api-Key: sk-codex-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+= get unknown path
+  error "GET /missing -> 404: {\"code\":\"not_found\"}"
+  status 404
+  code "not_found"
+  value null
+  binding 8 ""
+
+= request outside the origin
+  error "refusing authenticated request outside orchestrator origin"
+  binding 8 ""
+
+> POST /sync/bootstrap
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: cgx/wrapper-v2
+>   X-Api-Key: sk-grok-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"engine":"grok","include_auth":false,"home":"/home/u","skills":{"b":"y"}}
+= grok bootstrap without auth
+  value {"status":"ok","kimi_skills":null}
+  binding 8 ""
+
+> POST /auth
+>   Accept: application/json
+>   Content-Type: application/json
+>   User-Agent: cgx/wrapper-v2
+>   X-Api-Key: sk-grok-golden
+>   X-Cxx-Api: 1
+>   X-Wrapper-Platform: <platform>
+>   X-Wrapper-Version: dev
+>   body {"account_id":31,"command":"retrieve","engine":"grok"}
+= grok auth with its own pool
+  value {"account_id":31,"auth":{"access":"g"},"status":"valid","verification_state":"verified"}
+  binding 8 ""
+
+  grok binding 31 ""

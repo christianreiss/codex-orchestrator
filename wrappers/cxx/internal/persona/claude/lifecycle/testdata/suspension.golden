@@ -1,0 +1,61 @@
+drift cfg=plain answer=empty answered=false reason="" forced=false requested=[]
+drift cfg=plain answer=valid answered=true reason="" forced=false requested=[]
+drift cfg=plain answer=Outdated answered=true reason="" forced=false requested=[]
+drift cfg=plain answer=offline answered=false reason="" forced=false requested=[]
+drift cfg=plain answer=suspended answered=false reason="fleet engine switch turned off" forced=true requested=[claude]
+drift cfg=plain answer=disabled answered=false reason="engine removed from this host" forced=true requested=[claude]
+drift cfg=plain answer=same engines answered=true reason="" forced=false requested=[]
+drift cfg=plain answer=csv engines answered=true reason="host engine set changed (codex,claude)" forced=true requested=[claude]
+drift cfg=plain answer=fleet list answered=true reason="fleet engine switch changed" forced=true requested=[claude]
+drift cfg=plain answer=empty fleet list answered=true reason="" forced=false requested=[]
+drift cfg=suspended answer=empty answered=false reason="" forced=false requested=[]
+drift cfg=suspended answer=valid answered=true reason="fleet engine switch turned back on" forced=true requested=[claude]
+drift cfg=suspended answer=Outdated answered=true reason="fleet engine switch turned back on" forced=true requested=[claude]
+drift cfg=suspended answer=offline answered=false reason="" forced=false requested=[]
+drift cfg=suspended answer=suspended answered=false reason="" forced=false requested=[]
+drift cfg=suspended answer=disabled answered=false reason="engine removed from this host" forced=true requested=[claude]
+drift cfg=suspended answer=same engines answered=true reason="fleet engine switch turned back on" forced=true requested=[claude]
+drift cfg=suspended answer=csv engines answered=true reason="fleet engine switch turned back on" forced=true requested=[claude]
+drift cfg=suspended answer=fleet list answered=true reason="fleet engine switch turned back on" forced=true requested=[claude]
+drift cfg=suspended answer=empty fleet list answered=true reason="fleet engine switch turned back on" forced=true requested=[claude]
+drift cfg=peer answer=empty answered=false reason="" forced=false requested=[]
+drift cfg=peer answer=valid answered=true reason="" forced=false requested=[]
+drift cfg=peer answer=Outdated answered=true reason="" forced=false requested=[]
+drift cfg=peer answer=offline answered=false reason="" forced=false requested=[]
+drift cfg=peer answer=suspended answered=false reason="fleet engine switch turned off" forced=true requested=[claude]
+drift cfg=peer answer=disabled answered=false reason="engine removed from this host" forced=true requested=[claude]
+drift cfg=peer answer=same engines answered=true reason="host engine set changed (claude)" forced=true requested=[claude]
+drift cfg=peer answer=csv engines answered=true reason="" forced=false requested=[]
+drift cfg=peer answer=fleet list answered=true reason="host engine set changed (claude)" forced=true requested=[claude]
+drift cfg=peer answer=empty fleet list answered=true reason="host engine set changed (claude)" forced=true requested=[claude]
+drift nil: false false
+observe nothing recorded: record=<nil> observed=false err=<nil>
+  gate {Allowed:true Status:valid Reason: NeedsApprovalPoll:false LocalUsable:true} -> {Allowed:true Status:valid Reason: NeedsApprovalPoll:false LocalUsable:true}
+  gate {Allowed:true Status:offline Reason:api offline NeedsApprovalPoll:false LocalUsable:true} -> {Allowed:true Status:offline Reason:api offline NeedsApprovalPoll:false LocalUsable:true}
+  gate {Allowed:false Status:error Reason:boom NeedsApprovalPoll:true LocalUsable:false} -> {Allowed:false Status:error Reason:boom NeedsApprovalPoll:true LocalUsable:false}
+  gate {Allowed:true Status: Reason: NeedsApprovalPoll:false LocalUsable:true} -> {Allowed:true Status: Reason: NeedsApprovalPoll:false LocalUsable:true}
+  gate {Allowed:false Status:insecure Reason: NeedsApprovalPoll:true LocalUsable:false} -> {Allowed:false Status:insecure Reason: NeedsApprovalPoll:true LocalUsable:false}
+observe refusal recorded: record=<nil> observed=true err=<nil>
+  gate {Allowed:true Status:valid Reason: NeedsApprovalPoll:false LocalUsable:true} -> {Allowed:true Status:valid Reason: NeedsApprovalPoll:false LocalUsable:true}
+  gate {Allowed:true Status:offline Reason:api offline NeedsApprovalPoll:false LocalUsable:true} -> {Allowed:false Status:suspended Reason:Claude is disabled fleet-wide by the administrator. NeedsApprovalPoll:false LocalUsable:false}
+  gate {Allowed:false Status:error Reason:boom NeedsApprovalPoll:true LocalUsable:false} -> {Allowed:false Status:suspended Reason:Claude is disabled fleet-wide by the administrator. NeedsApprovalPoll:false LocalUsable:false}
+  gate {Allowed:true Status: Reason: NeedsApprovalPoll:false LocalUsable:true} -> {Allowed:false Status:suspended Reason:Claude is disabled fleet-wide by the administrator. NeedsApprovalPoll:false LocalUsable:false}
+  gate {Allowed:false Status:insecure Reason: NeedsApprovalPoll:true LocalUsable:false} -> {Allowed:false Status:insecure Reason: NeedsApprovalPoll:true LocalUsable:false}
+observe outage keeps it: record=<nil> observed=true err=<nil>
+  gate {Allowed:true Status:valid Reason: NeedsApprovalPoll:false LocalUsable:true} -> {Allowed:true Status:valid Reason: NeedsApprovalPoll:false LocalUsable:true}
+  gate {Allowed:true Status:offline Reason:api offline NeedsApprovalPoll:false LocalUsable:true} -> {Allowed:false Status:suspended Reason:Claude is disabled fleet-wide by the administrator. NeedsApprovalPoll:false LocalUsable:false}
+  gate {Allowed:false Status:error Reason:boom NeedsApprovalPoll:true LocalUsable:false} -> {Allowed:false Status:suspended Reason:Claude is disabled fleet-wide by the administrator. NeedsApprovalPoll:false LocalUsable:false}
+  gate {Allowed:true Status: Reason: NeedsApprovalPoll:false LocalUsable:true} -> {Allowed:false Status:suspended Reason:Claude is disabled fleet-wide by the administrator. NeedsApprovalPoll:false LocalUsable:false}
+  gate {Allowed:false Status:insecure Reason: NeedsApprovalPoll:true LocalUsable:false} -> {Allowed:false Status:insecure Reason: NeedsApprovalPoll:true LocalUsable:false}
+observe positive answer clears it: record=<nil> observed=false err=<nil>
+  gate {Allowed:true Status:valid Reason: NeedsApprovalPoll:false LocalUsable:true} -> {Allowed:true Status:valid Reason: NeedsApprovalPoll:false LocalUsable:true}
+  gate {Allowed:true Status:offline Reason:api offline NeedsApprovalPoll:false LocalUsable:true} -> {Allowed:true Status:offline Reason:api offline NeedsApprovalPoll:false LocalUsable:true}
+  gate {Allowed:false Status:error Reason:boom NeedsApprovalPoll:true LocalUsable:false} -> {Allowed:false Status:error Reason:boom NeedsApprovalPoll:true LocalUsable:false}
+  gate {Allowed:true Status: Reason: NeedsApprovalPoll:false LocalUsable:true} -> {Allowed:true Status: Reason: NeedsApprovalPoll:false LocalUsable:true}
+  gate {Allowed:false Status:insecure Reason: NeedsApprovalPoll:true LocalUsable:false} -> {Allowed:false Status:insecure Reason: NeedsApprovalPoll:true LocalUsable:false}
+gate signed suspension {Allowed:true Status:valid Reason: NeedsApprovalPoll:false LocalUsable:true} -> {Allowed:true Status:valid Reason: NeedsApprovalPoll:false LocalUsable:true}
+gate signed suspension {Allowed:true Status:offline Reason:api offline NeedsApprovalPoll:false LocalUsable:true} -> {Allowed:false Status:suspended Reason:Claude is disabled fleet-wide by the administrator. NeedsApprovalPoll:false LocalUsable:false}
+gate signed suspension {Allowed:false Status:error Reason:boom NeedsApprovalPoll:true LocalUsable:false} -> {Allowed:false Status:suspended Reason:Claude is disabled fleet-wide by the administrator. NeedsApprovalPoll:false LocalUsable:false}
+gate signed suspension {Allowed:true Status: Reason: NeedsApprovalPoll:false LocalUsable:true} -> {Allowed:false Status:suspended Reason:Claude is disabled fleet-wide by the administrator. NeedsApprovalPoll:false LocalUsable:false}
+gate signed suspension {Allowed:false Status:insecure Reason: NeedsApprovalPoll:true LocalUsable:false} -> {Allowed:false Status:insecure Reason: NeedsApprovalPoll:true LocalUsable:false}
+markers left: 0
