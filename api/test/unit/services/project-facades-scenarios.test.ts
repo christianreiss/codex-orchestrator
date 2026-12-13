@@ -148,6 +148,8 @@ const SCENARIOS: Scenario[] = [
   // The messages differ (`Project already exists` over MCP, `slug already exists` in
   // the console); the code is what callers branch on.
   { name: 'project: slug taken', ...create({ slug: 'demo' }), expected: { rejected: '(none)', status: 409, code: 'project_slug_taken' } },
+  { name: 'project: missing', host: (f) => f.host.updateProject('nope', { roster_markdown: 'x' }, HOST), console: (f) => f.projects.updateRoster('nope', { roster_markdown: 'x' }), pick: (r) => r, expected: { rejected: '(none)', status: 404, code: 'project_not_found' } },
+  { name: 'note: missing project', host: (f) => f.host.upsertNote('nope', null, { header: 'H', body: 'B' }, HOST), console: (f) => f.content.upsertNote('nope', null, { header: 'H', body: 'B' }), pick: (r) => r, expected: { rejected: '(none)', status: 404, code: 'project_not_found' } },
   { name: 'about: replaced', ...about({ purpose: ' x ', n: 2 }), expected: { accepted: { purpose: 'x', n: 2 } } },
   { name: 'about: string', ...about('text'), expected: invalid('about') },
   { name: 'roster: trimmed', ...roster('  # Team  '), expected: { accepted: '# Team' } },

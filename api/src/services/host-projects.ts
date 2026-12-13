@@ -520,7 +520,7 @@ export class HostProjectsService {
       payload: { slug },
       prepare: (ctx) => {
         const row = ctx.snapshot.table('coordProjects').get(project.id);
-        if (!row) throw new NotFoundError('Project not found');
+        if (!row) throw new NotFoundError('Project not found', 'project_not_found');
         if (touchesAbout) {
           const incoming = this.normalizeAbout(payload['about']) ?? {},
             about =
@@ -1061,7 +1061,7 @@ export class HostProjectsService {
   async requireProject(slug: string): Promise<ProjectRow> {
     const normalized = this.normalizeSlug(slug);
     const found = await this.findBySlug(normalized, true);
-    if (!found) throw new NotFoundError('Project not found');
+    if (!found) throw new NotFoundError('Project not found', 'project_not_found');
     return found;
   }
 
