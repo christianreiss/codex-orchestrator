@@ -13,8 +13,8 @@ import { AGENT_MESSAGING_TOOLS } from '../../../src/services/agent-messaging-too
 const agentbus = new URL('../../../../wrappers/cxx/internal/agentbus/', import.meta.url);
 const read = (file: string): string => readFileSync(new URL(file, agentbus), 'utf8');
 
-/** `tool("name", ...)` definitions: the core list in mcp.go plus the appended groups. */
-const TOOL_SOURCES = ['mcp.go', 'agent_chat.go', 'coordination.go'];
+/** `tool("name", ...)` definitions: the core list in mcp_catalog.go plus the appended groups. */
+const TOOL_SOURCES = ['mcp_catalog.go', 'agent_chat.go', 'coordination.go'];
 const defined = TOOL_SOURCES.flatMap((file) =>
   [...read(file).matchAll(/\btool\("([a-z0-9_]+)"/g)].map((match) => match[1]!),
 );

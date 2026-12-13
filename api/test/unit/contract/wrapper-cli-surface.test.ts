@@ -23,14 +23,15 @@ const RUN = /\bfunc runMode\(args \[\]string, stdout, stderr io\.Writer, native 
 /** Native and wrapper entries share runMode(); other switch blocks are helpers. */
 const DISPATCH = 'switch sub {';
 
-/** cgx resolves its subcommands while parsing argv, not in a run() switch. */
-const GROK_PARSE = /\bfunc parse\(args \[\]string\) \(options, error\) \{/;
+/** cgx and ckx resolve their subcommands while parsing argv, in the parser they share. */
+const ACCESS_ONLY_PARSE = /\bfunc Parse\(core ParseCore, args \[\]string\) \(Options, error\) \{/;
+const ACCESS_ONLY_MAIN = 'wrappers/cxx/internal/app/accessonly/parse.go';
 
 const WRAPPERS = [
   { name: 'cdx', main: 'wrappers/cxx/internal/app/codex/main.go', doc: 'docs/interface-cdx.md', fn: RUN, dispatch: DISPATCH },
   { name: 'clx', main: 'wrappers/cxx/internal/app/claude/main.go', doc: 'docs/interface-clx.md', fn: RUN, dispatch: DISPATCH },
-  { name: 'ckx', main: 'wrappers/cxx/internal/app/kimi/main.go', doc: 'docs/interface-ckx.md', fn: GROK_PARSE, dispatch: 'switch arg {' },
-  { name: 'cgx', main: 'wrappers/cxx/internal/app/grok/main.go', doc: 'docs/interface-cgx.md', fn: GROK_PARSE, dispatch: 'switch arg {' },
+  { name: 'ckx', main: ACCESS_ONLY_MAIN, doc: 'docs/interface-ckx.md', fn: ACCESS_ONLY_PARSE, dispatch: 'switch arg {' },
+  { name: 'cgx', main: ACCESS_ONLY_MAIN, doc: 'docs/interface-cgx.md', fn: ACCESS_ONLY_PARSE, dispatch: 'switch arg {' },
 ] as const;
 
 /**

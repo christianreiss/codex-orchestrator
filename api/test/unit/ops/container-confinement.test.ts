@@ -45,7 +45,7 @@ describe('container confinement', () => {
   });
 
   it('passes the probe model under a name no older .env carries a retired model in', () => {
-    const app = readFileSync(new URL('../../../../runner/app.py', import.meta.url), 'utf8');
+    const app = readFileSync(new URL('../../../../runner/codex.py', import.meta.url), 'utf8');
     const fallback = /getenv\("RUNNER_CODEX_PROBE_MODEL", "([^"]+)"\)/.exec(app)![1];
     expect(service('auth-runner').environment!.RUNNER_CODEX_PROBE_MODEL).toBe(
       `\${AUTH_RUNNER_CODEX_PROBE_MODEL:-${fallback}}`,

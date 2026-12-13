@@ -296,7 +296,9 @@ function collectRequestSites(): RequestSite[] {
 
 // --- what the runner accepts ------------------------------------------------
 
-const RUNNER_SOURCE = readFileSync(RUNNER_APP, 'utf8');
+/** Routes live in app.py; the draft request models moved beside the drafts in assist.py. */
+const RUNNER_ASSIST = resolve(HERE, '../../../../runner/assist.py');
+const RUNNER_SOURCE = [RUNNER_APP, RUNNER_ASSIST].map((file) => readFileSync(file, 'utf8')).join('\n');
 const POST_ROUTE = /@app\.post\(\s*"([^"]+)"\s*\)\s*\n(?:async\s+)?def\s+\w+\(([^)]*)\)/g;
 
 /** Runner path -> the pydantic model its handler validates the body against. */

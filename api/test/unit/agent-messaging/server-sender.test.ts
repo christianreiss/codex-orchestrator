@@ -37,7 +37,7 @@ describe("the server as the sender of a delivery", () => {
     const wrapper = readFileSync(
       resolve(
         import.meta.dirname,
-        "../../../../wrappers/cxx/internal/agentbus/receiver.go",
+        "../../../../wrappers/cxx/internal/agentbus/receiver_prompt.go",
       ),
       "utf8",
     );
