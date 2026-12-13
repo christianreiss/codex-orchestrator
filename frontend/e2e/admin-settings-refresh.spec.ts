@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { ownerStream } from './owner-stream';
-import { installFixtures } from './admin-fixtures';
+import { installFixtures, fixture as adminFixture, SECTION_FIXTURES } from './admin-fixtures';
 
 // The fleet pushes `settings.changed` often. A refresh of data that is already shown must not lock
 // switches or flash status text, or the page flickers with every event.
@@ -15,6 +15,7 @@ test('background refreshes never lock controls or flash status text', async ({ p
     if (path === '/admin/setup/status') return json({ setup_complete: true, critical_complete: true, checks: [], next_actions: [], wizard: { completed_at: 'x', dismissed_at: null } });
     if (path === '/admin/ws/info') return json({ enabled: true, url: new URL('/blink-ws', req.url()).href.replace(/^http/, 'ws') });
     await new Promise(r => setTimeout(r, 150)); // realistic latency
+    if (SECTION_FIXTURES.has(path)) return json(adminFixture(path));
     if (path === '/admin/agent-supervisor') return json({ enabled: true, effective: true, dependencies: [], states: [] });
     if (path === '/admin/agent-messaging/scopes/state') return json({ enabled: true });
     if (/auto-update|reverse-dns|insecure-approval|host-spawn|api-keys-in-chat|model-tier|subagent/.test(path)) return json({ status: 'ok', data: { enabled: true } });

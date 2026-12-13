@@ -1,4 +1,5 @@
 import { chooseOption } from "./select-option";
+import { fixture as adminFixture, SECTION_FIXTURES } from "./admin-fixtures";
 import { withServerFields } from "./agent-server-fields";
 import { ownerStream } from "./owner-stream";
 import { expect, test, type Page } from "@playwright/test";
@@ -49,7 +50,7 @@ async function fixtures(page: Page, manage = true) {
       if (state.denySendResponses > 0) { state.denySendResponses--; return json({ message: "Permission changed during retry" }, 403); }
       return json({ message_id: "message-fixture", status: state.sendStatus });
     }
-    return json({});
+    return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
   });
   return state;
 }

@@ -1,4 +1,5 @@
 import { ownerStream } from "./owner-stream";
+import { fixture as adminFixture, SECTION_FIXTURES } from "./admin-fixtures";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import type { AgentSessionRow } from "../src/lib/api/agentSessions";
@@ -54,13 +55,13 @@ async function fixtures(page: Page, options: { manage?: boolean; topology?: unkn
     if (path === "/admin/ws/info") return json({ enabled: true, url: new URL("/conversation-ws", request.url()).href.replace(/^http/, "ws") });
     if (path === "/admin/agent-sessions") return json({ enabled: true, generated_at: new Date().toISOString(), timings: { heartbeat_fresh_seconds: 45, relay_fresh_seconds: 60, working_fresh_seconds: 3600, retention_hours: 24 }, sessions: [state.row] });
     if (path.endsWith("/events")) return json({ events: state.events, next_cursor: state.events.length, deliveries: state.deliveries });
-    if (path === "/admin/topology") return json(options.topology ?? {});
+    if (path === "/admin/topology") return json({ ...adminFixture(path), ...(options.topology as object | undefined) });
     if (path.endsWith("/cancel")) { const reply = state.cancel ?? { status: 200, body: { status: "canceled", terminal_reason: "withdrawn", already_canceled: false } }; return json(reply.body, reply.status); }
     if (path.endsWith("/messages") || path.includes("/prompts/")) { const reply = state.send ?? { status: 200, body: { message_id: "m-new", status: "queued", delivery: delivery("queued") } }; return json(reply.body, reply.status); }
     if (path === `/admin/agent-sessions/${ID}/stop` && request.method() === "POST") return json({ status: "requested", request_id: "r-1" });
     if (path === `/admin/agent-sessions/${ID}/stop`) return json({ status: "exited" });
     if (path === `/admin/agent-sessions/${ID}/close`) return json({ message_id: "close-1", status: "queued" });
-    return json({});
+    return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
   });
   return state;
 }

@@ -1,4 +1,4 @@
-import { pick } from "./admin-fixtures";
+import { pick, fixture as adminFixture, SECTION_FIXTURES } from "./admin-fixtures";
 import { ownerStream } from "./owner-stream";
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -32,7 +32,7 @@ async function fixture(page: Page, shared: ReturnType<typeof state>, manage = tr
       } else if (shared.readFail === key) return json({ status: 'error', message: 'Read unavailable' }, 503);
       return json({ status: 'ok', data: shared.values[key] });
     }
-    return json({});
+    return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
   });
   return async () => { await expect.poll(() => Boolean(emit)).toBe(true); emit!(JSON.stringify({ type: 'settings.changed', payload: {}, ts: new Date().toISOString() })); };
 }
@@ -40,6 +40,8 @@ async function fixture(page: Page, shared: ReturnType<typeof state>, manage = tr
 const ANCHORS = SETTINGS_ANCHOR_IDS;
 const GROUPS = [['hosts', 'Hosts'], ['agents', 'Agents'], ['rollout', 'Rollout & tools'], ['retention', 'Retention']] as const;
 test('four tabs mount lazily, keep drafts, resolve every anchor to its tab and have no duplicate IDs', async ({ page }) => {
+  // One full page load per settings anchor: about 9 s alone, past 30 s beside a full parallel suite.
+  test.setTimeout(90_000);
   const shared = state(); await fixture(page, shared); await page.goto('/admin/settings');
   const tabs = page.getByRole('tablist', { name: 'Settings groups' });
   for (const [, label] of GROUPS) await expect(tabs.getByRole('tab', { name: label, exact: true })).toBeVisible();

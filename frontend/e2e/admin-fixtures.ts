@@ -238,6 +238,10 @@ export function fixture(pathname: string): Record<string, unknown> {
       catalog: [],
     };
     case "/admin/connectors/connections": return { connections: [] };
+    case "/admin/model-tiers": return { levels: [], models: [], updated_at: null };
+    case "/admin/speech-input": return {
+      engines: Object.fromEntries(["codex", "claude", "grok", "kimi"].map((engine) => [engine, { enabled: true, global: true, override: null, supported: engine !== "kimi" }])),
+    };
     case "/admin/server-retention": return {
       policy:{audit_days:14,history_hours:24,quota_days:7,armed:true}, revision:"retention-fixture-v1", observed_at:"2026-10-24T20:00:00Z",run:null,obligations:[],
       limits:{audit_days:[1,3650],history_hours:[1,87600],quota_days:[1,3650]},
@@ -910,6 +914,8 @@ export function fixture(pathname: string): Record<string, unknown> {
           },
         ],
       };
+    // Decoded bodies are read per conversation; a spec that shows them stubs this route itself.
+    case "/admin/agent-messaging/messages/read": return { messages: [] };
     case "/admin/agent-messaging/messages":
       return {
         messages: [
@@ -951,6 +957,24 @@ export function fixture(pathname: string): Record<string, unknown> {
  * auto-updating preview from a frozen one.
  */
 export type FixtureOverride = (pathname: string, body: unknown) => Record<string, unknown> | undefined;
+
+/**
+ * Sections a page shows beside the one a spec stubs by hand. A section that throws on a malformed
+ * answer takes its page down (from SvelteKit 3 on, the error page replaces it), so a hand-written
+ * route that answers `{}` for everything else serves these from `fixture()` instead.
+ */
+export const SECTION_FIXTURES: ReadonlySet<string> = new Set([
+  "/admin/topology",
+  "/admin/model-tiers",
+  "/admin/speech-input",
+  "/admin/server-retention",
+  "/admin/communicator/api-version",
+  "/admin/host-daemons",
+  "/admin/model-defaults/codex",
+  "/admin/model-defaults/claude",
+  "/admin/model-defaults/grok",
+  "/admin/model-defaults/kimi",
+]);
 
 export async function installFixtures(page: Page, override?: FixtureOverride): Promise<void> {
   await page.route("**/admin/**", async (route) => {

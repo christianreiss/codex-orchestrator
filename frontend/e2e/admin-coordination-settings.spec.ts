@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { fixture as adminFixture, SECTION_FIXTURES } from './admin-fixtures';
 import AxeBuilder from '@axe-core/playwright';
 
 type State = { enabled: boolean; writes: boolean[]; fail: 'none' | 'rejected' | 'persisted'; readFails: boolean; hold?: Promise<void> };
@@ -22,7 +23,7 @@ async function fixture(page: Page, state: State, manage = true, read = true) {
       return json({ enabled: state.enabled, protocol: 1, shell_enforcement: false });
     }
     if (path === '/admin/overview') return json({ inactivity_window_days: 30 });
-    return json({});
+    return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
   });
 }
 function state(): State { return { enabled: false, writes: [], fail: 'none', readFails: false }; }
@@ -152,7 +153,7 @@ test('the switch keeps keyboard focus after a confirmed save', async ({ page }) 
     if (path === '/admin/setup/status') return json({ setup_complete: true, critical_complete: true, checks: [], next_actions: [], wizard: { completed_at: '2026-10-21T08:00:00Z', dismissed_at: null } });
     if (path === '/admin/ws/info') return json({ enabled: false });
     if (path === '/admin/agent-messaging/scopes/state') { if (req.method() === 'POST') shared.enabled = req.postDataJSON().enabled; return json({ enabled: shared.enabled }); }
-    return json({});
+    return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
   });
   await page.goto('/admin/settings#agent-coordination');
   const toggle = page.locator('#agent-coordination').getByRole('switch', { name: 'Enable agent coordination' });

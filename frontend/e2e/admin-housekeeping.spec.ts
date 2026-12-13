@@ -1,4 +1,4 @@
-import { pick } from "./admin-fixtures";
+import { pick, fixture as adminFixture, SECTION_FIXTURES } from "./admin-fixtures";
 import { ownerStream } from "./owner-stream";
 import { expect, test, type Page } from '@playwright/test';
 const rule = { enabled: true, retention_days: 30, max_bytes: 5 * 1024 ** 3, min_age_days: 7 };
@@ -23,7 +23,7 @@ async function fixture(page: Page, manage = true) {
     if (path === '/admin/authorization') return json({ mode: 'compatible', updated_at: null, would_deny: [] });
     if (['auto-update', 'reverse-dns', 'api-keys-in-chat', 'insecure-approval'].includes(path.split('/').pop()!)) return json({ enabled: false });
     if (path === '/admin/overview') return json({ inactivity_window_days: 30 });
-    return json({});
+    return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
   });
   return { policies, writes, update: async () => { await expect.poll(() => !!emit).toBe(true); emit!(JSON.stringify({ type: 'settings.changed', payload: {}, ts: new Date().toISOString() })); } };
 }

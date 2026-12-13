@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { fixture as adminFixture, SECTION_FIXTURES } from './admin-fixtures';
 
 type Posts = Array<{ path: string; body: unknown }>;
 
@@ -38,7 +39,7 @@ async function fixture(page: Page, opts: { manage?: boolean; failHalt?: boolean;
       return json(rollout());
     }
     if (path === '/admin/communicator/api-version') return json({ api_version: 1, min_api: 1, default_min_api: 1, override_min_api: null, override_updated_at: null, clients: { hosts: { observed: 0, below_min: 0, below_current: 0, at_current: 0, unreported: 0 }, communicators: { observed: 0, below_min: 0, below_current: 0, at_current: 0, unreported: 0 } } });
-    return json({});
+    return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
   });
   return { state, posts };
 }
