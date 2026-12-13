@@ -27,7 +27,7 @@
   {#if !credit || !bar}
     <span class="text-body-sm text-muted-foreground">No monthly credit</span>
   {:else}
-    <InfoTip class="w-full">
+    <InfoTip class="w-full" label={`Monthly credit of ${keyName}: ${figure} ${bar.label}`}>
       <span class="grid w-full gap-0.5">
         <span class="sr-only">Monthly credit of {keyName}:</span>
         <span class="relative h-5 min-w-0 overflow-hidden rounded bg-muted-foreground/15">

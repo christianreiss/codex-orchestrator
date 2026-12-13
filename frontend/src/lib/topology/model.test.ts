@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import type { Topology, TopologyAgent, TopologyCommunicator } from "../api/topology";
 
 const modelModule: string = "./model.ts";
-const { trackGhosts, emptyGhostState, graphModel, matchesQuery, nodeState, communicatorLabel, summarize, actionReason, ageLabel, GHOST_TTL_MS } =
+const { trackGhosts, emptyGhostState, graphModel, matchesQuery, nodeState, communicatorLabel, summarize, actionReason, ageLabel, truncate, GHOST_TTL_MS } =
   (await import(modelModule)) as typeof import("./model");
 
 const comm = (id: string, overrides: Partial<TopologyCommunicator> = {}): TopologyCommunicator => ({
@@ -128,4 +128,31 @@ it("filtered and collapsed branches retain evidence-based parentage", () => {
   assert.equal(filterGraph(model, filters, new Set(["c"])).agents.length, 0);
   assert.equal(filterGraph(model, { ...filters, host: "99" }, new Set()).agents.length, 0);
   assert.equal(filterGraph(model, filters, new Set()).agents[0].node.association.parent_id, "c");
+});
+
+describe("truncate", () => {
+  // The node's accessible name starts with the full name, so the visible cut must
+  // be a prefix of it (WCAG 2.5.3): no half character, no space before the ellipsis.
+  it("leaves a name that fits", () => {
+    assert.equal(truncate("build-agent", 18), "build-agent");
+  });
+
+  it("cuts a long name to max characters with an ellipsis", () => {
+    assert.equal(truncate("abcdefghijklmnopqrstuvwxyz", 18), "abcdefghijklmnopq…");
+  });
+
+  it("never splits an emoji into half a character", () => {
+    const cut = truncate("abcdefghijklmnop\u{1F680}xyz", 18);
+    assert.equal(cut, "abcdefghijklmnop\u{1F680}…");
+    assert.ok(cut.isWellFormed());
+  });
+
+  it("counts an emoji as one character", () => {
+    const name = "agent-\u{1F680}\u{1F680}\u{1F680}\u{1F680}\u{1F680}\u{1F680}\u{1F680}";
+    assert.equal(truncate(name, 18), name);
+  });
+
+  it("drops a space left before the ellipsis", () => {
+    assert.equal(truncate("abcdefghijklmnop qrs", 18), "abcdefghijklmnop…");
+  });
 });

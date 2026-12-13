@@ -132,13 +132,15 @@ describe("provider key model", () => {
     assert.equal(bar.percentLeft, 72);
     assert.equal(bar.tone, "primary");
     assert.equal(bar.state, "");
-    assert.match(bar.label, /estimate by this server/);
+    // The accessible value repeats the visible line word for word, then says whose figure it is.
+    assert.equal(bar.label, "$143 of $200 left · resets 12 Dec (00:00 UTC), an estimate by this server");
     assert.equal(creditBar({ ...base, spent_cents: 19_000, remaining_cents: 1_000 }).tone, "warning");
     const refused = creditBar({ ...base, exhausted: true, provider_refused_at: "2026-12-01T00:00:00Z" });
     assert.equal(refused.percentLeft, 0);
     assert.equal(refused.tone, "destructive");
     assert.equal(refused.state, "Used up (refused by provider)");
     assert.equal(refused.text, "$0 of $200 left · resets 12 Dec");
+    assert.equal(refused.label, "Used up (refused by provider) · $0 of $200 left · resets 12 Dec (00:00 UTC), an estimate by this server");
   });
 
   it("explains the estimate at a refusal, the renewal check and a seen renewal", () => {

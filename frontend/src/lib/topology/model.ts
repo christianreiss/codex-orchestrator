@@ -132,8 +132,17 @@ export function ageLabel(seconds: number | null): string {
   return `${Math.round(minutes / 60)} h ago`;
 }
 
-/** A canvas label cut to `max` characters, ending in an ellipsis when cut. */
-export const truncate = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/**
+ * A canvas label cut to `max` characters, ending in an ellipsis when cut. It counts what a
+ * reader sees as one character (an emoji is one), never leaves half of one, and drops a space
+ * before the ellipsis, so the visible text stays a prefix of the node's accessible name.
+ */
+export function truncate(text: string, max: number): string {
+  const parts = Array.from(graphemes.segment(text), (part) => part.segment);
+  return parts.length > max ? `${parts.slice(0, max - 1).join("").trimEnd()}…` : text;
+}
 
 /** A node on the canvas: live, or lingering after it left. */
 export interface GraphItem<T extends AnyNode = AnyNode> {
