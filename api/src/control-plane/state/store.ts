@@ -21,6 +21,8 @@ import {
 } from './catalog.js';
 import { assertOwnerStateLimits, DEFAULT_OWNER_STATE_LIMITS, type OwnerStateLimits } from './limits.js';
 import { sha256Hex } from '../../security/hash.js';
+import { OverlayMap } from './overlay-map.js';
+import { IndexBucket } from './index-bucket.js';
 export interface StateMetadataUsage {
   readonly rows: number;
   readonly metadataBytes: number;
@@ -33,7 +35,7 @@ function metadataSize(value: unknown): number {
 }
 /** A draft's composed table views, handed to its snapshot so they are not rebuilt from rows. */
 const derivedSeedViews = new WeakMap<object, ReadonlyMap<OwnedTableName, EntityView<OwnedTableName>>>();
-const entityRows = new WeakMap<object, ReadonlyMap<string, RecordRow>>();
+const entityRows = new WeakMap<object, OverlayMap<RecordRow>>();
 const rowSizes = new WeakMap<object, number>();
 /** Row order. A projected row gets the next ordinal when it enters a table (built in seed order,
  * or appended by a draft) and keeps its predecessor's when it replaces a row in place, so in every
@@ -62,10 +64,14 @@ function revision(value: StateRevision): StateRevision {
 type RecordRow = Record<string, unknown>;
 type Key = string | number | bigint | readonly (string | number | bigint)[];
 function keyOf(value: Key): string {
-  // Fast paths produce exactly what the general form produces for a scalar key;
-  // every get() encodes its key, so the replacer call per lookup added up.
+  // Fast paths produce exactly what the general form produces for a scalar key, or a one-field
+  // row key; every get() and every staged row encodes its key, so the replacer call added up.
   if (typeof value === 'string') return `[${JSON.stringify(value)}]`;
   if (typeof value === 'number' && Number.isFinite(value)) return `[${JSON.stringify(value)}]`;
+  if (Array.isArray(value) && value.length === 1) {
+    const only: unknown = value[0];
+    if (typeof only === 'string' || (typeof only === 'number' && Number.isFinite(only))) return `[${JSON.stringify(only)}]`;
+  }
   return JSON.stringify(Array.isArray(value) ? value : [value], (_, x: unknown) =>
     typeof x === 'bigint' ? { bigint: x.toString() } : x,
   );
@@ -276,19 +282,20 @@ type RowChange<K extends OwnedTableName> = readonly [
   row: StateRow<K> | undefined,
 ];
 interface ViewState<K extends OwnedTableName> {
-  readonly rows: ReadonlyMap<string, StateRow<K>>;
+  readonly rows: OverlayMap<StateRow<K>>;
   readonly rowBytes: number;
-  readonly indexes: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>;
+  readonly indexes: ReadonlyMap<string, OverlayMap<IndexBucket>>;
 }
 
 /** A typed row collection, not a SQL query interpreter. Every lookup is owned RAM. */
 export class EntityView<K extends OwnedTableName> {
   readonly metadataBytes: number;
-  readonly #rows: ReadonlyMap<string, StateRow<K>>;
+  /** Shares its base with the views derived from it (`OverlayMap`). */
+  readonly #rows: OverlayMap<StateRow<K>>;
   /** Sum of the measured row sizes; metadataBytes adds the JSON array framing. */
   readonly #rowBytes: number;
   /** field → scalar value → keys, each bucket in row order. */
-  readonly #indexes: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>;
+  readonly #indexes: ReadonlyMap<string, OverlayMap<IndexBucket>>;
   constructor(
     readonly name: K,
     rows: Iterable<StateRow<K> | Row<K>>,
@@ -299,7 +306,7 @@ export class EntityView<K extends OwnedTableName> {
     this.#rows = state.rows;
     this.#rowBytes = state.rowBytes;
     this.#indexes = state.indexes;
-    entityRows.set(this, state.rows as ReadonlyMap<string, RecordRow>);
+    entityRows.set(this, state.rows as unknown as OverlayMap<RecordRow>);
     this.metadataBytes = 2 + Math.max(0, state.rows.size - 1) + state.rowBytes;
     Object.freeze(this);
   }
@@ -316,7 +323,7 @@ export class EntityView<K extends OwnedTableName> {
       rowBytes += size;
       stored.set(key, row);
     }
-    const indexes = new Map<string, ReadonlyMap<string, readonly string[]>>();
+    const indexes = new Map<string, OverlayMap<IndexBucket>>();
     for (const field of stateIndexFields(this.name)) {
       const index = new Map<string, string[]>();
       for (const [key, row] of stored) {
@@ -325,43 +332,46 @@ export class EntityView<K extends OwnedTableName> {
         if (keys) keys.push(key);
         else index.set(value, [key]);
       }
-      indexes.set(field, index);
+      indexes.set(field, OverlayMap.of(new Map([...index].map(([value, keys]) => [value, IndexBucket.of(keys)]))));
     }
-    return { rows: stored, rowBytes, indexes };
+    return { rows: OverlayMap.of(stored), rowBytes, indexes };
   }
-  /** The base table after a draft's writes, without revisiting unchanged rows: the row map is
-   * copied by reference, changed keys are applied, and only the index buckets they leave or
-   * join are rebuilt. Buckets are copied on write, so the base and earlier views never change. */
+  /** The base table after a draft's writes, without revisiting unchanged rows: the row map and
+   * each index derive from the base's (`OverlayMap`), changed keys are applied, and only the
+   * index buckets they leave or join are derived again (`IndexBucket`). Nothing is changed in
+   * place, so the base and earlier views never change. */
   static #derive<K extends OwnedTableName>({ base, delta }: Derivation<K>): ViewState<K> {
     const before = base.#rows;
-    const rows = new Map(before);
     let rowBytes = base.#rowBytes;
     const changes: RowChange<K>[] = [];
-    const appended: (readonly [key: string, row: StateRow<K>])[] = [];
-    for (const [key, value] of delta) {
-      const old = before.get(key);
-      if (value === DELETED) {
-        if (old === undefined) continue;
-        rows.delete(key);
-        rowBytes -= rowSizes.get(old)!;
-        changes.push([key, old, undefined]);
-        continue;
+    const rows = before.derive((edit) => {
+      const appended: (readonly [key: string, row: StateRow<K>])[] = [];
+      for (const [key, value] of delta) {
+        const old = before.get(key);
+        if (value === DELETED) {
+          if (old === undefined) continue;
+          edit.delete(key);
+          rowBytes -= rowSizes.get(old)!;
+          changes.push([key, old, undefined]);
+          continue;
+        }
+        if (old !== undefined) rowBytes -= rowSizes.get(old)!;
+        rowBytes += rowSizes.get(value)!;
+        changes.push([key, old, value]);
+        // An in-place replacement keeps its predecessor's ordinal and position. A row inserted
+        // while its key was absent (new, or removed earlier in the draft) goes after every row.
+        if (old !== undefined && rowOrdinals.get(old) === rowOrdinals.get(value)) edit.set(key, value);
+        else {
+          edit.delete(key);
+          appended.push([key, value]);
+        }
       }
-      if (old !== undefined) rowBytes -= rowSizes.get(old)!;
-      rowBytes += rowSizes.get(value)!;
-      changes.push([key, old, value]);
-      // An in-place replacement keeps its predecessor's ordinal and position. A row inserted
-      // while its key was absent (new, or removed earlier in the draft) goes after every row.
-      if (old !== undefined && rowOrdinals.get(old) === rowOrdinals.get(value)) rows.set(key, value);
-      else {
-        rows.delete(key);
-        appended.push([key, value]);
-      }
-    }
-    appended.sort((a, b) => rowOrdinals.get(a[1])! - rowOrdinals.get(b[1])!);
-    for (const [key, row] of appended) rows.set(key, row);
+      appended.sort((a, b) => rowOrdinals.get(a[1])! - rowOrdinals.get(b[1])!);
+      for (const [key, row] of appended) edit.set(key, row);
+    });
     if (!changes.length) return { rows, rowBytes, indexes: base.#indexes };
     const ordinal = (key: string) => rowOrdinals.get(rows.get(key)!)!;
+    const baseOrdinal = (key: string) => rowOrdinals.get(before.get(key)!)!;
     const indexes = new Map(base.#indexes);
     for (const [field, source] of base.#indexes) {
       const leaving = new Map<string, Set<string>>();
@@ -382,25 +392,13 @@ export class EntityView<K extends OwnedTableName> {
         }
       }
       if (!leaving.size && !joining.size) continue;
-      const index = new Map(source);
-      for (const value of new Set([...leaving.keys(), ...joining.keys()])) {
-        const gone = leaving.get(value);
-        const current = source.get(value) ?? [];
-        const bucket = gone ? current.filter((key) => !gone.has(key)) : current.slice();
-        for (const key of joining.get(value) ?? []) {
-          const at = ordinal(key);
-          let low = 0;
-          let high = bucket.length;
-          while (low < high) {
-            const mid = (low + high) >>> 1;
-            if (ordinal(bucket[mid]!) < at) low = mid + 1;
-            else high = mid;
-          }
-          bucket.splice(low, 0, key);
+      const index = source.derive((edit) => {
+        for (const value of new Set([...leaving.keys(), ...joining.keys()])) {
+          const bucket = (source.get(value) ?? EMPTY_BUCKET).with(leaving.get(value), joining.get(value), baseOrdinal, ordinal);
+          if (bucket) edit.set(value, bucket);
+          else edit.delete(value);
         }
-        if (bucket.length) index.set(value, bucket);
-        else index.delete(value);
-      }
+      });
       indexes.set(field, index);
     }
     return { rows, rowBytes, indexes };
@@ -429,7 +427,7 @@ export class EntityView<K extends OwnedTableName> {
   all(): readonly Readonly<StateRow<K>>[] {
     observeRowRead(this.name, ALL_ROWS, '');
     if (this.#allCache) return this.#allCache;
-    const rows = [...this.#rows.values()];
+    const rows = this.#rows.valueArray();
     const read = rows.map(readRow);
     const result = Object.freeze(read);
     // A copied row is a defensive clone the caller may keep; only cache pure shared results.
@@ -444,9 +442,11 @@ export class EntityView<K extends OwnedTableName> {
     if (!index) throw new Error(`No owner index ${this.name}.${field}`);
     const encoded = scalarKey(value);
     observeRowRead(this.name, field, encoded);
-    return Object.freeze((index.get(encoded) ?? []).map((key) => readRow(this.#rows.get(key)!)));
+    return Object.freeze((index.get(encoded)?.keys() ?? []).map((key) => readRow(this.#rows.get(key)!)));
   }
 }
+
+const EMPTY_BUCKET = IndexBucket.of([]);
 
 type Views = { [K in OwnedTableName]: EntityView<K> };
 const privateContents = new WeakMap<object, CoreContents>();
