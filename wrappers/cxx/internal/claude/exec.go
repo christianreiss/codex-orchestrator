@@ -263,6 +263,10 @@ func runCaptureWithHeldAuthLeaseUsing(
 		// Without it Claude Code asks before a session continues on another account.
 		fmt.Fprintf(os.Stderr, "clx: %v; Claude Code may ask before continuing on another account\n", err)
 	}
+	if err := applyRuntimeCleanupPeriod(runtimeSettings, fleetCleansSessions(cfg)); err != nil {
+		// Without it Claude Code may delete sessions housekeeping protects after 30 days.
+		fmt.Fprintf(os.Stderr, "clx: %v; Claude Code's own 30-day session cleanup stays on\n", err)
+	}
 	rtkConfig := cfg
 	if _, subcommand := NativeSubcommandIndex(args); subcommand {
 		rtkConfig = nil
@@ -370,4 +374,11 @@ func (r *ringBuffer) Bytes() []byte {
 	out := make([]byte, r.buf.Len())
 	copy(out, r.buf.Bytes())
 	return out
+}
+
+// fleetCleansSessions reports whether the signed config turns fleet session
+// housekeeping on for this engine. A config from a server that sends no
+// policy leaves Claude Code's cleanup alone.
+func fleetCleansSessions(cfg *config.Config) bool {
+	return cfg != nil && cfg.SessionHousekeeping != nil && cfg.SessionHousekeeping.Enabled
 }

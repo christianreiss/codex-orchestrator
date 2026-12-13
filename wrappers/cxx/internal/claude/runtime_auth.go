@@ -685,3 +685,44 @@ func normalizeRuntimeAuthArgs(args []string) ([]string, bool) {
 	}
 	return out, changed
 }
+
+// claudeCleanupKeepDays is the cleanupPeriodDays clx sets while fleet session
+// housekeeping is on for Claude. Claude Code deletes transcripts older than
+// cleanupPeriodDays (30 by default) on its own and knows nothing of cxx pins,
+// fleet bindings or wakes, so it would remove sessions housekeeping keeps on
+// purpose. Protected sessions have no age bound, so only a value that never
+// fires will do: Claude Code rejects 0 and itself suggests 3650 to keep
+// transcripts for a long time. It is also the longest retention_days the
+// fleet accepts.
+const claudeCleanupKeepDays = 3650
+
+// applyRuntimeCleanupPeriod puts cleanupPeriodDays into the runtime overlay
+// (flag settings, above user, project and local settings) while the fleet's
+// housekeeping removes old Claude sessions. With housekeeping off nothing is
+// written, so Claude Code's own cleanup (or the user's setting) keeps the
+// disk bounded.
+func applyRuntimeCleanupPeriod(overlay string, fleetCleans bool) error {
+	if !fleetCleans {
+		return nil
+	}
+	if overlay == "" {
+		return fmt.Errorf("keep Claude sessions for housekeeping: runtime settings overlay not found")
+	}
+	raw, err := os.ReadFile(overlay)
+	if err != nil {
+		return fmt.Errorf("keep Claude sessions for housekeeping: %w", err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return fmt.Errorf("keep Claude sessions for housekeeping: %w", err)
+	}
+	doc["cleanupPeriodDays"] = claudeCleanupKeepDays
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return fmt.Errorf("keep Claude sessions for housekeeping: %w", err)
+	}
+	if err := os.WriteFile(overlay, out, 0o600); err != nil {
+		return fmt.Errorf("keep Claude sessions for housekeeping: %w", err)
+	}
+	return nil
+}
