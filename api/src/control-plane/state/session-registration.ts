@@ -34,11 +34,29 @@ import type { Json } from '../commands.js';
 import { ownedEngineState, ownedMessagingHost, requireOwnedMessaging } from './messaging.js';
 import { stageLaunchName, translateOwnedAgent } from './names.js';
 import { stageBeginReboot, stageCompleteReboot } from './reboot.js';
-import { stageUpdate } from './rows.js';
+import { stageChanges, stageUpdate } from './rows.js';
 import { mutateOwnerState, type OwnerMutationContext, type OwnerRuntime } from './runtime.js';
 import { abandonedSessionRevivable, detachedHolderReplaceable, holderKind } from './owner-liveness.js';
 import { assertOwnedHousekeeping } from './session-lifecycle.js';
 import { sha256Hex } from '../../security/hash.js';
+
+/**
+ * A repeat registration of a live session restates what the rows hold (the
+ * external bridge does so every 30 s). Observed times are written again only
+ * when they are this old: their readers are the 24 h retention and suspend
+ * rules, the 24 h schedule-target grace, ordering and displays, while live
+ * presence comes from attachments. Five minutes is the reconnect grace.
+ */
+const OBSERVED_REFRESH_MS = 5 * 60_000;
+function observedStale(stored: string | null | undefined, now: string): boolean {
+  const at = stored ? Date.parse(stored) : NaN;
+  return !Number.isFinite(at) || Date.parse(now) - at >= OBSERVED_REFRESH_MS;
+}
+/** The bridge credential is renewed once less than half its TTL is left; the answer names the stored expiry. */
+function bridgeRenewalDue(stored: string | null | undefined, now: string, ttlSeconds: number): boolean {
+  const at = stored ? Date.parse(stored) : NaN;
+  return !Number.isFinite(at) || at - Date.parse(now) < (ttlSeconds * 1000) / 2;
+}
 
 function resolve(context: OwnerMutationContext, raw: string): AgentBusAddress {
   let value = raw.trim().toLowerCase();
@@ -70,6 +88,9 @@ export async function registerOwnedMessagingSession(
     cwd = normalizeRequiredText(input.cwd, 'cwd', 1024),
     workspace = normalizeWorkspace(input.workspace);
   const fingerprint = hostAuthFingerprint(host);
+  // Whether the command staged anything: a registration that restated the rows
+  // changes no address and wakes no subscriber.
+  let changed = true;
   const response = await mutateOwnerState(runtime, {
     kind: 'messaging.session.register',
     principal: `host:${host.id}`,
@@ -112,14 +133,16 @@ export async function registerOwnedMessagingSession(
             'Agent session is finished; resume in a new managed launch',
             'agent_session_finished',
           );
-        current = stageUpdate(context, 'agentSessions', sessionId, {
-          ...(existing.endedAt
-            ? { status: 'active', endedAt: null, expiresAt: null, activeTurnId: null, receiver: null }
-            : {}),
+        // A revived lifecycle is renewed in full; a live one only where it moved.
+        const revive = !!existing.endedAt;
+        current = stageChanges(context, 'agentSessions', sessionId, {
+          ...(revive ? { status: 'active', endedAt: null, expiresAt: null, activeTurnId: null, receiver: null } : {}),
           ...(input.workspace ? { workspace } : {}),
           hostAuthFingerprint: fingerprint,
-          bridgeExpiresAt,
-          heartbeatAt: now,
+          ...(revive || bridgeRenewalDue(existing.bridgeExpiresAt, now, env.AGENT_PORTAL_BRIDGE_TTL_SECONDS)
+            ? { bridgeExpiresAt }
+            : {}),
+          ...(revive || observedStale(existing.heartbeatAt, now) ? { heartbeatAt: now } : {}),
           updatedAt: now,
         });
       } else {
@@ -266,7 +289,8 @@ export async function registerOwnedMessagingSession(
           (address.currentSessionId === sessionId ? current.upstreamSessionId : null) ??
           normalizeOptionalText(input.upstreamSessionId, 255) ??
           (continuity === 'reset' ? null : address.lastUpstreamSessionId);
-        address = stageUpdate(context, 'agentBusAddresses', address.id, {
+        const rebinding = address.currentSessionId !== sessionId;
+        address = stageChanges(context, 'agentBusAddresses', address.id, {
           currentSessionId: sessionId,
           lastUpstreamSessionId: upstream,
           bindingGeneration:
@@ -278,7 +302,7 @@ export async function registerOwnedMessagingSession(
           adapterCapabilities: input.adapterCapabilities ?? null,
           readiness: input.adapterProtocol ? 'ready' : 'resumable',
           receiveHeartbeatAt: null,
-          lastSeenAt: now,
+          ...(rebinding || observedStale(address.lastSeenAt, now) ? { lastSeenAt: now } : {}),
           updatedAt: now,
         });
       }
@@ -330,15 +354,19 @@ export async function registerOwnedMessagingSession(
           deliverySessionId: sessionId,
         });
       }
-      stageUpdate(context, 'agentSessions', sessionId, {
+      const bound = draft.table('agentSessions').get(sessionId)!;
+      const rebound = bound.agentBusAddressId !== address.id || bound.bindingGeneration !== address.bindingGeneration;
+      stageChanges(context, 'agentSessions', sessionId, {
         agentBusAddressId: address.id,
         upstreamSessionId: address.lastUpstreamSessionId,
         adapterProtocol: normalizeOptionalText(input.adapterProtocol, 32),
         adapterCapabilities: input.adapterCapabilities ?? null,
         receiveHeartbeatAt: null,
         bindingGeneration: address.bindingGeneration,
-        heartbeatAt: now,
-        bridgeExpiresAt,
+        ...(rebound || observedStale(bound.heartbeatAt, now) ? { heartbeatAt: now } : {}),
+        ...(rebound || bridgeRenewalDue(bound.bridgeExpiresAt, now, env.AGENT_PORTAL_BRIDGE_TTL_SECONDS)
+          ? { bridgeExpiresAt }
+          : {}),
         updatedAt: now,
       });
       // The same process came back after its binding moved on (messaging, engine or
@@ -362,14 +390,15 @@ export async function registerOwnedMessagingSession(
           'No free launch name; retry after a name becomes available',
           'agent_name_pool_exhausted',
         );
-      stageUpdate(context, 'agentSessions', sessionId, { launchName });
-      address = stageUpdate(context, 'agentBusAddresses', address.id, { launchName });
+      const registered = stageChanges(context, 'agentSessions', sessionId, { launchName });
+      address = stageChanges(context, 'agentBusAddresses', address.id, { launchName });
+      changed = draft.hasChanges();
       return JSON.parse(
         JSON.stringify({
           enabled: true,
           session_id: sessionId,
           bridge_token: bridgeToken,
-          expires_at: bridgeExpiresAt,
+          expires_at: registered.bridgeExpiresAt,
           address: publicAddress(address),
           name_status: launchName ? (naming.renamedFrom ? 'renamed' : 'assigned') : 'unavailable',
           ...(launchName && naming.renamedFrom ? { renamed_from: naming.renamedFrom } : {}),
@@ -378,10 +407,11 @@ export async function registerOwnedMessagingSession(
       ) as Json;
     },
   });
-  wsPublisher.publish('agent_messaging.address.changed', {
-    session_id: sessionId,
-    host_id: host.id,
-    engine: input.engine,
-  });
+  if (changed)
+    wsPublisher.publish('agent_messaging.address.changed', {
+      session_id: sessionId,
+      host_id: host.id,
+      engine: input.engine,
+    });
   return response as Record<string, unknown>;
 }
