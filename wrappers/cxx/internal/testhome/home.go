@@ -48,9 +48,11 @@ const runPrefix = "cxx-test-run."
 
 // Run runs a package's tests with a temporary directory of their own and
 // removes it afterwards; a TestMain returns through it. Code under test keeps
-// some files in os.TempDir on purpose: a layout lock file stays after release,
-// because a waiting older release does not notice that it was replaced. Without
-// a directory per run those files pile up in the system temporary directory.
+// some files there on purpose: a layout lock file stays after release, because
+// a waiting older release does not notice that it was replaced. Layout locks
+// live in /tmp whatever TMPDIR says, so CXX_LAYOUT_LOCK_DIR points them at the
+// run's directory too. Without a directory per run those files pile up in the
+// system temporary directory.
 //
 // A test binary that re-executes itself as a helper inherits the directory of
 // its parent run and creates none of its own, so a helper that exits from
@@ -64,7 +66,7 @@ func Run(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, "testhome:", err)
 		return 1
 	}
-	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP", "CXX_LAYOUT_LOCK_DIR"} {
 		if err := os.Setenv(key, dir); err != nil {
 			fmt.Fprintln(os.Stderr, "testhome:", err)
 			return 1

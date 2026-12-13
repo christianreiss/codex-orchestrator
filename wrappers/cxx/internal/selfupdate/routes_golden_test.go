@@ -260,7 +260,7 @@ func runRoute(t *testing.T, key configtest.Key, original []byte, hostname, engin
 	cmd := exec.CommandContext(ctx, filepath.Join(bin, command[0]), command[1:]...)
 	// Background maintenance a failure may request runs outside the route and
 	// races it; CXX_BACKGROUND_MAINTENANCE=0 keeps it out.
-	cmd.Env = append([]string{"CXX_BACKGROUND_MAINTENANCE=0", "HOME=" + home, "PATH=" + bin, "TMPDIR=" + os.TempDir(), "XDG_RUNTIME_DIR=" + filepath.Join(home, "run"), "NO_COLOR=1", "CXX_CRON_COORDINATED=1", "CXX_CRON_ENGINE_ONLY=1",
+	cmd.Env = append([]string{"CXX_BACKGROUND_MAINTENANCE=0", "HOME=" + home, "PATH=" + bin, "TMPDIR=" + os.TempDir(), "CXX_LAYOUT_LOCK_DIR=" + os.Getenv("CXX_LAYOUT_LOCK_DIR"), "XDG_RUNTIME_DIR=" + filepath.Join(home, "run"), "NO_COLOR=1", "CXX_CRON_COORDINATED=1", "CXX_CRON_ENGINE_ONLY=1",
 		"CDX_CODEX_BIN=" + native, "CLX_CLAUDE_BIN=" + native, "CGX_GROK_BIN=" + native, "CKX_KIMI_BIN=" + native}, env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

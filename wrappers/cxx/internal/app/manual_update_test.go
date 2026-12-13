@@ -69,7 +69,7 @@ func TestDirectUpdateReportsTargetSource(t *testing.T) {
 					ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 					defer cancel()
 					cmd := exec.CommandContext(ctx, filepath.Join(root, alias), "--update")
-					cmd.Env = []string{"HOME=" + home, "PATH=" + home, "TMPDIR=" + os.TempDir(), "XDG_RUNTIME_DIR=" + home, strings.ToUpper(alias) + "_CONFIG_PATH=" + cfgPath, "NO_COLOR=1"}
+					cmd.Env = []string{"HOME=" + home, "PATH=" + home, "TMPDIR=" + os.TempDir(), "CXX_LAYOUT_LOCK_DIR=" + os.Getenv("CXX_LAYOUT_LOCK_DIR"), "XDG_RUNTIME_DIR=" + home, strings.ToUpper(alias) + "_CONFIG_PATH=" + cfgPath, "NO_COLOR=1"}
 					out, err := cmd.CombinedOutput()
 					if ctx.Err() != nil || err == nil || lookups.Load() == 0 {
 						t.Fatalf("expected a failed maintenance step with a target lookup: %v, lookups %d:\n%s", err, lookups.Load(), out)
