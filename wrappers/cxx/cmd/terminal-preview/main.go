@@ -25,7 +25,7 @@ import (
 
 func main() {
 	engine := flag.String("engine", "codex", "codex, claude, grok, or kimi")
-	scene := flag.String("scene", "startup", "startup, attention, blocked, concurrent, stale, forecast, security, doctor, help, session, updates, notices, progress, host-update, prompt, or launchpad")
+	scene := flag.String("scene", "startup", "startup, attention, blocked, concurrent, stale, forecast, security, doctor, doctor-fail, accounts, accounts-empty, status-red, help, session, updates, notices, progress, host-update, prompt, or launchpad")
 	minimal := flag.Bool("minimal", false, "portable ASCII output")
 	flag.BoolVar(&animate, "animate", false, "boot card scenes: play the truecolor warp-in like an interactive launch")
 	engines := flag.String("engines", "codex,claude,grok,kimi", "launchpad scene: comma-separated engines on the compass")
@@ -36,7 +36,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "terminal-preview: use -engine codex, -engine claude, or -engine grok")
 		os.Exit(2)
 	}
-	valid := map[string]bool{"startup": true, "attention": true, "blocked": true, "concurrent": true, "stale": true, "forecast": true, "security": true, "doctor": true, "help": true, "session": true, "updates": true, "notices": true, "progress": true, "prompt": true, "host-update": true, "launchpad": true}
+	valid := map[string]bool{"startup": true, "attention": true, "blocked": true, "concurrent": true, "stale": true, "forecast": true, "security": true, "doctor": true, "doctor-fail": true, "accounts": true, "accounts-empty": true, "status-red": true, "help": true, "session": true, "updates": true, "notices": true, "progress": true, "prompt": true, "host-update": true, "launchpad": true}
 	if !valid[*scene] || (*scene == "security" && *engine != "claude") {
 		fmt.Fprintln(os.Stderr, "terminal-preview: unknown scene; security requires Claude")
 		os.Exit(2)
@@ -166,6 +166,12 @@ func preview(engine, scene string, minimal bool) {
 		caps = cdx.MinimalCaps(caps)
 	}
 	switch scene {
+	case "accounts", "accounts-empty":
+		previewAccounts(os.Stdout, engine, prefix, scene == "accounts-empty")
+		return
+	case "doctor-fail":
+		cdx.PrintDoctor(os.Stdout, caps, doctorFailReport(engine, prefix, version))
+		return
 	case "host-update":
 		row := terminalui.StartUpdateRow(os.Stdout, caps, "cxx", "0.9.38")
 		time.Sleep(180 * time.Millisecond)
@@ -308,7 +314,7 @@ func preview(engine, scene string, minimal bool) {
 	in := cdx.ScreenInput{
 		WrapperVersion: "0.8.0", WrapperTone: cdx.ToneOK,
 		CodexVersion: version, CodexTone: cdx.ToneOK,
-		HostFQDN: "workstation.example", Model: model, Effort: "high", APICalls: 1284,
+		HostFQDN: "ws01.example.net", Model: model, Effort: "high", APICalls: 1284,
 		Dots: []cdx.HealthDot{
 			{Name: "api", Tone: cdx.ToneOK}, {Name: "auth", Tone: cdx.ToneOK},
 			{Name: "runner", Tone: cdx.ToneOK}, {Name: "agents", Tone: cdx.ToneOK, Updated: true},
@@ -345,6 +351,8 @@ func preview(engine, scene string, minimal bool) {
 		in.QuotaRows[0].Used = 100
 		in.QuotaWarn = "Quota telemetry is stale; awaiting a new report."
 		in.ResultLabel, in.ResultTone = "Last-known usage is shown for context. Authentication remains usable.", cdx.ToneWarn
+	case "status-red":
+		applyStatusRed(&in, prefix)
 	case "forecast":
 		in.QuotaRows[0].Used = 94
 		in.QuotaRows[0].ResetAfter = 42 * time.Minute
@@ -354,7 +362,7 @@ func preview(engine, scene string, minimal bool) {
 		in.ResultLabel, in.ResultTone = "Quota forecast crosses the limit before reset; advisory only.", cdx.ToneWarn
 	}
 	if engine == "grok" {
-		input := terminalui.ScreenInput{Prefix: prefix, EngineName: engine, WrapperVersion: in.WrapperVersion, EngineVersion: version, HostFQDN: in.HostFQDN, Model: model, Effort: in.Effort, Dots: in.Dots, SessionRows: in.SessionRows, Concurrent: in.Concurrent, ConcurrentNote: in.ConcurrentNote, ResultLabel: in.ResultLabel, ResultTone: in.ResultTone}
+		input := terminalui.ScreenInput{Prefix: prefix, EngineName: engine, WrapperVersion: in.WrapperVersion, EngineVersion: version, HostFQDN: in.HostFQDN, Model: model, Effort: in.Effort, Dots: in.Dots, SessionRows: in.SessionRows, Concurrent: in.Concurrent, ConcurrentNote: in.ConcurrentNote, ResultLabel: in.ResultLabel, ResultTone: in.ResultTone, QuotaAccounts: in.QuotaAccounts}
 		if scene == "stale" || scene == "forecast" {
 			input.ResultLabel = "Grok quota telemetry is unavailable; subscription authentication remains usable."
 			input.ResultTone = terminalui.ToneWarn
@@ -372,7 +380,7 @@ func preview(engine, scene string, minimal bool) {
 			WrapperVersion: in.WrapperVersion, WrapperTone: in.WrapperTone,
 			ClaudeVersion: version, ClaudeTone: in.CodexTone,
 			HostFQDN: in.HostFQDN, Model: model, Effort: in.Effort, APICalls: in.APICalls,
-			Dots: in.Dots, QuotaRows: in.QuotaRows, QuotaWarn: in.QuotaWarn,
+			Dots: in.Dots, QuotaRows: in.QuotaRows, QuotaWarn: in.QuotaWarn, QuotaBlock: in.QuotaBlock, QuotaAccounts: in.QuotaAccounts,
 			SessionRows: in.SessionRows, Concurrent: in.Concurrent, ConcurrentNote: in.ConcurrentNote,
 			ResultLabel: in.ResultLabel, ResultTone: in.ResultTone, BypassPermissions: scene == "security",
 			Animate: animate,
