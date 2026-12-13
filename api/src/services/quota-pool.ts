@@ -96,6 +96,8 @@ export async function poolQuotaState(db: PersistenceTransaction, engine: Engine,
     const exhausted = snapshot.unlimited ? null : await readQuotaExhaustion(db, row.id, now);
     const position = poolPosition(
       {
+        // Grok scores its billing window whatever its period (`grokPoolWindow`), as the launch pick and the policy do.
+        engine,
         state: row.state,
         verification_state: verification ?? 'pending',
         usage: {
@@ -103,6 +105,7 @@ export async function poolQuotaState(db: PersistenceTransaction, engine: Engine,
           short_resets_at: window('short')?.resets_at ?? null,
           weekly_used_percent: window('long')?.used_percent ?? null,
           weekly_resets_at: window('long')?.resets_at ?? null,
+          ...(engine === 'grok' ? { current_window: (await readGrokUsage(db, row.id)).current_window } : {}),
         },
         quota_policy: { unlimited: snapshot.unlimited },
         quota_snapshot: snapshot,
