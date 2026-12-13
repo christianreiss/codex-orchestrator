@@ -1,0 +1,9 @@
+code=1
+call check codex
+call protect codex
+call protect grok
+call install codex 0.9.38
+call protect codex
+FAIL cxx     0.9.37                  installed; restart deferred: pending login could not be uploaded
+WARN Codex                           skipped: wrapper update failed
+WARN Grok                            skipped: wrapper update failed

@@ -1,0 +1,209 @@
+== persona for program name
+"cdx" => "codex"
+"clx" => "claude"
+"cgx" => "grok"
+"ckx" => "kimi"
+"cxx" => "common"
+"CDX.exe" => "codex"
+"/usr/local/bin/clx" => "claude"
+"cgx-0.9.12" => "grok"
+"ckx-1.2" => ""
+"cdx-1.2.3.4" => ""
+"clx-1.x.3" => ""
+"codex" => ""
+"claude" => ""
+"grok" => ""
+"kimi" => ""
+"cxx-0.9.1" => ""
+"" => ""
+"other" => ""
+== persona prefix
+"codex" => "cdx"
+"claude" => "clx"
+"grok" => "cgx"
+"kimi" => "ckx"
+"" => "cdx"
+"other" => "cdx"
+== explicit config path, native override, default config path
+codex unset: explicit=false override=false
+codex default: /home/fixture/.config/codex-orchestrator/cdx.json <nil>
+claude unset: explicit=false override=false
+claude default: /home/fixture/.config/codex-orchestrator/clx.json <nil>
+grok unset: explicit=false override=false
+grok default: /home/fixture/.config/codex-orchestrator/cgx.json <nil>
+kimi unset: explicit=false override=false
+kimi default: /home/fixture/.config/codex-orchestrator/ckx.json <nil>
+other unset: explicit=false override=false
+other default:  unsupported engine "other"
+CDX_CONFIG_PATH set: codex=true/false claude=false/false grok=false/false kimi=false/false other=false/false
+CDX_CONFIG_PATH blank: codex=false/false claude=false/false grok=false/false kimi=false/false other=false/false
+CLX_CONFIG_PATH set: codex=false/false claude=true/false grok=false/false kimi=false/false other=false/false
+CLX_CONFIG_PATH blank: codex=false/false claude=false/false grok=false/false kimi=false/false other=false/false
+CGX_CONFIG_PATH set: codex=false/false claude=false/false grok=true/false kimi=false/false other=false/false
+CGX_CONFIG_PATH blank: codex=false/false claude=false/false grok=false/false kimi=false/false other=false/false
+CKX_CONFIG_PATH set: codex=false/false claude=false/false grok=false/false kimi=true/false other=false/false
+CKX_CONFIG_PATH blank: codex=false/false claude=false/false grok=false/false kimi=false/false other=false/false
+CDX_CODEX_BIN set: codex=false/true claude=false/false grok=false/false kimi=false/false other=false/false
+CDX_CODEX_BIN blank: codex=false/false claude=false/false grok=false/false kimi=false/false other=false/false
+CLX_CLAUDE_BIN set: codex=false/false claude=false/true grok=false/false kimi=false/false other=false/false
+CLX_CLAUDE_BIN blank: codex=false/false claude=false/false grok=false/false kimi=false/false other=false/false
+CGX_GROK_BIN set: codex=false/false claude=false/false grok=false/true kimi=false/false other=false/false
+CGX_GROK_BIN blank: codex=false/false claude=false/false grok=false/false kimi=false/false other=false/false
+CKX_KIMI_BIN set: codex=false/false claude=false/false grok=false/false kimi=false/true other=false/false
+CKX_KIMI_BIN blank: codex=false/false claude=false/false grok=false/false kimi=false/false other=false/false
+== default host update deps for an unknown engine
+version=""
+protect=unsupported engine "bogus"
+install=unsupported engine "bogus"
+sync=unsupported engine "bogus"
+guard=unsupported engine "bogus"
+== dispatch refusals
+cxx [gemini] => 2
+stdout:
+stderr:
+cxx: unknown engine or global command "gemini"
+Usage:
+  cxx                      (on a terminal: pick engine, model and effort)
+  cxx codex [cdx arguments]
+  cxx claude [clx arguments]
+  cxx grok [cgx arguments]
+  cxx kimi [ckx arguments]
+  cxx native codex|claude|grok|kimi -- [native arguments]
+  cxx emergency codex|claude|grok|kimi [--] [native arguments]  (secure hosts: native CLI, no Orchestrator)
+  cdx|clx|cgx|ckx emergency [--] [native arguments]
+  cxx native-entry status|install|remove
+  cxx update [--minimal]
+  cxx doctor [--fix] [--minimal]  (local wrapper PATH check and repair)
+  cxx self-check [--json]  (this binary's version and the signed configurations it can use)
+  cxx sync
+  cxx project file put SLUG FILE [--stored-name NAME] [--engine ENGINE] [--json]
+  cxx project file get SLUG STORED_NAME --output FILE [--overwrite] [--engine ENGINE] [--json]
+  cxx secret store SLUG (--file PATH | --stdin) [--name NAME] [--description TEXT] [--tag TAG] [--json]
+  cxx secret exec --env NAME=SLUG [--env NAME=SLUG]... [--overwrite-env] -- command [args...]
+  cxx transfer put FILE [--journal-dir DIR] [--resume] [--engine ENGINE] [--json]
+  cxx transfer get ID --output FILE [--resume] [--engine ENGINE] [--json]
+  cxx rtk status [--engine ENGINE] [--json]; --no-rtk disables RTK for one launch
+  cxx housekeeping [status|run [--dry-run]|pin|unpin] [--engine ENGINE] [--json]
+  cxx workload run --memory 8GiB [--wait 5m] -- command [args...]  (Linux, cooperative jobs)
+  cxx workload status|hold|resume | release ID --confirm-finished
+  cxx cron [install|remove|run [--due]]
+  cxx portal [status|notify|resolve|say|ask|wait|accept|leave]
+  cxx agent [list|send|request|wait|reply|message|cancel|status|service]
+  cxx communicator [status|doctor|install|start|stop|uninstall|run|rollback]
+  cxx daemon [install|status|start|stop|uninstall|run]
+  cxx reboot [--request-id UUID --reason TEXT --stdin|status|disarm]
+  cxx --version
+
+The cdx, clx, cgx and ckx aliases select their matching engine automatically.
+weird [gemini] => 2
+stdout:
+stderr:
+cxx: cannot select an engine from invocation name "weird"
+Usage:
+  cxx                      (on a terminal: pick engine, model and effort)
+  cxx codex [cdx arguments]
+  cxx claude [clx arguments]
+  cxx grok [cgx arguments]
+  cxx kimi [ckx arguments]
+  cxx native codex|claude|grok|kimi -- [native arguments]
+  cxx emergency codex|claude|grok|kimi [--] [native arguments]  (secure hosts: native CLI, no Orchestrator)
+  cdx|clx|cgx|ckx emergency [--] [native arguments]
+  cxx native-entry status|install|remove
+  cxx update [--minimal]
+  cxx doctor [--fix] [--minimal]  (local wrapper PATH check and repair)
+  cxx self-check [--json]  (this binary's version and the signed configurations it can use)
+  cxx sync
+  cxx project file put SLUG FILE [--stored-name NAME] [--engine ENGINE] [--json]
+  cxx project file get SLUG STORED_NAME --output FILE [--overwrite] [--engine ENGINE] [--json]
+  cxx secret store SLUG (--file PATH | --stdin) [--name NAME] [--description TEXT] [--tag TAG] [--json]
+  cxx secret exec --env NAME=SLUG [--env NAME=SLUG]... [--overwrite-env] -- command [args...]
+  cxx transfer put FILE [--journal-dir DIR] [--resume] [--engine ENGINE] [--json]
+  cxx transfer get ID --output FILE [--resume] [--engine ENGINE] [--json]
+  cxx rtk status [--engine ENGINE] [--json]; --no-rtk disables RTK for one launch
+  cxx housekeeping [status|run [--dry-run]|pin|unpin] [--engine ENGINE] [--json]
+  cxx workload run --memory 8GiB [--wait 5m] -- command [args...]  (Linux, cooperative jobs)
+  cxx workload status|hold|resume | release ID --confirm-finished
+  cxx cron [install|remove|run [--due]]
+  cxx portal [status|notify|resolve|say|ask|wait|accept|leave]
+  cxx agent [list|send|request|wait|reply|message|cancel|status|service]
+  cxx communicator [status|doctor|install|start|stop|uninstall|run|rollback]
+  cxx daemon [install|status|start|stop|uninstall|run]
+  cxx reboot [--request-id UUID --reason TEXT --stdin|status|disarm]
+  cxx --version
+
+The cdx, clx, cgx and ckx aliases select their matching engine automatically.
+weird [x] => 2
+stdout:
+stderr:
+cxx: cannot select an engine from invocation name "weird"
+Usage:
+  cxx                      (on a terminal: pick engine, model and effort)
+  cxx codex [cdx arguments]
+  cxx claude [clx arguments]
+  cxx grok [cgx arguments]
+  cxx kimi [ckx arguments]
+  cxx native codex|claude|grok|kimi -- [native arguments]
+  cxx emergency codex|claude|grok|kimi [--] [native arguments]  (secure hosts: native CLI, no Orchestrator)
+  cdx|clx|cgx|ckx emergency [--] [native arguments]
+  cxx native-entry status|install|remove
+  cxx update [--minimal]
+  cxx doctor [--fix] [--minimal]  (local wrapper PATH check and repair)
+  cxx self-check [--json]  (this binary's version and the signed configurations it can use)
+  cxx sync
+  cxx project file put SLUG FILE [--stored-name NAME] [--engine ENGINE] [--json]
+  cxx project file get SLUG STORED_NAME --output FILE [--overwrite] [--engine ENGINE] [--json]
+  cxx secret store SLUG (--file PATH | --stdin) [--name NAME] [--description TEXT] [--tag TAG] [--json]
+  cxx secret exec --env NAME=SLUG [--env NAME=SLUG]... [--overwrite-env] -- command [args...]
+  cxx transfer put FILE [--journal-dir DIR] [--resume] [--engine ENGINE] [--json]
+  cxx transfer get ID --output FILE [--resume] [--engine ENGINE] [--json]
+  cxx rtk status [--engine ENGINE] [--json]; --no-rtk disables RTK for one launch
+  cxx housekeeping [status|run [--dry-run]|pin|unpin] [--engine ENGINE] [--json]
+  cxx workload run --memory 8GiB [--wait 5m] -- command [args...]  (Linux, cooperative jobs)
+  cxx workload status|hold|resume | release ID --confirm-finished
+  cxx cron [install|remove|run [--due]]
+  cxx portal [status|notify|resolve|say|ask|wait|accept|leave]
+  cxx agent [list|send|request|wait|reply|message|cancel|status|service]
+  cxx communicator [status|doctor|install|start|stop|uninstall|run|rollback]
+  cxx daemon [install|status|start|stop|uninstall|run]
+  cxx reboot [--request-id UUID --reason TEXT --stdin|status|disarm]
+  cxx --version
+
+The cdx, clx, cgx and ckx aliases select their matching engine automatically.
+cxx [--version extra] => 2
+stdout:
+stderr:
+cxx: global version does not accept arguments
+== selector help
+Usage:
+  cxx                      (on a terminal: pick engine, model and effort)
+  cxx codex [cdx arguments]
+  cxx claude [clx arguments]
+  cxx grok [cgx arguments]
+  cxx kimi [ckx arguments]
+  cxx native codex|claude|grok|kimi -- [native arguments]
+  cxx emergency codex|claude|grok|kimi [--] [native arguments]  (secure hosts: native CLI, no Orchestrator)
+  cdx|clx|cgx|ckx emergency [--] [native arguments]
+  cxx native-entry status|install|remove
+  cxx update [--minimal]
+  cxx doctor [--fix] [--minimal]  (local wrapper PATH check and repair)
+  cxx self-check [--json]  (this binary's version and the signed configurations it can use)
+  cxx sync
+  cxx project file put SLUG FILE [--stored-name NAME] [--engine ENGINE] [--json]
+  cxx project file get SLUG STORED_NAME --output FILE [--overwrite] [--engine ENGINE] [--json]
+  cxx secret store SLUG (--file PATH | --stdin) [--name NAME] [--description TEXT] [--tag TAG] [--json]
+  cxx secret exec --env NAME=SLUG [--env NAME=SLUG]... [--overwrite-env] -- command [args...]
+  cxx transfer put FILE [--journal-dir DIR] [--resume] [--engine ENGINE] [--json]
+  cxx transfer get ID --output FILE [--resume] [--engine ENGINE] [--json]
+  cxx rtk status [--engine ENGINE] [--json]; --no-rtk disables RTK for one launch
+  cxx housekeeping [status|run [--dry-run]|pin|unpin] [--engine ENGINE] [--json]
+  cxx workload run --memory 8GiB [--wait 5m] -- command [args...]  (Linux, cooperative jobs)
+  cxx workload status|hold|resume | release ID --confirm-finished
+  cxx cron [install|remove|run [--due]]
+  cxx portal [status|notify|resolve|say|ask|wait|accept|leave]
+  cxx agent [list|send|request|wait|reply|message|cancel|status|service]
+  cxx communicator [status|doctor|install|start|stop|uninstall|run|rollback]
+  cxx daemon [install|status|start|stop|uninstall|run]
+  cxx reboot [--request-id UUID --reason TEXT --stdin|status|disarm]
+  cxx --version
+
+The cdx, clx, cgx and ckx aliases select their matching engine automatically.

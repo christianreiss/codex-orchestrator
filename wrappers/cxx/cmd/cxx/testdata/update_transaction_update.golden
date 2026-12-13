@@ -1,0 +1,9 @@
+code=0
+call check codex
+call protect codex
+call protect grok
+call install codex 0.9.38
+call protect codex
+call protect grok
+call reexec /verified/cxx 0.9.38 --minimal
+OK cxx     0.9.37 -> 0.9.38        updated | restarting

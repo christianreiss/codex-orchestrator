@@ -1,0 +1,20 @@
+POST /cron/check?
+  Accept: application/json
+  Content-Type: application/json
+  User-Agent: cdx/wrapper-v2
+  X-Api-Key: fixture-key
+  X-Cxx-Api: 1
+  X-Wrapper-Platform: linux-amd64
+  X-Wrapper-Version: dev
+  body {"client_version":"2.0.0","engine":"claude","probe":true,"wrapper_version":"0.9.37"}
+cxx update check => &{Action:update TargetVersion:0.9.99 SHA256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa URL:/cxx} <nil>
+POST /cron/check?
+  Accept: application/json
+  Content-Type: application/json
+  User-Agent: cdx/wrapper-v2
+  X-Api-Key: fixture-key
+  X-Cxx-Api: 1
+  X-Wrapper-Platform: linux-amd64
+  X-Wrapper-Version: dev
+  body {"client_version":"","engine":"claude","probe":true,"wrapper_version":"0.9.81"}
+communicator check => &{Action:update TargetVersion:0.9.99 SHA256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa URL:/cxx} <nil>

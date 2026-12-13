@@ -1,0 +1,27 @@
+GET /missing
+  User-Agent: cxx-update/1.2.3
+  X-Api-Key: fixture-key
+  X-Cxx-Api: 1
+install missing => "", download binary: HTTP 404: {"status":"error","code":"not_found","message":"no such release"}
+GET /release
+  User-Agent: cxx-update/1.2.3
+  X-Api-Key: fixture-key
+  X-Cxx-Api: 1
+install wrong digest => "", sha256 mismatch: got 306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb, expected bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+GET /missing
+  User-Agent: cxx-update/1.2.3
+  X-Api-Key: fixture-key
+  X-Cxx-Api: 1
+prefetch missing => "", download binary: HTTP 404: {"status":"error","code":"not_found","message":"no such release"}
+GET /release
+  User-Agent: cxx-update/1.2.3
+  X-Api-Key: fixture-key
+  X-Cxx-Api: 1
+prefetch wrong digest => "", sha256 mismatch: got 306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb, expected bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+GET /release
+  User-Agent: cxx-update/1.2.3
+  X-Api-Key: fixture-key
+  X-Cxx-Api: 1
+self-check staging for 1.2.3
+prefetch => "$HOME/.cxx/staging/cxx-306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb", <nil>
+prefetch again => "$HOME/.cxx/staging/cxx-306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb", <nil>
