@@ -390,6 +390,26 @@ describe('external fleet task supervisor', () => {
       f.service.report(a.id, f.token, { task_key: 'one', state: 'completed', version: before.version + 1 }),
     ).rejects.toThrow('changed');
   });
+  // Feedback ec11d65f: the report stored a null native session id, which the
+  // NOT NULL column refused at commit as a generic server error.
+  it('refuses a report by name while the session has no native session id yet', async () => {
+    const f = fixture(),
+      a = f.agents[0]!;
+    await patch(f, 'agentSessions', a.id, { upstreamSessionId: null });
+    await mutateOwnerState(f.owner, {
+      kind: 'test.patch',
+      payload: { id: a.addressId },
+      prepare: (ctx) => {
+        stageUpdate(ctx, 'agentBusAddresses', a.addressId, { lastUpstreamSessionId: null });
+        return null;
+      },
+    });
+    await expect(f.service.report(a.id, f.token, { task_key: 'one', state: 'working' })).rejects.toMatchObject({
+      status: 409,
+      code: 'agent_work_state_native_session_unknown',
+    });
+    expect(f.state.snapshot().table('agentWorkStates').get(a.addressId)).toBeUndefined();
+  });
   describe('task_key derivation', () => {
     async function ownedMessage(f: ReturnType<typeof fixture>, addressId: string) {
       await f.service.tick();

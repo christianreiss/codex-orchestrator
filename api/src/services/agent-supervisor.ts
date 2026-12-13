@@ -219,6 +219,14 @@ export class AgentSupervisor {
           target.bindingGeneration !== session.bindingGeneration
         )
           throw new ForbiddenError('Session binding changed');
+        // A work state belongs to one native session; without its id there is nothing
+        // to key it to, and the NOT NULL column would refuse it as a server error.
+        const nativeSessionId = current.upstreamSessionId;
+        if (!nativeSessionId)
+          throw new ConflictError(
+            'This session has no native session id yet, so no task state can be recorded for it; nothing was stored. Your work and its results are unaffected; report again once the session has one.',
+            'agent_work_state_native_session_unknown',
+          );
         const old = ctx.draft.table('agentWorkStates').get(target.id);
         const message = input.message_id
           ? ctx.draft.table('agentBusMessages').get(input.message_id)
@@ -245,10 +253,10 @@ export class AgentSupervisor {
           // otherwise the work message identifies the task.
           taskKey =
             input.task_key ??
-            (input.state === 'waiting_agent' && old?.nativeSessionId === current.upstreamSessionId
+            (input.state === 'waiting_agent' && old?.nativeSessionId === nativeSessionId
               ? old.taskKey
               : `message:${input.message_id}`),
-          sameTask = !!old && old.nativeSessionId === current.upstreamSessionId && old.taskKey === taskKey;
+          sameTask = !!old && old.nativeSessionId === nativeSessionId && old.taskKey === taskKey;
         const patch = {
           state: input.state,
           taskKey,
@@ -281,7 +289,7 @@ export class AgentSupervisor {
           addressId: target.id,
           sessionId,
           bindingGeneration: current.bindingGeneration,
-          nativeSessionId: current.upstreamSessionId!,
+          nativeSessionId,
           turnId: current.activeTurnId,
           model: sameTask
             ? old.model

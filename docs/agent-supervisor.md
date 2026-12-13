@@ -20,6 +20,9 @@ agent or a work message. Only participants can reference a work message. Task ke
 identify actual tasks; keep them stable during recovery and use a new key for new work.
 Reporting a live state for the currently completed task key returns
 `409 agent_work_state_task_completed` and leaves the completed state intact.
+A work state is keyed to the session's native session; while the session has no
+native session id yet, a report returns `409 agent_work_state_native_session_unknown`
+and stores nothing.
 
 Native children sharing a fleet binding leave task-state reports to their parent.
 They also never run a closing cleanup, even one that host or repository instructions

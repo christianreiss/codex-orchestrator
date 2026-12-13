@@ -11,6 +11,7 @@ import { readFile } from 'node:fs/promises';
 import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
 import { cancelOwnedConversation } from '../../../src/services/agent-messaging/owned-cancel.js';
 import { newQueuedMessage } from '../../../src/services/agent-messaging/views.js';
+import { stageUpdate } from '../../../src/control-plane/state/rows.js';
 const handle = await getTestDb();
 describe.skipIf(!handle)('durable supervisor on isolated MySQL', () => {
   let f: ReturnType<typeof supervisorFixture>;
@@ -164,5 +165,21 @@ describe.skipIf(!handle)('durable supervisor on isolated MySQL', () => {
     expect(await cancel()).toMatchObject({ status: 'canceled', canceled_messages: 0, ambiguous_messages: 0 });
     expect(await handle!.db.select().from(schema.agentBusMessages).where(eq(schema.agentBusMessages.id, messageId))).toEqual(before);
     expect((await handle!.db.select().from(schema.agentBusConversations).where(eq(schema.agentBusConversations.id, id)))[0]).toEqual(canceled);
+  });
+  // Feedback ec11d65f: a session without a native session id passed the bridge check, and
+  // its report wrote NULL into the NOT NULL native_session_id, a generic server error.
+  it('refuses a work-state report by name while the session has no native session id', async () => {
+    const c = f.agents[2]!;
+    await mutateOwnerState(f.owner, {
+      kind: 'test.no-native', payload: { id: c.id }, prepare(ctx) {
+        stageUpdate(ctx, 'agentSessions', c.id, { upstreamSessionId: null });
+        stageUpdate(ctx, 'agentBusAddresses', c.addressId, { lastUpstreamSessionId: null });
+        return null;
+      },
+    });
+    await expect(f.service.report(c.id, f.token, { state: 'working', task_key: 'no-native-yet' }))
+      .rejects.toMatchObject({ status: 409, code: 'agent_work_state_native_session_unknown' });
+    expect(await handle!.db.select().from(schema.agentWorkStates)
+      .where(eq(schema.agentWorkStates.addressId, c.addressId))).toEqual([]);
   });
 });
