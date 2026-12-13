@@ -150,7 +150,9 @@ export async function hydrateOwnerState(
       .select({
         roomId: r.roomId,
         adminId: r.adminId,
-        unreadCount: sql<number>`(SELECT COUNT(*) FROM agent_room_events e WHERE BINARY e.room_id=BINARY agent_room_reads.room_id AND e.created_at>agent_room_reads.read_at AND e.actor<>CONCAT('admin:',agent_room_reads.admin_id))`,
+        // The plain equality lets each count use idx_room_event_time (room, time);
+        // the BINARY one keeps the exact-id match. BINARY alone scanned every event per read.
+        unreadCount: sql<number>`(SELECT COUNT(*) FROM agent_room_events e WHERE e.room_id=agent_room_reads.room_id AND BINARY e.room_id=BINARY agent_room_reads.room_id AND e.created_at>agent_room_reads.read_at AND e.actor<>CONCAT('admin:',agent_room_reads.admin_id))`,
       })
       .from(r);
     const readMap = new Map(reads.map((row) => [row.roomId + ':' + row.adminId, Number(row.unreadCount)]));
