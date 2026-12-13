@@ -125,7 +125,7 @@ Every mutation names a capability. Deleting a host, toggling its engines, and fl
 | Pin Grok version | `POST /admin/hosts/{id}/grok-version` |
 | Pin AGENTS.md version | `POST /admin/hosts/{id}/agents-version` |
 | Set reverse-DNS mode | `POST /admin/hosts/{id}/reverse-dns` |
-| Toggle engine (codex/claude/grok) | `POST /admin/hosts/{id}/engines` |
+| Toggle engine (codex/claude/grok/kimi) | `POST /admin/hosts/{id}/engines` |
 | Toggle BrowserOS MCP | `POST /admin/hosts/{id}/browseros-mcp` |
 | Toggle curl-insecure probe | `POST /admin/hosts/{id}/curl-insecure` |
 | Mint installer (Get install command) | `POST /admin/hosts/{id}/installer` |

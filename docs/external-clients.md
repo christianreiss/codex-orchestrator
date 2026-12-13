@@ -313,7 +313,7 @@ that does not know a `kind` must ack the message and skip it.
 
 ## Native receivers
 
-A wrapper agent (cdx/clx/cgx) sees only the message text, so identity and trust
+A wrapper agent (cdx/clx/cgx/ckx) sees only the message text, so identity and trust
 travel in a **server-written first line** of every message an external client
 sends:
 

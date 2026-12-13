@@ -55,7 +55,8 @@ than silently retaining spendable credentials or claiming synchronization.
 
 ## Background continuity
 
-On a persistent host the per-user worker handles both engines independently even
+On a persistent host the per-user worker handles Codex and Claude independently
+(the server renews Grok and Kimi) even
 with agent messaging disabled; installation and maintenance ensure it there. From
 cxx 0.9.82 no other host runs a worker ([host runtime policy](host-runtime-policy.md)):
 a native change made after the last wrapper exits (for example an idle

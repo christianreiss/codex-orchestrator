@@ -430,7 +430,7 @@ cxx 0.9.220) and a read-back that finds the server holding exactly the local
 `auth.json`, verified, or adopts a verified newer head report `pending_resolved`
 and settle too. An offered store with an unknown outcome still keeps the marker.
 
-On a persistent host the background worker covers both engines, including
+On a persistent host the background worker covers Codex and Claude, including
 Codex-only hosts with messaging disabled. From cxx 0.9.82 other hosts run no
 worker, so a native change after the last wrapper exits is uploaded at the next
 wrapper run ([host runtime policy](host-runtime-policy.md)). Downloads require an active native-child lease and existing
@@ -2562,7 +2562,7 @@ with `agent_list(scope:"project", online:true)` or
 `cxx agent list --scope project --online`; page with `--limit` and `--offset`.
 
 Outside a managed lifecycle (an ops or root shell), `cxx agent list` no longer
-fails with "available only inside a managed cdx/clx/cgx lifecycle": it reads
+fails with "available only inside a managed cdx/clx/cgx/ckx lifecycle": it reads
 this host's signed config and calls `POST /host/agent-messaging/list` with the
 host key, printing a read-only host-scope inventory (`scope: "host"`) with
 presence, resumable session ids and live/accepted work counts. `--scope host`

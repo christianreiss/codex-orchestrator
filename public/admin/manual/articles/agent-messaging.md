@@ -418,8 +418,9 @@ How it works:
   address that bound at every turn boundary but listened only occasionally would
   advertise `readiness: live` to every peer reading `agent_list` while actually
   checking mail twice a minute — a worse lie than being unbound.
-- **The ringer hooks are Claude-only.** All three engines also support automatic
-  native reception and detached relay delivery.
+- **The ringer hooks are Claude-only.** Kimi's own hook receiver rings at prompt and
+  Stop boundaries; all four engines also support automatic native reception and
+  detached relay delivery.
 
 If a host is on a wrapper older than the one that introduced `cxx agent poll`, the
 ringer is inert there and messages to attached sessions behave exactly as before.
@@ -533,7 +534,7 @@ agent as a non-root user.
 Open **Operate → Coordination → Messaging** (`/agent-messaging`) to inspect:
 
 - Fleet enabled state, eligible/live address counts, relay and queue counts.
-- Recorded direction totals for nine Codex/Claude/Grok pairs and six Server lanes; accepted delivery and recorded responses are distinguished.
+- Recorded direction totals for the sixteen Codex/Claude/Grok/Kimi pairs and eight Server lanes; accepted delivery and recorded responses are distinguished.
 - Stable addresses, alias, host security/engine state, the host's allowed
   window, readiness, eligibility reason, and queue depth.
 - Conversation status and sequence metadata.
