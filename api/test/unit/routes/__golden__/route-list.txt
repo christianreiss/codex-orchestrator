@@ -206,6 +206,7 @@ GET /admin/speech-input
 GET /admin/subagent-model-selection
 GET /admin/theme
 GET /admin/topology
+GET /admin/traffic
 GET /admin/transfers
 GET /admin/transfers/:id/content
 GET /admin/transfers/:id/events
@@ -461,6 +462,7 @@ HEAD /admin/speech-input
 HEAD /admin/subagent-model-selection
 HEAD /admin/theme
 HEAD /admin/topology
+HEAD /admin/traffic
 HEAD /admin/transfers
 HEAD /admin/transfers/:id/content
 HEAD /admin/transfers/:id/events

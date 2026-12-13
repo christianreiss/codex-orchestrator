@@ -27,6 +27,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '.
 import { decrypt } from '../security/secret-box.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { mutateOwnerState, ownerRuntimeFor, withOwnerBackgroundScope } from '../control-plane/state/runtime.js';
+import { trafficCensus } from '../observability/traffic-census.js';
 import type { PersistenceTransaction } from '../control-plane/persistence.js';
 import { currentNativePrincipal } from '../control-plane/state/native-principal.js';
 import { AgentTransfersService } from './agent-transfers.js';
@@ -54,6 +55,8 @@ const now = () => new Date().toISOString();
 const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const TERMINAL = ['completed', 'incomplete', 'failed'] as const;
+/** While runs are open, idle and orphan cleanup repeats at most this often. */
+const SLOP_HOUSEKEEPING_MS = 10 * 60_000;
 const MAX_WAIT_SECONDS = 25;
 const BUNDLE_TTL_SECONDS = 2 * 3600;
 /** Holds the review bundle's transfer id inside the run dir, so finishing or purging the run retires it. */
@@ -987,6 +990,7 @@ export class SlopJobsService {
     return true;
   }
 
+  private housekeepingDue = 0;
   /** Reconcile durable work, then return its next deadline (null when the queue is empty). */
   async sweep() {
     const open = await this.ctx.db
@@ -994,6 +998,10 @@ export class SlopJobsService {
       .from(slopRuns)
       .where(inArray(slopRuns.status, ['scanning', 'reviewing', 'validating']));
     for (const run of open) await this.advance(run.id).catch(() => {});
+    // An open run is polled every 15 s for its worker result. Job housekeeping
+    // (24 h idle expiry, orphans of deleted projects) need not run that often.
+    if (open.length && Date.now() < this.housekeepingDue) return Date.now() + 15_000;
+    this.housekeepingDue = Date.now() + SLOP_HOUSEKEEPING_MS;
     const cutoff = new Date(Date.now() - SLOP_LIMITS.idleHours * 3600_000).toISOString();
     const activeRun = this.ctx.db.select({ id: slopRuns.id }).from(slopRuns).where(and(
       eq(slopRuns.jobId, slopJobs.id), inArray(slopRuns.status, ['scanning', 'reviewing', 'validating']),
@@ -1141,7 +1149,7 @@ export function startSlopJobsWorker(
     } catch {
       return;
     }
-    active = withOwnerBackgroundScope(() => service.sweep()).catch((err) => {
+    active = trafficCensus.tick('slop-jobs-sweep', () => withOwnerBackgroundScope(() => service.sweep())).catch((err) => {
       app.log.error({ err }, 'slop job sweep failed');
       return Date.now() + 15_000;
     }).then((next) => {

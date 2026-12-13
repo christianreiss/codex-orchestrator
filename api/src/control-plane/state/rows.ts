@@ -4,6 +4,7 @@ import type { AnyMySqlColumn, AnyMySqlTable } from 'drizzle-orm/mysql-core';
 import * as schema from '../../db/schema.js';
 import { stateKeyFields, type OwnedTableName, type Row, type StateRow } from './catalog.js';
 import type { OwnerMutationContext } from './runtime.js';
+import { canonicalCommand, type Json } from '../commands.js';
 
 type RowKey = string | number | bigint | readonly (string | number | bigint)[];
 
@@ -45,6 +46,43 @@ export function stageUpdate<K extends OwnedTableName>(
       .where(identity(name, previous));
   });
   return context.draft.get(name, key)!;
+}
+
+function sameField(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  // JSON columns: MySQL hands them back with its own key order.
+  try {
+    return canonicalCommand(a as Json) === canonicalCommand(b as Json);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `stageUpdate` for a patch that may restate what the row already holds: only
+ * the fields that differ are staged, and `updatedAt` only alongside one of them.
+ * A patch that changes nothing stages nothing, so a command made of such patches
+ * needs no transaction and publishes no state change.
+ */
+export function stageChanges<K extends OwnedTableName>(
+  context: OwnerMutationContext,
+  name: K,
+  key: RowKey,
+  patch: Partial<Row<K>>,
+): Readonly<StateRow<K>> {
+  const previous = context.draft.get(name, key);
+  if (!previous) throw new Error(`Cannot update missing owned row ${name}`);
+  const changed: Record<string, unknown> = {};
+  let any = false;
+  for (const [field, value] of Object.entries(patch)) {
+    if (field === 'updatedAt' || sameField(value, (previous as Record<string, unknown>)[field])) continue;
+    changed[field] = value;
+    any = true;
+  }
+  if (!any) return previous;
+  if (Object.hasOwn(patch, 'updatedAt')) changed.updatedAt = (patch as Record<string, unknown>).updatedAt;
+  return stageUpdate(context, name, key, changed as Partial<Row<K>>);
 }
 
 /** Caller also stages every affected FK cascade or SET NULL projection. */

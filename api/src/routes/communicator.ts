@@ -28,6 +28,7 @@ import { join, resolve } from 'node:path';
 import { createWrapperBinRegistry } from '../services/wrapper-bin-registry.js';
 import { startWrapperPublishWatch } from '../services/wrapper-publish-watch.js';
 import { SettingsService } from '../services/settings.js';
+import { trafficCensus } from '../observability/traffic-census.js';
 import {
   apiLevelTracker,
   parseClientApiLevel,
@@ -276,7 +277,11 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
         }
         socket.send(text);
       };
-      const send = (frame: unknown) => sendText(JSON.stringify(frame));
+      const send = (frame: unknown) => {
+        const type = (frame as { type?: unknown } | null)?.type;
+        trafficCensus.wsOut('communicator', typeof type === 'string' ? type : 'response');
+        sendText(JSON.stringify(frame));
+      };
       // What a reply that cannot travel, or a failure after dispatch, tells the caller.
       // A read may be repeated; anything that may have changed state is reported as
       // unknown (409) so no caller replays it.
@@ -424,7 +429,7 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
           send({ type: 'update_available' });
         }
       };
-      const timer = setInterval(() => {
+      const timer = setInterval(() => trafficCensus.tick('communicator-auth-recheck', () => {
         if (stateAuthorization) {
           if (Date.now() - lastFrameAt >= 45000) socket.close(1008, 'Communicator transport timeout');
           return;
@@ -434,7 +439,7 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
             /* Authorization is rechecked independently of content invalidations. */
           })
           .catch((err) => closeRefused('Authorization changed', err));
-      }, 15000);
+      }), 15000);
       socket.on('message', (raw: { toString(): string }) => {
         // Set once a greeted request frame names a valid id: its own malformed
         // contents then fail only that request, never the shared connection.
@@ -443,8 +448,11 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
         // Set the moment the request is handed to the router: from then on a fault
         // cannot be taken to mean "nothing happened".
         let dispatched: { method: string; path: string; body: string } | undefined;
-        void (async () => {
+        void trafficCensus.run('ws', 'ws communicator frame', async () => {
           const parsed = JSON.parse(raw.toString());
+          const frameType = typeof parsed?.type === 'string' ? parsed.type.slice(0, 40) : 'unknown';
+          trafficCensus.wsIn('communicator', frameType);
+          trafficCensus.relabel(`ws communicator ${frameType}`);
           if (parsed.type === 'hello') {
             const hello = z
               .object({
@@ -806,11 +814,12 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
               send(uncertainReply(frame.id, frame, 'oversize'));
               return;
             }
+            trafficCensus.wsOut('communicator', 'response');
             sendText(encoded);
           } finally {
             inFlight--;
           }
-        })().catch((err) => {
+        }).catch((err) => {
           if (rejectable && dispatched && !closed) {
             send(uncertainReply(rejectable, dispatched, 'fault'));
             return;

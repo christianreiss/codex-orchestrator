@@ -75,6 +75,8 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
 
   'GET /admin/communicators': cap('hosts.read'),
   'GET /admin/communicators/routes': cap('hosts.read'),
+  // Request, frame, timer and SQL counts by route and client kind; no payloads, no ids.
+  'GET /admin/traffic': cap('admin.read'),
   'GET /admin/topology': cap('hosts.read'),
   // Ends one communicator socket and so interrupts every agent session riding on
   // it. Same blast radius as closing those sessions, so the same (always-enforced)

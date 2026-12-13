@@ -16,7 +16,7 @@ import { wsPublisher } from '../../ws/publisher.js';
 import { ENGINE_EXTERNAL } from '../../util/engine.js';
 import { repositoryKeyForRemote } from '../agent-messaging/workspace.js';
 import { writeExternalClients } from './write.js';
-import { ExternalBridge, ExternalCallError, stripExternalHeader } from './bridge.js';
+import { ExternalBridge, ExternalCallError, liveLastPoll, stripExternalHeader } from './bridge.js';
 import { EXTERNAL_KEY_PREFIX, hashExternalKey, newExternalKey } from './keys.js';
 import { setExternalRoomEntry } from './room-index.js';
 import { SERVER_ADDRESS_ID } from '../agent-messaging/groups.js';
@@ -99,7 +99,12 @@ export class ExternalClientsService {
 
   async list(): Promise<ExternalClientView[]> {
     const rows = await this.db.select().from(externalClients);
-    return rows.sort((a, b) => a.name.localeCompare(b.name)).map(externalClientView);
+    return rows.sort((a, b) => a.name.localeCompare(b.name)).map((row) => this.view(row));
+  }
+
+  /** The stored row with the live poll time, which is stored only every few minutes. */
+  private view(row: ExternalClient): ExternalClientView {
+    return externalClientView({ ...row, lastPollAt: liveLastPoll(this.db, row.id, row.lastPollAt) });
   }
 
   private async row(id: string): Promise<ExternalClient> {
@@ -109,7 +114,7 @@ export class ExternalClientsService {
   }
 
   async get(id: string): Promise<ExternalClientView> {
-    return externalClientView(await this.row(id));
+    return this.view(await this.row(id));
   }
 
   /** Create a client. The key is returned once and never stored in the clear. */

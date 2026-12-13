@@ -23,7 +23,7 @@ import { companionReadCursors } from '../../services/companion/reads.js';
 import { companionPreviews } from '../../services/companion/summary.js';
 import { withoutTranscript } from '../../services/companion/transcript-redaction.js';
 import { CompanionRemote, companionStartSchema, contactPrompt } from '../../services/companion/remote.js';
-import { CompanionLive, ScopeRevisions, daemonSessionAliases, ownedScopeChanges, portalEventsAdvanced, presenceScopes } from '../../services/companion/live.js';
+import { CompanionLive, ScopeRevisions, daemonSessionAliases, ownedScopeChanges, portalEventsAdvanced, presenceChangeScopes } from '../../services/companion/live.js';
 import { buildIdentity } from '../../services/feedback/build-identity.js';
 import { SettingsService } from '../../services/settings.js';
 import { registerWebsocketTransport } from '../../ws/transport.js';
@@ -116,7 +116,12 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
           listener([...scopes], { unknownSessions });
         }
       });
-      const presence = ownerPresence(owner).subscribe(change => listener(presenceScopes(change.attachment.scope.topic)), { metadata: true }); return () => { state(); presence(); };
+      const live = ownerPresence(owner);
+      const presence = live.subscribe(change => {
+        const scopes = presenceChangeScopes(change, live);
+        if (scopes.length) listener(scopes);
+      }, { metadata: true });
+      return () => { state(); presence(); };
     },
     // A remote (daemon) conversation is listed under its daemon session id.
     sessionAliases: (ids) => {

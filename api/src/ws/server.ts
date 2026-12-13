@@ -5,6 +5,7 @@ import type { Database } from '../db/client.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { resolveOwnerAdmin } from '../control-plane/state/admission.js';
 import { wsPublisher } from './publisher.js';
+import { trafficCensus } from '../observability/traffic-census.js';
 import { nowIso } from '../util/timestamp.js';
 import { UnauthorizedError } from '../http/errors.js';
 import { sha256Hex } from '../security/hash.js';
@@ -94,7 +95,7 @@ export async function registerWsServer(app: FastifyInstance, env: Env, db?: Data
     // await between these statements, so no committed change can fall between.
     unsubscribeEvents = wsPublisher.subscribe(event => {
       if (!authorize()) return;
-      try { socket.send(JSON.stringify(event)); } catch { close(); }
+      try { socket.send(JSON.stringify(event)); trafficCensus.wsOut('admin', event.type); } catch { close(); }
     });
     try { socket.send(JSON.stringify({ type: 'hello', ts: nowIso(), ...wsPublisher.cursor(), resync: true })); }
     catch { close(); return; }
@@ -103,6 +104,7 @@ export async function registerWsServer(app: FastifyInstance, env: Env, db?: Data
       try {
         runtime?.assertOwner();
         socket.send(JSON.stringify({ type: 'ping', ts: nowIso() }));
+        trafficCensus.wsOut('admin', 'ping');
       } catch { close(); }
     }, (env.ADMIN_WS_HEARTBEAT_SECONDS ?? 30) * 1000);
     interval.unref?.();

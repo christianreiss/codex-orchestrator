@@ -203,6 +203,9 @@ const schema = z
     // switch and the service name belong to this schema.
     OTEL_TRACES_ENABLED: boolish.default(false),
     OTEL_SERVICE_NAME: z.string().default('codex-orchestrator-api'),
+    // Traffic census (observability/traffic-census.ts): one `traffic census`
+    // log line per interval. 0 turns the line off; GET /admin/traffic still reads.
+    TRAFFIC_CENSUS_INTERVAL_SECONDS: intish(900).pipe(z.number().int().min(0).max(86_400)),
 
     // Behavior toggles
     MCP_ALLOW_REQUEST_HOST_ORIGIN: boolish.default(false),

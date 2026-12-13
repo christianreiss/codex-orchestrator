@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 import { eq, inArray } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { externalClients, hosts, type ExternalClient, type Host } from '../../db/schema.js';
+import { externalClients, type ExternalClient, type Host } from '../../db/schema.js';
 import type { Env } from '../../env.js';
 import { ApiError, ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from '../../http/errors.js';
 import type { Keyring } from '../../security/keyring.js';
@@ -23,6 +23,7 @@ import { pollOwnedControl, realignOwnedControl } from '../../control-plane/strea
 import { mutateOwnerState, ownerRuntimeFor, requireOwnerRuntime, type OwnerRuntime } from '../../control-plane/state/runtime.js';
 import { stageReleaseFixedName } from '../../control-plane/state/names.js';
 import { registerOwnedMessagingSession } from '../../control-plane/state/session-registration.js';
+import { requestHost } from '../../control-plane/state/admission.js';
 import { claimOwnedDelivery } from '../agent-messaging/owned-claim.js';
 import { acknowledgeOwnedDelivery } from '../agent-messaging/owned-delivery.js';
 import { replyOwnedMessage } from '../agent-messaging/owned-reply.js';
@@ -48,7 +49,30 @@ import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 export const POLL_MAX_WAIT_SECONDS = 25;
 /** An open poll or heartbeat keeps the client "listening" for this long. */
 export const PRESENCE_GRACE_MS = 90_000;
-const TOUCH_INTERVAL_MS = 60_000;
+/**
+ * How often a poll's time is stored. Readers of `last_poll_at` (the console's
+ * "listening" rule: a poll within 90 s) see the live time from memory
+ * (`liveLastPoll`); the stored value only has to survive a restart, after which
+ * a listening client polls again within seconds.
+ */
+const TOUCH_INTERVAL_MS = 10 * 60_000;
+const lastPolls = new WeakMap<object, Map<string, string>>();
+function pollTimes(db: Database): Map<string, string> {
+  let key: object = db;
+  try {
+    key = ownerRuntimeFor(db);
+  } catch {
+    /* no owner bound (boot, tests): the handle itself */
+  }
+  let times = lastPolls.get(key);
+  if (!times) lastPolls.set(key, (times = new Map()));
+  return times;
+}
+/** The newest poll time of a client: the stored one, or a later one seen by this owner. */
+export function liveLastPoll(db: Database, clientId: string, stored: string | null): string | null {
+  const live = pollTimes(db).get(clientId);
+  return live && (!stored || Date.parse(live) > Date.parse(stored)) ? live : stored;
+}
 /** How long a registered virtual session is reused before it is re-registered. */
 const ENSURE_CACHE_MS = 30_000;
 export const ADAPTER_PROTOCOL = 'external-rest-v1';
@@ -84,11 +108,16 @@ export class ExternalBridge {
     private readonly keyring: Keyring,
   ) {}
 
-  /** The server-owned host that carries every external session; created at boot. */
-  private async externalHost(): Promise<Host> {
-    const [host] = await this.db.select().from(hosts).where(eq(hosts.internalRole, EXTERNAL_ROLE)).limit(1);
-    if (!host) throw new ServiceUnavailableError('External clients are not provisioned', 'external_host_missing');
-    return host;
+  /**
+   * The server-owned host that carries every external session; created at boot.
+   * Read from owner state: `hosts.internal_role` has no index, and a query here
+   * scanned the table on every re-registration.
+   */
+  private externalHost(runtime: OwnerRuntime): Host {
+    const row = runtime.state.snapshot().hosts.all().find((host) => host.internalRole === EXTERNAL_ROLE);
+    if (!row) throw new ServiceUnavailableError('External clients are not provisioned', 'external_host_missing');
+    // No request presented a credential; registration uses the host's derived fingerprint.
+    return requestHost(row, '');
   }
 
   private readonly ensuring = new Map<string, Promise<unknown>>();
@@ -127,7 +156,7 @@ export class ExternalBridge {
     // A disable racing an in-flight call must not re-take the name it just released.
     if (client.enabled !== 1) throw new ExternalCallError(403, 'client_disabled', 'This client is disabled');
     const runtime = requireOwnerRuntime(this.db);
-    const host = await this.externalHost();
+    const host = this.externalHost(runtime);
     const token = bridgeTokenFor(client.id, client.bridgeSecret);
     const attempt = async (sessionId: string) =>
       registerOwnedMessagingSession(
@@ -188,14 +217,13 @@ export class ExternalBridge {
     return { client, runtime, host, sessionId, token, addressId: address.id, instanceId };
   }
 
-  /** Attach presence for this client; a newer attachment replaces (and aborts) the older poll. */
+  /**
+   * Attach presence for this client; a newer attachment replaces (and aborts) the older poll.
+   * The new attachment comes first, so back-to-back polls never show the session
+   * disconnected (each such edge was a `heartbeat_at` write).
+   */
   private attach(client: ExternalClient, v: Virtual): { signal: AbortSignal; release(): void } {
     const previous = this.presence.get(client.id);
-    if (previous) {
-      previous.abort();
-      previous.detach();
-      if (previous.timer) clearTimeout(previous.timer);
-    }
     const session = v.runtime.state.snapshot().sessions.get(v.sessionId)!;
     const handle = ownerPresence(v.runtime).attach({
       connectionId: `external:${client.id}:${randomUUID()}`,
@@ -211,6 +239,11 @@ export class ExternalBridge {
     const controller = new AbortController();
     const entry: Presence = { detach: () => handle.detach(), abort: () => controller.abort() };
     this.presence.set(client.id, entry);
+    if (previous) {
+      previous.abort();
+      previous.detach();
+      if (previous.timer) clearTimeout(previous.timer);
+    }
     return {
       signal: controller.signal,
       release: () => {
@@ -233,12 +266,14 @@ export class ExternalBridge {
   }
 
   private async touch(client: ExternalClient): Promise<void> {
-    // Each write is an owner command; one a minute is plenty for "last seen".
+    const at = nowIso();
+    pollTimes(this.db).set(client.id, at);
+    // Each write is an owner command; memory serves the live time in between.
     const last = this.touched.get(client.id) ?? 0;
     if (Date.now() - last < TOUCH_INTERVAL_MS) return;
     this.touched.set(client.id, Date.now());
     await writeExternalClients(this.db, 'external_client.touch', { id: client.id }, (tx) =>
-      tx.update(externalClients).set({ lastPollAt: nowIso() }).where(eq(externalClients.id, client.id)),
+      tx.update(externalClients).set({ lastPollAt: at }).where(eq(externalClients.id, client.id)),
     );
   }
 

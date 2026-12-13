@@ -7,7 +7,7 @@ import { isoOffsetSeconds } from '../../util/timestamp.js';
 import { ownedAddress } from './messaging.js';
 import type { OwnerMutationContext } from './runtime.js';
 import type { OwnerStateSnapshot } from './store.js';
-import { stageUpdate } from './rows.js';
+import { stageChanges, stageUpdate } from './rows.js';
 
 type AddressRow = ReturnType<OwnerStateSnapshot['addresses']['all']>[number];
 
@@ -148,7 +148,7 @@ export function stageLaunchName(
       takeFree = true;
       if (outcome) outcome.renamedFrom = preferred.name;
     } else if (ownedHere && existing && existing.addressId === addressId) {
-      stageUpdate(context, 'agentNameLeases', existing.id, { endedAt: null, cooldownUntil: null });
+      stageChanges(context, 'agentNameLeases', existing.id, { endedAt: null, cooldownUntil: null });
       return existing.name;
     }
   }

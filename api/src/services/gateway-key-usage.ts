@@ -11,8 +11,12 @@ interface PendingUsage {
   at: string;
 }
 const buffers = new WeakMap<OwnerRuntime, Map<number, PendingUsage>>();
-/** Approximate telemetry is coalesced for 30 seconds. No dirty keys means no
- * timer or SQL. A crash can lose only the current unflushed usage counters. */
+/** Readers (the key list) add the pending use themselves; a failed flush retries sooner. */
+const FLUSH_MS = 5 * 60_000;
+const RETRY_MS = 30_000;
+/** Approximate telemetry is coalesced for five minutes. No dirty keys means no
+ * timer or SQL. A clean shutdown flushes; a crash can lose only the current
+ * unflushed usage counters. */
 export function recordGatewayKeyUse(db: object, id: number): void {
   const owner = requireOwnerRuntime(db);
   if (!owner.state.snapshot().table('openaiApiKeys').has(id)) return;
@@ -25,7 +29,7 @@ export function recordGatewayKeyUse(db: object, id: number): void {
     prior = buffer.get(id);
   buffer.set(id, { count: (prior?.count ?? 0) + 1, at: new Date().toISOString() });
   if (wasEmpty)
-    owner.deadlines.schedule('gateway-key-usage', Date.now() + 30000, () => flushGatewayKeyUsage(owner));
+    owner.deadlines.schedule('gateway-key-usage', Date.now() + FLUSH_MS, () => flushGatewayKeyUsage(owner));
 }
 export function pendingGatewayKeyUse(owner: OwnerRuntime, id: number): Readonly<PendingUsage> | undefined {
   return buffers.get(owner)?.get(id);
@@ -66,7 +70,7 @@ export async function flushGatewayKeyUsage(owner: OwnerRuntime): Promise<void> {
         at: newer?.at && newer.at > use.at ? newer.at : use.at,
       });
     }
-    owner.deadlines.schedule('gateway-key-usage', Date.now() + 30000, () => flushGatewayKeyUsage(owner));
+    owner.deadlines.schedule('gateway-key-usage', Date.now() + RETRY_MS, () => flushGatewayKeyUsage(owner));
     throw error;
   }
 }

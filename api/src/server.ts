@@ -35,6 +35,8 @@ import { startProviderCreditProbeWorker } from './ops/provider-credit-probe-work
 import { attachShutdown } from './ops/shutdown.js';
 import { initTracing, shutdownTracing } from './observability/tracing.js';
 import { BootTimer } from './ops/boot-timing.js';
+import { startTrafficCensus } from './observability/traffic-census.js';
+import { makeTrafficCensusPlugin } from './http/plugins/traffic-census.js';
 
 import { envelopePlugin } from './http/plugins/envelope.js';
 import { generateRequestId, requestIdPlugin } from './http/plugins/request-id.js';
@@ -130,9 +132,10 @@ export async function buildServer(timer = new BootTimer()) {
   app.decorate('env', env);
   app.decorate('keyring', keyring);
 
-  // Plugins (order matters: cookies + cors + request-id + client-ip first;
-  // envelope last so it can
+  // Plugins (order matters: the traffic census scope first, then cookies +
+  // cors + request-id + client-ip; envelope last so it can
   // catch errors thrown by any of the above)
+  await app.register(makeTrafficCensusPlugin());
   await app.register(cookie, { hook: 'onRequest' });
   await app.register(corsPlugin);
   await app.register(multipart, { limits: { fileSize: 16 * 1024 * 1024 } });
@@ -170,6 +173,8 @@ export async function buildServer(timer = new BootTimer()) {
   startProviderCreditProbeWorker(app, db, env, keyring);
   startFeedbackWorker(app, { db, env, keyring });
   timer.lap('workers');
+  const stopCensus = startTrafficCensus(app.log, env.TRAFFIC_CENSUS_INTERVAL_SECONDS);
+  app.addHook('onClose', async () => { stopCensus(); });
 
   } catch (error) { await app.close(); throw error; }
 

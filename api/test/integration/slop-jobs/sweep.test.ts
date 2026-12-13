@@ -15,6 +15,7 @@ import {
 } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 import { sqlOwner } from '../../helpers/test-owner.js';
+import { TrafficCensus } from '../../../src/observability/traffic-census.js';
 
 describe.skipIf(!readDbConfig())('Slop worker recovery on MySQL', () => {
   let handle: Awaited<ReturnType<typeof createIsolatedTestDb>>;
@@ -58,6 +59,47 @@ describe.skipIf(!readDbConfig())('Slop worker recovery on MySQL', () => {
       owner.close();
       await db.delete(slopRuns).where(eq(slopRuns.id, run));
       await db.delete(slopJobs).where(inArray(slopJobs.id, ids));
+      await db.delete(coordProjects).where(eq(coordProjects.id, projectId));
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('polls an open run every tick but repeats the job housekeeping only when due', async () => {
+    // Production read slop_jobs about every 23 s all day: each 15 s poll of an
+    // open run also re-ran the idle and orphan queries over every job.
+    const db = handle.db;
+    const root = await mkdtemp(join(tmpdir(), 'slop-sweep-'));
+    const now = new Date().toISOString();
+    const [project] = await db.insert(coordProjects).values({ slug: `sweep-${randomUUID()}`, createdAt: now, updatedAt: now });
+    const projectId = Number(project.insertId);
+    const owner = await sqlOwner(db);
+    const service = new SlopJobsService({ db: owner.db, env: { ...loadTestEnv(), DATA_ROOT: root }, keyring: testKeyring() } as RouteContext);
+    const job = randomUUID(), run = randomUUID();
+    const census = new TrafficCensus();
+    census.attachDatabase();
+    try {
+      await db.insert(slopJobs).values({
+        id: job, projectId, title: 'poll fixture', createdBy: 'fixture', createdAt: now, updatedAt: now, lastActivityAt: now,
+      });
+      await db.insert(slopRuns).values({
+        id: run, jobId: job, seq: 1, clientKey: run, mode: 'quick', status: 'scanning', snapshotJson: '{}',
+        createdBy: 'fixture', createdAt: now, updatedAt: now,
+      });
+      const jobReads = () => census.snapshot().db.statements
+        .filter((entry) => entry.key.startsWith('timer slop | SELECT slop_jobs')).reduce((sum, entry) => sum + entry.count, 0);
+      for (let tick = 0; tick < 3; tick++) expect(await census.run('timer', 'timer slop', () => service.sweep())).toBeGreaterThan(Date.now());
+      const runReads = census.snapshot().db.statements.find((entry) => entry.key === 'timer slop | SELECT slop_runs')?.count ?? 0;
+      expect(runReads).toBeGreaterThanOrEqual(3);
+      expect(jobReads()).toBe(2); // the first tick's idle and orphan queries only
+      // Once nothing is open, the sweep does its housekeeping again.
+      await db.update(slopRuns).set({ status: 'completed' }).where(eq(slopRuns.id, run));
+      await census.run('timer', 'timer slop', () => service.sweep());
+      expect(jobReads()).toBeGreaterThan(2);
+    } finally {
+      census.detachDatabase();
+      owner.close();
+      await db.delete(slopRuns).where(eq(slopRuns.id, run));
+      await db.delete(slopJobs).where(eq(slopJobs.id, job));
       await db.delete(coordProjects).where(eq(coordProjects.id, projectId));
       await rm(root, { recursive: true, force: true });
     }
