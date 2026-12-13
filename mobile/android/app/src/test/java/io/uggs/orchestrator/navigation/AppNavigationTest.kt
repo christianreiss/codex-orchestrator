@@ -10,7 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Rewritten from 0.x `AppNavigationTest` (5 cases) for the three destinations (PLAN §2.7). */
+/** Rewritten from 0.x `AppNavigationTest` (5 cases) for the three destinations. */
 class AppNavigationTest {
     private fun me(vararg capabilities: String) = Me(capabilities = capabilities.toList(), companionApi = 2)
     private val operator = me(

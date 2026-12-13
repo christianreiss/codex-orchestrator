@@ -3,6 +3,7 @@ package io.uggs.orchestrator
 import android.Manifest
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -36,7 +37,7 @@ import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** Settings (PLAN §1.4, §4.2 AN0b): sign-out local first, notifications, theme, Report a problem, dictation. */
+/** Settings (AN0b): sign-out local first, notifications, theme, Report a problem, dictation. */
 @RunWith(AndroidJUnit4::class)
 class SettingsUiTest {
     @get:Rule(order = 0) val server = CompanionTestServer()
@@ -143,7 +144,16 @@ class SettingsUiTest {
         compose.onNodeWithText(context.getString(R.string.settings_feedback_no_permission)).assertExists()
     }
 
+    @Test fun dictationIsNotSetUpWhenTheServerNamesNoService() {
+        openSettings()
+        scrollTo("settings-dictation")
+        compose.onNodeWithText(context.getString(R.string.settings_dictation_not_configured)).assertExists()
+        compose.onNodeWithTag("settings-dictation-test").assertIsNotEnabled()
+    }
+
     @Test fun dictationShowsItsStatusAndCanBeTested() {
+        // An address the server names that cannot be reached from here: the status says so.
+        server.me = server.me.replaceFirst("{", "{\"dictation_url\":\"https://voice.invalid\",")
         openSettings()
         scrollTo("settings-dictation")
         compose.onNodeWithTag("settings-dictation-test").performClick()

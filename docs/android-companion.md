@@ -153,6 +153,11 @@ its TalkBack state). Failed, expired and withdrawn always show glyph and word.
 | expired | server `expired` | Expired after 24 h, not delivered | Nach 24 h abgelaufen, nicht zugestellt |
 | failed | server `failed` + reason | Not delivered: <reason> | Nicht zugestellt: <Grund> |
 
+Reasons: agent ended, too many attempts, refused by agent, you were away too long, agent busy, agent not
+ready, agent was offline, too many waiting messages, not allowed for this device, chat no longer exists,
+refused by the server, and `not_delivered` ("could not be handed to the agent"). Only a code the app does not
+know reads "unknown error".
+
 Rooms show an aggregate under the latest own message ("2 of 3 answered · 1 working"). A tap lists each
 member: Not reached (offline), Queued, Delivering, Delivered, Working, Answered, No answer, Expired, Failed.
 Daemon conversations map `remote_status`: `queued` → "Waking agent…", `running` → Working, idle after a
@@ -278,6 +283,14 @@ host, editable device name; `pairing_invalid` reads "This code expired or was us
 permission (rationale; "Not now" allowed), then Chats. Pairing codes come from the console:
 Account → Companion devices → Pair companion device. The QR is valid for five minutes.
 
+The app trusts the system certificate store only. When the server's certificate does not chain to it (a
+private authority, or `--tls selfsigned`), Confirm explains that and offers "Trust certificates installed on
+this device". Only after the user taps it does the pairing connect again with the authorities installed in the
+device's user store counted as trusted for that server, and the pairing keeps that choice
+(`trust_user_ca` in the sealed connection). Nothing else trusts user-installed authorities, and the choice is
+never taken silently. A pairing made before this release has no such choice: if its server needs a private
+authority, sign out and pair again, confirming it.
+
 ## Notifications
 
 | Channel | Importance | Content |
@@ -315,27 +328,28 @@ answers, withdraws, starts, the sign-out revoke and feedback. Each item keeps it
 
 ## Dictation
 
-The composer mic records a clip and sends it to the home-network speech service
-(`https://mcp-voice.eulie.de`, a build constant; VoiceTrans on cnt.eulie.de). The recognized text is
-added to the draft for review; nothing is sent automatically.
+The composer mic records a clip and sends it to the speech service the paired server names in
+`/me.dictation_url` (an `https://` address, set on the server with `COMPANION_DICTATION_URL`; null when unset). Without one, or with any other scheme, there is no
+dictation: the mic is hidden and Settings says "Not set up on this server". The recognized text is added to
+the draft for review; nothing is sent automatically.
 
 - Before recording, the app probes `GET /upload` (1.5 s connect timeout). Any answer except Caddy's 403
   means reachable. The result is kept for 60 s and dropped on a network change.
-- Off the home network or VPN the mic is shown disabled. A tap explains "Dictation works on the home
-  network or VPN. Use your keyboard's mic instead." No recording starts.
+- When the service cannot be reached from this network the mic is shown disabled. A tap explains
+  "Dictation works on the home network or VPN. Use your keyboard's mic instead." No recording starts.
 - A failed transcription keeps the clip: "Dictation not transcribed · Retry · Discard". Retry uses the same
   idempotency key. A clip is deleted on success, on Discard, or after 24 h.
-- Privacy: the audio goes to a second host. VoiceTrans deletes it after the job but keeps the text for
-  24 hours, readable on the internal network.
-- Trust: `network_security_config.xml` accepts the user CA store only for `mcp-voice.eulie.de` and
-  `codex-auth.uggs.io`, the hosts with uggs.io Service CA certificates.
+- Privacy: the audio goes to the speech service, which can be a second host. What it keeps, and for how
+  long, is that service's own policy.
+- Trust: `network_security_config.xml` accepts the system store only. The dictation client follows the
+  pairing's confirmed trust in user-installed authorities (see Pairing).
 
 ## Server fields the app requires
 
 All under `/companion/v1` with the device bearer. The app reads them as nullable typed fields and ignores
 unknown ones.
 
-- `GET /me`: `companion_api` (must be ≥ 2), `capabilities`, `device_expires_at`, `server_version`,
+- `GET /me`: `companion_api` (must be ≥ 2), `dictation_url` (the server sends `COMPANION_DICTATION_URL`, or null; null hides the mic), `capabilities`, `device_expires_at`, `server_version`,
   `push_protocol`, `resolved_push_protocol`, the view flags `accounts_protocol`, `delivery_protocol`,
   `rooms_live_protocol`, `hosts_fleet_protocol`, `room_send_timing_protocol` (gates the room composer's "Deliver during the current turn"), and the 0.x flags it still reads (`read_sync_protocol`,
   `room_delta_protocol`, `search_protocol`, `portal_queue_protocol`, `feedback_protocol`, …).
@@ -379,7 +393,7 @@ unknown ones.
    Keep it in the fleet credential store, outside the checkout. The phone receives only the public app
    configuration; no project config or key is baked into the APK.
 4. `PUBLIC_BASE_URL` must be the reachable HTTPS origin, with no path. Use a certificate Android trusts.
-   Only for `codex-auth.uggs.io` does the app also accept CAs from the user certificate store. Proxy
+   A private authority is accepted only after the user confirmed it while pairing (see Pairing). Proxy
    `/admin/companion/*` and `/companion/v1/*`, keeping WebSocket upgrades, SSE streaming (older apps) and the
    Authorization header.
 5. Deploy with the regular workflow; migrations apply on boot. Enable **Agent sessions** in Active
@@ -426,8 +440,8 @@ it. `apksigner verify --print-certs` prints the fingerprints for Firebase. Distr
   Suites: Shell, Pairing, Inbox, Search, Conversation, Composer, RoomConversation, Quotas, Hosts, Settings,
   Push, ReplyNotification, Upgrade. Expectations come from the string resources, so any device locale works.
   The tests run against the in-process `CompanionTestServer` (MockWebServer with TLS).
-- **Opt-in:** `DictationLiveTest` (`-e dictationClip /data/local/tmp/<clip>.m4a [-e dictationExpect
-  <word>]`, home network and the uggs.io root in the user CA store); `ShellUiTest.firebaseRegistersWithSelectedProject`
+- **Opt-in:** `DictationLiveTest` (`-e dictationUrl https://<service> -e dictationClip /data/local/tmp/<clip>.m4a [-e dictationExpect
+  <word>]`, a reachable speech service whose authority the system store trusts); `ShellUiTest.firebaseRegistersWithSelectedProject`
   and `PushUiTest.firebaseDeliversBackgroundApproval` (`-e firebase true`, real FCM, see below).
 
 ### Opt-in live Firebase check

@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.joinAll
 
-/** A running or failed per-item action (PLAN §2.3: no global busy flag). */
+/** A running or failed per-item action (no global busy flag). */
 sealed interface HostAction {
     data object Running : HostAction
     data class Failed(val error: AppError) : HostAction
@@ -68,7 +68,7 @@ data class HostsUiState(
 )
 
 /**
- * The Hosts tab (PLAN §1.4): fleet health from `GET /hosts?view=fleet`, the open access windows from
+ * The Hosts tab: fleet health from `GET /hosts?view=fleet`, the open access windows from
  * `/approvals`, this operator's agents per host from `/agents`. Scoped to the activity (one per pairing):
  * a host opened from another screen is a new `HostsRoute` entry, and the list must not reset for it.
  *
@@ -117,7 +117,7 @@ class HostsViewModel(private val session: SessionGraph) : ViewModel() {
 
     fun select(id: Long?) { selected.value = id }
 
-    /** Pull-to-refresh: awaits the real reads (PLAN §1.4). */
+    /** Pull-to-refresh: awaits the real reads. */
     suspend fun refreshAll() {
         listOf(
             viewModelScope.async { session.hosts.refresh(RefreshReason.Pull) },
@@ -128,7 +128,7 @@ class HostsViewModel(private val session: SessionGraph) : ViewModel() {
 
     fun retry() { viewModelScope.launch { session.hosts.refresh(RefreshReason.Action) } }
 
-    /** The screen is shown: the 60 s hosts backstop runs (PLAN §2.3), and a stale list is read again. */
+    /** The screen is shown: the 60 s hosts backstop runs, and a stale list is read again. */
     fun visible(shown: Boolean) {
         session.sync.setVisible(LiveScopes.HOSTS, shown)
         if (shown) viewModelScope.launch { session.hosts.refresh(RefreshReason.Open) }

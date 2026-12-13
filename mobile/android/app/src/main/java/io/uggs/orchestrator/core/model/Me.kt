@@ -5,7 +5,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
-/** The minimum `/me.companion_api` app 1.0 accepts (PLAN §1.3 #36). */
+/** The minimum `/me.companion_api` app 1.0 accepts . */
 const val REQUIRED_COMPANION_API = 2
 
 /** `GET /companion/v1/me`. Every protocol flag is optional: an absent flag means "not supported". */
@@ -40,6 +40,8 @@ data class Me(
     @SerialName("portal_queue_protocol") val portalQueueProtocol: Int = 0,
     /** 1: `/accounts` carries the drain and reserve fields and the account write routes exist. */
     @SerialName("account_actions_protocol") val accountActionsProtocol: Int = 0,
+    /** The speech-to-text service this server offers (https); absent or blank: no dictation, the microphone is hidden. */
+    @SerialName("dictation_url") val dictationUrl: String? = null,
 ) {
     val supported: Boolean get() = companionApi >= REQUIRED_COMPANION_API
     fun can(capability: String) = capability in capabilities

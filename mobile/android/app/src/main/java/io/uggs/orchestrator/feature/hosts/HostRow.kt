@@ -47,7 +47,7 @@ import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
 
 /**
- * One host (`HostRow`, PLAN §1.4): short name in semibold, the domain muted below, the status glyph + word
+ * One host (`HostRow`): short name in semibold, the domain muted below, the status glyph + word
  * with its one reason or the free slots, engine logos, the running count, and the access chip ("Access
  * until 14:20", or "Access requested" which opens the approval sheet). The trailing "Start" exists only
  * when the host can start and this device may start; a reason is text, never a dead button.

@@ -25,6 +25,8 @@
     <string name="pair_error_expired">Dieser Code ist abgelaufen oder wurde schon benutzt. Erstelle in der Konsole einen neuen.</string>
     <string name="pair_error_offline">%1$s ist nicht erreichbar. Prüfe die Verbindung und versuche es erneut.</string>
     <string name="pair_error_untrusted">Die Verbindung zu %1$s ist nicht sicher (Zertifikat nicht vertrauenswürdig).</string>
+    <string name="pair_trust_body">Hat dein Administrator eine private Zertifizierungsstelle auf diesem Gerät installiert, kannst du der App erlauben, ihr nur für %1$s zu vertrauen. Wer ein solches Zertifikat auf diesem Gerät installieren kann, könnte dann den Datenverkehr der App mit diesem Server mitlesen. Vertraue ihr nur, wenn du weißt, woher sie stammt.</string>
+    <string name="pair_trust_action">Auf diesem Gerät installierten Zertifikaten vertrauen</string>
     <string name="pair_error_refused">Der Server hat die Kopplung abgelehnt. Erstelle in der Konsole einen neuen Code.</string>
     <string name="pair_error_failed">Die Kopplung hat nicht geklappt. Versuche es erneut.</string>
 

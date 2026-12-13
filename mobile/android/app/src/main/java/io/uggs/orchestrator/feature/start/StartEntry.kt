@@ -157,7 +157,7 @@ fun resolveStartHost(hosts: List<Host>, host: String?): Host? {
     return hosts.firstOrNull { it.fqdn.equals(host, ignoreCase = true) } ?: hosts.firstOrNull { it.displayShortName.equals(host, ignoreCase = true) }
 }
 
-/** The start sheet (PLAN §1.4, decision #38), preselecting [host] when given ("Start here" on a host). */
+/** The start sheet, preselecting [host] when given ("Start here" on a host). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StartSheetEntry(session: SessionGraph, host: String?, nav: AppNavigator, onDismiss: () -> Unit) {

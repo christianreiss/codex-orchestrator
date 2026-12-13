@@ -6,7 +6,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.ProcessLifecycleOwner
 
 /**
- * The Application (PLAN §2.1): builds the [AppGraph] once, restores the stored pairing and binds the
+ * The Application: builds the [AppGraph] once, restores the stored pairing and binds the
  * process lifecycle to the session ([SessionLifecycle]). Everything else reaches the graph through [graph].
  */
 class OrchestratorApp : Application() {

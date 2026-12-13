@@ -255,4 +255,22 @@ describe('loadEnv caching', () => {
       expect(second.ADMIN_SESSION_COOKIE).toBe('rotated_cookie');
     });
   });
+
+  describe('COMPANION_DICTATION_URL', () => {
+    it('is optional, and a blank value counts as unset', async () => {
+      expect((await envWith({ COMPANION_DICTATION_URL: undefined })).COMPANION_DICTATION_URL).toBeUndefined();
+      expect((await envWith({ COMPANION_DICTATION_URL: '  ' })).COMPANION_DICTATION_URL).toBeUndefined();
+    });
+
+    it('accepts an https origin and drops a trailing slash', async () => {
+      expect((await envWith({ COMPANION_DICTATION_URL: 'https://voice.example.org/' })).COMPANION_DICTATION_URL).toBe('https://voice.example.org');
+    });
+
+    it.each(['http://voice.example.org', 'https://user:pw@voice.example.org', 'https://voice.example.org/path', 'voice.example.org', 'https://'])(
+      'refuses %s',
+      async (value) => {
+        expect(await envError({ COMPANION_DICTATION_URL: value })).toContain('COMPANION_DICTATION_URL');
+      },
+    );
+  });
 });

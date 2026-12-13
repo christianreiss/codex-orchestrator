@@ -9,7 +9,7 @@ import io.uggs.orchestrator.core.store.KeyValueStore
 import io.uggs.orchestrator.core.store.PrefsStore
 
 /**
- * The four channels of app 1.0 (PLAN §1.3 #28, §2.6): `needs_you` (questions, blockers, approvals; high),
+ * The four channels of app 1.0: `needs_you` (questions, blockers, approvals; high),
  * `messages` (replies and rooms; high), `quota` (default) and `background` (the silent unread counter and
  * background sending; min). On the first 1.0 start the six 0.x channels are deleted once (Android also
  * removes their notifications), so their per-channel settings do not linger; a flag records it.

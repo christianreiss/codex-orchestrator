@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 
 /**
- * Maps the process lifecycle to the session (PLAN §2.4, AN0a hand-over): while any activity is started the
+ * Maps the process lifecycle to the session (hand-over): while any activity is started the
  * current session runs in the foreground (live link, sync); in the background the link stops and pushes
  * take over. A session opened while the app is in front (a new pairing) is foregrounded at once.
  * A confirmed revoke ends the pairing locally ([AppGraph.revoked]). Each session registers for pushes.

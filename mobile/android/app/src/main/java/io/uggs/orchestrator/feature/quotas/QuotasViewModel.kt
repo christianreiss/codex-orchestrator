@@ -74,7 +74,7 @@ data class QuotasUiState(
     fun busy(account: Long): Boolean = actions.any { (key, action) -> action == AccountAction.Running && key.endsWith(":$account") }
 }
 
-/** A running or failed per-account action (PLAN §2.3: no global busy flag). */
+/** A running or failed per-account action (no global busy flag). */
 sealed interface AccountAction {
     data object Running : AccountAction
     data class Failed(val error: AppError) : AccountAction
@@ -142,7 +142,7 @@ fun quotasPhase(me: Me?, resource: Resource<AccountsData>): QuotasPhase {
 }
 
 /**
- * The Quotas screen state (PLAN §1.4 Quotas). Read-only: the server judges every account and pool; this only
+ * The Quotas screen state (Quotas). Read-only: the server judges every account and pool; this only
  * picks the phase, keeps the last good data on a failed refresh and ticks a minute clock for "in 1 h 20 m".
  */
 class QuotasViewModel(private val session: SessionGraph, private val clock: () -> Long = System::currentTimeMillis) : ViewModel() {
@@ -302,13 +302,13 @@ class QuotasViewModel(private val session: SessionGraph, private val clock: () -
 
     fun dismissFailure(key: String) = actions.update { if (it[key] is AccountAction.Failed) it - key else it }
 
-    /** The 5-minute foreground backstop runs only while the Quotas screen is shown (PLAN §2.3). */
+    /** The 5-minute foreground backstop runs only while the Quotas screen is shown. */
     fun setVisible(visible: Boolean) = session.sync.setVisible(LiveScopes.QUOTAS, visible)
 
     override fun onCleared() { session.sync.setVisible(LiveScopes.QUOTAS, false) }
 }
 
-/** The Quotas tab badge: red or amber dot (PLAN §1.2); nothing while the server cannot send accounts. */
+/** The Quotas tab badge: red or amber dot; nothing while the server cannot send accounts. */
 fun quotasNavBadge(me: Me?, data: AccountsData?): NavBadge {
     if (me != null && (me.accountsProtocol ?: 0) < 1) return NavBadge.None
     if (data == null || !data.supported) return NavBadge.None

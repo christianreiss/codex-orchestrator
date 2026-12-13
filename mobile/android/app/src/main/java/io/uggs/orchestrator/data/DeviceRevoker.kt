@@ -4,6 +4,7 @@ import io.uggs.orchestrator.core.network.ApiClient
 import io.uggs.orchestrator.core.network.ApiResult
 import io.uggs.orchestrator.core.network.FailureKind
 import io.uggs.orchestrator.core.network.Endpoints
+import io.uggs.orchestrator.core.network.UserCaTrust
 import io.uggs.orchestrator.core.network.failureKind
 import io.uggs.orchestrator.core.store.Connection
 import io.uggs.orchestrator.core.store.ConnectionStore
@@ -30,7 +31,7 @@ class DeviceRevoker(private val store: ConnectionStore, private val http: OkHttp
     /** True when nothing is left to revoke afterwards. [fallback] is revoked when nothing was queued (the store write failed). */
     suspend fun revokePending(fallback: Connection? = null): Boolean = mutex.withLock {
         val connection = store.loadPendingRevoke() ?: fallback ?: return@withLock true
-        val result = ApiClient(connection.server, connection.token, http).delete(Endpoints.DEVICE, JsonObject.serializer())
+        val result = ApiClient(connection.server, connection.token, if (connection.trustUserCa) UserCaTrust.clientWithUserCas(http) else http).delete(Endpoints.DEVICE, JsonObject.serializer())
         val done = result is ApiResult.Ok || (result is ApiResult.Err && result.error.failureKind() != FailureKind.Transient)
         if (done) store.clearPendingRevoke()
         done

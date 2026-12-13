@@ -15,7 +15,7 @@ import io.uggs.orchestrator.core.time.RelativeTime
 import io.uggs.orchestrator.core.time.epochMillis
 
 /*
- * Quota reading rules for the S9 accounts snapshot (PLAN §1.4 Quotas). Codes only; the feature words
+ * Quota reading rules for the S9 accounts snapshot (Quotas). Codes only; the feature words
  * them (`feature/quotas/QuotaText.kt`, EN and DE). The server judges (codes, levels, order, pace
  * verdict); nothing here recomputes a verdict, it only decides how a code reads.
  */
@@ -182,7 +182,7 @@ fun quotaSummary(snapshot: AccountsSnapshot): QuotaSummary {
     return QuotaSummary(problems.size, snapshot.engines.filter { it.pace?.verdict == PaceVerdict.TooHot }.map { it.engine }, problems.firstOrNull()?.engine)
 }
 
-/** The Quotas tab badge (PLAN §1.2). */
+/** The Quotas tab badge. */
 enum class QuotaAlert { None, Warning, Danger }
 
 /**

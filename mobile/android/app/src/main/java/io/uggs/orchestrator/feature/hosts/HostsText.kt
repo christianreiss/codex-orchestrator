@@ -17,7 +17,7 @@ import io.uggs.orchestrator.ui.components.StatusTone
 import java.text.DateFormat
 import java.util.Date
 
-/* Words, tones and glyphs of the Hosts screen (PLAN §1.4, §1.7: every status = glyph + word + colour). */
+/* Words, tones and glyphs of the Hosts screen (every status = glyph + word + colour). */
 
 @Composable @ReadOnlyComposable
 fun hostStatusLabel(status: HostStatusCode): String = stringResource(when (status) {

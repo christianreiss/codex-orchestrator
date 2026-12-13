@@ -421,7 +421,7 @@ private fun problemTexts(): Map<InboxProblem, String> = mapOf(
     InboxProblem.Start to stringResource(R.string.inbox_problem_start),
 )
 
-/** The Inbox badge: the number of "Needs you" items (PLAN §1.2), from the same derivation as the list. */
+/** The Inbox badge: the number of "Needs you" items, from the same derivation as the list. */
 fun inboxBadge(session: SessionGraph): Flow<NavBadge> =
     combine(inboxSources(session, flowOf(UnreadSnapshot())), InboxDiscards.of(session)) { sources, discarding -> inboxBadgeOf(buildInboxUi(sources.copy(discarding = discarding))) }
         .distinctUntilChanged()

@@ -16,14 +16,14 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** The start sheet's device-local memory: last host, engine per host and recent folders (PLAN decision #38). */
+/** The start sheet's device-local memory: last host, engine per host and recent folders. */
 class StartPrefsTest {
     @get:Rule val tmp = TemporaryFolder()
     private val api = MockApi()
     @After fun close() = api.close()
 
-    private val web = Host(id = 7, fqdn = "web01.uggs.io", engines = listOf("claude", "codex"))
-    private val build = Host(id = 12, fqdn = "build02.uggs.io", engines = listOf("codex"))
+    private val web = Host(id = 7, fqdn = "web01.example.org", engines = listOf("claude", "codex"))
+    private val build = Host(id = 12, fqdn = "build02.example.org", engines = listOf("codex"))
     private fun store(name: String, max: Int) = EncryptedFileStore(tmp.root.resolve(name), testCipher(), max)
     private fun repo(owner: String = "owner") = StartRepository(api.client(), store(StartRepository.FILE, StartRepository.MAX_BYTES), owner, FakeClock(),
         store(StartRepository.PREFS_FILE, StartRepository.PREFS_MAX_BYTES))

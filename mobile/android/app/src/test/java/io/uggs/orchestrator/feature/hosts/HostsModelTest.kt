@@ -23,13 +23,13 @@ class HostsModelTest {
     private val now = 1_800_000_000_000L
     private fun at(offset: Long) = Instant.ofEpochMilli(now + offset).toString()
 
-    private val ready = Host(id = 1, fqdn = "web01.uggs.io", status = HostStatusCode.Ready, engines = listOf("claude"),
+    private val ready = Host(id = 1, fqdn = "web01.example.org", status = HostStatusCode.Ready, engines = listOf("claude"),
         daemon = HostDaemon(slotsTotal = 4, slotsFree = 2, sessionsRunning = 2, startable = true, defaultCwd = "/srv"))
-    private val offline = Host(id = 2, fqdn = "db01.uggs.io", status = HostStatusCode.Offline, reasons = listOf("heartbeat_expired"), engines = listOf("claude"),
+    private val offline = Host(id = 2, fqdn = "db01.example.org", status = HostStatusCode.Offline, reasons = listOf("heartbeat_expired"), engines = listOf("claude"),
         daemon = HostDaemon(startable = false), lastSeenAt = at(-3_600_000))
-    private val problem = Host(id = 3, fqdn = "edge.uggs.io", status = HostStatusCode.Problem, reasons = listOf("host_access_blocked"))
-    private val legacy = Host(id = 4, fqdn = "legacy.uggs.io", status = HostStatusCode.NoRemoteStart, engines = listOf("codex"))
-    private val windowed = Host(id = 5, fqdn = "ci.uggs.io", status = HostStatusCode.Ready, access = HostAccess(open = true, until = at(1_800_000)),
+    private val problem = Host(id = 3, fqdn = "edge.example.org", status = HostStatusCode.Problem, reasons = listOf("host_access_blocked"))
+    private val legacy = Host(id = 4, fqdn = "legacy.example.org", status = HostStatusCode.NoRemoteStart, engines = listOf("codex"))
+    private val windowed = Host(id = 5, fqdn = "ci.example.org", status = HostStatusCode.Ready, access = HostAccess(open = true, until = at(1_800_000)),
         daemon = HostDaemon(startable = true))
 
     @Test fun problemsLeadAndTheSummaryCountsEveryStatus() {
@@ -44,7 +44,7 @@ class HostsModelTest {
         val row = buildHostsModel(listOf(legacy), null, null, now).hosts.single()
         assertFalse(row.daemon)
         assertFalse(row.startable)
-        assertEquals("uggs.io", row.domain)
+        assertEquals("example.org", row.domain)
     }
 
     @Test fun aLiveRequestMarksItsHostAndAnExpiredOneDoesNot() {
@@ -70,12 +70,12 @@ class HostsModelTest {
 
     @Test fun windowsComeFromApprovalsWhenManagedAndFromHostsOtherwise() {
         val approvals = ApprovalsSnapshot(activeWindows = listOf(
-            AccessWindow(hostId = 1, fqdn = "web01.uggs.io", enabledUntil = at(3_600_000), domainAllow = "*.uggs.io"),
-            AccessWindow(hostId = 2, fqdn = "db01.uggs.io", enabledUntil = at(-5_000)),
+            AccessWindow(hostId = 1, fqdn = "web01.example.org", enabledUntil = at(3_600_000), domainAllow = "*.example.org"),
+            AccessWindow(hostId = 2, fqdn = "db01.example.org", enabledUntil = at(-5_000)),
         ))
         val managed = buildHostsModel(listOf(ready, offline, windowed), null, approvals, now)
         assertEquals(listOf(1L), managed.windows.map { it.hostId })
-        assertEquals("*.uggs.io", managed.windows.single().domainAllow)
+        assertEquals("*.example.org", managed.windows.single().domainAllow)
         val readOnly = buildHostsModel(listOf(ready, offline, windowed), null, null, now)
         assertEquals(listOf(5L), readOnly.windows.map { it.hostId })
         assertNull(readOnly.windows.single().domainAllow)
@@ -103,7 +103,7 @@ class HostsModelTest {
         assertEquals(listOf("a1"), detail.agents.map { it.id })
         assertNull(hostDetail(99, listOf(ready), null, null, emptyList(), now))
         // A daemon host without a ready engine says so even when the server sent no reason.
-        val bare = Host(id = 6, fqdn = "bare.uggs.io", daemon = HostDaemon(startable = false))
+        val bare = Host(id = 6, fqdn = "bare.example.org", daemon = HostDaemon(startable = false))
         assertEquals(listOf(HostReason.NoEngine), hostDetail(6, listOf(bare), null, null, emptyList(), now)!!.reasons)
     }
 

@@ -98,7 +98,7 @@ import java.text.DateFormat
 import java.time.Instant
 import java.util.Date
 
-/** Settings (PLAN §1.4: a screen, not a sheet). Opened from the avatar of every top-level app bar. */
+/** Settings (a screen, not a sheet). Opened from the avatar of every top-level app bar. */
 @Composable
 fun SettingsEntry(app: AppGraph, session: SessionGraph, nav: AppNavigator, modifier: Modifier = Modifier) {
     val vm: SettingsViewModel = viewModel(key = "settings:" + session.connection.owner) { SettingsViewModel(app, session) }
@@ -346,6 +346,7 @@ private fun DictationSection(availability: DictationAvailability, testing: Boole
             DictationAvailability.Available -> StatusTone.Ok to stringResource(R.string.settings_dictation_available)
             DictationAvailability.HomeNetworkOnly -> StatusTone.Info to stringResource(R.string.settings_dictation_home_only)
             DictationAvailability.Busy -> StatusTone.Warning to stringResource(R.string.settings_dictation_busy)
+            DictationAvailability.NotConfigured -> StatusTone.Neutral to stringResource(R.string.settings_dictation_not_configured)
             DictationAvailability.Unknown -> StatusTone.Neutral to stringResource(R.string.settings_dictation_unknown)
         }
         SettingRow(
@@ -356,7 +357,7 @@ private fun DictationSection(availability: DictationAvailability, testing: Boole
                 Row(Modifier.padding(start = Size.Icon + Space.s4, top = Space.s2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
                     Box(Modifier.weight(1f)) { StatusWord(word, tone, Modifier.testTag("settings-dictation-status"),
                         icon = if (availability == DictationAvailability.HomeNetworkOnly) AppIcons.HomeNetwork else tone.defaultIcon(), maxLines = Int.MAX_VALUE) }
-                    OutlinedButton(onTest, Modifier.heightIn(min = Size.TouchMin).testTag("settings-dictation-test"), enabled = !testing, border = outlinedButtonBorder(!testing)) {
+                    OutlinedButton(onTest, Modifier.heightIn(min = Size.TouchMin).testTag("settings-dictation-test"), enabled = !testing && availability != DictationAvailability.NotConfigured, border = outlinedButtonBorder(!testing && availability != DictationAvailability.NotConfigured)) {
                         if (testing) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.size(Space.s2)) }
                         Text(stringResource(R.string.settings_dictation_test))
                     }

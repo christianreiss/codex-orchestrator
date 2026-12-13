@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * The companion API on a local HTTPS MockWebServer (PLAN §2.7 harness). A JUnit rule: it starts the server,
+ * The companion API on a local HTTPS MockWebServer (harness). A JUnit rule: it starts the server,
  * points [AppGraph.networkFactory] at a client that trusts its certificate and rebuilds the app graph, so
  * every test starts from a clean process graph with no pairing ([unpaired]) or a seeded one ([seedPairing]).
  *

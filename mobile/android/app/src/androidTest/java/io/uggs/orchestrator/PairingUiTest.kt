@@ -39,7 +39,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Pairing (PLAN §1.4, §4.2 AN0b): enter code, scan, expired code, bad text, the notification step. */
+/** Pairing (AN0b): enter code, scan, expired code, bad text, the notification step. */
 @RunWith(AndroidJUnit4::class)
 class PairingUiTest {
     @get:Rule(order = 0) val server = CompanionTestServer()

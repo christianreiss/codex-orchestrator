@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** The pairing flow's steps (PLAN §1.4 Pairing, full screen, no dialogs). Scanning is the system ZXing activity. */
+/** The pairing flow's steps (Pairing, full screen, no dialogs). Scanning is the system ZXing activity. */
 enum class PairingStep { Welcome, EnterCode, Confirm, Notifications }
 
 /** Why "Connect" failed, worded by the screen. */
@@ -27,6 +27,8 @@ data class PairingUiState(
     val deviceName: String = "",
     val connecting: Boolean = false,
     val error: PairError? = null,
+    /** The user confirmed that certificates installed on the phone may vouch for this server (one pairing only). */
+    val trustUserCa: Boolean = false,
     /** The pairing went through: the flow continues with the notification step, then the app. */
     val paired: Boolean = false,
 )
@@ -38,7 +40,7 @@ class PairingViewModel(private val graph: AppGraph, defaultDeviceName: String) :
     /** A scanned QR text: straight to Confirm, or back to Welcome with the reason. */
     fun scanned(raw: String) {
         val code = PairingCode.parseOrNull(raw)
-        if (code != null) state.update { it.copy(step = PairingStep.Confirm, code = code, codeError = null, error = null) }
+        if (code != null) state.update { it.copy(step = PairingStep.Confirm, code = code, codeError = null, error = null, trustUserCa = false) }
         else state.update { it.copy(codeError = reason(raw)) }
     }
 
@@ -48,7 +50,7 @@ class PairingViewModel(private val graph: AppGraph, defaultDeviceName: String) :
     fun submitPasted() {
         val raw = state.value.pastedText
         val code = PairingCode.parseOrNull(raw)
-        if (code != null) state.update { it.copy(step = PairingStep.Confirm, code = code, codeError = null, error = null) }
+        if (code != null) state.update { it.copy(step = PairingStep.Confirm, code = code, codeError = null, error = null, trustUserCa = false) }
         else state.update { it.copy(codeError = reason(raw)) }
     }
 
@@ -57,9 +59,19 @@ class PairingViewModel(private val graph: AppGraph, defaultDeviceName: String) :
     fun back() = state.update {
         when (it.step) {
             PairingStep.EnterCode -> it.copy(step = PairingStep.Welcome, codeError = null)
-            PairingStep.Confirm -> if (it.connecting) it else it.copy(step = if (it.pastedText.isNotBlank()) PairingStep.EnterCode else PairingStep.Welcome, error = null)
+            PairingStep.Confirm -> if (it.connecting) it else it.copy(step = if (it.pastedText.isNotBlank()) PairingStep.EnterCode else PairingStep.Welcome, error = null, trustUserCa = false)
             else -> it
         }
+    }
+
+    /**
+     * The user read the warning and agreed: connect again, with the certificates installed on the phone
+     * counted as trusted for this server. Only this pairing keeps the choice.
+     */
+    fun trustInstalledCertificatesAndConnect() {
+        if (state.value.connecting || state.value.error != PairError.Untrusted) return
+        state.update { it.copy(trustUserCa = true) }
+        connect()
     }
 
     fun connect() {
@@ -69,7 +81,7 @@ class PairingViewModel(private val graph: AppGraph, defaultDeviceName: String) :
         if (current.connecting || name.isEmpty()) return
         state.update { it.copy(connecting = true, error = null) }
         viewModelScope.launch {
-            when (val result = graph.pairing.pair(code.server, code.token, name)) {
+            when (val result = graph.pairing.pair(code.server, code.token, name, current.trustUserCa)) {
                 is ApiResult.Ok -> {
                     graph.preferences.setDeviceName(result.value.deviceId, name)
                     // The flow is marked paired before the session opens, so the shell keeps showing it

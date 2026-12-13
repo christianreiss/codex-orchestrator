@@ -41,7 +41,7 @@ enum class DrainOutcome {
 }
 
 /**
- * Every operator write that must not be lost (PLAN §2.5): direct and room sends, answers, withdraws,
+ * Every operator write that must not be lost: direct and room sends, answers, withdraws,
  * starts, the sign-out revoke and the feedback report. Entries are persisted in the 0.10.2 outbox file
  * before the first request, and each retry POSTs the frozen body with the same id.
  *

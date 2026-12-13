@@ -101,7 +101,7 @@ import io.uggs.orchestrator.ui.theme.tabular
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 
-/** Full-screen search; an empty [query] shows Recent (PLAN decision #7). */
+/** Full-screen search; an empty [query] shows Recent. */
 @Composable
 fun SearchEntry(session: SessionGraph, query: String, nav: AppNavigator, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -321,7 +321,7 @@ private fun Note(text: String, modifier: Modifier = Modifier, tone: StatusTone =
         )
         return
     }
-    // A status note is glyph + word + colour (PLAN §1.7), not tinted text alone.
+    // A status note is glyph + word + colour, not tinted text alone.
     Row(
         modifier.fillMaxWidth().padding(vertical = Space.s2).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         horizontalArrangement = Arrangement.spacedBy(Space.s2),

@@ -10,7 +10,7 @@ import io.uggs.orchestrator.core.time.epochMillis
 
 /*
  * The three chat lists: direct agents, rooms and pending requests.
- * Replaces 0.x MobileOverview.kt list rules. Operator rule (PLAN §1.1): only live agents and sleeping
+ * Replaces 0.x MobileOverview.kt list rules. Operator rule: only live agents and sleeping
  * daemon sessions are listed, and only rooms with an online non-operator member; an offline agent with
  * an open question is not listed either (its push still arrives; Search › Recent opens it).
  */
@@ -18,7 +18,7 @@ import io.uggs.orchestrator.core.time.epochMillis
 /** Severity order of "Needs you": time-critical decisions first. */
 enum class NeedsYouKind { Approval, Blocker, Question, FailedSend, UnknownStart, SignIn, Attention }
 
-/** One answer the inbox row offers inline (≤ 3 choices, PLAN §1.3 #11). */
+/** One answer the inbox row offers inline (≤ 3 choices). */
 data class InlineChoice(val label: String, val value: String)
 
 sealed interface NeedsYouItem {

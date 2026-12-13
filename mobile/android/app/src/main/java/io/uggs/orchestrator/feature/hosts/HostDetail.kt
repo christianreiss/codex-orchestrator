@@ -65,7 +65,7 @@ class HostDetailActions(
 )
 
 /**
- * The host detail (PLAN §1.4; a sheet on phones, the right pane at ≥ 840 dp): the status header with every
+ * The host detail (a sheet on phones, the right pane at ≥ 840 dp): the status header with every
  * reason and its repair line, capacity and engines, this operator's agents on the host (open, Stop for own
  * daemon sessions), the access window with End and Extend, then "Start agent here" and "Open in console".
  * The caller provides scrolling and the outer padding.

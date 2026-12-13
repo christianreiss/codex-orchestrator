@@ -7,7 +7,7 @@ import io.uggs.orchestrator.domain.canSpawn
 import kotlinx.serialization.Serializable
 
 /*
- * Type-safe Navigation-Compose routes (PLAN §2.1 navigation/): the single source of truth for what is on
+ * Type-safe Navigation-Compose routes (navigation/): the single source of truth for what is on
  * screen. A two-pane window shows the route's argument in its detail pane; it never keeps a second
  * selection of its own. Ids travel as strings (host ids too), so every route survives process death.
  */
@@ -33,7 +33,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class NotAvailableRoute(val reason: String = "")
 
 /**
- * Sheets the shell shows above any screen (one decision UI each, PLAN §1.3 #3 and #38). They are not
+ * Sheets the shell shows above any screen (one decision UI each). They are not
  * back-stack destinations, but they are serialisable state of the shell and reachable by deep link.
  */
 @Serializable
@@ -51,7 +51,7 @@ enum class Destination { Inbox, Quotas, Hosts;
         Hosts -> HostsRoute()
     }
 
-    /** Capability gating (PLAN §1.2): a destination whose capability is missing is not registered. */
+    /** Capability gating: a destination whose capability is missing is not registered. */
     fun allowed(me: Me): Boolean = when (this) {
         Inbox -> me.can(Capability.PORTAL_READ) || me.can(Capability.MESSAGING_READ) || me.can(Capability.HOSTS_ACCESS)
         Quotas -> me.canAll(Capability.ADMIN_READ, Capability.AUTH_READ_METADATA)

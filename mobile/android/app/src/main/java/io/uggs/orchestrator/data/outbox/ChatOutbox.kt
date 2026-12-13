@@ -98,7 +98,7 @@ const val OUTBOX_MAX_RETRY_MS = 5 * 60_000L
 /** Automatic retries back off from 30 s, doubling, to five minutes. [attempts] counts failed tries so far. */
 fun outboxRetryDelay(attempts: Int): Long = (OUTBOX_FIRST_RETRY_MS shl (attempts - 1).coerceIn(0, 4)).coerceAtMost(OUTBOX_MAX_RETRY_MS)
 
-/** The result of one attempt; [kind] classifies a rejection (PLAN §2.5). */
+/** The result of one attempt; [kind] classifies a rejection. */
 sealed interface OutboxResult {
     data class Accepted(val response: JsonObject) : OutboxResult
     data class Rejected(val error: AppError, val kind: FailureKind = error.failureKind()) : OutboxResult

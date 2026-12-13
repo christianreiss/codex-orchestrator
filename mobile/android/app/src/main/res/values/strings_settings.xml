@@ -43,7 +43,8 @@
 
     <string name="settings_section_dictation">Dictation</string>
     <string name="settings_dictation">Voice dictation</string>
-    <string name="settings_dictation_body">Speech is transcribed on the home server.</string>
+    <string name="settings_dictation_body">Speech is transcribed by the speech service your server names.</string>
+    <string name="settings_dictation_not_configured">Not set up on this server</string>
     <string name="settings_dictation_available">Available on this network</string>
     <string name="settings_dictation_home_only">Home network or VPN only</string>
     <string name="settings_dictation_busy">Busy right now</string>

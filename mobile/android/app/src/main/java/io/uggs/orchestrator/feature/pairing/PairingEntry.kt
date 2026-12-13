@@ -92,7 +92,7 @@ import io.uggs.orchestrator.ui.theme.monospace
 import kotlinx.coroutines.launch
 
 /**
- * The pairing flow (PLAN §1.4, full screen): Welcome → (Scan | Enter code) → Confirm → Notifications → the
+ * The pairing flow (full screen): Welcome → (Scan | Enter code) → Confirm → Notifications → the
  * app. [onFinished] runs after the notification step; the shell then shows the Inbox.
  */
 @Composable
@@ -122,7 +122,7 @@ fun PairingEntry(graph: AppGraph, notice: SessionEnd?, onFinished: () -> Unit, m
                     onEnterCode = vm::enterCode,
                 )
                 PairingStep.EnterCode -> EnterCodeStep(state, vm::pastedTextChanged, vm::submitPasted, vm::back)
-                PairingStep.Confirm -> ConfirmStep(state, vm::deviceNameChanged, vm::connect, vm::back)
+                PairingStep.Confirm -> ConfirmStep(state, vm::deviceNameChanged, vm::connect, vm::trustInstalledCertificatesAndConnect, vm::back)
                 PairingStep.Notifications -> NotificationsStep(onDone = { vm.finish(); onFinished() })
             }
         }
@@ -271,7 +271,7 @@ private fun EnterCodeStep(state: PairingUiState, onText: (String) -> Unit, onSub
 }
 
 @Composable
-private fun ConfirmStep(state: PairingUiState, onName: (String) -> Unit, onConnect: () -> Unit, onBack: () -> Unit) {
+private fun ConfirmStep(state: PairingUiState, onName: (String) -> Unit, onConnect: () -> Unit, onTrustInstalled: () -> Unit, onBack: () -> Unit) {
     val code = state.code ?: return
     StepColumn(Modifier.testTag("pairing-confirm"), top = { StepTopBar(onBack, enabled = !state.connecting) }, content = {
         Text(stringResource(R.string.pair_confirm_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
@@ -298,6 +298,14 @@ private fun ConfirmStep(state: PairingUiState, onName: (String) -> Unit, onConne
             keyboardActions = KeyboardActions(onDone = { onConnect() }),
         )
         if (state.error != null) Notice(pairErrorText(state.error, code.host), StatusTone.Error)
+        if (state.error == PairError.Untrusted) Surface(Modifier.fillMaxWidth().testTag("pair-trust-offer"), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Column(Modifier.padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s3)) {
+                Text(stringResource(R.string.pair_trust_body, code.host), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onTrustInstalled, Modifier.fillMaxWidth().heightIn(min = Size.TouchMin).testTag("pair-trust-installed"), enabled = !state.connecting, border = outlinedButtonBorder(!state.connecting)) {
+                    Text(stringResource(R.string.pair_trust_action))
+                }
+            }
+        }
     }, actions = {
         Button(onConnect, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("pair-connect"), enabled = !state.connecting && state.deviceName.isNotBlank()) {
             if (state.connecting) {

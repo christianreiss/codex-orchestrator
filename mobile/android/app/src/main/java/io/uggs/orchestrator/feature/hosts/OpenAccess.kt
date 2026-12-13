@@ -40,7 +40,7 @@ import io.uggs.orchestrator.ui.theme.Space
 import io.uggs.orchestrator.ui.theme.tabular
 
 /*
- * Hosts › Open access (PLAN §1.4): one row per host window ("until 14:20 · 31 min left", End, Extend +1 h)
+ * Hosts › Open access: one row per host window ("until 14:20 · 31 min left", End, Extend +1 h)
  * and the fleet window with "End access for all hosts" (confirmed). Offline, the rows stay with their
  * actions disabled; a running action disables both buttons of its row (no duplicate requests).
  */

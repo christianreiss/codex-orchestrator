@@ -1,5 +1,5 @@
 <resources>
-    <!-- Owned by AN1 (feature/inbox). PLAN §1.4 Inbox. -->
+    <!-- Owned by AN1 (feature/inbox). -->
     <string name="inbox_tab_agents">Agents</string>
     <string name="inbox_tab_rooms">Rooms</string>
     <string name="inbox_tab_open">Pending</string>
@@ -91,7 +91,7 @@
     <string name="inbox_duration_hm">%1$dh %2$dm</string>
     <string name="inbox_duration_min">%1$d min</string>
 
-    <!-- Delivery of the own latest message (PLAN §1.6; same words as the conversation) -->
+    <!-- Delivery of the own latest message (same words as the conversation) -->
     <string name="inbox_delivery_sending">Sending…</string>
     <string name="inbox_delivery_offline">Sends when online</string>
     <string name="inbox_delivery_retrying_local">Not sent · retrying</string>

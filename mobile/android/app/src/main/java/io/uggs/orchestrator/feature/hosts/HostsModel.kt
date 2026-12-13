@@ -29,7 +29,7 @@ import io.uggs.orchestrator.domain.needsAttention
 import io.uggs.orchestrator.domain.primaryHostReason
 
 /*
- * The Hosts screen as plain data (PLAN §1.4 Hosts), built from the hosts, approvals and agents snapshots.
+ * The Hosts screen as plain data (Hosts), built from the hosts, approvals and agents snapshots.
  * No Android types: unit tested on the JVM (`test/.../feature/hosts`).
  */
 

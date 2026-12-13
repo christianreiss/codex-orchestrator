@@ -37,7 +37,7 @@ import java.text.DateFormat
 import java.util.Date
 
 /**
- * What the link banner under the app bar says (PLAN §1.4 Inbox status banner). Live shows nothing.
+ * What the link banner under the app bar says (Inbox status banner). Live shows nothing.
  * The shell derives it from the link state and the session health; [asOf] is the time of the data on
  * screen (wall-clock ms), shown as "showing data from 14:02".
  */

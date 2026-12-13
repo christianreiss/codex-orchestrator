@@ -16,10 +16,12 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-/** Whether dictation can work from this network right now (PLAN §1.5). */
+/** Whether dictation can work from this network right now . */
 enum class DictationAvailability {
     /** Not probed yet, or the cached answer expired: probe on the mic tap, then proceed. */
     Unknown,
+    /** The paired server names no dictation service: the mic is hidden. */
+    NotConfigured,
     Available,
     /** The service is out of reach (outside the home network / VPN): the mic is disabled with a reason. */
     HomeNetworkOnly,
@@ -34,9 +36,12 @@ enum class DictationAvailability {
  * [DictationAvailability.HomeNetworkOnly]. A read timeout after connecting proves nothing: Unknown.
  */
 class DictationProbe(
-    private val server: String = DictationConfig.SERVER,
-    private val http: OkHttpClient = probeClient,
+    private val endpoint: DictationEndpoint,
+    private val baseHttp: OkHttpClient = probeClient,
 ) {
+    /** A probe of a fixed [server] address (tests, tools). */
+    constructor(server: String, http: OkHttpClient = probeClient) : this(DictationEndpoint(server), http)
+
     companion object {
         const val CONNECT_TIMEOUT_MS = 1_500L
         val probeClient: OkHttpClient by lazy {
@@ -55,8 +60,9 @@ class DictationProbe(
     }
 
     suspend fun probe(): DictationAvailability = withContext(Dispatchers.IO) {
+        val server = endpoint.url ?: return@withContext DictationAvailability.NotConfigured
         try {
-            http.newCall(Request.Builder().url("$server/upload").get().build()).execute().use { classify(it.code) }
+            endpoint.client(baseHttp).newCall(Request.Builder().url("$server/upload").get().build()).execute().use { classify(it.code) }
         } catch (e: IOException) { classify(e) }
     }
 }
@@ -114,7 +120,7 @@ sealed interface DictationResult {
 }
 
 /**
- * Dictation for the composer (PLAN §1.5): the availability probe, cached for [CACHE_MS] and invalidated
+ * Dictation for the composer : the availability probe, cached for [CACHE_MS] and invalidated
  * on a network change ([invalidate]); transcription with clip retention, so a recording is never lost.
  */
 class DictationRepository(
@@ -122,10 +128,12 @@ class DictationRepository(
     private val probe: DictationProbe,
     private val clips: DictationClips,
     private val clock: Clock,
+    /** The address [client] and [probe] share, when the server names it ([configure]). */
+    private val endpoint: DictationEndpoint = DictationEndpoint(),
 ) {
     companion object { const val CACHE_MS = 60_000L }
 
-    private val state = MutableStateFlow(DictationAvailability.Unknown)
+    private val state = MutableStateFlow(if (endpoint.url == null) DictationAvailability.NotConfigured else DictationAvailability.Unknown)
     val availability: StateFlow<DictationAvailability> = state.asStateFlow()
     private var checkedAt: Long? = null
     private val probeLock = Mutex()
@@ -140,8 +148,15 @@ class DictationRepository(
         result
     }
 
+    /** The paired server's dictation address (`/me.dictation_url`, null when it names none) and its pairing's CA trust. */
+    fun configure(url: String?, userCaTrusted: Boolean) {
+        endpoint.set(url, userCaTrusted)
+        checkedAt = null
+        state.value = if (endpoint.url == null) DictationAvailability.NotConfigured else DictationAvailability.Unknown
+    }
+
     /** The network changed (`ConnectivityManager` callback): the next mic tap probes again. */
-    fun invalidate() { checkedAt = null; state.value = DictationAvailability.Unknown }
+    fun invalidate() { checkedAt = null; state.value = if (endpoint.url == null) DictationAvailability.NotConfigured else DictationAvailability.Unknown }
 
     /** Clips waiting for Retry or Discard (expired ones pruned). */
     fun pendingClips(): List<DictationClip> = clips.pending()

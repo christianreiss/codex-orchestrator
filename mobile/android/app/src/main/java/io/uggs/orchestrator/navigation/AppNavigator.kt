@@ -5,7 +5,7 @@ import androidx.compose.runtime.Stable
 import io.uggs.orchestrator.ui.components.StatusTone
 
 /**
- * The only way a feature leaves its own screen (PLAN §2.1: features never depend on each other, only on
+ * The only way a feature leaves its own screen (features never depend on each other, only on
  * routes). Implemented by the shell over its NavController; every call checks capabilities and shows
  * "Not available for this device" for a route the device may not open.
  */
@@ -47,7 +47,7 @@ interface AppNavigator {
 }
 
 /**
- * A destination's badge (PLAN §1.2): Inbox = needs-you count; Quotas = red or amber dot; Hosts = number
+ * A destination's badge: Inbox = needs-you count; Quotas = red or amber dot; Hosts = number
  * of hosts with a problem. Each feature fills its own provider in its `<Name>Entry.kt`.
  */
 @Immutable

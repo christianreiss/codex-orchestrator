@@ -88,7 +88,7 @@ import kotlinx.coroutines.delay
 import io.uggs.orchestrator.feature.hosts.clockTime
 import java.util.UUID
 
-/** The approval durations (PLAN decision #4): 1 h is selected by default. */
+/** The approval durations: 1 h is selected by default. */
 val APPROVAL_DURATIONS = listOf(15, 60, 480)
 const val APPROVAL_DEFAULT_MINUTES = 60
 
@@ -219,7 +219,7 @@ private fun Review(
     val enabled = online && review.sending == null && !refused
     Text(stringResource(R.string.approval_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
 
-    // Who is asking: the host, where from, when and for which engine (PLAN decision #5: the context of a security decision).
+    // Who is asking: the host, where from, when and for which engine (the context of a security decision).
     val tone = StatusTone.Warning.colors()
     Surface(Modifier.fillMaxWidth().testTag("approval-request"), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.padding(Space.s3), horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
@@ -263,7 +263,7 @@ private fun Review(
     }
     Text(stringResource(R.string.approval_body), style = MaterialTheme.typography.bodyMedium)
 
-    // Duration: 15 min / 1 h / 8 h, 1 h selected (PLAN decision #4).
+    // Duration: 15 min / 1 h / 8 h, 1 h selected.
     Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
         Text(stringResource(R.string.approval_duration), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2)) {

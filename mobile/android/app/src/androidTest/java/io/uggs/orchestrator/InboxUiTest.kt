@@ -118,7 +118,7 @@ internal class InboxFleet(private val server: CompanionTestServer) {
          * session). [replyCursor]/[unread] give it unread replies.
          */
         fun agentJson(
-            id: String, launch: String? = null, task: String? = null, fqdn: String = "worker.uggs.io", cwd: String = "/srv/project",
+            id: String, launch: String? = null, task: String? = null, fqdn: String = "worker.example.org", cwd: String = "/srv/project",
             summary: String? = null, engine: String = "claude", state: String = "ready", replyCursor: Long? = null, unread: Int? = null,
             agoMs: Long = 60_000,
         ): JSONObject = JSONObject().apply {
@@ -166,7 +166,7 @@ internal fun ComposeTestRule.gone(tag: String, timeout: Long = 10_000) = waitUnt
 internal fun SemanticsNodeInteractionsProvider.textExists(text: String) = onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
 
 /**
- * The Inbox (PLAN §1.4, §4.2 AN1): only live agents and rooms with an online member, Needs you with inline
+ * The Inbox (AN1): only live agents and rooms with an online member, Needs you with inline
  * choices, live updates without a refresh, the long-press sheet and pull to refresh. Carries the 0.x
  * inbox cases of CompanionUiTest under their names. Runs on the tablet (two panes) and, via capture.sh,
  * in phone windows and dark mode.
@@ -183,7 +183,7 @@ class InboxUiTest {
     @Before fun setUp() {
         if (android.os.Build.VERSION.SDK_INT >= 33) InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         fleet.install()
-        fleet.agents += InboxFleet.agentJson(session, "Carolina", "Inbox polish", "build-02.uggs.io", "/srv/companion", "Tests are green.", replyCursor = 4, unread = 1)
+        fleet.agents += InboxFleet.agentJson(session, "Carolina", "Inbox polish", "build-02.example.org", "/srv/companion", "Tests are green.", replyCursor = 4, unread = 1)
     }
 
     @After fun close() { scenario?.close() }
@@ -211,7 +211,7 @@ class InboxUiTest {
     @Test fun websocketAddsAndRemovesAgentsWithoutManualRefresh() {
         start()
         val reads = agentReads().size
-        fleet.agents += InboxFleet.agentJson("live-new-agent", "Lena", "Live new agent", "live.uggs.io", summary = "Just connected")
+        fleet.agents += InboxFleet.agentJson("live-new-agent", "Lena", "Live new agent", "live.example.org", summary = "Just connected")
         changed()
         waitFor("agent:live-new-agent")
         compose.onNodeWithText("Just connected", substring = true).assertExists()
@@ -227,7 +227,7 @@ class InboxUiTest {
         start()
         // A ready row with a preview shows the preview; "Ready" is in its state description.
         compose.waitUntil(5_000) { stateStarts(session, context.getString(R.string.inbox_state_ready)) }
-        val working = InboxFleet.agentJson(session, "Carolina", "Inbox polish", "build-02.uggs.io", "/srv/companion", "Tests are green.", state = "working")
+        val working = InboxFleet.agentJson(session, "Carolina", "Inbox polish", "build-02.example.org", "/srv/companion", "Tests are green.", state = "working")
             .put("relay_ready", false).put("receiver", JSONObject.NULL)
         fleet.agents[0] = working
         changed()
@@ -236,7 +236,7 @@ class InboxUiTest {
         Assert.assertFalse("Working is said once", stateStarts(session, context.getString(R.string.inbox_state_working)))
         compose.onNodeWithTag("agent:$session").printToLog("CompanionSemantics")
         compose.screenshot("inbox-working")
-        fleet.agents[0] = InboxFleet.agentJson(session, "Carolina", "Inbox polish", "build-02.uggs.io", "/srv/companion", "Tests are green.", state = "busy")
+        fleet.agents[0] = InboxFleet.agentJson(session, "Carolina", "Inbox polish", "build-02.example.org", "/srv/companion", "Tests are green.", state = "busy")
         changed()
         compose.waitUntil(10_000) { lineHas(session, context.getString(R.string.inbox_state_busy)) }
         Assert.assertFalse("Busy is said once", stateStarts(session, context.getString(R.string.inbox_state_busy)))
@@ -263,8 +263,8 @@ class InboxUiTest {
     }
 
     @Test fun sessionNamesDistinguishChatsSharingTheSameHostAndDirectory() {
-        fleet.agents += InboxFleet.agentJson("name-review", "Claudia", "Release review", "worker.uggs.io", "/srv/shared", "Checks passed.")
-        fleet.agents += InboxFleet.agentJson("name-migration", "Tanja", "Database migration", "worker.uggs.io", "/srv/shared", "Schema prepared.", engine = "grok")
+        fleet.agents += InboxFleet.agentJson("name-review", "Claudia", "Release review", "worker.example.org", "/srv/shared", "Checks passed.")
+        fleet.agents += InboxFleet.agentJson("name-migration", "Tanja", "Database migration", "worker.example.org", "/srv/shared", "Schema prepared.", engine = "grok")
             .put("session_name", JSONObject.NULL)
         start()
         waitFor("agent:name-migration")
@@ -280,7 +280,7 @@ class InboxUiTest {
             "search-index", "payments", "docs-site", "edge-proxy")
         val names = listOf("Ada", "Bea", "Cleo", "Dora", "Eve", "Fay", "Gus", "Hana", "Ivo", "Jill")
         projects.forEachIndexed { i, project ->
-            fleet.agents += InboxFleet.agentJson("dense-$i", names[i], project, "worker-${i + 1}.production.uggs.io",
+            fleet.agents += InboxFleet.agentJson("dense-$i", names[i], project, "worker-${i + 1}.production.example.org",
                 "/srv/$project", "Latest result for $project.", listOf("codex", "claude", "grok", "kimi")[i % 4], agoMs = 120_000L + i * 60_000)
         }
         start()
@@ -405,12 +405,12 @@ class InboxUiTest {
         start()
         compose.waitUntil(10_000) { unread()[session] == 1 }
         for (state in listOf("offline", "ended")) {
-            fleet.agents[0] = InboxFleet.agentJson(session, "Carolina", "Inbox polish", "build-02.uggs.io", "/srv/companion", "$state retained history", state = state, replyCursor = 4, unread = 1)
+            fleet.agents[0] = InboxFleet.agentJson(session, "Carolina", "Inbox polish", "build-02.example.org", "/srv/companion", "$state retained history", state = state, replyCursor = 4, unread = 1)
             changed()
             compose.gone("agent:$session")
             if (state == "offline") Assert.assertEquals("a temporary loss keeps the unread reply", 1, unread()[session])
             else compose.waitUntil(10_000) { unread()[session] == null }
-            fleet.agents[0] = InboxFleet.agentJson(session, "Carolina", "Inbox polish", "build-02.uggs.io", "/srv/companion", "Back again.", replyCursor = 4, unread = if (state == "ended") 0 else 1)
+            fleet.agents[0] = InboxFleet.agentJson(session, "Carolina", "Inbox polish", "build-02.example.org", "/srv/companion", "Back again.", replyCursor = 4, unread = if (state == "ended") 0 else 1)
             changed()
             waitFor("agent:$session")
         }
@@ -443,7 +443,7 @@ class InboxUiTest {
 
     @Test fun liveSummaryAndChatUpdateWithoutRefresh() {
         start()
-        fleet.agents[0] = InboxFleet.agentJson(session, "Carolina", "Inbox polish", "build-02.uggs.io", "/srv/companion", "Build passed; deployment awaits your decision.", agoMs = 1_000)
+        fleet.agents[0] = InboxFleet.agentJson(session, "Carolina", "Inbox polish", "build-02.example.org", "/srv/companion", "Build passed; deployment awaits your decision.", agoMs = 1_000)
         changed()
         compose.waitUntil(10_000) { lineHas(session, "Build passed; deployment awaits your decision.") }
         compose.screenshot("inbox-live-summary")
@@ -504,7 +504,7 @@ class InboxUiTest {
     }
 
     @Test fun liveAgentShowsWorkingWithConnectionPresence() {
-        fleet.agents[0] = InboxFleet.agentJson(session, "Carolina", "Inbox polish", "build-02.uggs.io", "/srv/companion", "Running the tests.", state = "working")
+        fleet.agents[0] = InboxFleet.agentJson(session, "Carolina", "Inbox polish", "build-02.example.org", "/srv/companion", "Running the tests.", state = "working")
         start()
         compose.waitUntil(5_000) { lineHas(session, "Running the tests.") }
         Assert.assertTrue("the timer counts the running turn", lineHas(session, context.getString(R.string.inbox_state_working).substringBefore(' ')))
@@ -650,7 +650,7 @@ class InboxUiTest {
         start()
         server.respond("POST", "/daemon-sessions") { CompanionTestServer.error(503, "unavailable") }
         val result = runBlocking {
-            server.graph.session.value!!.starts.start(Host(id = 7, fqdn = "build-02.uggs.io", shortName = "build-02"), "claude", "Fix the flaky test", "Flaky test", "/srv/companion", false)
+            server.graph.session.value!!.starts.start(Host(id = 7, fqdn = "build-02.example.org", shortName = "build-02"), "claude", "Fix the flaky test", "Flaky test", "/srv/companion", false)
         }
         Assert.assertTrue("a 503 leaves the outcome unknown", result is StartResult.Unknown)
         compose.waitUntil(10_000) { inboxBadgeCount() == 1 }

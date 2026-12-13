@@ -29,12 +29,12 @@ import java.time.Duration
 import java.time.Instant
 
 /*
- * The conversation's presentation rules (PLAN §1.4–§1.6) that are not layout: which delivery glyph, tone and
+ * The conversation's presentation rules that are not layout: which delivery glyph, tone and
  * actions an own message shows, how a room ask is doing per member, why the composer cannot send, what the
  * header says. Pure, so every rule is JVM-tested; the screens only turn these values into words.
  */
 
-// ---- Delivery of an own direct message (§1.6) ----
+// ---- Delivery of an own direct message ----
 
 /**
  * What one own message shows: the merged [status] and, for a remote (daemon) conversation before the precise
@@ -77,7 +77,7 @@ fun showsWord(shown: ShownDelivery, latest: Boolean): Boolean = latest || shown.
 /**
  * The actions of a delivery line. [local] is the outbox id of an unconfirmed send; [messageId] the server id
  * of a confirmed one; [canWrite] the operator may send here. Withdraw needs the server id (the cancel route
- * takes it); a transient local failure offers Retry now, a definitive one Edit and Discard (§1.6): resending the
+ * takes it); a transient local failure offers Retry now, a definitive one Edit and Discard: resending the
  * same text unchanged would only fail the same way.
  */
 fun deliveryActions(shown: ShownDelivery, local: String?, messageId: String?, canWrite: Boolean): List<DeliveryAction> {
@@ -91,7 +91,7 @@ fun deliveryActions(shown: ShownDelivery, local: String?, messageId: String?, ca
 }
 
 /**
- * Remote (daemon) conversations until the precise ladder ships (§1.6): `queued` → Waking, `running` →
+ * Remote (daemon) conversations until the precise ladder ships: `queued` → Waking, `running` →
  * Working, `idle`/`waiting` after a reply → Replied, otherwise Delivered; `failed` → failed. Applied to the
  * latest own message only, and only where the server sent no S6 delivery for it ([server] null).
  */
@@ -110,7 +110,7 @@ fun daemonDelivery(agent: AgentSession, server: DeliveryStatus?, repliedAfter: B
 /** Why a message was not sent or not delivered, from a server reason or outbox error code; every value has words. */
 enum class SendProblem {
     AgentEnded, AttemptsExhausted, Refused, OperatorInactive, Busy, ReceiverNotReady, AgentOffline, QueueFull,
-    NoPermission, Gone, ServerRefused, Unknown,
+    NoPermission, Gone, ServerRefused, NotDelivered, Unknown,
 }
 
 fun sendProblem(code: String?): SendProblem = when (code?.trim()) {
@@ -118,6 +118,7 @@ fun sendProblem(code: String?): SendProblem = when (code?.trim()) {
     "session_ended", "agent_session_finished", "agent_ended" -> SendProblem.AgentEnded
     "attempts_exhausted" -> SendProblem.AttemptsExhausted
     "refused" -> SendProblem.Refused
+    "not_delivered" -> SendProblem.NotDelivered
     "operator_inactive" -> SendProblem.OperatorInactive
     "busy" -> SendProblem.Busy
     "receiver_not_ready", "agent_relay_not_ready", "agent_relay_unavailable" -> SendProblem.ReceiverNotReady
@@ -129,7 +130,7 @@ fun sendProblem(code: String?): SendProblem = when (code?.trim()) {
     else -> if (code.endsWith("_forbidden") || code.contains("permission")) SendProblem.NoPermission else SendProblem.Unknown
 }
 
-// ---- Rooms, per recipient (§1.6) ----
+// ---- Rooms, per recipient ----
 
 enum class RecipientState { NotReached, Queued, Delivering, Delivered, Working, Answered, NoAnswer, Expired, Failed }
 
@@ -196,7 +197,7 @@ fun nobodyAddressedOnline(recipients: RoomRecipients, members: List<RoomMember>)
     }
 }
 
-// ---- Composer (§1.4) ----
+// ---- Composer ----
 
 /** Why the composer cannot send; null when it can. The draft is always kept. */
 enum class ComposerBlock { Ended, ReadOnly, Offline, NoPermission, RoomClosed }
@@ -217,7 +218,7 @@ fun roomComposerBlock(room: Room?, capabilities: Set<String>): ComposerBlock? = 
     else -> null
 }
 
-// ---- Header (§1.4) ----
+// ---- Header ----
 
 sealed interface HeaderStatus {
     /** "Working 2m 10s"; [since] wall-clock ms when known. */
@@ -258,7 +259,7 @@ fun span(totalSeconds: Long): Span {
     return Span(s / 3600, (s % 3600) / 60, s % 60)
 }
 
-/** Replies longer than this many lines collapse behind "Show more" (§1.4). */
+/** Replies longer than this many lines collapse behind "Show more". */
 const val COLLAPSE_LINES = 24
 
 /**

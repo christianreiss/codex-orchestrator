@@ -128,7 +128,7 @@ private fun effectText(effect: QuotasEffect, resources: android.content.res.Reso
     }
 }
 
-/** The Quotas badge: a red or amber dot (PLAN §1.2). */
+/** The Quotas badge: a red or amber dot. */
 fun quotasBadge(session: SessionGraph): Flow<NavBadge> =
     combine(session.me.me, session.accounts.accounts) { me, accounts -> quotasNavBadge(me.data, accounts.data) }.distinctUntilChanged()
 

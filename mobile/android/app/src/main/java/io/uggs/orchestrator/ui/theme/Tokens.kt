@@ -2,7 +2,7 @@ package io.uggs.orchestrator.ui.theme
 
 import androidx.compose.ui.unit.dp
 
-/** Spacing on a 4 dp grid (PLAN §1.7): `s1..s8 = 4, 8, 12, 16, 20, 24, 32, 40`. */
+/** Spacing on a 4 dp grid: `s1..s8 = 4, 8, 12, 16, 20, 24, 32, 40`. */
 object Space {
     val s1 = 4.dp
     val s2 = 8.dp

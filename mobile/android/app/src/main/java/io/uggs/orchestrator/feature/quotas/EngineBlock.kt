@@ -49,7 +49,7 @@ import io.uggs.orchestrator.ui.theme.Space
 /** The engine's product name ("Kimi Code"); an engine this app does not know keeps the server's id. */
 fun engineName(engine: String): String = Engine.of(engine).label.ifEmpty { engine }
 
-/** One engine (PLAN §1.4): header with pool badge, pace chip and the pool line, then its accounts in server order. */
+/** One engine: header with pool badge, pace chip and the pool line, then its accounts in server order. */
 @Composable
 fun EngineBlock(engine: EngineAccounts, now: Long, onAccount: (Account) -> Unit, modifier: Modifier = Modifier) {
     Surface(modifier.fillMaxWidth().testTag("engine:${engine.engine}"), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {

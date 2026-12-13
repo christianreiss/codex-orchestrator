@@ -14,6 +14,8 @@ data class Connection(
     val token: String,
     @SerialName("device_id") val deviceId: String,
     val firebase: JsonObject? = null,
+    /** The user confirmed, while pairing, that certificates installed on the phone may vouch for this server. */
+    @SerialName("trust_user_ca") val trustUserCa: Boolean = false,
 ) {
     /**
      * The owner key of every per-pairing file (outbox, caches). Same derivation as 0.x

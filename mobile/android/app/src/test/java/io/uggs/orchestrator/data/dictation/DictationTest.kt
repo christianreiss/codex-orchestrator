@@ -25,7 +25,7 @@ import org.junit.Test
 import java.io.File
 import java.nio.file.Files
 
-/** Response bodies follow the ones VoiceTrans 0.1.0 on cnt.eulie.de returned on 2026-11-29 (ported from 0.x DictationTest). */
+/** Response bodies follow the ones the speech service returned on 2026-11-29 (ported from 0.x DictationTest). */
 class DictationTest {
     private lateinit var server: MockWebServer
     private val calls = mutableListOf<Pair<String, JsonObject?>>()

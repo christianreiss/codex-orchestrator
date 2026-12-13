@@ -45,7 +45,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The shell (PLAN §4.2 AN0b): destinations and gating, cold start, the link banner, "Server update needed",
+ * The shell (AN0b): destinations and gating, cold start, the link banner, "Server update needed",
  * the revoke flow and deep links. Carries the 0.x cold-start, connection-status and Firebase cases.
  */
 @RunWith(AndroidJUnit4::class)

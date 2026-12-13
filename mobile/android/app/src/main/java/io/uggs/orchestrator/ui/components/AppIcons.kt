@@ -57,7 +57,7 @@ import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.ui.graphics.vector.ImageVector
 
-/** Every icon of the app (Material Symbols Rounded, PLAN §1.7). Screens never import `Icons.*` directly. */
+/** Every icon of the app (Material Symbols Rounded). Screens never import `Icons.*` directly. */
 object AppIcons {
     // Destinations and global actions.
     val Inbox: ImageVector = Icons.Rounded.Forum
@@ -90,7 +90,7 @@ object AppIcons {
     val Shield: ImageVector = Icons.Rounded.Shield
     val ServerUpdate: ImageVector = Icons.Rounded.SystemUpdate
 
-    // Delivery glyphs (§1.6).
+    // Delivery glyphs.
     val Clock: ImageVector = Icons.Rounded.Schedule
     val Check: ImageVector = Icons.Rounded.Check
     val DoubleCheck: ImageVector = Icons.Rounded.DoneAll

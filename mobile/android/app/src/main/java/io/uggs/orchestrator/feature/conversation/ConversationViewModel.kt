@@ -32,6 +32,7 @@ import io.uggs.orchestrator.data.rooms.RoomTimeline
 import io.uggs.orchestrator.data.transcript.Transcript
 import io.uggs.orchestrator.domain.AgentTitle
 import io.uggs.orchestrator.domain.MemberPresence
+import io.uggs.orchestrator.feature.inbox.presenceOf
 import io.uggs.orchestrator.domain.PlanApprovals
 import io.uggs.orchestrator.domain.PlanBanner
 import io.uggs.orchestrator.domain.RoomRecipients
@@ -125,7 +126,7 @@ private data class Sources(
 )
 
 /**
- * One conversation, direct or room (PLAN §1.4: one component, two adapters). The model opens the transcript
+ * One conversation, direct or room (one component, two adapters). The model opens the transcript
  * or room on creation and closes it when cleared; the screen reports what is visible ([visible], [markRead]).
  */
 class ConversationViewModel(
@@ -466,15 +467,6 @@ class ConversationViewModel(
 
     private fun displayName(title: AgentTitle): String? = (title as? AgentTitle.Named)?.text
 
-    private fun presenceOf(state: io.uggs.orchestrator.domain.AgentState): Presence = when (state) {
-        io.uggs.orchestrator.domain.AgentState.Working -> Presence.Working
-        io.uggs.orchestrator.domain.AgentState.Ready -> Presence.Ready
-        io.uggs.orchestrator.domain.AgentState.Busy -> Presence.Busy
-        io.uggs.orchestrator.domain.AgentState.Sleeping -> Presence.Sleeping
-        io.uggs.orchestrator.domain.AgentState.Offline -> Presence.Offline
-        io.uggs.orchestrator.domain.AgentState.Ended -> Presence.Ended
-    }
-
     // ---- Reading ----
 
     /** The screen is on screen ([shown]) or left: the server suppresses pushes for it while shown (renewed, it expires after 45 s). */
@@ -734,7 +726,7 @@ class ConversationViewModel(
     fun retryUpload(id: String) = session.attachments.retry(target.key, id)
     fun removeUpload(id: String) = session.attachments.remove(target.key, id)
 
-    // ---- Dictation (PLAN §1.5) ----
+    // ---- Dictation ----
 
     /** The mic was tapped (permission granted). Probes when unknown, then records or explains. */
     fun startDictation() {
@@ -743,7 +735,7 @@ class ConversationViewModel(
             local.update { it.copy(dictation = DictationPhase.Checking) }
             val availability = if (dictation.availability.value == DictationAvailability.Available) DictationAvailability.Available else dictation.check()
             when (availability) {
-                DictationAvailability.HomeNetworkOnly, DictationAvailability.Unknown -> {
+                DictationAvailability.HomeNetworkOnly, DictationAvailability.Unknown, DictationAvailability.NotConfigured -> {
                     local.update { it.copy(dictation = DictationPhase.Idle) }
                     effects.trySend(ConversationEffect.DictationOffNetwork)
                 }

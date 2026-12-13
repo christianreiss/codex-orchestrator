@@ -27,7 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The approval sheet (PLAN decisions #3–#5): host, address and engine context, 1 h selected, and a review
+ * The approval sheet: host, address and engine context, 1 h selected, and a review
  * that closes when the request is handled elsewhere or expires, but stays (disabled) while offline until
  * the resolving snapshot arrives. Opened from the host row's "Access requested" chip.
  */
@@ -67,7 +67,7 @@ class ApprovalsUiTest {
     @Test fun chatAndReviewApproval() {
         review()
         compose.onNode(hasText(context.getString(R.string.approval_from, "192.0.2.42")) and hasAnyAncestor(hasTestTag("sheet-approval"))).assertExists()
-        compose.onNode(hasText("edge.uggs.io") and hasAnyAncestor(hasTestTag("sheet-approval"))).assertExists()
+        compose.onNode(hasText("edge.example.org") and hasAnyAncestor(hasTestTag("sheet-approval"))).assertExists()
         compose.screenshot("approval-sheet")
         compose.onNodeWithTag("approval-allow").performScrollTo().performClick()
         compose.waitUntil(10_000) { decisions("approve").isNotEmpty() }

@@ -30,7 +30,7 @@ import io.uggs.orchestrator.ui.theme.Motion
 import io.uggs.orchestrator.ui.theme.Space
 import io.uggs.orchestrator.ui.theme.rememberAnimationsEnabled
 
-/** The glyphs of the delivery vocabulary (PLAN §1.6). AN2 maps each state to one glyph and a word. */
+/** The glyphs of the delivery vocabulary. AN2 maps each state to one glyph and a word. */
 enum class DeliveryGlyph { Clock, ClockOffline, Alert, Check, Arrow, DoubleCheck, DoubleCheckFilled, Ring, Reply, Undo, Cross }
 
 /** Muted for the normal ladder, [Read] in primary, [Error] for failed/not sent. */

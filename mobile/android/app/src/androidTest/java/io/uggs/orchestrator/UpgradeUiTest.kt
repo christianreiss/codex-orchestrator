@@ -17,7 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Manual upgrade check (PLAN §4.2 AN0b), gated by `-e upgradeFrom0102 true`: a 0.10.2 install paired with
+ * Manual upgrade check (AN0b), gated by `-e upgradeFrom0102 true`: a 0.10.2 install paired with
  * `https://localhost:47123` was updated in place (`adb install -r`). The 1.0 app must read that pairing,
  * open the session against the same server and show the app, never the pairing flow. It does not seed.
  */

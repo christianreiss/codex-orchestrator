@@ -44,7 +44,7 @@ data class PendingStart(
 }
 
 /**
- * What the start sheet remembers on this device (PLAN §1.3 #38): the last host used and, per host, the last
+ * What the start sheet remembers on this device: the last host used and, per host, the last
  * engine and the recent folders (newest first, at most five). Kept per pairing, encrypted, wiped at sign-out.
  */
 @Serializable
@@ -77,7 +77,7 @@ sealed interface StartResult {
  * sessions. A start is persisted (encrypted, per pairing) before the request; "Check again" resends the
  * same `client_message_id`, which the server answers with the original operation (S8 replay).
  *
- * Deviation from PLAN §2.5: starts are not automatic outbox retries. A start that silently fires minutes
+ * Deviation from the outbox rule: starts are not automatic outbox retries. A start that silently fires minutes
  * later surprises the operator, so an unknown outcome waits for "Check again" exactly as 0.x did.
  */
 class StartRepository(

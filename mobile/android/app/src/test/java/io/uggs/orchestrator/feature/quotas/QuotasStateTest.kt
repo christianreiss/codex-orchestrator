@@ -14,7 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The Quotas phase and tab badge (PLAN §1.4 Quotas, §1.2, §4.2 AN3). */
+/** The Quotas phase and tab badge (Quotas). */
 class QuotasStateTest {
     private val me = Me(capabilities = listOf("admin.read", "auth.read_metadata"), companionApi = 2, accountsProtocol = 1)
     private val oldServer = Me(capabilities = listOf("admin.read", "auth.read_metadata"), companionApi = 2)

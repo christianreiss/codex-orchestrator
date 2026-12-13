@@ -66,7 +66,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
- * Hosts (PLAN §1.4): a summary line, "Needs attention", "Open access" (windows with End and Extend, the
+ * Hosts: a summary line, "Needs attention", "Open access" (windows with End and Extend, the
  * fleet window), then every other host. [route].host is the selected host: a sheet on phones, the right
  * pane at ≥ 840 dp.
  */
@@ -232,7 +232,7 @@ private fun Row(row: HostRowModel, state: HostsUiState, vm: HostsViewModel, nav:
     )
 }
 
-/** The Hosts badge: the number of hosts with a problem (PLAN §1.2). */
+/** The Hosts badge: the number of hosts with a problem. */
 fun hostsBadge(session: SessionGraph): Flow<NavBadge> = session.hosts.hosts
     .map { resource -> resource.data?.snapshot?.hosts?.let(::hostsWithProblems) ?: 0 }
     .distinctUntilChanged()

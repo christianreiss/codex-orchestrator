@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Benachrichtigungen (AN5, PLAN §2.6). -->
+<!-- Benachrichtigungen (AN5). -->
 <resources>
     <string name="push_channel_needs_you">Braucht dich</string>
     <string name="push_channel_needs_you_desc">Fragen, Blocker und Anfragen für Hostzugriff</string>

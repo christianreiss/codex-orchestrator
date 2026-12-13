@@ -33,7 +33,7 @@ enum class SessionHealth {
 }
 
 /**
- * `GET /me` and `PATCH /device` (PLAN §1.4 Settings, §2.3). The device's capabilities and protocol flags
+ * `GET /me` and `PATCH /device` (Settings). The device's capabilities and protocol flags
  * gate every other repository, which read them through [current].
  *
  * Revoke rule: the session ends only on `device_revoked` (the server's code for revoked, expired and

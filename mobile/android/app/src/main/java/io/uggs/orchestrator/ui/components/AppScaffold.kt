@@ -67,7 +67,7 @@ data class ShellChrome(
 val LocalShellChrome = compositionLocalOf { ShellChrome() }
 
 /**
- * The Settings avatar button at the end of every top-level app bar (PLAN §1.2): the user's initial on the
+ * The Settings avatar button at the end of every top-level app bar: the user's initial on the
  * primary container, 32 dp inside a 48 dp target.
  */
 @Composable
@@ -93,7 +93,7 @@ fun SettingsAvatarButton(onClick: () -> Unit, initial: String?, modifier: Modifi
 }
 
 /**
- * A screen with its own top bar (each pane has its own, PLAN §1.7), the link banner below it and, on
+ * A screen with its own top bar (each pane has its own), the link banner below it and, on
  * top-level screens, the Settings avatar as the last action. [onBack] shows a back arrow and marks the
  * screen as a detail screen (no avatar). Content gets the scaffold padding; it handles its own gutters.
  */

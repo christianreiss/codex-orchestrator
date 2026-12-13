@@ -89,7 +89,7 @@ fun Appearance.isDark(): Boolean = when (this) {
 }
 
 /**
- * The app theme (PLAN §1.7): the own brand scheme with every M3 role filled, no dynamic colour, Inter
+ * The app theme: the own brand scheme with every M3 role filled, no dynamic colour, Inter
  * type, the shape scale. Also sets the status/navigation bar icon contrast for the chosen theme.
  */
 @Composable

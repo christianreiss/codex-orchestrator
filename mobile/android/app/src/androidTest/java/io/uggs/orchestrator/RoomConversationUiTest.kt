@@ -39,7 +39,7 @@ import org.junit.runner.RunWith
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Room conversations (PLAN §1.4, §1.6): per-member ask states, recipients, retries and ending a conference. */
+/** Room conversations: per-member ask states, recipients, retries and ending a conference. */
 @RunWith(AndroidJUnit4::class)
 class RoomConversationUiTest {
     @get:Rule(order = 0) val server = CompanionTestServer()
@@ -125,7 +125,7 @@ class RoomConversationUiTest {
         compose.waitForTag("recipients-warning")
         compose.onNodeWithTag("recipients-member-addr-kira").assertIsOn()
         compose.onNodeWithTag("recipients-share").assertIsNotSelected()
-        // Beside the field the chip takes at most a third of the row; at large text it has its own line (§1.4).
+        // Beside the field the chip takes at most a third of the row; at large text it has its own line.
         val chip = compose.onNodeWithTag("recipients-chip").fetchSemanticsNode().boundsInRoot
         val field = compose.onNodeWithTag("composer-field").fetchSemanticsNode().boundsInRoot
         val row = compose.onNodeWithTag("composer").fetchSemanticsNode().boundsInRoot.width

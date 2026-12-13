@@ -7,7 +7,7 @@ import org.junit.Test
 import java.util.UUID
 
 /**
- * Carried from 0.x `ChatAvatarsTest` (PLAN §2.7): the three avatar cases. Its three room-recipient and
+ * Carried from 0.x `ChatAvatarsTest`: the three avatar cases. Its three room-recipient and
  * recent-chat cases moved with their logic to `domain/RoomDeliveryTest` and `domain/InboxBuilderTest`.
  */
 class AvatarsTest {

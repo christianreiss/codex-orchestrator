@@ -3,7 +3,7 @@ package io.uggs.orchestrator.ui.components
 import io.uggs.orchestrator.ui.theme.Contrast
 import kotlin.math.abs
 
-// Carried from 0.x ChatAvatars.kt (pure parts; PLAN §2.7). The JSON-based composables were dropped with the old UI.
+// Carried from 0.x ChatAvatars.kt (pure parts). The JSON-based composables were dropped with the old UI.
 
 private fun initialsSource(name: String): String = name.filter { it.isLetterOrDigit() }.ifEmpty { "?" }
 

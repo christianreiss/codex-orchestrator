@@ -4,6 +4,7 @@ import android.content.Context
 import io.uggs.orchestrator.core.live.ConnectivityNetworkMonitor
 import io.uggs.orchestrator.core.live.NetworkMonitor
 import io.uggs.orchestrator.core.network.HttpClientFactory
+import io.uggs.orchestrator.core.network.UserCaTrust
 import io.uggs.orchestrator.core.store.Connection
 import io.uggs.orchestrator.core.store.ConnectionStore
 import io.uggs.orchestrator.core.store.KeystoreCipher
@@ -19,6 +20,7 @@ import io.uggs.orchestrator.data.UnreadLedger
 import io.uggs.orchestrator.data.dictation.AudioRecorder
 import io.uggs.orchestrator.data.dictation.DictationClient
 import io.uggs.orchestrator.data.dictation.DictationClips
+import io.uggs.orchestrator.data.dictation.DictationEndpoint
 import io.uggs.orchestrator.data.dictation.DictationProbe
 import io.uggs.orchestrator.data.dictation.DictationRepository
 import io.uggs.orchestrator.data.dictation.MediaAudioRecorder
@@ -27,16 +29,23 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.OkHttpClient
 import java.io.File
 
 /**
- * The process graph (manual DI, PLAN §2.2), built once in `OrchestratorApp.onCreate`. It owns process
+ * The process graph (manual DI), built once in `OrchestratorApp.onCreate`. It owns process
  * singletons and the current [SessionGraph].
  *
  * Tests swap the HTTP stack through [networkFactory], and dictation through [dictationFactory] and
@@ -60,15 +69,27 @@ class AppGraph(
     val revoker by lazy { DeviceRevoker(connectionStore, http) }
     val preferences by lazy { AppPreferences(flags) }
     /**
-     * Dictation (PLAN §1.5): probe and transcription against the fixed home-network service; clips wait in
-     * `cacheDir/dictation` for Retry. Not per pairing: the service does not know the orchestrator.
+     * Dictation: probe and transcription against the speech-to-text service the paired server names in
+     * `/me.dictation_url`; without one there is no dictation. Clips wait in `cacheDir/dictation` for Retry.
      */
     val dictation by lazy {
-        (dictationFactory?.invoke(app) ?: DictationRepository(DictationClient(), DictationProbe(), DictationClips(File(app.cacheDir, DICTATION_CLIPS), clock), clock)).also { repo ->
+        val endpoint = DictationEndpoint()
+        (dictationFactory?.invoke(app) ?: DictationRepository(DictationClient(endpoint), DictationProbe(endpoint), DictationClips(File(app.cacheDir, DICTATION_CLIPS), clock), clock, endpoint)).also { repo ->
             // A network change invalidates the cached availability (the next mic tap probes again).
             scope.launch { network.available.drop(1).collect { repo.invalidate() } }
+            // The address follows the paired server's `/me`; a refresh that changes nothing keeps the cached probe.
+            // A test-supplied repository is configured by the test.
+            if (dictationFactory == null) scope.launch {
+                @OptIn(ExperimentalCoroutinesApi::class)
+                session.flatMapLatest { s ->
+                    if (s == null) flowOf<Pair<String?, Boolean>>(null to false)
+                    else s.me.me.mapNotNull { it.data }.map { it.dictationUrl to s.connection.trustUserCa }
+                }.distinctUntilChanged().collect { (url, userCa) -> repo.configure(url, userCa) }
+            }
         }
     }
+    /** The client for [connection]: the shared one, or that plus the user's own CAs when the pairing confirmed them. */
+    fun httpFor(connection: Connection): OkHttpClient = if (connection.trustUserCa) UserCaTrust.clientWithUserCas(http) else http
     /** A new microphone recorder for one dictation clip. */
     fun recorder(): AudioRecorder = recorderFactory?.invoke(app) ?: MediaAudioRecorder(app)
     /** The process-wide unread ledger (pushes and the agents read share it), in the 0.10.2 `unread-replies` file. */
@@ -101,7 +122,7 @@ class AppGraph(
         endState.value = null
         unread.activate(connection)
         val graph = SessionGraph(connection, SessionDeps(
-            http = http,
+            http = httpFor(connection),
             dir = app.noBackupFilesDir,
             downloads = File(File(app.cacheDir, DOWNLOADS), connection.owner.take(16)),
             cipher = cipher,
@@ -119,7 +140,7 @@ class AppGraph(
     }
 
     /**
-     * Sign-out, local first (PLAN §1.4 Settings): the pairing, outbox, pending starts and caches go at once.
+     * Sign-out, local first (Settings): the pairing, outbox, pending starts and caches go at once.
      * The server revoke is queued in the store before the pairing is removed and sent now, bounded; when it
      * does not get through it is retried on the next [restore] (see [DeviceRevoker]).
      */

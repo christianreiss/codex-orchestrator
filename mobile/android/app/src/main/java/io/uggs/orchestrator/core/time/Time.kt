@@ -36,7 +36,7 @@ fun epochMillis(value: String?): Long? = parseInstant(value)?.toEpochMilli()
  */
 data class RelativeTime(val past: Boolean, val days: Long, val hours: Long, val minutes: Long, val seconds: Long) {
     val totalMinutes: Long get() = days * 24 * 60 + hours * 60 + minutes
-    /** More than 24 h away: show weekday and time instead (PLAN §1.4 Quotas). */
+    /** More than 24 h away: show weekday and time instead (Quotas). */
     val beyondADay: Boolean get() = days > 1 || (days == 1L && (hours > 0 || minutes > 0))
 
     companion object {

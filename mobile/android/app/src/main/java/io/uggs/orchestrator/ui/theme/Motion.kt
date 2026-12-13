@@ -14,7 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 
 /**
- * Motion tokens (PLAN §1.7): fade-through between tabs, shared-axis X (250 ms, emphasised decelerate) for
+ * Motion tokens: fade-through between tabs, shared-axis X (250 ms, emphasised decelerate) for
  * list → detail on phones, a 2 s Working pulse, crossfading delivery glyphs. Compose already scales every
  * finite animation by the system animator duration scale; infinite ones (the pulse) check
  * [rememberAnimationsEnabled] and show their static state when animations are off.
@@ -41,7 +41,7 @@ fun rememberAnimationsEnabled(): Boolean {
     }
 }
 
-/** Haptics (PLAN §1.7): Confirm on Allow and Send, Reject on Deny and Stop. */
+/** Haptics: Confirm on Allow and Send, Reject on Deny and Stop. */
 @Stable
 class AppHaptics(private val view: View) {
     fun confirm() {

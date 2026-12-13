@@ -24,9 +24,9 @@ class SearchPresentationTest {
     private fun me(caps: String = all) = AppJson.decodeFromString(Me.serializer(), """{"companion_api":2,"search_protocol":1,"capabilities":$caps}""")
 
     private val live = agent("""{"id":"live","engine":"claude","presence":"listening","presence_source":"connection","liveness":"live",
-        "launch_name":"Carolina","task_title":"Payment release","host":"edge-search","fqdn":"edge-search.uggs.io","cwd":"/srv/payment-mobile",
+        "launch_name":"Carolina","task_title":"Payment release","host":"edge-search","fqdn":"edge-search.example.org","cwd":"/srv/payment-mobile",
         "preview":{"summary":"Payment release reconciled.","created_at":"${at(now - 60_000)}"},"last_event_at":"${at(now - 60_000)}"}""")
-    private val offline = agent("""{"id":"off","engine":"grok","presence":"offline","liveness":"offline","fqdn":"api-other.uggs.io",
+    private val offline = agent("""{"id":"off","engine":"grok","presence":"offline","liveness":"offline","fqdn":"api-other.example.org",
         "cwd":"/srv/firewall-policy","preview":{"summary":"Certificate chain verified."},"last_event_at":"${at(now - 3_600_000)}"}""")
     private val ended = agent("""{"id":"end","engine":"codex","presence":"ended","liveness":"ended","last_event_at":"${at(now - 7_200_000)}"}""")
     private val sleeping = agent("""{"id":"zz","engine":"kimi","daemon_session":true,"liveness":"sleeping","last_event_at":"${at(now - 120_000)}"}""")
@@ -60,7 +60,7 @@ class SearchPresentationTest {
     @Test fun localSearchMatchesProjectFullHostAndSummaryCaseInsensitively() {
         fun keys(q: String) = buildSearchUi(sources(), normalizeQuery(q), available = true).matches.map { it.key }
         assertEquals(listOf("live"), keys("  PAYMENT-MOBILE  "))
-        assertEquals(listOf("off"), keys("API-OTHER.UGGS.IO"))
+        assertEquals(listOf("off"), keys("API-OTHER.EXAMPLE.ORG"))
         assertEquals(listOf("live"), keys("release RECONCILED"))
         assertEquals(listOf("live", "room:r1"), keys("release").sorted())
         assertEquals(listOf("room:r2"), keys("finished conference"))

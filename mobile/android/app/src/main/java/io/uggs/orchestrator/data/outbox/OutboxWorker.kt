@@ -14,7 +14,7 @@ import io.uggs.orchestrator.push.NotificationIds
 import io.uggs.orchestrator.push.NotificationPresenter
 
 /**
- * Background delivery of outbox ops (PLAN §2.5): a unique, network-constrained, expedited (where quota
+ * Background delivery of outbox ops: a unique, network-constrained, expedited (where quota
  * allows) [CoroutineWorker] scheduled by [io.uggs.orchestrator.app.WorkOutboxScheduler] whenever an op
  * waits: after a transient failure, at start with ops pending, and for every notification action.
  *

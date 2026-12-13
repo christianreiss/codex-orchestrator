@@ -28,7 +28,7 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * Reply, answer, mark read and deny from a notification (PLAN §2.5): each writes an outbox op (persisted
+ * Reply, answer, mark read and deny from a notification: each writes an outbox op (persisted
  * with a stable id before anything is sent) and schedules the [io.uggs.orchestrator.data.outbox.OutboxWorker];
  * no network work happens here. The notification goes at once (a typed reply must not leave Android's reply
  * field spinning); a write the server refuses for good comes back as a "Not sent" notification.
@@ -37,7 +37,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val extras = intent.extras ?: return
         val values = extras.keySet().associateWith { extras.getString(it) }
-        // Android < 12 ignores setAuthenticationRequired: refuse steering actions on a locked device (PLAN §1.3 #29).
+        // Android < 12 ignores setAuthenticationRequired: refuse steering actions on a locked device.
         val locked = context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked ?: true
         if (!actionAllowedNow(Build.VERSION.SDK_INT, locked, values[NotificationActions.EXTRA_ACTION])) return
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(NotificationActions.REMOTE_INPUT)?.toString()

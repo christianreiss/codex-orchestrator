@@ -148,7 +148,7 @@ class TranscriptRepository(
 
     /**
      * A live `changed` frame for the agents scope: with session hints only those open conversations
-     * reload; without hints every open one does (PLAN §2.4).
+     * reload; without hints every open one does.
      */
     suspend fun onInvalidation(sessions: Set<String>?) {
         val targets = opened.keys.filter { sessions == null || it in sessions }

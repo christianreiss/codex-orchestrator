@@ -57,10 +57,10 @@ import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
 
 /**
- * The account detail sheet (PLAN §1.4): login sentence and proof gap, what the account is doing, sessions and
+ * The account detail sheet: login sentence and proof gap, what the account is doing, sessions and
  * scopes, every window with absolute and relative reset, Kimi's month totals, the pace mark, "Open in console".
  * With `auth.manage` on a server that supports it (operator decision 2026-12-11, superseding the read-only
- * decision #18) it also drains, pauses, verifies and sets limits; sign-in, rename, remove, pool policy and
+ * rule) it also drains, pauses, verifies and sets limits; sign-in, rename, remove, pool policy and
  * scope switches stay in the console, which the read-only note says. The sheet scrolls itself; it always shows
  * the latest data of [account]. [snackbar] shows the results here, because the screen's own host sits under
  * the sheet.

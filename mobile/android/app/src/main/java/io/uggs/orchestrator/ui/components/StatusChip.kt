@@ -24,7 +24,7 @@ import io.uggs.orchestrator.ui.theme.AppTheme
 import io.uggs.orchestrator.ui.theme.Space
 
 /**
- * The one status vocabulary of the app: every state is a glyph + a word + a tone (PLAN §1.7). Screens
+ * The one status vocabulary of the app: every state is a glyph + a word + a tone. Screens
  * pick a tone; the colours come only from here.
  */
 enum class StatusTone { Ok, Attention, Warning, Error, Idle, Working, Info, Neutral }

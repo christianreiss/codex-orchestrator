@@ -32,7 +32,7 @@ const val SEARCH_DEBOUNCE_MS = 500L
 private const val RATE_LIMIT_ATTEMPTS = 3
 
 /**
- * The Search screen (PLAN decision #7). Reads the shared agent snapshot and room directory, its own
+ * The Search screen. Reads the shared agent snapshot and room directory, its own
  * `view=all` room read for Recent and the server's message search. It never opens a transcript and never
  * moves a read cursor: searching is not reading.
  */

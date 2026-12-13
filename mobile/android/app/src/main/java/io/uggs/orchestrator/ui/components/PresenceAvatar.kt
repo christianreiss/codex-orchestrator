@@ -40,7 +40,7 @@ import io.uggs.orchestrator.ui.theme.rememberAnimationsEnabled
 import io.uggs.orchestrator.ui.theme.tabular
 
 /**
- * What the avatar ring says (PLAN §1.4 row anatomy): Working = pulsing primary ring; Ready = static green
+ * What the avatar ring says (row anatomy): Working = pulsing primary ring; Ready = static green
  * dot; Busy = amber outline; Sleeping = hollow dot; Offline/Ended = dimmed, no mark. The word is always
  * said elsewhere (the row's status line and [contentDescription]).
  */

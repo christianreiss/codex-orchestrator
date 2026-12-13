@@ -22,7 +22,7 @@ import java.time.format.FormatStyle
 
 /*
  * Words of the conversation: every code of the presentation rules maps to a string resource here, so no raw
- * server code ever reaches the screen (PLAN §1.6).
+ * server code ever reaches the screen.
  */
 
 @Composable
@@ -52,10 +52,11 @@ fun problemText(problem: SendProblem, attempts: Int = 0): String = when (problem
     SendProblem.NoPermission -> stringResource(R.string.chat_r_permission)
     SendProblem.Gone -> stringResource(R.string.chat_r_gone)
     SendProblem.ServerRefused -> stringResource(R.string.chat_r_server)
+    SendProblem.NotDelivered -> stringResource(R.string.chat_r_not_delivered)
     SendProblem.Unknown -> stringResource(R.string.chat_r_unknown)
 }
 
-/** The word of a delivery state (§1.6 table). [now] is wall-clock ms for "Working · 1m 20s" and retry countdowns. */
+/** The word of a delivery state. [now] is wall-clock ms for "Working · 1m 20s" and retry countdowns. */
 @Composable
 @ReadOnlyComposable
 fun deliveryWord(shown: ShownDelivery, agentName: String?, now: Long): String {

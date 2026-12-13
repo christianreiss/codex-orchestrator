@@ -237,6 +237,8 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
         name: user.name,
         capabilities: capabilitiesForRole(user.accessLevel),
         firebase: devices.firebase(),
+        // The speech service the app dictates to; null hides the microphone.
+        dictation_url: ctx.env.COMPANION_DICTATION_URL ?? null,
         notifications: !!device.notifications,
         follows: [
           ...(

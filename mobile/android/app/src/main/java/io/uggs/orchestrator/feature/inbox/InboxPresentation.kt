@@ -42,7 +42,7 @@ import io.uggs.orchestrator.domain.workingSince
 import kotlinx.serialization.json.JsonObject
 
 /*
- * The Inbox's presentation model (PLAN §1.4 Inbox), pure so it is unit tested on the JVM: every source the
+ * The Inbox's presentation model (Inbox), pure so it is unit tested on the JVM: every source the
  * screen reads goes in as one [InboxSources] value and comes out as one [InboxUiState]. The tab badge is
  * computed from the same function, so the badge and the "Needs you" section never disagree.
  */
@@ -78,7 +78,7 @@ data class ScopeError(val scope: InboxScope, val error: AppError, val asOf: Long
 /** The operator's own newest message of a conversation, as the row's "You: …" line shows it. */
 data class OwnLine(val text: String?, val delivery: DeliveryStatus, val at: Long?)
 
-/** The second line of a Working or Ready row, by priority (PLAN §1.4 row anatomy). */
+/** The second line of a Working or Ready row, by priority (row anatomy). */
 sealed interface RowLine {
     /** "Working 2m 10s · <preview>"; [since] null: the turn start is unknown ("Working · <preview>"). */
     data class Working(val since: Long?, val preview: String?) : RowLine

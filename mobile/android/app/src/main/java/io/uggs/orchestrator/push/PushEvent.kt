@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 
 /*
- * The FCM data payloads of the companion server (docs/interface-api.md › Pushes; PLAN §2.6, S4), parsed
+ * The FCM data payloads of the companion server (docs/interface-api.md › Pushes), parsed
  * into one sealed type. Pure: no Android imports, unit tested on the JVM. Every field is a string on the
  * wire; anything malformed becomes [PushEvent.Unknown], which posts nothing (0.10.2 showed an unknown kind
  * as "Agent update", the reason `resolved` is gated per device on the server).

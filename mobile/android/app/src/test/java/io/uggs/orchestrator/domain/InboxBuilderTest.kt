@@ -17,7 +17,7 @@ import java.time.Instant
 
 /**
  * Carried from 0.x MobileOverviewTest where the rule survives (agent rows without `presence` now name one:
- * 1.0 lists only live agents), plus the 1.0 inbox rules of PLAN §1.1/§1.4.
+ * 1.0 lists only live agents), plus the 1.0 inbox rules.
  */
 class InboxBuilderTest {
     private fun inbox(vararg agents: String, rooms: List<String> = emptyList(), live: Boolean = false, build: InboxInput.() -> InboxInput = { this }) =

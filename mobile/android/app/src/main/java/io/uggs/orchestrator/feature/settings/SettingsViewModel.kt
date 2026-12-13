@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** A running or failed per-item action (no global busy flag, PLAN §2.3). */
+/** A running or failed per-item action (no global busy flag). */
 sealed interface ActionState {
     data object Idle : ActionState
     data object Running : ActionState
@@ -79,7 +79,7 @@ data class SettingsUiState(
 enum class FeedbackBlock { NoPermission, ServerTooOld }
 
 /**
- * Settings (PLAN §1.4): server and device facts from `/me`, the notification master switch (`PATCH /device
+ * Settings: server and device facts from `/me`, the notification master switch (`PATCH /device
  * notifications`), the theme, the dictation probe, "Report a problem" through the outbox, sign-out.
  */
 class SettingsViewModel(private val app: AppGraph, private val session: SessionGraph) : ViewModel() {
@@ -167,7 +167,7 @@ class SettingsViewModel(private val app: AppGraph, private val session: SessionG
         }
     }
 
-    /** Local first: the pairing and caches go now; the server revoke is queued (PLAN §1.4). */
+    /** Local first: the pairing and caches go now; the server revoke is queued. */
     fun signOut() = app.signOut()
 
     companion object {

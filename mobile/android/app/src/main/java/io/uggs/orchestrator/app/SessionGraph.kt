@@ -82,7 +82,7 @@ class SessionDeps(
 )
 
 /**
- * Everything that belongs to one pairing (PLAN §2.2): the API client, the repositories, the live link and
+ * Everything that belongs to one pairing: the API client, the repositories, the live link and
  * the sync coordinator. Created on pairing (or restore) by [AppGraph], closed on sign-out or revoke. Not
  * wired into the running 0.x app yet (AN0b does that).
  */
@@ -181,7 +181,7 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
         scope.launch {
             me.me.mapNotNull { it.data?.capabilities?.toSet() }.distinctUntilChanged().drop(1).collect { sync.refreshAll(SyncReason.Resync) }
         }
-        // A send answered 401: the outbox holds until /me settles the session (PLAN §2.3).
+        // A send answered 401: the outbox holds until /me settles the session.
         scope.launch { outbox.heldForSession.filter { it }.collect { releaseOutboxHold() } }
         sync.attach(live.events)
     }

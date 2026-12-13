@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Contact sheets for design reviews (PLAN §6): labelled grids of the frames capture-all.sh pulled.
+"""Contact sheets for design reviews : labelled grids of the frames capture-all.sh pulled.
 
   tools/screens/sheets.py <prefix> <out-dir> <name> <cols> <rows> <scale>
 

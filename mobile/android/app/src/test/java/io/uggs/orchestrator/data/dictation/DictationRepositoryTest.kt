@@ -50,8 +50,10 @@ class DictationRepositoryTest {
 
     private val base get() = server.url("").toString().trimEnd('/')
     private fun probe(url: String = base) = DictationProbe(url, OkHttpClient())
-    private fun repository(url: String = base) =
-        DictationRepository(DictationClient(url, OkHttpClient(), submitWaitSeconds = 1, pollMs = 10, deadlineMs = 2_000), probe(url), DictationClips(File(dir, "clips"), clock), clock)
+    private fun repository(url: String = base): DictationRepository {
+        val endpoint = DictationEndpoint(url)
+        return DictationRepository(DictationClient(endpoint, OkHttpClient(), submitWaitSeconds = 1, pollMs = 10, deadlineMs = 2_000), DictationProbe(endpoint, OkHttpClient()), DictationClips(File(dir, "clips"), clock), clock, endpoint)
+    }
     private fun recording(name: String = "rec.m4a") = File(dir, name).apply { writeBytes(ByteArray(32) { 1 }) }
     private fun probes() = paths.count { it == "GET /upload" }
 
@@ -59,7 +61,7 @@ class DictationRepositoryTest {
         assertEquals(DictationAvailability.HomeNetworkOnly, DictationProbe.classify(403))
         assertEquals(DictationAvailability.Busy, DictationProbe.classify(503))
         for (code in listOf(200, 400, 404, 405, 500)) assertEquals("$code", DictationAvailability.Available, DictationProbe.classify(code))
-        for (e in listOf<IOException>(ConnectException("refused"), UnknownHostException("mcp-voice.eulie.de"), SSLHandshakeException("untrusted"), SocketTimeoutException("connect timed out")))
+        for (e in listOf<IOException>(ConnectException("refused"), UnknownHostException("voice.example.org"), SSLHandshakeException("untrusted"), SocketTimeoutException("connect timed out")))
             assertEquals(e.toString(), DictationAvailability.HomeNetworkOnly, DictationProbe.classify(e))
         assertEquals("a read timeout after connecting proves nothing", DictationAvailability.Unknown, DictationProbe.classify(SocketTimeoutException("timeout")))
         assertEquals(DictationAvailability.Available, probe().probe())
@@ -67,6 +69,30 @@ class DictationRepositoryTest {
         probeStatus = 503; assertEquals(DictationAvailability.Busy, probe().probe())
         val port = server.port; server.shutdown()
         assertEquals(DictationAvailability.HomeNetworkOnly, probe("http://127.0.0.1:$port").probe())
+    }
+
+    @Test fun withoutAnAddressFromTheServerThereIsNoDictationAndNothingIsSent() = runBlocking {
+        val endpoint = DictationEndpoint()
+        val repo = DictationRepository(DictationClient(endpoint, OkHttpClient()), DictationProbe(endpoint, OkHttpClient()), DictationClips(File(dir, "clips"), clock), clock, endpoint)
+        assertEquals(DictationAvailability.NotConfigured, repo.availability.value)
+        assertEquals(DictationAvailability.NotConfigured, repo.check(force = true))
+        assertEquals(0, paths.size)
+        // A plain-text address is not used even when the server names it.
+        repo.configure("http://127.0.0.1:${server.port}", userCaTrusted = false)
+        assertEquals(DictationAvailability.NotConfigured, repo.check(force = true))
+        assertEquals(0, paths.size)
+        repo.configure(null, userCaTrusted = false)
+        assertEquals(DictationAvailability.NotConfigured, repo.availability.value)
+    }
+
+    @Test fun anHttpsAddressFromTheServerMakesDictationCheckable() {
+        val endpoint = DictationEndpoint()
+        val repo = DictationRepository(DictationClient(endpoint, OkHttpClient()), DictationProbe(endpoint, OkHttpClient()), DictationClips(File(dir, "clips"), clock), clock, endpoint)
+        repo.configure("https://voice.example.org/", userCaTrusted = false)
+        assertEquals(DictationAvailability.Unknown, repo.availability.value)
+        assertEquals("https://voice.example.org", endpoint.url)
+        repo.invalidate()
+        assertEquals(DictationAvailability.Unknown, repo.availability.value)
     }
 
     @Test fun theProbeIsCachedForAMinuteAndInvalidatedByANetworkChange() = runBlocking {
