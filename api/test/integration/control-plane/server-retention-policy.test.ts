@@ -383,7 +383,7 @@ describe.skipIf(!config)('retention policy on MySQL', () => {
       }
       expect(removed).toBe(2000);
       latency.sort((a,b) => a-b);
-      console.info('Receipt benchmark', { batches: latency.length, rows: removed, p95OperatorWaitMs: latency[18], maxOperatorWaitMs: latency.at(-1) });
+      process.stdout.write(`Receipt benchmark ${JSON.stringify({ batches: latency.length, rows: removed, p95OperatorWaitMs: latency[18], maxOperatorWaitMs: latency.at(-1) })}\n`);
     } finally {
       await plane?.close();
       await db.delete(schema.controlPlaneCommandReceipts).where(eq(schema.controlPlaneCommandReceipts.principal, principal));

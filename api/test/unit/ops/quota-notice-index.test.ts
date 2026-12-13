@@ -56,14 +56,14 @@ describe('quota notice selection', () => {
       expect(by.mock.results[0]!.value).toHaveLength(n);
       expect(all).not.toHaveBeenCalled();
       expect(f.runtime.deadlines.size()).toBe(0);
-      console.info(
+      process.stdout.write(
         JSON.stringify({
           benchmark: 'quota initial selection',
           sessions: n,
           selections: by.mock.calls.length,
           visited: by.mock.results[0]!.value.length,
           handlers: f.run.mock.calls.length,
-        }),
+        }) + '\n',
       );
     } finally {
       await f.close();
