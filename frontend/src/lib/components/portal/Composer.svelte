@@ -76,7 +76,7 @@
     >
       {@render attachments()}
       <label class="sr-only" for="portal-composer">Message this agent</label>
-      <textarea
+      <!-- slop-ok: chat composer; grows with its content and sends on a key, unlike the form Textarea --><textarea
         bind:this={input}
         value={draft}
         oninput={(event) => ondraft(event.currentTarget.value)}

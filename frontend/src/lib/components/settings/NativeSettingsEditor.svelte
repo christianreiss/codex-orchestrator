@@ -1,5 +1,6 @@
 <script lang="ts">
   import DraftGuard from "$lib/components/page/DraftGuard.svelte";
+  import { Textarea } from "$lib/components/ui/textarea";
   import { modelPolicyQuery } from '$lib/api/model-policy';
   import { filterModelOptions } from '$lib/components/ui/model-select/policy';
   import { untrack } from "svelte";
@@ -156,10 +157,10 @@
     {#if baseline}
       <div class="mt-3 space-y-2">
         <label for={`${sectionId}-json`} class="block text-caption font-medium">{ENGINE_META[engine].label} {settingsLabel} JSON</label>
-        <textarea id={`${sectionId}-json`} class="min-h-48 w-full max-w-[56rem] rounded-md border bg-background p-3 font-mono text-caption focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-70"
+        <Textarea id={`${sectionId}-json`} class="min-h-48 max-w-[56rem] p-3 font-mono text-caption disabled:opacity-70"
           bind:value={draft} spellcheck={false} readonly={!canManage} disabled={mutation.isPending} aria-busy={mutation.isPending}
           aria-invalid={Boolean(parsed.error || error || (!dirty && baseline.validation_error))} aria-describedby={`${sectionId}-feedback`}
-          oninput={() => { error = null; saved = false; }}></textarea>
+          oninput={() => { error = null; saved = false; }} />
         <div id={`${sectionId}-feedback`} class="text-body-sm" role="status" aria-live="polite">
           {#if mutation.isPending}
             <p class="text-muted-foreground">{mutation.variables ? "Saving…" : "Validating…"}</p>

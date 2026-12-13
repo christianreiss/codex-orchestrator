@@ -5,6 +5,7 @@
    * relevance; otherwise "Load older" pages back with before_id.
    */
   import { base } from "$app/paths";
+  import { Input } from "$lib/components/ui/input";
   import { createInfiniteQuery, createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import ScrollText from "@lucide/svelte/icons/scroll-text";
@@ -20,7 +21,6 @@
   import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
   import EventRow from "$lib/components/logs/EventRow.svelte";
   import RenderedMarkdown from "$lib/components/authoring/RenderedMarkdown.svelte";
-  import { filterClass } from "$lib/components/feedback/report-model";
   import { ApiError } from "$lib/api/client";
   import {
     CHANGELOG_KINDS,
@@ -132,7 +132,7 @@
     {#snippet filters()}
       <SimpleSelect class="w-36" aria-label="Kind" bind:value={kind} options={[{ value: "", label: "All kinds" }, ...CHANGELOG_KINDS.map((option) => ({ value: option, label: option }))]} />
       {#if fleet}
-        <input class="{filterClass} w-40" aria-label="Project slug" placeholder="Project slug" bind:value={projectFilter} />
+        <Input class="w-40" aria-label="Project slug" placeholder="Project slug" bind:value={projectFilter} />
       {/if}
     {/snippet}
     {#snippet actions()}

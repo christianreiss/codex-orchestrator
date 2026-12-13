@@ -1,12 +1,12 @@
 <script lang="ts">
   import { SimpleSelect } from "$lib/components/ui/select";
+  import { Input } from "$lib/components/ui/input";
   import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { Button } from '$lib/components/ui/button';
   import { FormField } from '$lib/components/ui/form-field';
   import { Checkbox } from "$lib/components/ui/checkbox";
   import { StateBlock } from '$lib/components/page';
   import { feedbackApi, feedbackKeys, type FeedbackConfiguration } from '$lib/api/feedback';
-  import { controlClass } from './report-model';
   import { engineLabel, isEngine, type Engine } from '$lib/constants/engines';
   import { useFleetEngines } from '$lib/engines/fleet-engines';
 
@@ -61,12 +61,12 @@
               <SimpleSelect id="feedback-engine" aria-label="Review engine" class="w-full" value={draft.engine ?? ""} onValueChange={(value) => { if (draft) draft.engine = (value || null) as typeof draft.engine; }} options={[{ value: "", label: "Select engine" }, ...reviewEngines.map((option) => ({ value: option, label: engineLabel(option) }))]} />
             </FormField>
             <FormField id="feedback-model" label="Review model">
-              <input id="feedback-model" class={controlClass} value={draft.model ?? ''} oninput={(e) => { if (draft) draft.model = e.currentTarget.value.trim() || null; }} required={draft.runner_enabled} placeholder="An enabled model from this engine" />
+              <Input id="feedback-model" value={draft.model ?? ''} oninput={(e) => { if (draft) draft.model = e.currentTarget.value.trim() || null; }} required={draft.runner_enabled} placeholder="An enabled model from this engine" />
             </FormField>
           </div>
           <p class="text-body-sm text-muted-foreground">Uses your configured provider account and quota. One check at a time; up to five minutes per attempt. UI and host-specific retests stay open when the server cannot reproduce them.</p>
           <FormField id="feedback-github-token" label="GitHub token" hint="A classic personal access token with public_repo. This scope also grants write access to public repository code; the feedback service uses it only for issues and comments.">
-            <input id="feedback-github-token" type="password" class={controlClass} bind:value={token} autocomplete="new-password" placeholder={draft.token_configured ? 'Token stored — leave empty to keep it' : 'Paste a classic GitHub PAT'} />
+            <Input id="feedback-github-token" type="password" bind:value={token} autocomplete="new-password" placeholder={draft.token_configured ? 'Token stored — leave empty to keep it' : 'Paste a classic GitHub PAT'} />
           </FormField>
           <p class="text-body-sm">GitHub connection: {draft.token_configured ? 'Token stored; access is checked on use' : 'Not connected'}</p>
           {#if draft.token_configured}<label class="flex min-h-11 items-center gap-3 text-body-sm"><Checkbox bind:checked={disconnect} /> Remove stored GitHub token</label>{/if}

@@ -1,6 +1,8 @@
 <script lang="ts">
   /** "New report" for one project: a type, a title and a description. */
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
+  import { Input } from "$lib/components/ui/input";
+  import { Textarea } from "$lib/components/ui/textarea";
   import { toast } from "svelte-sonner";
   import * as Dialog from "$lib/components/ui/dialog";
   import { Button } from "$lib/components/ui/button";
@@ -9,7 +11,7 @@
   import { createFeedback, projectKeys } from "$lib/api/projects";
   import type { ProjectFeedbackType } from "$lib/api/types";
   import { SimpleSelect } from "$lib/components/ui/select";
-  import { areaClass, controlClass, sentence } from "./report-model";
+  import { sentence } from "./report-model";
 
   type Props = { slug: string; open: boolean; onCreated?: () => void };
   let { slug, open = $bindable(), onCreated }: Props = $props();
@@ -43,9 +45,9 @@
         <FormField id="pr-type" label="Type">
           <SimpleSelect id="pr-type" class="w-full" value={type} onValueChange={(value) => (type = value as ProjectFeedbackType)} options={TYPES.map((value) => ({ value, label: sentence(value) }))} />
         </FormField>
-        <FormField id="pr-title" label="Title"><input id="pr-title" class={controlClass} bind:value={title} placeholder="Short summary" /></FormField>
+        <FormField id="pr-title" label="Title"><Input id="pr-title" bind:value={title} placeholder="Short summary" /></FormField>
       </div>
-      <FormField id="pr-body" label="Description"><textarea id="pr-body" class={areaClass} bind:value={body} rows="6" placeholder="Describe the report…"></textarea></FormField>
+      <FormField id="pr-body" label="Description"><Textarea id="pr-body" bind:value={body} rows={6} placeholder="Describe the report…" /></FormField>
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
         <Button type="submit" disabled={!canSubmit || mutation.isPending}>{mutation.isPending ? "Creating…" : "Create report"}</Button>

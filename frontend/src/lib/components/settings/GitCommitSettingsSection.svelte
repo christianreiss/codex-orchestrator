@@ -6,7 +6,6 @@
   import { Section } from "$lib/components/page";
   import { Label } from "$lib/components/ui/label";
   import SaveIndicator from "./SaveIndicator.svelte";
-  import { filterClass } from "$lib/components/feedback/report-model";
   import SwitchRow from "./SwitchRow.svelte";
 
   let previewEngine = $state("Codex");

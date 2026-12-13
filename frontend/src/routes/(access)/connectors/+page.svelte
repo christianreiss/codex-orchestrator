@@ -5,6 +5,7 @@
     useQueryClient,
   } from "@tanstack/svelte-query";
   import { page } from "$app/state";
+  import { Input } from "$lib/components/ui/input";
   import { toast } from "svelte-sonner";
   import { api } from "$lib/api/client";
   import {
@@ -282,8 +283,8 @@
             not required; PKCE protects the code exchange.
           </p>
           <label class="mt-2 block"
-            >Callback URL<input
-              class="mt-1 w-full rounded border border-input bg-background p-2"
+            >Callback URL<Input
+              class="mt-1"
               type="url"
               bind:value={callback}
               onchange={() => register.reset()}

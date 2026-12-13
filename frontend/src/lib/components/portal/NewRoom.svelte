@@ -1,5 +1,7 @@
 <script lang="ts">
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { Textarea } from "$lib/components/ui/textarea";
+  import { Input } from "$lib/components/ui/input";
   import * as Dialog from "$lib/components/ui/dialog";
   import { engineLabel } from "$lib/constants/engines";
   import { Button } from "$lib/components/ui/button";
@@ -99,19 +101,20 @@
           />
         </div>
         <label class="block text-body-sm"
-          >{kind === "group" ? "Name" : "Topic"}<input
+          >{kind === "group" ? "Name" : "Topic"}<Input
             required
-            maxlength="120"
-            class="mt-1 h-9 w-full rounded border border-input bg-background px-3"
+            maxlength={120}
+            class="mt-1"
             bind:value={title}
           /></label
         >
         <label class="block text-body-sm"
-          >Description<textarea
-            maxlength="1024"
-            class="mt-1 w-full rounded border border-input bg-background p-3"
-            rows="2"
-            bind:value={description}></textarea></label
+          >Description<Textarea
+            maxlength={1024}
+            class="mt-1 min-h-0"
+            rows={2}
+            bind:value={description}
+          /></label
         >
         {#if kind === "conference"}<div class="text-body-sm">
             <label class="block" for="new-room-duration">Duration</label>
@@ -129,10 +132,9 @@
               >({members.length})</span
             ></legend
           >
-          <input
+          <Input
             aria-label="Find participants"
             placeholder="Find an agent…"
-            class="h-9 w-full rounded border border-input bg-background px-3 text-body-sm"
             bind:value={search}
           />
           {#if agents.isPending}<p role="status">

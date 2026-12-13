@@ -1,11 +1,11 @@
 <script lang="ts">
   /** Create or edit one external client: name, one-line description, trust level, project view, enabled. */
   import * as Dialog from "$lib/components/ui/dialog";
+  import { Input } from "$lib/components/ui/input";
   import { Button } from "$lib/components/ui/button";
   import { FormField } from "$lib/components/ui/form-field";
   import { SimpleSelect } from "$lib/components/ui/select";
   import { Checkbox } from "$lib/components/ui/checkbox";
-  import { controlClass } from "$lib/components/feedback/report-model";
   import {
     EXTERNAL_TRUST_HELP,
     EXTERNAL_TRUST_LEVELS,
@@ -61,10 +61,10 @@
         </Dialog.Description>
       </Dialog.Header>
       <FormField id="ec-name" label="Name" hint="How agents see and address it. Unique; one line.">
-        <input id="ec-name" class={controlClass} bind:value={name} required maxlength="96" autocomplete="off" />
+        <Input id="ec-name" bind:value={name} required maxlength={96} autocomplete="off" />
       </FormField>
       <FormField id="ec-description" label="Description" hint="Shown to receivers next to the name, e.g. “Hermes bot of the owner”.">
-        <input id="ec-description" class={controlClass} bind:value={description} maxlength="160" autocomplete="off" />
+        <Input id="ec-description" bind:value={description} maxlength={160} autocomplete="off" />
       </FormField>
       <FormField id="ec-trust" label="Trust level" hint={EXTERNAL_TRUST_HELP[trust]}>
         <SimpleSelect id="ec-trust" class="w-full" value={trust} onValueChange={(value) => (trust = value as typeof trust)} aria-describedby="ec-trust-hint" options={EXTERNAL_TRUST_LEVELS.map((level) => ({ value: level, label: level }))} />
@@ -76,7 +76,7 @@
           ? `Set (${client.project_repository_key.slice(0, 12)}…). A new remote replaces it; empty keeps it.`
           : "Optional. The client may then list this repository's agents with their task titles (agents?scope=project). Only the repository key is stored."}
       >
-        <input id="ec-project" class={controlClass} bind:value={projectRemote} maxlength="4096" autocomplete="off" placeholder="ssh://git@git.example.org:2222/team/repo.git" disabled={clearProject} />
+        <Input id="ec-project" bind:value={projectRemote} maxlength={4096} autocomplete="off" placeholder="ssh://git@git.example.org:2222/team/repo.git" disabled={clearProject} />
       </FormField>
       {#if client?.project_repository_key}
         <label class="flex items-center gap-2 text-body-sm">

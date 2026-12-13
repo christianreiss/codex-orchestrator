@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatDateTime } from "$lib/utils/format";
+  import { Input } from "$lib/components/ui/input";
   import * as Sheet from "$lib/components/ui/sheet";
   import { Button } from "$lib/components/ui/button";
   import { SimpleSelect } from "$lib/components/ui/select";
@@ -81,11 +82,11 @@
       }}
     >
       <label class="block text-body-sm"
-        >Search text<input
+        >Search text<Input
           type="search"
-          class="mt-1 h-9 w-full rounded border border-input bg-background px-3"
-          minlength="2"
-          maxlength="200"
+          class="mt-1"
+          minlength={2}
+          maxlength={200}
           required
           bind:value={q}
         /></label

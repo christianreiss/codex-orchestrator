@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Scope } from "$lib/api/connectors";
+  import { Input } from "$lib/components/ui/input";
   import { SimpleSelect } from "$lib/components/ui/select";
   import { Checkbox } from "$lib/components/ui/checkbox";
   let {
@@ -108,8 +109,7 @@
   <label class="block space-y-1"
     ><span
       >Restrict to tool names (comma separated, empty allows eligible tools)</span
-    ><input
-      class="w-full rounded border border-input bg-background p-2"
+    ><Input
       value={value.tools.join(", ")}
       onchange={(e) =>
         (value.tools = e.currentTarget.value

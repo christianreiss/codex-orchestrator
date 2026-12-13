@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatDateTime } from "$lib/utils/format";
+  import { Textarea } from "$lib/components/ui/textarea";
   /**
    * "Get install command" (mint installer): the header's one primary action and the
    * Fix for most problems. Exposes `mint()` so the Needs-attention list can trigger it.
@@ -86,7 +87,7 @@
       </div>
       <div class="space-y-1.5">
         <Label for="host-installer-command">Command</Label>
-        <textarea id="host-installer-command" readonly class="h-36 w-full resize-none rounded-md border border-input bg-muted/40 p-3 font-mono text-body-sm" value={result?.command ?? ""}></textarea>
+        <Textarea id="host-installer-command" readonly class="h-36 min-h-0 resize-none bg-muted/40 p-3 font-mono text-body-sm" value={result?.command ?? ""} />
       </div>
       {#if host && bound}
         <section class="space-y-2" aria-labelledby="host-installer-binding">

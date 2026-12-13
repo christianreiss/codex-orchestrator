@@ -5,6 +5,8 @@
 </script>
 <script lang="ts">
   import { createQuery, createMutation, useQueryClient } from '@tanstack/svelte-query';
+  import { Textarea } from "$lib/components/ui/textarea";
+  import { Input } from "$lib/components/ui/input";
   import { get } from 'svelte/store';
   import { untrack } from 'svelte';
   import DraftGuard from '$lib/components/page/DraftGuard.svelte';
@@ -53,7 +55,7 @@
     <ul class="my-2 space-y-1">{#each room.members as member (member.session_id)}<li class="text-caption">{member.name ?? member.session_id} · {member.engine} · {member.host} · {member.workspace?.branch ?? member.cwd}{member.coordinated ? '' : ' · limited coordination'}</li>{/each}</ul>
     {#each roomClaims as claim (claim.id)}<div class="my-2 rounded border p-2 text-caption"><strong>{claim.state}</strong> · {claim.purpose}<pre class="overflow-auto whitespace-pre-wrap">{JSON.stringify(claim.resources, null, 2)}</pre>
       {#if claim.isolation_available}<p>Git isolation available after unanswered coordination.</p>{/if}
-      {#if claim.state === 'uncertain' && canWrite}<label class="block">Evidence that the operation ended<input class="my-1 w-full rounded border bg-background p-2" bind:value={reasons[claim.id]} /></label><Button size="sm" disabled={!reasons[claim.id]?.trim() || resolve.isPending} onclick={() => resolve.mutate(claim.id)}>Resolve resource</Button>{/if}</div>{/each}
+      {#if claim.state === 'uncertain' && canWrite}<label class="block">Evidence that the operation ended<Input class="my-1" bind:value={reasons[claim.id]} /></label><Button size="sm" disabled={!reasons[claim.id]?.trim() || resolve.isPending} onclick={() => resolve.mutate(claim.id)}>Resolve resource</Button>{/if}</div>{/each}
     {#if resolve.error}<p role="alert" class="text-destructive">{resolve.error.message}</p>{/if}
   </details>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -68,5 +70,5 @@
       {#if !events.length}<p class="text-muted-foreground">No messages yet.</p>{/if}
     {/if}
   </div>
-  {#if canWrite}<form class="space-y-2 border-t p-3" onsubmit={e => { e.preventDefault(); send.mutate(); }}><label for="scope-message" class="text-caption">Message all active members</label><textarea id="scope-message" class="w-full rounded-md border bg-background p-2" rows="3" maxlength="30000" bind:value={draft} disabled={send.isPending}></textarea><Button type="submit" disabled={!draft.trim() || send.isPending}>Send as operator</Button>{#if send.error}<p role="alert" class="text-destructive">{send.error.message}</p>{/if}</form>{/if}
+  {#if canWrite}<form class="space-y-2 border-t p-3" onsubmit={e => { e.preventDefault(); send.mutate(); }}><label for="scope-message" class="text-caption">Message all active members</label><Textarea id="scope-message" rows={3} maxlength={30000} bind:value={draft} disabled={send.isPending} /><Button type="submit" disabled={!draft.trim() || send.isPending}>Send as operator</Button>{#if send.error}<p role="alert" class="text-destructive">{send.error.message}</p>{/if}</form>{/if}
 </section>

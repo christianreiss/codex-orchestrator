@@ -91,7 +91,7 @@
         onitems={(_, items) => (draft.uploads = items)}
         disabled={busy || !!draft.pending}
       />
-      <label for="room-message" class="sr-only">Message this conversation</label><textarea
+      <label for="room-message" class="sr-only">Message this conversation</label><!-- slop-ok: chat composer; grows with its content and sends on a key, unlike the form Textarea --><textarea
         id="room-message"
         bind:this={input}
         bind:value={draft.text}
