@@ -3,7 +3,7 @@
   import { base } from "$app/paths";
   import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { tick, onDestroy, untrack } from "svelte";
+  import { tick, onDestroy } from "svelte";
   import PinIcon from "@lucide/svelte/icons/pin";
   import SmilePlus from "@lucide/svelte/icons/smile-plus";
   import * as Popover from "$lib/components/ui/popover";
@@ -111,20 +111,27 @@
   );
   const selfActor = $derived($authStore.user?.id != null ? `admin:${$authStore.user.id}` : null);
   // Reactions and pins (servers with migration 0119). A confirmed toggle result overrides
-  // the last read until the history refreshes; events on older pages keep their copy.
+  // the last read until a read that began after the confirmation lands (see `settle`);
+  // a read already in flight when the toggle committed must not take it back.
   let confirmedReactions = $state<Record<string, ReactionSummary[]>>({}),
     confirmedPins = $state<string[] | null>(null),
     annotating = $state<string | null>(null),
     pinsOpen = $state(false),
     pickerFor = $state<string | null>(null);
-  $effect(() => {
-    void $history.dataUpdatedAt;
-    const fresh = new Set(($history.data?.events ?? []).map((e) => e.id));
+  async function settle() {
+    // A read already in flight may predate the toggle: cancel it and read again. The
+    // overrides go only once that newer read has landed; if it fails they stay.
+    await client.cancelQueries({ queryKey: [...roomKeys, id, "history"] });
+    const read = await client
+      .fetchQuery({ ...roomHistoryOptions(id, true), staleTime: 0 })
+      .catch(() => null);
+    if (!read) return;
+    const fresh = new Set(read.events.map((e) => e.id));
     confirmedPins = null;
     confirmedReactions = Object.fromEntries(
-      Object.entries(untrack(() => confirmedReactions)).filter(([eventId]) => !fresh.has(eventId)),
+      Object.entries(confirmedReactions).filter(([eventId]) => !fresh.has(eventId)),
     );
-  });
+  }
   const pinned = $derived(confirmedPins ?? $history.data?.pinned ?? []);
   const annotationsSupported = $derived(Array.isArray($history.data?.pinned));
   const pins = createQuery(
@@ -311,6 +318,7 @@
       );
       confirmedReactions = { ...confirmedReactions, [event.id]: result.reactions };
       pickerFor = null;
+      await settle();
     } catch (e) {
       error = e instanceof Error ? e.message : "Reaction could not be confirmed";
     } finally {
@@ -327,7 +335,10 @@
         { on, client_request_id: crypto.randomUUID() },
       );
       confirmedPins = result.pinned;
-      await client.invalidateQueries({ queryKey: [...roomKeys, id, "pins"] });
+      await Promise.all([
+        client.invalidateQueries({ queryKey: [...roomKeys, id, "pins"] }),
+        settle(),
+      ]);
     } catch (e) {
       error = e instanceof Error ? e.message : "Pin could not be confirmed";
     } finally {

@@ -65,6 +65,12 @@ async function fixture(page: Page) {
     work: { task: null, branch: null, target_branch: null, declared_paths: [], worktree_path: null, address: null, address_alias: null },
   }];
   let loseResponse = false;
+  // A history read that began before a toggle committed: it is answered late, with the
+  // state from before the toggle (N-02).
+  let armStale = false;
+  let staleServed = false;
+  // Reads answered late after that one, with the current state (the refetch after the toggle).
+  let slowReads = 0;
   let emit: ((data: string) => void) | undefined;
   await page.routeWebSocket("**/room-ws", ws => { ownerStream(ws); emit = data => ws.send(data); });
   // The server announces every change of a room, also a reaction or a pin.
@@ -142,6 +148,20 @@ async function fixture(page: Page) {
       });
     if (path === "/admin/agent-messaging/chats/read") {
       const body = req.postDataJSON();
+      if (armStale) {
+        armStale = false;
+        staleServed = true;
+        slowReads = 1;
+        const old = { events: structuredClone(events), pinned: [...pinned] };
+        await new Promise((r) => setTimeout(r, 1500));
+        return json({ room: rooms.find((r) => r.id === body.room_id), ...old, next_before: null });
+      }
+      if (slowReads > 0) {
+        slowReads--;
+        const snapshot = { events: structuredClone(events), pinned: [...pinned] };
+        await new Promise((r) => setTimeout(r, 600));
+        return json({ room: rooms.find((r) => r.id === body.room_id), ...snapshot, next_before: null });
+      }
       return json({
         room: rooms.find((r) => r.id === body.room_id),
         events,
@@ -202,6 +222,14 @@ async function fixture(page: Page) {
     sends,
     dropNext: () => {
       loseResponse = true;
+    },
+    // The next history read is answered late with the state as it is now.
+    staleNext: async () => {
+      armStale = true;
+      staleServed = false;
+      await expect.poll(() => Boolean(emit)).toBe(true);
+      announce();
+      await expect.poll(() => staleServed).toBe(true);
     },
   };
 }
@@ -597,6 +625,32 @@ test("More keeps reactions and pins reachable by keyboard and copy failures visi
   await expect(page.getByRole("button", { name: /1 pinned message/ })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(more).toBeFocused();
+});
+
+test("a confirmed pin or reaction is not dropped by a history read that began before it", async ({ page }) => {
+  const room = await fixture(page);
+  await page.goto(`/admin/agents?room=${GROUP}`);
+  const message = page.getByRole("article", { name: "Message from Liliana" });
+  await room.staleNext();
+  await message.getByRole("button", { name: "Message actions" }).click();
+  await page.getByRole("button", { name: "Pin", exact: true }).click();
+  await expect(page.getByRole("button", { name: /1 pinned message/ })).toBeVisible();
+  // The late answer lands after the confirmation, then a slow fresh read follows: the pin
+  // must stay the whole time.
+  for (let i = 0; i < 8; i++) {
+    await page.waitForTimeout(350);
+    await expect(page.getByRole("button", { name: /1 pinned message/ }), `pin at ${i}`).toBeVisible({ timeout: 100 });
+  }
+  await page.keyboard.press("Escape");
+  await room.staleNext();
+  await message.getByRole("button", { name: "Message actions" }).click();
+  await page.getByRole("button", { name: "React", exact: true }).click();
+  await page.getByRole("button", { name: "React with 👍", exact: true }).click();
+  await expect(message.getByRole("button", { name: /1 reaction, including yours/ })).toBeVisible();
+  for (let i = 0; i < 8; i++) {
+    await page.waitForTimeout(350);
+    await expect(message.getByRole("button", { name: /1 reaction, including yours/ })).toBeVisible({ timeout: 100 });
+  }
 });
 
 test("own room messages summarise who answered in room words, and the header counts who is online and working", async ({ page }) => {
