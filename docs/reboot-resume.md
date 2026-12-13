@@ -138,7 +138,7 @@ wrapper before it can prepare this handoff.
 
 ## VM acceptance (2026-10-11)
 
-Tested on the operator's Debian 13 VM `10.2.0.204`, as `reboottest` (UID 1000)
+Tested on a Debian 13 lab VM, as `reboottest` (UID 1000)
 in `/home/reboottest/reboot-test`, with the cxx 0.9.56 candidate. Each engine
 issued a real reboot through `agent_reboot`, then automatically continued and
 exclusively wrote/fsynced its after-proof. Independent comparison confirmed the

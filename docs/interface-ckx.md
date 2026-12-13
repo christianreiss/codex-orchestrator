@@ -236,7 +236,7 @@ wrapper therefore writes `startup_wait_ms = 5000` into the private
 `config.toml` of each launch when the merged config has no such key. An
 authored value, zero included, is kept, and `KIMI_MCP_STARTUP_WAIT_MS` outranks
 both natively. The base-home `config.toml` is not changed. Measured on one
-fast host (biest, 2026-12-04): `cxx agent mcp --auto` answered `tools/list`
+fast host (2026-12-04): `cxx agent mcp --auto` answered `tools/list`
 8-15 ms after spawn, the fleet communicator MCP 82-103 ms. A dead user MCP
 server now delays a start by at most 5 s, against its 30 s startup timeout in
 2.8.1. With the official 2.9.0 binary and a loopback model without that

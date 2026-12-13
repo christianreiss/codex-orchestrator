@@ -318,7 +318,7 @@ travel in a **server-written first line** of every message an external client
 sends:
 
 ```
-[from external client "Jessica" (Hermes Bot vom 'Owner') · trust: trusted · written by the server, not by the sender]
+[from external client "Helper" (chat bridge of the owner) · trust: trusted · written by the server, not by the sender]
 
 <the client's text>
 ```

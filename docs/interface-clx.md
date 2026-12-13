@@ -2901,7 +2901,7 @@ single account keeps the previous output unchanged.
   - OK otherwise, including one high account in a pool that still has
     headroom.
 - **Statusline.** With more than one account, the statusline appends the bound
-  account, e.g. `#8 christian.reiss@dalason…` (labels are cut at 24
+  account, e.g. `#8 alice@example.org…` (labels are cut at 24
   characters). Its source is the binding file
   `.cxx-account-<server-hash>.json`, which now stores two display-only keys,
   `account_label` and `pool_size`, beside `account_id`:

@@ -2,7 +2,7 @@
 
 Run ID: `engine-maint-caa55c65` (2026-12-09). This was a full four-engine maintenance run covering Codex, Claude Code, Grok Build and Kimi Code. It ran together with a feedback sweep in the same session.
 
-- **Coordinator:** Virginia (`claude-opus-5-5`, agent `caa55c65-9433-4156-97fc-f17d1c94aaad`) on biest.
+- **Coordinator:** Virginia (`claude-opus-5-5`, agent `caa55c65-9433-4156-97fc-f17d1c94aaad`) on host01.
 - **Research:** four read-only subagents, one per engine.
 - **Implementation:** one subagent per confirmed issue, each in its own branch and git worktree.
 - **Integration branch:** `maint-sweep-caa55c65`, base `d84d5b445` (main).
@@ -20,7 +20,7 @@ This report records what the branch contains and what was verified. Merge, push 
   - `go build`, `go vet` and `go test ./...` in `wrappers/cxx`.
 - Research ran read-only against throwaway homes. No live login, refresh or inference was performed. Upstream sources were retrieved on 2026-12-09.
 
-| Engine | Runner pin at base | Pin after this run | Upstream stable (2026-12-09) | Managed install on biest |
+| Engine | Runner pin at base | Pin after this run | Upstream stable (2026-12-09) | Managed install on host01 |
 | --- | --- | --- | --- | --- |
 | Codex | 0.174.0 | **0.175.0** (0.174.0 recorded as fallback in `runner/README.md`) | 0.175.0 (`rust-v0.175.0`, commit `e238de1bcd1053af0d24da373a37391f5dd4df63`, 2026-12-09T01:53:45Z); alpha 0.176.0 / 0.177.0 | 0.175.0 |
 | Claude Code | 2.1.336 | **2.1.337** | npm `latest` 2.1.337 (2026-12-04), `next` 2.1.340 (not used), `stable` 2.1.332 | 2.1.337 |
@@ -63,7 +63,7 @@ This report records what the branch contains and what was verified. Merge, push 
 
 ### Codex
 
-- **Versions.** Hosts already follow GitHub `latest` (0.175.0). Only the runner was behind. The stale system binary `/usr/local/bin/codex` 0.153.4 on biest is not the managed target.
+- **Versions.** Hosts already follow GitHub `latest` (0.175.0). Only the runner was behind. The stale system binary `/usr/local/bin/codex` 0.153.4 on host01 is not the managed target.
 - **Configuration.**
   - The 0.175 schema adds five paths plus their profile twins; nothing was removed. All are now authorable and gated to ≥0.175.0 hosts.
   - Every `-c` key the fleet injects itself is on 0.175's frozen allowlist (probed). User `-c` with non-legacy keys now fails natively, which is documented.

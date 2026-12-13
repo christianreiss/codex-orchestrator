@@ -718,7 +718,7 @@ The quiet gate is per OS user, not per owner: `agentquiet.Busy` probes the
 `.cxx-housekeeping.lock` of all four engines, plus `.cgx-sessions.lock` for Grok. On a workstation where some managed
 Codex or Claude session is always running, a replaced on-demand owner therefore never
 retires; it keeps serving its clients and starts its workers from the installed path,
-that is from the newer binary (observed 2026-10-28 on biest.eulie.de: a 0.9.127 owner,
+that is from the newer binary (observed 2026-10-28 on a workstation host: a 0.9.127 owner,
 three days old, `executable_replaced: true` with five leased sessions, while a running
 `clx` session held the Claude lock). This is deliberate and unchanged: retiring under live sessions would force
 them onto a newer binary mid-session. Orchestrator feedback a9762f0e (2026-11-27, a
@@ -732,7 +732,7 @@ and the wait is made visible instead: `stale_owner` says how long, and after an 
 `status` and `doctor` warn (see above). Remedy: let those sessions end; the owner then
 retires by itself within about a minute.
 
-**Owner handover (cxx 0.9.222).** The wait above did not hold up: on biest.eulie.de
+**Owner handover (cxx 0.9.222).** The wait above did not hold up: on a workstation host
 (2026-11-29) a 0.9.215 owner kept serving auth sync, provider leases, their state
 streams and the account-switch routes for hours under 0.9.220 installed, so fixes that
 lived in the owner never ran. A replaced on-demand owner now hands over while native
@@ -1324,7 +1324,7 @@ resolving to this cxx. Foreign files, other targets, and suspended or unprobed e
 never touched. A directory the process cannot write is skipped silently at runtime (no
 sudo). `cxx doctor` (from the newest signed config on disk, no API) and the engine
 doctors report the remaining drift as a "Persona links" warning with the repair
-commands. Windows has no persona links. (2026-11-29: lab.uggs.io kept a stale `cdx` and
+commands. Windows has no persona links. (2026-11-29: a lab host kept a stale `cdx` and
 got no `clx` after its engines changed from Codex to Claude.)
 
 ## Central sync ownership (cxx 0.9.73)

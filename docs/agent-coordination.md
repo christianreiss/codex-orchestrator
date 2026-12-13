@@ -372,7 +372,7 @@ Legacy timed waiting claims begin with a 180-second expiry and may renew without
 
 Unmanaged SSH targets use `{kind:"remote",fqdn:"mx1.example.org",service:"mail"}`.
 The compatibility field `fqdn` also accepts a single-label hostname such as
-`bhkw-control`, an IPv4 address such as `10.255.230.2`, or an unbracketed IPv6
+`host01`, an IPv4 address such as `192.0.2.10`, or an unbracketed IPv6
 address. Hostname case and one trailing dot normalize; IPv6 text is compressed
 and lowercased. The operator-chosen canonical target is the shared key across
 caller hosts; DNS aliases and hostname-to-IP mappings are not inferred.

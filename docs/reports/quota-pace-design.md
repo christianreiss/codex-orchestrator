@@ -453,8 +453,8 @@ Go only renders server strings. Older servers omit `pace` and the output is unch
 14. **Retention set very short.** **Docs plus fallback to window average; no new validation in v1.**
 
 ### Critical Files for Implementation
-- /home/chris/Documents/Projects/AI/codex-orchestrator/api/src/services/account-policy.ts
-- /home/chris/Documents/Projects/AI/codex-orchestrator/api/src/routes/auth/index.ts
-- /home/chris/Documents/Projects/AI/codex-orchestrator/api/src/services/claude-usage.ts
-- /home/chris/Documents/Projects/AI/codex-orchestrator/frontend/src/lib/components/dashboard/UsageTable.svelte
-- /home/chris/Documents/Projects/AI/codex-orchestrator/wrappers/cxx/internal/poolview/poolview.go
+- api/src/services/account-policy.ts
+- api/src/routes/auth/index.ts
+- api/src/services/claude-usage.ts
+- frontend/src/lib/components/dashboard/UsageTable.svelte
+- wrappers/cxx/internal/poolview/poolview.go

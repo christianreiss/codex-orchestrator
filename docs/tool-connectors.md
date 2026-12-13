@@ -58,7 +58,7 @@ That path still leaves four gaps:
 - Keep credentials in the fleet secret store. Agents never receive them.
 - Cover MCP servers through declarative proxying, and anything else through a
   small sandboxed script.
-- Reach services that only accept traffic from a known network (from docker01)
+- Reach services that only accept traffic from a known network (from the orchestrator server)
   and loopback-only services (through the owning host).
 - Keep third-party output and tool descriptions untrusted, auditable and bounded.
 
@@ -78,7 +78,7 @@ A connector is a versioned manifest plus an implementation.
 slug: billing
 title: Billing service
 kind: mcp-proxy            # mcp-proxy | script
-egress: server             # server (docker01) | host:<host_id> (communicator relay)
+egress: server             # server (orchestrator stack) | host:<host_id> (communicator relay)
 endpoint:
   url: https://billing.example.org/mcp
   transport: streamable_http
@@ -128,7 +128,7 @@ export const tools = {
 
 ### Egress
 
-- **`server`:** the call leaves from the orchestrator stack on docker01. This is
+- **`server`:** the call leaves from the orchestrator stack on the server host. This is
   the default, and the right one for services that allow-list a source network:
   one egress address is far easier to admit than every host.
 - **`host:<id>`:** the call is relayed through that host's communicator. Use it
