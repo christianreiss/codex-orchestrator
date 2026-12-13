@@ -1,6 +1,7 @@
 import { HOUR_MS, simulatePool, spanText, type SimAccount } from '../quota-pace.js';
 import type { BankedResetKind } from './claude.js';
 import type { BankedResetGrantState } from './view.js';
+import type { BankedResetAdvice } from '../../contracts/quota-pace.js';
 
 /**
  * When to spend a banked reset, from the pool's own pace simulation
@@ -25,16 +26,8 @@ import type { BankedResetGrantState } from './view.js';
  * the advice does not flicker with every reading.
  */
 
-export type BankedAdviceState = 'use_now' | 'window' | 'hold' | 'expires_unused' | 'not_usable' | 'on_demand';
-
-export interface BankedResetAdvice {
-  state: BankedAdviceState;
-  from: string | null;
-  until: string | null;
-  /** Dry hours avoided (weekly/full), null otherwise. */
-  gain_hours: number | null;
-  text: string;
-}
+// The wire types live in the import-free contract the console imports; their names stay here.
+export type { BankedAdviceState, BankedResetAdvice } from '../../contracts/quota-pace.js';
 
 export interface AdviceGrant {
   accountId: number;

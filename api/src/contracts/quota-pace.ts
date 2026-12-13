@@ -3,8 +3,9 @@
  *
  * Import-free on purpose, like `services/account-view.ts`: the console imports these types
  * (`import type`, erased from its bundle), and a type checker follows a file's own imports into
- * the API tree, which the console's CI job does not install. Add no import here;
- * `test/unit/contract/wire-contracts.test.ts` checks.
+ * the API tree, which the console's CI job does not install. The pace (`services/quota-pace.ts`),
+ * its chart (`quota-pace/chart.ts`) and the banked-reset advice (`banked-resets/`) re-export them
+ * under their old names. Add no import here; `test/unit/contract/wire-contracts.test.ts` checks.
  */
 
 /** `util/engine.ts` `Engine`, written out because this file imports nothing. */

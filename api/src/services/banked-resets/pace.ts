@@ -3,12 +3,10 @@ import { paceSimAccounts, type EnginePace, type PaceInput } from '../quota-pace.
 import { readEnginePace } from '../quota-pace/cache.js';
 import { bankedResetAdvice, type AdviceGrant, type BankedResetAdvice } from './advice.js';
 import { bankedResetViews } from './view.js';
+import type { PaceBankedAdvice } from '../../contracts/quota-pace.js';
 
-/** `EnginePace.banked`: advice per grant key, and the pool's one-line recommendation. */
-export interface PaceBankedAdvice {
-  advice: Record<string, BankedResetAdvice>;
-  line: string | null;
-}
+// The wire type lives in the import-free contract the console imports; its name stays here.
+export type { PaceBankedAdvice } from '../../contracts/quota-pace.js';
 
 const ms = (iso: string | null | undefined) => {
   const at = iso ? Date.parse(iso) : NaN;

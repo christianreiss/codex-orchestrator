@@ -3,7 +3,8 @@
  *
  * Import-free on purpose, like `services/account-view.ts`: the console imports these types
  * (`import type`, erased from its bundle), and a type checker follows a file's own imports into
- * the API tree, which the console's CI job does not install. Add no import here;
+ * the API tree, which the console's CI job does not install. `services/host-engine-readiness.ts`
+ * re-exports the readiness types under their old names. Add no import here;
  * `test/unit/contract/wire-contracts.test.ts` checks.
  *
  * `Time` is how the handler holds a timestamp column that is a `Date` in the schema; JSON sends it
