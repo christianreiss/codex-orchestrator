@@ -1,0 +1,8 @@
+[/bin/cdx a] -> [/new/cxx grok a]
+[/bin/clx a] -> [/new/cxx grok a]
+[/bin/cgx a] -> [/new/cxx grok a]
+[/bin/ckx a] -> [/new/cxx grok a]
+[/bin/cxx] -> [/new/cxx grok]
+[/bin/cxx claude a] -> [/new/cxx claude a]
+[/bin/cxx-old a] -> [/new/cxx a]
+[cdx] -> [/new/cxx grok]
