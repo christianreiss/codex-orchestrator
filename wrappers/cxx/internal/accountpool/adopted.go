@@ -120,7 +120,7 @@ func adoptedRouteMissing(err error) bool {
 	if errors.As(err, &message) {
 		return strings.Contains(message.ServerMessage(), "Route not found")
 	}
-	// The client Grok and Kimi use carries no parsed message; its error
+	// An error from outside the wire client carries no parsed message; its
 	// text holds the response body.
 	return strings.Contains(err.Error(), "Route not found")
 }
