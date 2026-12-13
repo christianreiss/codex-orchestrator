@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 from pathlib import Path
 import sys
@@ -157,3 +158,30 @@ print(json.dumps({'text': json.dumps({'kind':'answer','text':'OK'}), 'stopReason
         self.assertEqual(200, response.status_code, response.text)
         self.assertEqual("OK", response.json()["response"]["text"])
         self.assertFalse(Path(homes[0]).exists())
+
+    def test_grok_turn_keeps_every_variable_grok_prepare_env_sets(self):
+        prepared = {}
+        app = FastAPI()
+        def prepare(auth, engine):
+            env, home, path = grok.prepare_env(auth, tempfile.gettempdir(), 900)
+            prepared.update(env)
+            env["RUNNER_SHARED_SECRET"] = "must-not-inherit"
+            return env, home, path
+        chatty.register_chatty(app, lambda _: None, prepare, "claude", grok, {"grok": types.SimpleNamespace(available=True)})
+        with tempfile.TemporaryDirectory() as out:
+            dump = os.path.join(out, "env.json")
+            script = f'''import os,json
+json.dump(dict(os.environ), open({dump!r}, "w"))
+print(json.dumps({{'text': json.dumps({{'kind':'answer','text':'OK'}}), 'stopReason': 'end_turn'}}))
+'''
+            with patch.object(chatty, "commands", lambda *_: ([sys.executable, "-c", script], None, None)):
+                response = TestClient(app).post("/chatty/turn", json={"protocol": 1, "engine": "grok", "model": "grok-4.6", "prompt": "hi",
+                    "auth_json": {"grok_auth": {grok.DEFAULT_SCOPE: {
+                        "auth_mode": "oidc", "key": "test", "oidc_issuer": grok.ISSUER, "expires_at": "2099-01-01T00:00:00+00:00"}}}})
+            self.assertEqual(200, response.status_code, response.text)
+            with open(dump, encoding="utf-8") as handle:
+                child = json.load(handle)
+        for key in ("GROK_AUTH_PATH", "GROK_DISABLE_API_KEY_AUTH", "GROK_DISABLE_AUTOUPDATER"):
+            self.assertIn(key, prepared)
+        self.assertEqual(prepared, {key: child.get(key) for key in prepared})
+        self.assertNotIn("RUNNER_SHARED_SECRET", child)
