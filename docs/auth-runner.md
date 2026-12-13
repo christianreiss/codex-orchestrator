@@ -318,10 +318,8 @@ aliases, nested `tokens` API-key aliases, then the derived `auths` entry.
   pending/failed payloads are internal history and are never returned as auth.
 - The auth-verification worker is timer-driven, not request-driven; wrapper
   startup does not wait for stale canonical auth to be re-probed.
-- Recovery behavior when `runner_state=fail`: the PHP `fail_backoff` path, which
-  retried on boot-id change or ~15 minutes after `runner_last_fail`, was not
-  ported; recovery now rides on the next boot check, timer pass or manual
-  trigger. Recovery failures are logged; they block new stores but do not
+- Recovery when `runner_state=fail`: there is no separate backoff; the next
+  boot check, verification-worker pass or manual trigger probes again. Recovery failures are logged; they block new stores but do not
   invalidate a still-current verified head.
 - Manual trigger `POST /admin/runner/run` forces one Codex verification pass and
   `POST /admin/runner/run-claude` one Claude pass. Both take **no request body
