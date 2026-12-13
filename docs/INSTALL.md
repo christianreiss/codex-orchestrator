@@ -19,6 +19,7 @@ wrapper exposed through the `cdx` / `clx` / `cgx` / `ckx` aliases.
 
 - **Docker**, with the Compose v2 plugin. The legacy `docker-compose` binary will
   not do.
+- **`git`**, for the checkout and for `bin/orchestrator update`.
 - **Python 3, `curl`, `openssl`, `awk`, `flock`, `tar`, and GNU coreutils**
   (including `du`, `df`, `realpath`, and `sha256sum`) on the host. The installer
   checks these before proceeding; Python validates rollback configuration.
@@ -42,7 +43,11 @@ wrapper exposed through the `cdx` / `clx` / `cgx` / `ckx` aliases.
 
 ## Install
 
+Run the installer from a checkout of the `main` branch on the Docker host:
+
 ```bash
+git clone https://github.com/christianreiss/codex-orchestrator.git
+cd codex-orchestrator
 bin/install.sh
 ```
 
@@ -61,11 +66,11 @@ Twelve, in order, each independently re-runnable:
 | Step | What it does |
 |------|--------------|
 | `prereqs` | Checks the host commands listed above and Docker/Compose v2. Reports whether wrapper builds will use the host toolchain or a container. |
-| `secrets` | `.env` from `.env.example` at mode 0600; generates `AUTH_ENCRYPTION_KEY`, `INSTALLATION_ID`, database credentials, and one runner shared secret written to both names. |
+| `secrets` | `.env` from `.env.example` at mode 0600; generates `AUTH_ENCRYPTION_KEY`, `INSTALLATION_ID`, database credentials, one runner shared secret written to both names (`AUTH_RUNNER_SHARED_SECRET`, `RUNNER_SHARED_SECRET`) and `AUTH_LOGIN_SHARED_SECRET` for the console sign-in sidecar. |
 | `urls` | `PUBLIC_BASE_URL`, `CODEX_SYNC_BASE_URL`, and `CADDY_DOMAIN`. (`--runner-url` is accepted and ignored.) |
-| `dataroot` | Prompts for `DATA_ROOT` (default `/var/docker_data/<public host>`) and creates the directory tree. The containers run as uid 10001 and own a few paths in it, which only root can give away: without root the step stops and prints the one `sudo chown` command to run before repeating the install. |
+| `dataroot` | Prompts for `DATA_ROOT` (default `/var/docker_data/<public host>`, or `/var/docker_data/codex-orchestrator` while the URL is still an `example.com` placeholder) and creates the directory tree. The containers run as uid 10001 and own a few paths in it, which only root can give away: without root the step stops and prints the one `sudo chown` command to run before repeating the install. |
 | `tls` | `acme`, `file`, `selfsigned` or `none`; sets `TRUST_X_FORWARDED` + `TRUSTED_PROXY_CIDRS` to match. |
-| `wrappers` | Generates this installation's Ed25519 keypair, then cross-compiles and publishes `cxx` for five platforms with that public key baked in. |
+| `wrappers` | Generates this installation's Ed25519 keypair, then cross-compiles and publishes `cxx` for five platforms with that public key baked in. Once an API container exists it no longer builds: a running installation publishes wrappers through `scripts/deploy.sh`. |
 | `datatier` | Builds images, starts `mysql` and `auth-runner`, waits for both to be healthy. |
 | `schema` | `migrate.js --init-schema` — creates the schema on an empty database, then migrates. |
 | `signer` | Imports the private signing key encrypted into the database, then deletes the plaintext copy. |
@@ -92,8 +97,9 @@ bin/install.sh --force wrappers         # repeat a recorded step, replacing arti
 `--force wrappers` is the escape hatch for a partial or foreign-signed matrix: it
 sets the old one aside and rebuilds. It refuses — without touching anything —
 once the plaintext signing key has been removed, because replacing a signing key
-means rolling every deployed host in the same window. See
-`docs/wrapper-v2-architecture.md`.
+means rolling every deployed host in the same window, and while an API container
+exists, because publishing then has to follow writer quiescence in
+`scripts/deploy.sh`. See `docs/wrapper-v2-architecture.md`.
 
 **Picking up changed code**: image building lives in `datatier`, not `apptier`.
 `--only apptier` restarts the API against the image it already has, so after
@@ -150,8 +156,9 @@ when a database password is still the published default.
 - `.env` holds each value on one line. The installer quotes what Compose would
   otherwise change (`$`, `#`, spaces) and refuses the few combinations with `'`
   or a final `\` that no quoting keeps.
-- First build pulls `mysql:8.4`, `node:22-alpine`, `python:3.12-slim` and
-  `caddy:2`. Expect a few minutes.
+- First build pulls `mysql:8.4`, `node:22-alpine`, `node:22-bookworm-slim`,
+  `python:3.12-slim`, `python:3.12-slim-bookworm` and, with the Caddy profile,
+  `caddy:2`; the Dockerfiles pin each by digest. Expect a few minutes.
 - Building the API image typechecks the API and builds the admin console, one
   after the other, and needs about 3 GB of free memory. Later builds reuse the
   layers whose sources did not change.
@@ -345,14 +352,15 @@ images, quiesces writers, publishes wrappers, migrates and starts the replacemen
 The CLI then checks critical readiness. Updating a stopped instance starts it.
 
 Failures name the stage and the previous and target Git revisions. After a failed
-deployment, fix the cause and rerun `update` on the same revision. Bareos owns
-data recovery. Before choosing an earlier commit, check the cutover phase and
+deployment, fix the cause and rerun `update` on the same revision. Your host
+backup system owns data recovery. Before choosing an earlier commit, check the cutover phase and
 schema compatibility. After replacement startup, preserve accepted work and
 repair forward. See [owner cutover and recovery](owner-cutover.md).
 
 ## Build and Run
 
-The installer does this. To do it yourself:
+The installer does this. To do it yourself on an installation whose `.env`,
+data root and wrapper matrix already exist:
 
 ```bash
 docker compose up -d --wait mysql auth-runner
@@ -360,6 +368,12 @@ docker compose run --rm -T api node migrate.js --init-schema
 docker compose up -d --wait --wait-timeout 420 api media-worker slop-worker
 docker compose up -d auth-login
 ```
+
+These commands do not generate secrets, build or sign the wrapper matrix, or
+import the signing key into the database. On a fresh machine run
+`bin/install.sh` (or at least its `secrets`, `urls`, `dataroot`, `tls`,
+`wrappers` and `signer` steps); without them `/readyz` reports the signer and
+wrapper checks as failing.
 
 The API listens only after it has loaded owner state, which took about two
 minutes on a production database. Its healthcheck therefore allows a 300 s
