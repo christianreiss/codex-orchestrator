@@ -250,6 +250,47 @@ describe('derived draft table views', () => {
     expect(store.snapshot().table('agentWatchdogs').by('status', 'watching')).toHaveLength(1666);
   });
 
+  it('commits an insert and a delete into a 5,000-row table without copying its row map or indexes', () => {
+    const rows = Array.from({ length: 5000 }, (_, i) => ({
+      id: `w${i}`,
+      status: ['watching', 'recovering', 'completed'][i % 3],
+      scheduleId: `s${i}`,
+      sessionId: `x${i % 50}`,
+      targetAddressId: `a${i % 200}`,
+      messageId: i % 2 ? `m${i}` : null,
+      version: 1,
+      updatedAt: now,
+    }));
+    const store = new OwnerStateStore(
+      new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, {
+        agentWatchdogs: rows,
+      } as unknown as StateSeed),
+    );
+    // Every Map entry written counts, including those a Map copy writes one by one.
+    const set = vi.spyOn(Map.prototype, 'set');
+    try {
+      for (const write of [
+        (draft: ReturnType<OwnerStateStore['begin']>) =>
+          draft.upsert('agentWatchdogs', { ...rows[0]!, id: 'new', scheduleId: 'new' } as never),
+        (draft: ReturnType<OwnerStateStore['begin']>) => draft.remove('agentWatchdogs', 'w7'),
+      ]) {
+        set.mockClear();
+        const draft = store.begin();
+        write(draft);
+        draft.table('agentWatchdogs').by('status', 'watching');
+        store.publish(draft.seal(next(store)));
+        expect(set.mock.calls.length).toBeLessThan(1000);
+      }
+    } finally {
+      set.mockRestore();
+    }
+    const table = store.snapshot().table('agentWatchdogs');
+    expect(table.size).toBe(5000);
+    expect(table.all().at(-1)?.id).toBe('new');
+    expect(table.get('w7')).toBeUndefined();
+    expect(table.by('scheduleId', 'new')).toHaveLength(1);
+  });
+
   it('stages updates by key without composing the table', () => {
     const rows = Array.from({ length: 5000 }, (_, i) => ({ name: `v${i}`, version: '1', updatedAt: now }));
     const store = new OwnerStateStore(

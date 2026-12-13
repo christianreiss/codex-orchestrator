@@ -169,7 +169,9 @@ describe('authoritative owner state', () => {
   });
   it('hydrates once without request reads or background SQL', async () => {
     const mock = hydrationDb();
-    const { store, stats } = await hydrateOwnerState(mock.db, initial, { totalRows: 1 });
+    const { store, stats, timings } = await hydrateOwnerState(mock.db, initial, { totalRows: 1 });
+    // Every table read is timed for the boot line, and the state build after it.
+    expect(timings.map(([name]) => name)).toEqual(expect.arrayContaining([...OWNED_TABLE_NAMES, 'state snapshot']));
     const hydrationCalls = mock.select.mock.calls.length;
     expect(hydrationCalls).toBeGreaterThanOrEqual(OWNED_TABLE_NAMES.length);
     expect(stats).toBe(store.snapshot().metadataUsage);

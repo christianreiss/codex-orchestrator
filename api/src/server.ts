@@ -34,6 +34,7 @@ import { startClaudeUsageReadWorker } from './ops/claude-usage-read-worker.js';
 import { startProviderCreditProbeWorker } from './ops/provider-credit-probe-worker.js';
 import { attachShutdown } from './ops/shutdown.js';
 import { initTracing, shutdownTracing } from './observability/tracing.js';
+import { BootTimer } from './ops/boot-timing.js';
 
 import { envelopePlugin } from './http/plugins/envelope.js';
 import { generateRequestId, requestIdPlugin } from './http/plugins/request-id.js';
@@ -48,11 +49,13 @@ import { registerAllRoutes } from './routes/index.js';
 import { refreshAccountUsageNow, setNewAccountUsageReader } from './services/account-usage-refresh.js';
 import { registerWsServer } from './ws/server.js';
 
-export async function buildServer() {
+/** `timer` receives each start phase; the process entry point logs it once listening. */
+export async function buildServer(timer = new BootTimer()) {
   const env = loadEnv();
   // No-op unless OTEL_TRACES_ENABLED is set — with it unset no OpenTelemetry
   // package is even imported. Before anything worth tracing runs.
   await initTracing(env);
+  timer.lap('process load');
   // Typed owner metadata replaces the legacy query cache and its resync timer.
   const { db, pool } = createDb(env);
   const keyring = Keyring.fromEnv(env);
@@ -60,9 +63,10 @@ export async function buildServer() {
   // operation. Keep the shared-store lock until all effects drain or we exit.
   const storageOwner = await acquireStorageOwnership(env.DATA_ROOT ?? '/app/storage')
     .catch(async error => { await pool.end(); await shutdownTracing(); throw error; });
+  timer.lap('storage lock');
   const ownerLogger: { app?: FastifyInstance } = {};
   const plane = await createOwnedControlPlane({
-    pool, handle: db, env, keyring,
+    pool, handle: db, env, keyring, timer,
     error: err => ownerLogger.app ? ownerLogger.app.log.error({ err }, 'control-plane owner failure') : console.error('[boot] control-plane failure', err),
     prepare: async held => {
       const db = held as unknown as import('./db/client.js').Database;
@@ -115,8 +119,12 @@ export async function buildServer() {
   try {
   const policyVersion = await ensureAgentPolicy(db);
   if (policyVersion !== null) app.log.warn({ version_id: policyVersion }, 'stored the default agent policy');
+  timer.lap('agent policy');
+  // Waits for the runner's health answer, up to its timeout.
   await recordBootObservations(env, db);
+  timer.lap('runner health and wrapper release');
   await composeOwnerServices(app, { db, env, keyring }, plane);
+  timer.lap('owner services');
   // Decorate shared infrastructure so route modules can find it.
   app.decorate('db', db);
   app.decorate('env', env);
@@ -136,10 +144,12 @@ export async function buildServer() {
   // after it, and a route it never saw is a route it never gated.
   await app.register(makeCapabilitiesPlugin());
   await app.register(envelopePlugin);
+  timer.lap('plugins');
 
   await registerAllRoutes(app, { db, env, keyring });
   setNewAccountUsageReader((engine, accountId) => refreshAccountUsageNow({ db, env, keyring }, engine, accountId));
   await registerWsServer(app, env, db);
+  timer.lap('routes');
   startAuthVerificationWorker(app, env, db, keyring);
   startAuthRetentionWorker(app, db);
   startMattPocockSkillsWorker(app, db);
@@ -159,6 +169,7 @@ export async function buildServer() {
   startClaudeUsageReadWorker(app, db);
   startProviderCreditProbeWorker(app, db, env, keyring);
   startFeedbackWorker(app, { db, env, keyring });
+  timer.lap('workers');
 
   } catch (error) { await app.close(); throw error; }
 
@@ -179,8 +190,9 @@ const isMain = import.meta.url === `file://${process.argv[1]}`;
 if (isMain) {
   const env = loadEnv();
   let app: Awaited<ReturnType<typeof buildServer>>;
+  const timer = new BootTimer();
   try {
-    app = await buildServer();
+    app = await buildServer(timer);
   } catch (err) {
     // Node prints the offending source line with the stack; for `dist/server.js`
     // that is a screenful of minified bundle around the real reason. Boot
@@ -198,6 +210,9 @@ if (isMain) {
   try {
     app.controlPlane.runtime.assertOwner();
     await app.listen({ host: env.LISTEN_HOST, port: env.LISTEN_PORT });
+    timer.lap('listen');
+    // One line per start: where the time until the first request went.
+    app.log.info({ boot: timer.summary() }, timer.line());
   } catch (err) {
     app.log.error({ err }, 'failed to start');
     process.exit(1);

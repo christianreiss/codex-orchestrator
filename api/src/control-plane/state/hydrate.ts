@@ -1,5 +1,6 @@
 import { pendingScopeEvents } from './scope-history.js';
 import { deriveCanonicalBodyProof } from './canonical-metadata.js';
+import type { CanonicalPayloadRow } from '../../services/runner-validation.js';
 import {
   emptyCompanionEventIndex,
   COMPANION_REPLY_INDEX_LIMIT,
@@ -11,7 +12,7 @@ import { emptyRoomHead, ROOM_CHANGE_HEAD_SETTING, type RoomHead } from './room-h
 import { boundedProjectEvents, type ProjectEventMetadata } from './project-history.js';
 import type { Keyring } from '../../security/keyring.js';
 import { decrypt } from '../../security/secret-box.js';
-import { desc, eq, getTableColumns, inArray, sql, type SQL } from 'drizzle-orm';
+import { desc, eq, getTableColumns, sql, type SQL } from 'drizzle-orm';
 import { CORE_CONTENT_FIELDS } from './core-content.js';
 import type { AnyMySqlColumn } from 'drizzle-orm/mysql-core';
 import type { Database } from '../../db/client.js';
@@ -30,6 +31,7 @@ import {
   type StateRevision,
 } from './store.js';
 import { BOOT_LIMIT_FACTOR, DEFAULT_OWNER_STATE_LIMITS, type OwnerStateLimits } from './limits.js';
+import { StepClock } from '../../ops/boot-timing.js';
 
 /**
  * Caller holds the exclusive owner connection and a consistent read transaction.
@@ -37,12 +39,14 @@ import { BOOT_LIMIT_FACTOR, DEFAULT_OWNER_STATE_LIMITS, type OwnerStateLimits } 
  * The limits are those of the running store, measured the same way on the same snapshot, so
  * a restart never refuses what the server accepted. Rows read only to derive indexes do not
  * count. A table far beyond its limit refuses readiness before it is read completely.
+ * `timings` names each table read and each derived step with its duration, for the boot line.
  */
 export async function hydrateOwnerState(
   transaction: Pick<Database, 'select'>,
   revision: StateRevision,
   overrides: Partial<OwnerStateLimits> & { keyring?: Keyring } = {},
-): Promise<{ store: OwnerStateStore; stats: StateMetadataUsage }> {
+): Promise<{ store: OwnerStateStore; stats: StateMetadataUsage; timings: ReadonlyArray<readonly [string, number]> }> {
+  const clock = new StepClock();
   assertSchemaCoverage();
   const { keyring, ...limitOverrides } = overrides;
   const limits = { ...DEFAULT_OWNER_STATE_LIMITS, ...limitOverrides };
@@ -100,6 +104,7 @@ export async function hydrateOwnerState(
     if (rows.length > maxRows)
       throw new Error(`Owner hydration exceeds row limit for ${name}: more than ${maxRows} rows, limit ${limits.rowsPerTable}`);
     seed[name] = rows;
+    clock.lap(name);
   }
   {
     const e = schema.agentRoomEvents;
@@ -126,6 +131,7 @@ export async function hydrateOwnerState(
       head.actorCounts[count.actor] = n;
       if (!head.lastAt || count.lastAt > head.lastAt) head.lastAt = count.lastAt;
     }
+    clock.lap('room event counts');
     const r = schema.agentRoomReads;
     const reads = await transaction
       .select({
@@ -137,6 +143,7 @@ export async function hydrateOwnerState(
     const readMap = new Map(reads.map((row) => [row.roomId + ':' + row.adminId, Number(row.unreadCount)]));
     for (const row of (seed.agentRoomReads as Array<Record<string, unknown>>) ?? [])
       row.unreadCount = readMap.get(row.roomId + ':' + row.adminId) ?? 0;
+    clock.lap('room unread counts');
   }
   if (seed.coordProjects?.length) {
     const e = schema.coordProjectEvents;
@@ -158,7 +165,9 @@ export async function hydrateOwnerState(
       })
       .from(e)
       .where(
-        sql`(SELECT COUNT(*) FROM coord_project_events newer WHERE newer.project_id=${e.projectId} AND newer.seq>${e.seq})<20`,
+        // One pass over the table; a count of newer events per row read each project's events
+        // once per event it holds.
+        sql`${e.id} IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY project_id ORDER BY seq DESC) AS position FROM coord_project_events) recent WHERE position <= 20)`,
       );
     const projects = new Map(
       (seed.coordProjects as Array<Record<string, unknown>>).map((row) => [row.id, row]),
@@ -176,6 +185,7 @@ export async function hydrateOwnerState(
     }
     for (const project of projects.values())
       project.recentEvents = boundedProjectEvents((project.recentEvents as ProjectEventMetadata[]) ?? []);
+    clock.lap('recent project events');
   }
   if (seed.agentBusConversations?.length) {
     const cursors = await transaction
@@ -198,6 +208,7 @@ export async function hydrateOwnerState(
       if (cursor.targetAddressId === row.addressAId) row.lastToASequence = sequence;
       if (cursor.targetAddressId === row.addressBId) row.lastToBSequence = sequence;
     }
+    clock.lap('conversation cursors');
   }
   if (seed.agentSessions?.length) {
     const events = await transaction
@@ -240,6 +251,7 @@ export async function hydrateOwnerState(
       const row = sessions.get(event.sessionId);
       if (row) Object.assign(row, { portalLastEventType: event.type, portalLastEventAt: event.createdAt });
     }
+    clock.lap('portal event cursors');
   }
   if (seed.agentSessions?.length) {
     const sessions = new Map(
@@ -278,22 +290,13 @@ export async function hydrateOwnerState(
     }
     for (const session of sessions.values())
       (session.companionEvents as CompanionEventIndex).recentAssistantIds.sort((a, b) => a - b);
+    clock.lap('companion event index');
   }
-  if (seed.authPayloads?.length) {
-    const payloads = seed.authPayloads as Array<Record<string, unknown>>;
-    for (let start = 0; start < payloads.length; start += 200) {
-      const batch = payloads.slice(start, start + 200),
-        ids = batch.map((row) => Number(row.id));
-      const bodies = await transaction
-        .select()
-        .from(schema.authPayloads)
-        .where(inArray(schema.authPayloads.id, ids));
-      const proofs = new Map(
-        bodies.map((row) => [row.id, deriveCanonicalBodyProof(transaction, row, keyring)]),
-      );
-      for (const row of batch) row.canonicalBodyProof = proofs.get(Number(row.id)) ?? null;
-    }
-  }
+  // The table pass already read every body (it is owned content), with every field the proof
+  // checks; reading them a second time only doubled the transfer.
+  for (const row of (seed.authPayloads ?? []) as Array<Record<string, unknown>>)
+    row.canonicalBodyProof = deriveCanonicalBodyProof(transaction, row as unknown as CanonicalPayloadRow, keyring);
+  clock.lap('credential proofs');
   const [portalHead] = await transaction
     .select({ id: schema.agentEvents.id, createdAt: schema.agentEvents.createdAt })
     .from(schema.agentEvents)
@@ -358,6 +361,7 @@ export async function hydrateOwnerState(
         // Optional malformed historical titles cannot hide a session.
       }
     }
+    clock.lap('session names');
   }
   if (seed.chattySessions?.length) {
     const heads = await transaction
@@ -374,6 +378,7 @@ export async function hydrateOwnerState(
     const byUser = new Map(heads.map((row) => [row.userId, Number(row.id)]));
     for (const row of seed.chattySessions as Array<Record<string, unknown>>)
       row.eventCursor = byUser.get(Number(row.userId)) ?? 0;
+    clock.lap('chatty cursors');
   }
   // Preserve the pre-owner dashboard's last engine actor from durable audit.
   // New changes persist this small projection in versions; history stays cold.
@@ -441,10 +446,13 @@ export async function hydrateOwnerState(
       pointer,
     ];
   }
+  clock.lap('heads and pointers');
   const messagingTotals = await hydrateMessagingTotals(transaction);
+  clock.lap('messaging totals');
   const store = new OwnerStateStore(
     new OwnerStateSnapshot(revision, seed as StateSeed, undefined, undefined, messagingTotals),
     limits,
   );
-  return { store, stats: store.snapshot().metadataUsage };
+  clock.lap('state snapshot');
+  return { store, stats: store.snapshot().metadataUsage, timings: clock.steps };
 }

@@ -44,6 +44,38 @@ describe('boot database checks', () => {
   });
 });
 
+describe('console build at boot', () => {
+  const boot = async (root: string) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await runBootChecks({ ...loadTestEnv(), STATIC_ROOT: root }, createBareDbFake() as unknown as Database);
+      return warn.mock.calls.map((call) => String(call[0]));
+    } finally {
+      warn.mockRestore();
+    }
+  };
+
+  it('warns when the static root holds only the tracked files and no built console', async () => {
+    // A checkout always has public/admin/ with manual/ and the error page assets.
+    await mkdir(join(dataRoot, 'manual'), { recursive: true });
+    await writeFile(join(dataRoot, 'error.css'), '');
+    const warnings = await boot(dataRoot);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('no console build');
+    expect(warnings[0]).toContain(join(dataRoot, 'index.html'));
+  });
+
+  it('stays quiet when the console is built', async () => {
+    await writeFile(join(dataRoot, 'index.html'), '<!doctype html>');
+    expect(await boot(dataRoot)).toEqual([]);
+  });
+
+  it('still names a missing static root', async () => {
+    const warnings = await boot(join(dataRoot, 'absent'));
+    expect(warnings).toEqual([expect.stringContaining('STATIC_ROOT not found')]);
+  });
+});
+
 describe('published cxx release', () => {
   const env = () => ({ ...loadTestEnv(), AUTH_RUNNER_URL: undefined, DATA_ROOT: dataRoot, PUBLIC_BASE_URL: 'https://orchestrator.example/' }) as Env;
 
