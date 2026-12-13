@@ -1,0 +1,111 @@
+=== signed release
+exit 0
+binary signed release
+request POST /auth command=retrieve engine=claude
+request GET /wrapper/v2/config engine=claude
+request GET /signed/cxx
+--- continued
+argv claude sync --config <home>/.config/codex-orchestrator/clx.json
+CODEX_WRAPPER_RESTARTED=<unset>
+CODEX_WRAPPER_RESTART_DEPTH=<unset>
+CLAUDE_WRAPPER_RESTARTED=1
+CLAUDE_WRAPPER_RESTART_DEPTH=1
+CGX_WRAPPER_RESTARTED=<unset>
+CKX_WRAPPER_RESTARTED=<unset>
+CXX_UPDATE_WRAPPER_DONE=<unset>
+CXX_LAUNCH_UPDATED=<unset>
+--- stdout
+OK | clx | wrapper | 0.9.901 | updated, restarting...
+--- stderr
+~ | clx | wrapper | 0.9.900 -> 0.9.901 | updating...
+=== other digest
+exit 0
+binary signed release
+request POST /auth command=retrieve engine=claude
+request GET /wrapper/v2/config engine=claude
+request GET /signed/cxx
+--- continued
+argv claude sync --config <home>/.config/codex-orchestrator/clx.json
+CODEX_WRAPPER_RESTARTED=<unset>
+CODEX_WRAPPER_RESTART_DEPTH=<unset>
+CLAUDE_WRAPPER_RESTARTED=1
+CLAUDE_WRAPPER_RESTART_DEPTH=1
+CGX_WRAPPER_RESTARTED=<unset>
+CKX_WRAPPER_RESTARTED=<unset>
+CXX_UPDATE_WRAPPER_DONE=<unset>
+CXX_LAUNCH_UPDATED=<unset>
+--- stdout
+OK | clx | wrapper | 0.9.901 | updated, restarting...
+--- stderr
+~ | clx | wrapper | 0.9.900 -> 0.9.901 | updating...
+=== self-check fails
+exit 1
+binary unchanged
+request POST /auth command=retrieve engine=claude
+request GET /wrapper/v2/config engine=claude
+request GET /signed/cxx
+--- stderr
+~ | clx | wrapper | 0.9.900 -> 0.9.901 | updating...
+clx update: The offered cxx release was refused, so the current version stays
+  cxx 0.9.901: it cannot use the signed configuration of this host (Codex: unknown config field; Claude: unknown config field; Grok: unknown config field; Kimi Code: unknown config field)
+  Tell the administrator of this Orchestrator. The update is tried again later.
+=== downgrade
+exit 1
+binary unchanged
+request POST /auth command=retrieve engine=claude
+request GET /wrapper/v2/config engine=claude
+--- stderr
+~ | clx | wrapper | 0.9.900 -> 0.9.800 | updating...
+clx update: The offered cxx release was refused, so the current version stays
+  cxx 0.9.800: it is not newer than 0.9.900
+  Tell the administrator of this Orchestrator. The update is tried again later.
+=== current
+exit 1
+binary unchanged
+request POST /auth command=retrieve engine=claude
+request GET /wrapper/v2/config engine=claude
+request POST /cron/check engine=claude wrapper_version=0.9.900 probe
+other request GET /skills engine=claude
+other request POST /sync/bootstrap engine=claude
+--- stderr
+clx wrapper: 0.9.900 up to date
+clx | status=blocked | host=<hostname> | claude=9.9.9 | wrapper=0.9.900
+health | api=fail | auth=fail | skills=warn | config=unknown
+result | Claude authentication required; run `clx auth login` interactively.
+=== pending login refused
+exit 1
+binary unchanged
+request POST /auth command=store engine=claude
+request POST /auth command=store engine=claude
+request POST /auth command=store engine=claude
+request POST /auth command=store engine=claude
+request POST /auth command=store engine=claude
+request POST /auth command=store engine=claude
+--- stderr
+clx update: The Orchestrator is temporarily unavailable (HTTP 503)
+  Run `clx doctor` to check the connection.
+=== restart marker
+exit 0
+binary signed release
+request POST /auth command=retrieve engine=claude
+request GET /wrapper/v2/config engine=claude
+request GET /signed/cxx
+--- continued
+argv claude sync --config <home>/.config/codex-orchestrator/clx.json
+CODEX_WRAPPER_RESTARTED=1
+CODEX_WRAPPER_RESTART_DEPTH=<unset>
+CLAUDE_WRAPPER_RESTARTED=1
+CLAUDE_WRAPPER_RESTART_DEPTH=1
+CGX_WRAPPER_RESTARTED=1
+CKX_WRAPPER_RESTARTED=1
+CXX_UPDATE_WRAPPER_DONE=<unset>
+CXX_LAUNCH_UPDATED=<unset>
+--- stdout
+OK | clx | wrapper | 0.9.901 | updated, restarting...
+--- stderr
+~ | clx | wrapper | 0.9.900 -> 0.9.901 | updating...
+=== restart depth
+exit 70
+binary unchanged
+--- stderr
+clx: restart depth 3 exceeded cap 2 - refusing to continue

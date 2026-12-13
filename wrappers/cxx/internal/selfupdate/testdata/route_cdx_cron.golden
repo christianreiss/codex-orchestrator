@@ -1,0 +1,105 @@
+=== signed release
+exit 0
+binary signed release
+request POST /cron/check engine=codex wrapper_version=0.9.900
+request GET /wrapper/v2/config engine=codex
+request GET /signed/cxx
+--- continued
+argv codex --cron run --config <home>/.config/codex-orchestrator/cdx.json
+CODEX_WRAPPER_RESTARTED=1
+CODEX_WRAPPER_RESTART_DEPTH=1
+CLAUDE_WRAPPER_RESTARTED=<unset>
+CLAUDE_WRAPPER_RESTART_DEPTH=<unset>
+CGX_WRAPPER_RESTARTED=<unset>
+CKX_WRAPPER_RESTARTED=<unset>
+CXX_UPDATE_WRAPPER_DONE=<unset>
+CXX_LAUNCH_UPDATED=<unset>
+=== other digest
+exit 1
+binary unchanged
+request POST /cron/check engine=codex wrapper_version=0.9.900
+request GET /wrapper/v2/config engine=codex
+request POST /cron/report engine=codex wrapper_version=0.9.900
+other request GET /skills engine=codex
+other request POST /sync/bootstrap engine=codex
+--- stderr
+time=<time> level=WARN msg="cron: wrapper update refused" err="cxx 0.9.901 was not installed, the current version stays: the signed configuration of this host does not name this release"
+time=<time> level=WARN msg="cron: managed content sync failed" err="managed sync incomplete: POST /sync/bootstrap -> 403: {\"status\":\"error\",\"code\":\"fixture\",\"message\":\"not part of this fixture\"}\nGET /skills?engine=codex -> 403: {\"status\":\"error\",\"code\":\"fixture\",\"message\":\"not part of this fixture\"}"
+cdx cron: The offered cxx release was refused, so the current version stays
+  cxx 0.9.901: the signed configuration of this host does not name this release
+  Tell the administrator of this Orchestrator. The update is tried again later.
+cdx cron: Configuration sync failed
+  The Orchestrator refused access (HTTP 403)
+  Run `cdx doctor` to check the connection.
+=== self-check fails
+exit 1
+binary unchanged
+request POST /cron/check engine=codex wrapper_version=0.9.900
+request GET /wrapper/v2/config engine=codex
+request GET /signed/cxx
+request POST /cron/report engine=codex wrapper_version=0.9.900
+other request GET /skills engine=codex
+other request POST /sync/bootstrap engine=codex
+--- stderr
+time=<time> level=WARN msg="cron: wrapper update refused" err="cxx 0.9.901 was not installed, the current version stays: it cannot use the signed configuration of this host (Codex: unknown config field; Claude: unknown config field; Grok: unknown config field; Kimi Code: unknown config field)"
+time=<time> level=WARN msg="cron: managed content sync failed" err="managed sync incomplete: POST /sync/bootstrap -> 403: {\"status\":\"error\",\"code\":\"fixture\",\"message\":\"not part of this fixture\"}\nGET /skills?engine=codex -> 403: {\"status\":\"error\",\"code\":\"fixture\",\"message\":\"not part of this fixture\"}"
+cdx cron: The offered cxx release was refused, so the current version stays
+  cxx 0.9.901: it cannot use the signed configuration of this host (Codex: unknown config field; Claude: unknown config field; Grok: unknown config field; Kimi Code: unknown config field)
+  Tell the administrator of this Orchestrator. The update is tried again later.
+cdx cron: Configuration sync failed
+  The Orchestrator refused access (HTTP 403)
+  Run `cdx doctor` to check the connection.
+=== downgrade
+exit 1
+binary unchanged
+request POST /cron/check engine=codex wrapper_version=0.9.900
+request POST /cron/report engine=codex wrapper_version=0.9.900
+other request GET /skills engine=codex
+other request POST /sync/bootstrap engine=codex
+--- stderr
+time=<time> level=WARN msg="cron: skipping wrapper downgrade" current=0.9.900 target=0.9.800
+time=<time> level=WARN msg="cron: managed content sync failed" err="managed sync incomplete: POST /sync/bootstrap -> 403: {\"status\":\"error\",\"code\":\"fixture\",\"message\":\"not part of this fixture\"}\nGET /skills?engine=codex -> 403: {\"status\":\"error\",\"code\":\"fixture\",\"message\":\"not part of this fixture\"}"
+cdx cron: Configuration sync failed
+  The Orchestrator refused access (HTTP 403)
+  Run `cdx doctor` to check the connection.
+=== current
+exit 1
+binary unchanged
+request POST /cron/check engine=codex wrapper_version=0.9.900
+request POST /cron/report engine=codex wrapper_version=0.9.900
+other request GET /skills engine=codex
+other request POST /sync/bootstrap engine=codex
+--- stderr
+time=<time> level=WARN msg="cron: managed content sync failed" err="managed sync incomplete: POST /sync/bootstrap -> 403: {\"status\":\"error\",\"code\":\"fixture\",\"message\":\"not part of this fixture\"}\nGET /skills?engine=codex -> 403: {\"status\":\"error\",\"code\":\"fixture\",\"message\":\"not part of this fixture\"}"
+cdx cron: Configuration sync failed
+  The Orchestrator refused access (HTTP 403)
+  Run `cdx doctor` to check the connection.
+=== pending login refused
+exit 1
+binary unchanged
+request POST /cron/check engine=codex wrapper_version=0.9.900
+request POST /auth command=store engine=codex
+request POST /auth command=store engine=codex
+request POST /auth command=store engine=codex
+request POST /auth command=store engine=codex
+request POST /auth command=store engine=codex
+request POST /auth command=store engine=codex
+--- stderr
+cdx cron: The Orchestrator is temporarily unavailable (HTTP 503)
+  Run `cdx doctor` to check the connection.
+cdx cron: Maintenance could not finish
+  candidate arbitration is not verified for Codex
+  After fixing the reported cause, retry: cxx cron run
+=== restart marker
+exit 1
+binary unchanged
+request POST /cron/check engine=codex wrapper_version=0.9.900
+--- stderr
+cdx cron: Maintenance could not finish
+  cron: wrapper update loop detected for target 0.9.901
+  After fixing the reported cause, retry: cxx cron run
+=== restart depth
+exit 70
+binary unchanged
+--- stderr
+cdx: restart depth 3 exceeded cap 2 - refusing to continue

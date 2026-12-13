@@ -1,0 +1,116 @@
+=== signed release
+exit 0
+binary signed release
+request POST /cron/check engine=grok wrapper_version=0.9.900
+request GET /wrapper/v2/config engine=grok
+request GET /signed/cxx
+--- continued
+argv grok cron run
+CODEX_WRAPPER_RESTARTED=<unset>
+CODEX_WRAPPER_RESTART_DEPTH=<unset>
+CLAUDE_WRAPPER_RESTARTED=<unset>
+CLAUDE_WRAPPER_RESTART_DEPTH=<unset>
+CGX_WRAPPER_RESTARTED=1
+CKX_WRAPPER_RESTARTED=<unset>
+CXX_UPDATE_WRAPPER_DONE=<unset>
+CXX_LAUNCH_UPDATED=<unset>
+=== other digest
+exit 1
+binary unchanged
+request POST /cron/check engine=grok wrapper_version=0.9.900
+request GET /wrapper/v2/config engine=grok
+request POST /cron/report engine=grok wrapper_version=0.9.900
+other request POST /sync/bootstrap engine=grok
+--- stdout
+cron: Grok version unchanged (wrapper 0.9.900, grok 9.9.9, no updates, reported=true)
+--- stderr
+time=<time> level=WARN msg="wrapper update refused" err="cxx 0.9.901 was not installed, the current version stays: the signed configuration of this host does not name this release"
+cgx cron: The offered cxx release was refused, so the current version stays
+  cxx 0.9.901: the signed configuration of this host does not name this release
+  Tell the administrator of this Orchestrator. The update is tried again later.
+cgx cron: Configuration sync failed
+  The Orchestrator refused access (HTTP 403)
+  Run `cgx doctor` to check the connection.
+=== self-check fails
+exit 1
+binary unchanged
+request POST /cron/check engine=grok wrapper_version=0.9.900
+request GET /wrapper/v2/config engine=grok
+request GET /signed/cxx
+request POST /cron/report engine=grok wrapper_version=0.9.900
+other request POST /sync/bootstrap engine=grok
+--- stdout
+cron: Grok version unchanged (wrapper 0.9.900, grok 9.9.9, no updates, reported=true)
+--- stderr
+time=<time> level=WARN msg="wrapper update refused" err="cxx 0.9.901 was not installed, the current version stays: it cannot use the signed configuration of this host (Codex: unknown config field; Claude: unknown config field; Grok: unknown config field; Kimi Code: unknown config field)"
+cgx cron: The offered cxx release was refused, so the current version stays
+  cxx 0.9.901: it cannot use the signed configuration of this host (Codex: unknown config field; Claude: unknown config field; Grok: unknown config field; Kimi Code: unknown config field)
+  Tell the administrator of this Orchestrator. The update is tried again later.
+cgx cron: Configuration sync failed
+  The Orchestrator refused access (HTTP 403)
+  Run `cgx doctor` to check the connection.
+=== downgrade
+exit 1
+binary unchanged
+request POST /cron/check engine=grok wrapper_version=0.9.900
+request POST /cron/report engine=grok wrapper_version=0.9.900
+other request POST /sync/bootstrap engine=grok
+--- stdout
+cron: Grok version unchanged (wrapper 0.9.900, grok 9.9.9, no updates, reported=true)
+--- stderr
+time=<time> level=WARN msg="skipping wrapper downgrade to 0.9.800 from 0.9.900" err=<nil>
+cgx cron: Configuration sync failed
+  The Orchestrator refused access (HTTP 403)
+  Run `cgx doctor` to check the connection.
+=== current
+exit 1
+binary unchanged
+request POST /cron/check engine=grok wrapper_version=0.9.900
+request POST /cron/report engine=grok wrapper_version=0.9.900
+other request POST /sync/bootstrap engine=grok
+--- stdout
+cron: Grok version unchanged (wrapper 0.9.900, grok 9.9.9, no updates, reported=true)
+--- stderr
+cgx cron: Configuration sync failed
+  The Orchestrator refused access (HTTP 403)
+  Run `cgx doctor` to check the connection.
+=== pending login refused
+exit 0
+binary signed release
+request POST /cron/check engine=grok wrapper_version=0.9.900
+request GET /wrapper/v2/config engine=grok
+request GET /signed/cxx
+--- continued
+argv grok cron run
+CODEX_WRAPPER_RESTARTED=<unset>
+CODEX_WRAPPER_RESTART_DEPTH=<unset>
+CLAUDE_WRAPPER_RESTARTED=<unset>
+CLAUDE_WRAPPER_RESTART_DEPTH=<unset>
+CGX_WRAPPER_RESTARTED=1
+CKX_WRAPPER_RESTARTED=<unset>
+CXX_UPDATE_WRAPPER_DONE=<unset>
+CXX_LAUNCH_UPDATED=<unset>
+=== restart marker
+exit 1
+binary unchanged
+request POST /cron/check engine=grok wrapper_version=0.9.900
+--- stderr
+cgx cron: Maintenance could not finish
+  wrapper update loop detected for target 0.9.901
+  After fixing the reported cause, retry: cxx cron run
+=== restart depth
+exit 0
+binary signed release
+request POST /cron/check engine=grok wrapper_version=0.9.900
+request GET /wrapper/v2/config engine=grok
+request GET /signed/cxx
+--- continued
+argv grok cron run
+CODEX_WRAPPER_RESTARTED=<unset>
+CODEX_WRAPPER_RESTART_DEPTH=3
+CLAUDE_WRAPPER_RESTARTED=<unset>
+CLAUDE_WRAPPER_RESTART_DEPTH=3
+CGX_WRAPPER_RESTARTED=1
+CKX_WRAPPER_RESTARTED=<unset>
+CXX_UPDATE_WRAPPER_DONE=<unset>
+CXX_LAUNCH_UPDATED=<unset>

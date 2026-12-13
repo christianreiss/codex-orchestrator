@@ -1,0 +1,116 @@
+=== signed release
+exit 0
+binary signed release
+request GET /wrapper/v2/config engine=kimi
+request POST /cron/check engine=kimi wrapper_version=0.9.900 probe
+request GET /signed/cxx
+--- continued
+argv kimi --execute hello
+CODEX_WRAPPER_RESTARTED=<unset>
+CODEX_WRAPPER_RESTART_DEPTH=<unset>
+CLAUDE_WRAPPER_RESTARTED=<unset>
+CLAUDE_WRAPPER_RESTART_DEPTH=<unset>
+CGX_WRAPPER_RESTARTED=<unset>
+CKX_WRAPPER_RESTARTED=<unset>
+CXX_UPDATE_WRAPPER_DONE=<unset>
+CXX_LAUNCH_UPDATED=<pid>
+--- stderr
+Updating cxx from 0.9.900 to 0.9.901 before startup…
+cxx 0.9.900 → 0.9.901 installed. Continuing startup.
+=== other digest
+exit 1
+binary unchanged
+request GET /wrapper/v2/config engine=kimi
+request POST /cron/check engine=kimi wrapper_version=0.9.900 probe
+--- stderr
+cxx startup update: Operation could not finish
+  offered wrapper release does not match the signed configuration
+  After fixing the reported cause, retry this command.
+ckx execute: The Orchestrator refused access (HTTP 403)
+  Run `ckx doctor` to check the connection.
+=== self-check fails
+exit 1
+binary unchanged
+request GET /wrapper/v2/config engine=kimi
+request POST /cron/check engine=kimi wrapper_version=0.9.900 probe
+request GET /signed/cxx
+--- stderr
+Updating cxx from 0.9.900 to 0.9.901 before startup…
+cxx startup update: The offered cxx release was refused, so the current version stays
+  cxx 0.9.901: it cannot use the signed configuration of this host (Codex: unknown config field; Claude: unknown config field; Grok: unknown config field; Kimi Code: unknown config field)
+  Tell the administrator of this Orchestrator. The update is tried again later.
+ckx execute: The Orchestrator refused access (HTTP 403)
+  Run `ckx doctor` to check the connection.
+=== downgrade
+exit 1
+binary unchanged
+request GET /wrapper/v2/config engine=kimi
+request POST /cron/check engine=kimi wrapper_version=0.9.900 probe
+--- stderr
+ckx execute: The Orchestrator refused access (HTTP 403)
+  Run `ckx doctor` to check the connection.
+=== current
+exit 1
+binary unchanged
+request GET /wrapper/v2/config engine=kimi
+request POST /cron/check engine=kimi wrapper_version=0.9.900 probe
+--- stderr
+ckx execute: The Orchestrator refused access (HTTP 403)
+  Run `ckx doctor` to check the connection.
+=== pending login refused
+exit 0
+binary signed release
+request GET /wrapper/v2/config engine=kimi
+request POST /cron/check engine=kimi wrapper_version=0.9.900 probe
+request GET /signed/cxx
+--- continued
+argv kimi --execute hello
+CODEX_WRAPPER_RESTARTED=<unset>
+CODEX_WRAPPER_RESTART_DEPTH=<unset>
+CLAUDE_WRAPPER_RESTARTED=<unset>
+CLAUDE_WRAPPER_RESTART_DEPTH=<unset>
+CGX_WRAPPER_RESTARTED=<unset>
+CKX_WRAPPER_RESTARTED=<unset>
+CXX_UPDATE_WRAPPER_DONE=<unset>
+CXX_LAUNCH_UPDATED=<pid>
+--- stderr
+Updating cxx from 0.9.900 to 0.9.901 before startup…
+cxx 0.9.900 → 0.9.901 installed. Continuing startup.
+=== restart marker
+exit 0
+binary signed release
+request GET /wrapper/v2/config engine=kimi
+request POST /cron/check engine=kimi wrapper_version=0.9.900 probe
+request GET /signed/cxx
+--- continued
+argv kimi --execute hello
+CODEX_WRAPPER_RESTARTED=1
+CODEX_WRAPPER_RESTART_DEPTH=<unset>
+CLAUDE_WRAPPER_RESTARTED=1
+CLAUDE_WRAPPER_RESTART_DEPTH=<unset>
+CGX_WRAPPER_RESTARTED=1
+CKX_WRAPPER_RESTARTED=1
+CXX_UPDATE_WRAPPER_DONE=<unset>
+CXX_LAUNCH_UPDATED=<pid>
+--- stderr
+Updating cxx from 0.9.900 to 0.9.901 before startup…
+cxx 0.9.900 → 0.9.901 installed. Continuing startup.
+=== restart depth
+exit 0
+binary signed release
+request GET /wrapper/v2/config engine=kimi
+request POST /cron/check engine=kimi wrapper_version=0.9.900 probe
+request GET /signed/cxx
+--- continued
+argv kimi --execute hello
+CODEX_WRAPPER_RESTARTED=<unset>
+CODEX_WRAPPER_RESTART_DEPTH=3
+CLAUDE_WRAPPER_RESTARTED=<unset>
+CLAUDE_WRAPPER_RESTART_DEPTH=3
+CGX_WRAPPER_RESTARTED=<unset>
+CKX_WRAPPER_RESTARTED=<unset>
+CXX_UPDATE_WRAPPER_DONE=<unset>
+CXX_LAUNCH_UPDATED=<pid>
+--- stderr
+Updating cxx from 0.9.900 to 0.9.901 before startup…
+cxx 0.9.900 → 0.9.901 installed. Continuing startup.
