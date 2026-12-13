@@ -1,0 +1,4122 @@
+{
+ "sorted": [
+  31,
+  30,
+  3,
+  1,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16,
+  17,
+  18,
+  19,
+  20,
+  21,
+  26,
+  6,
+  7,
+  8,
+  9,
+  2,
+  22,
+  23,
+  24,
+  25,
+  4,
+  5,
+  40,
+  41,
+  42,
+  43,
+  50,
+  51
+ ],
+ "nearQuotaCounted": [],
+ "poolCoveredIds": [
+  3,
+  20,
+  21,
+  30,
+  41
+ ],
+ "pools": [
+  {
+   "engine": "codex",
+   "pooled": true,
+   "nearQuota": false,
+   "avgShort": 44,
+   "avgWeekly": 10,
+   "reporting": 2,
+   "shortReporting": 2,
+   "weeklyReporting": 2,
+   "best": 31,
+   "usable": [
+    30,
+    31
+   ],
+   "headroom": [
+    31
+   ],
+   "high": [
+    30
+   ],
+   "unread": [],
+   "attention": [],
+   "unchecked": [],
+   "draining": [],
+   "detail": "5-hour average 44% over 2 of 2 usable accounts. Weekly average 10% over 2 of 2 usable accounts.",
+   "resets": [
+    [
+     30,
+     "short",
+     "2026-11-29T09:40:00.000Z",
+     "1 hour 40 minutes"
+    ],
+    [
+     31,
+     "weekly",
+     "2026-12-01T08:00:00.000Z",
+     "2 days"
+    ],
+    [
+     30,
+     "weekly",
+     "2026-12-02T08:00:00.000Z",
+     "3 days"
+    ]
+   ],
+   "order": "Weekly resets: Account 31 in 2 days, Account 30 in 3 days."
+  },
+  {
+   "engine": "claude",
+   "pooled": true,
+   "nearQuota": false,
+   "avgShort": 26,
+   "avgWeekly": 35,
+   "reporting": 20,
+   "shortReporting": 20,
+   "weeklyReporting": 20,
+   "best": 22,
+   "usable": [
+    1,
+    2,
+    3,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26
+   ],
+   "headroom": [
+    1,
+    2,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    22,
+    23,
+    24,
+    25,
+    26
+   ],
+   "high": [
+    3,
+    20,
+    21
+   ],
+   "unread": [
+    24,
+    25
+   ],
+   "attention": [
+    6,
+    8
+   ],
+   "unchecked": [
+    7,
+    10,
+    11
+   ],
+   "draining": [
+    14,
+    15,
+    16,
+    18,
+    19
+   ],
+   "detail": "5-hour average 26% over 20 of 22 usable accounts. Weekly average 35% over 20 of 22 usable accounts. Least used leaves out Account 8, Account 10: login not OK. Least used leaves out Account 9: login in use, not proven right now. No current reading for Account 24, Account 25: unknown until one arrives, never counted as its old figure or as 0%.",
+   "resets": [
+    [
+     3,
+     "short",
+     "2026-11-29T08:30:00.000Z",
+     "30 minutes"
+    ],
+    [
+     1,
+     "short",
+     "2026-11-29T10:00:00.000Z",
+     "2 hours"
+    ],
+    [
+     2,
+     "short",
+     "2026-11-29T10:00:00.000Z",
+     "2 hours"
+    ],
+    [
+     8,
+     "short",
+     "2026-11-29T10:00:00.000Z",
+     "2 hours"
+    ],
+    [
+     9,
+     "short",
+     "2026-11-29T10:00:00.000Z",
+     "2 hours"
+    ],
+    [
+     10,
+     "short",
+     "2026-11-29T10:00:00.000Z",
+     "2 hours"
+    ],
+    [
+     11,
+     "short",
+     "2026-11-29T10:00:00.000Z",
+     "2 hours"
+    ],
+    [
+     12,
+     "short",
+     "2026-11-29T10:00:00.000Z",
+     "2 hours"
+    ],
+    [
+     13,
+     "short",
+     "2026-11-29T10:00:00.000Z",
+     "2 hours"
+    ],
+    [
+     14,
+     "short",
+     "2026-11-29T10:00:00.000Z",
+     "2 hours"
+    ],
+    [
+     15,
+     "short",
+     "2026-11-29T10:00:00.000Z",
+     "2 hours"
+    ],
+    [
+     16,
+     "short",
+     "2026-11-29T10:00:00.000Z",
+     "2 hours"
+    ],
+    [
+     17,
+     "short",
+     "2026-11-29T10:00:00.000Z",
+     "2 hours"
+    ],
+    [
+     18,
+     "short",
+     "2026-11-29T10:00:00.000Z",
+     "2 hours"
+    ],
+    [
+     19,
+     "short",
+     "2026-11-29T10:00:00.000Z",
+     "2 hours"
+    ],
+    [
+     20,
+     "short",
+     "2026-11-29T10:00:00.000Z",
+     "2 hours"
+    ],
+    [
+     21,
+     "short",
+     "2026-11-29T10:00:00.000Z",
+     "2 hours"
+    ],
+    [
+     26,
+     "short",
+     "2026-11-29T10:00:00.000Z",
+     "2 hours"
+    ],
+    [
+     3,
+     "weekly",
+     "2026-11-29T18:00:00.000Z",
+     "10 hours"
+    ],
+    [
+     1,
+     "weekly",
+     "2026-12-01T08:00:00.000Z",
+     "2 days"
+    ],
+    [
+     2,
+     "weekly",
+     "2026-12-01T08:00:00.000Z",
+     "2 days"
+    ],
+    [
+     8,
+     "weekly",
+     "2026-12-01T08:00:00.000Z",
+     "2 days"
+    ],
+    [
+     9,
+     "weekly",
+     "2026-12-01T08:00:00.000Z",
+     "2 days"
+    ],
+    [
+     10,
+     "weekly",
+     "2026-12-01T08:00:00.000Z",
+     "2 days"
+    ],
+    [
+     11,
+     "weekly",
+     "2026-12-01T08:00:00.000Z",
+     "2 days"
+    ],
+    [
+     12,
+     "weekly",
+     "2026-12-01T08:00:00.000Z",
+     "2 days"
+    ],
+    [
+     13,
+     "weekly",
+     "2026-12-01T08:00:00.000Z",
+     "2 days"
+    ],
+    [
+     14,
+     "weekly",
+     "2026-12-01T08:00:00.000Z",
+     "2 days"
+    ],
+    [
+     15,
+     "weekly",
+     "2026-12-01T08:00:00.000Z",
+     "2 days"
+    ],
+    [
+     16,
+     "weekly",
+     "2026-12-01T08:00:00.000Z",
+     "2 days"
+    ],
+    [
+     17,
+     "weekly",
+     "2026-12-01T08:00:00.000Z",
+     "2 days"
+    ],
+    [
+     18,
+     "weekly",
+     "2026-12-01T08:00:00.000Z",
+     "2 days"
+    ],
+    [
+     19,
+     "weekly",
+     "2026-12-01T08:00:00.000Z",
+     "2 days"
+    ],
+    [
+     20,
+     "weekly",
+     "2026-12-01T08:00:00.000Z",
+     "2 days"
+    ],
+    [
+     21,
+     "weekly",
+     "2026-12-01T08:00:00.000Z",
+     "2 days"
+    ],
+    [
+     26,
+     "weekly",
+     "2026-12-01T08:00:00.000Z",
+     "2 days"
+    ]
+   ],
+   "order": "Weekly resets: Claude account #3 in 10 hours, Account 1 in 2 days, a@example.test in 2 days, Account 8 in 2 days, Account 9 in 2 days, Account 10 in 2 days, Account 11 in 2 days, Account 12 in 2 days, Account 13 in 2 days, Account 14 in 2 days, Account 15 in 2 days, Account 16 in 2 days, Account 17 in 2 days, Account 18 in 2 days, Account 19 in 2 days, Account 20 in 2 days, Account 21 in 2 days, Account 26 in 2 days."
+  },
+  {
+   "engine": "grok",
+   "pooled": true,
+   "nearQuota": false,
+   "avgShort": null,
+   "avgWeekly": null,
+   "reporting": 2,
+   "shortReporting": 0,
+   "weeklyReporting": 0,
+   "best": 40,
+   "usable": [
+    40,
+    41,
+    42,
+    43
+   ],
+   "headroom": [
+    40,
+    42,
+    43
+   ],
+   "high": [
+    41
+   ],
+   "unread": [
+    42,
+    43
+   ],
+   "attention": [],
+   "unchecked": [],
+   "draining": [],
+   "detail": "No current reading for Account 42, Account 43: unknown until one arrives, never counted as its old figure or as 0%.",
+   "resets": [
+    [
+     40,
+     "period",
+     "2026-12-03T08:00:00.000Z",
+     "4 days"
+    ],
+    [
+     41,
+     "period",
+     "2026-12-19T08:00:00.000Z",
+     "20 days"
+    ]
+   ],
+   "order": "Billing periods reset: Account 40 in 4 days, Account 41 in 20 days."
+  },
+  {
+   "engine": "kimi",
+   "pooled": true,
+   "nearQuota": false,
+   "avgShort": null,
+   "avgWeekly": null,
+   "reporting": 1,
+   "shortReporting": 0,
+   "weeklyReporting": 0,
+   "best": 50,
+   "usable": [
+    50,
+    51
+   ],
+   "headroom": [
+    50,
+    51
+   ],
+   "high": [],
+   "unread": [
+    51
+   ],
+   "attention": [],
+   "unchecked": [],
+   "draining": [],
+   "detail": "No current reading for Account 51: unknown until one arrives, never counted as its old figure or as 0%.",
+   "resets": [],
+   "order": ""
+  }
+ ],
+ "rows": {
+  "1": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 20,
+   "reserved": 20,
+   "reserve": 0,
+   "headroom": true,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [],
+   "name": "Account 1",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "20%"
+  },
+  "2": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 20,
+   "reserved": 20,
+   "reserve": 0,
+   "headroom": true,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [],
+   "name": "a@example.test",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "20%"
+  },
+  "3": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": true,
+   "usable": true,
+   "score": 95,
+   "reserved": 95,
+   "reserve": 0,
+   "headroom": false,
+   "peak": 95,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1795975200000,
+   "hosts": [],
+   "name": "Claude account #3",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid. Near quota; other accounts of this engine have headroom.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 95,
+     "reset": "2026-11-29T08:30:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 85,
+     "reset": "2026-11-29T18:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "95%"
+  },
+  "4": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": false,
+   "score": 20,
+   "reserved": 20,
+   "reserve": 0,
+   "headroom": false,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": null,
+   "hosts": [],
+   "name": "Account 4",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "neutral",
+    "label": "Paused",
+    "detail": "Not used for new sessions; running sessions move to another account whose login is proven.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Paused",
+    "detail": "Not used for new sessions; running sessions move to another account whose login is proven.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "neutral",
+    "label": "Paused",
+    "detail": "Not used for new sessions; running sessions move to another account whose login is proven.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "neutral",
+     "label": "Paused",
+     "detail": "Not used for new sessions; running sessions move to another account whose login is proven.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Paused",
+     "detail": "Not used for new sessions; running sessions move to another account whose login is proven.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "20%"
+  },
+  "5": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": false,
+   "score": 20,
+   "reserved": 20,
+   "reserve": 0,
+   "headroom": false,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": null,
+   "hosts": [],
+   "name": "Account 5",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "neutral",
+    "label": "Removing",
+    "detail": "Waiting for active sessions to finish; then the stored credentials are retired.",
+    "times": [],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Removing",
+    "detail": "Waiting for active sessions to finish; then the stored credentials are retired.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "neutral",
+    "label": "Removing",
+    "detail": "Waiting for active sessions to finish; then the stored credentials are retired.",
+    "times": [],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "neutral",
+     "label": "Removing",
+     "detail": "Waiting for active sessions to finish; then the stored credentials are retired.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Removing",
+     "detail": "Waiting for active sessions to finish; then the stored credentials are retired.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "20%"
+  },
+  "6": {
+   "loginHealth": "failed",
+   "attention": true,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": false,
+   "score": 20,
+   "reserved": 20,
+   "reserve": 0,
+   "headroom": false,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [],
+   "name": "Account 6",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "danger",
+    "label": "Login failed",
+    "detail": "Bad token. Sign in again as Account 6, or replace the credentials.",
+    "times": [
+     {
+      "label": "Checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": true
+   },
+   "statusOff": {
+    "tone": "danger",
+    "label": "Login failed",
+    "detail": "Bad token. Sign in again as Account 6, or replace the credentials.",
+    "times": [
+     {
+      "label": "Checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": true
+   },
+   "statusNoUsage": {
+    "tone": "danger",
+    "label": "Login failed",
+    "detail": "Bad token. Sign in again as Account 6, or replace the credentials.",
+    "times": [
+     {
+      "label": "Checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": true
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "danger",
+     "label": "Login failed",
+     "detail": "Bad token. Sign in again as Account 6, or replace the credentials.",
+     "times": [
+      {
+       "label": "Checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": true
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "danger",
+     "label": "Login failed",
+     "detail": "Bad token. Sign in again as Account 6, or replace the credentials.",
+     "times": [
+      {
+       "label": "Checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": true
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "20%"
+  },
+  "7": {
+   "loginHealth": "pending",
+   "attention": false,
+   "unchecked": true,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": false,
+   "score": 20,
+   "reserved": 20,
+   "reserve": 0,
+   "headroom": false,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [],
+   "name": "Account 7",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "warning",
+    "label": "Not verified yet",
+    "detail": "Waiting for the first check of this login.",
+    "times": [],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "warning",
+    "label": "Not verified yet",
+    "detail": "Waiting for the first check of this login.",
+    "times": [],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "warning",
+     "label": "Not verified yet",
+     "detail": "Waiting for the first check of this login.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "20%"
+  },
+  "8": {
+   "loginHealth": "rejected",
+   "attention": true,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 20,
+   "reserved": 20,
+   "reserve": 0,
+   "headroom": true,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [],
+   "name": "Account 8",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "danger",
+    "label": "Sign-in needed",
+    "detail": "Claude Code on mail.example could not refresh this login: the provider rejected it. Sign in again as Account 8; nothing is moved onto it until then.",
+    "times": [
+     {
+      "label": "Rejected",
+      "at": "2026-11-29T07:55:00.000Z"
+     },
+     {
+      "label": "Refresh token expired",
+      "at": "2026-11-29T07:00:00.000Z"
+     },
+     {
+      "label": "Access token expired",
+      "at": "2026-11-27T06:00:00.000Z"
+     }
+    ],
+    "signIn": true
+   },
+   "statusOff": {
+    "tone": "danger",
+    "label": "Sign-in needed",
+    "detail": "Claude Code on mail.example could not refresh this login: the provider rejected it. Sign in again as Account 8; nothing is moved onto it until then.",
+    "times": [
+     {
+      "label": "Rejected",
+      "at": "2026-11-29T07:55:00.000Z"
+     },
+     {
+      "label": "Refresh token expired",
+      "at": "2026-11-29T07:00:00.000Z"
+     },
+     {
+      "label": "Access token expired",
+      "at": "2026-11-27T06:00:00.000Z"
+     }
+    ],
+    "signIn": true
+   },
+   "statusNoUsage": {
+    "tone": "danger",
+    "label": "Sign-in needed",
+    "detail": "Claude Code on mail.example could not refresh this login: the provider rejected it. Sign in again as Account 8; nothing is moved onto it until then.",
+    "times": [
+     {
+      "label": "Rejected",
+      "at": "2026-11-29T07:55:00.000Z"
+     },
+     {
+      "label": "Refresh token expired",
+      "at": "2026-11-29T07:00:00.000Z"
+     },
+     {
+      "label": "Access token expired",
+      "at": "2026-11-27T06:00:00.000Z"
+     }
+    ],
+    "signIn": true
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "danger",
+     "label": "Sign-in needed",
+     "detail": "Claude Code on mail.example could not refresh this login: the provider rejected it. Sign in again as Account 8; nothing is moved onto it until then.",
+     "times": [
+      {
+       "label": "Rejected",
+       "at": "2026-11-29T07:55:00.000Z"
+      },
+      {
+       "label": "Refresh token expired",
+       "at": "2026-11-29T07:00:00.000Z"
+      },
+      {
+       "label": "Access token expired",
+       "at": "2026-11-27T06:00:00.000Z"
+      }
+     ],
+     "signIn": true
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "danger",
+     "label": "Sign-in needed",
+     "detail": "Claude Code on mail.example could not refresh this login: the provider rejected it. Sign in again as Account 8; nothing is moved onto it until then.",
+     "times": [
+      {
+       "label": "Rejected",
+       "at": "2026-11-29T07:55:00.000Z"
+      },
+      {
+       "label": "Refresh token expired",
+       "at": "2026-11-29T07:00:00.000Z"
+      },
+      {
+       "label": "Access token expired",
+       "at": "2026-11-27T06:00:00.000Z"
+      }
+     ],
+     "signIn": true
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "20%"
+  },
+  "9": {
+   "loginHealth": "unchecked",
+   "attention": false,
+   "unchecked": false,
+   "inUse": true,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 20,
+   "reserved": 20,
+   "reserve": 0,
+   "headroom": true,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [
+    3
+   ],
+   "name": "Account 9",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "neutral",
+    "label": "Login in use",
+    "detail": "Its access token expired 10 min ago; the host using it renews it and uploads the new one. Until then it is not used as a switch target; sessions on it carry on.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:00:00.000Z"
+     },
+     {
+      "label": "Access token expired",
+      "at": "2026-11-29T07:50:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "neutral",
+    "label": "Login in use",
+    "detail": "Its access token expired 10 min ago; the host using it renews it and uploads the new one. Until then it is not used as a switch target; sessions on it carry on.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:00:00.000Z"
+     },
+     {
+      "label": "Access token expired",
+      "at": "2026-11-29T07:50:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "neutral",
+     "label": "Login in use",
+     "detail": "Its access token expired 10 min ago; the host using it renews it and uploads the new one. Until then it is not used as a switch target; sessions on it carry on.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:00:00.000Z"
+      },
+      {
+       "label": "Access token expired",
+       "at": "2026-11-29T07:50:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": {
+     "kind": "active",
+     "label": "Active",
+     "detail": "In use: 1 session on host-three.example.",
+     "times": []
+    },
+    "sessions": 1
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 1
+   },
+   "usageState": {
+    "kind": "active",
+    "label": "Active",
+    "detail": "In use: 1 session on host-three.example.",
+    "times": []
+   },
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "20%"
+  },
+  "10": {
+   "loginHealth": "unchecked",
+   "attention": false,
+   "unchecked": true,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 20,
+   "reserved": 20,
+   "reserve": 0,
+   "headroom": true,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [],
+   "name": "Account 10",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "warning",
+    "label": "Login not checked",
+    "detail": "Last checked 10 h ago; a check proves a login for 30 minutes, so it is not used as a switch target until a check proves it.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-28T22:00:00.000Z"
+     },
+     {
+      "label": "Access token expires",
+      "at": "2026-11-29T16:20:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "warning",
+    "label": "Login not checked",
+    "detail": "Last checked 10 h ago; a check proves a login for 30 minutes, so it is not used as a switch target until a check proves it.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-28T22:00:00.000Z"
+     },
+     {
+      "label": "Access token expires",
+      "at": "2026-11-29T16:20:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "warning",
+     "label": "Login not checked",
+     "detail": "Last checked 10 h ago; a check proves a login for 30 minutes, so it is not used as a switch target until a check proves it.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-28T22:00:00.000Z"
+      },
+      {
+       "label": "Access token expires",
+       "at": "2026-11-29T16:20:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "20%"
+  },
+  "11": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": true,
+   "inUse": false,
+   "okUnproven": true,
+   "nearQuota": false,
+   "usable": true,
+   "score": 20,
+   "reserved": 20,
+   "reserve": 0,
+   "headroom": true,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [],
+   "name": "Account 11",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "warning",
+    "label": "Login not recently checked",
+    "detail": "Not proven right now: its last check is older than 30 minutes. It is not used as a switch target until a check proves it; sessions already on it carry on.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "warning",
+    "label": "Login not recently checked",
+    "detail": "Not proven right now: its last check is older than 30 minutes. It is not used as a switch target until a check proves it; sessions already on it carry on.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "warning",
+     "label": "Login not recently checked",
+     "detail": "Not proven right now: its last check is older than 30 minutes. It is not used as a switch target until a check proves it; sessions already on it carry on.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "20%"
+  },
+  "12": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 20,
+   "reserved": 20,
+   "reserve": 0,
+   "headroom": true,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [
+    4,
+    5
+   ],
+   "name": "Account 12",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Proven to work; running sessions may move here.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Proven to work; running sessions may move here.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Proven to work; running sessions may move here.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": {
+     "kind": "active",
+     "label": "Active",
+     "detail": "In use: 3 sessions on host-four.example, host-five.example and the server (runner task).",
+     "times": []
+    },
+    "sessions": 3
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 3
+   },
+   "usageState": {
+    "kind": "active",
+    "label": "Active",
+    "detail": "In use: 3 sessions on host-four.example, host-five.example and the server (runner task).",
+    "times": []
+   },
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "20%"
+  },
+  "13": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 20,
+   "reserved": 20,
+   "reserve": 0,
+   "headroom": true,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [],
+   "name": "Account 13",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": {
+    "until": "2026-11-29T09:30:00.000Z"
+   },
+   "status": {
+    "tone": "warning",
+    "label": "Usage limit reached",
+    "detail": "The provider refused a turn at its usage limit; new sessions use other accounts until then.",
+    "times": [
+     {
+      "label": "Back",
+      "at": "2026-11-29T09:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": {
+     "kind": "cooldown",
+     "label": "Cooldown",
+     "detail": "The provider refused a turn at its usage limit; new sessions use other accounts until its limit resets.",
+     "times": [
+      {
+       "label": "Resets",
+       "at": "2026-11-29T09:30:00.000Z"
+      }
+     ]
+    },
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": {
+    "kind": "cooldown",
+    "label": "Cooldown",
+    "detail": "The provider refused a turn at its usage limit; new sessions use other accounts until its limit resets.",
+    "times": [
+     {
+      "label": "Resets",
+      "at": "2026-11-29T09:30:00.000Z"
+     }
+    ]
+   },
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "20%"
+  },
+  "14": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 20,
+   "reserved": 20,
+   "reserve": 0,
+   "headroom": true,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [],
+   "name": "Account 14",
+   "draining": true,
+   "liveDrain": {
+    "state": "active",
+    "phase": "open",
+    "target_percent": 90,
+    "weekly_percent": 40,
+    "until": "2026-11-29T18:00:00.000Z",
+    "ended_at": null,
+    "waiting_until": null,
+    "started_by": "operator"
+   },
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": {
+     "kind": "draining",
+     "label": "Draining",
+     "detail": "Draining to 90% weekly · now 40%.",
+     "times": [
+      {
+       "label": "Ends",
+       "at": "2026-11-29T18:00:00.000Z"
+      }
+     ]
+    },
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": {
+    "kind": "draining",
+    "label": "Draining",
+    "detail": "Draining to 90% weekly · now 40%.",
+    "times": [
+     {
+      "label": "Ends",
+      "at": "2026-11-29T18:00:00.000Z"
+     }
+    ]
+   },
+   "drainBadge": {
+    "label": "Draining",
+    "detail": "Draining to 90% weekly · now 40%.",
+    "times": [
+     {
+      "label": "Ends",
+      "at": "2026-11-29T18:00:00.000Z"
+     }
+    ]
+   },
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "20%"
+  },
+  "15": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 20,
+   "reserved": 20,
+   "reserve": 0,
+   "headroom": true,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [],
+   "name": "Account 15",
+   "draining": true,
+   "liveDrain": {
+    "state": "active",
+    "phase": "queued",
+    "target_percent": 90,
+    "weekly_percent": 40,
+    "until": "2026-11-29T18:00:00.000Z",
+    "ended_at": null,
+    "waiting_until": null,
+    "started_by": "operator"
+   },
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": {
+     "kind": "draining",
+     "label": "Drain queued",
+     "detail": "Drain to 90% weekly queued: another drain of this engine goes first.",
+     "times": []
+    },
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": {
+    "kind": "draining",
+    "label": "Drain queued",
+    "detail": "Drain to 90% weekly queued: another drain of this engine goes first.",
+    "times": []
+   },
+   "drainBadge": {
+    "label": "Drain queued",
+    "detail": "Drain to 90% weekly queued: another drain of this engine goes first.",
+    "times": []
+   },
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "20%"
+  },
+  "16": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 20,
+   "reserved": 20,
+   "reserve": 0,
+   "headroom": true,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [],
+   "name": "Account 16",
+   "draining": true,
+   "liveDrain": {
+    "state": "active",
+    "phase": "waiting",
+    "target_percent": 90,
+    "weekly_percent": 40,
+    "until": "2026-11-29T18:00:00.000Z",
+    "ended_at": null,
+    "waiting_until": "2026-11-29T08:45:00.000Z",
+    "started_by": "operator",
+    "waiting_reason": "quota"
+   },
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": {
+     "kind": "draining",
+     "label": "Draining",
+     "detail": "Draining to 90% weekly · waiting for the 5-hour window.",
+     "times": [
+      {
+       "label": "Back",
+       "at": "2026-11-29T08:45:00.000Z"
+      }
+     ]
+    },
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": {
+    "kind": "draining",
+    "label": "Draining",
+    "detail": "Draining to 90% weekly · waiting for the 5-hour window.",
+    "times": [
+     {
+      "label": "Back",
+      "at": "2026-11-29T08:45:00.000Z"
+     }
+    ]
+   },
+   "drainBadge": {
+    "label": "Draining",
+    "detail": "Draining to 90% weekly · waiting for the 5-hour window.",
+    "times": [
+     {
+      "label": "Back",
+      "at": "2026-11-29T08:45:00.000Z"
+     }
+    ]
+   },
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "20%"
+  },
+  "17": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 20,
+   "reserved": 20,
+   "reserve": 0,
+   "headroom": true,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [],
+   "name": "Account 17",
+   "draining": false,
+   "liveDrain": {
+    "state": "returning",
+    "phase": "open",
+    "target_percent": 90,
+    "weekly_percent": 40,
+    "until": "2026-11-29T18:00:00.000Z",
+    "ended_at": "2026-11-29T07:59:00.000Z",
+    "waiting_until": null,
+    "started_by": "operator",
+    "ended_reason": "target_reached"
+   },
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": {
+     "kind": "draining",
+     "label": "Drain done",
+     "detail": "Drain done: target reached; sessions go back to the pool.",
+     "times": [
+      {
+       "label": "Done",
+       "at": "2026-11-29T07:59:00.000Z"
+      }
+     ]
+    },
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": {
+    "kind": "draining",
+    "label": "Drain done",
+    "detail": "Drain done: target reached; sessions go back to the pool.",
+    "times": [
+     {
+      "label": "Done",
+      "at": "2026-11-29T07:59:00.000Z"
+     }
+    ]
+   },
+   "drainBadge": {
+    "label": "Drain done",
+    "detail": "Drain done: target reached; sessions go back to the pool.",
+    "times": [
+     {
+      "label": "Done",
+      "at": "2026-11-29T07:59:00.000Z"
+     }
+    ]
+   },
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "20%"
+  },
+  "18": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 20,
+   "reserved": 20,
+   "reserve": 0,
+   "headroom": true,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [],
+   "name": "Account 18",
+   "draining": true,
+   "liveDrain": {
+    "state": "active",
+    "phase": "open",
+    "target_percent": 90,
+    "weekly_percent": 40,
+    "until": "2026-11-29T18:00:00.000Z",
+    "ended_at": null,
+    "waiting_until": null,
+    "started_by": "auto",
+    "pull_room": false
+   },
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": {
+     "kind": "draining",
+     "label": "Draining (auto)",
+     "detail": "Auto-drain: resets in 10 hours · to 90% weekly · now 40%. No room left to move running sessions here.",
+     "times": [
+      {
+       "label": "Resets",
+       "at": "2026-11-29T18:00:00.000Z"
+      }
+     ]
+    },
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": {
+    "kind": "draining",
+    "label": "Draining (auto)",
+    "detail": "Auto-drain: resets in 10 hours · to 90% weekly · now 40%. No room left to move running sessions here.",
+    "times": [
+     {
+      "label": "Resets",
+      "at": "2026-11-29T18:00:00.000Z"
+     }
+    ]
+   },
+   "drainBadge": {
+    "label": "Draining (auto)",
+    "detail": "Auto-drain: resets in 10 hours · to 90% weekly · now 40%. No room left to move running sessions here.",
+    "times": [
+     {
+      "label": "Resets",
+      "at": "2026-11-29T18:00:00.000Z"
+     }
+    ]
+   },
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "20%"
+  },
+  "19": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 20,
+   "reserved": 20,
+   "reserve": 20,
+   "headroom": true,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [],
+   "name": "Account 19",
+   "draining": true,
+   "liveDrain": {
+    "state": "active",
+    "phase": "open",
+    "target_percent": 90,
+    "weekly_percent": 40,
+    "until": "2026-11-29T18:00:00.000Z",
+    "ended_at": null,
+    "waiting_until": null,
+    "started_by": "operator",
+    "overdrive": true
+   },
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": {
+     "kind": "draining",
+     "label": "Draining (overdrive)",
+     "detail": "Draining to 90% weekly · now 40%. Overdrive: the 20% reserve does not count until the drain ends.",
+     "times": [
+      {
+       "label": "Ends",
+       "at": "2026-11-29T18:00:00.000Z"
+      }
+     ]
+    },
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": {
+    "kind": "draining",
+    "label": "Draining (overdrive)",
+    "detail": "Draining to 90% weekly · now 40%. Overdrive: the 20% reserve does not count until the drain ends.",
+    "times": [
+     {
+      "label": "Ends",
+      "at": "2026-11-29T18:00:00.000Z"
+     }
+    ]
+   },
+   "drainBadge": {
+    "label": "Draining (overdrive)",
+    "detail": "Draining to 90% weekly · now 40%. Overdrive: the 20% reserve does not count until the drain ends.",
+    "times": [
+     {
+      "label": "Ends",
+      "at": "2026-11-29T18:00:00.000Z"
+     }
+    ]
+   },
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z",
+     "reserve": 20
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z",
+     "reserve": 20
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "20%"
+  },
+  "20": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 85,
+   "reserved": 100,
+   "reserve": 15,
+   "headroom": false,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [
+    2
+   ],
+   "name": "Account 20",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": {
+     "kind": "reserve",
+     "label": "Reserve",
+     "detail": "15% kept for your own use; sessions move to other accounts until it resets. At 85% used. 1 session on host-two.example.",
+     "times": []
+    },
+    "sessions": 1
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 1
+   },
+   "usageState": {
+    "kind": "reserve",
+    "label": "Reserve",
+    "detail": "15% kept for your own use; sessions move to other accounts until it resets. At 85% used. 1 session on host-two.example.",
+    "times": []
+   },
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z",
+     "reserve": 15
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z",
+     "reserve": 15
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "85%"
+  },
+  "21": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 92,
+   "reserved": 92,
+   "reserve": 0,
+   "headroom": false,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [],
+   "name": "Account 21",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": {
+     "kind": "cooldown",
+     "label": "Cooldown",
+     "detail": "At 92%, at or over the 90% hand-over limit: running sessions move to other accounts and new ones start elsewhere until it resets.",
+     "times": []
+    },
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": {
+    "kind": "cooldown",
+    "label": "Cooldown",
+    "detail": "At 92%, at or over the 90% hand-over limit: running sessions move to other accounts and new ones start elsewhere until it resets.",
+    "times": []
+   },
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 10,
+     "reset": "2026-11-29T10:00:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "92%"
+  },
+  "22": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 0,
+   "reserved": 0,
+   "reserve": 0,
+   "headroom": true,
+   "peak": 99,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": null,
+   "hosts": [],
+   "name": "Account 22",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 99,
+     "reset": null
+    },
+    "long": {
+     "label": null,
+     "used": 99,
+     "reset": null
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "0%"
+  },
+  "23": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 40,
+   "reserved": 40,
+   "reserve": 0,
+   "headroom": true,
+   "peak": 40,
+   "resetPassed": true,
+   "unread": "not read since its reset",
+   "serverRead": "Read by the server from Anthropic after the reset; no session had reported since.",
+   "longReset": null,
+   "hosts": [],
+   "name": "Account 23",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 30,
+     "reset": "2026-11-29T07:55:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 40,
+     "reset": "2026-11-29T07:59:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "40%"
+  },
+  "24": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": null,
+   "reserved": null,
+   "reserve": 0,
+   "headroom": true,
+   "peak": null,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": "Not read since the reset: its access token has expired, and a usage read never spends the refresh token.",
+   "longReset": null,
+   "hosts": [],
+   "name": "Account 24",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": null,
+     "reset": null
+    },
+    "long": {
+     "label": null,
+     "used": null,
+     "reset": null
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "no reading yet"
+  },
+  "25": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": null,
+   "reserved": null,
+   "reserve": 0,
+   "headroom": true,
+   "peak": null,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": null,
+   "hosts": [],
+   "name": "Account 25",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": null,
+    "long": null,
+    "note": "Quota not reported by this provider"
+   },
+   "age": "30 min ago",
+   "score_text": "no reading yet"
+  },
+  "26": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 61,
+   "reserved": 71,
+   "reserve": 10,
+   "headroom": true,
+   "peak": 20,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [],
+   "name": "Account 26",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": "Emulated 8h",
+     "used": 61,
+     "reset": "2026-11-29T11:20:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-12-01T08:00:00.000Z",
+     "reserve": 10
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "61%"
+  },
+  "30": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": true,
+   "usable": true,
+   "score": 82,
+   "reserved": 82,
+   "reserve": 0,
+   "headroom": false,
+   "peak": 82,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796198400000,
+   "hosts": [],
+   "name": "Account 30",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid. Near quota; other accounts of this engine have headroom.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 82,
+     "reset": "2026-11-29T09:40:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 12,
+     "reset": "2026-12-02T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "82%"
+  },
+  "31": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 7,
+   "reserved": 7,
+   "reserve": 0,
+   "headroom": true,
+   "peak": 7,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796112000000,
+   "hosts": [],
+   "name": "Account 31",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 5,
+     "reset": null
+    },
+    "long": {
+     "label": null,
+     "used": 7,
+     "reset": "2026-12-01T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "7%"
+  },
+  "40": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 33,
+   "reserved": 33,
+   "reserve": 0,
+   "headroom": true,
+   "peak": 33,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1796284800000,
+   "hosts": [],
+   "name": "Account 40",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": null,
+    "long": {
+     "label": null,
+     "used": 33,
+     "reset": "2026-12-03T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "33%"
+  },
+  "41": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": true,
+   "usable": true,
+   "score": 81,
+   "reserved": 81,
+   "reserve": 0,
+   "headroom": false,
+   "peak": 81,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": 1797667200000,
+   "hosts": [],
+   "name": "Account 41",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid. Near quota; other accounts of this engine have headroom.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": null,
+    "long": {
+     "label": "Monthly",
+     "used": 81,
+     "reset": "2026-12-19T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "81%"
+  },
+  "42": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": null,
+   "reserved": null,
+   "reserve": 0,
+   "headroom": true,
+   "peak": null,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": null,
+   "hosts": [],
+   "name": "Account 42",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": null,
+    "long": null,
+    "note": "Usage unavailable"
+   },
+   "age": "30 min ago",
+   "score_text": "no reading yet"
+  },
+  "43": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": null,
+   "reserved": null,
+   "reserve": 0,
+   "headroom": true,
+   "peak": null,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": null,
+   "hosts": [],
+   "name": "Account 43",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": null,
+    "long": null,
+    "note": "Waiting for usage data"
+   },
+   "age": "30 min ago",
+   "score_text": "no reading yet"
+  },
+  "50": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": 55,
+   "reserved": 55,
+   "reserve": 0,
+   "headroom": true,
+   "peak": 55,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": null,
+   "hosts": [],
+   "name": "Account 50",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": {
+     "label": null,
+     "used": 20,
+     "reset": "2026-11-29T09:00:00.000Z"
+    },
+    "long": {
+     "label": null,
+     "used": 55,
+     "reset": "2026-12-04T08:00:00.000Z"
+    },
+    "note": null
+   },
+   "age": "30 min ago",
+   "score_text": "55%"
+  },
+  "51": {
+   "loginHealth": "ok",
+   "attention": false,
+   "unchecked": false,
+   "inUse": false,
+   "okUnproven": false,
+   "nearQuota": false,
+   "usable": true,
+   "score": null,
+   "reserved": null,
+   "reserve": 0,
+   "headroom": true,
+   "peak": null,
+   "resetPassed": false,
+   "unread": "no reading yet",
+   "serverRead": null,
+   "longReset": null,
+   "hosts": [],
+   "name": "Account 51",
+   "draining": false,
+   "liveDrain": null,
+   "exhausted": null,
+   "status": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "statusOff": {
+    "tone": "neutral",
+    "label": "Engine off",
+    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "times": [],
+    "signIn": false
+   },
+   "statusNoUsage": {
+    "tone": "success",
+    "label": "Login OK",
+    "detail": "Verified, and its access token is still valid.",
+    "times": [
+     {
+      "label": "Last checked",
+      "at": "2026-11-29T07:30:00.000Z"
+     }
+    ],
+    "signIn": false
+   },
+   "rowStatus": {
+    "login": {
+     "tone": "success",
+     "label": "OK",
+     "detail": "Verified, and its access token is still valid.",
+     "times": [
+      {
+       "label": "Last checked",
+       "at": "2026-11-29T07:30:00.000Z"
+      }
+     ],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "rowStatusOff": {
+    "login": {
+     "tone": "neutral",
+     "label": "Engine off",
+     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "times": [],
+     "signIn": false
+    },
+    "usage": null,
+    "sessions": 0
+   },
+   "usageState": null,
+   "drainBadge": null,
+   "cells": {
+    "short": null,
+    "long": null,
+    "note": "Usage unavailable"
+   },
+   "age": "30 min ago",
+   "score_text": "no reading yet"
+  }
+ }
+}
