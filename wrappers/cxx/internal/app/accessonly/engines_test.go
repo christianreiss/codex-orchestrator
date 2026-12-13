@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,18 +16,23 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/accessonly"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/grok"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/kimi"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	orchestrator "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 )
 
 // Each moved slice runs once per access-only engine with that engine's own
 // core, so a slice that drifts for one engine fails here by name.
 var engines = []struct {
-	name, wrapper, label, homeEnv string
-	core                          accessonly.Engine
-	resume                        []string
+	name, wrapper, label, homeEnv, binEnv, version string
+	core                                           accessonly.Engine
+	resume                                         []string
+	// printsSyncFailure: Kimi prints a failed maintenance sync and returns
+	// it bare; Grok names the step in the returned error instead.
+	printsSyncFailure bool
 }{
-	{"grok", "cgx", "Grok", "GROK_HOME", grok.AccessCore(), []string{"--resume"}},
-	{"kimi", "ckx", "Kimi", "KIMI_CODE_HOME", kimi.AccessCore(), []string{"-S"}},
+	{"grok", "cgx", "Grok", "GROK_HOME", "CGX_GROK_BIN", "1.0.46", grok.AccessCore(), []string{"--resume"}, false},
+	{"kimi", "ckx", "Kimi", "KIMI_CODE_HOME", "CKX_KIMI_BIN", "2.5.1", kimi.AccessCore(), []string{"-S"}, true},
 }
 
 // isolate gives an engine a throwaway home, native home and runtime dir.
@@ -138,6 +144,61 @@ func TestEnginesUninstall(t *testing.T) {
 			}
 			if !strings.Contains(stderr.String(), e.wrapper+" uninstall: shared cxx aliases and cron preserved") {
 				t.Fatalf("stderr: %s", stderr.String())
+			}
+		})
+	}
+}
+
+func TestEnginesMaintenance(t *testing.T) {
+	for _, e := range engines {
+		t.Run(e.name, func(t *testing.T) {
+			isolate(t, e.homeEnv)
+			t.Setenv("CXX_CRON_COORDINATED", "1")
+			cli := filepath.Join(t.TempDir(), e.name)
+			if err := os.WriteFile(cli, []byte("#!/bin/sh\nprintf '"+e.name+" "+e.version+"\\n'\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv(e.binEnv, cli)
+			var checked, reported string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				raw, _ := io.ReadAll(r.Body)
+				switch r.URL.Path {
+				case "/cron/check":
+					checked = string(raw)
+					_, _ = w.Write([]byte(`{"action":"no_update"}`))
+				case "/cron/report":
+					reported = string(raw)
+					_, _ = w.Write([]byte(`{"status":"ok"}`))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer srv.Close()
+			cfg := &config.Config{Engine: e.name}
+			cfg.Host.EnginesList = []string{e.name}
+			client := &orchestrator.Client{BaseURL: srv.URL, HTTP: srv.Client()}
+			// Hold the engine's content-sync lock: the tick reports, then its
+			// sync fails, which each engine reports its own way.
+			lock, err := ipc.TryAcquireExclusive(e.wrapper + "-sync")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lock.Release()
+			var stdout, stderr bytes.Buffer
+			err = accessonly.Maintenance(context.Background(), e.core, cfg, client, true, &stdout, &stderr)
+			if err == nil || !strings.Contains(err.Error(), "managed sync paused by an active session") {
+				t.Fatalf("maintenance: %v", err)
+			}
+			if !strings.Contains(checked, `"engine":"`+e.name+`","client_version":"`+e.version+`"`) || !strings.Contains(reported, `"engine":"`+e.name+`","client_version":"`+e.version+`"`) {
+				t.Fatalf("check %s report %s", checked, reported)
+			}
+			if want := "update: " + e.label + " version unchanged (wrapper "; !strings.HasPrefix(stdout.String(), want) || !strings.Contains(stdout.String(), ", "+e.name+" "+e.version+", no updates, reported=true)") {
+				t.Fatalf("stdout %q", stdout.String())
+			}
+			printed := strings.Contains(stderr.String(), e.wrapper+" update: managed content sync failed:")
+			if printed != e.printsSyncFailure {
+				t.Fatalf("sync failure printed=%v: %q", printed, stderr.String())
 			}
 		})
 	}

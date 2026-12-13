@@ -2,6 +2,10 @@ package grok
 
 import (
 	"context"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/libcselect"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/operatorerror"
+	orchestrator "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
+	"io"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/accessonly"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
@@ -53,6 +57,40 @@ func (engineCore) TryAcquireMaintenance(home string) (*ipc.Lock, error) {
 }
 func (engineCore) RemoveInstalledCopies(ctx context.Context) error {
 	return native.RemoveInstalledCopies(ctx)
+}
+
+func (engineCore) WrapperVersion() string    { return Version }
+func (engineCore) RestartedEnv() string      { return wrapperRestartedEnv }
+func (engineCore) BinaryEnv() string         { return "CGX_GROK_BIN" }
+func (engineCore) Prune() error              { return native.Prune() }
+func (engineCore) FindCLI() (string, error)  { return native.FindCLI() }
+func (engineCore) EnsureShellAliases() error { return native.EnsureShellAliases() }
+func (engineCore) ProbeVersion(ctx context.Context, path string) (string, error) {
+	return native.ProbeVersion(ctx, path)
+}
+func (engineCore) CoerceVersionToMinimum(version string) string {
+	return native.CoerceVersionToMinimum(version)
+}
+func (engineCore) SyncManaged(ctx context.Context, cfg *config.Config, client *orchestrator.Client, concurrent ...bool) error {
+	return syncManaged(ctx, cfg, client, concurrent...)
+}
+
+// InstallWanted also reinstalls the current target while libc selection is
+// enabled for Grok, so a host can move between glibc and musl builds; an
+// explicit update forces that selection.
+func (engineCore) InstallWanted(before, target string) bool {
+	return before != target || libcselect.EngineEnabled("grok")
+}
+func (engineCore) Install(ctx context.Context, target string, force bool) (string, error) {
+	if force {
+		ctx = libcselect.Force(ctx)
+	}
+	return native.Install(ctx, target)
+}
+
+// SyncFailure names the failed step in the returned error.
+func (engineCore) SyncFailure(_ string, err error, _ io.Writer) error {
+	return operatorerror.InStep("Configuration sync", err)
 }
 
 func fromShared(o accessonly.Options) options {

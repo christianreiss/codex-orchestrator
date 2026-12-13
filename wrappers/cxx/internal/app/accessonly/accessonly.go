@@ -11,4 +11,5 @@ type Engine interface {
 	ParseCore
 	RefusalCore
 	UninstallCore
+	MaintenanceCore
 }

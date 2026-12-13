@@ -8,14 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentquiet"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/accessonly"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/clihelp"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchcard"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/libcselect"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/modelpolicy"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/operatorerror"
 	"io"
 	"log/slog"
 	"net"
@@ -24,18 +22,14 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"regexp"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountscli"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentbus"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
-	hostcron "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/cron"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/fleetconfig"
 	native "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/grok"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
@@ -44,16 +38,13 @@ import (
 	hostmaintenance "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/maintenance"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/memoryrouting"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeargs"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeengine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeprocess"
 	orchestrator "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/quotaadvice"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/rtk"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/schedulewatch"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/selfupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
-	coreupdate "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/update"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/updateprogress"
 )
 
@@ -1133,133 +1124,11 @@ func status(ctx context.Context, cfg *config.Config, client *orchestrator.Client
 // maintenance is the cron tick (force=false) and `cgx update` (force=true):
 // wrapper self-update, native CLI convergence, shell alias, observed-version
 // report and content sync. A failed sync does not suppress the version report.
-func maintenance(ctx context.Context, cfg *config.Config, client *orchestrator.Client, force bool, stdout, stderr io.Writer, concurrent ...bool) (retErr error) {
-	_ = native.Prune() // Keep the just-published previous prefix until the next tick.
-	path, _ := native.FindCLI()
-	before := ""
-	if path != "" {
-		before, _ = native.ProbeVersion(ctx, path)
-	}
-	check, err := client.CronCheck(ctx, orchestrator.CronCheckRequest{Engine: "grok", ClientVersion: before, WrapperVersion: Version})
-	if err != nil {
-		return err
-	}
-	// A scheduled tick leaves binaries to the communicator updater while agents
-	// run; an explicit update (force) always applies.
-	if !force && path != "" && agentquiet.DeferScheduledUpdates(cfg.Orchestrator.CommunicatorUpdateProtocol) {
-		check.Action, check.Wrapper = "disable", nil
-	}
-	if check.Action != "disable" && check.Wrapper != nil && check.Wrapper.Action == "update" {
-		if os.Getenv(wrapperRestartedEnv) == "1" {
-			return fmt.Errorf("wrapper update loop detected for target %s", check.Wrapper.TargetVersion)
-		}
-		if check.Wrapper.URL == "" || check.Wrapper.SHA256 == "" || check.Wrapper.TargetVersion == "" {
-			return errors.New("wrapper update requested but metadata incomplete")
-		}
-		if semverVersion.MatchString(Version) && !codex.SemverGT(check.Wrapper.TargetVersion, Version) {
-			warn(client, "skipping wrapper downgrade to "+check.Wrapper.TargetVersion+" from "+Version, nil)
-		} else if installed, err := selfupdate.Install(ctx, cfg, selfupdate.Offer{Version: check.Wrapper.TargetVersion, SHA256: check.Wrapper.SHA256}, Version, client.Logger); !force && errors.As(err, new(*coreupdate.RefusedError)) {
-			// The installed version keeps maintaining the host. The refusal
-			// still fails the tick, so it stays visible.
-			warn(client, "wrapper update refused", err)
-			defer func() { retErr = errors.Join(err, retErr) }()
-		} else if err != nil {
-			return err
-		} else {
-			// Re-run the same command on the new binary so it also converges the
-			// native CLI; the marker stops a server that keeps offering a binary
-			// which does not report the offered version.
-			engine, args := "grok", []string{"cron", "run"}
-			if force {
-				args = []string{"update"}
-			}
-			if len(concurrent) > 0 && concurrent[0] {
-				args = append(args, "--allow-concurrent-sync")
-			}
-			return syscall.Exec(installed, layout.ReexecArgv(installed, engine, args), append(os.Environ(), wrapperRestartedEnv+"=1"))
-		}
-	}
-	version := before
-	cliUpdated := false
-	override := strings.TrimSpace(os.Getenv("CGX_GROK_BIN")) != ""
-	if path == "" && (check.Action == "disable" || override) {
-		return errors.New("Grok native CLI missing; no installation authorized")
-	}
-	var target string
-	if !override {
-		target, err = nativeengine.MaintenanceTarget(check, before, native.CoerceVersionToMinimum)
-		if err != nil {
-			return err
-		}
-	}
-	if target != "" && (before != target || libcselect.EngineEnabled("grok")) {
-		installCtx := ctx
-		if force {
-			installCtx = libcselect.Force(ctx)
-		}
-		path, err = native.Install(installCtx, target)
-		if err != nil {
-			return err
-		}
-		version, err = native.ProbeVersion(ctx, path)
-		if err != nil {
-			return err
-		}
-		cliUpdated = version != before
-	}
-	if err := native.EnsureShellAliases(); err != nil {
-		warn(client, "shell alias", err)
-	}
-	var reportErr error
-	reported := false
-	for attempt := 1; attempt <= 2; attempt++ {
-		if reportErr = client.CronReport(ctx, orchestrator.CronReportRequest{Engine: "grok", ClientVersion: version, WrapperVersion: Version}); reportErr == nil {
-			reported = true
-			break
-		}
-		if attempt < 2 {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(2 * time.Second):
-			}
-		}
-	}
-	// Publish the observed installed CLI before requesting version-gated config.
-	// Preserve sync and report failures independently so a later tick can retry.
-	syncErr := syncManaged(ctx, cfg, client, concurrent...)
-	if errors.Is(syncErr, ipc.ErrHeld) {
-		syncErr = errors.New("managed sync paused by an active session; retry when it finishes or use --allow-concurrent-sync")
-	}
-	if !hostcron.IsCoordinated() {
-		if err := hostcron.Install(ctx, cfg); err != nil {
-			syncErr = errors.Join(syncErr, err)
-		}
-	}
-	label := "cron"
-	if force {
-		label = "update"
-	}
-	switch {
-	case cliUpdated && before != "":
-		fmt.Fprintf(stdout, "%s: grok updated %s -> %s (wrapper %s, reported=%t)\n", label, before, version, Version, reported)
-	case cliUpdated:
-		fmt.Fprintf(stdout, "%s: grok installed %s (wrapper %s, reported=%t)\n", label, version, Version, reported)
-	default:
-		fmt.Fprintf(stdout, "%s: Grok version unchanged (wrapper %s, grok %s, no updates, reported=%t)\n", label, Version, version, reported)
-	}
-	if syncErr != nil {
-		syncErr = operatorerror.InStep("Configuration sync", syncErr)
-	}
-	if reportErr != nil {
-		reportErr = fmt.Errorf("/cron/report failed after retry: %w", reportErr)
-	}
-	return errors.Join(syncErr, reportErr)
+func maintenance(ctx context.Context, cfg *config.Config, client *orchestrator.Client, force bool, stdout, stderr io.Writer, concurrent ...bool) error {
+	return accessonly.Maintenance(ctx, core, cfg, client, force, stdout, stderr, concurrent...)
 }
 
 const wrapperRestartedEnv = "CGX_WRAPPER_RESTARTED"
-
-var semverVersion = regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+`)
 
 func loginConflictMetadata(raw []byte) (int64, int64) {
 	var doc map[string]any

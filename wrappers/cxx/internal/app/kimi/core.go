@@ -2,6 +2,9 @@ package kimi
 
 import (
 	"context"
+	"fmt"
+	orchestrator "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
+	"io"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/accessonly"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
@@ -44,6 +47,34 @@ func (engineCore) TryAcquireMaintenance(home string) (*ipc.Lock, error) {
 }
 func (engineCore) RemoveInstalledCopies(ctx context.Context) error {
 	return native.RemoveInstalledCopies(ctx)
+}
+
+func (engineCore) WrapperVersion() string    { return Version }
+func (engineCore) RestartedEnv() string      { return wrapperRestartedEnv }
+func (engineCore) BinaryEnv() string         { return "CKX_KIMI_BIN" }
+func (engineCore) Prune() error              { return native.Prune() }
+func (engineCore) FindCLI() (string, error)  { return native.FindCLI() }
+func (engineCore) EnsureShellAliases() error { return native.EnsureShellAliases() }
+func (engineCore) ProbeVersion(ctx context.Context, path string) (string, error) {
+	return native.ProbeVersion(ctx, path)
+}
+func (engineCore) CoerceVersionToMinimum(version string) string {
+	return native.CoerceVersionToMinimum(version)
+}
+func (engineCore) SyncManaged(ctx context.Context, cfg *config.Config, client *orchestrator.Client, concurrent ...bool) error {
+	return syncManaged(ctx, cfg, client, concurrent...)
+}
+
+func (engineCore) InstallWanted(before, target string) bool { return before != target }
+func (engineCore) Install(ctx context.Context, target string, _ bool) (string, error) {
+	return native.Install(ctx, target)
+}
+
+// SyncFailure prints the failure and returns it unchanged (Grok instead names
+// the step in the error; the two differ by history, not by design).
+func (engineCore) SyncFailure(step string, err error, stderr io.Writer) error {
+	fmt.Fprintln(stderr, "ckx "+step+": managed content sync failed:", err)
+	return err
 }
 
 func fromShared(o accessonly.Options) options {
