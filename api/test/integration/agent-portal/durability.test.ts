@@ -190,6 +190,69 @@ describe.skipIf(!handle)('agent portal durability against a real database', { ti
     });
   });
 
+  // A plain chat message sent while the agent's question is open answers it
+  // (feedback c9185295, operator decision: option 2). Surfaces that only know
+  // the messages route (companion, other clients) then close the question too.
+  describe('free text while a question is open', () => {
+    const ask = async (world: World, mode: string, promptId = randomUUID()) => {
+      await world.service.addAgentEvent(world.sessionId, world.bridgeToken, { clientEventId: randomUUID(), type: 'waiting_input', source: 'engine',
+        payload: { question: 'How wide is the shelf?', prompt_id: promptId, answer_mode: mode, choices: mode === 'text' ? [] : [{ label: 'Skip', value: 'skip' }] } });
+      return promptId;
+    };
+    const prompt = async (id: string) => (await db.select().from(agentPrompts).where(eq(agentPrompts.id, id)))[0]!;
+    const send = (world: World, content: string, clientMessageId = randomUUID()) =>
+      world.service.enqueueMessage(world.actor, { sessionId: world.sessionId, clientMessageId, content });
+
+    it.each(['text', 'both'])('answers the one open %s question and keeps the original message', async mode => {
+      const world = await makeWorld();
+      const promptId = await ask(world, mode);
+      const clientMessageId = randomUUID();
+      const sent = await send(world, '82 cm', clientMessageId);
+      expect(sent).toMatchObject({ kind: 'answer', prompt_id: promptId, client_message_id: clientMessageId });
+      expect(await prompt(promptId)).toMatchObject({ status: 'answered', answerMessageId: sent.message_id, answeredByUserId: world.userId });
+      expect((await agentOf(world)).pending_prompt).toBeNull();
+      const events = (await world.service.listEvents(world.sessionId, 0, 250)).events.filter(e => e.type === 'user_message');
+      expect(events).toHaveLength(1);
+      expect(events[0]!.payload).toMatchObject({ message_id: sent.message_id, prompt_id: promptId, text: '82 cm' });
+      // A retry through the messages route returns the same answer, not a conflict.
+      expect((await send(world, '82 cm', clientMessageId)).message_id).toBe(sent.message_id);
+      const claimed = await world.service.claimMessage(world.sessionId, world.bridgeToken, randomUUID());
+      expect(claimed).toMatchObject({ message_id: sent.message_id, kind: 'answer', prompt_id: promptId, content: '82 cm' });
+    });
+
+    it('leaves a buttons-only question to its buttons', async () => {
+      const world = await makeWorld();
+      const promptId = await ask(world, 'buttons');
+      expect(await send(world, 'what does skip mean?')).toMatchObject({ kind: 'message', prompt_id: null });
+      expect(await prompt(promptId)).toMatchObject({ status: 'open', answerMessageId: null });
+    });
+
+    // A new question expires the previous one, so the newest is the one open.
+    it('answers only the newest question once an older one was replaced', async () => {
+      const world = await makeWorld();
+      const first = await ask(world, 'both');
+      const second = await ask(world, 'both');
+      const sent = await send(world, '82 cm');
+      expect(sent).toMatchObject({ kind: 'answer', prompt_id: second });
+      expect(await prompt(first)).toMatchObject({ status: 'expired', answerMessageId: null });
+    });
+
+    it('reopens the question when that message is withdrawn before delivery', async () => {
+      const world = await makeWorld();
+      const promptId = await ask(world, 'both');
+      const sent = await send(world, '82 cm');
+      const withdrawn = await world.service.cancelMessage(world.actor, { sessionId: world.sessionId, messageId: String(sent.message_id) });
+      expect(withdrawn).toMatchObject({ status: 'canceled', already_canceled: false });
+      expect(await prompt(promptId)).toMatchObject({ status: 'open', answerMessageId: null, answeredAt: null });
+      expect((await agentOf(world)).pending_prompt).toMatchObject({ id: promptId });
+    });
+
+    it('keeps a message a message without an open question', async () => {
+      const world = await makeWorld();
+      expect(await send(world, 'carry on')).toMatchObject({ kind: 'message', prompt_id: null });
+    });
+  });
+
   async function openPromptAndAnswer(world: World): Promise<{ promptId: string; messageId: string }> {
     const promptId = randomUUID();
     await world.service.addAgentEvent(

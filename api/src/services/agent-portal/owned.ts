@@ -206,6 +206,26 @@ function assertMessageHoldable(session: Readonly<StateRow<'agentSessions'>>): vo
   const state = receiverState(session.receiver);
   if (!state || state.failure || state.portal_closed) throw notReady();
 }
+/**
+ * The question a plain operator message answers: the session's one open,
+ * unexpired question that takes free text. A buttons-only question keeps its
+ * buttons, and a message with a choice value or no text is never mapped
+ * (operator decision 2026-12-13, feedback c9185295).
+ */
+function freeTextPrompt(
+  snapshot: OwnerStateSnapshot,
+  sessionId: string,
+  text: string,
+  metadata: ChatMetadata,
+  now: string,
+): Readonly<StateRow<'agentPrompts'>> | undefined {
+  if (!text || metadata.choice_value !== undefined) return undefined;
+  const open = snapshot
+    .table('agentPrompts')
+    .by('sessionId', sessionId)
+    .filter((p) => p.status === 'open' && (!p.expiresAt || p.expiresAt > now));
+  return open.length === 1 && validAnswer(open[0]!.answerMode ?? 'both', [], text) ? open[0] : undefined;
+}
 function releaseAnswer(
   ctx: OwnerMutationContext,
   row: Readonly<StateRow<'agentMessages'>>,
@@ -857,10 +877,11 @@ export class OwnedPortal {
           )
           .limit(1);
         if (old) {
+          // A plain message stored as the answer to the open question replays as that answer.
+          const answered = kind === 'message' && !input.promptId && old.kind === 'answer' && old.promptId !== null;
           if (
             old.adminUserId !== user.id ||
-            old.kind !== kind ||
-            old.promptId !== (input.promptId ?? null) ||
+            (!answered && (old.kind !== kind || old.promptId !== (input.promptId ?? null))) ||
             decrypt(old.contentEnc, this.keyring) !== text ||
             JSON.stringify(this.decode(old.metadataEnc, {})) !== JSON.stringify(metadata)
           )
@@ -884,6 +905,16 @@ export class OwnedPortal {
           }
         } else owning(() => instance(this.runtime, ctx.snapshot, session));
         let answerPrompt: Readonly<StateRow<'agentPrompts'>> | undefined;
+        let rowKind = kind,
+          promptId = input.promptId ?? null;
+        if (kind === 'message') {
+          // The message stays as written and is delivered as the question's answer.
+          answerPrompt = freeTextPrompt(ctx.snapshot, session.id, text, metadata, now);
+          if (answerPrompt) {
+            rowKind = 'answer';
+            promptId = answerPrompt.id;
+          }
+        }
         if (kind === 'answer') {
           const prompt = ctx.snapshot.table('agentPrompts').get(input.promptId!);
           if (!prompt || prompt.sessionId !== input.sessionId)
@@ -925,8 +956,8 @@ export class OwnedPortal {
           sessionId: input.sessionId,
           portalUserId: null,
           adminUserId: user.id,
-          kind,
-          promptId: input.promptId ?? null,
+          kind: rowKind,
+          promptId,
           clientMessageId: clientId,
           contentEnc: encrypt(text, this.keyring),
           metadataEnc: this.encode(metadata),
@@ -972,7 +1003,7 @@ export class OwnedPortal {
             ? { message_id: id, summary: text, author: user.displayName, delivery_status: 'queued' }
             : {
                 message_id: id,
-                ...(kind === 'answer' ? { prompt_id: input.promptId } : {}),
+                ...(promptId ? { prompt_id: promptId } : {}),
                 text,
                 ...metadata,
                 author: user.displayName,
@@ -1065,7 +1096,7 @@ export class OwnedPortal {
       stageUndeliveredNotice(ctx, row, now, this.keyring, 'expired');
     }
   }
-  /** Operator withdrawal of a message nobody has been offered yet. */
+  /** Operator withdrawal of a message or answer nobody has been offered yet. */
   async cancelMessage(admin: PortalActor, input: { sessionId: string; messageId: string }) {
     const messageId = normalizeUuid(input.messageId, 'message_id');
     const find = (s: OwnerStateSnapshot) => {
@@ -1091,7 +1122,7 @@ export class OwnedPortal {
           user = actor(ctx.snapshot, admin),
           now = nowIso();
         if (row.status === 'canceled') return null;
-        if (row.status !== 'queued' || row.kind !== 'message')
+        if (row.status !== 'queued' || !TRACKED_KINDS.includes(row.kind))
           throw new ConflictError('Message can no longer be canceled', 'agent_message_not_cancelable', {
             status: row.status,
             kind: row.kind,
@@ -1104,6 +1135,8 @@ export class OwnedPortal {
           terminalReason: 'withdrawn',
           updatedAt: now,
         });
+        // A withdrawn answer (also a message that answered the open question) reopens it.
+        releaseAnswer(ctx, row, now);
         stagePortalEvent(ctx, {
           sessionId: row.sessionId,
           clientEventId: `portal:message-cancel:${row.messageId}`,

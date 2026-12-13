@@ -133,6 +133,20 @@ test("an open supervision notice offers Mark resolved, which posts the resolve r
   await expect(new AxeBuilder({ page }).include("#client-detail").analyze().then((r) => r.violations.filter((v) => ["serious", "critical"].includes(v.impact ?? "")))).resolves.toEqual([]);
 });
 
+test("a message that answered the agent's question quotes it and jumps to it", async ({ page }) => {
+  const state = await fixtures(page);
+  const question = { cursor: ++cursor, session_id: ID, type: "waiting_input", source: "engine", payload: { prompt_id: "q-1", prompt_version: 1, question: "How wide is the shelf?", answer_mode: "both" }, created_at: ago(30_000) };
+  const answer = own("82 cm", "m8", delivery("queued"));
+  answer.payload = { ...answer.payload, prompt_id: "q-1" } as typeof answer.payload;
+  state.events = [question, answer];
+  await open(page);
+  const message = page.getByRole("article").filter({ hasText: "82 cm" });
+  const quote = message.getByRole("button", { name: /Answer to the question/ });
+  await expect(quote).toContainText("How wide is the shelf?");
+  await quote.click();
+  await expect(page.locator(`#session-event-${question.cursor}`)).toBeFocused();
+});
+
 test("withdraw sends the cancel route; a refusal stays beside the message", async ({ page }) => {
   const state = await fixtures(page);
   state.events = [own("Wrong instruction", "m7", delivery("queued"))];

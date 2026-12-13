@@ -19,7 +19,7 @@
     session,
     onreply,
     onresolve,
-    agentName, replyName, replyText, onjump,
+    agentName, replyName, replyText, onjump, questionText, onquestion,
   }: {
     event: EventRow;
     role: "you" | "agent";
@@ -34,6 +34,8 @@
     /** "Mark resolved" on a notice that is still open; absent once resolved or without manage rights. */
     onresolve?: () => Promise<void>;
     agentName: string; replyName?: string; replyText?: string; onjump?: () => void;
+    /** The question an own message answered (its `prompt_id`), when that question is loaded. */
+    questionText?: string; onquestion?: () => void;
   } = $props();
 
   let resolving = $state(false);
@@ -53,7 +55,8 @@
 </script>
 
 <MessageFrame important={event.payload.important === true || !!event.payload.severity} id={`session-event-${event.cursor}`} name={role === "you" ? "You" : agentName} createdAt={event.created_at} operator={role === "you"}>
-  {#if event.payload.reply_to}<ReplyQuote name={replyName} text={replyText} onjump={onjump} />{/if}
+  {#if event.payload.reply_to}<ReplyQuote name={replyName} text={replyText} onjump={onjump} />
+  {:else if role === "you" && typeof event.payload.prompt_id === "string"}<ReplyQuote label="Answer to the question" missing="Answer to an earlier question · Load earlier history to see it." text={questionText} onjump={onquestion} />{/if}
   <MessageContent text={eventText(event)} markdown={role === "agent"} />
   {#if session && Array.isArray(event.payload.attachments)}<AttachmentList {session} ids={event.payload.attachments as string[]} />{/if}
   {#snippet actions()}

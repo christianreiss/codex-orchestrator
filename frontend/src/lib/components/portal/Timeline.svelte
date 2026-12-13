@@ -50,6 +50,13 @@
     portal.setScroller(scrollToBottom);
   });
 
+  /** Bring a quoted original (a replied message or an answered question) into view and focus it. */
+  function jumpTo(cursor: number) {
+    const node = document.getElementById(`session-event-${cursor}`);
+    node?.scrollIntoView({ block: "center" });
+    node?.focus({ preventScroll: true });
+  }
+
   function onScroll() {
     if (!scroller) return;
     portal.setAtBottom(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < ATTENTION_BOTTOM_GAP);
@@ -88,6 +95,7 @@
         <LifecycleRule event={item.event} />
       {:else if item.role === "you" || item.role === "agent"}
         {@const original = portal.timeline.find(e => e.cursor === item.event.payload.reply_to)}
+        {@const question = item.role === "you" && typeof item.event.payload.prompt_id === "string" ? portal.timeline.find(e => e.type === "waiting_input" && e.payload.prompt_id === item.event.payload.prompt_id) : undefined}
         {@const messageId = typeof item.event.payload.message_id === "string" ? item.event.payload.message_id : null}
         {@const noticeId = item.event.type === "attention" && typeof item.event.payload.notice_id === "string" && openNotices.has(item.event.payload.notice_id) ? item.event.payload.notice_id : null}
         <MessageBubble
@@ -103,11 +111,9 @@
           agentName={agentName(agent)}
           replyName={original?.type === "user_message" ? "You" : agent.launch_name || "Agent"}
           replyText={original ? eventText(original) : undefined}
-          onjump={original ? () => {
-            const node = document.getElementById(`session-event-${original.cursor}`);
-            node?.scrollIntoView({ block: "center" });
-            node?.focus({ preventScroll: true });
-          } : undefined}
+          onjump={original ? () => jumpTo(original.cursor) : undefined}
+          questionText={question ? eventText(question) : undefined}
+          onquestion={question ? () => jumpTo(question.cursor) : undefined}
         />
       {:else}
         <StatusLine event={item.event} />
