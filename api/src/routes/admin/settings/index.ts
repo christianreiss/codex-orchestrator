@@ -43,6 +43,7 @@ import { ModelDefaultsService } from '../../../services/model-defaults.js';
 import { assertFleetEngineEnabledForAdmin } from '../../../services/engine-switch.js';
 import { ValidationError } from '../../../http/errors.js';
 import { ok } from '../../../http/reply.js';
+import { engineMessage } from '../parse.js';
 import { nowIso } from '../../../util/timestamp.js';
 import { ENGINE_LABELS, ENGINES, isEngine, parseEngine, type Engine } from '../../../util/engine.js';
 import {
@@ -135,7 +136,7 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
 
 function requireEngine(value: unknown): Engine {
   if (!isEngine(value)) {
-    throw new ValidationError('engine must be one of: codex, claude', { param: 'engine' });
+    throw new ValidationError(engineMessage(), { param: 'engine' });
   }
   return value;
 }

@@ -77,3 +77,13 @@ describe('settings routes reject a wrong type with a 422 naming the field', () =
     await app.close();
   });
 });
+
+describe('engine-valued paths', () => {
+  it('names every engine when the engine of a model policy is wrong', async () => {
+    const app = await buildApp();
+    const res = await app.inject({ method: 'GET', url: '/admin/model-policy/gemini' });
+    expect(res.statusCode).toBe(422);
+    expect(JSON.parse(res.payload).message).toBe('engine must be "codex", "claude", "grok" or "kimi"');
+    await app.close();
+  });
+});

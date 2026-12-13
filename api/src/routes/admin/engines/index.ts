@@ -16,6 +16,7 @@ import type { FastifyInstance } from 'fastify';
 import type { RouteContext } from '../../index.js';
 import { ValidationError } from '../../../http/errors.js';
 import { ok } from '../../../http/reply.js';
+import { engineMessage } from '../parse.js';
 import { ENGINE_LABELS, ENGINES, isEngine } from '../../../util/engine.js';
 import { listEngineStates, readFleetEngineState, setFleetEngineEnabled } from '../../../services/engine-switch.js';
 import {
@@ -43,7 +44,7 @@ export async function registerAdminEngineRoutes(app: FastifyInstance, ctx: Route
     const { engine } = req.params as { engine?: string };
     const normalized = typeof engine === 'string' ? engine.trim().toLowerCase() : '';
     if (!isEngine(normalized)) {
-      throw new ValidationError('engine must be "codex", "claude", "grok" or "kimi"', { param: 'engine' });
+      throw new ValidationError(engineMessage(), { param: 'engine' });
     }
     const body = (req.body ?? {}) as { enabled?: unknown };
     if (typeof body.enabled !== 'boolean') {
@@ -60,7 +61,7 @@ export async function registerAdminEngineRoutes(app: FastifyInstance, ctx: Route
     const { engine } = req.params as { engine?: string };
     const normalized = typeof engine === 'string' ? engine.trim().toLowerCase() : '';
     if (!isEngine(normalized)) {
-      throw new ValidationError('engine must be "codex", "claude", "grok" or "kimi"', { param: 'engine' });
+      throw new ValidationError(engineMessage(), { param: 'engine' });
     }
     return normalized;
   };

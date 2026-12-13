@@ -64,6 +64,7 @@ import { createRunnerValidationService } from '../../../services/runner-validati
 import { ClaudeArtifactsService } from '../../../services/claude-artifacts.js';
 import { normalizeKind } from '../../../services/claude-frontmatter.js';
 import { adminSpaHtmlPreHandler } from '../pages/static.js';
+import { plainEngineChoices } from '../parse.js';
 
 const AGENTS_BACKUP_LIMIT_KEY = 'agents_backup_limit';
 
@@ -168,7 +169,7 @@ export async function registerAdminConfigRoutes(app: FastifyInstance, ctx: Route
       }
       const engine = req.query.engine ?? ENGINE_CODEX;
       if (!isEngine(engine)) {
-        throw new ValidationError('engine must be codex, claude, grok, or kimi', { param: 'engine' });
+        throw new ValidationError(`engine must be ${plainEngineChoices()}`, { param: 'engine' });
       }
       const host = await loadAdminAgentPreviewHost(db, hostId);
       if (!host) throw new NotFoundError('Host not found');
@@ -214,7 +215,7 @@ export async function registerAdminConfigRoutes(app: FastifyInstance, ctx: Route
       }
       const engine = body.engine ?? ENGINE_CODEX;
       if (!isEngine(engine)) {
-        throw new ValidationError('engine must be codex, claude, grok, or kimi', { param: 'engine' });
+        throw new ValidationError(`engine must be ${plainEngineChoices()}`, { param: 'engine' });
       }
       const host = await loadAdminAgentPreviewHost(db, hostId);
       if (!host) throw new NotFoundError('Host not found');
