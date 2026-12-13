@@ -100,6 +100,18 @@ class ConnectionStore(private val prefs: KeyValueStore, private val cipher: Secr
 
     @Synchronized fun clearPendingRevoke() { prefs.edit { remove(PENDING_REVOKE_KEY) } }
 
+    /**
+     * Marks the stored pairing and the pending revoke, where [where] holds, as trusting user-installed authorities
+     * ([LegacyUserCaTrust]). A value that does not open is left untouched for [load] to quarantine.
+     */
+    @Synchronized fun grantUserCaTrust(where: (Connection) -> Boolean) {
+        val open = { key: String -> prefs.getString(key)?.let { encoded ->
+            runCatching { AppJson.decodeFromString(Connection.serializer(), String(cipher.open(Base64.getDecoder().decode(encoded)), Charsets.UTF_8)) }.getOrNull()
+        } }
+        open(VALUE_KEY)?.takeIf { !it.trustUserCa && it.server.isNotBlank() && where(it) }?.let { save(it.copy(trustUserCa = true)) }
+        open(PENDING_REVOKE_KEY)?.takeIf { !it.trustUserCa && where(it) }?.let { savePendingRevoke(it.copy(trustUserCa = true)) }
+    }
+
     /** Sign-out: removes the pairing and everything else in this file, except a quarantined value and a pending revoke. */
     @Synchronized fun clear() {
         val kept = listOf(QUARANTINE_KEY, QUARANTINE_REASON_KEY, PENDING_REVOKE_KEY).associateWith { prefs.getString(it) }

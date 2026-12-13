@@ -8,6 +8,7 @@ import io.uggs.orchestrator.core.network.UserCaTrust
 import io.uggs.orchestrator.core.store.Connection
 import io.uggs.orchestrator.core.store.ConnectionStore
 import io.uggs.orchestrator.core.store.KeystoreCipher
+import io.uggs.orchestrator.core.store.LegacyUserCaTrust
 import io.uggs.orchestrator.core.store.PrefsStore
 import io.uggs.orchestrator.core.store.SecretCipher
 import io.uggs.orchestrator.core.store.SessionFiles
@@ -104,11 +105,13 @@ class AppGraph(
     val sessionEnd: StateFlow<SessionEnd?> = endState.asStateFlow()
 
     /**
-     * Opens the stored pairing, if any. A pairing that cannot be decrypted is quarantined (never wiped) and the
-     * app shows pairing again. A sign-out revoke that did not get through is sent again. (The 0.x transcript
-     * caches are deleted by the session's transcript repository.)
+     * Opens the stored pairing, if any, after the one-time [LegacyUserCaTrust] upgrade. A pairing that cannot be
+     * decrypted is quarantined (never wiped) and the app shows pairing again. A sign-out revoke that did not get
+     * through is sent again. (The 0.x transcript caches are deleted by the session's transcript repository.)
      */
     @Synchronized fun restore(): StoredConnection {
+        // Before anything reads the pairing: one that the old configuration let trust installed authorities keeps that.
+        runCatching { LegacyUserCaTrust.migrate(connectionStore, flags) }
         scope.launch { withTimeoutOrNull(REVOKE_TIMEOUT_MS) { revoker.revokePending() } }
         val stored = connectionStore.load()
         if (stored is StoredConnection.Quarantined) endState.value = SessionEnd.Unreadable

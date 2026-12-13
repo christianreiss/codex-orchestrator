@@ -288,8 +288,12 @@ private authority, or `--tls selfsigned`), Confirm explains that and offers "Tru
 this device". Only after the user taps it does the pairing connect again with the authorities installed in the
 device's user store counted as trusted for that server, and the pairing keeps that choice
 (`trust_user_ca` in the sealed connection). Nothing else trusts user-installed authorities, and the choice is
-never taken silently. A pairing made before this release has no such choice: if its server needs a private
-authority, sign out and pair again, confirming it.
+never taken silently.
+
+Earlier releases trusted user-installed authorities for two fixed host names in the network security config.
+On the first start after the update, a pairing (and a queued sign-out revoke) to exactly one of those hosts
+keeps that trust as its stored choice; the app keeps the two names only as SHA-256 digests. This runs once
+per installation, also when nothing is paired, so a pairing made later always needs the confirmation.
 
 ## Notifications
 
