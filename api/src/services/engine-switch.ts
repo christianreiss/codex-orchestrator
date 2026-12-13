@@ -23,6 +23,7 @@ import { wsPublisher } from '../ws/publisher.js';
 import { nowIso } from '../util/timestamp.js';
 import { ENGINE_LABELS, ENGINES, type Engine } from '../util/engine.js';
 import { isTruthyFlagValue } from './settings.js';
+import { ENGINE_DISABLED_FLAGS, engineDisabled } from './engine-switch/flags.js';
 import { fleetEngineConflictError, fleetEngineDisabledError, hostEnginesList, type FleetEngineState } from './host-engine-policy.js';
 
 export {
@@ -32,11 +33,7 @@ export {
   type FleetEngineState,
 } from './host-engine-policy.js';
 
-export const ENGINE_DISABLED_FLAGS: Readonly<Record<Engine, string>> = Object.freeze({
-  codex: 'codex_engine_disabled',
-  claude: 'claude_engine_disabled',
-  grok: 'grok_engine_disabled', kimi: 'kimi_engine_disabled',
-});
+export { ENGINE_DISABLED_FLAGS, engineDisabled };
 
 export const ENGINE_STATE_AUDIT_ACTION = 'admin.engine.state';
 
@@ -45,7 +42,7 @@ export async function readFleetEngineState(db: Pick<Database, 'select'>): Promis
   owner.assertOwner();
   const state = owner.state.snapshot();
   return Object.freeze(
-    Object.fromEntries(ENGINES.map((engine) => [engine, !isTruthyFlagValue(state.setting(ENGINE_DISABLED_FLAGS[engine]))])),
+    Object.fromEntries(ENGINES.map((engine) => [engine, !engineDisabled(state, engine)])),
   ) as FleetEngineState;
 }
 

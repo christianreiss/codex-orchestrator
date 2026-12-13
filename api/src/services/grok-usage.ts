@@ -5,6 +5,7 @@ import type { Database } from '../db/client.js';
 import { grokUsageSnapshots } from '../db/schema.js';
 import { isRfc3339 } from '../util/timestamp.js';
 import { readFleetEngineState } from './engine-switch.js';
+import { engineDisabled } from './engine-switch/flags.js';
 import { selectGrokCredential, GROK_AUTH_TARGET } from './grok-auth.js';
 import type { createGrokAuthOwner } from './grok-auth-owner.js';
 import { wsPublisher } from '../ws/publisher.js';
@@ -285,7 +286,7 @@ export class GrokUsageService {
           account.engine !== 'grok' ||
           account.state !== 'enabled' ||
           account.mergedIntoAccountId ||
-          ['1', 'true', 'yes', 'on'].includes(context.snapshot.setting('grok_engine_disabled') ?? '')
+          engineDisabled(context.snapshot, 'grok')
         )
           return null;
         const old = context.snapshot.table('grokUsageSnapshots').get(accountId);

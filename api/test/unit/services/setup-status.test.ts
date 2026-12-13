@@ -184,6 +184,17 @@ describe('SetupStatusService', () => {
     expect(pick(await service(installation(config('codex'))).status())).toBe(true);
   });
 
+  it('leaves an engine switched off with a padded value out of the runner check', async () => {
+    const row = (name: string, version: string) => ({ name, version, updatedAt: '2026-09-23T00:00:00Z' });
+    const memory = installation({ versions: [row('runner_state', 'ok'), row('grok_engine_disabled', 'TRUE ')] });
+    const status = await service(memory, {
+      AUTH_RUNNER_URL: 'http://runner.invalid',
+      AUTH_RUNNER_SHARED_SECRET: 'fixture',
+      DEFAULT_HOST_ENGINES: 'codex,grok',
+    }).status();
+    expect(status.checks.find((check) => check.id === 'runner')?.ok).toBe(true);
+  });
+
   // The process ends with its owner, so there is no degraded answer: nothing may call the last known state ready.
   it('reports nothing once the owner is lost', async () => {
     const memory = installation();

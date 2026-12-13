@@ -13,15 +13,14 @@ import { mutateOwnerState } from '../state/runtime.js';
 import { ownerPresence } from '../presence.js';
 import type { OwnerStateSnapshot } from '../state/store.js';
 import { ConflictError, NotFoundError, ServiceUnavailableError } from '../../http/errors.js';
-import { accountScore, quotaWindowScore } from '../../services/account-selection.js';
-import { accountPolicyKey, encodeLeaseModes, parseStoredPolicy, selectForLaunch, softPreference, withDrains, type AcquireOptions } from '../../services/account-policy.js';
-import { accountDrainKey, effectiveReserve, ownedDrains, parseDrain } from '../../services/account-drain/store.js';
-import { DEFAULT_QUOTA_POLICY, quotaPolicySchema } from '../../services/quota-policy.js';
-import { ownedQuotaExhaustion } from '../../services/quota-exhaustion.js';
-import { grokPoolWindow } from '../../services/grok-usage.js';
+import { encodeLeaseModes, type AcquireOptions } from '../../services/account-policy.js';
 import type { Engine } from '../../util/engine.js';
 import type { Json } from '../commands.js';
-import { accountProof, accountUsable, proofInput, type Proof } from '../../services/account-proof.js';
+import { isLiveLease, leaseExpired, PROVIDER_LEASE_TTL_MS } from './provider-lease-rules.js';
+import { ownedAccount, pickLaunchAccount, projectPool } from './provider-pool.js';
+
+export { isLiveLease, leaseExpired, PROVIDER_LEASE_TTL_MS };
+export { ownedAccount, ownedAccountProof, ownedAccountUsable, ownedPoolPosition, ownedRefreshRow, ownedRefreshState } from './provider-pool.js';
 
 /**
  * The binding generation of a scope without a live lease. A scope's rows are
@@ -144,43 +143,6 @@ export async function reapAbandonedProviders(
   return removed;
 }
 
-export function ownedAccount(s: OwnerStateSnapshot, id: number, engine?: Engine) {
-  const seen = new Set<number>();
-  while (!seen.has(id)) {
-    seen.add(id);
-    const row = s.accounts.get(id);
-    if (!row || (engine && row.engine !== engine)) return undefined;
-    if (!row.mergedIntoAccountId) return row;
-    engine = row.engine as Engine;
-    id = row.mergedIntoAccountId;
-  }
-  throw new ConflictError('Invalid account merge reference', 'account_merge_cycle');
-}
-type OwnedAccountRow = NonNullable<ReturnType<typeof ownedAccount>>;
-
-/** The Grok/Kimi central refresh state of an account (null for Claude and Codex, or none recorded). */
-export function ownedRefreshState(s: OwnerStateSnapshot, account: Pick<OwnedAccountRow, 'id' | 'engine'>): string | null {
-  if (account.engine === 'grok') return s.table('grokAuthRefreshState').get(account.id)?.state ?? null;
-  if (account.engine === 'kimi') return s.table('kimiAuthRefreshState').get(account.id)?.state ?? null;
-  return null;
-}
-
-/** Whether an account's login is proven right now (services/account-proof.ts), from the owner snapshot. */
-export function ownedAccountProof(s: OwnerStateSnapshot, account: OwnedAccountRow, now: number = Date.now()): Proof {
-  const payload = account.payloadId ? s.table('authPayloads').get(account.payloadId) : undefined;
-  return accountProof(proofInput(account.state, payload, ownedRefreshState(s, account)), now);
-}
-
-/** Enabled, verified head, no `login_required`: may carry on and take launches (`accountUsable`). */
-export function ownedAccountUsable(s: OwnerStateSnapshot, account: OwnedAccountRow): boolean {
-  if (!account.payloadId) return false;
-  return accountUsable({
-    state: account.state,
-    verificationState: s.table('authPayloads').get(account.payloadId)?.verificationState ?? null,
-    refreshState: ownedRefreshState(s, account),
-  });
-}
-
 export function ownedProviderSession(owner: OwnerRuntime, hostId: number, engine: Engine, id: string) {
   owner.assertOwner();
   const row = owner.state.snapshot().table('providerAccountSessions').get(id);
@@ -188,82 +150,10 @@ export function ownedProviderSession(owner: OwnerRuntime, hostId: number, engine
     !row ||
     row.hostId !== hostId ||
     row.engine !== engine ||
-    (row.ownershipMode !== 'connection' && Date.parse(row.expiresAt) <= Date.now())
+    leaseExpired(row)
   )
     throw new NotFoundError('Account session not found');
   return row;
-}
-function unlimited(s: OwnerStateSnapshot, engine: Engine, id: number) {
-  const raw = s.setting(`quota_policy_account_${id}`) || s.setting(`quota_policy_${engine}`);
-  try {
-    return raw ? quotaPolicySchema.parse(JSON.parse(raw)).unlimited : DEFAULT_QUOTA_POLICY.unlimited;
-  } catch {
-    return false;
-  }
-}
-/**
- * Quota position of an account for selection: the score (`accountScore`, the
- * quota reserve included, as `poolPosition`), the weekly window as scored
- * (drains) and the weekly reset the policy may race. Exported for the
- * agreement test with `poolPosition` and the SQL acquire.
- */
-export function ownedPoolPosition(s: OwnerStateSnapshot, engine: Engine, id: number): { score: number | null; weekly: number | null; weeklyResetsAt: string | null; reserve: number; fiveHour: boolean } {
-  // An active overdrive drain suspends the reserve (`effectiveReserve`).
-  const reserve = effectiveReserve(s.accounts.get(id)?.reservePercent, parseDrain(s.setting(accountDrainKey(id)), id));
-  // Unlimited quota never expires, so it has no reset to race.
-  if (unlimited(s, engine, id)) return { score: 0, weekly: null, weeklyResetsAt: null, reserve, fiveHour: false };
-  const now = Date.now();
-  // The provider refused a turn on this account with its usage limit: a new
-  // launch goes elsewhere while any other account has room.
-  const exhausted = !!ownedQuotaExhaustion(s, id, now);
-  let values: Array<number | null>;
-  let weeklyResetsAt: string | null;
-  // Grok has one window; it counts as weekly (drains) only for a weekly period.
-  let grokWeekly: number | null | undefined;
-  // A 5-hour window on record in the newest reading (`rankDeadline`); Grok has none.
-  let fiveHour = false;
-  if (engine === 'grok') {
-    // The billing window is the long window (operator decision 6), as in `poolPosition`.
-    const r = s.table('grokUsageSnapshots').get(id);
-    const billing = grokPoolWindow(
-      r?.usedPercent == null ? null : { used_percent: r.usedPercent, period: r.periodType === 'weekly' || r.periodType === 'monthly' ? r.periodType : null, resets_at: r.periodResetsAt },
-      now,
-    );
-    values = [billing.score];
-    grokWeekly = billing.weekly;
-    weeklyResetsAt = billing.weekly_resets_at;
-  } else if (engine === 'kimi') {
-    const r = s.table('kimiUsageSnapshots').get(id);
-    values = r?.errorCode ? [] : [quotaWindowScore(r?.fiveHourUsedPercent ?? null, r?.fiveHourResetsAt ?? null, now), quotaWindowScore(r?.weeklyUsedPercent ?? null, r?.weeklyResetsAt ?? null, now)];
-    fiveHour = !r?.errorCode && r?.fiveHourUsedPercent != null;
-    weeklyResetsAt = r?.errorCode ? null : (r?.weeklyResetsAt ?? null);
-  } else if (engine === 'claude') {
-    const r = [...s.table('claudeUsageSnapshots').by('accountId', id)].sort((a, b) => b.id - a.id)[0];
-    values = [
-      quotaWindowScore(r?.fiveHourUsedPercent ?? null, r?.fiveHourResetsAt ?? null, now),
-      quotaWindowScore(r?.sevenDayUsedPercent ?? null, r?.sevenDayResetsAt ?? null, now),
-    ];
-    weeklyResetsAt = r?.sevenDayResetsAt ?? null;
-    fiveHour = r?.fiveHourUsedPercent != null;
-  } else {
-    const r = [...s.table('chatgptUsageSnapshots').by('accountId', id)]
-      .filter((r) => r.status === 'ok')
-      .sort((a, b) => b.id - a.id)[0];
-    const windows = [
-      { used: r?.primaryUsedPercent, reset: r?.primaryResetAt, limit: r?.primaryLimitSeconds },
-      { used: r?.secondaryUsedPercent, reset: r?.secondaryResetAt, limit: r?.secondaryLimitSeconds },
-    ];
-    const short = windows.find((w) => w.used != null && (w.limit ?? 0) < 604800);
-    const weekly = windows.find((w) => w.used != null && (w.limit ?? 0) >= 604800);
-    values = [
-      quotaWindowScore(short?.used ?? null, short?.reset ?? null, now),
-      quotaWindowScore(weekly?.used ?? null, weekly?.reset ?? null, now),
-    ];
-    weeklyResetsAt = weekly?.reset ?? null;
-    fiveHour = !!short;
-  }
-  const { score } = accountScore({ windows: values, unlimited: false, full: exhausted, reserve });
-  return { score, weekly: grokWeekly !== undefined ? grokWeekly : (values[1] ?? null), weeklyResetsAt, reserve, fiveHour };
 }
 export async function acquireOwnedProvider(
   owner: OwnerRuntime,
@@ -285,14 +175,13 @@ export async function acquireOwnedProvider(
       const sessions = s
         .table('providerAccountSessions')
         .all()
-        .filter((r) => r.ownershipMode === 'connection' || r.expiresAt > now);
+        .filter((r) => isLiveLease(r, now));
       const prior = s.table('providerAccountSessions').get(sessionId);
       if (prior && (prior.hostId !== hostId || prior.engine !== engine || prior.scopeId !== scopeId))
         throw new ConflictError('Session ID already in use');
       const previous = sessions.find((r) => r.id === sessionId);
       const pinned =
         previous ?? sessions.find((r) => r.hostId === hostId && r.engine === engine && r.scopeId === scopeId);
-      const accounts = s.accounts.by('engine', engine);
       let account = pinned ? ownedAccount(s, pinned.accountId, engine) : undefined;
       if (account?.state === 'removed') throw new ConflictError('Account has been removed');
       // Set when no usable account of the pool is proven (runner down, idle
@@ -300,46 +189,9 @@ export async function acquireOwnedProvider(
       // the caller outside this re-runnable prepare.
       let proofFallback = false;
       if (!account) {
-        const nowMs = Date.now();
-        // A launch retried after its first pick failed (`exclude`, routes/auth) never gets that account again.
-        const excluded = new Set(options.exclude ?? []);
-        const usable = accounts.filter((a) => ownedAccountUsable(s, a) && !excluded.has(a.id));
-        const proven = new Set(usable.filter((a) => ownedAccountProof(s, a, nowMs).proven).map((a) => a.id));
-        const candidates = usable.map((a) => ({
-          id: a.id,
-          ...ownedPoolPosition(s, engine, a.id),
-          active: sessions.filter((r) => r.accountId === a.id).length,
-          lastSelectedAt: a.lastSelectedAt,
-        }));
-        // A pool only refuses a launch when every account is blocked by its
-        // emulated budget; blocked accounts are skipped while others remain.
-        const admitted = candidates.filter((a) => {
-          try {
-            assertEmulationAdmission(s, engine, a.id);
-            return true;
-          } catch {
-            return false;
-          }
-        });
-        const drains = ownedDrains(s, engine);
-        const policy = withDrains(parseStoredPolicy(s.setting(accountPolicyKey(engine))), drains, (id) =>
-          effectiveReserve(s.accounts.get(id)?.reservePercent, drains.find((d) => d.account_id === id)),
-        );
-        // A soft preference (`prefer_account_id`, an account chosen for the
-        // next launch) wins when that account can take the launch at all;
-        // otherwise the policy chooses as if nothing had been asked.
-        const admissible = admitted.length ? admitted : candidates;
-        // Launch selection prefers proven accounts (docs/interface-api.md →
-        // Account switch safety); with none proven it keeps the stored rule.
-        const provenPool = admissible.filter((a) => proven.has(a.id));
-        const pool = provenPool.length ? provenPool : admissible;
-        proofFallback = preferred === undefined && !provenPool.length && admissible.length > 0;
-        const soft = options.prefer === undefined ? undefined : (ownedAccount(s, options.prefer, engine)?.id ?? options.prefer);
-        const selected =
-          preferred === undefined
-            ? (soft !== undefined ? softPreference(policy, pool, soft, threshold) : undefined) ?? selectForLaunch(policy, pool, threshold, Date.now())
-            : candidates.find((a) => a.id === (ownedAccount(s, preferred, engine)?.id ?? preferred));
-        account = accounts.find((a) => a.id === selected?.id);
+        const pick = pickLaunchAccount(s, projectPool(s, engine), { threshold, preferred, prefer: options.prefer, exclude: options.exclude });
+        proofFallback = pick.proofFallback;
+        account = pick.account;
       }
       if (!account)
         throw new ServiceUnavailableError('No verified provider account available', 'account_unavailable');
@@ -347,7 +199,7 @@ export async function acquireOwnedProvider(
       // A previously timed grant is never silently upgraded by a connection.
       // A new acquire after expiration is an ordinary new durable grant.
       const mode = previous?.ownershipMode ?? ownershipMode;
-      const expiresAt = previous?.expiresAt ?? new Date(Date.now() + 300000).toISOString();
+      const expiresAt = previous?.expiresAt ?? new Date(Date.now() + PROVIDER_LEASE_TTL_MS).toISOString();
       // A lease joining a live scope inherits its binding generation and any
       // pending switch; a new scope starts at a generation above any it had.
       const scope = previous ?? pinned;
@@ -434,7 +286,7 @@ export async function drainOwnedProviders(owner: OwnerRuntime) {
     s
       .table('providerAccountSessions')
       .all()
-      .some((r) => r.ownershipMode !== 'connection' && Date.parse(r.expiresAt) <= Date.now()) ||
+      .some((r) => leaseExpired(r)) ||
     s.accounts
       .all()
       .some(
@@ -449,7 +301,7 @@ export async function drainOwnedProviders(owner: OwnerRuntime) {
       const expired = s
         .table('providerAccountSessions')
         .all()
-        .filter((r) => r.ownershipMode !== 'connection' && Date.parse(r.expiresAt) <= Date.now());
+        .filter((r) => leaseExpired(r));
       const ids = new Set(expired.map((r) => r.id));
       for (const row of expired) draft.remove('providerAccountSessions', row.id);
       if (expired.length)

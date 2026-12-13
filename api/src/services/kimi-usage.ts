@@ -5,6 +5,7 @@ import type { Database } from '../db/client.js';
 import { kimiUsageSnapshots } from '../db/schema.js';
 import { isRfc3339 } from '../util/timestamp.js';
 import { readFleetEngineState } from './engine-switch.js';
+import { engineDisabled } from './engine-switch/flags.js';
 import { selectKimiCredential } from './kimi-auth.js';
 import type { createKimiAuthOwner } from './kimi-auth-owner.js';
 import { wsPublisher } from '../ws/publisher.js';
@@ -243,7 +244,7 @@ export class KimiUsageService {
           account.engine !== 'kimi' ||
           account.state !== 'enabled' ||
           account.mergedIntoAccountId ||
-          ['1', 'true', 'yes', 'on'].includes(context.snapshot.setting('kimi_engine_disabled') ?? '')
+          engineDisabled(context.snapshot, 'kimi')
         )
           return null;
         const old = context.snapshot.table('kimiUsageSnapshots').get(accountId);

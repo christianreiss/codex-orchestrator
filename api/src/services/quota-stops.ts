@@ -6,6 +6,7 @@ import { ConflictError, NotFoundError } from '../http/errors.js';
 import type { Keyring } from '../security/keyring.js';
 import { encrypt } from '../security/secret-box.js';
 import { mutateOwnerState, ownerRuntimeFor, requireOwnerRuntime, type OwnerMutationContext } from '../control-plane/state/runtime.js';
+import { isLiveLease } from '../control-plane/streams/provider-lease-rules.js';
 import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import type { StateRow } from '../control-plane/state/catalog.js';
 import { stageDelete, stageUpdate } from '../control-plane/state/rows.js';
@@ -430,7 +431,7 @@ function load(state: Tables, id: string): QuotaStop {
  */
 function soleScope(state: OwnerStateSnapshot, stop: QuotaStop, now: number): string | null {
   const live = (row: { hostId: number; engine: string; accountId: number; ownershipMode: string | null; expiresAt: string }) =>
-    row.hostId === stop.hostId && row.engine === stop.engine && row.accountId === stop.accountId && (row.ownershipMode === 'connection' || Date.parse(row.expiresAt) > now);
+    row.hostId === stop.hostId && row.engine === stop.engine && row.accountId === stop.accountId && isLiveLease(row, now);
   const leaseId = state.table('agentSessions').get(stop.sessionId)?.providerSessionId;
   const lease = leaseId ? state.table('providerAccountSessions').get(leaseId) : undefined;
   if (lease && live(lease)) return lease.scopeId;

@@ -1,5 +1,7 @@
 import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import type { OwnerWorkObligation } from './owner-worker.js';
+import type { Engine } from '../util/engine.js';
+import { engineDisabled } from '../services/engine-switch/flags.js';
 import { GROK_USAGE_INTERVAL_MS } from '../services/grok-usage.js';
 import { KIMI_USAGE_INTERVAL_MS } from '../services/kimi-usage.js';
 import { RESET_READ_GRACE_MS } from '../services/account-selection.js';
@@ -9,8 +11,7 @@ import { FEEDBACK_CONFIG_KEY, FEEDBACK_MODE_KEY } from '../services/feedback/con
 import type { BuildIdentity } from '../services/feedback/build-identity.js';
 import { sha256Hex } from '../security/hash.js';
 
-const enabled = (snapshot: OwnerStateSnapshot, engine: string) =>
-  !['1', 'true', 'yes', 'on'].includes(snapshot.setting(`${engine}_engine_disabled`)?.toLowerCase() ?? '');
+const enabled = (snapshot: OwnerStateSnapshot, engine: Engine) => !engineDisabled(snapshot, engine);
 const stamp = (value: string | null | undefined) => (value ? Date.parse(value) : NaN);
 export function grokUsageObligations(snapshot: OwnerStateSnapshot): OwnerWorkObligation[] {
   if (!enabled(snapshot, 'grok')) return [];

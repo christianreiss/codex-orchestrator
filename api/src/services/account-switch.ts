@@ -6,7 +6,8 @@ import type { Keyring } from '../security/keyring.js';
 import { nowIso } from '../util/timestamp.js';
 import type { Engine } from '../util/engine.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
-import { ownedAccount, ownedAccountUsable } from '../control-plane/streams/provider-leases.js';
+import { isLiveLease, ownedAccount, ownedAccountUsable } from '../control-plane/streams/provider-leases.js';
+import { pickLaunchAccount, projectPool } from '../control-plane/streams/provider-pool.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
 import { appendAuditLog, persistAuditLog } from './audit-log.js';
 import { wsPublisher } from '../ws/publisher.js';
@@ -155,7 +156,7 @@ export interface PoolAccount {
 export const SWITCH_PLAN_TRUST_MS = 24 * 3_600_000;
 
 /** A listed plan's name while it is recent enough for a target rule; one failed poll does not discard it. */
-function trustedPlan(plan: { name: string | null; observed_at: string | null } | null | undefined, now: number): string | null {
+export function trustedPlan(plan: { name: string | null; observed_at: string | null } | null | undefined, now: number): string | null {
   const at = plan?.observed_at ? Date.parse(plan.observed_at) : NaN;
   return plan?.name && Number.isFinite(at) && now - at <= SWITCH_PLAN_TRUST_MS ? plan.name : null;
 }
@@ -381,7 +382,6 @@ function agentRowFilter(leases: readonly Lease[], scopeId: string, from: number 
   };
 }
 
-const liveLease = (row: Lease, now: string) => row.ownershipMode === 'connection' || row.expiresAt > now;
 const generationOf = (row: Pick<Lease, 'bindingGeneration'>) => row.bindingGeneration ?? 1;
 
 /** Identifies one switch request: asking again for the same account is another request. */
@@ -445,7 +445,6 @@ export class AccountSwitchService {
   }
 
   private async leases(filter: { hostId?: number; engine: Engine; scopeId?: string }): Promise<Lease[]> {
-    const now = nowIso();
     const owner = ownerRuntimeFor(this.db);
     owner.assertOwner();
     return owner.state
@@ -457,7 +456,7 @@ export class AccountSwitchService {
           r.engine === filter.engine &&
           (filter.hostId === undefined || r.hostId === filter.hostId) &&
           (filter.scopeId === undefined || r.scopeId === filter.scopeId) &&
-          liveLease(r, now),
+          isLiveLease(r),
       );
   }
 
@@ -600,9 +599,8 @@ export class AccountSwitchService {
   async restateModes(input: { hostId: number; engine: Engine; sessionId: string; switchModes: unknown }): Promise<{ session_id: string; switch_modes: SwitchMode[]; scope_switch_modes: SwitchMode[]; withdrawn: boolean }> {
     const { hostId, engine, sessionId } = input;
     const stored = encodeSwitchModes(input.switchModes);
-    const now = nowIso();
     const check = (row: Lease | undefined) => {
-      if (!row || row.hostId !== hostId || row.engine !== engine || !liveLease(row, now)) throw new NotFoundError('Account session not found');
+      if (!row || row.hostId !== hostId || row.engine !== engine || !isLiveLease(row)) throw new NotFoundError('Account session not found');
       return row;
     };
     const owner = ownerRuntimeFor(this.db);
@@ -679,7 +677,7 @@ export class AccountSwitchService {
     const accountId = (await this.accounts.canonicalId(input.accountId, engine)) ?? input.accountId;
     const now = nowIso();
     const check = (row: Lease | undefined) => {
-      if (!row || row.hostId !== hostId || row.engine !== engine || !liveLease(row, now)) throw new NotFoundError('Account session not found');
+      if (!row || row.hostId !== hostId || row.engine !== engine || !isLiveLease(row)) throw new NotFoundError('Account session not found');
       const bound = generationOf(row);
       if (generation > bound || (generation === bound && row.accountId !== accountId))
         throw new ConflictError('The reported binding is not this session\'s', 'account_switch_stale', { binding_generation: bound, account_id: row.accountId });
@@ -832,7 +830,7 @@ export class AccountSwitchService {
         const rows = snapshot
           .table('providerAccountSessions')
           .all()
-          .filter((r) => r.hostId === hostId && r.engine === engine && r.scopeId === scopeId && liveLease(r, now));
+          .filter((r) => r.hostId === hostId && r.engine === engine && r.scopeId === scopeId && isLiveLease(r));
         matches(rows);
         for (const row of rows) draft.upsert('providerAccountSessions', { ...row, ...changes });
         write(async (tx) => {
@@ -1231,7 +1229,7 @@ export class AccountSwitchService {
       payload: { hostId, engine, scopeId, sessionId, target, generation, pauseRound: input.pauseRound ?? null, repair: input.audit === null } as never,
       prepare(command) {
         const { snapshot, draft, write } = command;
-        const all = snapshot.table('providerAccountSessions').all().filter((r) => r.hostId === hostId && r.engine === engine && liveLease(r, now));
+        const all = snapshot.table('providerAccountSessions').all().filter((r) => r.hostId === hostId && r.engine === engine && isLiveLease(r));
         const rows = all.filter((r) => r.scopeId === scopeId);
         const { replayed, session } = decide(rows, () => {
           const account = ownedAccount(snapshot, target, engine);
@@ -1457,9 +1455,11 @@ export class AccountSwitchService {
       live ?? (await readLiveSwitch(this.db, engine)),
       planned,
     );
-    const blocked = new Set(pool.filter((a) => a.emulation_blocked).map((a) => a.id));
-    const admitted = launchCandidates.filter((c) => !blocked.has(c.id));
-    const launch = selectForLaunch(policy, admitted.length ? admitted : launchCandidates, limitPercent, Date.now());
+    // The account a launch would really get: the launch pick itself (`acquireOwnedProvider`).
+    const owner = ownerRuntimeFor(this.db);
+    owner.assertOwner();
+    const snapshot = owner.state.snapshot();
+    const launch = pickLaunchAccount(snapshot, projectPool(snapshot, engine, now), { threshold: limitPercent }).account;
     const ceiling = policyCeiling(policy, limitPercent);
     const views = drainViews(await readStoredDrains(this.db, engine), (id) => pool.find((a) => a.id === id), (id) => accountCeiling(policy, id, ceiling), now);
     const withDrain = pool.map((a) => ({ ...a, drain: (views.get(a.id) as DrainView | undefined) ?? null }));

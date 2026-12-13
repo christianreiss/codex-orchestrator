@@ -1,5 +1,6 @@
 import { providerAccountSessions } from '../../db/schema.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
+import { isLiveLease } from '../../control-plane/streams/provider-lease-rules.js';
 import { ProviderAccountsService } from '../provider-accounts.js';
 import { withAccountDrains, withPoolPositions } from '../../routes/admin/accounts/drain.js';
 import { readFleetEngineState } from '../engine-switch.js';
@@ -48,7 +49,7 @@ async function fleetRows(ctx: RouteContext, now: string) {
   const owner = ownerRuntimeFor(ctx.db);
   owner.assertOwner();
   const state = owner.state.snapshot();
-  const leases = state.table('providerAccountSessions').all().filter((r) => r.ownershipMode === 'connection' || r.expiresAt > now);
+  const leases = state.table('providerAccountSessions').all().filter((r) => isLiveLease(r, now));
   const fqdns = new Map<number, string>();
   for (const id of new Set(leases.map((r) => r.hostId))) {
     const host = state.table('hosts').get(id);

@@ -14,14 +14,13 @@ import {
 } from './account-policy.js';
 import { readGrokUsage } from './grok-usage.js';
 import { quotaWindowScore, reservedScore } from './account-selection.js';
-import { effectiveReserve, readStoredDrains } from './account-drain/store.js';
-import { poolPosition } from './account-switch.js';
+import { poolPosition, trustedPlan } from './account-switch.js';
 import { quotaAttemptGate, quotaRecoveryAllowed, quotaResumeGate, quotaSnapshot, type QuotaRecovery } from './quota-observation.js';
 import { readQuotaExhaustion, type QuotaExhaustion } from './quota-exhaustion.js';
 import type { QuotaPolicy } from './quota-policy.js';
 import { readQuotaLimits } from './quota-limits.js';
-import { accountProof, proofInput } from './account-proof.js';
-import { ownedRefreshState } from '../control-plane/streams/provider-leases.js';
+import { isLiveLease, ownedRefreshState } from '../control-plane/streams/provider-leases.js';
+import { projectPool } from '../control-plane/streams/provider-pool.js';
 import { AUTH_SWITCH_WINDOW } from './watchdog-lifecycle.js';
 
 /**
@@ -78,14 +77,16 @@ export async function poolQuotaState(db: PersistenceTransaction, engine: Engine,
   const state = owner.state.snapshot();
   const rows = state.accounts.by('engine', engine);
   const policy = await readAccountPolicy(db, engine);
-  const drains = await readStoredDrains(db, engine);
+  // Usable, proven and the reserve as the launch pick sees them; the score below is the recovery's own (`quotaSnapshot`).
+  const members = new Map(projectPool(state, engine, now).members.map((m) => [m.account.id, m]));
   const limit = (await readQuotaLimits(db)).limitPercent;
   const ceiling = policyCeiling(policy, limit);
   const accounts: PoolQuotaAccount[] = [];
   for (const row of [...rows].sort((a, b) => a.id - b.id)) {
     if (row.state === 'removed' || row.mergedIntoAccountId) continue;
     const snapshot = await quotaSnapshot(db, row.id, engine, now);
-    if (!snapshot) continue;
+    const member = members.get(row.id);
+    if (!snapshot || !member) continue;
     const payload = !row.payloadId
       ? undefined
       : state.table('authPayloads').get(row.payloadId);
@@ -96,6 +97,8 @@ export async function poolQuotaState(db: PersistenceTransaction, engine: Engine,
     const exhausted = snapshot.unlimited ? null : await readQuotaExhaustion(db, row.id, now);
     const position = poolPosition(
       {
+        // Grok scores its billing window whatever its period (`grokPoolWindow`), as the launch pick and the policy do.
+        engine,
         state: row.state,
         verification_state: verification ?? 'pending',
         usage: {
@@ -103,13 +106,14 @@ export async function poolQuotaState(db: PersistenceTransaction, engine: Engine,
           short_resets_at: window('short')?.resets_at ?? null,
           weekly_used_percent: window('long')?.used_percent ?? null,
           weekly_resets_at: window('long')?.resets_at ?? null,
+          ...(engine === 'grok' ? { current_window: (await readGrokUsage(db, row.id)).current_window } : {}),
         },
         quota_policy: { unlimited: snapshot.unlimited },
         quota_snapshot: snapshot,
         quota_exhausted: exhausted,
         refresh_state: refresh,
-        // An active overdrive drain suspends the reserve.
-        reserve_percent: effectiveReserve(row.reservePercent, drains.find((d) => d.account_id === row.id)),
+        // An active overdrive drain suspends the reserve (`effectiveReserve`).
+        reserve_percent: member.position.reserve,
       },
       now,
     );
@@ -125,8 +129,8 @@ export async function poolQuotaState(db: PersistenceTransaction, engine: Engine,
     accounts.push({
       id: row.id,
       label: row.label,
-      usable: position.usable,
-      proven: position.usable && accountProof(proofInput(row.state, payload, refresh), now).proven,
+      usable: member.usable,
+      proven: member.proven,
       score: position.score,
       used: position.used,
       reserve_percent: position.reserve_percent,
@@ -162,8 +166,6 @@ export interface ContinueScope {
 }
 
 type Lease = typeof providerAccountSessions.$inferSelect;
-const liveLease = (row: Lease, now: string) => row.ownershipMode === 'connection' || row.expiresAt > now;
-
 /** The live lease of a session and the live leases of its scope (none: unknown lease). Snapshot or SQL reads only. */
 export async function continueLeases(db: PersistenceTransaction, engine: Engine, scope: ContinueScope): Promise<{ lease: Lease; scope: Lease[]; host: Lease[] } | null> {
   if (!scope.leaseId) return null;
@@ -171,16 +173,13 @@ export async function continueLeases(db: PersistenceTransaction, engine: Engine,
   const owner = ownerRuntimeFor(db);
   owner.assertOwner();
   const rows = owner.state.snapshot().table('providerAccountSessions').all().filter((r) => r.hostId === scope.hostId && r.engine === engine);
-  const live = rows.filter((r) => liveLease(r as Lease, now)) as Lease[];
+  const live = rows.filter((r) => isLiveLease(r as Lease, now)) as Lease[];
   const lease = live.find((r) => r.id === scope.leaseId);
   return lease ? { lease, scope: live.filter((r) => r.scopeId === lease.scopeId), host: live } : null;
 }
 
 /** Why a running scope has no account a switch would really move it to. */
 export type ScopeMoveBlock = 'live_switch_off' | 'no_scope' | 'scope_cannot_switch' | 'restart_not_urgent' | 'no_eligible_target';
-
-/** A Grok plan reading keeps deciding the target rule this long (as `SWITCH_PLAN_TRUST_MS` in account-switch.ts). */
-const PLAN_TRUST_MS = 24 * 3_600_000;
 
 /**
  * The accounts a running scope could REALLY be moved to now, by the rules the
@@ -216,9 +215,7 @@ export async function scopeMoveTargets(
     const now = Date.now();
     const plans = await Promise.all(
       [input.fromAccountId, ...targets.map((a) => a.id)].map(async (id) => {
-        const plan = engine === 'grok' ? (await readGrokUsage(db, id)).plan : null;
-        const at = plan?.observed_at ? Date.parse(plan.observed_at) : NaN;
-        return { id, plan: plan?.name && Number.isFinite(at) && now - at <= PLAN_TRUST_MS ? plan.name : null };
+        return { id, plan: trustedPlan(engine === 'grok' ? (await readGrokUsage(db, id)).plan : null, now) };
       }),
     );
     targets = targets.filter((a) => rule({ engine, from: input.fromAccountId, to: a.id, modes, pool: plans }));
