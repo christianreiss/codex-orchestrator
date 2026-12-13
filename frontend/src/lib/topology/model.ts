@@ -132,6 +132,9 @@ export function ageLabel(seconds: number | null): string {
   return `${Math.round(minutes / 60)} h ago`;
 }
 
+/** A canvas label cut to `max` characters, ending in an ellipsis when cut. */
+export const truncate = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
 /** A node on the canvas: live, or lingering after it left. */
 export interface GraphItem<T extends AnyNode = AnyNode> {
   node: T;
