@@ -2,7 +2,7 @@
   "id": "sess-liliana",
   "engine": "claude",
   "host": "build01",
-  "fqdn": "build01.uggs.io",
+  "fqdn": "build01.example.org",
   "host_id": 7,
   "username": "chris",
   "cwd": "/home/chris/src/codex-orchestrator",

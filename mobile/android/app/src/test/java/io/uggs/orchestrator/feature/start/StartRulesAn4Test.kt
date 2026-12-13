@@ -65,10 +65,10 @@ class StartRulesAn4Test {
     }
 
     @Test fun aLinkResolvesTheHostByIdThenByName() {
-        val hosts = listOf(Host(id = 7, fqdn = "web01.uggs.io"), Host(id = 12, fqdn = "build02.uggs.io", shortName = "build02"))
+        val hosts = listOf(Host(id = 7, fqdn = "web01.example.org"), Host(id = 12, fqdn = "build02.example.org", shortName = "build02"))
         assertEquals(7L, resolveStartHost(hosts, "7")?.hostId)
         assertEquals(12L, resolveStartHost(hosts, "BUILD02")?.hostId)
-        assertEquals(7L, resolveStartHost(hosts, "web01.uggs.io")?.hostId)
+        assertEquals(7L, resolveStartHost(hosts, "web01.example.org")?.hostId)
         assertEquals(7L, resolveStartHost(hosts, "web01")?.hostId)
         assertNull(resolveStartHost(hosts, "nope"))
         assertNull(resolveStartHost(hosts, null))

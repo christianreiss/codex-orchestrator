@@ -41,6 +41,11 @@ class DtoDecodeTest {
         assertTrue(me.canAll(Capability.PORTAL_READ, Capability.MESSAGING_CONTENT))
     }
 
+    @Test fun theDictationAddressIsOptionalAndOnlyTheServerNamesIt() {
+        assertNull(decode("GET /me", "me.json", Me.serializer()).dictationUrl)
+        assertEquals("https://voice.example.org", AppJson.decodeFromString(Me.serializer(), """{"dictation_url":"https://voice.example.org"}""").dictationUrl)
+    }
+
     @Test fun anOldMeWithoutEnvelopeOrFlagsMeansNotSupported() {
         val me = decode("GET /me", "me-0.10.json", Me.serializer())
         assertFalse(me.supported)

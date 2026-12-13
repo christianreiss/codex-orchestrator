@@ -186,7 +186,7 @@ internal fun AttachSheet(onDismiss: () -> Unit, media: ComposerMedia) {
     }
 }
 
-// ---- Decision bar (§1.4) ----
+// ---- Decision bar ----
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -194,7 +194,7 @@ internal fun DecisionBar(decision: DecisionUi, vm: ConversationViewModel, answer
     val haptics = rememberHaptics()
     var expanded by rememberSaveable(decision.promptId) { mutableStateOf(false) }
     var overflow by remember(decision.promptId) { mutableStateOf(false) }
-    // "Needs you" (§1.7 status.attention): the one surface that holds the agent stands apart from own bubbles.
+    // "Needs you": the one surface that holds the agent stands apart from own bubbles.
     val tone = StatusTone.Attention.colors()
     // The bar takes at most 40 % of what the keyboard leaves and scrolls inside, so a long question never pushes the composer away.
     val density = LocalDensity.current
@@ -253,7 +253,7 @@ internal fun DecisionBar(decision: DecisionUi, vm: ConversationViewModel, answer
     }
 }
 
-// ---- Composer (§1.4) ----
+// ---- Composer ----
 
 @Composable
 internal fun Composer(ui: ConversationUi, vm: ConversationViewModel, media: ComposerMedia, focus: FocusRequester, onAttach: () -> Unit, modifier: Modifier = Modifier) {
@@ -315,7 +315,8 @@ internal fun Composer(ui: ConversationUi, vm: ConversationViewModel, media: Comp
                         disabledIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
                     ),
                 )
-                val showMic = composer.text.isBlank() && composer.uploads.isEmpty() && composer.block == null && !composer.answering
+                val showMic = composer.text.isBlank() && composer.uploads.isEmpty() && composer.block == null && !composer.answering &&
+                    composer.dictation.availability != DictationAvailability.NotConfigured
                 if (showMic) MicButton(composer.dictation, media, vm)
                 else FilledIconButton(::send, Modifier.size(Size.TouchMin).testTag("composer-send"), enabled = composer.canSend) {
                     Icon(AppIcons.Sending, stringResource(R.string.chat_send))
@@ -433,7 +434,7 @@ private fun MicButton(dictation: DictationUi, media: ComposerMedia, vm: Conversa
     }
 }
 
-/** Replaces the field while recording: timer, level, Cancel, "Stop & insert" (§1.5). */
+/** Replaces the field while recording: timer, level, Cancel, "Stop & insert". */
 @Composable
 private fun RecordingBar(dictation: DictationUi, vm: ConversationViewModel) {
     var elapsed by remember { mutableLongStateOf(0L) }
@@ -470,7 +471,7 @@ private fun RecordingBar(dictation: DictationUi, vm: ConversationViewModel) {
     }
 }
 
-/** "To: Everyone ▾": who a room message asks (§1.4); amber with a warning when nobody asked is online. */
+/** "To: Everyone ▾": who a room message asks; amber with a warning when nobody asked is online. */
 @Composable
 private fun RecipientsChip(recipients: RoomRecipients, ui: ConversationUi, vm: ConversationViewModel, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
@@ -498,7 +499,7 @@ private fun RecipientsChip(recipients: RoomRecipients, ui: ConversationUi, vm: C
         ) {
             Row(Modifier.padding(horizontal = Space.s3, vertical = Space.s2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
                 // The warning has its own line with glyph and words under the chip; inside the chip (a third of the
-                // row, PLAN §1.4) the glyph cost the name its last letters ("An: Kir…", AN7 R1-43).
+                // row) the glyph cost the name its last letters ("An: Kir…", AN7 R1-43).
                 Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Icon(AppIcons.ArrowDown, null, Modifier.size(Size.IconSmall))
             }

@@ -49,7 +49,7 @@ internal class HostsFleet(private val server: CompanionTestServer) {
     /** web01's (host 7) own window. */
     @Volatile var window = true
     @Volatile var windowUntilInMs = 50 * 60_000L
-    @Volatile var domainAllow: String? = "*.uggs.io"
+    @Volatile var domainAllow: String? = "*.example.org"
     @Volatile var fleetWindow = false
     val agents = CopyOnWriteArrayList<JSONObject>()
     /** Overrides for the change routes (null: the default success). */
@@ -89,11 +89,11 @@ internal class HostsFleet(private val server: CompanionTestServer) {
 
     fun approvals(): String = JSONObject().apply {
         put("requests", JSONArray().apply {
-            if (request) put(JSONObject().put("id", 42).put("host_id", 11).put("fqdn", "edge.uggs.io").put("request_ip", "192.0.2.42").put("live", true)
+            if (request) put(JSONObject().put("id", 42).put("host_id", 11).put("fqdn", "edge.example.org").put("request_ip", "192.0.2.42").put("live", true)
                 .put("engine", "claude").put("requested_at", iso(90_000)).put("expires_at", iso(-requestExpiresInMs)).put("status", "pending"))
         })
         put("active_windows", JSONArray().apply {
-            if (window) put(JSONObject().put("host_id", 7).put("fqdn", "web01.uggs.io").put("enabled_until", iso(-windowUntilInMs)).put("domain_allow", domainAllow ?: JSONObject.NULL))
+            if (window) put(JSONObject().put("host_id", 7).put("fqdn", "web01.example.org").put("enabled_until", iso(-windowUntilInMs)).put("domain_allow", domainAllow ?: JSONObject.NULL))
         })
         put("fleet_window", JSONObject(fleetWindowJson()))
         put("default_duration_minutes", 480)
@@ -118,7 +118,7 @@ internal fun ComposeTestRule.showInHosts(tag: String) {
 }
 
 /**
- * Hosts (PLAN §1.4, §4.2 AN4): fleet health with the hosts without a daemon, open access with End and
+ * Hosts (AN4): fleet health with the hosts without a daemon, open access with End and
  * Extend, the fleet window behind a confirmation, offline and failure states. Carries the 0.x host-window
  * cases of CompanionUiTest under their names; runs on the tablet and, via capture.sh, in phone windows.
  */
@@ -173,7 +173,7 @@ class HostsUiTest {
     }
 
     @Test fun hostDetailShowsCapacityAgentsAndActions() {
-        fleet.agents += InboxFleet.agentJson("host-agent", "Carolina", "Deploy check", "web01.uggs.io", "/srv/www", "Watching the rollout.").put("host_id", 7)
+        fleet.agents += InboxFleet.agentJson("host-agent", "Carolina", "Deploy check", "web01.example.org", "/srv/www", "Watching the rollout.").put("host_id", 7)
             .put("daemon_session", true)
         openHosts()
         compose.showInHosts("host:7")
@@ -189,7 +189,7 @@ class HostsUiTest {
     }
 
     @Test fun failedStopStaysAtItsAgent() {
-        fleet.agents += InboxFleet.agentJson("host-agent", "Carolina", "Deploy check", "web01.uggs.io", "/srv/www", "Watching the rollout.").put("host_id", 7)
+        fleet.agents += InboxFleet.agentJson("host-agent", "Carolina", "Deploy check", "web01.example.org", "/srv/www", "Watching the rollout.").put("host_id", 7)
             .put("daemon_session", true).put("remote_status", "running")
         server.respond("POST", "/daemon-sessions/host-agent/stop") { CompanionTestServer.error(500, "internal") }
         openHosts()
@@ -211,7 +211,7 @@ class HostsUiTest {
     @Test fun activeHostWindowShowsDomainHintAndCloses() {
         openHosts()
         compose.showInHosts("window:7")
-        compose.onNodeWithText(context.getString(R.string.hosts_window_domain, "*.uggs.io")).assertExists()
+        compose.onNodeWithText(context.getString(R.string.hosts_window_domain, "*.example.org")).assertExists()
         compose.screenshot("hosts-open-access")
         compose.onNodeWithTag("end-window:7").performClick()
         compose.waitGone("window:7")

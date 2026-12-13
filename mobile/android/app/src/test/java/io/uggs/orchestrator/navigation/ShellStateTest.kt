@@ -10,7 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** The shell phase and the link banner (PLAN §1.3 #36, §1.4 status banner, §2.3 revoke rule). */
+/** The shell phase and the link banner (status banner, revoke rule). */
 class ShellStateTest {
     private val me = Me(capabilities = listOf(Capability.PORTAL_READ, Capability.ADMIN_READ), companionApi = 2)
 
@@ -49,7 +49,7 @@ class ShellStateTest {
     }
 
     @Test fun theServerIsShownByItsHostName() {
-        assertEquals("codex-auth.uggs.io", serverHost("https://codex-auth.uggs.io"))
+        assertEquals("orchestrator.example.org", serverHost("https://orchestrator.example.org"))
         assertEquals("fleet.example", serverHost("https://fleet.example:8443/"))
     }
 }

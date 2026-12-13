@@ -25,6 +25,8 @@
     <string name="pair_error_expired">This code expired or was used. Create a new one in the console.</string>
     <string name="pair_error_offline">Can\'t reach %1$s. Check the connection and try again.</string>
     <string name="pair_error_untrusted">The connection to %1$s is not secure (certificate not trusted).</string>
+    <string name="pair_trust_body">If your administrator installed a private certificate authority on this device, you can let the app trust it for %1$s only. Anyone who can install such a certificate on this device could then read this app\'s traffic with that server. Trust it only if you know where it comes from.</string>
+    <string name="pair_trust_action">Trust certificates installed on this device</string>
     <string name="pair_error_refused">The server refused this pairing. Create a new code in the console.</string>
     <string name="pair_error_failed">Pairing did not work. Try again.</string>
 

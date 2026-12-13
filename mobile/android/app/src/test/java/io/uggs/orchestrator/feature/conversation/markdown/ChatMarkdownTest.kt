@@ -24,7 +24,7 @@ class ChatMarkdownTest {
     @Test fun onlySafeLinksBecomeLinks() {
         assertEquals(listOf(MdInline("see "), MdInline("docs", link = "https://example.com/a")), parseInline("see [docs](https://example.com/a)"))
         assertEquals(listOf(MdInline("[x](javascript:alert(1))")), parseInline("[x](javascript:alert(1))"))
-        assertEquals(listOf(MdInline("Open "), MdInline("https://uggs.io/path", link = "https://uggs.io/path"), MdInline(".")), parseInline("Open https://uggs.io/path."))
+        assertEquals(listOf(MdInline("Open "), MdInline("https://example.org/path", link = "https://example.org/path"), MdInline(".")), parseInline("Open https://example.org/path."))
         assertEquals(listOf(MdInline("mail", link = "mailto:a@b.c")), parseInline("[mail](mailto:a@b.c)"))
         assertNull(safeLink("file:///etc/passwd"))
         assertNull(safeLink("https://a b"))

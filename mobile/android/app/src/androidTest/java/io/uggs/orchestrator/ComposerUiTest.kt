@@ -32,6 +32,7 @@ import io.uggs.orchestrator.app.MainActivity
 import io.uggs.orchestrator.core.time.Clock
 import io.uggs.orchestrator.data.dictation.DictationClient
 import io.uggs.orchestrator.data.dictation.DictationClips
+import io.uggs.orchestrator.data.dictation.DictationEndpoint
 import io.uggs.orchestrator.data.dictation.DictationProbe
 import io.uggs.orchestrator.data.dictation.DictationRepository
 import io.uggs.orchestrator.data.dictation.AudioRecorder
@@ -59,7 +60,7 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** The composer (PLAN §1.4, §1.5): keyboard, attachments, and dictation against a local speech service. */
+/** The composer: keyboard, attachments, and dictation against a local speech service. */
 @RunWith(AndroidJUnit4::class)
 class ComposerUiTest {
     @get:Rule(order = 0) val server = CompanionTestServer()
@@ -91,8 +92,9 @@ class ComposerUiTest {
         voice.start()
         val url = voice.url("/").toString().trimEnd('/')
         val clips = File(context.cacheDir, "test-dictation-clips")
+        val endpoint = DictationEndpoint(url)
         val dictation = DictationRepository(
-            DictationClient(url, voiceHttp, submitWaitSeconds = 1, pollMs = 50, deadlineMs = 10_000), DictationProbe(url, voiceHttp), DictationClips(clips, Clock.System), Clock.System)
+            DictationClient(endpoint, voiceHttp, submitWaitSeconds = 1, pollMs = 50, deadlineMs = 10_000), DictationProbe(endpoint, voiceHttp), DictationClips(clips, Clock.System), Clock.System, endpoint)
         AppGraph.dictationFactory = { dictation }
         AppGraph.recorderFactory = { FakeRecorder() }
         InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
@@ -216,7 +218,7 @@ class ComposerUiTest {
         val transcribing = CountDownLatch(1)
         uploadAnswer = null
         open()
-        // The mic takes the send button's place while the field is empty (§1.4 `[mic ↔ send]`).
+        // The mic takes the send button's place while the field is empty.
         compose.onNodeWithTag("composer-mic").performClick()
         compose.waitForTag("dictation-recording", 15_000)
         compose.screenshot("dictation-recording")

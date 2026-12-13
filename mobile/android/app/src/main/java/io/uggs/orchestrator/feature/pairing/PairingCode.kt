@@ -16,7 +16,7 @@ class PairingCodeException(val reason: PairingCodeError) : IllegalArgumentExcept
  * HTTPS origin without credentials, path, query or fragment, and a 64-hex one-time token are accepted.
  */
 data class PairingCode(val server: String, val token: String) {
-    /** The server's host for display ("codex-auth.uggs.io"). */
+    /** The server's host for display ("orchestrator.example.org"). */
     val host: String get() = server.toHttpUrlOrNull()?.host ?: server
 
     override fun toString(): String = "PairingCode(server=$server)"

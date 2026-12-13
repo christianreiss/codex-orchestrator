@@ -14,14 +14,14 @@ sealed interface ShellPhase {
     data class Unpaired(val notice: SessionEnd?) : ShellPhase
     /** Paired, the first `/me` has not arrived: nothing gated can be shown yet. */
     data class Starting(val server: String, val banner: LinkBannerState?) : ShellPhase
-    /** `/me.companion_api` < 2: full screen "Server update needed" (PLAN §1.3 #36). */
+    /** `/me.companion_api` < 2: full screen "Server update needed". */
     data class ServerTooOld(val server: String) : ShellPhase
     /** The app: [destinations] are the permitted bottom destinations, in bar order. */
     data class Ready(val me: Me, val destinations: List<Destination>, val banner: LinkBannerState?) : ShellPhase
 }
 
 /**
- * The banner under the app bars (PLAN §1.4) from the live link and the session health. A 401 that is not
+ * The banner under the app bars from the live link and the session health. A 401 that is not
  * a confirmed revoke wins ("Can't verify this device"); Live and Idle (background) show nothing.
  * [dataAt] is when the data on screen was loaded, for "showing data from 14:02".
  */
@@ -47,5 +47,5 @@ fun shellPhase(paired: Boolean, server: String, me: Me?, health: SessionHealth, 
     else -> ShellPhase.Ready(me, Destination.allowed(me), linkBanner(link, health, dataAt))
 }
 
-/** The server's host name for display ("codex-auth.uggs.io"), never the full URL. */
+/** The server's host name for display ("orchestrator.example.org"), never the full URL. */
 fun serverHost(server: String): String = runCatching { java.net.URI(server).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: server.removePrefix("https://").trimEnd('/')

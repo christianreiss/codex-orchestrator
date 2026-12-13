@@ -43,6 +43,15 @@ class ConnectionStoreTest {
         assertEquals(StoredConnection.None, ConnectionStore(MemoryStore(), TestCiphers.cipher(key)).load())
     }
 
+    @Test fun theConfirmedTrustInInstalledCertificatesIsKeptWithThePairingAndOffByDefault() {
+        val store = ConnectionStore(MemoryStore(), TestCiphers.cipher(key))
+        assertFalse((ConnectionStore(legacyStore(), TestCiphers.cipher(key)).load() as StoredConnection.Paired).connection.trustUserCa)
+        store.save(Connection("https://fleet.example", token, "phone-1", null, trustUserCa = true))
+        assertTrue((store.load() as StoredConnection.Paired).connection.trustUserCa)
+        store.save(Connection("https://fleet.example", token, "phone-1"))
+        assertFalse((store.load() as StoredConnection.Paired).connection.trustUserCa)
+    }
+
     @Test fun aDecryptErrorQuarantinesTheValueInsteadOfWipingIt() {
         // A Keystore key lost after a backup restore: the sealed value no longer opens.
         val prefs = legacyStore()

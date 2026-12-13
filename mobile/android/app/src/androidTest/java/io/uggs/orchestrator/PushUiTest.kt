@@ -55,7 +55,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Pushes end to end (PLAN §4.2 AN5): the five 0.x UI cases on the 1.0 shell (notification → navigation entry
+ * Pushes end to end (AN5): the five 0.x UI cases on the 1.0 shell (notification → navigation entry
  * point; the conversation and approval sheet are AN2/AN4 stubs in this branch, so the cases stop at the
  * route), plus resolved pushes, unknown kinds, lock-screen actions and the background outbox worker.
  * FCM is never contacted: [CompanionTestServer.push] delivers the data payload the way FirebaseService does.
@@ -269,7 +269,7 @@ class PushUiTest {
         val notification = shade.find(Tags.approval(42), NotificationIds.APPROVAL)!!.notification
         assertEquals(NotificationChannels.NEEDS_YOU, notification.channelId)
         // Collapsed, the row names who asks, from where and until when (slop review P1).
-        assertEquals(context.getString(R.string.push_approval_host, "jadon.uggs.io"), notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals(context.getString(R.string.push_approval_host, "jadon.example.org"), notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         val collapsed = notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
         val until = android.text.format.DateUtils.formatDateTime(context, expires.toEpochMilli(), android.text.format.DateUtils.FORMAT_SHOW_TIME)
         assertTrue(collapsed, collapsed.contains("192.0.2.42") && collapsed.contains("Claude") && collapsed.contains(context.getString(R.string.push_approval_expires, until)))
@@ -437,7 +437,7 @@ class PushUiTest {
         assertTrue("A quota warning lapses at the reset", quota.timeoutAfter > 0)
         shade.shot("push-shade")
         DisplayRule.shell("cmd statusbar collapse")
-        // The silent counter carries the launcher badge (PLAN: `background` is min importance).
+        // The silent counter carries the launcher badge (`background` is min importance).
         val record = DisplayRule.shell("dumpsys notification --noredact").lines()
         DisplayRule.shell("sh -c 'dumpsys notification --noredact > /data/local/tmp/companion-dump-notification.txt'")
         assertTrue("background channel allows badges", manager.getNotificationChannel(NotificationChannels.BACKGROUND).canShowBadge())

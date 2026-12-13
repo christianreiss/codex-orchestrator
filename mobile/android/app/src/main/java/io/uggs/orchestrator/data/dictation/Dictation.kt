@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import io.uggs.orchestrator.core.network.UserCaTrust
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -30,12 +31,31 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 
 /**
- * The internal speech-to-text service (VoiceTrans on cnt.eulie.de). It has no login and answers only
- * inside the internal network, so dictation works on the home network or VPN. Its address is fixed
- * because the network security config trusts the private CA per domain (PLAN §1.3 #41).
+ * Where dictation goes. The paired server names its speech-to-text service in `/me.dictation_url`;
+ * without one there is no dictation and the microphone is hidden. [userCaTrusted] mirrors the pairing's
+ * confirmed trust in certificates installed on the phone.
  */
+class DictationEndpoint(url: String? = null, userCaTrusted: Boolean = false) {
+    @Volatile var url: String? = url?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }; private set
+    @Volatile var userCaTrusted: Boolean = userCaTrusted; private set
+    @Volatile private var cached: Pair<OkHttpClient, OkHttpClient>? = null
+
+    fun set(url: String?, userCaTrusted: Boolean) { this.url = secureUrl(url); this.userCaTrusted = userCaTrusted }
+
+    /** [base], or [base] that also trusts the user's own CAs when the pairing confirmed it. */
+    fun client(base: OkHttpClient): OkHttpClient {
+        if (!userCaTrusted) return base
+        cached?.let { if (it.first === base) return it.second }
+        return UserCaTrust.clientWithUserCas(base).also { cached = base to it }
+    }
+
+    companion object {
+        /** The address a server names, or null: only a plain `https://` address is used, never a plain-text one. */
+        fun secureUrl(value: String?): String? = value?.trim()?.trimEnd('/')?.takeIf { it.startsWith("https://") && it.length > "https://".length }
+    }
+}
+
 object DictationConfig {
-    const val SERVER = "https://mcp-voice.eulie.de"
     /** Longest dictation; the service needs roughly 0.6 × the audio length. */
     const val MAX_MS = 300_000
 }
@@ -62,12 +82,21 @@ internal fun isUnreachable(e: IOException): Boolean = e is UnknownHostException 
  * idempotency key: a retry of the same clip passes the same key.
  */
 class DictationClient(
-    private val server: String = DictationConfig.SERVER,
-    private val http: OkHttpClient = defaultClient,
+    private val endpoint: DictationEndpoint,
+    private val baseHttp: OkHttpClient = defaultClient,
     private val submitWaitSeconds: Int = 2,
     private val pollMs: Long = 1_500,
     private val deadlineMs: Long = 240_000,
 ) {
+    /** A client for a fixed [server] address (tests, tools). */
+    constructor(
+        server: String,
+        http: OkHttpClient = defaultClient,
+        submitWaitSeconds: Int = 2,
+        pollMs: Long = 1_500,
+        deadlineMs: Long = 240_000,
+    ) : this(DictationEndpoint(server), http, submitWaitSeconds, pollMs, deadlineMs)
+
     companion object {
         val defaultClient: OkHttpClient by lazy {
             OkHttpClient.Builder().connectTimeout(6, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS)
@@ -77,6 +106,7 @@ class DictationClient(
     }
 
     private var rpcId = 0
+    private val server: String get() = endpoint.url ?: throw DictationException(DictationException.Reason.Failed, "Dictation is not set up on this server")
 
     suspend fun transcribe(file: File, mime: String, key: String = UUID.randomUUID().toString()): String = withContext(Dispatchers.IO) {
         val uploadId = upload(file, mime)
@@ -130,7 +160,7 @@ class DictationClient(
     /** Runs one request; network and TLS failures mean the service is out of reach from this network. */
     private fun execute(request: Request): JsonObject {
         val (code, type, text) = try {
-            http.newCall(request).execute().use { Triple(it.code, it.header("Content-Type").orEmpty(), it.body?.string().orEmpty()) }
+            endpoint.client(baseHttp).newCall(request).execute().use { Triple(it.code, it.header("Content-Type").orEmpty(), it.body?.string().orEmpty()) }
         } catch (e: IOException) {
             if (isUnreachable(e)) throw DictationException(DictationException.Reason.Unreachable, e.message ?: "Not reachable")
             throw DictationException(DictationException.Reason.Failed, e.message ?: "Request failed")

@@ -43,10 +43,11 @@
 
     <string name="settings_section_dictation">Diktat</string>
     <string name="settings_dictation">Spracheingabe</string>
-    <string name="settings_dictation_body">Sprache wird auf dem Heimserver transkribiert.</string>
+    <string name="settings_dictation_body">Sprache wird vom Sprachdienst transkribiert, den dein Server nennt.</string>
     <string name="settings_dictation_available">In diesem Netz verfügbar</string>
     <string name="settings_dictation_home_only">Nur im Heimnetz oder per VPN</string>
     <string name="settings_dictation_busy">Gerade ausgelastet</string>
+    <string name="settings_dictation_not_configured">Auf diesem Server nicht eingerichtet</string>
     <string name="settings_dictation_unknown">Noch nicht geprüft</string>
     <string name="settings_dictation_test">Testen</string>
 

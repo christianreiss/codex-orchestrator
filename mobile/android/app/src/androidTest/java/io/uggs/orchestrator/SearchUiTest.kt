@@ -34,7 +34,7 @@ import org.junit.runner.RunWith
 import java.util.concurrent.TimeUnit
 
 /**
- * Search (PLAN decision #7): the empty query is Recent (offline, ended and sleeping chats, rooms without an
+ * Search: the empty query is Recent (offline, ended and sleeping chats, rooms without an
  * online member); a query shows local conversation matches and the server's message hits. Searching never
  * loads a transcript and never acknowledges a reply.
  */
@@ -50,10 +50,10 @@ class SearchUiTest {
     @Before fun setUp() {
         if (android.os.Build.VERSION.SDK_INT >= 33) InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         fleet.install()
-        fleet.agents += InboxFleet.agentJson(session, "Carolina", "Inbox polish", "build-02.uggs.io", "/srv/companion", "Tests are green.", replyCursor = 4, unread = 1)
-        fleet.agents += InboxFleet.agentJson("history-agent", "Tanja", "Database migration", "db-01.uggs.io", "/srv/schema", "Rolled back the deploy.", engine = "grok", state = "offline", agoMs = 3_600_000)
-        fleet.agents += InboxFleet.agentJson("ended-agent", "Ute", "Old release", "release.uggs.io", "/srv/release-tools", "Release 1.4 shipped.", engine = "codex", state = "ended", agoMs = 86_400_000)
-        fleet.agents += InboxFleet.agentJson("sleeper", "Selma", "Say hello", "edge.uggs.io", "/srv/edge", "Hello.", engine = "kimi", state = "sleeping", agoMs = 600_000)
+        fleet.agents += InboxFleet.agentJson(session, "Carolina", "Inbox polish", "build-02.example.org", "/srv/companion", "Tests are green.", replyCursor = 4, unread = 1)
+        fleet.agents += InboxFleet.agentJson("history-agent", "Tanja", "Database migration", "db-01.example.org", "/srv/schema", "Rolled back the deploy.", engine = "grok", state = "offline", agoMs = 3_600_000)
+        fleet.agents += InboxFleet.agentJson("ended-agent", "Ute", "Old release", "release.example.org", "/srv/release-tools", "Release 1.4 shipped.", engine = "codex", state = "ended", agoMs = 86_400_000)
+        fleet.agents += InboxFleet.agentJson("sleeper", "Selma", "Say hello", "edge.example.org", "/srv/edge", "Hello.", engine = "kimi", state = "sleeping", agoMs = 600_000)
         fleet.rooms += InboxFleet.roomJson("room-live", "Release crew", members = listOf(Triple("Claudia", "claude", true)), snippet = "On it.", author = "Claudia", agoMs = 30_000)
         fleet.rooms += InboxFleet.roomJson("room-recent", "Finished review", kind = "conference", status = "closed",
             members = listOf(Triple("Claudia", "claude", false)), snippet = "The deploy checklist is complete.", author = "Claudia", agoMs = 7_200_000)
@@ -92,8 +92,8 @@ class SearchUiTest {
 
     @Test fun localChatSearchMatchesProjectFullHostAndSummaryWithoutMixingAuthorizations() {
         fleet.approvals = true
-        fleet.agents += InboxFleet.agentJson("search-payment", "Pia", "Checkout", "edge-search.uggs.io", "/srv/payment-mobile", "Payment release reconciled.")
-        fleet.agents += InboxFleet.agentJson("search-policy", "Pola", "Firewall", "api-other.uggs.io", "/srv/firewall-policy", "Certificate chain verified.", engine = "grok")
+        fleet.agents += InboxFleet.agentJson("search-payment", "Pia", "Checkout", "edge-search.example.org", "/srv/payment-mobile", "Payment release reconciled.")
+        fleet.agents += InboxFleet.agentJson("search-policy", "Pola", "Firewall", "api-other.example.org", "/srv/firewall-policy", "Certificate chain verified.", engine = "grok")
         start()
         val ledger = unread()
         val reads = server.requests.count { it.path == "/agents" }
@@ -105,7 +105,7 @@ class SearchUiTest {
 
         compose.onNodeWithTag("search-field").performTextReplacement("API-OTHER.UGGS.IO")
         waitFor("search-agent:search-policy")
-        compose.onNode(hasText("api-other.uggs.io", substring = true) and hasAnyAncestor(hasTestTag("search-agent:search-policy")), useUnmergedTree = true).assertExists()
+        compose.onNode(hasText("api-other.example.org", substring = true) and hasAnyAncestor(hasTestTag("search-agent:search-policy")), useUnmergedTree = true).assertExists()
         Assert.assertFalse(compose.exists("search-agent:search-payment"))
 
         compose.onNodeWithTag("search-field").performTextReplacement("release RECONCILED")
@@ -118,7 +118,7 @@ class SearchUiTest {
         hideKeyboard()
         compose.screenshot("search-local")
 
-        compose.onNodeWithTag("search-field").performTextReplacement("waiting.uggs.io")
+        compose.onNodeWithTag("search-field").performTextReplacement("waiting.example.org")
         waitFor("search-no-conversations")
         Assert.assertFalse("access requests are not conversations", compose.exists("search-approval:42"))
 

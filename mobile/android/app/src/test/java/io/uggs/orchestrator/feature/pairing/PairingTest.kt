@@ -36,9 +36,9 @@ class PairingTest {
     }
 
     @Test fun pastedWhitespaceIsIgnoredAndTheHostIsShown() {
-        val parsed = PairingCode.parse("\n  " + code("https://codex-auth.uggs.io/") + "\n")
-        assertEquals("https://codex-auth.uggs.io", parsed.server)
-        assertEquals("codex-auth.uggs.io", parsed.host)
+        val parsed = PairingCode.parse("\n  " + code("https://orchestrator.example.org/") + "\n")
+        assertEquals("https://orchestrator.example.org", parsed.server)
+        assertEquals("orchestrator.example.org", parsed.host)
         assertTrue("the token never appears in logs", token !in parsed.toString())
     }
 }

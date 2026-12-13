@@ -29,7 +29,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The start sheet (PLAN §1.4, decision #38): a contact start from a host row, the remembered host,
+ * The start sheet: a contact start from a host row, the remembered host,
  * engine and folder, refusals that keep the inputs, and an unknown outcome with "Check again" that resends
  * the same `client_message_id`.
  */
@@ -116,7 +116,7 @@ class StartUiTest {
     /** 0.x kept the host search; 1.0 keeps the last used host, its engine and folders instead. */
     @Test fun startsWithOptionalTaskAndPreservesHostSearch() {
         // The inbox shows its start button only beside a non-empty list.
-        fleet.agents += InboxFleet.agentJson("listed-agent", "Carolina", "Inbox row", "web01.uggs.io")
+        fleet.agents += InboxFleet.agentJson("listed-agent", "Carolina", "Inbox row", "web01.example.org")
         startFrom(12)
         compose.onNodeWithTag("start-engine:codex").performClick()
         compose.onNodeWithTag("start-cwd").performTextInput("/srv/app/")
