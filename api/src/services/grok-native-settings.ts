@@ -169,6 +169,7 @@ export function normalizeGrokNativeSettings(raw: unknown, nestedOverride = false
     }
   }
   if ('artifact_base' in cli) fail(['cli', 'artifact_base'], 'native managed_config.toml/requirements.toml only; fleet installation and updates own artifact selection');
+  const policyOnly = 'set by the team administrator in requirements.toml only; managed hosts never author it';
   const isolatedFeatures: Record<string, string> = {
     shared_daemon_keep_alive: 'native daemon persistence is outside the managed private leader and receiver lifecycle',
     shared_daemon: 'sharing daemons and storage across windows is outside the managed private leader and receiver lifecycle',
@@ -185,12 +186,19 @@ export function normalizeGrokNativeSettings(raw: unknown, nestedOverride = false
     // 1.0.106 "Use your SuperGrok": a token from a linked Cursor account or an xAI
     // browser sign-in kept in ~/.grok/auth-xai-subscription-token.json beside the account's own.
     xai_subscription_route: 'a second subscription sign-in route is outside the server-owned Grok identity',
+    // 1.0.108+: team policy pins read from requirements.toml, never user-authored.
+    headless_team_check: policyOnly,
+    first_party_plugin_list_check: policyOnly,
+    third_party_plugin_import_check: policyOnly,
     idle_root_unload: 'background root unloading is not integrated with the lifetime of the managed native receiver',
     proc_protection: 'same-user /proc isolation has not been verified with managed process identity and shutdown checks',
   };
   for (const [name, reason] of Object.entries(isolatedFeatures)) {
     if (Object.hasOwn(grokRecord(value.features), name)) fail(['features', name], reason);
   }
+  // Not registry fields, so they must be named before field validation or they read as "unknown Grok setting".
+  if ('backend_url' in grokRecord(value.endpoints)) fail(['endpoints', 'backend_url'], 'set by the team administrator in requirements.toml only; managed hosts never author it');
+  if ('profiles' in grokRecord(value.sandbox)) fail(['sandbox', 'profiles'], 'custom sandbox profile definitions stay host-local (see NATIVE_CONFIG_SCOPES.md); select a built-in profile with sandbox.profile');
   if (Object.hasOwn(grokRecord(value.hints), 'api_key_models_note_seen')) fail(['hints', 'api_key_models_note_seen'], 'native per-machine model-picker state is outside fleet user defaults');
   if (cli.use_leader === false) fail(['cli', 'use_leader'], 'the managed receiver requires its private leader');
   for (const [key, item] of Object.entries(value)) validate(item, [key]);

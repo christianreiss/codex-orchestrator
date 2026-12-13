@@ -19,6 +19,14 @@ func grokHook() bool {
 // subscription wording is not captured yet (docs/interface-cgx.md, P10).
 var grokCreditPhrases = []string{"ran out of credits", "out of credits", "spending-limit", "spending limit", "usage limit"}
 
+// grokTeamPolicyRefusal recognises, in lowercased provider wording, a run that
+// the account's team administrator forbids: "Your team administrator has
+// disabled headless mode" and "... disabled always-approve" (Grok 1.0.108+,
+// "Disable CLI headless mode" and "Run Everything" team settings).
+func grokTeamPolicyRefusal(text string) bool {
+	return strings.Contains(text, "your team administrator has disabled")
+}
+
 // grokCreditExhausted tells a used-up Grok budget of the bound account from
 // throttling and capacity: only a root-session StopFailure of class
 // `rate_limit` whose wording names the budget counts.

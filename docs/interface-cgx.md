@@ -346,7 +346,7 @@ login/logout grammar accepts root `--system-prompt <VALUE>` and the hidden root
 booleans `--show-thinking` and `--stream-partial-output`.
 
 The pinned native help corpora (`testdata/grok-1.0.70-help.json`, 84 paths, and
-`testdata/grok-1.0.100-help.json`, 86 paths; 1.0.106 is identical to 1.0.100)
+`testdata/grok-1.0.100-help.json`, 86 paths; 1.0.112 is identical to 1.0.100 apart from one sentence in `worktree rm --help`)
 cover value declarations. The opt-in `NATIVE_GROK_ORACLE` check picks the newest
 corpus not newer than the binary and probes only `--help`, without starting a
 leader, worker, login or inference request. Hidden Cursor-compatibility root
@@ -527,9 +527,9 @@ subagents, plugins, goals, memory, native command/HTTP hooks, notification hooks
 and built-in or command status lines. Features are configured only when an
 operator supplies them; support does not turn experimental features on.
 
-The field/type registry matches Grok Build **1.0.100**, which 1.0.106 (the
-runner pin) leaves unchanged; version-specific fields are listed in the
-[1.0.88](#grok-1088-user-settings) to [1.0.106](#grok-10106-settings)
+The field/type registry matches Grok Build **1.0.112** (the runner pin);
+version-specific fields are listed in the
+[1.0.88](#grok-1088-user-settings) to [1.0.112](#grok-10112-settings)
 sections below. The [public source reference](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/26-config-reference.md)
 is supplemented by the matching bundled configuration, hooks and status-line guides and
 [current settings reference](https://docs.grok.com/build/settings/reference).
@@ -2172,12 +2172,54 @@ and bundled `26-config-reference.md` describe the following controls.
   reports the entire `dashboard` table as unknown, including the documented
   `enabled` field; the interactive effect of `grouping` is unverified.
 
-## Grok 1.0.106 stable
+## Grok 1.0.112 stable
 
-The runner pins 1.0.106, the stable release, with the Linux sha512 integrities
-of `@xai-official/grok-linux-x64` and `-arm64` (`runner/install-grok.mjs`). Its
-help tree is identical to 1.0.100 (86 paths), so the grammar and
-`testdata/grok-1.0.100-help.json` apply. Grok has no login fixtures.
+The runner pins 1.0.112, the stable release (npm `latest` and `x.ai/cli/stable`
+on 2026-12-13), with the Linux sha512 integrities of
+`@xai-official/grok-linux-x64` and `-arm64` (`runner/install-grok.mjs`, both
+confirmed by hashing the downloaded packages). Its help tree is identical to
+1.0.100 (86 paths) except one sentence in `worktree rm --help`, so the grammar
+and `testdata/grok-1.0.100-help.json` apply. Grok has no login fixtures.
+`runner/probe_no_tools.py` passes with this pin: no tool is offered, a
+prompt starting with `/` reaches the provider, and Grok sends only the turn and
+its session title.
+
+## Grok 1.0.112 settings
+
+Three native Boolean settings round-trip through central authoring. The 1.0.111
+offline inspector accepts them; 1.0.110 and older report each as an unrecognized
+config key, so every one requires CLI 1.0.111 (explicit default values and
+`version_overrides` layers included):
+
+| Key | Default | Effect |
+|---|---|---|
+| `features.saved_cloud_turns` | true | daemon route; cloud-saved turns in the display |
+| `features.collapsed_shortcuts_footer` | true | TUI; collapsed shortcut footer |
+| `features.cursor_project_policy` | true | imports the trusted project's `.cursor/cli.json` policy |
+
+Specific refusals (each named with its reason, also inside conditional layers,
+instead of "unknown Grok setting"):
+
+- `features.headless_team_check` (1.0.108), `features.first_party_plugin_list_check`
+  (1.0.110), `features.third_party_plugin_import_check` (1.0.111) and
+  `endpoints.backend_url` (1.0.111): team policy pins read from the signed
+  `requirements.toml`; managed hosts never author them.
+- `sandbox.profiles` (1.0.108): custom sandbox profile definitions stay
+  host-local, as the profile files themselves do; `sandbox.profile` still selects
+  an existing profile.
+
+Unchanged and deliberate: `features.remote_fetch` is a user Boolean (the 1.0.112
+reference lists it as user scope; it was already authorable), and hook event
+names are not validated, so the Cursor-style `afterAgentThought` alias (1.0.107)
+is accepted like every other event name.
+
+Team headless refusals (1.0.108+): on the hosted route a headless run exits 1
+before its prompt when the team turned "Disable CLI headless mode" or "Run
+Everything" off (stderr: `Error: Your team administrator has disabled headless
+mode ...` / `... disabled always-approve ...`). The runner returns that stderr
+tail as the failure text, and the hook failure classifier for a Grok launch
+reports a StopFailure carrying that wording as `blocked`, never `auth`: no
+refresh and no account switch repairs a team policy.
 
 ## Grok 1.0.106 settings
 

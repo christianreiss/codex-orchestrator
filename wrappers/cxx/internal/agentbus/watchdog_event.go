@@ -50,6 +50,11 @@ func watchdogHookFailure(v map[string]any) string {
 		return ""
 	case "StopFailure":
 		kind := stringArg(v, "error")
+		if grokHook() && grokTeamPolicyRefusal(strings.ToLower(stopFailureText(v))) {
+			// The account's team forbids this kind of run; no login or account
+			// switch repairs it, so it must not read as a rejected login.
+			return "blocked"
+		}
 		if kind == "rate_limit" || kind == "overloaded" {
 			return "capacity"
 		}

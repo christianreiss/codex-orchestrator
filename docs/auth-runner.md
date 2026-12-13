@@ -2,7 +2,7 @@
 
 The auth runner is a FastAPI sidecar (`auth-runner` in `docker-compose.yml`) that sanity-checks auth payloads, generates short skill/memory summaries, drafts new skill manifests, revises skill and project drafts from a conversation, and executes one-shot prompts by running `/usr/local/bin/codex` (or the selected Claude, Grok or Kimi CLI) in an isolated temp `$HOME`.
 
-The runner image pins Codex CLI 0.177.3, Claude Code 2.1.346, Grok Build 1.0.106
+The runner image pins Codex CLI 0.177.3, Claude Code 2.1.346, Grok Build 1.0.112
 and Kimi Code 2.10.0 (`runner/Dockerfile`), matching the fleet catalog. These image
 pins do not change host minimum-version policy. The runner pins
 `-c approval_policy="never"` for Codex (see the probe step). A model the pinned CLI
@@ -419,7 +419,7 @@ can start with `/`:
 | Kimi | `kimi -p` sends it as written |
 
 A Grok turn makes one request besides the answer: the session title, which
-Grok 1.0.106 asks for after the first prompt of every session. No switch stops
+Grok 1.0.112 asks for after the first prompt of every session. No switch stops
 it (`features.title_refresh` covers only the later re-titling,
 `models.session_summary` only picks its model), so the runner keeps it. The
 one-line summary Grok writes after every answer for its dashboard is off.
