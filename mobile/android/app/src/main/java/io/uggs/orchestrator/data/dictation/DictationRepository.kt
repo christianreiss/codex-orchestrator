@@ -131,32 +131,56 @@ class DictationRepository(
     /** The address [client] and [probe] share, when the server names it ([configure]). */
     private val endpoint: DictationEndpoint = DictationEndpoint(),
 ) {
-    companion object { const val CACHE_MS = 60_000L }
+    companion object {
+        const val CACHE_MS = 60_000L
+        /** Probes per [check] when the address or network changes while one runs. */
+        private const val PROBE_TRIES = 2
+    }
 
     private val state = MutableStateFlow(if (endpoint.url == null) DictationAvailability.NotConfigured else DictationAvailability.Unknown)
     val availability: StateFlow<DictationAvailability> = state.asStateFlow()
     private var checkedAt: Long? = null
     private val probeLock = Mutex()
+    /**
+     * Bumped by [configure] and [invalidate] (under [this]): an answer measured before the bump belongs to another
+     * address or network and is neither cached nor shown.
+     */
+    private var generation = 0L
 
     /** The cached answer, or a fresh probe when it is older than [CACHE_MS] (or [force]). */
     suspend fun check(force: Boolean = false): DictationAvailability = probeLock.withLock {
         val at = checkedAt
         if (!force && at != null && clock.elapsed() - at < CACHE_MS && state.value != DictationAvailability.Unknown) return@withLock state.value
-        val result = probe.probe()
+        repeat(PROBE_TRIES) {
+            val started = synchronized(this) { generation }
+            val result = probe.probe()
+            val current = synchronized(this) { (generation == started).also { if (it) record(result) } }
+            if (current) return@withLock result
+        }
+        // The address or network kept changing under the probe: nothing measured applies.
+        state.value
+    }
+
+    /** Stores [result] as the cached answer; the caller holds [this] and checked [generation]. */
+    private fun record(result: DictationAvailability) {
         state.value = result
         checkedAt = if (result == DictationAvailability.Unknown) null else clock.elapsed()
-        result
     }
 
     /** The paired server's dictation address (`/me.dictation_url`, null when it names none) and its pairing's CA trust. */
-    fun configure(url: String?, userCaTrusted: Boolean) {
+    fun configure(url: String?, userCaTrusted: Boolean): Unit = synchronized(this) {
         endpoint.set(url, userCaTrusted)
-        checkedAt = null
-        state.value = if (endpoint.url == null) DictationAvailability.NotConfigured else DictationAvailability.Unknown
+        reset()
     }
 
     /** The network changed (`ConnectivityManager` callback): the next mic tap probes again. */
-    fun invalidate() { checkedAt = null; state.value = if (endpoint.url == null) DictationAvailability.NotConfigured else DictationAvailability.Unknown }
+    fun invalidate(): Unit = synchronized(this) { reset() }
+
+    private fun reset() {
+        generation++
+        checkedAt = null
+        state.value = if (endpoint.url == null) DictationAvailability.NotConfigured else DictationAvailability.Unknown
+    }
 
     /** Clips waiting for Retry or Discard (expired ones pruned). */
     fun pendingClips(): List<DictationClip> = clips.pending()
@@ -169,19 +193,24 @@ class DictationRepository(
 
     fun discard(clip: DictationClip) = clips.discard(clip)
 
-    private suspend fun attempt(clip: DictationClip, mime: String): DictationResult = try {
-        val text = client.transcribe(clip.file, mime, clip.key)
-        clips.discard(clip)
-        state.value = DictationAvailability.Available; checkedAt = clock.elapsed()
-        DictationResult.Text(text)
-    } catch (e: CancellationException) { throw e }
-    catch (e: DictationException) {
-        when (e.reason) {
-            DictationException.Reason.NoSpeech -> { clips.discard(clip); DictationResult.NoSpeech }
-            else -> {
-                if (e.reason == DictationException.Reason.Unreachable) { state.value = DictationAvailability.HomeNetworkOnly; checkedAt = clock.elapsed() }
-                if (e.reason == DictationException.Reason.Busy) { state.value = DictationAvailability.Busy; checkedAt = clock.elapsed() }
-                DictationResult.Kept(clip.copy(failure = e.reason))
+    private suspend fun attempt(clip: DictationClip, mime: String): DictationResult {
+        val started = synchronized(this) { generation }
+        // What a transcription proves about reachability holds only for the address and network it ran on.
+        val learn = { result: DictationAvailability -> synchronized(this) { if (generation == started) record(result) } }
+        return try {
+            val text = client.transcribe(clip.file, mime, clip.key)
+            clips.discard(clip)
+            learn(DictationAvailability.Available)
+            DictationResult.Text(text)
+        } catch (e: CancellationException) { throw e }
+        catch (e: DictationException) {
+            when (e.reason) {
+                DictationException.Reason.NoSpeech -> { clips.discard(clip); DictationResult.NoSpeech }
+                else -> {
+                    if (e.reason == DictationException.Reason.Unreachable) learn(DictationAvailability.HomeNetworkOnly)
+                    if (e.reason == DictationException.Reason.Busy) learn(DictationAvailability.Busy)
+                    DictationResult.Kept(clip.copy(failure = e.reason))
+                }
             }
         }
     }
