@@ -91,6 +91,9 @@ func TestReportBodyGolden(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("no report")
 			}
+			// The report records its acknowledgement under HOME after the
+			// server answered; wait for it before HOME's temp dir goes away.
+			pendingReports.Wait()
 		}
 	}
 	assertEngineFactsGolden(t, "report.golden", b.String())
