@@ -19,7 +19,6 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/updateprogress"
 	"io"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -1699,32 +1698,19 @@ func extractLastRefresh(raw []byte) string {
 // runner_updated_auth_invalid: the launch already refuses that local pair as
 // possibly spent.
 func serverSettledLocalLogin(resp *orchestrator.AuthRetrieveResponse, uploadErr error) bool {
-	if resp.AuthCandidateAccepted() || resp.PresentedOtherAccount() {
-		return true
-	}
-	if resp != nil && (resp.CandidateRejectedDefinitive || resp.CandidateCredentialRejected ||
-		(resp.CandidateMatchesFailedHead != nil && *resp.CandidateMatchesFailedHead)) {
-		return true
-	}
-	if orchestrator.IsDefinitiveAuthCandidateRejection(uploadErr) || orchestrator.IsUnsafeRunnerUpdatedAuthError(uploadErr) {
-		return true
-	}
-	var refused *orchestrator.HTTPError
-	return errors.As(uploadErr, &refused) && refused.StatusCode == http.StatusConflict && refused.Code == "account_removed"
+	return launchphase.ServerSettledLocalLogin(launchphase.LoginFacts{
+		CandidateAccepted:     resp.AuthCandidateAccepted(),
+		PresentedOtherAccount: resp.PresentedOtherAccount(),
+		CandidateRefused: resp != nil && (resp.CandidateRejectedDefinitive || resp.CandidateCredentialRejected ||
+			(resp.CandidateMatchesFailedHead != nil && *resp.CandidateMatchesFailedHead)),
+		UploadRefused: orchestrator.IsDefinitiveAuthCandidateRejection(uploadErr) || orchestrator.IsUnsafeRunnerUpdatedAuthError(uploadErr),
+	}, uploadErr)
 }
 
 // uploadPendingError refuses an account assignment over a local login that
-// exists nowhere else. The failed upload is named by status and code only and
-// is not wrapped: the refusal is this launch's own, not that HTTP answer.
+// exists nowhere else (launchphase.UploadPendingError).
 func uploadPendingError(uploadErr error) error {
-	detail := ""
-	var refused *orchestrator.HTTPError
-	if errors.As(uploadErr, &refused) {
-		detail = " (the last upload attempt was answered " + strings.TrimSpace(fmt.Sprintf("%d %s", refused.StatusCode, refused.Code)) + ")"
-	} else if uploadErr != nil {
-		detail = " (the last upload attempt failed)"
-	}
-	return errors.New("upload pending: the local Codex login has not reached the orchestrator" + detail + ", and the assigned account's credentials would replace it; retry when the orchestrator accepts the upload (`cdx sync`), or sign in again with `cdx login`")
+	return launchphase.UploadPendingError("Codex", "cdx sync", "cdx login", uploadErr)
 }
 
 // maybePostRunAuthUpload pushes the local file back when either the SHA or
