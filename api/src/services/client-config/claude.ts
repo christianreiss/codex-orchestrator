@@ -99,13 +99,6 @@ export function renderClaudeSettings(settings: NormalizedSettings): string {
 }
 
 /**
- * Partial Claude settings.json for the deep-merge wrapper path: emits ONLY the
- * fleet-managed keys plus the leaf-granular `owned_paths` list the wrapper uses
- * to add/update/remove exactly those keys without clobbering user-owned keys.
- * `owned_paths` deliberately includes the legacy `model` + each managed
- * `mcpServers.<name>` so the first merge reconciles (not duplicates) them.
- */
-/**
  * The memory tools an agent needs to CURATE rather than merely read. Listing,
  * searching, and reading are deliberately absent: they were already allowed, and
  * that asymmetry is the problem being fixed, not a pattern to extend.
@@ -230,6 +223,13 @@ function claudeAdvisorOmissions(settings: NormalizedSettings, partial: Record<st
   return reason ? [{ path: 'native_settings.advisorModel', value: native as string, reason }] : [];
 }
 
+/**
+ * Partial Claude settings.json for the deep-merge wrapper path: emits ONLY the
+ * fleet-managed keys plus the leaf-granular `owned_paths` list the wrapper uses
+ * to add/update/remove exactly those keys without clobbering user-owned keys.
+ * `owned_paths` deliberately includes the legacy `model` + each managed
+ * `mcpServers.<name>` so the first merge reconciles (not duplicates) them.
+ */
 export function renderClaudeSettingsPartial(
   settings: NormalizedSettings,
   opts: { agentMessagingEnabled?: boolean } = {},

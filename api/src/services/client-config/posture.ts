@@ -6,25 +6,6 @@ import { asRecord, normalizeName } from './records.js';
 
 // Host security posture layered over the fleet template, per engine.
 
-/**
- * Layer the host's resolved security posture over the fleet template, right
- * where `applyHostModelOverrides` layers its model columns: before
- * normalization, at bake time, per host.
- *
- * Deliberately an overlay rather than a write back into the stored document.
- * `docs/CONFIG_BUILDER.md` warns against a second editable owner of
- * `config.toml`, and with several profiles pointing at one fleet document there
- * is no sensible answer to "whose values get stored". Nothing is stored: the
- * operator's template stays theirs, and posture wins for the keys it claims —
- * the same ownership model as the Claude `owned_paths` merge.
- *
- * Note what is NOT emitted: `[security].dangerously_bypass_approvals_and_sandbox`.
- * The server renders that key today but no Go code parses it, and the wrapper
- * reads a *signed* `engine_options` variant the baker never emits. Deriving it
- * would be a level that claims to unlock something and silently does nothing.
- * At the top of the scale `approval_policy = never` plus
- * `sandbox_mode = danger-full-access` carry the grant through keys Codex reads.
- */
 /** The mode a root host is served when its posture asks for a bypass it cannot boot with. */
 export const ROOT_CLAMPED_CLAUDE_PERMISSION_MODE = 'auto';
 
@@ -83,6 +64,25 @@ export function clampClaudePermissionModeForUser(
   };
 }
 
+/**
+ * Layer the host's resolved security posture over the fleet template, right
+ * where `applyHostModelOverrides` layers its model columns: before
+ * normalization, at bake time, per host.
+ *
+ * Deliberately an overlay rather than a write back into the stored document.
+ * `docs/CONFIG_BUILDER.md` warns against a second editable owner of
+ * `config.toml`, and with several profiles pointing at one fleet document there
+ * is no sensible answer to "whose values get stored". Nothing is stored: the
+ * operator's template stays theirs, and posture wins for the keys it claims —
+ * the same ownership model as the Claude `owned_paths` merge.
+ *
+ * Note what is NOT emitted: `[security].dangerously_bypass_approvals_and_sandbox`.
+ * The server renders that key today but no Go code parses it, and the wrapper
+ * reads a *signed* `engine_options` variant the baker never emits. Deriving it
+ * would be a level that claims to unlock something and silently does nothing.
+ * At the top of the scale `approval_policy = never` plus
+ * `sandbox_mode = danger-full-access` carry the grant through keys Codex reads.
+ */
 export function applyPostureToSettings(
   settings: Record<string, unknown>,
   levels: SecurityLevels | null | undefined,

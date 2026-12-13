@@ -3368,7 +3368,8 @@ omitted from root `features`, `native_settings.features` and every profile
 dropped. Below 0.172.0 it renders unchanged. An unreported version is not proof
 of 0.172, so nothing is omitted, and the existing 0.163 gate refuses that render
 with update guidance, as before. The table of removed paths is
-`CODEX_REMOVED_PATH_VERSIONS` (`api/src/services/client-config.ts`); the 0.173 and
+`CODEX_REMOVED_PATH_VERSIONS` (defined in `api/src/services/client-config/codex.ts`,
+re-exported by `api/src/services/client-config.ts`); the 0.173 and
 0.174 removals use it too (see the Codex 0.174.0 section).
 
 The version-blind retirement drafted on 2026-11-28 (input rejection, stored-read
