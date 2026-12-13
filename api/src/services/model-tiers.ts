@@ -63,21 +63,28 @@ export const REGISTERED_BEFORE_INHERITANCE: Readonly<Partial<Record<Engine, Read
  * What a model with no placement of its own inherits (operator decision 2026-12-13). Only a model
  * registered after 0.9.255 inherits (`REGISTERED_BEFORE_INHERITANCE`). The family is
  * the registry's `family` field (Codex and Claude only; Grok's and Kimi's families mix generations).
- * Members are listed newest first, so "older" means later in the registry. The model inherits when
- * at least one older member is placed (`explicit`: id -> tier) and all placed older members share
- * one tier; the source is the newest of them. Mixed placements, or no placed older member (the
- * model is the oldest or older than every placed one), leave the registry default. A model that is
- * placed itself never inherits, so its own placement always wins.
+ * Members are listed newest first, so "older" means later in the registry. An older member counts at
+ * its placement (`explicit`: id -> tier); an unplaced member registered at 0.9.255 counts at its
+ * registry tier, the tier it keeps, as if the upgrade had pinned it there; an unplaced member added
+ * later does not count. The model inherits when at least one older member is placed and every
+ * counted older member has the same tier; the source is the newest of them. Mixed tiers, or no
+ * placed older member, leave the registry default. A model that is placed itself never inherits,
+ * so its own placement always wins.
  */
 export function inheritedPlacement(engine: Engine, entry: ModelEntry, explicit: Readonly<Record<string, ModelTier>> | undefined): InheritedPlacement | null {
   if (!FAMILY_ENGINES.includes(engine) || !explicit || explicit[entry.id] !== undefined) return null;
-  if (REGISTERED_BEFORE_INHERITANCE[engine]?.has(entry.id)) return null;
+  const existing = REGISTERED_BEFORE_INHERITANCE[engine];
+  if (existing?.has(entry.id)) return null;
   const members = accepted(engine).filter((member) => member.family === entry.family);
-  const older = members.slice(members.indexOf(entry) + 1).filter((member) => explicit[member.id] !== undefined);
-  const first = older[0];
-  if (!first || older.some((member) => explicit[member.id] !== explicit[first.id])) return null;
-  const tier = explicit[first.id]!;
-  return tier === entry.tier ? null : { tier, from: first };
+  const older = members.slice(members.indexOf(entry) + 1);
+  if (!older.some((member) => explicit[member.id] !== undefined)) return null;
+  const counted = older.flatMap((member) => {
+    const tier = explicit[member.id] ?? (existing?.has(member.id) ? member.tier : undefined);
+    return tier === undefined ? [] : [{ member, tier }];
+  });
+  const first = counted[0]!;
+  if (counted.some((candidate) => candidate.tier !== first.tier)) return null;
+  return first.tier === entry.tier ? null : { tier: first.tier, from: first.member };
 }
 
 /**
