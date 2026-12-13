@@ -42,7 +42,7 @@
   // The server refuses runner verification for a fleet-disabled engine (409).
   const fleet = useFleetEngines();
 
-  const runner = $derived<RunnerStatus | null>($state.data?.runner ?? null);
+  const runner = $derived<RunnerStatus | null>(state.data?.runner ?? null);
   const anyRunning = $derived($fleet.enabled.some((engine) => pending(engine)));
 
   // Only a runner that cannot verify is called out. Without a runner URL that is the installation's
@@ -53,7 +53,7 @@
   });
 
   function mutationFor(engine: Engine) {
-    return { codex: $runCodex, claude: $runClaude, grok: $runGrok, kimi: $runKimi }[engine];
+    return { codex: runCodex, claude: runClaude, grok: runGrok, kimi: runKimi }[engine];
   }
   const pending = (engine: Engine): boolean => mutationFor(engine).isPending;
 
@@ -97,32 +97,32 @@
   }
 
   const disabledRun = (engine: Engine) =>
-    anyRunning || !runner?.ready || $state.isError || $state.isPending || !$fleet.isEnabled(engine);
+    anyRunning || !runner?.ready || state.isError || state.isPending || !$fleet.isEnabled(engine);
 </script>
 
 {#if $fleet.enabled.length === 0}
   <StateBlock state="empty" message="All engines are disabled fleet-wide" description="Enable an engine to run login verification.">
     {#snippet action()}<Button variant="outline" href={`${base}/engines`}>Configure engines</Button>{/snippet}
   </StateBlock>
-{:else if $state.isPending}
+{:else if state.isPending}
   <StateBlock state="loading" rows={3} />
-{:else if $state.isError && !runner}
-  <StateBlock state="error" cause={$state.error} message={`Could not load runner state: ${$state.error?.message || "the server returned no reason"}`} onRetry={() => $state.refetch()} />
+{:else if state.isError && !runner}
+  <StateBlock state="error" cause={state.error} message={`Could not load runner state: ${state.error?.message || "the server returned no reason"}`} onRetry={() => state.refetch()} />
 {:else if !runner}
   <StateBlock state="empty" message="No runner status reported" />
 {:else}
   <div class="rounded-md border">
-    {#if down || $state.isError}
+    {#if down || state.isError}
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-2" data-testid="runner-state">
         {#if down}<Badge variant={down.variant}>{down.label}</Badge>{/if}
-        {#if $state.isError}
-          <Badge variant="warning" title={$state.error?.message ?? "Runner status may be stale"}>Stale</Badge>
+        {#if state.isError}
+          <Badge variant="warning" title={state.error?.message ?? "Runner status may be stale"}>Stale</Badge>
         {/if}
         <span class="min-w-0 flex-1 basis-48 break-words text-body-sm text-muted-foreground">
           {#if down}New logins cannot be stored; verified logins keep serving.{#if runner.detail}{" "}{runner.detail}.{/if}{:else}Showing the last runner state.{/if}
         </span>
-        {#if $state.isError}
-          <Button size="sm" variant="outline" onclick={() => $state.refetch()} disabled={$state.isFetching}>Retry runner state</Button>
+        {#if state.isError}
+          <Button size="sm" variant="outline" onclick={() => state.refetch()} disabled={state.isFetching}>Retry runner state</Button>
         {/if}
       </div>
     {/if}

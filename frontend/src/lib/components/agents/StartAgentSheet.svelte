@@ -57,17 +57,17 @@
   // during a request never change that request's target or body.
   const keys = new Map<string, string>();
   type StartBody = { host_id: number; engine: Engine; title: string; cwd: string; prompt: string; permission_mode?: "plan" };
-  const start = createMutation({
+  const start = createMutation(() => ({
     mutationFn: ({ body, key }: { body: StartBody; key: string }) => api.post<{ session_id: string }>("/admin/daemon-sessions", { ...body, client_message_id: key }),
-  });
+  }));
   async function submit() {
-    if (startReason || !title.trim() || !prompt.trim() || $start.isPending) return;
+    if (startReason || !title.trim() || !prompt.trim() || start.isPending) return;
     const body: StartBody = { host_id: hostId, engine, title: title.trim(), cwd: cwd.trim() || host?.default_cwd || "", prompt: prompt.trim(), ...(planFirst && !planReason ? { permission_mode: "plan" as const } : {}) };
     const signature = JSON.stringify([$authStore.user?.id, body]);
     const key = keys.get(signature) ?? crypto.randomUUID();
     keys.set(signature, key);
     try {
-      const result = await $start.mutateAsync({ body, key });
+      const result = await start.mutateAsync({ body, key });
       keys.delete(signature);
       if (prompt.trim() === body.prompt) prompt = "";
       title = "";
@@ -92,8 +92,8 @@
         <p id="start-plan-help" class="text-caption text-muted-foreground">{planReason || "The agent runs in native plan mode, proposes a plan and asks you to approve, reject or revise it before it changes anything."}</p>
       </fieldset>
       {#if startReason}<p role="status" class="text-body-sm text-muted-foreground">{startReason}</p>{/if}
-      {#if $start.error}<p role="alert" class="text-body-sm text-destructive">{$start.error.message} Your instruction is kept. Retry sends the same request.</p>{/if}
-      <Button type="submit" class="w-full" disabled={!!startReason || !title.trim() || !prompt.trim() || $start.isPending}>{$start.isPending ? "Starting…" : "Start agent"}</Button>
+      {#if start.error}<p role="alert" class="text-body-sm text-destructive">{start.error.message} Your instruction is kept. Retry sends the same request.</p>{/if}
+      <Button type="submit" class="w-full" disabled={!!startReason || !title.trim() || !prompt.trim() || start.isPending}>{start.isPending ? "Starting…" : "Start agent"}</Button>
     </form>
   </Sheet.Content>
 </Sheet.Root>

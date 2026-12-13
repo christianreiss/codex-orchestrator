@@ -20,7 +20,7 @@
   async function remove(): Promise<void> {
     error = null;
     try {
-      await $mutation.mutateAsync({ id });
+      await mutation.mutateAsync({ id });
       open = false;
       toast.success(`Host ${fqdn} deleted`);
       void goto(`${base}/hosts`);
@@ -42,7 +42,7 @@
   confirmLabel="Delete host"
   busyLabel="Deleting…"
   destructive
-  busy={$mutation.isPending}
+  busy={mutation.isPending}
   requireText={fqdn}
   requireTextLabel="Type the FQDN to confirm"
   {error}

@@ -24,7 +24,7 @@
   });
   const dirty = $derived(loaded && JSON.stringify({ document, slug }) !== baseline);
   const frozenGoal = $derived(!!definition && !asNew);
-  const save = createMutation({
+  const save = createMutation(() => ({
     mutationFn: async () => {
       const fingerprint = JSON.stringify({ document, slug, reason, expected });
       if (request?.fingerprint !== fingerprint) request = { fingerprint, id: crypto.randomUUID() };
@@ -36,12 +36,12 @@
       await client.invalidateQueries({ queryKey: workflowKeys.all });
       if (!definition || asNew) await goto(`${base}/workflows/definitions/${encodeURIComponent(result.slug)}`);
     },
-  });
+  }));
   function submit(event: SubmitEvent) {
     event.preventDefault(); errors = validateDraft(document);
     if ((!slug.match(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) || slug.length > 64)) errors.slug = "Use lowercase letters, numbers and single hyphens.";
     if (!reason.trim()) errors.reason = "Explain why this version is being published.";
-    if (!Object.keys(errors).length) $save.mutate();
+    if (!Object.keys(errors).length) save.mutate();
     else window.requestAnimationFrame(() => window.document.getElementById("workflow-errors")?.focus());
   }
   function addTask() {
@@ -57,7 +57,7 @@
 <form class="space-y-6" onsubmit={submit}>
   {#if Object.keys(errors).length}<div id="workflow-errors" tabindex="-1" role="alert" class="rounded-md border border-destructive/40 bg-destructive-muted p-3 text-body-sm"><p class="font-semibold">Correct these fields before publishing</p><ul class="mt-2 list-inside list-disc">{#each Object.entries(errors) as [id, error]}<li><a class="underline" href={`#${id}`}>{error}</a></li>{/each}</ul></div>{/if}
   {#if !canManage}<p class="text-body-sm">Your account can read this workflow. Editing requires workflows.manage.</p>{:else if !enabled}<p class="text-body-sm">Workflows are disabled. You can maintain definitions; new runs remain unavailable.</p>{/if}
-  <fieldset disabled={!canManage || $save.isPending} class="min-w-0 space-y-6">
+  <fieldset disabled={!canManage || save.isPending} class="min-w-0 space-y-6">
     <Section title="Identity" description="Publish a complete instruction. Changes save only when you publish a version.">
       <div class="grid gap-3 md:grid-cols-2">
         <FormField id="title" label="Title" required error={errors.title}>{#snippet children(f)}<Input id="title" aria-invalid={f.invalid} aria-describedby={f.describedBy} bind:value={document.title} />{/snippet}</FormField>
@@ -117,9 +117,9 @@
     </Section>
     <Section title="Publish version"><FormField id="reason" label="Change reason" required error={errors.reason}>{#snippet children(f)}<Textarea id="reason" aria-invalid={f.invalid} aria-describedby={f.describedBy} rows={2} bind:value={reason} />{/snippet}</FormField></Section>
   </fieldset>
-  <SaveState pending={$save.isPending} error={$save.error} {dirty} {saved} />
-  {#if $save.error instanceof ApiError && $save.error.status === 409}
-    <div class="space-y-3"><p class="text-body-sm">The current version changed. Your draft is kept. Load the head to compare it with your draft before publishing again.</p><Button type="button" variant="outline" onclick={async () => { if (definition) { try { conflictHead = await workflowsApi.get(definition.workflow_id); conflictError = null; } catch (error) { conflictError = error instanceof Error ? error.message : "Could not load current head."; } } }}>Load current head for comparison</Button>{#if conflictError}<p role="alert" class="text-body-sm text-destructive">{conflictError} Your draft is retained.</p>{/if}{#if conflictHead}<p class="text-body-sm">Current head: version {conflictHead.version}. Compare the server value with your unsaved draft.</p><WorkflowVersionDiff diff={conflictDiff} beforeLabel={`Current head · Version ${conflictHead.version}`} afterLabel="Your unsaved draft" /><Button type="button" variant="outline" onclick={() => { expected = conflictHead!.version; $save.reset(); }}>I reviewed the comparison; use version {conflictHead.version} as base</Button>{/if}</div>
+  <SaveState pending={save.isPending} error={save.error} {dirty} {saved} />
+  {#if save.error instanceof ApiError && save.error.status === 409}
+    <div class="space-y-3"><p class="text-body-sm">The current version changed. Your draft is kept. Load the head to compare it with your draft before publishing again.</p><Button type="button" variant="outline" onclick={async () => { if (definition) { try { conflictHead = await workflowsApi.get(definition.workflow_id); conflictError = null; } catch (error) { conflictError = error instanceof Error ? error.message : "Could not load current head."; } } }}>Load current head for comparison</Button>{#if conflictError}<p role="alert" class="text-body-sm text-destructive">{conflictError} Your draft is retained.</p>{/if}{#if conflictHead}<p class="text-body-sm">Current head: version {conflictHead.version}. Compare the server value with your unsaved draft.</p><WorkflowVersionDiff diff={conflictDiff} beforeLabel={`Current head · Version ${conflictHead.version}`} afterLabel="Your unsaved draft" /><Button type="button" variant="outline" onclick={() => { expected = conflictHead!.version; save.reset(); }}>I reviewed the comparison; use version {conflictHead.version} as base</Button>{/if}</div>
   {/if}
-  <div class="flex flex-wrap gap-2"><Button type="submit" disabled={!canManage || $save.isPending}>{$save.isPending ? "Publishing…" : frozenGoal ? "Publish new version" : "Create workflow"}</Button>{#if frozenGoal}<Button type="button" variant="outline" href={`${base}/workflows/new?from=${encodeURIComponent(definition!.slug)}`}>Create as new workflow</Button>{/if}</div>
+  <div class="flex flex-wrap gap-2"><Button type="submit" disabled={!canManage || save.isPending}>{save.isPending ? "Publishing…" : frozenGoal ? "Publish new version" : "Create workflow"}</Button>{#if frozenGoal}<Button type="button" variant="outline" href={`${base}/workflows/new?from=${encodeURIComponent(definition!.slug)}`}>Create as new workflow</Button>{/if}</div>
 </form>

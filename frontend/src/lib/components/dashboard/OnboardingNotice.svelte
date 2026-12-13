@@ -22,9 +22,9 @@
   const setup = setupStatusQuery();
   const dismiss = createSetupWizardMutation(qc);
 
-  const wizard = $derived($setup.data?.wizard ?? null);
+  const wizard = $derived(setup.data?.wizard ?? null);
   const finished = $derived(Boolean(wizard?.completed_at || wizard?.dismissed_at));
-  const pending = $derived($setup.data?.next_actions.filter((action) => !action.complete) ?? []);
+  const pending = $derived(setup.data?.next_actions.filter((action) => !action.complete) ?? []);
   const defaultsOpen = $derived(pending.some((action) => action.id === "fleet_defaults"));
   const visible = $derived((!finished && pending.length > 0) || defaultsOpen);
   const started = $derived(Boolean(wizard?.last_step));
@@ -58,7 +58,7 @@
       </div>
       <div class="flex items-center gap-2">
         {#if !finished}
-          <Button variant="ghost" size="sm" disabled={$dismiss.isPending} onclick={() => $dismiss.mutate({ dismissed: true })}>Dismiss</Button>
+          <Button variant="ghost" size="sm" disabled={dismiss.isPending} onclick={() => dismiss.mutate({ dismissed: true })}>Dismiss</Button>
         {/if}
         <Button variant="outline" size="sm" href={resumeHref}>{started ? "Resume setup" : "Open the setup wizard"}</Button>
       </div>

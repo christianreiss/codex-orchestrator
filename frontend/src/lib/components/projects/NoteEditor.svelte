@@ -29,7 +29,7 @@
   $effect(() => { dirty = JSON.stringify([header, body]) !== baseline; });
   function cancel() { if (!dirty || window.confirm("Discard unsaved changes?")) onDone(); }
 
-  const mutation = createMutation({
+  const mutation = createMutation(() => ({
     mutationFn: () => {
       const payload = { header: header.trim(), body: body.trim() };
       return note ? updateNote(slug, note.id, payload) : createNote(slug, payload);
@@ -40,19 +40,19 @@
       void qc.invalidateQueries({ queryKey: projectKeys.notes(slug) });
       void qc.invalidateQueries({ queryKey: projectKeys.detail(slug) });
     },
-  });
+  }));
   const canSubmit = $derived(header.trim().length > 0 && body.trim().length > 0);
 </script>
 
 <DraftGuard {dirty} preserveOnSamePath />
-<form class="flex flex-col gap-3" onsubmit={(e) => { e.preventDefault(); $mutation.mutate(); }}>
-  <SaveState pending={$mutation.isPending} error={$mutation.error} {dirty} />
-  <fieldset disabled={$mutation.isPending} class="contents">
+<form class="flex flex-col gap-3" onsubmit={(e) => { e.preventDefault(); mutation.mutate(); }}>
+  <SaveState pending={mutation.isPending} error={mutation.error} {dirty} />
+  <fieldset disabled={mutation.isPending} class="contents">
   <div class="grid gap-1.5"><Label for="note-header">Header</Label><Input id="note-header" bind:value={header} placeholder="Short note title" /></div>
   <div class="grid gap-1.5"><Label for="note-body">Body</Label><Textarea id="note-body" bind:value={body} rows={12} placeholder="Note contents…" /></div>
   <div class="flex justify-end gap-2 pt-2">
     <Button variant="ghost" type="button" onclick={cancel}>Cancel</Button>
-    <Button type="submit" disabled={!canSubmit || $mutation.isPending}><Save class="h-4 w-4" />{$mutation.isPending ? "Saving…" : "Save note"}</Button>
+    <Button type="submit" disabled={!canSubmit || mutation.isPending}><Save class="h-4 w-4" />{mutation.isPending ? "Saving…" : "Save note"}</Button>
   </div>
   </fieldset>
 </form>

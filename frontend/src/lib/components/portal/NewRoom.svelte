@@ -11,13 +11,13 @@
     oncreated,
   }: { open?: boolean; oncreated: (id: string) => void } = $props();
   const client = useQueryClient();
-  const agents = createQuery({
+  const agents = createQuery(() => ({
     queryKey: ["agent-messaging", "chat-candidates"],
     queryFn: () =>
       api.get<{ addresses: AgentAddress[] }>(
         "/admin/agent-messaging/addresses",
       ),
-  });
+  }));
   let kind = $state<"group" | "conference">("group"),
     title = $state(""),
     description = $state(""),
@@ -28,7 +28,7 @@
     error = $state("");
   let pending = $state<Record<string, unknown> | null>(null);
   const candidates = $derived(
-    ($agents.data?.addresses ?? []).filter(
+    (agents.data?.addresses ?? []).filter(
       (a) =>
         a.engine !== "server" &&
         `${a.name ?? a.alias ?? a.address} ${a.fqdn ?? ""}`
@@ -133,15 +133,15 @@
             class="h-9 w-full rounded border border-input bg-background px-3 text-body-sm"
             bind:value={search}
           />
-          {#if $agents.isPending}<p role="status">
+          {#if agents.isPending}<p role="status">
               Loading agents…
-            </p>{:else if $agents.isError}<p role="alert">
+            </p>{:else if agents.isError}<p role="alert">
               Could not load agents.
             </p>
             <Button
               type="button"
               variant="outline"
-              onclick={() => $agents.refetch()}>Retry</Button
+              onclick={() => agents.refetch()}>Retry</Button
             >{:else}
             <div class="max-h-44 overflow-y-auto">
               {#each candidates as agent (agent.id)}<label

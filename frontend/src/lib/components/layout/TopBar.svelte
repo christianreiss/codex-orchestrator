@@ -20,7 +20,6 @@
   import { feedbackApi, feedbackKeys } from "$lib/api/feedback";
   import { authStore } from "$lib/stores/auth";
   import { cn } from "$lib/utils/cn";
-  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
   import InsecureCountdown from "$lib/components/hosts/InsecureCountdown.svelte";
   import type { AppearanceControl } from "./appearance.svelte";
 
@@ -36,25 +35,25 @@
   // dropped live connection.
   const canReadFeedback = $derived($authStore.can("feedback.read"));
   const feedbackSummary = createQuery(
-    reactiveOptions(() => ({
+    () => ({
       queryKey: [...feedbackKeys.summary],
       queryFn: () => feedbackApi.summary(),
       enabled: canReadFeedback,
 
-    })),
+    }),
   );
-  const openReports = $derived(canReadFeedback ? ($feedbackSummary.data?.open ?? 0) : 0);
+  const openReports = $derived(canReadFeedback ? (feedbackSummary.data?.open ?? 0) : 0);
 
   // Temporary access comes from the fleet-wide summary (kept current by the
   // `host.updated` and `insecure.*` invalidations), so the badge is right on
   // every route and on a direct load, not only after visiting /hosts. Windows
   // are counted with the Hosts page's own rule.
   const insecureSummary = insecureSummaryQuery();
-  const activeWindows = $derived(($insecureSummary.data?.hosts ?? []).filter((host) => isInsecureWindowActive(host)).length);
+  const activeWindows = $derived((insecureSummary.data?.hosts ?? []).filter((host) => isInsecureWindowActive(host)).length);
   // A fleet-wide auto-allow outranks the per-host count: it is a state of the
   // whole fleet.
   const fleetWindowUntil = $derived.by(() => {
-    const fleet = $insecureSummary.data?.fleet_window;
+    const fleet = insecureSummary.data?.fleet_window;
     return fleet?.open ? (fleet.until ?? null) : null;
   });
   const path = $derived(page.url.pathname.replace(base, "") || "/");

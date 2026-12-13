@@ -13,7 +13,6 @@
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { Section, Timestamp } from "$lib/components/page";
   import { Button } from "$lib/components/ui/button";
-  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
   import { authStore } from "$lib/stores/auth";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
   import { insecureApprovalsPendingQuery } from "$lib/api/overview";
@@ -41,7 +40,7 @@
   // Same key as the Accounts section; quota.stops.changed keeps it current.
   const stops = quotaStopsQuery(() => canReadStops);
   const sessions = createQuery<AgentSessionsResponse>(
-    reactiveOptions(() => ({ ...agentSessionsQueryOptions(), enabled: canReadAgents })),
+    () => ({ ...agentSessionsQueryOptions(), enabled: canReadAgents }),
   );
 
   type Readable<D> = { isPending: boolean; isError: boolean; data: D | undefined };
@@ -54,15 +53,15 @@
 
   const list = $derived(
     needsYou({
-      approvals: read(canReadHosts, $approvals, (data) => data.requests?.length ?? 0),
-      agents: $sessions.data?.enabled === false
+      approvals: read(canReadHosts, approvals, (data) => data.requests?.length ?? 0),
+      agents: sessions.data?.enabled === false
         ? { status: "hidden" }
-        : read(canReadAgents, $sessions, (data) => agentsSignal(data.sessions ?? [])),
-      access: read(canReadHosts, $access, (data) => accessSignal(data.hosts ?? [], data.fleet_window)),
-      runner: read(auth.can("admin.read"), $runner, (data) => runnerSignal(data.runner, $fleet.enabled)),
-      accounts: read(auth.can("auth.read_metadata"), $accounts, (data) => accountsSignal(data.accounts ?? [], $fleet.isEnabled, auth.can("auth.login"))),
-      resets: read(auth.can("auth.read_metadata"), $accounts, (data) => resetsSignal(data.accounts ?? [], $fleet.isEnabled)),
-      stops: read(canReadStops, $stops, (data) => data.actionable_count ?? data.open_count ?? 0),
+        : read(canReadAgents, sessions, (data) => agentsSignal(data.sessions ?? [])),
+      access: read(canReadHosts, access, (data) => accessSignal(data.hosts ?? [], data.fleet_window)),
+      runner: read(auth.can("admin.read"), runner, (data) => runnerSignal(data.runner, $fleet.enabled)),
+      accounts: read(auth.can("auth.read_metadata"), accounts, (data) => accountsSignal(data.accounts ?? [], $fleet.isEnabled, auth.can("auth.login"))),
+      resets: read(auth.can("auth.read_metadata"), accounts, (data) => resetsSignal(data.accounts ?? [], $fleet.isEnabled)),
+      stops: read(canReadStops, stops, (data) => data.actionable_count ?? data.open_count ?? 0),
     }),
   );
 
@@ -70,13 +69,13 @@
 
   function retry(): void {
     const refetch: Record<NeedsYouId, () => unknown> = {
-      approvals: () => $approvals.refetch(),
-      agents: () => $sessions.refetch(),
-      access: () => $access.refetch(),
-      runner: () => $runner.refetch(),
-      accounts: () => $accounts.refetch(),
-      resets: () => $accounts.refetch(),
-      stops: () => $stops.refetch(),
+      approvals: () => approvals.refetch(),
+      agents: () => sessions.refetch(),
+      access: () => access.refetch(),
+      runner: () => runner.refetch(),
+      accounts: () => accounts.refetch(),
+      resets: () => accounts.refetch(),
+      stops: () => stops.refetch(),
     };
     for (const entry of list.failed) void refetch[entry.id]();
   }

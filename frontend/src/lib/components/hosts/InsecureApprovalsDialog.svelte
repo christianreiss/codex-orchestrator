@@ -92,7 +92,7 @@
   // The fleet window is stored state, not a count of rows: it can be open
   // before any host has been stamped, so the card must never inherit the
   // `!hosts.length` guard the bulk buttons below carry.
-  const fleetWindow = $derived($summary.data?.fleet_window);
+  const fleetWindow = $derived(summary.data?.fleet_window);
   const fleetWindowOpen = $derived(fleetWindow?.open === true);
 
   let tab = $state<"requests" | "windows" | "domains">("requests");
@@ -162,7 +162,7 @@
   // without it the write re-triggers the effect forever.
   let lastKnown = $state(new Map<number, InsecureApprovalRequest>());
   $effect(() => {
-    const fetched = $approvals.data?.requests;
+    const fetched = approvals.data?.requests;
     if (!fetched?.length) return;
     const next = new Map(untrack(() => lastKnown));
     for (const r of fetched) next.set(r.id, r);
@@ -182,7 +182,7 @@
   }
 
   const rows = $derived.by<Row[]>(() => {
-    const live = $approvals.data?.requests ?? [];
+    const live = approvals.data?.requests ?? [];
     const ghosts = $resolutions;
     const toRow = (r: InsecureApprovalRequest, ghost: ResolutionOutcome | null): Row => {
       const exp = expiresMs(r);
@@ -228,11 +228,11 @@
   }
 
   function approveOne(id: number): Promise<void> {
-    return resolve(id, "approved", "Approved", $approve.mutateAsync({ id }));
+    return resolve(id, "approved", "Approved", approve.mutateAsync({ id }));
   }
 
   function denyOne(id: number): Promise<void> {
-    return resolve(id, "denied", "Denied", $deny.mutateAsync({ id }));
+    return resolve(id, "denied", "Denied", deny.mutateAsync({ id }));
   }
 
   // Deny is the one decision here that turns a waiting host away, so it asks
@@ -437,7 +437,7 @@
                 req.id,
                 "domain",
                 "Domain allowed",
-                $allowDomain.mutateAsync({ id: req.id, duration_minutes, permanent }),
+                allowDomain.mutateAsync({ id: req.id, duration_minutes, permanent }),
               )}
           />
           <Button size="sm" variant="ghost" class="ml-auto" disabled={approvingAll} onclick={() => askDeny(req)}>
@@ -462,7 +462,7 @@
 {/snippet}
 
 {#snippet requestList()}
-  {#if $approvals.isError}
+  {#if approvals.isError}
     <p class="text-body text-destructive">
       Pending requests could not be loaded. Hosts may be waiting; reload to try again.
     </p>
@@ -527,8 +527,8 @@
         <div class="-m-1 max-w-full overflow-x-auto p-1">
           <Tabs.List class="w-max justify-start">
             <Tabs.Trigger value="requests" class="shrink-0">Requests ({actionable.length})</Tabs.Trigger>
-            <Tabs.Trigger value="windows" class="shrink-0">Windows ({$summary.data?.hosts.length ?? 0})</Tabs.Trigger>
-            <Tabs.Trigger value="domains" class="shrink-0">Domains ({$summary.data?.domains_active ?? 0})</Tabs.Trigger>
+            <Tabs.Trigger value="windows" class="shrink-0">Windows ({summary.data?.hosts.length ?? 0})</Tabs.Trigger>
+            <Tabs.Trigger value="domains" class="shrink-0">Domains ({summary.data?.domains_active ?? 0})</Tabs.Trigger>
           </Tabs.List>
         </div>
 
@@ -540,10 +540,10 @@
           <Tabs.Content value="windows" class="space-y-4">
             <FleetInsecureWindowCard
               window={fleetWindow}
-              openHostCount={$summary.data?.hosts.length ?? 0}
-              openDomainCount={$summary.data?.domains_active ?? 0}
-              onOpen={(minutes) => $openFleetWindow.mutateAsync({ duration_minutes: minutes })}
-              onClose={() => $closeFleetWindow.mutateAsync()}
+              openHostCount={summary.data?.hosts.length ?? 0}
+              openDomainCount={summary.data?.domains_active ?? 0}
+              onOpen={(minutes) => openFleetWindow.mutateAsync({ duration_minutes: minutes })}
+              onClose={() => closeFleetWindow.mutateAsync()}
             />
             <section class="space-y-2">
               <header class="flex items-center justify-between">
@@ -552,30 +552,30 @@
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={!$summary.data?.hosts.length}
-                    onclick={() => run("All windows extended", $extendAll.mutateAsync())}
+                    disabled={!summary.data?.hosts.length}
+                    onclick={() => run("All windows extended", extendAll.mutateAsync())}
                   >
                     Extend all
                   </Button>
                   <Button
                     size="sm"
                     variant="ghost"
-                    disabled={!$summary.data?.hosts.length && !fleetWindowOpen}
-                    onclick={() => run("All windows disabled", $disableAll.mutateAsync())}
+                    disabled={!summary.data?.hosts.length && !fleetWindowOpen}
+                    onclick={() => run("All windows disabled", disableAll.mutateAsync())}
                   >
                     <ShieldOff class="h-3.5 w-3.5" /> Disable all
                   </Button>
                 </div>
               </header>
-              {#if $summary.isLoading}
+              {#if summary.isLoading}
                 <StateBlock state="loading" rows={2} />
-              {:else if $summary.isError}
+              {:else if summary.isError}
                 <p class="text-body-sm text-destructive">Open windows could not be loaded.</p>
-              {:else if !$summary.data?.hosts.length}
+              {:else if !summary.data?.hosts.length}
                 <p class="text-body-sm text-muted-foreground">No host has an open window.</p>
               {:else}
                 <ul class="divide-y rounded-md border">
-                  {#each $summary.data.hosts as h (h.id)}
+                  {#each summary.data.hosts as h (h.id)}
                     <li class="flex items-center justify-between gap-3 px-3 py-2">
                       <div class="min-w-0">
                         <div class="break-all font-mono text-body font-medium">{h.fqdn}</div>
@@ -593,7 +593,7 @@
                           onConfirm={(duration_minutes) =>
                             run(
                               "Window extended",
-                              $enableHost.mutateAsync({ id: h.id, duration_minutes }),
+                              enableHost.mutateAsync({ id: h.id, duration_minutes }),
                             )}
                         />
                         <Button
@@ -603,7 +603,7 @@
                           title={fleetWindowOpen
                             ? "Close the fleet window first — this host would be re-opened on its next request"
                             : undefined}
-                          onclick={() => run("Window closed", $disableHost.mutateAsync({ id: h.id }))}
+                          onclick={() => run("Window closed", disableHost.mutateAsync({ id: h.id }))}
                         >
                           Close
                         </Button>
@@ -616,16 +616,16 @@
           </Tabs.Content>
 
           <Tabs.Content value="domains">
-            {#if $summary.isError}
+            {#if summary.isError}
               <p class="text-body-sm text-destructive">Allowed domains could not be loaded.</p>
-            {:else if !$summary.data?.domains.length}
+            {:else if !summary.data?.domains.length}
               <p class="py-6 text-center text-body text-muted-foreground">
                 No domain is allowed. Use “Allow domain” on a request to let a whole domain in.
               </p>
             {:else}
               <ul class="divide-y rounded-md border">
-                {#each $summary.data.domains as d (d.id)}
-                  {@const revoking = $revokeDomain.isPending && $revokeDomain.variables?.id === d.id}
+                {#each summary.data.domains as d (d.id)}
+                  {@const revoking = revokeDomain.isPending && revokeDomain.variables?.id === d.id}
                   <li class="flex items-center justify-between gap-3 px-3 py-2">
                     <div class="min-w-0">
                       <div class="truncate text-body font-medium">*.{d.domain}</div>
@@ -641,7 +641,7 @@
                       size="sm"
                       variant="ghost"
                       disabled={revoking}
-                      onclick={() => run("Domain revoked", $revokeDomain.mutateAsync({ id: d.id }))}
+                      onclick={() => run("Domain revoked", revokeDomain.mutateAsync({ id: d.id }))}
                     >
                       {revoking ? "Revoking…" : "Revoke"}
                     </Button>

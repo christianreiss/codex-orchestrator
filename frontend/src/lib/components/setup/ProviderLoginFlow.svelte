@@ -12,7 +12,6 @@
    * - Success is the server's `stored` (a verified store), never an accepted code (ACC-5).
    */
   import { untrack } from "svelte";
-  import { toStore } from "svelte/store";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import ExternalLink from "@lucide/svelte/icons/external-link";
@@ -81,15 +80,15 @@
   });
 
   const attemptQuery = createQuery(
-    toStore(() => ({
+    () => ({
       queryKey: loginKeys.attempt(attemptId ?? "none"),
       queryFn: () => loginsApi.get(attemptId!),
       enabled: attemptId !== null,
       retry: false,
       refetchOnWindowFocus: false,
-    })),
+    }),
   );
-  const attempt = $derived(attemptId !== null ? ($attemptQuery.data ?? null) : null);
+  const attempt = $derived(attemptId !== null ? (attemptQuery.data ?? null) : null);
   // Another admin's running sign-in for the same target: visible, cancellable, not continuable.
   const foreign = $derived(attemptId === null ? (openAttemptFor(overview, target) ?? null) : null);
   const foreignAttempt = $derived(foreign && !foreign.mine ? foreign : null);
@@ -158,7 +157,7 @@
       keep(await loginsApi.code(attemptId, value));
       code = "";
     } catch (err) {
-      if (err instanceof ApiError && err.code === "login_not_awaiting_code") void $attemptQuery.refetch();
+      if (err instanceof ApiError && err.code === "login_not_awaiting_code") void attemptQuery.refetch();
       else codeError = err instanceof Error ? err.message : "The code could not be sent.";
     } finally {
       busy = null;
@@ -173,7 +172,7 @@
       keep(await loginsApi.retry(attemptId));
     } catch (err) {
       actionError = err instanceof Error ? err.message : "The credential could not be stored again.";
-      void $attemptQuery.refetch();
+      void attemptQuery.refetch();
     } finally {
       busy = null;
     }
@@ -341,10 +340,10 @@
       {@render notice(ended)}
       {@render startButton("Start a new sign-in")}
     {/if}
-  {:else if attemptId !== null && $attemptQuery.isPending}
+  {:else if attemptId !== null && attemptQuery.isPending}
     <p class="text-body text-muted-foreground" role="status">Loading the sign-in…</p>
-  {:else if attemptId !== null && $attemptQuery.isError}
-    {@render notice({ tone: "destructive", title: "This sign-in cannot be shown", body: $attemptQuery.error instanceof Error ? $attemptQuery.error.message : "It could not be loaded." })}
+  {:else if attemptId !== null && attemptQuery.isError}
+    {@render notice({ tone: "destructive", title: "This sign-in cannot be shown", body: attemptQuery.error instanceof Error ? attemptQuery.error.message : "It could not be loaded." })}
     {@render startButton("Start a new sign-in")}
   {:else if foreignAttempt}
     <Alert variant="warning">

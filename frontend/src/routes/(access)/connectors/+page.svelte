@@ -4,7 +4,6 @@
     createQuery,
     useQueryClient,
   } from "@tanstack/svelte-query";
-  import { derived, toStore } from "svelte/store";
   import { page } from "$app/state";
   import { toast } from "svelte-sonner";
   import { api } from "$lib/api/client";
@@ -47,7 +46,7 @@
       provider: string;
       callback: string;
     } | null>(null);
-  const preview = createMutation({
+  const preview = createMutation(() => ({
     mutationFn: (input: {
       scope: Scope;
       fingerprint: string;
@@ -71,12 +70,12 @@
     onError: (e: Error) => {
       toast.error(e.message);
     },
-  });
+  }));
   function review() {
     const scope = JSON.parse(JSON.stringify(consentScope)) as Scope;
-    $preview.mutate({ scope, fingerprint: JSON.stringify(scope), request });
+    preview.mutate({ scope, fingerprint: JSON.stringify(scope), request });
   }
-  const register = createMutation({
+  const register = createMutation(() => ({
     mutationFn: (input: { provider: string; redirect_uri: string }) =>
       api.post<{ client_id: string }>("/admin/connectors/clients", input),
     onSuccess: (data, input) =>
@@ -88,22 +87,22 @@
     onError: (e: Error) => {
       toast.error(e.message);
     },
-  });
+  }));
   const request = $derived(page.url.searchParams.get("request"));
   const consent = createQuery(
-    derived(
-      toStore(() => request),
-      (request) => ({
-        queryKey: ["connectors", "consent", request],
-        enabled: !!request,
+    () => {
+      const id = request;
+      return {
+        queryKey: ["connectors", "consent", id],
+        enabled: !!id,
         queryFn: () =>
           api.get<{ client: { name: string; provider: string }; csrf: string }>(
-            `/admin/connectors/consent/${request}`,
+            `/admin/connectors/consent/${id}`,
           ),
-      }),
-    ),
+      };
+    },
   );
-  const save = createMutation({
+  const save = createMutation(() => ({
     mutationFn: (policy: Policy) => api.put("/admin/connectors/config", policy),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ["connectors"] });
@@ -113,8 +112,8 @@
     onError: (e: Error) => {
       toast.error(e.message);
     },
-  });
-  const revoke = createMutation({
+  }));
+  const revoke = createMutation(() => ({
     mutationFn: (id: string) =>
       api.delete(`/admin/connectors/connections/${id}`),
     onSuccess: () => {
@@ -124,11 +123,11 @@
     onError: (e: Error) => {
       toast.error(e.message);
     },
-  });
-  const approve = createMutation({
+  }));
+  const approve = createMutation(() => ({
     mutationFn: (approved: boolean) =>
       api.post<{ redirect: string }>(`/admin/connectors/consent/${request}`, {
-        csrf: $consent.data?.csrf,
+        csrf: consent.data?.csrf,
         scope: reviewed?.scope ?? consentScope,
         approve: approved,
       }),
@@ -136,7 +135,7 @@
     onError: (e: Error) => {
       toast.error(e.message);
     },
-  });
+  }));
   async function copy(value: string) {
     try {
       await navigator.clipboard.writeText(value);
@@ -149,31 +148,31 @@
 
 <DraftGuard
   dirty={!!draft &&
-    JSON.stringify(draft) !== JSON.stringify($config.data?.policy)}
+    JSON.stringify(draft) !== JSON.stringify(config.data?.policy)}
 />
 <PageShell
   title="Connectors"
   description="Connect chat apps with explicit permissions for your account."
 >
-  {#if $config.error}<p role="alert">{$config.error.message}</p>
-    <Button onclick={() => void $config.refetch()}>Retry</Button>
-  {:else if !$config.data}<p role="status">Loading connector settings…</p>
+  {#if config.error}<p role="alert">{config.error.message}</p>
+    <Button onclick={() => void config.refetch()}>Retry</Button>
+  {:else if !config.data}<p role="status">Loading connector settings…</p>
   {:else}
-    {@const c = $config.data}
+    {@const c = config.data}
     {#if request}
       <Section
         title="Authorize connection"
         description="Permissions are limited by your account and the administrator policy. New access always needs fresh consent."
       >
-        {#if $consent.error}<p role="alert">{$consent.error.message}</p>
+        {#if consent.error}<p role="alert">{consent.error.message}</p>
           <a href="/admin/connectors">Return to connectors</a>
-        {:else if $consent.data}
+        {:else if consent.data}
           <p class="mb-4">
-            Client: <strong>{$consent.data.client.name}</strong> ({$consent.data
+            Client: <strong>{consent.data.client.name}</strong> ({consent.data
               .client.provider}). This name is supplied by the OAuth client; it
             is not proof of provider identity.
           </p>
-          <fieldset disabled={$approve.isPending}>
+          <fieldset disabled={approve.isPending}>
             <legend class="font-medium">Requested permissions</legend>
             <ScopeEditor
               bind:value={consentScope}
@@ -183,7 +182,7 @@
             <Button
               class="mt-4"
               variant="outline"
-              disabled={$preview.isPending}
+              disabled={preview.isPending}
               onclick={review}>Review effective permissions</Button
             >
             {#if reviewed && reviewed.request === request && reviewed.input === JSON.stringify(consentScope)}<p
@@ -200,31 +199,31 @@
                 {reviewed.operations.join(", ") ||
                   "No tools permitted by the current policy."}
               </p>{/if}
-            {#if $preview.error}<p class="mt-2 text-destructive" role="alert">
-                Permission review failed: {$preview.error.message}. Your
+            {#if preview.error}<p class="mt-2 text-destructive" role="alert">
+                Permission review failed: {preview.error.message}. Your
                 selections are retained; retry the review.
               </p>{/if}
-            {#if $approve.error}<p class="mt-2 text-destructive" role="alert">
-                Authorization failed: {$approve.error.message}. Your selections
+            {#if approve.error}<p class="mt-2 text-destructive" role="alert">
+                Authorization failed: {approve.error.message}. Your selections
                 are retained.
               </p>{/if}
             <div class="mt-4 flex gap-2">
               <Button
-                disabled={$approve.isPending ||
+                disabled={approve.isPending ||
                   !c.policy.enabled ||
                   !reviewed ||
                   reviewed.request !== request ||
                   reviewed.input !== JSON.stringify(consentScope)}
-                onclick={() => { approving = true; $approve.mutate(true); }}
+                onclick={() => { approving = true; approve.mutate(true); }}
                 >Authorize connection</Button
               ><Button
                 variant="outline"
-                disabled={$approve.isPending}
-                onclick={() => { approving = false; $approve.mutate(false); }}>Deny</Button
+                disabled={approve.isPending}
+                onclick={() => { approving = false; approve.mutate(false); }}>Deny</Button
               >
             </div>
           </fieldset>
-          {#if $approve.isPending}<p class="mt-2" role="status">
+          {#if approve.isPending}<p class="mt-2" role="status">
               {approving ? "Authorizing reviewed permissions…" : "Denying connection…"}
             </p>{/if}
         {:else}<p role="status">Loading authorization request…</p>{/if}
@@ -233,7 +232,7 @@
       <Section title="Set up a chat app">
         <div class="flex flex-wrap gap-2" role="group" aria-label="Choose chat app">
           {#each apps as app (app.id)}
-            <Button variant={provider === app.id ? "default" : "outline"} aria-pressed={provider === app.id} onclick={() => { chosenApp = app.id; $register.reset(); }}>{app.name}</Button>
+            <Button variant={provider === app.id ? "default" : "outline"} aria-pressed={provider === app.id} onclick={() => { chosenApp = app.id; register.reset(); }}>{app.name}</Button>
           {/each}
         </div>
         <HiddenEngineNote count={hiddenApps} />
@@ -286,17 +285,17 @@
               class="mt-1 w-full rounded border border-input bg-background p-2"
               type="url"
               bind:value={callback}
-              onchange={() => $register.reset()}
+              onchange={() => register.reset()}
             /></label
           ><Button
             class="mt-2"
-            disabled={$register.isPending ||
+            disabled={register.isPending ||
               !callback ||
               !c.policy.enabled ||
               !c.policy.providers[provider]}
             onclick={() =>
-              $register.mutate({ provider, redirect_uri: callback })}
-            >{$register.isPending ? "Creating client ID…" : "Create client ID"}</Button
+              register.mutate({ provider, redirect_uri: callback })}
+            >{register.isPending ? "Creating client ID…" : "Create client ID"}</Button
           >{#if manualClient && manualClient.provider === provider && manualClient.callback === callback}<p
               class="mt-2 break-all" role="status"
             >
@@ -312,8 +311,8 @@
             <code>{c.issuer}/oauth/token</code><br />Scope:
             <code>connector</code>
           </p>
-          {#if $register.error}<p class="mt-2 text-destructive" role="alert">
-              Client creation failed: {$register.error.message}. Check the
+          {#if register.error}<p class="mt-2 text-destructive" role="alert">
+              Client creation failed: {register.error.message}. Check the
               callback and retry.
             </p>{/if}
         </details>
@@ -322,15 +321,15 @@
         title="Connections"
         description="Revoke access here immediately. Enabling a disabled connector does not restore revoked grants."
       >
-        {#if $connections.error}<p role="alert">
-            Could not load connections: {$connections.error.message}
-          </p><Button variant="outline" disabled={$connections.isFetching} onclick={() => void $connections.refetch()}>{$connections.isFetching ? "Retrying…" : "Retry"}</Button>{:else if !$connections.data}<p role="status">
+        {#if connections.error}<p role="alert">
+            Could not load connections: {connections.error.message}
+          </p><Button variant="outline" disabled={connections.isFetching} onclick={() => void connections.refetch()}>{connections.isFetching ? "Retrying…" : "Retry"}</Button>{:else if !connections.data}<p role="status">
             Loading connections…
-          </p>{:else if !$connections.data.connections.length}<p>
+          </p>{:else if !connections.data.connections.length}<p>
             No authorized connections yet.
           </p>{:else}
           <ul class="divide-y">
-            {#each $connections.data.connections as connection}<li
+            {#each connections.data.connections as connection}<li
                 class="flex flex-wrap items-center justify-between gap-3 py-3"
               >
                 <div>
@@ -345,14 +344,14 @@
                 </div>
                 <Button
                   variant="outline"
-                  disabled={$revoke.isPending}
-                  onclick={() => $revoke.mutate(connection.id)}>Revoke</Button
+                  disabled={revoke.isPending}
+                  onclick={() => revoke.mutate(connection.id)}>Revoke</Button
                 >
               </li>{/each}
           </ul>
         {/if}
-        {#if $revoke.error}<p class="text-destructive" role="alert">
-            Revocation failed: {$revoke.error.message}. Access may still be
+        {#if revoke.error}<p class="text-destructive" role="alert">
+            Revocation failed: {revoke.error.message}. Access may still be
             active; retry.
           </p>{/if}
       </Section>
@@ -368,11 +367,11 @@
               class="mt-2"
               variant="outline"
               onclick={() => {
-                $save.reset();
+                save.reset();
                 draft = structuredClone(c.policy);
               }}>Edit policy</Button
             >{:else}
-            <fieldset disabled={$save.isPending} class="space-y-4">
+            <fieldset disabled={save.isPending} class="space-y-4">
               <legend class="font-medium">Policy permissions</legend>
               <label class="flex min-h-10 items-center gap-2"
                 ><input type="checkbox" bind:checked={draft.enabled} />Enable
@@ -394,23 +393,23 @@
               />
               <div class="mt-4 flex gap-2">
                 <Button
-                  disabled={$save.isPending}
+                  disabled={save.isPending}
                   onclick={() =>
-                    draft && $save.mutate(JSON.parse(JSON.stringify(draft)))}
-                  >{$save.isPending ? "Saving policy…" : "Save policy"}</Button
+                    draft && save.mutate(JSON.parse(JSON.stringify(draft)))}
+                  >{save.isPending ? "Saving policy…" : "Save policy"}</Button
                 ><Button
                   variant="outline"
-                  disabled={$save.isPending}
+                  disabled={save.isPending}
                   onclick={() => (draft = null)}>Cancel</Button
                 >
               </div>
             </fieldset>
-            {#if $save.error}<p class="text-destructive" role="alert">
-                Policy save failed: {$save.error.message}. Your draft is
+            {#if save.error}<p class="text-destructive" role="alert">
+                Policy save failed: {save.error.message}. Your draft is
                 retained; retry saving.
               </p>{/if}
           {/if}
-          {#if $save.isSuccess}<p role="status">
+          {#if save.isSuccess}<p role="status">
               Policy saved and confirmed by the server.
             </p>{/if}
         </Section>

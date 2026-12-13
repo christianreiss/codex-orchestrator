@@ -70,13 +70,13 @@
   /** No Portal session is bound yet: no timeline, no Portal routes. */
   const standIn = $derived(daemon?.standIn === true);
   const events = sessionEventsQuery(() => canReadTranscript && enabled && !standIn ? agent.id : null);
-  const deliveries = $derived<MessageDelivery[] | undefined>($events.data?.deliveries);
+  const deliveries = $derived<MessageDelivery[] | undefined>(events.data?.deliveries);
   const withdraw = withdrawMessageMutation();
   const resolveNotice = resolveNoticeMutation();
   // Native process control and daemon links live in the topology snapshot;
   // without it (or without this agent in it) the stop dialog asks to close.
   const topology = topologyQuery();
-  const topologyAgent = $derived(($topology.data?.agents ?? []).find((row) => row.id === agent.id) ?? null);
+  const topologyAgent = $derived((topology.data?.agents ?? []).find((row) => row.id === agent.id) ?? null);
   const stopTarget = $derived<StopTarget>({ id: agent.id, name, host: agent.host ?? `host ${agent.host_id}`, daemon: topologyAgent?.daemon ?? null, native_control: topologyAgent?.native_control ?? null });
   // A daemon conversation stops through its daemon session, also before a Portal session is bound.
   const remoteStop = $derived(daemon && !["closed", "failed", "unknown", "stopping"].includes(daemon.remote.status)
@@ -91,7 +91,7 @@
   let lastTimelineSession: string | null = null;
   let lastCursor = 0;
   const timelineSource: TimelineSource = {
-    get timeline() { return canReadTranscript ? ($events.data?.events ?? []) : []; },
+    get timeline() { return canReadTranscript ? (events.data?.events ?? []) : []; },
     get now() { return now; },
     get atBottom() { return conversation.atBottom; },
     get missed() { return conversation.missed; },
@@ -100,7 +100,7 @@
   };
   $effect(() => {
     const id = agent?.id;
-    const data = $events.data;
+    const data = events.data;
     if (!id || !data) return;
     const tail = data.events.at(-1)?.cursor ?? 0;
     const changedSession = id !== lastTimelineSession;
@@ -135,17 +135,17 @@
    * comes from the daemon's status.
    */
   const ladder = $derived.by<{ cursor: number; status: DeliveryStatus } | null>(() => {
-    if (!daemon || !$events.data) return null;
-    const own = $events.data.events.findLast((event) => event.type === "user_message");
-    const kind = daemonLadder(daemon.remote.status, $events.data.events);
+    if (!daemon || !events.data) return null;
+    const own = events.data.events.findLast((event) => event.type === "user_message");
+    const kind = daemonLadder(daemon.remote.status, events.data.events);
     return own && kind ? { cursor: own.cursor, status: { kind, reason: null, attempts: 0, retryAt: null, since: null } } : null;
   });
   const latestDelivery = $derived.by(() => {
-    if (!canReadTranscript || !$events.data) return null;
-    const own = $events.data.events.findLast((event) => event.type === "user_message");
+    if (!canReadTranscript || !events.data) return null;
+    const own = events.data.events.findLast((event) => event.type === "user_message");
     if (!own) return null;
     const id = (value: unknown) => (typeof value === "string" ? value : null);
-    const status = mergeDelivery(id(own.payload.message_id), id(own.payload.client_message_id), deliveryIndex($events.data.events, deliveries))
+    const status = mergeDelivery(id(own.payload.message_id), id(own.payload.client_message_id), deliveryIndex(events.data.events, deliveries))
       ?? (ladder?.cursor === own.cursor ? ladder.status : null);
     return status ? deliveryWord(status, name, now) : null;
   });
@@ -159,7 +159,7 @@
   // message's state, the local send state and new messages. Nothing else in
   // this conversation is a live region.
   const announcement = $derived([
-    canReadTranscript && $events.isError ? ($events.data ? "Timeline refresh failed. Showing saved messages." : "Timeline could not be loaded.") : "",
+    canReadTranscript && events.isError ? (events.data ? "Timeline refresh failed. Showing saved messages." : "Timeline could not be loaded.") : "",
     localText ? `Your message: ${localText}` : latestDelivery ? `Your latest message: ${latestDelivery}` : "",
     conversation.missed ? `${conversation.missed} new messages` : "",
   ].filter(Boolean).join(". "));
@@ -168,8 +168,8 @@
   const resumes = $derived(conversation.resumes(agent));
   function submit(text: string, currentQuestion = false) { return conversation.submit(agent, text, currentQuestion); }
   function focusComposer() { composerInput?.focus(); }
-  async function withdrawMessage(messageId: string) { await $withdraw.mutateAsync({ id: agent.id, messageId }); }
-  async function markNoticeResolved(noticeId: string) { await $resolveNotice.mutateAsync({ id: agent.id, noticeId }); }
+  async function withdrawMessage(messageId: string) { await withdraw.mutateAsync({ id: agent.id, messageId }); }
+  async function markNoticeResolved(noticeId: string) { await resolveNotice.mutateAsync({ id: agent.id, noticeId }); }
 </script>
 
 <div id="client-detail" class="flex min-h-0 flex-1 flex-col">
@@ -194,9 +194,9 @@
   {:else if !canReadTranscript}
     <div class="grid flex-1 place-content-center px-6 text-center"><h3 class="text-body-sm font-medium">Timeline hidden</h3><p class="mt-1 max-w-prose text-caption text-muted-foreground">Your account can view agent status. Reading messages requires transcript access.</p></div>
   {:else}
-    {#if $events.isError}<div class="flex items-center justify-between gap-2 border-b border-warning/20 bg-warning-muted px-4 py-1.5 text-caption"><span>{$events.data ? "Timeline refresh failed. Showing saved messages." : "Timeline could not be loaded."}</span><Button variant="ghost" size="sm" onclick={() => $events.refetch()} disabled={$events.isFetching}>Retry timeline</Button></div>{/if}
-    {#if $events.isPending && !$events.data}<div class="flex-1 space-y-2 p-4" aria-busy="true" aria-label="Loading timeline">{#each Array(4) as _, i (i)}<Skeleton class="h-9 w-2/3 rounded-md {i % 2 ? 'ml-auto' : ''}" />{/each}</div>
-    {:else if $events.data}{#key agent.id}<Timeline portal={timelineSource} {agent} {deliveries} {ladder}
+    {#if events.isError}<div class="flex items-center justify-between gap-2 border-b border-warning/20 bg-warning-muted px-4 py-1.5 text-caption"><span>{events.data ? "Timeline refresh failed. Showing saved messages." : "Timeline could not be loaded."}</span><Button variant="ghost" size="sm" onclick={() => events.refetch()} disabled={events.isFetching}>Retry timeline</Button></div>{/if}
+    {#if events.isPending && !events.data}<div class="flex-1 space-y-2 p-4" aria-busy="true" aria-label="Loading timeline">{#each Array(4) as _, i (i)}<Skeleton class="h-9 w-2/3 rounded-md {i % 2 ? 'ml-auto' : ''}" />{/each}</div>
+    {:else if events.data}{#key agent.id}<Timeline portal={timelineSource} {agent} {deliveries} {ladder}
       onwithdraw={canManage ? withdrawMessage : undefined}
       onresolvenotice={canManage ? markNoticeResolved : undefined}
       onreply={resumes ? undefined : cursor => { conversation.setReplyTarget(agent.id, cursor); focusComposer(); }} />{/key}

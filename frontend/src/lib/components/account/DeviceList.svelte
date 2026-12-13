@@ -15,12 +15,12 @@
 
   type Device = { id: string; name: string; created_at: string; last_seen_at: string; revoked_at: string | null };
   const qc = useQueryClient();
-  const devices = createQuery({
+  const devices = createQuery(() => ({
     queryKey: ["companion-devices"],
     queryFn: () => api.get<{ devices: Device[]; push_configured: boolean }>("/admin/companion/devices"),
 
-  });
-  const list = $derived(($devices.data?.devices ?? []).filter((device) => !device.revoked_at));
+  }));
+  const list = $derived((devices.data?.devices ?? []).filter((device) => !device.revoked_at));
   let open = $state(false);
   let revokeOpen = $state(false);
   let target = $state<Device | null>(null);
@@ -116,13 +116,13 @@
   </div>
   {#if error && !open}<p role="alert" class="text-body-sm text-destructive">{error}</p>{/if}
   {#if resultMessage}<p role="status" class="text-body-sm text-success">{resultMessage}</p>{/if}
-  {#if $devices.data && !$devices.data.push_configured}
+  {#if devices.data && !devices.data.push_configured}
     <p class="text-body-sm text-muted-foreground">Android push notifications are not configured. Pairing still works. Configure Firebase on the server to enable Android notifications.</p>
   {/if}
-  {#if $devices.isPending}
+  {#if devices.isPending}
     <StateBlock state="loading" rows={2} />
-  {:else if $devices.isError}
-    <StateBlock state="error" cause={$devices.error} message={$devices.error.message} onRetry={() => $devices.refetch()} />
+  {:else if devices.isError}
+    <StateBlock state="error" cause={devices.error} message={devices.error.message} onRetry={() => devices.refetch()} />
   {:else if list.length === 0}
     <StateBlock state="empty" message="No paired devices" />
   {:else}
@@ -158,12 +158,12 @@
       {#if generatedAt}
         <p class="text-center text-body-sm">{remaining > 0 ? `Expires in ${remaining} seconds` : "Code expired"}</p>
         {#if !expectedDeviceId}<p class="text-body-sm text-muted-foreground">This server does not support pairing confirmation. Check your devices after pairing.</p>
-        {:else if $devices.isError}<p role="alert" class="text-body-sm text-destructive">Could not check pairing status. {$devices.error.message}</p>
+        {:else if devices.isError}<p role="alert" class="text-body-sm text-destructive">Could not check pairing status. {devices.error.message}</p>
         {:else if $wsStatus !== "open"}<p class="text-body-sm text-muted-foreground">Live updates are unavailable. Check status after scanning the code.</p>{/if}
       {/if}
       <div class="flex flex-wrap gap-2">
         {#if generatedAt}<Button variant="outline" onclick={copyCode} disabled={busy || !code}>Copy pairing code</Button>{/if}
-        {#if expectedDeviceId}<Button variant="outline" onclick={() => $devices.refetch()} disabled={busy || $devices.isFetching}>Check status</Button>{/if}
+        {#if expectedDeviceId}<Button variant="outline" onclick={() => devices.refetch()} disabled={busy || devices.isFetching}>Check status</Button>{/if}
         <Button onclick={pair} disabled={busy}>{busy ? "Creating code…" : "Generate a new code"}</Button>
       </div>
     {/if}

@@ -52,14 +52,14 @@
     }
   });
 
-  const updateMutation = createMutation({
+  const updateMutation = createMutation(() => ({
     mutationFn: ({ id, body }: { id: string; body: Record<string, unknown> }) => feedbackApi.update(id, body),
     onSuccess: ({ feedback }) => {
       loadVersion(feedback); nextStatus = ""; note = ""; reason = ""; deployment = ""; deploymentRef = "";
       void refresh(); toast.success("Report updated");
     },
     onError: (e: Error) => { toast.error(e.message); void refresh(); },
-  });
+  }));
   function update() {
     const body: Record<string, unknown> = {
       expected_version: draftVersion, title: editTitle, type: editType, priority: editPriority, component: editComponent,
@@ -71,17 +71,17 @@
     if (nextStatus === "duplicate") body.duplicate_of = duplicateOf;
     if (deployment) body.deployment = deployment;
     if (deploymentRef.trim()) body.deployment_ref = deploymentRef;
-    $updateMutation.mutate({ id: item.id, body });
+    updateMutation.mutate({ id: item.id, body });
   }
 
-  const releaseMutation = createMutation({
+  const releaseMutation = createMutation(() => ({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => feedbackApi.forceRelease(id, reason),
     onSuccess: ({ feedback }) => { loadVersion(feedback); reason = ""; void refresh(); toast.success("Claim released; previous token is invalid"); },
     onError: (e: Error) => toast.error(e.message),
-  });
+  }));
 
   const closed = ["resolved", "dismissed", "duplicate"];
-  const deleteMutation = createMutation({
+  const deleteMutation = createMutation(() => ({
     mutationFn: (id: string) => feedbackApi.remove(id),
     onSuccess: ({ deleted, cascaded_duplicates }) => {
       confirmDelete = false;
@@ -90,7 +90,7 @@
       onDeleted();
     },
     onError: (e: Error) => { toast.error(e.message); void refresh(); },
-  });
+  }));
   const canDelete = $derived(closed.includes(item.status) && !item.claim_owner);
 </script>
 
@@ -133,15 +133,15 @@
     </FormField>
     <FormField id="tr-depref" label="Deployment reference"><input id="tr-depref" class={controlClass} bind:value={deploymentRef} required={deployment === "deployed"} maxlength="1000" /></FormField>
     <div class="sm:col-span-2">
-      <Button type="submit" disabled={$updateMutation.isPending || draftVersion !== item.version}>Save update</Button>
+      <Button type="submit" disabled={updateMutation.isPending || draftVersion !== item.version}>Save update</Button>
     </div>
   </form>
 </Section>
 
 {#if item.claim_owner}
-  <form class="mt-4 flex flex-wrap items-end gap-2 border-t pt-4" onsubmit={(e) => { e.preventDefault(); $releaseMutation.mutate({ id: item.id, reason }); }}>
+  <form class="mt-4 flex flex-wrap items-end gap-2 border-t pt-4" onsubmit={(e) => { e.preventDefault(); releaseMutation.mutate({ id: item.id, reason }); }}>
     <FormField id="tr-release" label="Release reason" class="min-w-0 flex-1"><input id="tr-release" class={controlClass} bind:value={reason} required maxlength="1000" /></FormField>
-    <Button type="submit" variant="outline" disabled={$releaseMutation.isPending}>Force release</Button>
+    <Button type="submit" variant="outline" disabled={releaseMutation.isPending}>Force release</Button>
   </form>
 {/if}
 
@@ -149,7 +149,7 @@
   <Section title="Delete report" danger class="mt-4">
     <div class="flex flex-wrap items-center gap-2">
       <p class="min-w-0 flex-1 text-caption text-muted-foreground">Closed reports can be deleted with their history. Duplicates of this report are deleted too.</p>
-      <Button variant="destructive" disabled={$deleteMutation.isPending} onclick={() => (confirmDelete = true)}>Delete report</Button>
+      <Button variant="destructive" disabled={deleteMutation.isPending} onclick={() => (confirmDelete = true)}>Delete report</Button>
     </div>
   </Section>
 {/if}
@@ -160,6 +160,6 @@
   description="Permanently delete this closed report, its history and any duplicates of it? This cannot be undone."
   confirmLabel="Delete report"
   destructive
-  busy={$deleteMutation.isPending}
-  onConfirm={() => $deleteMutation.mutate(item.id)}
+  busy={deleteMutation.isPending}
+  onConfirm={() => deleteMutation.mutate(item.id)}
 />

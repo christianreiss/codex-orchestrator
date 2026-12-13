@@ -2,7 +2,6 @@
   import Timestamp from "$lib/components/page/Timestamp.svelte";
   import { engineLabel } from "$lib/constants/engines";
   import { createQuery } from "@tanstack/svelte-query";
-  import { writable } from "svelte/store";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { base } from "$app/paths";
@@ -21,13 +20,11 @@
   import { agentMessagingAddressesQuery } from "$lib/api/agentMessaging";
 
   let { enabled = false }: { enabled?: boolean } = $props();
-  const groups = createQuery(agentGroupsOptions());
-  const subscriptions = createQuery(agentSubscriptionsOptions());
+  const groups = createQuery(() => agentGroupsOptions());
+  const subscriptions = createQuery(() => agentSubscriptionsOptions());
   const addresses = agentMessagingAddressesQuery();
-  const selectedSlug = $derived(page.url.searchParams.get("group") ?? $groups.data?.groups[0]?.slug ?? "");
-  const options = writable(agentGroupOptions(""));
-  $effect(() => { options.set(agentGroupOptions(selectedSlug)); });
-  const detail = createQuery(options);
+  const selectedSlug = $derived(page.url.searchParams.get("group") ?? groups.data?.groups[0]?.slug ?? "");
+  const detail = createQuery(() => agentGroupOptions(selectedSlug));
   const createGroup = agentGroupCreateMutation();
   const publish = agentPublishMutation();
   const canManage = $derived($authStore.can("agent_messaging.manage"));
@@ -45,16 +42,16 @@
   let pendingAttempt = $state<AgentPublishInput | null>(null);
   const validSlug = $derived(/^[a-z0-9][a-z0-9._-]{0,63}$/.test(slug.trim()));
   const topic = $derived(recipientMode === "server" ? SERVER_TOPIC : selectedSlug ? `group:${selectedSlug}` : "");
-  const maxContentBytes = $derived($groups.data?.max_publication_content_bytes ?? MAX_PUBLICATION_CONTENT_BYTES);
+  const maxContentBytes = $derived(groups.data?.max_publication_content_bytes ?? MAX_PUBLICATION_CONTENT_BYTES);
   const contentBytes = $derived(new TextEncoder().encode(content.trim()).byteLength);
   const contentTooLarge = $derived(contentBytes > maxContentBytes);
-  const filteredSubscriptions = $derived(($subscriptions.data?.subscriptions ?? []).filter((item) => {
+  const filteredSubscriptions = $derived((subscriptions.data?.subscriptions ?? []).filter((item) => {
     const text = [item.topic, item.subscriber_address, item.subscriber_engine, addressLabel(item.subscriber_address_id), topicLabel(item.topic)].join(" ").toLowerCase();
     return text.includes(subscriptionSearch.trim().toLowerCase());
   }));
   const draftChanged = $derived(pendingAttempt !== null && (pendingAttempt.topic !== topic || pendingAttempt.content !== content.trim() || (pendingAttempt.delivery_timing ?? "after_turn") !== deliveryTiming));
-  const managedGroup = $derived(!!($detail.data?.group.workflow_managed || $detail.data?.group.workflow_run_id));
-  const composeUnavailable = $derived((recipientMode === "group" && managedGroup) || !enabled || !topic || (recipientMode === "group" && (!$detail.data || $detail.data.group.slug !== selectedSlug || $detail.isError || $groups.isError)));
+  const managedGroup = $derived(!!(detail.data?.group.workflow_managed || detail.data?.group.workflow_run_id));
+  const composeUnavailable = $derived((recipientMode === "group" && managedGroup) || !enabled || !topic || (recipientMode === "group" && (!detail.data || detail.data.group.slug !== selectedSlug || detail.isError || groups.isError)));
 
   function selectGroup(value: string) {
     const url = new URL(page.url);
@@ -62,14 +59,14 @@
     void goto(url, { keepFocus: true, noScroll: true });
   }
   function addressLabel(id: string): string {
-    const peer = $addresses.data?.addresses.find((item) => item.id === id);
+    const peer = addresses.data?.addresses.find((item) => item.id === id);
     if (id === SERVER_TOPIC.slice(6)) return "Server";
     return peer?.alias ?? peer?.address ?? `agent:${id}`;
   }
   function topicLabel(value: string): string {
     if (value === SERVER_TOPIC) return "Server updates";
     if (value.startsWith("group:")) {
-      const group = $groups.data?.groups.find((item) => item.topic === value);
+      const group = groups.data?.groups.find((item) => item.topic === value);
       return group?.title ?? value;
     }
     return value.startsWith("agent:") ? addressLabel(value.slice(6)) : value;
@@ -78,7 +75,7 @@
     event.preventDefault();
     if (!canManage || !enabled || !validSlug || !title.trim()) return;
     try {
-      const result = await $createGroup.mutateAsync({ slug: slug.trim(), title: title.trim(), ...(description.trim() ? { description: description.trim() } : {}) });
+      const result = await createGroup.mutateAsync({ slug: slug.trim(), title: title.trim(), ...(description.trim() ? { description: description.trim() } : {}) });
       selectGroup(result.group.slug);
       slug = ""; title = ""; description = ""; createOpen = false;
       toast.success(result.created ? "Group created; agents can subscribe" : "Group already exists");
@@ -86,12 +83,12 @@
   }
   async function send(event: SubmitEvent) {
     event.preventDefault();
-    if (!canManage || composeUnavailable || !content.trim() || contentTooLarge || $publish.isPending) return;
+    if (!canManage || composeUnavailable || !content.trim() || contentTooLarge || publish.isPending) return;
     if (!pendingAttempt || draftChanged) pendingAttempt = { topic, content: content.trim(), delivery_timing: deliveryTiming, client_message_id: crypto.randomUUID() };
     const attempt = pendingAttempt;
     sendError = null;
     try {
-      const result = await $publish.mutateAsync(attempt);
+      const result = await publish.mutateAsync(attempt);
       receipt = result;
       // An edit made while a request is in flight belongs to the next message.
       if (topic === attempt.topic && content.trim() === attempt.content) content = "";
@@ -116,21 +113,21 @@
       <label class="text-body-sm">Group title<Input class="mt-1" bind:value={title} maxlength={120} placeholder="Release review" required /></label>
       <label class="text-body-sm sm:col-span-2">Description <span class="text-muted-foreground">(optional)</span><Input class="mt-1" bind:value={description} maxlength={1000} /></label>
       <p class="text-caption text-muted-foreground">Slugs use lowercase letters, digits, dot, underscore, or dash. Creating a group does not subscribe anyone.</p>
-      <Button class="sm:justify-self-end" type="submit" disabled={!enabled || !validSlug || !title.trim() || $createGroup.isPending}>{$createGroup.isPending ? "Creating…" : "Create group"}</Button>
+      <Button class="sm:justify-self-end" type="submit" disabled={!enabled || !validSlug || !title.trim() || createGroup.isPending}>{createGroup.isPending ? "Creating…" : "Create group"}</Button>
     </form>
   {/if}
 
-  {#if $groups.isError}
-    <p role="alert" class="text-body-sm text-destructive">Could not load groups: {$groups.error.message} <Button size="sm" variant="outline" onclick={() => $groups.refetch()}>Retry groups</Button></p>
+  {#if groups.isError}
+    <p role="alert" class="text-body-sm text-destructive">Could not load groups: {groups.error.message} <Button size="sm" variant="outline" onclick={() => groups.refetch()}>Retry groups</Button></p>
   {/if}
-  {#if $groups.isPending}
+  {#if groups.isPending}
     <p class="text-body-sm text-muted-foreground">Loading groups…</p>
-  {:else if !$groups.isError && !$groups.data?.groups.length}
+  {:else if !groups.isError && !groups.data?.groups.length}
     <p class="text-body-sm text-muted-foreground">No groups yet. Create an audience, then agents can opt in.</p>
   {/if}
 
   <div class="flex flex-wrap gap-2">
-    {#each $groups.data?.groups ?? [] as group (group.id)}
+    {#each groups.data?.groups ?? [] as group (group.id)}
       <button
         type="button"
         class="min-w-0 rounded-md border px-3 py-2 text-left text-body-sm hover:bg-muted/40 {selectedSlug === group.slug ? 'border-primary bg-muted/30' : 'border-border'}"
@@ -146,16 +143,16 @@
 
   <div class="grid items-start gap-6 lg:grid-cols-2">
     <section class="min-w-0" aria-label="Group subscribers">
-      <h3 class="text-h2">{$detail.data?.group.title ?? "Group"} subscribers</h3>
+      <h3 class="text-h2">{detail.data?.group.title ?? "Group"} subscribers</h3>
       <p class="text-body-sm text-muted-foreground">{managedGroup ? "Membership and closure are controlled by the workflow run. Generic subscription changes cannot change run participation." : "Membership belongs to each stable agent address. Reconnecting keeps the subscription."}</p>
-      {#if $detail.data?.group.workflow_run_id}<a class="mt-2 inline-flex min-h-9 items-center text-body-sm underline" href={`${base}/workflows/runs/${encodeURIComponent($detail.data.group.workflow_run_id)}`}>Run report and membership</a><p class="text-caption text-muted-foreground">{$detail.data.group.status === "closed" ? "Closed run group; history is retained." : "Open run group"}</p>{/if}
-      {#if selectedSlug && $detail.isError}
-        <p role="alert" class="mt-3 text-body-sm text-destructive">Could not load subscribers: {$detail.error.message}</p>
-      {:else if selectedSlug && $detail.isPending}
+      {#if detail.data?.group.workflow_run_id}<a class="mt-2 inline-flex min-h-9 items-center text-body-sm underline" href={`${base}/workflows/runs/${encodeURIComponent(detail.data.group.workflow_run_id)}`}>Run report and membership</a><p class="text-caption text-muted-foreground">{detail.data.group.status === "closed" ? "Closed run group; history is retained." : "Open run group"}</p>{/if}
+      {#if selectedSlug && detail.isError}
+        <p role="alert" class="mt-3 text-body-sm text-destructive">Could not load subscribers: {detail.error.message}</p>
+      {:else if selectedSlug && detail.isPending}
         <p class="mt-3 text-body-sm text-muted-foreground">Loading subscribers…</p>
       {:else}
         <ul class="mt-2 divide-y divide-border">
-          {#each $detail.data?.members ?? [] as member (member.address_id)}
+          {#each detail.data?.members ?? [] as member (member.address_id)}
             <li class="py-2">
               <p class="flex flex-wrap items-center gap-2"><span class="break-all text-body font-medium">{member.alias ?? member.address}</span><Badge variant="outline">{engineLabel(member.engine)}</Badge></p>
               <p class="text-caption text-muted-foreground">Subscribed <Timestamp value={member.joined_at} /></p>
@@ -173,15 +170,15 @@
         <p class="text-body-sm text-muted-foreground">Each publication snapshots its subscribers and queues a separate ordered delivery per recipient.</p>
         <form onsubmit={send} class="mt-3 space-y-3">
           <label class="block text-body-sm">Audience
-            <select aria-label="Publication audience" class="mt-1 h-9 w-full rounded-md border border-input bg-card px-3 text-body-sm" bind:value={recipientMode} disabled={$publish.isPending}>
-              <option value="group">Selected group{selectedSlug ? `: ${$detail.data?.group.title ?? selectedSlug}` : " (choose a group)"}</option>
+            <select aria-label="Publication audience" class="mt-1 h-9 w-full rounded-md border border-input bg-card px-3 text-body-sm" bind:value={recipientMode} disabled={publish.isPending}>
+              <option value="group">Selected group{selectedSlug ? `: ${detail.data?.group.title ?? selectedSlug}` : " (choose a group)"}</option>
               <option value="server">Agents following Server</option>
             </select>
           </label>
           <p class="break-all font-mono text-caption text-muted-foreground">{topic || "Choose a group above"}</p>
           <div class="text-body-sm">
             <label for="publication-timing">Delivery timing</label>
-            <select id="publication-timing" class="mt-1 min-h-9 w-full rounded border border-input bg-card px-3 text-body-sm" bind:value={deliveryTiming} disabled={$publish.isPending} aria-describedby="publication-timing-help">
+            <select id="publication-timing" class="mt-1 min-h-9 w-full rounded border border-input bg-card px-3 text-body-sm" bind:value={deliveryTiming} disabled={publish.isPending} aria-describedby="publication-timing-help">
               <option value="after_turn">After the current turn</option>
               <option value="immediate">During the current turn</option>
             </select>
@@ -196,7 +193,7 @@
           {#if !enabled}<p class="text-caption text-warning-muted-foreground">Messages are off. Sending resumes when the fleet switch is enabled.</p>{/if}
           <div class="flex flex-wrap items-center justify-end gap-2">
             {#if canMessageAgent}<a class="mr-auto text-caption text-primary underline underline-offset-2" href={`${base}/agents`}>Message one agent in Agents</a>{/if}
-            <Button type="submit" disabled={composeUnavailable || !content.trim() || contentTooLarge || $publish.isPending}>{$publish.isPending ? "Publishing…" : sendError && !draftChanged ? "Retry publication" : "Publish to subscribers"}</Button>
+            <Button type="submit" disabled={composeUnavailable || !content.trim() || contentTooLarge || publish.isPending}>{publish.isPending ? "Publishing…" : sendError && !draftChanged ? "Retry publication" : "Publish to subscribers"}</Button>
           </div>
         </form>
         {#if receipt}
@@ -226,9 +223,9 @@
       </div>
       <Input class="w-full sm:w-64" aria-label="Find subscriptions" bind:value={subscriptionSearch} placeholder="Group, agent, or engine…" />
     </div>
-    {#if $subscriptions.isError}
-      <p role="alert" class="mt-3 text-body-sm text-destructive">Could not load subscriptions: {$subscriptions.error.message}</p>
-    {:else if $subscriptions.isPending}
+    {#if subscriptions.isError}
+      <p role="alert" class="mt-3 text-body-sm text-destructive">Could not load subscriptions: {subscriptions.error.message}</p>
+    {:else if subscriptions.isPending}
       <p class="mt-3 text-body-sm text-muted-foreground">Loading subscriptions…</p>
     {:else}
       <ul class="mt-2 grid gap-x-6 divide-y divide-border sm:grid-cols-2">

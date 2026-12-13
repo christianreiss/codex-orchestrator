@@ -22,7 +22,7 @@
   // See Sidebar: engine-specific destinations are annotated, never hidden.
   const fleet = useFleetEngines();
   const pendingApprovals = insecureApprovalsPendingQuery();
-  const approvalsAlert = $derived(($pendingApprovals.data?.requests?.length ?? 0) > 0 || $pendingApprovals.isError);
+  const approvalsAlert = $derived((pendingApprovals.data?.requests?.length ?? 0) > 0 || pendingApprovals.isError);
   const menuActive = $derived([...MOBILE_NAV_OVERFLOW, ...NAV_FOOTER].some((item) => isActive(item, path)));
   // The bar links straight to the frequent hubs. The sheet mirrors the desktop
   // rail: every hub in rail order with its pages beneath it (a one-page hub is

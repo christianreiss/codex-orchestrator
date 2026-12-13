@@ -10,7 +10,6 @@
   import EventRow from "$lib/components/logs/EventRow.svelte";
   import JsonExpando from "$lib/components/logs/JsonExpando.svelte";
   import { pageCountFor, paginate } from "$lib/components/logs/event-model";
-  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte.js";
   import { ApiError } from "$lib/api/client";
   import { fetchChanges, projectKeys } from "$lib/api/projects";
   import type { ProjectChange } from "$lib/api/types";
@@ -19,11 +18,11 @@
   const slug = $derived(page.params.slug ?? "");
 
   const changesQuery = createQuery(
-    reactiveOptions(() => ({ queryKey: projectKeys.changes(slug), queryFn: () => fetchChanges(slug, 0), enabled: slug.length > 0 })),
+    () => ({ queryKey: projectKeys.changes(slug), queryFn: () => fetchChanges(slug, 0), enabled: slug.length > 0 }),
   );
 
   // Newest first, across everything the server returned in this fetch.
-  const all = $derived([...($changesQuery.data?.changes ?? [])].sort((a, b) => (b.seq ?? 0) - (a.seq ?? 0)));
+  const all = $derived([...(changesQuery.data?.changes ?? [])].sort((a, b) => (b.seq ?? 0) - (a.seq ?? 0)));
   let pageNo = $state(1);
   $effect(() => { void slug; pageNo = 1; });
   const pageCount = $derived(pageCountFor(all.length, PAGE_SIZE));
@@ -41,9 +40,9 @@
 <EventFeed page={Math.min(pageNo, pageCount)} {pageCount} onPage={(next) => (pageNo = next)}>
   <DataTable
     items={rows}
-    loading={$changesQuery.isLoading}
-    error={$changesQuery.isError ? ($changesQuery.error instanceof ApiError ? $changesQuery.error : "Could not load activity") : null}
-    onRetry={() => void $changesQuery.refetch()}
+    loading={changesQuery.isLoading}
+    error={changesQuery.isError ? (changesQuery.error instanceof ApiError ? changesQuery.error : "Could not load activity") : null}
+    onRetry={() => void changesQuery.refetch()}
     key={(change) => change.seq}
     emptyIcon={History}
     emptyTitle="No activity yet"

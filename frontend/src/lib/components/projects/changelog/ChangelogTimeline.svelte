@@ -19,7 +19,6 @@
   import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
   import EventRow from "$lib/components/logs/EventRow.svelte";
   import RenderedMarkdown from "$lib/components/authoring/RenderedMarkdown.svelte";
-  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte.js";
   import { filterClass } from "$lib/components/feedback/report-model";
   import { ApiError } from "$lib/api/client";
   import {
@@ -66,7 +65,7 @@
   });
 
   const list = createInfiniteQuery(
-    reactiveOptions(() => ({
+    () => ({
       queryKey: fleet ? projectKeys.fleetChangelog(filters) : projectKeys.changelog(slug!, filters),
       queryFn: ({ pageParam }: { pageParam: number | undefined }): Promise<ChangelogListResponse> =>
         fleet
@@ -74,20 +73,20 @@
           : fetchChangelog(slug!, { ...filters, limit: compact ? 5 : PAGE, before_id: pageParam, payloads: "full" }),
       initialPageParam: undefined as number | undefined,
       getNextPageParam: (last: ChangelogListResponse) => (compact ? undefined : (last.next_before_id ?? undefined)),
-    })),
+    }),
   );
-  const entries = $derived(($list.data?.pages ?? []).flatMap((p) => p.entries));
+  const entries = $derived((list.data?.pages ?? []).flatMap((p) => p.entries));
 
   // Card titles for the project view; the board query is usually cached already.
   const board = createQuery(
-    reactiveOptions(() => ({ queryKey: projectKeys.board(slug ?? ""), queryFn: () => fetchBoard(slug!), enabled: !!slug && !compact })),
+    () => ({ queryKey: projectKeys.board(slug ?? ""), queryFn: () => fetchBoard(slug!), enabled: !!slug && !compact }),
   );
   const cardLabel = (id: string): { text: string; known: boolean } => {
-    const cards = $board.data?.columns?.flatMap((c) => c.cards ?? []) ?? [];
+    const cards = board.data?.columns?.flatMap((c) => c.cards ?? []) ?? [];
     const card = cards.find((c) => c.id === id);
     if (card) return { text: `#${card.number} ${card.title}`, known: true };
     // Only a complete board proves the card is gone; a truncated column may hold it.
-    const complete = !!$board.data && !$board.data.columns.some((c) => c.truncated);
+    const complete = !!board.data && !board.data.columns.some((c) => c.truncated);
     return complete ? { text: "Card removed", known: false } : { text: id.slice(0, 8), known: true };
   };
   const cardHref = (project: string, id: string) =>
@@ -99,7 +98,7 @@
   let deleteTarget = $state<ChangelogEntry | null>(null);
   let deleteOpen = $state(false);
 
-  const deleteMut = createMutation({
+  const deleteMut = createMutation(() => ({
     mutationFn: (entry: ChangelogEntry) => deleteChangelogEntry(entry.project, entry.id),
     onSuccess: (_r, entry) => {
       toast.success(`Deleted changelog entry #${entry.id}`);
@@ -108,7 +107,7 @@
       deleteOpen = false;
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not delete the entry"),
-  });
+  }));
 
   const kindVariant = (k: string): "default" | "secondary" | "outline" | "destructive" =>
     k === "fix" ? "destructive" : k === "feature" ? "default" : k === "decision" ? "secondary" : "outline";
@@ -127,7 +126,7 @@
     searchPlaceholder="Search changelog"
     {filtersActive}
     onClearFilters={() => { search = ""; kind = ""; projectFilter = ""; }}
-    count={$list.data ? `${entries.length}${$list.hasNextPage ? "+" : ""} ${entries.length === 1 ? "entry" : "entries"}` : undefined}
+    count={list.data ? `${entries.length}${list.hasNextPage ? "+" : ""} ${entries.length === 1 ? "entry" : "entries"}` : undefined}
   >
     {#snippet filters()}
       <select class="{filterClass} w-36" aria-label="Kind" bind:value={kind}>
@@ -146,9 +145,9 @@
 
 <DataTable
   items={entries}
-  loading={$list.isLoading}
-  error={$list.isError ? ($list.error instanceof ApiError ? $list.error : "Could not load the changelog") : null}
-  onRetry={() => void $list.refetch()}
+  loading={list.isLoading}
+  error={list.isError ? (list.error instanceof ApiError ? list.error : "Could not load the changelog") : null}
+  onRetry={() => void list.refetch()}
   key={(entry) => `${entry.project}:${entry.id}`}
   emptyIcon={ScrollText}
   emptyTitle={filtersActive ? "No matching entries" : "No changelog entries yet"}
@@ -221,10 +220,10 @@
   {/snippet}
 </DataTable>
 
-{#if $list.hasNextPage}
+{#if list.hasNextPage}
   <div class="flex justify-center">
-    <Button variant="outline" size="sm" disabled={$list.isFetchingNextPage} onclick={() => void $list.fetchNextPage()}>
-      {$list.isFetchingNextPage ? "Loading…" : "Load older entries"}
+    <Button variant="outline" size="sm" disabled={list.isFetchingNextPage} onclick={() => void list.fetchNextPage()}>
+      {list.isFetchingNextPage ? "Loading…" : "Load older entries"}
     </Button>
   </div>
 {/if}
@@ -239,5 +238,5 @@
   description={deleteTarget ? `“${deleteTarget.title}” leaves the changelog. Its content stays in the project's Activity.` : ""}
   confirmLabel="Delete entry"
   destructive
-  onConfirm={() => { if (deleteTarget) $deleteMut.mutate(deleteTarget); }}
+  onConfirm={() => { if (deleteTarget) deleteMut.mutate(deleteTarget); }}
 />

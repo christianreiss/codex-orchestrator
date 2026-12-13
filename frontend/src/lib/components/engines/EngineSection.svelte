@@ -4,7 +4,6 @@
    * (default model, current-models policy, version), then a collapsed Advanced
    * block. Off engines stay editable; the notice says why they are not live.
    */
-  import { derived } from "svelte/store";
   import { createQuery } from "@tanstack/svelte-query";
   import { authStore } from "$lib/stores/auth";
   import { nativeSettingsApi, nativeSettingsKeys } from "$lib/api/nativeSettings";
@@ -33,18 +32,18 @@
   type Props = { engine: Engine; advancedOpen?: boolean };
   let { engine, advancedOpen = $bindable(false) }: Props = $props();
 
-  const config = createQuery(derived(authStore, auth => ({
+  const config = createQuery(() => ({
     queryKey: nativeSettingsKeys.config(engine), queryFn: () => nativeSettingsApi.get(engine),
-    enabled: auth.can("content.read"),
-  })));
+    enabled: $authStore.can("content.read"),
+  }));
   const meta = $derived(ENGINE_META[engine]);
   const fleet = useFleetEngines();
   const accounts = accountsQuery();
   const off = $derived(!$fleet.isEnabled(engine));
   // Host counts are management data from /admin/engines/state (settings.read).
   const stateQuery = engineStateQuery();
-  const row = $derived(fleetEngineView<EngineStateRow>($stateQuery.data).row(engine));
-  const mine = $derived(($accounts.data?.accounts ?? []).filter((account) => account.engine === engine));
+  const row = $derived(fleetEngineView<EngineStateRow>(stateQuery.data).row(engine));
+  const mine = $derived((accounts.data?.accounts ?? []).filter((account) => account.engine === engine));
   // Pool-aware: with several usable accounts, near quota only when none has headroom.
   const pool = $derived(enginePools(mine)[0] ?? null);
   const near = $derived(nearQuotaCounted(mine).length);
@@ -70,7 +69,7 @@
       {/if}
     </p>
 
-    {#if $config.data?.validation_error}
+    {#if config.data?.validation_error}
       <div class="py-3 text-body-sm" role="alert">
         <p class="text-destructive">Saved configuration needs correction. New host configuration is blocked until the invalid values are fixed.</p>
         <Button variant="link" size="sm" onclick={() => advancedOpen = true}>Review native settings</Button>

@@ -13,14 +13,14 @@
   const canManage = $derived($authStore.can("users.manage"));
   const usersQuery = createUsersQuery();
   const wipeMut = createWipeUsersMutation();
-  const total = $derived($usersQuery.data?.length ?? 0);
+  const total = $derived(usersQuery.data?.length ?? 0);
 
   let expanded = $state(false);
   let wipeOpen = $state(false);
 
   async function confirmWipe() {
     try {
-      await $wipeMut.mutateAsync();
+      await wipeMut.mutateAsync();
       toast.success("All users wiped");
       wipeOpen = false;
     } catch (err) {
@@ -53,5 +53,5 @@
     </Section>
   </Collapsible.Root>
 
-  <WipeUsersDialog open={wipeOpen} onOpenChange={(o) => (wipeOpen = o)} submitting={$wipeMut.isPending} onConfirm={confirmWipe} />
+  <WipeUsersDialog open={wipeOpen} onOpenChange={(o) => (wipeOpen = o)} submitting={wipeMut.isPending} onConfirm={confirmWipe} />
 {/if}

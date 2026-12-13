@@ -16,7 +16,6 @@
   import { CLAUDE_MODELS, INHERIT_MODEL, SUBAGENT_COLORS } from "$lib/constants/models";
   import { asString, asStringArray } from "$lib/utils/artifact";
   import { DocumentEditor, PageShell, StateBlock } from "$lib/components/page";
-  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
@@ -37,7 +36,7 @@
   const listHref = $derived(`${base}${libraryListHref(type)}`);
 
   const query = createQuery<ArtifactView>(
-    reactiveOptions(() => ({ queryKey: cfg.keys.detail(slug), queryFn: () => cfg.api.get(slug) })),
+    () => ({ queryKey: cfg.keys.detail(slug), queryFn: () => cfg.api.get(slug) }),
   );
 
   let markdown = $state("");
@@ -54,7 +53,7 @@
   const dirty = $derived(hydrated && draft !== baseline);
 
   $effect(() => {
-    const data = $query.data;
+    const data = query.data;
     if (!data || hydrated) return;
     markdown = data.body ?? "";
     description = data.description ?? "";
@@ -70,7 +69,7 @@
   const hasModel = $derived(type !== "output-styles");
   const colorValue = $derived(color || "none");
 
-  const save = createMutation({
+  const save = createMutation(() => ({
     mutationFn: () => {
       submitted = draft;
       const payload: ArtifactStorePayload = { slug, description };
@@ -94,10 +93,10 @@
       void qc.invalidateQueries({ queryKey: [...cfg.keys.detail(slug)] });
     },
     onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to save"),
-  });
+  }));
 
   let deleteOpen = $state(false);
-  const remove = createMutation({
+  const remove = createMutation(() => ({
     mutationFn: () => cfg.api.delete(slug),
     onSuccess: () => {
       toast.success(`${singular[0]!.toUpperCase()}${singular.slice(1)} "${slug}" deleted`);
@@ -106,7 +105,7 @@
       void goto(listHref);
     },
     onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to delete"),
-  });
+  }));
 
   const previewFrontmatter = $derived.by<Record<string, unknown>>(() => {
     const inherit = model === INHERIT_MODEL ? undefined : model;
@@ -116,19 +115,19 @@
   });
 </script>
 
-{#if $query.isLoading}
+{#if query.isLoading}
   <PageShell title={slug} description={singular}><StateBlock state="loading" /></PageShell>
-{:else if $query.isError}
+{:else if query.isError}
   <PageShell title={slug} description={singular}>
-    <StateBlock state="error" cause={$query.error} message={$query.error instanceof Error ? $query.error.message : `Failed to load ${singular}`} onRetry={() => void $query.refetch()} />
+    <StateBlock state="error" cause={query.error} message={query.error instanceof Error ? query.error.message : `Failed to load ${singular}`} onRetry={() => void query.refetch()} />
   </PageShell>
 {:else}
-  <DocumentEditor {dirty} pending={$save.isPending} error={$save.error ?? $remove.error} saved={$save.isSuccess} title={$query.data?.display_name || slug} description={`${singular} · ${slug}`}>
+  <DocumentEditor {dirty} pending={save.isPending} error={save.error ?? remove.error} saved={save.isSuccess} title={query.data?.display_name || slug} description={`${singular} · ${slug}`}>
     {#snippet actions()}
       <Button variant="outline" href={listHref}><ArrowLeft class="h-4 w-4" />Back</Button>
-      <Button onclick={() => $save.mutate()} disabled={$save.isPending}>
+      <Button onclick={() => save.mutate()} disabled={save.isPending}>
         <Save class="h-4 w-4" />
-        {$save.isPending ? "Saving…" : `Save ${singular}`}
+        {save.isPending ? "Saving…" : `Save ${singular}`}
       </Button>
     {/snippet}
     {#snippet body()}
@@ -154,7 +153,7 @@
     {/snippet}
     {#snippet settings()}
       <div role="group" aria-label={`${singular[0]!.toUpperCase()}${singular.slice(1)} controls`} class="space-y-3">
-        <Badge variant={$query.data?.deleted_at ? "destructive" : "success"}>{$query.data?.deleted_at ? "deleted" : "active"}</Badge>
+        <Badge variant={query.data?.deleted_at ? "destructive" : "success"}>{query.data?.deleted_at ? "deleted" : "active"}</Badge>
 
         {#if type === "commands"}
           <FormField id="fm-argument-hint" label="Argument hint">
@@ -195,7 +194,7 @@
     {/snippet}
     {#snippet danger()}
       <p class="mb-2 text-body-sm text-muted-foreground">Permanently remove this {singular}. You can re-create it with the same slug later.</p>
-      <Button variant="destructive" onclick={() => (deleteOpen = true)} disabled={$remove.isPending}>
+      <Button variant="destructive" onclick={() => (deleteOpen = true)} disabled={remove.isPending}>
         <Trash2 class="h-4 w-4" />
         Delete {singular}
       </Button>
@@ -209,6 +208,6 @@
   description={`This will delete ${slug}. You can re-create it with the same slug later.`}
   confirmLabel={`Delete ${singular}`}
   destructive
-  busy={$remove.isPending}
-  onConfirm={() => $remove.mutate()}
+  busy={remove.isPending}
+  onConfirm={() => remove.mutate()}
 />

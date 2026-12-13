@@ -54,7 +54,7 @@
       .filter((t) => t !== "");
   }
 
-  const saveMut = createMutation<AdminSecretResponse, Error, void>({
+  const saveMut = createMutation<AdminSecretResponse, Error, void>(() => ({
     mutationFn: async () => {
       if (editing) {
         // Only send a value when one was typed: an empty box means "leave the
@@ -97,11 +97,11 @@
         description: err.message,
       });
     },
-  });
+  }));
 
   function handleSubmit(event: SubmitEvent) {
     event.preventDefault();
-    if ($saveMut.isPending) return;
+    if (saveMut.isPending) return;
     error = ""; fieldErrors = {};
     if (!name.trim()) {
       fieldErrors.name = "Name is required";
@@ -122,17 +122,17 @@
         return;
       }
     }
-    $saveMut.mutate();
+    saveMut.mutate();
   }
 
   function close() {
-    if ($saveMut.isPending || (dirty && !window.confirm("Discard the unsaved secret changes?"))) return;
+    if (saveMut.isPending || (dirty && !window.confirm("Discard the unsaved secret changes?"))) return;
     open = false;
     onOpenChange?.(false);
   }
 
   function handleDialogOpenChange(next: boolean) {
-    if (!next && ($saveMut.isPending || (dirty && !window.confirm("Discard the unsaved secret changes?")))) {
+    if (!next && (saveMut.isPending || (dirty && !window.confirm("Discard the unsaved secret changes?")))) {
       open = true;
       return;
     }
@@ -154,7 +154,7 @@
         </Dialog.Description>
       </Dialog.Header>
 
-      <fieldset disabled={$saveMut.isPending} class="grid gap-4 py-4">
+      <fieldset disabled={saveMut.isPending} class="grid gap-4 py-4">
         <div class="grid gap-2">
           <Label for="secret-slug">Slug</Label>
           <Input
@@ -231,11 +231,11 @@
       {#if error}<p role="alert" class="text-body-sm text-destructive">{error}</p>{/if}
 
       <Dialog.Footer>
-        <Button type="button" variant="outline" onclick={close} disabled={$saveMut.isPending}>
+        <Button type="button" variant="outline" onclick={close} disabled={saveMut.isPending}>
           Cancel
         </Button>
-        <Button type="submit" disabled={$saveMut.isPending}>
-          {$saveMut.isPending ? "Saving…" : isEdit ? "Save changes" : "Create secret"}
+        <Button type="submit" disabled={saveMut.isPending}>
+          {saveMut.isPending ? "Saving…" : isEdit ? "Save changes" : "Create secret"}
         </Button>
       </Dialog.Footer>
     </form>

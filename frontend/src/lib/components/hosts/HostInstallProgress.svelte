@@ -68,7 +68,7 @@
     return () => window.clearInterval(timer);
   });
 
-  const host = $derived($detail.data?.host);
+  const host = $derived(detail.data?.host);
   const current = $derived(reminted ?? installer);
   // A re-mint here wins until the detail refetch catches up; otherwise the
   // detail row tracks the newest token, including re-mints made elsewhere.
@@ -83,7 +83,7 @@
 
   const engines = $derived(host ? hostEngines(host) : requestedEngines);
   const missingAuth = $derived.by((): AuthEngine[] => {
-    const canonical = $setup.data?.canonical_auth;
+    const canonical = setup.data?.canonical_auth;
     if (!canonical) return [];
     return engines.filter(
       (engine): engine is AuthEngine =>
@@ -119,7 +119,7 @@
 
   async function remint(): Promise<void> {
     try {
-      const res = await $mint.mutateAsync({ id: hostId });
+      const res = await mint.mutateAsync({ id: hostId });
       reminted = res.installer;
       now = Date.now();
       await autoCopyText(res.installer.command, "New installer command copied", "New installer minted");
@@ -191,8 +191,8 @@
   <p class="text-body-sm text-muted-foreground" aria-live="polite">
     {#if synced}
       {fqdn} is set up and syncing.
-    {:else if $detail.isError}
-      Could not check progress: {$detail.error.message}
+    {:else if detail.isError}
+      Could not check progress: {detail.error.message}
     {:else}
       Checking every few seconds while this is open.
     {/if}
@@ -207,9 +207,9 @@
         </Button>
       {/if}
       {#if canRemint}
-        <Button variant="outline" size="sm" onclick={remint} disabled={$mint.isPending}>
+        <Button variant="outline" size="sm" onclick={remint} disabled={mint.isPending}>
           <RefreshCw class="h-4 w-4" />
-          {$mint.isPending ? "Minting…" : "Re-mint installer"}
+          {mint.isPending ? "Minting…" : "Re-mint installer"}
         </Button>
       {/if}
     </div>

@@ -49,7 +49,7 @@
   const dirty = $derived(saved !== null && draft !== saved);
 
   $effect(() => {
-    const d = $query.data;
+    const d = query.data;
     if (!d || initialized) return;
     mode = d.hard_fail ? "hard" : "soft";
     limitPercent = d.limit_percent;
@@ -66,7 +66,7 @@
 
   function save() {
     const sent = draft;
-    $mutation.mutate({
+    mutation.mutate({
       hard_fail: mode === "hard",
       limit_percent: Number(limitPercent),
       week_partition: weekPartition as "off" | "5" | "7",
@@ -75,9 +75,9 @@
   }
 
   const status = $derived.by(() => {
-    if ($mutation.isPending) return "saving" as const;
-    if ($mutation.isError) return "error" as const;
-    if ($mutation.isSuccess) return "saved" as const;
+    if (mutation.isPending) return "saving" as const;
+    if (mutation.isError) return "error" as const;
+    if (mutation.isSuccess) return "saved" as const;
     return "idle" as const;
   });
 </script>
@@ -89,7 +89,7 @@
   description="Quota enforcement and provider recommendations at wrapper startup."
   {status}
   savedAt={lastSavedAt}
-  error={$mutation.error?.message}
+  error={mutation.error?.message}
   {headingLevel}
 >
   <div class="grid gap-3 sm:grid-cols-2">
@@ -176,7 +176,7 @@
   </div>
 
   <div class="pt-2">
-    <Button size="sm" onclick={save} disabled={$query.isPending || $query.isError || $mutation.isPending}>{$mutation.isPending ? "Saving…" : "Save quotas"}</Button>
+    <Button size="sm" onclick={save} disabled={query.isPending || query.isError || mutation.isPending}>{mutation.isPending ? "Saving…" : "Save quotas"}</Button>
   </div>
 </SectionCard>
 

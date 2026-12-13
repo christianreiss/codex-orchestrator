@@ -25,14 +25,14 @@
   let baseline = $state<string | null>(null);
   let seededFor: string | null = null;
   const dirty = $derived(baseline !== null && draft !== baseline);
-  const stored = $derived($query.data?.content ?? "");
+  const stored = $derived(query.data?.content ?? "");
   // Changed elsewhere (another tab, another admin) while this draft was open.
-  const conflict = $derived(dirty && $query.isSuccess && stored !== baseline);
-  const maxBytes = $derived($query.data?.max_bytes ?? 32768);
+  const conflict = $derived(dirty && query.isSuccess && stored !== baseline);
+  const maxBytes = $derived(query.data?.max_bytes ?? 32768);
   const bytes = $derived(new TextEncoder().encode(draft.trim()).length);
   const tooLong = $derived(bytes > maxBytes);
   const canManage = $derived($authStore.can("hosts.manage"));
-  const busy = $derived($save.isPending);
+  const busy = $derived(save.isPending);
   let confirmClear = $state(false);
 
   function adopt(content: string | null) {
@@ -40,7 +40,7 @@
     baseline = content ?? "";
   }
   $effect(() => {
-    const data = $query.data;
+    const data = query.data;
     if (!data) return;
     untrack(() => {
       if (seededFor !== id || !dirty) {
@@ -53,7 +53,7 @@
   async function submit(content: string | null): Promise<boolean> {
     if (!canManage || busy || (content !== null && tooLong)) return false;
     try {
-      adopt((await $save.mutateAsync({ id, content })).content);
+      adopt((await save.mutateAsync({ id, content })).content);
       return true;
     } catch {
       // SaveState (and the dialog, for Clear) shows the failure; the draft stays.
@@ -64,8 +64,8 @@
     if (await submit(null)) confirmClear = false;
   }
   function reset() {
-    adopt($query.data?.content ?? null);
-    $save.reset();
+    adopt(query.data?.content ?? null);
+    save.reset();
   }
   const hint = $derived(
     `${bytes.toLocaleString()} of ${maxBytes.toLocaleString()} bytes. Appended to the fleet AGENTS.md / CLAUDE.md for this host only, on its next sync.`,
@@ -77,12 +77,12 @@
   title="Agent instructions"
   description="Extra rules for agents on this host. They are added after the fleet policy for every engine."
 >
-  {#if $query.isPending}
+  {#if query.isPending}
     <p role="status" class="text-body-sm text-muted-foreground">Loading agent instructions…</p>
-  {:else if $query.isError}
+  {:else if query.isError}
     <div role="alert" class="space-y-2 text-body-sm">
-      <p class="text-destructive">Could not load agent instructions: {$query.error.message}</p>
-      <Button variant="outline" size="sm" onclick={() => void $query.refetch()}>Retry loading</Button>
+      <p class="text-destructive">Could not load agent instructions: {query.error.message}</p>
+      <Button variant="outline" size="sm" onclick={() => void query.refetch()}>Retry loading</Button>
     </div>
   {:else}
     <form class="space-y-3" onsubmit={(event) => { event.preventDefault(); submit(draft); }}>
@@ -101,7 +101,7 @@
           disabled={!canManage || busy}
           aria-invalid={tooLong ? "true" : undefined}
           aria-describedby={tooLong ? "host-agents-extra-error" : "host-agents-extra-hint"}
-          oninput={() => $save.reset()}
+          oninput={() => save.reset()}
         />
       </FormField>
       {#if !canManage}
@@ -119,7 +119,7 @@
           <Button size="sm" variant="ghost" type="button" disabled={!canManage || busy || dirty} onclick={() => (confirmClear = true)}>Clear instructions</Button>
         {/if}
       </div>
-      <SaveState pending={busy} error={$save.error} {dirty} saved={$save.isSuccess} />
+      <SaveState pending={busy} error={save.error} {dirty} saved={save.isSuccess} />
     </form>
   {/if}
 </Section>
@@ -132,7 +132,7 @@
   busyLabel="Clearing…"
   destructive
   {busy}
-  error={confirmClear && $save.isError ? $save.error.message : null}
+  error={confirmClear && save.isError ? save.error.message : null}
   onConfirm={clear}
-  onClose={() => $save.reset()}
+  onClose={() => save.reset()}
 />

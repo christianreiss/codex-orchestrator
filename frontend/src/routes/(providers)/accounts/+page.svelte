@@ -1,6 +1,5 @@
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { toStore } from "svelte/store";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { toast } from "svelte-sonner";
@@ -35,18 +34,18 @@
   const canLogin = $derived($authStore.can("auth.login"));
   // Running console sign-ins (no link or code here); accounts.login.updated keeps it current.
   // Read here too, so the dialogs open with it already known and their tabs never reorder.
-  const logins = createQuery(toStore(() => ({ queryKey: loginKeys.overview(), queryFn: loginsApi.overview, enabled: $authStore.can("auth.read_metadata"), retry: false })));
-  const renewals = $derived(openRenewals($logins.data));
-  const adds = $derived(openAdds($logins.data));
+  const logins = createQuery(() => ({ queryKey: loginKeys.overview(), queryFn: loginsApi.overview, enabled: $authStore.can("auth.read_metadata"), retry: false }));
+  const renewals = $derived(openRenewals(logins.data));
+  const adds = $derived(openAdds(logins.data));
   const hosts = hostsListQuery();
-  const hostNames = $derived(new Map(($hosts.data?.hosts ?? []).map((host) => [host.id, host.fqdn])));
+  const hostNames = $derived(new Map((hosts.data?.hosts ?? []).map((host) => [host.id, host.fqdn])));
 
   // One tab per engine switched on fleet-wide; `engine` in the URL keeps the tab across reloads and links.
   const filterState = new UrlFilters({ q: "", engine: "" });
   const search = $derived(filterState.values.q);
   let dialog = $state<AccountDialog | null>(null);
 
-  const stored = $derived($query.data?.accounts ?? []);
+  const stored = $derived(query.data?.accounts ?? []);
   const accounts = $derived(stored.filter((a) => $fleet.isEnabled(a.engine)));
   // Kept server-side for a re-enable; counted so nobody thinks they were lost.
   const hidden = $derived(stored.length - accounts.length);
@@ -76,13 +75,13 @@
   const calmFor = (account: ProviderAccount) => (pool?.headroom ?? []).some((other) => other.id !== account.id);
 
   const addDisabled = $derived($fleet.enabled.length === 0);
-  const countLabel = $derived($query.data && filtersOn ? `${shown.length} of ${tabAccounts.length}` : "");
+  const countLabel = $derived(query.data && filtersOn ? `${shown.length} of ${tabAccounts.length}` : "");
 
   // Changes run per account: a slow live check (Verify) of one account must not grey out the
   // actions of every other row. `pending` holds the accounts with a change in flight.
   type ChangeAction = "pause" | "resume" | "rename" | "remove" | "verify";
   let pending = $state<Record<number, ChangeAction>>({});
-  const change = createMutation({
+  const change = createMutation(() => ({
     mutationFn: async (input: { account: ProviderAccount; action: ChangeAction; label?: string }) => {
       const { account, action } = input;
       if (action === "remove") return accountsApi.remove(account.id);
@@ -111,9 +110,9 @@
       pending = rest;
       void qc.invalidateQueries({ queryKey: accountsKeys.all() });
     },
-  });
+  }));
   const busyFor = (account: ProviderAccount) => pending[account.id] !== undefined;
-  const run = (account: ProviderAccount, action: ChangeAction) => $change.mutate({ account, action });
+  const run = (account: ProviderAccount, action: ChangeAction) => change.mutate({ account, action });
   // Pausing moves the account's running sessions: it asks first (INT-4); resuming does not.
   const toggleState = (account: ProviderAccount) => {
     if (account.state === "enabled") dialog = { kind: "pause", account };
@@ -121,7 +120,7 @@
   };
 
   let drainError = $state<string | null>(null);
-  const drain = createMutation({
+  const drain = createMutation(() => ({
     mutationFn: (input: { account: ProviderAccount; stop: boolean; target_percent?: number; overdrive?: boolean }) =>
       input.stop ? accountsApi.stopDrain(input.account.id) : accountsApi.startDrain(input.account.id, { target_percent: input.target_percent, overdrive: input.overdrive }),
     onMutate: () => { drainError = null; },
@@ -132,15 +131,15 @@
     },
     onError: (error, input) => { drainError = unprovenMoveMessage(error, displayName(input.account)) ?? error.message; },
     onSettled: () => { void qc.invalidateQueries({ queryKey: accountsKeys.all() }); },
-  });
+  }));
   const openDialog = (next: AccountDialog) => { drainError = null; dialog = next; };
 
-  const cancelLogin = createMutation({
+  const cancelLogin = createMutation(() => ({
     mutationFn: (attemptId: string) => loginsApi.cancel(attemptId),
     onSuccess: () => toast.success("Sign-in cancelled"),
     onError: (error) => toast.error(error.message),
     onSettled: () => { void qc.invalidateQueries({ queryKey: loginKeys.overview() }); },
-  });
+  }));
 
   // `?login=new` (command palette) opens Add account on "Sign in here"; `?login=<id>` (palette,
   // Overview "Needs you") opens that account's renewal. The parameter is consumed once.
@@ -150,7 +149,7 @@
     if (!raw) { handledLogin = ""; return; }
     if (raw === handledLogin) return;
     const param = parseLoginParam(raw);
-    if (param?.kind === "renew" && !$query.data && !$query.isError) return;
+    if (param?.kind === "renew" && !query.data && !query.isError) return;
     handledLogin = raw;
     if (param?.kind === "new") {
       if (canManage && !addDisabled) dialog = { kind: "add", signIn: true };
@@ -176,7 +175,7 @@
         <li>
           {ENGINE_META[attempt.engine].label} sign-in in progress{attempt.mine ? "" : " by another admin"}
           {#if attempt.mine && canManage}{" · "}<Button variant="link" size="sm" class="h-auto min-h-6 p-0" aria-label={`Continue ${ENGINE_META[attempt.engine].label} sign-in`} onclick={() => (dialog = { kind: "add", signIn: true, engine: attempt.engine })}>Continue</Button>{/if}
-          {#if attempt.mine || canLogin}{" · "}<Button variant="link" size="sm" class="h-auto min-h-6 p-0" disabled={$cancelLogin.isPending} aria-label={`Cancel ${ENGINE_META[attempt.engine].label} sign-in`} onclick={() => $cancelLogin.mutate(attempt.attempt_id)}>Cancel</Button>{/if}
+          {#if attempt.mine || canLogin}{" · "}<Button variant="link" size="sm" class="h-auto min-h-6 p-0" disabled={cancelLogin.isPending} aria-label={`Cancel ${ENGINE_META[attempt.engine].label} sign-in`} onclick={() => cancelLogin.mutate(attempt.attempt_id)}>Cancel</Button>{/if}
         </li>
       {/each}
     </ul>
@@ -206,7 +205,7 @@
         <Tabs.Content value={engine} class="mt-0">{#if engine === tab}<div class="flex flex-col gap-6 [container-type:inline-size]">{@render panel(engine)}</div>{/if}</Tabs.Content>
       {/each}
     </Tabs.Root>
-  {:else if $query.data}
+  {:else if query.data}
     <StateBlock state="empty" message="All engines are disabled fleet-wide" description="Enable an engine under Engines to manage its accounts. Stored accounts are kept.">
       {#snippet action()}<Button variant="outline" href={`${base}/engines`}>Configure engines</Button>{/snippet}
     </StateBlock>
@@ -220,8 +219,8 @@
 </PageShell>
 
 {#snippet panel(engine: Engine)}
-  {#if pool && $query.data}<AccountSummary {pool} />{/if}
-  {#if $query.isError && $query.data}<p class="text-body-sm text-warning" role="status">Showing the last successful load.</p>{/if}
+  {#if pool && query.data}<AccountSummary {pool} />{/if}
+  {#if query.isError && query.data}<p class="text-body-sm text-warning" role="status">Showing the last successful load.</p>{/if}
   {#if searchable}
     <Toolbar bind:search={filterState.values.q} searchPlaceholder="Search accounts" count={countLabel} filtersActive={filtersOn} onClearFilters={clearFilters} />
   {/if}
@@ -230,9 +229,9 @@
     reflow
     sticky={false}
     items={shown}
-    loading={$query.isPending}
-    error={$query.error ?? null}
-    onRetry={() => $query.refetch()}
+    loading={query.isPending}
+    error={query.error ?? null}
+    onRetry={() => query.refetch()}
     key={(account) => account.id}
     filtered={filtersOn && tabAccounts.length > 0}
     onClearFilters={clearFilters}
@@ -286,21 +285,21 @@
     onRenew={() => (dialog = { kind: "renew", account })}
     login={renewals.get(account.id) ?? null}
     {canLogin}
-    onCancelLogin={(attemptId) => $cancelLogin.mutate(attemptId)}
+    onCancelLogin={(attemptId) => cancelLogin.mutate(attemptId)}
   />
 {/snippet}
 
 <AccountDialogs
   {dialog}
   scope="all"
-  busy={(dialog !== null && "account" in dialog && busyFor(dialog.account)) || $drain.isPending}
+  busy={(dialog !== null && "account" in dialog && busyFor(dialog.account)) || drain.isPending}
   {drainError}
   {accounts}
-  onDrain={(account, input) => $drain.mutate({ account, stop: false, ...input })}
-  onStopDrain={(account) => $drain.mutate({ account, stop: true })}
+  onDrain={(account, input) => drain.mutate({ account, stop: false, ...input })}
+  onStopDrain={(account) => drain.mutate({ account, stop: true })}
   onClose={() => (dialog = null)}
-  onRename={(account, label) => $change.mutate({ account, action: "rename", label })}
-  onRemove={(account) => $change.mutate({ account, action: "remove" })}
-  onPause={(account) => $change.mutate({ account, action: "pause" })}
+  onRename={(account, label) => change.mutate({ account, action: "rename", label })}
+  onRemove={(account) => change.mutate({ account, action: "remove" })}
+  onPause={(account) => change.mutate({ account, action: "pause" })}
   onStored={() => { dialog = null; void qc.invalidateQueries({ queryKey: accountsKeys.all() }); }}
 />

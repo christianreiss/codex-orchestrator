@@ -24,7 +24,7 @@
   let { row, onOpenChange }: Props = $props();
 
   const query = transferEventsQuery(() => row?.id ?? null);
-  const events = $derived($query.data?.events ?? []);
+  const events = $derived(query.data?.events ?? []);
 </script>
 
 <Sheet.Root open={row !== null} {onOpenChange}>
@@ -78,14 +78,14 @@
           <h3 class="section-label mb-2">
             Trail
           </h3>
-          {#if $query.isPending}
+          {#if query.isPending}
             <div class="space-y-2">
               <Skeleton class="h-8 w-full" />
               <Skeleton class="h-8 w-full" />
             </div>
-          {:else if $query.isError}
-            <p role="alert" class="text-body-sm text-destructive">Could not load the audit trail: {$query.error.message}</p>
-            <Button variant="outline" size="sm" onclick={() => $query.refetch()}>Retry audit trail</Button>
+          {:else if query.isError}
+            <p role="alert" class="text-body-sm text-destructive">Could not load the audit trail: {query.error.message}</p>
+            <Button variant="outline" size="sm" onclick={() => query.refetch()}>Retry audit trail</Button>
           {:else if events.length === 0}
             <p class="text-caption text-muted-foreground">Nothing recorded yet.</p>
           {:else}

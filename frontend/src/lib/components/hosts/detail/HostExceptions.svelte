@@ -42,34 +42,34 @@
   // Exceptions only for engines switched on fleet-wide; a switched-off one is not part of the fleet.
   const engines = $derived(hostEngines(host).filter((engine) => $fleet.isEnabled(engine)));
   const digest = (value: string | null | undefined) => (value ? value.slice(0, 16) + "…" : "—");
-  const grokModel = $derived(host.grok_model_override ?? $grokDefaults.data?.model ?? DEFAULT_MODELS.grok);
-  const kimiModel = $derived(host.kimi_model_override ?? $kimiDefaults.data?.model ?? DEFAULT_MODELS.kimi);
+  const grokModel = $derived(host.grok_model_override ?? grokDefaults.data?.model ?? DEFAULT_MODELS.grok);
+  const kimiModel = $derived(host.kimi_model_override ?? kimiDefaults.data?.model ?? DEFAULT_MODELS.kimi);
   const grokEfforts = $derived(
-    ($grokDefaults.data?.catalog.find((model) => model.model === grokModel)?.persistent_efforts
+    (grokDefaults.data?.catalog.find((model) => model.model === grokModel)?.persistent_efforts
       ?? MODEL_EFFORTS.grok[grokModel] ?? ["low", "medium", "high", "xhigh"])
       .map((value) => ({ value, label: REASONING_EFFORT_OPTIONS.find((option) => option.value === value)?.label ?? value })),
   );
   const kimiEfforts = $derived(
-    ($kimiDefaults.data?.catalog.find((model) => model.model === kimiModel)?.persistent_efforts
+    (kimiDefaults.data?.catalog.find((model) => model.model === kimiModel)?.persistent_efforts
       ?? MODEL_EFFORTS.kimi[kimiModel] ?? ["low", "high", "max"])
       .map((value) => ({ value, label: REASONING_EFFORT_OPTIONS.find((option) => option.value === value)?.label ?? value })),
   );
   const codexModels = $derived(withCliFloor(CODEX_MODELS, host.client_version, (model) =>
-    $codexDefaults.data?.catalog?.find((entry) => entry.model === model)?.min_cli_version ?? MODEL_MIN_CLI_VERSIONS.codex[model]));
+    codexDefaults.data?.catalog?.find((entry) => entry.model === model)?.min_cli_version ?? MODEL_MIN_CLI_VERSIONS.codex[model]));
   // Claude's documented per-model floors arrive in the catalog; the observed
   // version is the host's reported Claude CLI, never Codex's or a desired pin.
   const claudeDefaults = modelDefaultsQuery("claude");
   const claudeModels = $derived(withCliFloor(CLAUDE_MODEL_OPTIONS, host.claude_client_version, (model) =>
-    $claudeDefaults.data?.catalog?.find((entry) => entry.model === model)?.min_cli_version));
+    claudeDefaults.data?.catalog?.find((entry) => entry.model === model)?.min_cli_version));
   // Only models the picker offers: a "latest only" policy hides the replaced ones.
   const codexPolicy = modelPolicyQuery("codex");
   const claudePolicy = modelPolicyQuery("claude");
-  const codexBlocked = $derived(blockedModelsNote(filterModelOptions(codexModels, $codexPolicy.data), "Codex CLI"));
-  const claudeBlocked = $derived(blockedModelsNote(filterModelOptions(claudeModels, $claudePolicy.data), "Claude Code"));
+  const codexBlocked = $derived(blockedModelsNote(filterModelOptions(codexModels, codexPolicy.data), "Codex CLI"));
+  const claudeBlocked = $derived(blockedModelsNote(filterModelOptions(claudeModels, claudePolicy.data), "Claude Code"));
   let agentsOpen = $state(false);
 
-  const model = (engine: Engine) => (value: string | null) => runQuiet($modelOverride.mutateAsync({ id, engine, model: value }));
-  const effort = (engine: "codex" | "grok" | "kimi") => (value: string | null) => runQuiet($modelOverride.mutateAsync({ id, engine, reasoning_effort: value }));
+  const model = (engine: Engine) => (value: string | null) => runQuiet(modelOverride.mutateAsync({ id, engine, model: value }));
+  const effort = (engine: "codex" | "grok" | "kimi") => (value: string | null) => runQuiet(modelOverride.mutateAsync({ id, engine, reasoning_effort: value }));
 </script>
 
 <div>
@@ -78,18 +78,18 @@
   <div class="grid gap-x-8 gap-y-4 grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))]">
     {#if engines.includes("codex")}
       <EnginePanel engine="codex" digest={digest(host.canonical_digest)}>
-        <OverridePopover label="Version" override={host.client_version_override} inheritedValue={host.client_version} inheritedLabel="detected" placeholder={overview?.versions.client_version ?? "0.30.0"} pending={$codexVersion.isPending} onSave={(v) => runQuiet($codexVersion.mutateAsync({ id, version: v }))} />
-        <OverridePopover label="Model" override={host.model_override} options={codexModels} pending={$modelOverride.isPending} onSave={model("codex")} />
+        <OverridePopover label="Version" override={host.client_version_override} inheritedValue={host.client_version} inheritedLabel="detected" placeholder={overview?.versions.client_version ?? "0.30.0"} pending={codexVersion.isPending} onSave={(v) => runQuiet(codexVersion.mutateAsync({ id, version: v }))} />
+        <OverridePopover label="Model" override={host.model_override} options={codexModels} pending={modelOverride.isPending} onSave={model("codex")} />
         {#if codexBlocked}
           <p class="text-body-sm text-muted-foreground">{codexBlocked} Run cdx update on this host, or cron run to report an installed version.</p>
         {/if}
-        <OverridePopover label="Reasoning effort" override={host.reasoning_effort_override} options={REASONING_EFFORT_OPTIONS} pending={$modelOverride.isPending} onSave={effort("codex")} />
+        <OverridePopover label="Reasoning effort" override={host.reasoning_effort_override} options={REASONING_EFFORT_OPTIONS} pending={modelOverride.isPending} onSave={effort("codex")} />
       </EnginePanel>
     {/if}
     {#if engines.includes("claude")}
       <EnginePanel engine="claude" digest={digest(host.claude_canonical_digest)}>
-        <OverridePopover label="Version" override={host.claude_client_version_override} inheritedValue={host.claude_client_version} inheritedLabel="detected" placeholder={overview?.versions.claude_version ?? "1.0.0"} pending={$claudeVersion.isPending} onSave={(v) => runQuiet($claudeVersion.mutateAsync({ id, version: v }))} />
-        <OverridePopover label="Model" override={host.claude_model_override} options={claudeModels} pending={$modelOverride.isPending} onSave={model("claude")} />
+        <OverridePopover label="Version" override={host.claude_client_version_override} inheritedValue={host.claude_client_version} inheritedLabel="detected" placeholder={overview?.versions.claude_version ?? "1.0.0"} pending={claudeVersion.isPending} onSave={(v) => runQuiet(claudeVersion.mutateAsync({ id, version: v }))} />
+        <OverridePopover label="Model" override={host.claude_model_override} options={claudeModels} pending={modelOverride.isPending} onSave={model("claude")} />
         {#if claudeBlocked}
           <p class="text-body-sm text-muted-foreground">{claudeBlocked} Run clx update on this host, or cron run to report an installed version.</p>
         {/if}
@@ -97,16 +97,16 @@
     {/if}
     {#if engines.includes("grok")}
       <EnginePanel engine="grok" digest={digest(host.grok_canonical_digest)}>
-        <OverridePopover label="Version" override={host.grok_client_version_override ?? null} inheritedValue={host.grok_client_version} inheritedLabel="detected" placeholder={overview?.versions.grok_version ?? "1.0.50"} pending={$grokVersion.isPending} onSave={(v) => runQuiet($grokVersion.mutateAsync({ id, version: v }))} />
-        <OverridePopover label="Model" override={host.grok_model_override ?? null} options={GROK_MODEL_OPTIONS} pending={$modelOverride.isPending} onSave={model("grok")} />
-        <OverridePopover label="Reasoning effort" override={host.grok_reasoning_effort_override ?? null} options={grokEfforts} pending={$modelOverride.isPending} onSave={effort("grok")} />
+        <OverridePopover label="Version" override={host.grok_client_version_override ?? null} inheritedValue={host.grok_client_version} inheritedLabel="detected" placeholder={overview?.versions.grok_version ?? "1.0.50"} pending={grokVersion.isPending} onSave={(v) => runQuiet(grokVersion.mutateAsync({ id, version: v }))} />
+        <OverridePopover label="Model" override={host.grok_model_override ?? null} options={GROK_MODEL_OPTIONS} pending={modelOverride.isPending} onSave={model("grok")} />
+        <OverridePopover label="Reasoning effort" override={host.grok_reasoning_effort_override ?? null} options={grokEfforts} pending={modelOverride.isPending} onSave={effort("grok")} />
       </EnginePanel>
     {/if}
     {#if engines.includes("kimi")}
       <EnginePanel engine="kimi" digest={digest(host.kimi_canonical_digest)}>
-        <OverridePopover label="Version" override={host.kimi_client_version_override ?? null} inheritedValue={host.kimi_client_version} inheritedLabel="detected" placeholder={overview?.versions.kimi_version ?? "2.5.3"} pending={$kimiVersion.isPending} onSave={(v) => runQuiet($kimiVersion.mutateAsync({ id, version: v }))} />
-        <OverridePopover label="Model" override={host.kimi_model_override ?? null} options={KIMI_MODEL_OPTIONS} pending={$modelOverride.isPending} onSave={model("kimi")} />
-        <OverridePopover label="Reasoning effort" override={host.kimi_reasoning_effort_override ?? null} options={kimiEfforts} pending={$modelOverride.isPending} onSave={effort("kimi")} />
+        <OverridePopover label="Version" override={host.kimi_client_version_override ?? null} inheritedValue={host.kimi_client_version} inheritedLabel="detected" placeholder={overview?.versions.kimi_version ?? "2.5.3"} pending={kimiVersion.isPending} onSave={(v) => runQuiet(kimiVersion.mutateAsync({ id, version: v }))} />
+        <OverridePopover label="Model" override={host.kimi_model_override ?? null} options={KIMI_MODEL_OPTIONS} pending={modelOverride.isPending} onSave={model("kimi")} />
+        <OverridePopover label="Reasoning effort" override={host.kimi_reasoning_effort_override ?? null} options={kimiEfforts} pending={modelOverride.isPending} onSave={effort("kimi")} />
       </EnginePanel>
     {/if}
   </div>
@@ -130,6 +130,6 @@
   initialValue={host.agents_document_id_override ? String(host.agents_document_id_override) : ""}
   onSubmit={(v) => {
     const parsed = v === null || v === "" ? null : Number.parseInt(v, 10);
-    return runQuiet($agentsVersion.mutateAsync({ id, document_id: Number.isFinite(parsed) ? parsed : null }));
+    return runQuiet(agentsVersion.mutateAsync({ id, document_id: Number.isFinite(parsed) ? parsed : null }));
   }}
 />

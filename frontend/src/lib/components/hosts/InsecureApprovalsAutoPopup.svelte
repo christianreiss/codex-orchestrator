@@ -44,7 +44,7 @@
     const exp = r.expires_at ? Date.parse(r.expires_at) : NaN;
     return !Number.isFinite(exp) || exp > at;
   }
-  const pending = $derived(($approvals.data?.requests ?? []).filter((r) => isPending(r, now)));
+  const pending = $derived((approvals.data?.requests ?? []).filter((r) => isPending(r, now)));
   const pendingCount = $derived(pending.length);
   // A request only becomes actionable once the host is waiting. Resolved rows
   // can still be present in a cached read while the server refetch is in flight.
@@ -115,7 +115,7 @@
   // WS invalidation and polling both drive the same identity comparison.
   // Ignore failed/in-flight reads: only a settled queue can open or close it.
   $effect(() => {
-    if (!$approvals.isSuccess || $approvals.isFetching) return;
+    if (!approvals.isSuccess || approvals.isFetching) return;
     const prev = lastSettledIds;
     const incoming = waiting.filter((r) => !prev?.has(r.id));
     lastSettledIds = new Set(waiting.map((r) => r.id));
@@ -138,7 +138,7 @@
   });
   $effect(() => {
     if (!open || (mode === "manage" && !hadPendingRequests)) return;
-    if (!$approvals.isSuccess || $approvals.isFetching) return;
+    if (!approvals.isSuccess || approvals.isFetching) return;
     // Let the final approval/denial feedback finish before closing.
     if (pendingCount === 0 && $ghostCount === 0) {
       open = false;
@@ -184,7 +184,7 @@
     // that effect, so the WS-on and WS-off paths behave identically.
     unsubEvents = events.subscribe((evt) => {
       if (!evt || evt.type !== "insecure.requested") return;
-      void $approvals.refetch?.();
+      void approvals.refetch?.();
     });
 
     manualOpenListener = openManage;

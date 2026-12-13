@@ -31,7 +31,7 @@
   // One request id per opened dialog: a retried click is the same resume, never a second one.
   let requestId = $state("");
 
-  const resume = createMutation({
+  const resume = createMutation(() => ({
     mutationFn: (stop: QuotaStop) => quotaStopsApi.resume(stop.id, { expected_version: stop.version, client_request_id: requestId }),
     onMutate: () => { error = null; },
     onSuccess: (result) => {
@@ -40,16 +40,16 @@
     },
     onError: (failure) => { error = failure.message; },
     onSettled: () => { void qc.invalidateQueries({ queryKey: quotaStopsKeys.all() }); },
-  });
-  const dismiss = createMutation({
+  }));
+  const dismiss = createMutation(() => ({
     mutationFn: (stop: QuotaStop) => quotaStopsApi.dismiss(stop.id, { expected_version: stop.version }),
     onMutate: () => { error = null; },
     onSuccess: () => { dismissing = null; toast.success("Marked handled"); },
     onError: (failure) => { error = failure.message; },
     onSettled: () => { void qc.invalidateQueries({ queryKey: quotaStopsKeys.all() }); },
-  });
+  }));
 
-  const stops = $derived($query.data?.stops ?? []);
+  const stops = $derived(query.data?.stops ?? []);
   const plan = $derived(resuming ? quotaStopResumePlan(resuming) : null);
   const agentName = (stop: QuotaStop) => stop.agent.launch_name ?? stop.native_session_id.slice(0, 8);
   const openResume = (stop: QuotaStop) => { error = null; requestId = crypto.randomUUID(); resuming = stop; };
@@ -62,7 +62,7 @@
 </script>
 
 <!-- Only something to act on is shown; a load failure still says so. -->
-{#if canRead && (stops.length > 0 || $query.isError)}
+{#if canRead && (stops.length > 0 || query.isError)}
   <Section
     id="quota-stops"
     title="Sessions stopped at a usage limit"
@@ -72,9 +72,9 @@
       reflow
       sticky={false}
       items={stops}
-      loading={$query.isPending}
-      error={$query.error ?? null}
-      onRetry={() => $query.refetch()}
+      loading={query.isPending}
+      error={query.error ?? null}
+      onRetry={() => query.refetch()}
       key={(stop) => stop.id}
       emptyTitle="No stopped sessions"
       emptyDescription="A session appears here when a turn fails at a provider usage limit."
@@ -131,9 +131,9 @@
   description={plan?.text}
   confirmLabel="Resume session"
   confirmDisabled={!plan?.remote}
-  busy={$resume.isPending}
+  busy={resume.isPending}
   {error}
-  onConfirm={() => { if (resuming && plan?.remote) $resume.mutate(resuming); }}
+  onConfirm={() => { if (resuming && plan?.remote) resume.mutate(resuming); }}
   onClose={() => (resuming = null)}
 >
   {#if resuming?.resume}
@@ -155,8 +155,8 @@
   title={dismissing ? `Mark ${agentName(dismissing)} handled?` : "Mark handled?"}
   description="The stop leaves the list of things waiting on you. A resume you started for it from here is ended; a message already handed to the session is not taken back."
   confirmLabel="Mark handled"
-  busy={$dismiss.isPending}
+  busy={dismiss.isPending}
   {error}
-  onConfirm={() => { if (dismissing) $dismiss.mutate(dismissing); }}
+  onConfirm={() => { if (dismissing) dismiss.mutate(dismissing); }}
   onClose={() => (dismissing = null)}
 />

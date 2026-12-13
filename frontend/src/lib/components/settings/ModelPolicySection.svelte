@@ -13,7 +13,7 @@
   let pending = $state<boolean | null>(null);
   function change(value: boolean) {
     pending = value;
-    $mutation.mutate(value, {
+    mutation.mutate(value, {
       onError: error => toast.error(error.message),
       onSettled: () => { pending = null; },
     });
@@ -29,12 +29,12 @@
       </p>
     </div>
     <Switch id={`${stableEngine}-latest-models`} aria-label="Only current models"
-      checked={pending ?? $query.data?.latest_only ?? false}
-      disabled={$query.isPending || $query.isError || $mutation.isPending || !$authStore.can('settings.manage')}
+      checked={pending ?? query.data?.latest_only ?? false}
+      disabled={query.isPending || query.isError || mutation.isPending || !$authStore.can('settings.manage')}
       onCheckedChange={change} />
   </div>
-  {#if $query.data?.latest_only}
-    <p class="mt-1 text-caption text-muted-foreground">Current models: {$query.data.latest_models.join(', ')}</p>
+  {#if query.data?.latest_only}
+    <p class="mt-1 text-caption text-muted-foreground">Current models: {query.data.latest_models.join(', ')}</p>
   {/if}
-  {#if $query.error ?? $mutation.error}<p class="mt-1 text-caption text-destructive" role="alert">{($query.error ?? $mutation.error)?.message}</p>{/if}
+  {#if query.error ?? mutation.error}<p class="mt-1 text-caption text-destructive" role="alert">{(query.error ?? mutation.error)?.message}</p>{/if}
 </div>

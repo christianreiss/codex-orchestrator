@@ -19,7 +19,7 @@
   let name = $state("");
   let description = $state("");
 
-  const create = createMutation({
+  const create = createMutation(() => ({
     mutationFn: (input: CreateInput) => config.create(input),
     onSuccess: (data, input) => {
       toast.success(`${config.singular[0]!.toUpperCase()}${config.singular.slice(1)} "${input.slug}" created`);
@@ -29,13 +29,13 @@
       void goto(`${base}${libraryDocHref(config.id, data.slug ?? input.slug)}`);
     },
     onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : `Failed to create ${config.singular}`),
-  });
+  }));
 
   function submit() {
     const value = slug.trim();
     if (!value) return void toast.error("Slug is required");
     if (!/^[a-z0-9][a-z0-9._-]*$/i.test(value)) return void toast.error("Slug must be alphanumeric with . _ - separators");
-    $create.mutate({ slug: value, name: name.trim() || value, description: description.trim() });
+    create.mutate({ slug: value, name: name.trim() || value, description: description.trim() });
   }
 </script>
 
@@ -59,7 +59,7 @@
       </FormField>
       <Sheet.Footer class="flex justify-end gap-2">
         <Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
-        <Button type="submit" disabled={$create.isPending}>{$create.isPending ? "Creating…" : `Create ${config.singular}`}</Button>
+        <Button type="submit" disabled={create.isPending}>{create.isPending ? "Creating…" : `Create ${config.singular}`}</Button>
       </Sheet.Footer>
     </form>
   </Sheet.Content>

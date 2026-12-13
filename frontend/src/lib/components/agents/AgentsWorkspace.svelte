@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { Engine } from "../../constants/engines";
-  import { reactiveOptions } from '$lib/components/projects/reactive-options.svelte';
   import { createInfiniteQuery } from '@tanstack/svelte-query';
   import { goto } from '$app/navigation';
   import RoomConversation from '$lib/components/portal/RoomConversation.svelte';
@@ -37,7 +36,7 @@
     onstart?: () => void;
   };
   let { host, search = $bindable(""), engine = $bindable("all"), oninspect, onstart }: Props = $props();
-  const sessions = $derived(host.sessions.current);
+  const sessions = $derived(host.sessions);
   const conversationState = $derived(host.conversation);
   const canManage = $derived(host.canManage);
   // Current/Recent is a filter on the list, kept in the URL (INT-1, NAV-4).
@@ -49,10 +48,10 @@
   }
   const canReadRooms = $derived($authStore.can('agent_messaging.read'));
   // Current reads the server's live view (rooms with an online member); Recent its history view.
-  const liveRooms = createInfiniteQuery(reactiveOptions(()=>roomOptions(canReadRooms, 'live')));
-  const historyRooms = createInfiniteQuery(reactiveOptions(()=>roomOptions(canReadRooms && list === 'recent', 'history')));
-  const roomData = $derived($liveRooms.data ? {enabled:$liveRooms.data.pages[0]?.enabled, rooms:$liveRooms.data.pages.flatMap(p=>p.rooms ?? []), has_more:$liveRooms.hasNextPage} : undefined);
-  const roomList = (query: typeof $liveRooms) => ({
+  const liveRooms = createInfiniteQuery(()=>roomOptions(canReadRooms, 'live'));
+  const historyRooms = createInfiniteQuery(()=>roomOptions(canReadRooms && list === 'recent', 'history'));
+  const roomData = $derived(liveRooms.data ? {enabled:liveRooms.data.pages[0]?.enabled, rooms:liveRooms.data.pages.flatMap(p=>p.rooms ?? []), has_more:liveRooms.hasNextPage} : undefined);
+  const roomList = (query: typeof liveRooms) => ({
     rooms: query.data?.pages.flatMap(p => p.rooms ?? []) ?? [],
     enabled: Boolean(query.data?.pages[0]?.enabled),
     hasMore: query.hasNextPage,
@@ -143,8 +142,8 @@
         sessions={rows}
         daemonLinks={host.join.links}
         unread={host.unread}
-        liveRooms={roomList($liveRooms)}
-        historyRooms={roomList($historyRooms)}
+        liveRooms={roomList(liveRooms)}
+        historyRooms={roomList(historyRooms)}
         {failedSends}
         fresh={Boolean(sessions.data) && !sessions.isError && $wsStatus === "open"}
         sessionsUnavailable={sessions.isError && !sessions.data}
@@ -162,8 +161,8 @@
         onanswer={(row, value) => conversationState.submit(row, value, true)}
         onselectclient={selectClient}
         onselectroom={selectRoom}
-        onretryrooms={() => { void $liveRooms.refetch(); if (list === 'recent') void $historyRooms.refetch(); }}
-        onmorerooms={() => list === 'recent' ? $historyRooms.fetchNextPage() : $liveRooms.fetchNextPage()}
+        onretryrooms={() => { void liveRooms.refetch(); if (list === 'recent') void historyRooms.refetch(); }}
+        onmorerooms={() => list === 'recent' ? historyRooms.fetchNextPage() : liveRooms.fetchNextPage()}
         onsearchmessages={() => messageSearchOpen = true}
         onnewroom={() => newRoomOpen = true}
         {onstart}

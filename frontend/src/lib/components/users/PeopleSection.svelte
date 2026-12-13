@@ -58,7 +58,7 @@
   let deleteTarget = $state<AdminUser | null>(null);
   let pendingActiveIds = $state(new Set<number | string>());
 
-  const users = $derived(($usersQuery.data ?? []) as AdminUser[]);
+  const users = $derived((usersQuery.data ?? []) as AdminUser[]);
   const hasOwner = $derived(users.some((u) => u.active && String(u.access_level ?? "").toLowerCase() === "owner"));
   const displayName = (u: AdminUser) => (u.name?.trim() || u.username || "").toLowerCase();
 
@@ -111,7 +111,7 @@
   $effect(() => {
     const requestedId = page.url.searchParams.get("user");
     if (!requestedId) { handledUserParam = null; return; }
-    if ($usersQuery.isLoading || handledUserParam === requestedId) return;
+    if (usersQuery.isLoading || handledUserParam === requestedId) return;
     handledUserParam = requestedId;
     const target = users.find((user) => String(user.id) === requestedId);
     if (target) { openEdit(target); return; }
@@ -123,12 +123,12 @@
     formError = null;
     try {
       if (formMode === "create") {
-        await $createMut.mutateAsync(payload);
+        await createMut.mutateAsync(payload);
         toast.success("User created");
       } else if (editTarget) {
         const patch: Partial<AdminUserPayload> = { ...payload };
         if (!patch.password) delete patch.password;
-        await $updateMut.mutateAsync({ id: editTarget.id, patch });
+        await updateMut.mutateAsync({ id: editTarget.id, patch });
         toast.success("User updated");
       }
       formOpen = false;
@@ -142,7 +142,7 @@
   async function handleToggleActive(user: AdminUser, next: boolean) {
     pendingActiveIds = new Set([...pendingActiveIds, user.id]);
     try {
-      await $updateMut.mutateAsync({ id: user.id, patch: { active: next } });
+      await updateMut.mutateAsync({ id: user.id, patch: { active: next } });
       toast.success(next ? `Activated ${user.username}` : `Deactivated ${user.username}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Toggle failed");
@@ -157,7 +157,7 @@
     if (!deleteTarget) return;
     const target = deleteTarget;
     try {
-      await $deleteMut.mutateAsync(target.id);
+      await deleteMut.mutateAsync(target.id);
       toast.success(`Deleted ${target.username}`);
       deleteOpen = false;
       deleteTarget = null;
@@ -174,7 +174,7 @@
         {#if canManage}<Button onclick={openAdd}><Plus class="h-4 w-4" />Add person</Button>{/if}
       {/snippet}
     </Toolbar>
-    {#if $usersQuery.isSuccess && !hasOwner}
+    {#if usersQuery.isSuccess && !hasOwner}
       <Alert variant="warning" role="status" class="rounded-md px-3 py-2">
         <AlertDescription>No active account is the owner. Agents treat only the owner's room messages as instructions. {canManage ? "Edit the right person and choose the role Owner." : "An admin can choose the owner here."}</AlertDescription>
       </Alert>
@@ -182,9 +182,9 @@
 
     <DataTable
       items={rows}
-      loading={$usersQuery.isLoading}
-      error={$usersQuery.isError ? loadFailure($usersQuery.error, "Failed to load people") : null}
-      onRetry={() => void $usersQuery.refetch()}
+      loading={usersQuery.isLoading}
+      error={usersQuery.isError ? loadFailure(usersQuery.error, "Failed to load people") : null}
+      onRetry={() => void usersQuery.refetch()}
       key={(u) => u.id}
       filtered={query !== ""}
       onClearFilters={() => filterState.clear()}
@@ -252,7 +252,7 @@
   onOpenChange={(o) => { formOpen = o; if (!o) clearUserParam(); }}
   mode={formMode}
   initial={editTarget}
-  submitting={$createMut.isPending || $updateMut.isPending}
+  submitting={createMut.isPending || updateMut.isPending}
   serverError={formError}
   onSubmit={handleFormSubmit}
 />
@@ -263,7 +263,7 @@
   description={`Permanently remove ${deleteTarget?.username ?? "this person"}? Their active sessions and password resets will also be revoked.`}
   confirmLabel="Delete person"
   destructive
-  busy={$deleteMut.isPending}
+  busy={deleteMut.isPending}
   error={deleteError}
   onConfirm={handleDeleteConfirm}
 />

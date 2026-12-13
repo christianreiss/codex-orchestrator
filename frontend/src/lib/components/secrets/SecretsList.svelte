@@ -41,15 +41,15 @@
   let deleteTarget = $state<AdminSecret | null>(null);
   let revealed = $state<AdminSecretRevealResponse | null>(null);
 
-  const secretsQuery = createQuery<AdminSecret[]>({ queryKey: listKey, queryFn: () => secretsApi.list() });
+  const secretsQuery = createQuery<AdminSecret[]>(() => ({ queryKey: listKey, queryFn: () => secretsApi.list() }));
 
-  const revealMutation = createMutation<AdminSecretRevealResponse, Error, number>({
+  const revealMutation = createMutation<AdminSecretRevealResponse, Error, number>(() => ({
     mutationFn: (id) => secretsApi.reveal(id),
     onSuccess: (data) => { revealed = data; },
     onError: (err) => toast.error("Could not reveal the secret", { description: err.message }),
-  });
+  }));
 
-  const deleteMutation = createMutation<unknown, Error, AdminSecret>({
+  const deleteMutation = createMutation<unknown, Error, AdminSecret>(() => ({
     mutationFn: (secret) => secretsApi.remove(secret.id),
     onSuccess: (_data, secret) => {
       toast.success("Secret revoked", { description: `Agents asking for ${secret.slug} are refused from their next read on.` });
@@ -58,9 +58,9 @@
     },
     onError: (err) => toast.error("Could not revoke the secret", { description: err.message }),
     onSettled: () => { deleteOpen = false; deleteTarget = null; },
-  });
+  }));
 
-  const secrets = $derived($secretsQuery.data ?? []);
+  const secrets = $derived(secretsQuery.data ?? []);
 
   const filterState = new UrlFilters({ q: "" });
   const search = $derived(filterState.values.q);
@@ -101,9 +101,9 @@
 
   <DataTable
     items={sorted}
-    loading={$secretsQuery.isLoading}
-    error={$secretsQuery.isError ? loadFailure($secretsQuery.error, "Could not load secrets") : null}
-    onRetry={() => void $secretsQuery.refetch()}
+    loading={secretsQuery.isLoading}
+    error={secretsQuery.isError ? loadFailure(secretsQuery.error, "Could not load secrets") : null}
+    onRetry={() => void secretsQuery.refetch()}
     key={(s) => s.id}
     filtered={q !== ""}
     onClearFilters={() => filterState.clear()}
@@ -144,7 +144,7 @@
           <RowActions
             label={`Actions for ${secret.slug}`}
             actions={[
-              { label: "Reveal", icon: Eye, disabled: !canReveal || $revealMutation.isPending, reason: canReveal ? undefined : missingCapabilityReason("secrets.reveal"), onClick: () => $revealMutation.mutate(secret.id) },
+              { label: "Reveal", icon: Eye, disabled: !canReveal || revealMutation.isPending, reason: canReveal ? undefined : missingCapabilityReason("secrets.reveal"), onClick: () => revealMutation.mutate(secret.id) },
               { label: "Edit", icon: Pencil, disabled: !canManage, reason: canManage ? undefined : missingCapabilityReason("secrets.manage"), onClick: () => onEdit?.(secret) },
               { label: "Revoke", icon: Trash2, destructive: true, disabled: !canManage, reason: canManage ? undefined : missingCapabilityReason("secrets.manage"), onClick: () => { deleteTarget = secret; deleteOpen = true; } },
             ]}
@@ -191,6 +191,6 @@
   description="Agents are refused from their next read on; nothing is cached on any host. The slug stays reserved, so adding it again later revives the entry with a fresh value."
   confirmLabel="Revoke secret"
   destructive
-  busy={$deleteMutation.isPending}
-  onConfirm={() => { if (deleteTarget) $deleteMutation.mutate(deleteTarget); }}
+  busy={deleteMutation.isPending}
+  onConfirm={() => { if (deleteTarget) deleteMutation.mutate(deleteTarget); }}
 />

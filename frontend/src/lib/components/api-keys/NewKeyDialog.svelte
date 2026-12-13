@@ -39,13 +39,13 @@
   let creating = $state(false);
   let issued = $state<AdminApiKeyCreated | null>(null);
   let issuedConnection = $state<{ format: ApiKeyEngine; backend: ApiBackendEngine | null; answer: Answer | null; baseUrl: string } | null>(null);
-  const selected = $derived($surfaces.data?.surfaces.find(row => row.surface === keySurface(format)));
+  const selected = $derived(surfaces.data?.surfaces.find(row => row.surface === keySurface(format)));
   // Older servers omit the source fields: Subscription, no provider keys.
   const apiAnswer = (row: ApiSurfaceRow | undefined): Answer => answerOf(row?.source, row?.fallback);
   const providerName = (row: ApiSurfaceRow | undefined) => row?.provider_label ?? "the provider";
   const origin = $derived(typeof window === "undefined" ? "" : window.location.origin);
   const baseUrl = $derived(selected ? `${origin}${selected.base_path}` : "");
-  const engineRows = $derived($engines.data?.engines ?? []);
+  const engineRows = $derived(engines.data?.engines ?? []);
   const engineEnabled = $derived(engineRows.find(row => row.engine === backend)?.enabled === true);
   /** The answer this key will get: its pin, or the API's default. */
   const effectiveAnswer = $derived<Answer>(answer === "default" ? apiAnswer(selected) : answer);
@@ -67,17 +67,17 @@
   /** Serving state of a key's route on its API (one rule with the Endpoints summary and Routing). */
   function keyStatus(row: ApiSurfaceRow, keyAnswer: Answer, keyBackend: ApiBackendEngine | null) {
     return surfaceStatus(row, {
-      allTrafficOff: $apiState.data?.disabled,
+      allTrafficOff: apiState.data?.disabled,
       engineEnabled: (engine) => engineRows.find((entry) => entry.engine === engine)?.enabled,
       engineLabel: (engine) => BACKEND_LABEL[engine],
     }, { answer: keyAnswer, backend: keyBackend });
   }
-  const setupError = $derived($surfaces.isError || $engines.isError || $apiState.isError);
+  const setupError = $derived(surfaces.isError || engines.isError || apiState.isError);
   const setupReady = $derived.by(() => {
     // Read every query's data before testing readiness. Query observers track
     // accessed fields; short-circuiting can miss a faster query's data update.
-    const engineData = $engines.data;
-    const stateData = $apiState.data;
+    const engineData = engines.data;
+    const stateData = apiState.data;
     return Boolean(selected && engineData && stateData && !setupError);
   });
   const draftStatus = $derived(selected && setupReady ? keyStatus(selected, effectiveAnswer, pinsUpstream ? null : backend ?? null) : null);
@@ -86,11 +86,11 @@
   const urls = $derived(connection ? connectionUrls(connection.format, connection.baseUrl) : []);
   const example = $derived(connection && issued ? curlExample(connection.format, connection.baseUrl, issued.key) : "");
   const connectionEngineEnabled = $derived(engineRows.find(row => row.engine === connection?.backend)?.enabled === true);
-  const connectionSurface = $derived($surfaces.data?.surfaces.find(row => row.surface === (connection ? keySurface(connection.format) : "")));
+  const connectionSurface = $derived(surfaces.data?.surfaces.find(row => row.surface === (connection ? keySurface(connection.format) : "")));
   const connectionAnswer = $derived<Answer>(connection?.answer ?? apiAnswer(connectionSurface));
   const availability = $derived.by(() => {
     if (setupError) return "Status unavailable";
-    if (!$apiState.data || !connectionSurface || !$engines.data) return "Checking availability…";
+    if (!apiState.data || !connectionSurface || !engines.data) return "Checking availability…";
     const status = keyStatus(connectionSurface, connectionAnswer, connectionAnswer === "upstream" ? null : connection?.backend ?? null);
     if (status.tone === "ok") return "Enabled";
     if (status.label === "Default engine off") return connectionEngineEnabled ? status.detail : "Assigned engine is disabled";
@@ -101,7 +101,7 @@
 
   const createMut = createMutation<AdminApiKeyCreated, Error, {
     format: ApiKeyEngine; payload: CreateApiKeyPayload; backend: ApiBackendEngine | null; answer: Answer | null; baseUrl: string;
-  }>({
+  }>(() => ({
     mutationFn: ({ format, payload }) => keysApi.create(format, payload),
     onSettled: () => { creating = false; },
     onSuccess: (data, vars) => {
@@ -115,7 +115,7 @@
       void qc.invalidateQueries({ queryKey: keyQueryKeys.list(vars.format) });
       void qc.invalidateQueries({ queryKey: apiSurfacesQueryKey });
     },
-  });
+  }));
 
   $effect(() => {
     if (open) {
@@ -128,7 +128,7 @@
       issued = null;
       creating = false;
       issuedConnection = null;
-      untrack(() => $createMut.reset());
+      untrack(() => createMut.reset());
     }
   });
 
@@ -147,7 +147,7 @@
     const pinned = answer === "default" ? null : answer;
     const route = pinned ? routeOf(pinned) : null;
     const engine = pinsUpstream ? null : backend ?? null;
-    $createMut.mutate({
+    createMut.mutate({
       format, backend: engine, answer: pinned, baseUrl,
       payload: {
         name: trimmed,
@@ -162,7 +162,7 @@
   function handleDialogOpenChange(next: boolean) {
     if (!next && creating) { open = true; return; }
     open = next;
-    if (!next) { issued = null; issuedConnection = null; $createMut.reset(); }
+    if (!next) { issued = null; issuedConnection = null; createMut.reset(); }
     onOpenChange?.(next);
   }
 </script>
@@ -267,7 +267,7 @@
                 {#if baseUrl}<code class="mt-3 block break-all font-mono text-caption">{baseUrl}</code>{/if}
                 <p class="mt-3 text-body">Answered by: <span class="font-medium">{answeredBy(answer === "default" ? null : answer, selected)}</span></p>
                 <p class="mt-1 text-body">Engine: <span class="font-medium">{pinsUpstream ? "Not used" : backend ? BACKEND_LABEL[backend] : "Choose an engine"}</span></p>
-                <p class="mt-2 text-caption text-muted-foreground">{!setupReady ? "Loading connection settings…" : !pinsUpstream && !backend ? "Select an engine to finish setting up this connection." : draftStatus?.tone === "ok" ? "API traffic is enabled." : draftStatus?.tone === "degraded" ? `API traffic is enabled. ${draftStatus.detail}` : $apiState.data?.disabled ? "All API traffic is disabled. You can create a key now and enable traffic in the Routing tab." : selected?.disabled ? "This API is disabled. You can create a key now and enable it in the Routing tab." : usesSubscription(effectiveAnswer) && !engineEnabled ? "The selected engine is disabled." : `${draftStatus?.detail ?? ""} Until then this key's requests fail.`}</p>
+                <p class="mt-2 text-caption text-muted-foreground">{!setupReady ? "Loading connection settings…" : !pinsUpstream && !backend ? "Select an engine to finish setting up this connection." : draftStatus?.tone === "ok" ? "API traffic is enabled." : draftStatus?.tone === "degraded" ? `API traffic is enabled. ${draftStatus.detail}` : apiState.data?.disabled ? "All API traffic is disabled. You can create a key now and enable traffic in the Routing tab." : selected?.disabled ? "This API is disabled. You can create a key now and enable it in the Routing tab." : usesSubscription(effectiveAnswer) && !engineEnabled ? "The selected engine is disabled." : `${draftStatus?.detail ?? ""} Until then this key's requests fail.`}</p>
               </div>
               <div class="flex items-center justify-between gap-3 rounded-md border p-3">
                 <div><Label for="key-expires-toggle">Expires</Label><p class="text-caption text-muted-foreground">Off = never expires.</p></div>
@@ -280,9 +280,9 @@
             </div>
           </fieldset>
           {#if setupError}
-            <div role="alert" class="mt-4 text-body text-destructive">Could not load connection settings. <Button type="button" variant="link" onclick={() => { void $surfaces.refetch(); void $engines.refetch(); void $apiState.refetch(); }}>Retry</Button></div>
+            <div role="alert" class="mt-4 text-body text-destructive">Could not load connection settings. <Button type="button" variant="link" onclick={() => { void surfaces.refetch(); void engines.refetch(); void apiState.refetch(); }}>Retry</Button></div>
           {/if}
-          {#if $createMut.isError}<p role="alert" class="mt-4 text-body text-destructive">Failed to create key: {$createMut.error.message}</p>{/if}
+          {#if createMut.isError}<p role="alert" class="mt-4 text-body text-destructive">Failed to create key: {createMut.error.message}</p>{/if}
         </form>
       {/if}
     </div>

@@ -127,7 +127,7 @@
       <Table.Cell>
         <span class="flex flex-wrap items-center gap-2">
           <EngineChips {host} />
-          <DaemonIndicator host={$daemons.data?.hosts.find((d) => d.host_id === host.id)} />
+          <DaemonIndicator host={daemons.data?.hosts.find((d) => d.host_id === host.id)} />
         </span>
       </Table.Cell>
       <Table.Cell class="whitespace-nowrap text-muted-foreground">
@@ -175,7 +175,7 @@
           </div>
           <div class="mt-2 flex flex-wrap items-center gap-2">
             <EngineChips {host} />
-            <DaemonIndicator host={$daemons.data?.hosts.find((d) => d.host_id === host.id)} />
+            <DaemonIndicator host={daemons.data?.hosts.find((d) => d.host_id === host.id)} />
           </div>
           <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-body-sm">
             {#if warnings.length > 0}

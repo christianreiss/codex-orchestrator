@@ -61,9 +61,9 @@
   const keysQuery = providerKeysQuery();
   // Subscribe now: read first inside the select's portaled content, the list never arrived there.
   $effect(() => {
-    void $keysQuery.data;
+    void keysQuery.data;
   });
-  const pinKeys = $derived($keysQuery.data ? menuProviderKeys($keysQuery.data.keys, surface?.provider) : []);
+  const pinKeys = $derived(keysQuery.data ? menuProviderKeys(keysQuery.data.keys, surface?.provider) : []);
   // Usable keys, plus the stored pin so the trigger keeps a matching item when it stopped being usable.
   const pinOptions = $derived([
     { value: "any", label: `Any ${provider} key (failover order)` },

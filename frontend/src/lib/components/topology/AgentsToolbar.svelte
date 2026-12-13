@@ -27,7 +27,7 @@
     agents.setView(next === "graph" ? "graph" : "live");
   }
   const count = $derived(
-    agents.view === "graph" && agents.topology.current.data
+    agents.view === "graph" && agents.topology.data
       ? `${agents.visibleModel.agents.length} of ${agents.model.agents.length} agents`
       : undefined,
   );
@@ -36,7 +36,7 @@
     void client.invalidateQueries({ queryKey: agentSessionKeys.all });
     void client.invalidateQueries({ queryKey: ["host-daemons"] });
     void client.invalidateQueries({ queryKey: ["daemon-sessions"] });
-    void agents.topology.current.refetch();
+    void agents.topology.refetch();
   }
   const selectClass = "h-9 rounded-md border border-input bg-card px-3 text-body-sm";
   // Only engines switched on fleet-wide can be filtered by.
@@ -83,8 +83,8 @@
     <Button size="sm" variant="ghost" disabled={!agents.selectedId} onclick={() => agents.graph?.centerSelection()}>Center selection</Button>
     {#if !agents.fullscreen}<Button size="sm" variant="ghost" onclick={() => (agents.fullscreen = true)}>Fullscreen</Button>{/if}
   {/if}
-  {#if agents.view === "graph"}<Button size="sm" variant="outline" aria-label="Refresh agents" disabled={agents.topology.current.isFetching} onclick={refresh}>
-    <RefreshCw class="h-4 w-4 {agents.topology.current.isFetching ? 'animate-spin motion-reduce:animate-none' : ''}" /> Refresh
+  {#if agents.view === "graph"}<Button size="sm" variant="outline" aria-label="Refresh agents" disabled={agents.topology.isFetching} onclick={refresh}>
+    <RefreshCw class="h-4 w-4 {agents.topology.isFetching ? 'animate-spin motion-reduce:animate-none' : ''}" /> Refresh
   </Button>{/if}
   {#if canManage}<Button size="sm" aria-haspopup="dialog" onclick={() => agents.startAgent()}><Plus class="h-4 w-4" /> Start agent</Button>{/if}
 {/snippet}

@@ -85,13 +85,13 @@
   async function execute(request: ActionRequest): Promise<string> {
     switch (request.kind) {
       case "host-engines":
-        await $hostEngines.mutateAsync({ id: request.hostId, engines: request.engines });
+        await hostEngines.mutateAsync({ id: request.hostId, engines: request.engines });
         return "";
       case "host-auto-update":
-        await $autoUpdate.mutateAsync({ id: request.hostId, value: request.enabled });
+        await autoUpdate.mutateAsync({ id: request.hostId, value: request.enabled });
         return "";
       case "host-insecure-close":
-        await $disableInsecure.mutateAsync({ id: request.hostId });
+        await disableInsecure.mutateAsync({ id: request.hostId });
         return "";
       case "account-verify": {
         const result = await accountsApi.verify(request.accountId);
@@ -99,7 +99,7 @@
         return `Check result: ${result.verification_state}${result.reason ? ` (${result.reason})` : ""}`;
       }
       case "versions-check":
-        await $versionsCheck.mutateAsync();
+        await versionsCheck.mutateAsync();
         return "";
     }
   }

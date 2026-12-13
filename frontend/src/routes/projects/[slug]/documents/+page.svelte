@@ -20,7 +20,6 @@
   import FileEditor from "$lib/components/projects/FileEditor.svelte";
   import NoteEditor from "$lib/components/projects/NoteEditor.svelte";
   import { KIND_OPTIONS, documentRows, parseKind, type DocRow, type KindFilter } from "$lib/components/projects/documents-model";
-  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte.js";
   import { ApiError } from "$lib/api/client";
   import { deleteFile, deleteNote, fetchFiles, fetchNotes, projectKeys } from "$lib/api/projects";
   import Timestamp from "$lib/components/page/Timestamp.svelte";
@@ -41,18 +40,18 @@
   });
 
   const notesQuery = createQuery(
-    reactiveOptions(() => ({ queryKey: projectKeys.notes(slug), queryFn: () => fetchNotes(slug), enabled: slug.length > 0 && kind !== "files" })),
+    () => ({ queryKey: projectKeys.notes(slug), queryFn: () => fetchNotes(slug), enabled: slug.length > 0 && kind !== "files" }),
   );
   const filesQuery = createQuery(
-    reactiveOptions(() => ({ queryKey: projectKeys.files(slug), queryFn: () => fetchFiles(slug), enabled: slug.length > 0 && kind !== "notes" })),
+    () => ({ queryKey: projectKeys.files(slug), queryFn: () => fetchFiles(slug), enabled: slug.length > 0 && kind !== "notes" }),
   );
 
-  const notes = $derived($notesQuery.data?.notes ?? []);
-  const files = $derived($filesQuery.data?.files ?? []);
+  const notes = $derived(notesQuery.data?.notes ?? []);
+  const files = $derived(filesQuery.data?.files ?? []);
   const rows = $derived(documentRows(notes, files, kind, search));
-  const loading = $derived(($notesQuery.isLoading && kind !== "files") || ($filesQuery.isLoading && kind !== "notes"));
+  const loading = $derived((notesQuery.isLoading && kind !== "files") || (filesQuery.isLoading && kind !== "notes"));
   const failure = $derived.by(() => {
-    const err = ($notesQuery.isError && kind !== "files" ? $notesQuery.error : null) ?? ($filesQuery.isError && kind !== "notes" ? $filesQuery.error : null);
+    const err = (notesQuery.isError && kind !== "files" ? notesQuery.error : null) ?? (filesQuery.isError && kind !== "notes" ? filesQuery.error : null);
     return err ? (err instanceof ApiError ? err : "Could not load documents") : null;
   });
 
@@ -68,7 +67,7 @@
   let editorDirty = $state(false);
   let toDelete = $state<DocRow | null>(null);
   let confirmOpen = $state(false);
-  const deleteMutation = createMutation({
+  const deleteMutation = createMutation(() => ({
     mutationFn: (row: DocRow) => (row.kind === "note" ? deleteNote(slug, row.id) : deleteFile(slug, row.id)),
     onSuccess: (_d, row) => { toast.success(row.kind === "note" ? "Note deleted" : "File deleted"); confirmOpen = false; toDelete = null; },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not delete document"),
@@ -77,7 +76,7 @@
       void qc.invalidateQueries({ queryKey: projectKeys.files(slug) });
       void qc.invalidateQueries({ queryKey: projectKeys.detail(slug) });
     },
-  });
+  }));
   export const snapshot: Snapshot<{ kind: typeof kind }> = {
     capture: () => ({ kind }),
     restore: (value) => { kind = value.kind; },
@@ -109,7 +108,7 @@
         {loading}
         onClearFilters={() => filterState.clear()}
         error={failure}
-        onRetry={() => { if (kind !== "files") void $notesQuery.refetch(); if (kind !== "notes") void $filesQuery.refetch(); }}
+        onRetry={() => { if (kind !== "files") void notesQuery.refetch(); if (kind !== "notes") void filesQuery.refetch(); }}
         key={(row) => row.key}
         filtered={search.trim() !== ""}
         emptyIcon={FileText}
@@ -167,7 +166,7 @@
   description={`This permanently removes ${toDelete?.name ?? "this document"} from the project.`}
   confirmLabel={toDelete?.kind === "file" ? "Delete file" : "Delete note"}
   destructive
-  busy={$deleteMutation.isPending}
-  onClose={() => { if (!$deleteMutation.isPending) toDelete = null; }}
-  onConfirm={() => { if (toDelete) $deleteMutation.mutate(toDelete); }}
+  busy={deleteMutation.isPending}
+  onClose={() => { if (!deleteMutation.isPending) toDelete = null; }}
+  onConfirm={() => { if (toDelete) deleteMutation.mutate(toDelete); }}
 />

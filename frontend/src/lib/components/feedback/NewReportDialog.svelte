@@ -28,7 +28,7 @@
   // The same draft keeps the same request id, so a retry after a dropped connection is replayed, not duplicated.
   let identity: { digest: string; id: string } | null = null;
 
-  const submitMutation = createMutation({
+  const submitMutation = createMutation(() => ({
     mutationFn: feedbackApi.submit,
     onSuccess: ({ feedback }) => {
       title = ""; description = ""; reproduction = ""; expected = ""; actual = ""; versions = ""; identity = null;
@@ -39,7 +39,7 @@
       onCreated(feedback.id);
     },
     onError: (e: Error) => toast.error(e.message),
-  });
+  }));
 
   function submit() {
     let retest: import('$lib/api/feedback').FeedbackProbe | undefined;
@@ -61,7 +61,7 @@
     };
     const digest = JSON.stringify(report);
     if (!identity || identity.digest !== digest) identity = { digest, id: crypto.randomUUID() };
-    $submitMutation.mutate({ ...report, client_request_id: identity.id });
+    submitMutation.mutate({ ...report, client_request_id: identity.id });
   }
 </script>
 
@@ -108,7 +108,7 @@
       </details>
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
-        <Button type="submit" disabled={$submitMutation.isPending || disabled}>Submit report</Button>
+        <Button type="submit" disabled={submitMutation.isPending || disabled}>Submit report</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>

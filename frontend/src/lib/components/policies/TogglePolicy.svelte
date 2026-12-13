@@ -54,24 +54,24 @@
   const mutation = policy.mutation();
   const overrideKey = untrack(() => (overridable as Record<string, "auto_update" | "reverse_dns">)[id]);
   const overrides = overrideKey ? hostOverridesQuery() : null;
-  const overrideCount = $derived(overrideKey && overrides ? ($overrides?.data?.[overrideKey] ?? null) : undefined);
+  const overrideCount = $derived(overrideKey && overrides ? (overrides?.data?.[overrideKey] ?? null) : undefined);
   // A background refresh of data that is already loaded must not lock the control: the fleet
   // pushes `settings.changed` often, and locking on every refetch makes the page flicker.
-  const disabled = $derived(!$authStore.can("settings.manage") || !$query.isSuccess || $mutation.isPending);
+  const disabled = $derived(!$authStore.can("settings.manage") || !query.isSuccess || mutation.isPending);
 </script>
 
 <PolicyRow {id} label={policy.label} help={policy.help} details={policy.details} {overrideCount} overrideNoun="setting" controlId={`${id}-toggle`}>
   {#snippet control()}
-    {#key `${$mutation.status}:${$query.data?.enabled}`}
-      <Switch id={`${id}-toggle`} checked={$query.data?.enabled ?? false} {disabled} aria-describedby={`${id}-status`} onCheckedChange={(enabled) => $mutation.mutate(enabled)} />
+    {#key `${mutation.status}:${query.data?.enabled}`}
+      <Switch id={`${id}-toggle`} checked={query.data?.enabled ?? false} {disabled} aria-describedby={`${id}-status`} onCheckedChange={(enabled) => mutation.mutate(enabled)} />
     {/key}
   {/snippet}
   <div id={`${id}-status`} role="status" aria-live="polite" class="text-body-sm text-muted-foreground empty:hidden">
-    {#if $query.isPending}Loading current setting…
-    {:else if $query.isError}<span class="text-destructive">Could not load setting: {$query.error.message}</span>
-    {:else if $mutation.isPending}Saving…
-    {:else if $mutation.isError}<span class="text-destructive">Save failed: {$mutation.error.message}. Check the refreshed server value before retrying.</span>
-    {:else if $mutation.isSuccess}Saved{/if}
+    {#if query.isPending}Loading current setting…
+    {:else if query.isError}<span class="text-destructive">Could not load setting: {query.error.message}</span>
+    {:else if mutation.isPending}Saving…
+    {:else if mutation.isError}<span class="text-destructive">Save failed: {mutation.error.message}. Check the refreshed server value before retrying.</span>
+    {:else if mutation.isSuccess}Saved{/if}
   </div>
-  {#if $query.isError}<Button variant="outline" size="sm" class="mt-1" onclick={() => void $query.refetch()}>Retry loading</Button>{/if}
+  {#if query.isError}<Button variant="outline" size="sm" class="mt-1" onclick={() => void query.refetch()}>Retry loading</Button>{/if}
 </PolicyRow>

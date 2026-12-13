@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { toStore } from 'svelte/store';
   import { modelPolicyQuery } from '$lib/api/model-policy';
   import { filterModelOptions, modelOptionsEngine } from './policy';
   import * as Select from "$lib/components/ui/select";
@@ -40,9 +39,9 @@
     class: className = "w-full max-w-xs",
   }: Props = $props();
 
-  const policy = modelPolicyQuery(toStore(() => modelOptionsEngine(options)));
-  const visibleOptions = $derived(filterModelOptions(options, $policy.data));
-  const effectiveModel = $derived($policy.data?.latest_only ? $policy.data.replacements[value] : undefined);
+  const policy = modelPolicyQuery(() => modelOptionsEngine(options));
+  const visibleOptions = $derived(filterModelOptions(options, policy.data));
+  const effectiveModel = $derived(policy.data?.latest_only ? policy.data.replacements[value] : undefined);
 
   // Trigger shows the matching option's label; falls back to the raw value
   // (custom entries) or the placeholder.

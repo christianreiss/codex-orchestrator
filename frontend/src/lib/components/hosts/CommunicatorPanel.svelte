@@ -6,20 +6,20 @@
   let { id }: { id: string | number } = $props();
   interface Scope { scope: string; running: boolean; content_error: string; auth: {engine: string; account_id?: number; state: string; native_adoption: string; error?: string; updated_at?: string} }
   interface Connection { sync_scopes?: Scope[]; host_id: number; username: string; version: string; sessions: number; transport_leases?: number; managed_sessions?: number | null; requests: number; connected_at: string; synced_at: string | null }
-  const query = createQuery({
+  const query = createQuery(() => ({
     queryKey: ['communicators'],
     queryFn: () => api.get<{ enabled: boolean; connections: Connection[] }>('/admin/communicators'),
 
-  });
+  }));
   const authLabels: Record<string, string> = {pending:'Waiting for first sync', checked:'Credentials checked', server_confirmed:'Upload confirmed', locally_written:'Credentials written locally', deferred:'Waiting for local credential change', error:'Sync needs attention'};
-  const connections = $derived(($query.data?.connections ?? []).filter(c => c.host_id === Number(id)));
+  const connections = $derived((query.data?.connections ?? []).filter(c => c.host_id === Number(id)));
 </script>
 <section class="space-y-2" aria-labelledby="communicator-heading">
   <h3 id="communicator-heading" class="text-h2">Connection <span class="text-body-sm font-normal text-muted-foreground">CoCo communicator</span></h3>
   <p class="text-body-sm text-muted-foreground">Shares one server connection across this user's agent sessions. Coordinates live content and credential updates without restarting native sessions. An enabled host daemon keeps it running.</p>
-  {#if $query.error}<p role="alert" class="text-body text-destructive">{$query.error.message}</p>
-  {:else if $query.isPending}<p class="text-body text-muted-foreground">Loading connection status…</p>
-  {:else if !$query.data?.enabled}<p class="text-body text-muted-foreground">Shared transport is disabled on the server.</p>
+  {#if query.error}<p role="alert" class="text-body text-destructive">{query.error.message}</p>
+  {:else if query.isPending}<p class="text-body text-muted-foreground">Loading connection status…</p>
+  {:else if !query.data?.enabled}<p class="text-body text-muted-foreground">Shared transport is disabled on the server.</p>
   {:else if connections.length === 0}<p class="text-body text-muted-foreground">No communicator connected. Requires cxx 0.9.71 or newer.</p>
   {:else}
     {#each connections as connection}

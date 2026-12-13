@@ -2,7 +2,6 @@
   import DraftGuard from "$lib/components/page/DraftGuard.svelte";
   import { modelPolicyQuery } from '$lib/api/model-policy';
   import { filterModelOptions } from '$lib/components/ui/model-select/policy';
-  import { derived } from "svelte/store";
   import { untrack } from "svelte";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
@@ -16,7 +15,7 @@
 
   let { engine, profiles = false }: { engine: Engine; profiles?: boolean } = $props();
   const policy = modelPolicyQuery(untrack(() => engine));
-  const currentModels = $derived(filterModelOptions(CODEX_MODELS, $policy.data));
+  const currentModels = $derived(filterModelOptions(CODEX_MODELS, policy.data));
   const sectionId = $derived(`${engine}-${profiles ? "profile" : "native"}-settings`);
   const settingsLabel = $derived(profiles ? "profiles" : "native settings");
   const readSettings = (settings: EngineConfig["settings"]) => profiles ? editableProfilesOf(settings)
@@ -29,11 +28,11 @@
     kimi: { version: "2.9.1", url: "https://moonshotai.github.io/kimi-code/en/configuration/config-files.html" },
   };
   const qc = useQueryClient();
-  const query = createQuery<EngineConfig>(derived(authStore, auth => ({
+  const query = createQuery<EngineConfig>(() => ({
     queryKey: nativeSettingsKeys.config(engine),
     queryFn: () => nativeSettingsApi.get(engine),
-    enabled: auth.can("content.read"),
-  })));
+    enabled: $authStore.can("content.read"),
+  }));
   let baseline = $state<EngineConfig | null>(null);
   let draft = $state("{}");
   let preview = $state<string | null>(null);
@@ -49,8 +48,8 @@
   const dirty = $derived(baseline !== null && (parsed.error
     ? draft !== JSON.stringify(readSettings(baseline.settings), null, 2)
     : !sameSettings(parsed.value, readSettings(baseline.settings))));
-  const conflict = $derived(baseline !== null && $query.data !== undefined
-    && !sameSettings(readSettings(baseline.settings), readSettings($query.data.settings)) && dirty);
+  const conflict = $derived(baseline !== null && query.data !== undefined
+    && !sameSettings(readSettings(baseline.settings), readSettings(query.data.settings)) && dirty);
 
   function load(data: EngineConfig) {
     baseline = data;
@@ -60,7 +59,7 @@
     saved = false;
   }
   $effect(() => {
-    const data = $query.data;
+    const data = query.data;
     if (data && untrack(() => {
       const current = baseline;
       return !current || (!dirty && (
@@ -72,7 +71,7 @@
       ));
     })) untrack(() => load(data));
   });
-  const mutation = createMutation({
+  const mutation = createMutation(() => ({
     mutationFn: async (save: boolean) => {
       const submitted = draft;
       const value = parse(submitted);
@@ -104,9 +103,9 @@
       saved = stored !== null;
     },
     onError: (e) => { error = e instanceof Error ? e.message : "Could not validate or save settings"; },
-  });
+  }));
   async function reload() {
-    const result = await $query.refetch();
+    const result = await query.refetch();
     if (result.data && !result.error) load(result.data);
   }
 </script>
@@ -148,22 +147,22 @@
   {/if}
   {#if !canRead}
     <p class="mt-3 text-body-sm text-muted-foreground">Your role needs content.read to view native settings.</p>
-  {:else if $query.isPending}
+  {:else if query.isPending}
     <p class="mt-3 text-body-sm text-muted-foreground">Loading native settings…</p>
   {:else}
-    {#if $query.isError}
-      <p role="alert" class="mt-3 text-body-sm text-destructive">Could not load settings: {$query.error.message}</p>
+    {#if query.isError}
+      <p role="alert" class="mt-3 text-body-sm text-destructive">Could not load settings: {query.error.message}</p>
     {/if}
     {#if baseline}
       <div class="mt-3 space-y-2">
         <label for={`${sectionId}-json`} class="block text-caption font-medium">{ENGINE_META[engine].label} {settingsLabel} JSON</label>
         <textarea id={`${sectionId}-json`} class="min-h-48 w-full max-w-[56rem] rounded-md border bg-background p-3 font-mono text-caption focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-70"
-          bind:value={draft} spellcheck={false} readonly={!canManage} disabled={$mutation.isPending} aria-busy={$mutation.isPending}
+          bind:value={draft} spellcheck={false} readonly={!canManage} disabled={mutation.isPending} aria-busy={mutation.isPending}
           aria-invalid={Boolean(parsed.error || error || (!dirty && baseline.validation_error))} aria-describedby={`${sectionId}-feedback`}
           oninput={() => { error = null; saved = false; }}></textarea>
         <div id={`${sectionId}-feedback`} class="text-body-sm" role="status" aria-live="polite">
-          {#if $mutation.isPending}
-            <p class="text-muted-foreground">{$mutation.variables ? "Saving…" : "Validating…"}</p>
+          {#if mutation.isPending}
+            <p class="text-muted-foreground">{mutation.variables ? "Saving…" : "Validating…"}</p>
           {:else}
             {#if baseline.validation_error}
               <p class="text-destructive">Saved configuration is invalid: {baseline.validation_error.message} Correct the saved values, then validate and save. Your draft is retained.</p>
@@ -179,9 +178,9 @@
       </div>
     {/if}
     <div class="mt-3 flex flex-wrap gap-2">
-      <Button variant="outline" size="sm" onclick={() => $mutation.mutate(false)} aria-busy={$mutation.isPending && $mutation.variables === false} disabled={!baseline || Boolean(parsed.error) || conflict || $mutation.isPending || $query.isError}>{$mutation.isPending && $mutation.variables === false ? "Validating…" : "Validate and preview"}</Button>
-      <Button size="sm" onclick={() => $mutation.mutate(true)} aria-busy={$mutation.isPending && $mutation.variables === true} disabled={!canManage || !dirty || Boolean(parsed.error) || conflict || $mutation.isPending || $query.isError}>{$mutation.isPending && $mutation.variables === true ? "Saving…" : `Save ${settingsLabel}`}</Button>
-      <Button variant="outline" size="sm" onclick={() => void reload()} disabled={$query.isFetching || $mutation.isPending}>{dirty ? "Discard draft and reload" : `Reload ${settingsLabel}`}</Button>
+      <Button variant="outline" size="sm" onclick={() => mutation.mutate(false)} aria-busy={mutation.isPending && mutation.variables === false} disabled={!baseline || Boolean(parsed.error) || conflict || mutation.isPending || query.isError}>{mutation.isPending && mutation.variables === false ? "Validating…" : "Validate and preview"}</Button>
+      <Button size="sm" onclick={() => mutation.mutate(true)} aria-busy={mutation.isPending && mutation.variables === true} disabled={!canManage || !dirty || Boolean(parsed.error) || conflict || mutation.isPending || query.isError}>{mutation.isPending && mutation.variables === true ? "Saving…" : `Save ${settingsLabel}`}</Button>
+      <Button variant="outline" size="sm" onclick={() => void reload()} disabled={query.isFetching || mutation.isPending}>{dirty ? "Discard draft and reload" : `Reload ${settingsLabel}`}</Button>
     </div>
     {#if !canManage}<p class="mt-2 text-caption text-muted-foreground">Read-only: saving requires content.manage.</p>{/if}
     {#if preview !== null && previewDraft === draft}

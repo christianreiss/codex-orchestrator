@@ -8,10 +8,10 @@
   import { agentSessionKeys } from "$lib/api/agentSessions";
 
   const client = useQueryClient();
-  const stateQuery = createQuery({
+  const stateQuery = createQuery(() => ({
     queryKey: ["agent-portal", "state"],
     queryFn: () => api.get<{ enabled: boolean; active_sessions: number; queued_messages: number; dead_messages: number }>("/admin/agent-portal/state"),
-  });
+  }));
   let saving = $state(false);
   async function setEnabled(enabled: boolean) {
     saving = true;
@@ -35,12 +35,12 @@
   help="Record sessions and let operators talk to agents from the console and Android. Turning this off cancels pending input."
 >
   {#snippet control()}
-    <Switch id="agent-sessions-toggle" checked={$stateQuery.data?.enabled ?? false} disabled={saving || !$stateQuery.data} onCheckedChange={setEnabled} />
+    <Switch id="agent-sessions-toggle" checked={stateQuery.data?.enabled ?? false} disabled={saving || !stateQuery.data} onCheckedChange={setEnabled} />
   {/snippet}
-  {#if $stateQuery.isError}
-    <p role="alert" class="text-body-sm text-destructive">{$stateQuery.error.message}</p>
-    <Button variant="outline" size="sm" class="mt-1" onclick={() => $stateQuery.refetch()}>Retry loading</Button>
-  {:else if $stateQuery.data}
-    <p class="text-body-sm text-muted-foreground">{$stateQuery.data.active_sessions ?? 0} active · {$stateQuery.data.queued_messages ?? 0} queued · {$stateQuery.data.dead_messages ?? 0} failed deliveries</p>
+  {#if stateQuery.isError}
+    <p role="alert" class="text-body-sm text-destructive">{stateQuery.error.message}</p>
+    <Button variant="outline" size="sm" class="mt-1" onclick={() => stateQuery.refetch()}>Retry loading</Button>
+  {:else if stateQuery.data}
+    <p class="text-body-sm text-muted-foreground">{stateQuery.data.active_sessions ?? 0} active · {stateQuery.data.queued_messages ?? 0} queued · {stateQuery.data.dead_messages ?? 0} failed deliveries</p>
   {/if}
 </PolicyRow>

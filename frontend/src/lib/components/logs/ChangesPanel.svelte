@@ -17,11 +17,11 @@
 
   let { feed }: { feed: ActivityFilters } = $props();
 
-  const query = createQuery<AdminAuditLogRow[], Error>(eventLogsQuery(500));
-  const hostsQuery = createQuery(hostsForLogsQuery());
-  const hosts = $derived($hostsQuery.data ?? []);
+  const query = createQuery<AdminAuditLogRow[], Error>(() => eventLogsQuery(500));
+  const hostsQuery = createQuery(() => hostsForLogsQuery());
+  const hosts = $derived(hostsQuery.data ?? []);
   const labels = $derived(buildHostLabelMap(hosts));
-  const all = $derived($query.data ?? []);
+  const all = $derived(query.data ?? []);
 
   const hostLabel = (row: AdminAuditLogRow): string =>
     row.host_id === null || row.host_id === undefined ? "System" : (labels.get(String(row.host_id)) ?? `Host #${row.host_id}`);
@@ -55,9 +55,9 @@
 
   <DataTable
     items={pageRows}
-    loading={$query.isPending}
-    error={$query.isError ? $query.error : null}
-    onRetry={() => void $query.refetch()}
+    loading={query.isPending}
+    error={query.isError ? query.error : null}
+    onRetry={() => void query.refetch()}
     key={rowKey}
     filtered={feed.active}
     emptyIcon={Activity}

@@ -12,11 +12,11 @@
 
   let { activeSlug }: { activeSlug?: string } = $props();
 
-  const manifestQuery = createQuery({
+  const manifestQuery = createQuery(() => ({
     queryKey: ["manual", "manifest"],
     queryFn: fetchManifest,
     staleTime: 5 * 60_000,
-  });
+  }));
 
   let query = $state("");
   let debouncedQuery = $state("");
@@ -27,7 +27,7 @@
     browseOpen = false;
   });
 
-  const articles = $derived($manifestQuery.data?.articles ?? []);
+  const articles = $derived(manifestQuery.data?.articles ?? []);
   const filtered = $derived(filterArticles(articles, debouncedQuery));
 </script>
 
@@ -44,14 +44,14 @@
     {/if}
   </div>
 
-  {#if $manifestQuery.isLoading}
+  {#if manifestQuery.isLoading}
     <StateBlock state="loading" rows={8} />
-  {:else if $manifestQuery.isError}
+  {:else if manifestQuery.isError}
     <StateBlock
       state="error"
-      cause={$manifestQuery.error}
-      message={`Failed to load manifest: ${$manifestQuery.error instanceof Error ? $manifestQuery.error.message : "unknown"}`}
-      onRetry={() => $manifestQuery.refetch()}
+      cause={manifestQuery.error}
+      message={`Failed to load manifest: ${manifestQuery.error instanceof Error ? manifestQuery.error.message : "unknown"}`}
+      onRetry={() => manifestQuery.refetch()}
     />
   {:else}
     <ArticleList articles={filtered} {activeSlug} query={debouncedQuery} />

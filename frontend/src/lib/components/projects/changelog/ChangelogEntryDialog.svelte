@@ -55,14 +55,14 @@
   });
 
   function setOpen(next: boolean): void {
-    if (!next && ($mutation.isPending || (dirty && !window.confirm("Discard changes to this changelog entry?")))) {
+    if (!next && (mutation.isPending || (dirty && !window.confirm("Discard changes to this changelog entry?")))) {
       open = true;
       return;
     }
     open = next;
   }
 
-  const mutation = createMutation({
+  const mutation = createMutation(() => ({
     mutationFn: () => {
       const payload = {
         title: title.trim(),
@@ -82,13 +82,13 @@
       open = false;
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save the changelog entry"),
-  });
+  }));
 
   function submit(event: Event) {
     event.preventDefault();
     titleError = title.trim() ? null : "Title is required";
     if (titleError) return;
-    $mutation.mutate();
+    mutation.mutate();
   }
 </script>
 
@@ -132,7 +132,7 @@
       </div>
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => setOpen(false)}>Cancel</Button>
-        <Button type="submit" disabled={$mutation.isPending}>{$mutation.isPending ? "Saving…" : entry ? "Save entry" : "Add entry"}</Button>
+        <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? "Saving…" : entry ? "Save entry" : "Add entry"}</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>

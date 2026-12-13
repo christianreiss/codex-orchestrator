@@ -21,9 +21,9 @@
 
   const qc = useQueryClient();
   const stateKey = secretQueryKeys.state();
-  const stateQuery = createQuery<AdminSecretsModuleState>({ queryKey: stateKey, queryFn: () => secretsApi.getState() });
+  const stateQuery = createQuery<AdminSecretsModuleState>(() => ({ queryKey: stateKey, queryFn: () => secretsApi.getState() }));
 
-  const toggleMutation = createMutation<AdminSecretsModuleState, Error, boolean, { previous?: AdminSecretsModuleState }>({
+  const toggleMutation = createMutation<AdminSecretsModuleState, Error, boolean, { previous?: AdminSecretsModuleState }>(() => ({
     mutationFn: (next) => secretsApi.setState(next),
     onMutate: async (next) => {
       await qc.cancelQueries({ queryKey: stateKey });
@@ -43,9 +43,9 @@
       });
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: stateKey }),
-  });
+  }));
 
-  const moduleState = $derived($stateQuery.data);
+  const moduleState = $derived(stateQuery.data);
   const enabled = $derived(moduleState?.enabled ?? false);
   const count = $derived(moduleState?.count ?? 0);
 </script>
@@ -53,20 +53,20 @@
 <Section id="secrets" title="Secrets" hideTitle>
   {#snippet actions()}
     <label class="flex items-center gap-2 text-body-sm text-muted-foreground">
-      {$stateQuery.isError || !moduleState ? "Store state unavailable" : "Store enabled"}
+      {stateQuery.isError || !moduleState ? "Store state unavailable" : "Store enabled"}
       <Switch
         id="secrets-enabled"
         checked={enabled}
-        disabled={!canManage || !moduleState || $stateQuery.isError || $stateQuery.isLoading || $toggleMutation.isPending}
-        onCheckedChange={(next) => $toggleMutation.mutate(next)}
+        disabled={!canManage || !moduleState || stateQuery.isError || stateQuery.isLoading || toggleMutation.isPending}
+        onCheckedChange={(next) => toggleMutation.mutate(next)}
         aria-label="Fleet secrets store"
       />
     </label>
   {/snippet}
 
   <div class="space-y-3">
-    {#if $stateQuery.isError}<p role="alert" class="text-body-sm text-destructive">Could not load secrets store state: {$stateQuery.error.message}</p><Button variant="outline" size="sm" onclick={() => $stateQuery.refetch()}>Retry store state</Button>{/if}
-    {#if $toggleMutation.isError}<p role="alert" class="text-body-sm text-destructive">{$toggleMutation.error.message}</p>{/if}
+    {#if stateQuery.isError}<p role="alert" class="text-body-sm text-destructive">Could not load secrets store state: {stateQuery.error.message}</p><Button variant="outline" size="sm" onclick={() => stateQuery.refetch()}>Retry store state</Button>{/if}
+    {#if toggleMutation.isError}<p role="alert" class="text-body-sm text-destructive">{toggleMutation.error.message}</p>{/if}
     <SecretsList onEdit={openEdit} onCreate={openCreate} />
 
     {#if moduleState && !enabled}

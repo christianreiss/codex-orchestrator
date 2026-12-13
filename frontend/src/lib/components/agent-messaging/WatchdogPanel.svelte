@@ -1,7 +1,6 @@
 <script lang="ts">
   import { formatDateTime } from "$lib/utils/format";
   /** Per-address watchdog: resume the same session after a crash, hang or capacity failure. */
-  import { writable } from "svelte/store";
   import { toast } from "svelte-sonner";
   import { watchdogsQuery, watchdogMutation } from "$lib/api/watchdogs";
   import { Button } from "$lib/components/ui/button";
@@ -10,9 +9,7 @@
 
   let { target, canManage, eligible }: { target: string; canManage: boolean; eligible: boolean } = $props();
 
-  const targetStore = writable("");
-  $effect(() => targetStore.set(target));
-  const query = watchdogsQuery(targetStore);
+  const query = watchdogsQuery(() => target);
   const mutation = watchdogMutation();
 
   const LIVE = ["watching", "recovering", "capacity_wait"];
@@ -22,14 +19,14 @@
   let hours = $state(2);
   let minutes = $state(10);
 
-  const quotaRun = $derived($query.data?.quota_runs?.[0]);
-  const current = $derived($query.data?.watchdogs.find((w) => LIVE.includes(w.status)) ?? (quotaRun ? undefined : $query.data?.watchdogs[0]));
+  const quotaRun = $derived(query.data?.quota_runs?.[0]);
+  const current = $derived(query.data?.watchdogs.find((w) => LIVE.includes(w.status)) ?? (quotaRun ? undefined : query.data?.watchdogs[0]));
   const active = $derived(!!current && LIVE.includes(current.status));
   const when = (value: string | null | undefined) => (value ? formatDateTime(value) : "none");
 
   async function enable() {
     try {
-      await $mutation.mutateAsync({
+      await mutation.mutateAsync({
         body: {
           target,
           task_key: taskKey.trim(),
@@ -47,7 +44,7 @@
   async function disable() {
     if (!current) return;
     try {
-      await $mutation.mutateAsync({ id: current.id, body: { version: current.version } });
+      await mutation.mutateAsync({ id: current.id, body: { version: current.version } });
       toast.success("Recovery disabled");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not disable watchdog");
@@ -58,7 +55,7 @@
 <div class="border-t border-border/60 bg-muted/20 px-3 py-2 text-caption" data-testid="watchdog-panel">
   <div class="flex flex-wrap items-center gap-3">
     <strong>{current?.quota || quotaRun ? "Quota recovery" : "Watchdog"}</strong>
-    {#if $query.isError}
+    {#if query.isError}
       <span class="text-destructive">Status unavailable</span>
     {:else if current}
       <span>{current.status} · {current.recovery_count} recovery attempts</span>
@@ -75,7 +72,7 @@
     {/if}
     {#if canManage}
       {#if active}
-        <Button size="sm" variant="outline" disabled={$mutation.isPending} onclick={disable}>Disable watchdog</Button>
+        <Button size="sm" variant="outline" disabled={mutation.isPending} onclick={disable}>Disable watchdog</Button>
       {:else}
         <Button size="sm" variant="outline" disabled={!eligible} onclick={() => (open = !open)}>Enable watchdog</Button>
       {/if}
@@ -93,7 +90,7 @@
         <label>No progress (minutes)<Input class="max-w-xs" type="number" min={1} max={10080} bind:value={minutes} required /></label>
       </div>
       <p class="text-muted-foreground">Resumes the same session after capacity, crash or hang. Stops at task completion, a clean client exit, user stop or the deadline. Timed wake-ups stay active. Recovery after an ambiguous crash may repeat effects.</p>
-      <Button type="submit" disabled={$mutation.isPending || !taskKey.trim() || !continuation.trim()}>Enable protection</Button>
+      <Button type="submit" disabled={mutation.isPending || !taskKey.trim() || !continuation.trim()}>Enable protection</Button>
     </form>
   {/if}
 </div>

@@ -22,14 +22,14 @@
   const coordination = coordinationStateQuery();
   let roomId = $state<string | null>(null);
   $effect(() => { if (agents.chatOpen) roomId = null; });
-  const room = $derived($scopes.data?.rooms.find(r => r.id === roomId));
+  const room = $derived(scopes.data?.rooms.find(r => r.id === roomId));
   // Host broadcasts use the complete room, independent of graph filters and
   // cloud grouping. No host membership is passed to the envelope generator.
-  const hostRooms = $derived(!$coordination.data?.enabled || !$scopes.data?.enabled ? [] : $scopes.data.rooms.filter(r => r.kind === 'host' && r.member_count > 1).sort((a, b) => a.title.localeCompare(b.title)));
-  const groups = $derived(agents.grouping === 'connection' || !$coordination.data?.enabled || !$scopes.data?.enabled ? [] : scopeGroups(agents.visibleModel.agents.map(a => a.node), $scopes.data.rooms, $scopes.data.claims, 'project').filter(g => g.room));
+  const hostRooms = $derived(!coordination.data?.enabled || !scopes.data?.enabled ? [] : scopes.data.rooms.filter(r => r.kind === 'host' && r.member_count > 1).sort((a, b) => a.title.localeCompare(b.title)));
+  const groups = $derived(agents.grouping === 'connection' || !coordination.data?.enabled || !scopes.data?.enabled ? [] : scopeGroups(agents.visibleModel.agents.map(a => a.node), scopes.data.rooms, scopes.data.claims, 'project').filter(g => g.room));
   const palette = ['hsl(var(--primary))', 'hsl(var(--persona-claude))', 'hsl(var(--success))', 'hsl(var(--warning))', 'hsl(var(--muted-foreground))'];
   const clouds = $derived(projectDirectoryClouds(groups).map(cloud => ({ ...cloud, color: palette[groups.findIndex(g => g.id === cloud.scopeId) % palette.length] })));
-  const topology = $derived(agents.topology.current);
+  const topology = $derived(agents.topology);
   const stale = $derived(topology.isError && Boolean(topology.data));
   const updated = $derived(topology.data ? formatTime(topology.data.generated_at, { seconds: true }) || "—" : "—");
 </script>
@@ -54,11 +54,11 @@
     <select id="scope-grouping" class="rounded border bg-background px-2 py-1" bind:value={agents.grouping}>
       <option value="connection">None</option><option value="project">Same project + directory</option>
     </select>
-    <span class="text-body-sm" role="status">Agent coordination: {#if !$authStore.can('agent_messaging.read')}access restricted{:else if $coordination.isPending}loading…{:else if $coordination.isError}{$coordination.data ? `${$coordination.data.enabled ? 'Enabled' : 'Disabled'} (stale)` : 'unavailable'}{:else}{$coordination.data?.enabled ? 'Enabled' : 'Disabled'}{/if}</span>
+    <span class="text-body-sm" role="status">Agent coordination: {#if !$authStore.can('agent_messaging.read')}access restricted{:else if coordination.isPending}loading…{:else if coordination.isError}{coordination.data ? `${coordination.data.enabled ? 'Enabled' : 'Disabled'} (stale)` : 'unavailable'}{:else}{coordination.data?.enabled ? 'Enabled' : 'Disabled'}{/if}</span>
     <Button href={`${base}/settings#agent-coordination`} size="sm" variant="outline">Agent coordination settings</Button>
-    {#if $coordination.isError}<Button size="sm" variant="outline" onclick={() => void $coordination.refetch()}>Retry coordination status</Button>{/if}
+    {#if coordination.isError}<Button size="sm" variant="outline" onclick={() => void coordination.refetch()}>Retry coordination status</Button>{/if}
   </div>
-  {#if $scopes.error}<StateBlock state="error" message="Project and host rooms could not be loaded. The connection graph remains available; coordination settings are separate." onRetry={() => void $scopes.refetch()} />{/if}
+  {#if scopes.error}<StateBlock state="error" message="Project and host rooms could not be loaded. The connection graph remains available; coordination settings are separate." onRetry={() => void scopes.refetch()} />{/if}
   {#if hostRooms.length}
     <div class="mb-2 flex flex-wrap items-center gap-2" role="group" aria-label="Host group chats">
       <span class="text-caption text-muted-foreground">Host chats</span>
@@ -90,7 +90,7 @@
           {/if}
         </div>
       </div>
-      {#if room}<aside class="absolute inset-0 z-10 min-h-0 bg-card lg:static" aria-label="Scope conversation">{#key room.id}<ScopeChat {room} claims={$scopes.data?.claims ?? []} onclose={() => { roomId = null; }} />{/key}</aside>{/if}
+      {#if room}<aside class="absolute inset-0 z-10 min-h-0 bg-card lg:static" aria-label="Scope conversation">{#key room.id}<ScopeChat {room} claims={scopes.data?.claims ?? []} onclose={() => { roomId = null; }} />{/key}</aside>{/if}
       <aside class={agents.chatOpen ? "absolute inset-0 z-10 flex min-h-0 flex-col rounded-md border bg-card lg:static" : "hidden"} aria-label="Topology conversation">
         <div class="flex items-center justify-between border-b p-2">
           <span class="text-body font-medium">Conversation</span>

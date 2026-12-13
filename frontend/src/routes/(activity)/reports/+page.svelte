@@ -10,7 +10,6 @@
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { authStore } from "$lib/stores/auth";
-  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
   import FilterSelect from "$lib/components/feedback/FilterSelect.svelte";
   import NewReportDialog from "$lib/components/feedback/NewReportDialog.svelte";
   import ReportDetail from "$lib/components/feedback/ReportDetail.svelte";
@@ -54,20 +53,20 @@
   // A new filter always starts at the first page.
   $effect(() => { void [search, status, type, priority, component, versionState, reviewState, deliveryState]; offset = 0; });
 
-  const stateQuery = createQuery({ queryKey: feedbackKeys.state, queryFn: feedbackApi.state });
+  const stateQuery = createQuery(() => ({ queryKey: feedbackKeys.state, queryFn: feedbackApi.state }));
   const listQuery = createQuery(
-    reactiveOptions(() => ({ queryKey: feedbackKeys.list(listFilters), queryFn: () => feedbackApi.list(listFilters) })),
+    () => ({ queryKey: feedbackKeys.list(listFilters), queryFn: () => feedbackApi.list(listFilters) }),
   );
-  const enabled = $derived($stateQuery.data?.enabled ?? false);
+  const enabled = $derived(stateQuery.data?.enabled ?? false);
   const refresh = () => qc.invalidateQueries({ queryKey: feedbackKeys.all });
 
-  const stateMutation = createMutation({
+  const stateMutation = createMutation(() => ({
     mutationFn: feedbackApi.setEnabled,
     onSuccess: () => { void refresh(); void qc.invalidateQueries({ queryKey: ["agents"] }); toast.success("Agent reporting saved; agent instructions update on the next sync"); },
     onError: (e: Error) => toast.error(e.message),
-  });
+  }));
 
-  const rows = $derived<ReportRow[] | undefined>($listQuery.data?.feedback?.map(feedbackRow));
+  const rows = $derived<ReportRow[] | undefined>(listQuery.data?.feedback?.map(feedbackRow));
 
   function select(id: string) { selected = id; detailOpen = true; }
   export const snapshot: Snapshot<{ offset: typeof offset, selected: typeof selected }> = {
@@ -82,8 +81,8 @@
   toggle={{
     label: "Enable agent reports",
     checked: enabled,
-    disabled: !canManage || $stateMutation.isPending || $stateQuery.isPending,
-    onChange: (next) => $stateMutation.mutate(next),
+    disabled: !canManage || stateMutation.isPending || stateQuery.isPending,
+    onChange: (next) => stateMutation.mutate(next),
   }}
 >
   {#snippet actions()}
@@ -91,7 +90,7 @@
     <Button size="sm" disabled={!canManage} onclick={() => (newOpen = true)}><Plus class="h-4 w-4" /> New report</Button>
   {/snippet}
 
-  {#if $stateQuery.isError}<p role="alert" class="text-body-sm text-destructive">{$stateQuery.error.message}</p>{/if}
+  {#if stateQuery.isError}<p role="alert" class="text-body-sm text-destructive">{stateQuery.error.message}</p>{/if}
 
   <FeedbackSettings {canManage} reportingEnabled={enabled} />
 
@@ -111,9 +110,9 @@
     {#snippet list()}
       <ReportInbox
         items={rows}
-        loading={$listQuery.isPending}
-        error={$listQuery.isError ? $listQuery.error.message : null}
-        onRetry={() => void $listQuery.refetch()}
+        loading={listQuery.isPending}
+        error={listQuery.isError ? listQuery.error.message : null}
+        onRetry={() => void listQuery.refetch()}
         selectedId={selected}
         onSelect={select}
         {filtered}
@@ -122,11 +121,11 @@
         emptyDescription={enabled ? "Agents and administrators can file reports here." : "Agent reporting is off. Existing reports stay available."}
       >
         {#snippet footer()}
-          {#if offset > 0 || $listQuery.data?.next_offset != null}
+          {#if offset > 0 || listQuery.data?.next_offset != null}
           <div class="mt-2 flex items-center justify-between">
             <Button variant="outline" size="sm" disabled={offset === 0} onclick={() => (offset = Math.max(0, offset - PAGE))}>Previous</Button>
             <span class="text-caption text-muted-foreground">Page {Math.floor(offset / PAGE) + 1}</span>
-            <Button variant="outline" size="sm" disabled={$listQuery.data?.next_offset == null} onclick={() => (offset = $listQuery.data?.next_offset ?? offset)}>Next</Button>
+            <Button variant="outline" size="sm" disabled={listQuery.data?.next_offset == null} onclick={() => (offset = listQuery.data?.next_offset ?? offset)}>Next</Button>
           </div>
           {/if}
         {/snippet}

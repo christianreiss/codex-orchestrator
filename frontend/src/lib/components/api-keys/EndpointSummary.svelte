@@ -22,14 +22,14 @@
 
   /** One status per endpoint, by the API's own default route; "unknown" never claims the endpoint is enabled. */
   const rows = $derived.by(() => {
-    const engineRows = $engines.isError ? undefined : $engines.data?.engines;
+    const engineRows = engines.isError ? undefined : engines.data?.engines;
     const ctx = {
-      allTrafficOff: $apiState.isError ? undefined : $apiState.data?.disabled,
+      allTrafficOff: apiState.isError ? undefined : apiState.data?.disabled,
       engineEnabled: (engine: ApiBackendEngine) => engineRows?.find((entry) => entry.engine === engine)?.enabled,
-      pending: $apiState.isPending || $engines.isPending,
+      pending: apiState.isPending || engines.isPending,
       engineLabel: (engine: ApiBackendEngine) => BACKEND_LABEL[engine],
     };
-    return ($query.data?.surfaces ?? []).map((row) => {
+    return (query.data?.surfaces ?? []).map((row) => {
       const status = surfaceStatus(row, ctx);
       const title = `Answered by ${answeredByLabel(row.source, row.fallback)}. ${status.detail}`;
       return { row, url: `${origin}${row.base_path}`, status, title };
@@ -48,16 +48,16 @@
     {/snippet}
   </Popover.Trigger>
   <Popover.Content align="end" class="w-[28rem] max-w-[calc(100vw-2rem)] space-y-2" aria-label="API endpoints">
-    {#if $apiState.data?.disabled}
+    {#if apiState.data?.disabled}
       <p role="status" class="text-body-sm text-warning">All API traffic is disabled. Turn it back on in the Routing tab.</p>
     {/if}
-    {#if $query.isError}
-      <p role="alert" class="text-body-sm text-destructive">Failed to load endpoints: {$query.error?.message}</p>
-    {:else if $query.isPending}
+    {#if query.isError}
+      <p role="alert" class="text-body-sm text-destructive">Failed to load endpoints: {query.error?.message}</p>
+    {:else if query.isPending}
       <div aria-label="Loading endpoints" class="space-y-2">{#each Array(3) as _, i (i)}<Skeleton class="h-6 w-full" />{/each}</div>
     {:else}
-      {#if $apiState.isError || $engines.isError}
-        <p role="alert" class="text-body-sm text-destructive">Failed to load API status: {$apiState.error?.message ?? $engines.error?.message}</p>
+      {#if apiState.isError || engines.isError}
+        <p role="alert" class="text-body-sm text-destructive">Failed to load API status: {apiState.error?.message ?? engines.error?.message}</p>
       {/if}
       <ul class="divide-y">
         {#each rows as { row, url, status, title } (row.surface)}

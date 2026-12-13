@@ -55,12 +55,12 @@
   }
 
   function setOpen(next: boolean): void {
-    if (!next && ($mutation.isPending || dirty && !window.confirm("Discard the new project draft?"))) { open = true; return; }
+    if (!next && (mutation.isPending || dirty && !window.confirm("Discard the new project draft?"))) { open = true; return; }
     open = next;
     onOpenChange?.(next);
   }
 
-  const mutation = createMutation({
+  const mutation = createMutation(() => ({
     mutationFn: async () => {
       const parsed = slugSchema.parse(slug);
       const aboutObj: Record<string, string> = {};
@@ -86,7 +86,7 @@
       if (err instanceof ApiError) toast.error(err.message);
       else toast.error("Could not create project");
     },
-  });
+  }));
 
   function submit(event: Event) {
     event.preventDefault();
@@ -94,7 +94,7 @@
     const parsed = slugSchema.safeParse(slug);
     slugError = parsed.success ? null : parsed.error.issues[0]?.message ?? "Invalid slug";
     if (!parsed.success) return;
-    $mutation.mutate();
+    mutation.mutate();
   }
 
   $effect(() => {
@@ -165,12 +165,12 @@
           type="button"
           variant="outline"
           onclick={() => setOpen(false)}
-          disabled={$mutation.isPending}
+          disabled={mutation.isPending}
         >
           Cancel
         </Button>
-        <Button type="submit" disabled={$mutation.isPending || !!slugError || !slug}>
-          {$mutation.isPending ? "Creating…" : "Create project"}
+        <Button type="submit" disabled={mutation.isPending || !!slugError || !slug}>
+          {mutation.isPending ? "Creating…" : "Create project"}
         </Button>
       </Dialog.Footer>
     </form>

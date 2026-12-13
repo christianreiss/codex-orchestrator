@@ -6,9 +6,9 @@
   import { humanize } from './report-model';
   let { item, canManage }: { item: FeedbackItem; canManage: boolean } = $props();
   const client = useQueryClient();
-  const configuration = createQuery({ queryKey: feedbackKeys.configuration, queryFn: feedbackApi.configuration });
-  const mutation = createMutation({ mutationFn: () => feedbackApi.recheck(item.id, item.version),
-    onSuccess: () => { void client.invalidateQueries({ queryKey: feedbackKeys.all }); } });
+  const configuration = createQuery(() => ({ queryKey: feedbackKeys.configuration, queryFn: feedbackApi.configuration }));
+  const mutation = createMutation(() => ({ mutationFn: () => feedbackApi.recheck(item.id, item.version),
+    onSuccess: () => { void client.invalidateQueries({ queryKey: feedbackKeys.all }); } }));
   const check = $derived(item.pipeline);
 </script>
 
@@ -31,16 +31,16 @@
     </details>
     {#if check.next_attempt_at}<p class="text-body-sm">Next check <Timestamp value={check.next_attempt_at} /></p>{/if}
     {#if canManage && check.delivery_state !== 'sent'}
-      <Button variant="outline" disabled={$mutation.isPending} onclick={() => $mutation.mutate()}>{$mutation.isPending ? 'Queuing…' : check.delivery_state === 'uncertain' ? 'Reconcile publication' : 'Check again'}</Button>
+      <Button variant="outline" disabled={mutation.isPending} onclick={() => mutation.mutate()}>{mutation.isPending ? 'Queuing…' : check.delivery_state === 'uncertain' ? 'Reconcile publication' : 'Check again'}</Button>
     {/if}
-    {#if $mutation.isError}<p role="alert" class="text-body-sm text-destructive">{$mutation.error.message}</p>{/if}
-    {#if $mutation.isSuccess}<p role="status" class="text-body-sm">Check queued. The server runner processes it when enabled.</p>{/if}
+    {#if mutation.isError}<p role="alert" class="text-body-sm text-destructive">{mutation.error.message}</p>{/if}
+    {#if mutation.isSuccess}<p role="status" class="text-body-sm">Check queued. The server runner processes it when enabled.</p>{/if}
   </section>
-{:else if $configuration.data?.mode === 'user' && canManage}
+{:else if configuration.data?.mode === 'user' && canManage}
   <section aria-label="GitHub review" class="space-y-2 border-y py-4">
     <p class="text-body-sm">This existing local report has not been selected for GitHub checks.</p>
-    <Button variant="outline" disabled={$mutation.isPending} onclick={() => $mutation.mutate()}>Queue GitHub check</Button>
-    {#if $mutation.isError}<p role="alert" class="text-body-sm text-destructive">{$mutation.error.message}</p>{/if}
-    {#if $mutation.isSuccess}<p role="status" class="text-body-sm">Check queued.</p>{/if}
+    <Button variant="outline" disabled={mutation.isPending} onclick={() => mutation.mutate()}>Queue GitHub check</Button>
+    {#if mutation.isError}<p role="alert" class="text-body-sm text-destructive">{mutation.error.message}</p>{/if}
+    {#if mutation.isSuccess}<p role="status" class="text-body-sm">Check queued.</p>{/if}
   </section>
 {/if}

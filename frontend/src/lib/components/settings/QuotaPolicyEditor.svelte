@@ -16,8 +16,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import DraftGuard from "$lib/components/page/DraftGuard.svelte";
-  import { derived } from "svelte/store";
-  import { toStore } from "svelte/store";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api } from "$lib/api/client";
   import type { Engine } from "$lib/constants/engines";
@@ -33,7 +31,10 @@
   const path = $derived(accountId ? `/admin/accounts/${accountId}/quota-policy` : `/admin/quota-policy/${engine}`);
   const key = $derived(["settings", "quota-policy", engine, accountId ?? "default"]);
   type Value = { defaults: QuotaPolicy; override: QuotaPolicy | null; effective: QuotaPolicy; emulation?: EmulationSettings };
-  const query = createQuery<Value>(derived(toStore(() => ({ key, path })), ({ key, path }) => ({ queryKey: key, queryFn: () => api.get<Value>(path) })));
+  const query = createQuery<Value>(() => {
+    const url = path;
+    return { queryKey: key, queryFn: () => api.get<Value>(url) };
+  });
   let draft = $state<QuotaPolicy | null>(null);
   let inherit = $state(false);
   let emulation = $state<EmulationSettings>({ enabled: false, window_hours: 5, action: 'suggest_pause', auto_resume: false });
@@ -43,15 +44,15 @@
   const actions = { suggest_pause: 'Warn only — suggest pause', suggest_ignore: 'Warn only — suggest ignore', hard_stop: 'Hard stop — block new work' };
   let initializedPath = "";
   $effect(() => {
-    if ($query.data && initializedPath !== path) {
-      draft = { ...$query.data.effective };
-      if ($query.data.emulation) emulation = { ...$query.data.emulation };
-      inherit = !!accountId && !$query.data.override;
+    if (query.data && initializedPath !== path) {
+      draft = { ...query.data.effective };
+      if (query.data.emulation) emulation = { ...query.data.emulation };
+      inherit = !!accountId && !query.data.override;
       initializedPath = path;
       baseline = untrack(snapshot);
     }
   });
-  const mutation = createMutation({
+  const mutation = createMutation(() => ({
     mutationFn: () => api.put<Value>(path, { policy: inherit ? null : draft, ...(!accountId ? { emulation } : {}) }),
     onSuccess: async (value: Value) => {
       if (value.emulation) emulation = { ...value.emulation };
@@ -60,23 +61,23 @@
       qc.setQueryData(key, value);
       await qc.invalidateQueries({ queryKey: ["accounts"] });
     },
-  });
-  const disabled = $derived($mutation.isPending || (!!accountId && inherit));
+  }));
+  const disabled = $derived(mutation.isPending || (!!accountId && inherit));
   const prefix = $derived(`quota-${engine}-${accountId ?? "default"}`);
 </script>
 
 <DraftGuard {dirty} preserveOnSamePath />
 
-{#if $query.isError}
-  <StateBlock state="error" cause={$query.error} message={`Could not load quota policy: ${$query.error.message}`} onRetry={() => $query.refetch()} />
+{#if query.isError}
+  <StateBlock state="error" cause={query.error} message={`Could not load quota policy: ${query.error.message}`} onRetry={() => query.refetch()} />
 {:else if !draft}
   <p role="status" class="text-body-sm text-muted-foreground">Loading quota policy…</p>
 {:else}
-  <form class="grid gap-4" onsubmit={(event) => { event.preventDefault(); $mutation.mutate(); }}>
-    <fieldset disabled={$mutation.isPending} class="contents">
+  <form class="grid gap-4" onsubmit={(event) => { event.preventDefault(); mutation.mutate(); }}>
+    <fieldset disabled={mutation.isPending} class="contents">
     {#if accountId}
       <div class="flex items-center gap-3">
-        <Switch id={`${prefix}-inherit`} checked={inherit} onCheckedChange={(v) => { inherit = v; if (v && $query.data) draft = { ...$query.data.defaults }; }} />
+        <Switch id={`${prefix}-inherit`} checked={inherit} onCheckedChange={(v) => { inherit = v; if (v && query.data) draft = { ...query.data.defaults }; }} />
         <Label for={`${prefix}-inherit`}>Use engine defaults</Label>
       </div>
       <div class="flex items-center gap-3">
@@ -137,10 +138,10 @@
       </fieldset>
     {/if}
     <div class="flex flex-wrap items-center gap-3">
-      <Button type="submit" size="sm" disabled={$mutation.isPending}>Save quota policy</Button>
-      {#if $mutation.isPending}<p role="status" class="text-body-sm">Saving…</p>{/if}
-      {#if dirty && !$mutation.isPending}<p role="status" class="text-body-sm">Unsaved quota policy changes.</p>{:else if $mutation.isSuccess}<p role="status" class="text-body-sm">Quota policy saved.</p>{/if}
-      {#if $mutation.isError}<p role="alert" class="text-body-sm text-destructive">{$mutation.error.message}</p>{/if}
+      <Button type="submit" size="sm" disabled={mutation.isPending}>Save quota policy</Button>
+      {#if mutation.isPending}<p role="status" class="text-body-sm">Saving…</p>{/if}
+      {#if dirty && !mutation.isPending}<p role="status" class="text-body-sm">Unsaved quota policy changes.</p>{:else if mutation.isSuccess}<p role="status" class="text-body-sm">Quota policy saved.</p>{/if}
+      {#if mutation.isError}<p role="alert" class="text-body-sm text-destructive">{mutation.error.message}</p>{/if}
     </div>
     </fieldset>
   </form>

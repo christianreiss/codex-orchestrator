@@ -10,7 +10,6 @@
    * show while the rows load or fail, and a navigation does not re-read the
    * Needs-you rows: those are one query for every page.
    */
-  import { toStore } from "svelte/store";
   import { createQuery } from "@tanstack/svelte-query";
   import { chattyKeys, fetchChattyStarters, type ChattyStarters } from "$lib/api/chatty";
   import ChattyMascot, { type MascotPose } from "./ChattyMascot.svelte";
@@ -37,13 +36,13 @@
   };
   let { context, canSend, offline, offlineReason = null, settingsHref = null, onSettings, onSend, onCommand, onHelp, pose }: Props = $props();
 
-  const starters = createQuery(toStore(() => ({
+  const starters = createQuery(() => ({
     queryKey: chattyKeys.starters,
     queryFn: () => fetchChattyStarters({ page: "dashboard" }),
     staleTime: 30_000,
     retry: false,
-  })));
-  const data = $derived<ChattyStarters | undefined>($starters.data);
+  }));
+  const data = $derived<ChattyStarters | undefined>(starters.data);
   const rows = $derived(Array.isArray(data?.needs_you) ? data.needs_you : []);
   const questions = $derived(pageQuestions(context.page, context.kind));
   const failed = $derived(Array.isArray(data?.failed) ? data.failed : []);
@@ -79,12 +78,12 @@
     {/if}
   </div>
 
-  {#if $starters.isPending}
+  {#if starters.isPending}
     <p class="mt-6 text-center text-body-sm text-muted-foreground" role="status">Checking what needs you…</p>
-  {:else if $starters.isError}
+  {:else if starters.isError}
     <div class="mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-body-sm text-muted-foreground" role="status">
       <span>I couldn't check what needs you.</span>
-      <button type="button" class="chatty-element starter-retry" onclick={() => void $starters.refetch()}>Check again</button>
+      <button type="button" class="chatty-element starter-retry" onclick={() => void starters.refetch()}>Check again</button>
     </div>
   {:else if rows.length}
     <ul class="mt-6 space-y-2" aria-label="Needs you">

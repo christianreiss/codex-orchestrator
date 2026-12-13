@@ -23,12 +23,12 @@
 
   const qc = useQueryClient();
 
-  const doc = createQuery({
+  const doc = createQuery(() => ({
     queryKey: ["agents", "document"],
     queryFn: () => agentsApi.get(),
-  });
+  }));
 
-  const composition = $derived($doc.data?.builder_state ?? null);
+  const composition = $derived(doc.data?.builder_state ?? null);
   const modules = $derived(composition?.enabled_modules ?? []);
 
   let houseRules = $state("");
@@ -71,12 +71,12 @@
 </script>
 
 <div class="space-y-4">
-  {#if $doc.isLoading || $doc.isError}
+  {#if doc.isLoading || doc.isError}
     <StepQueryState
-      loading={$doc.isLoading}
-      error={$doc.error?.message ?? null}
+      loading={doc.isLoading}
+      error={doc.error?.message ?? null}
       subject="the fleet policy"
-      onRetry={() => $doc.refetch()}
+      onRetry={() => doc.refetch()}
     />
   {:else}
     <Alert>

@@ -25,7 +25,7 @@
   async function presentSummary() {
     errors = preparationErrors(run.document!, run.inputs, preparation.questions);
     if (Object.keys(errors).length) { await tick(); document.getElementById("workflow-preparation-errors")?.focus(); return; }
-    $review.mutate("present_summary");
+    review.mutate("present_summary");
   }
   let focusRevision = $state<number | null>(null);
   $effect(() => {
@@ -35,12 +35,12 @@
     }
   });
   let request = $state<{ fingerprint: string; id: string } | null>(null);
-  const review = createMutation({ mutationFn: (action: "present_summary" | "confirm_summary") => {
+  const review = createMutation(() => ({ mutationFn: (action: "present_summary" | "confirm_summary") => {
     const body = { action, expected_run_version: run.version, ...(action === "present_summary" ? { notes } : { summary_revision: summary!.revision }) };
     const fingerprint = JSON.stringify(body);
     if (request?.fingerprint !== fingerprint) request = { fingerprint, id: crypto.randomUUID() };
     return workflowsApi.control(run.run_id, { ...body, client_request_id: request.id });
-  }, onSuccess: async (_result, action) => { request = null; errors = {}; notesBaseline = notes; await client.invalidateQueries({ queryKey: workflowRunKeys.all }); if (action === "present_summary") focusRevision = _result.preparation?.summary?.revision ?? null; } });
+  }, onSuccess: async (_result, action) => { request = null; errors = {}; notesBaseline = notes; await client.invalidateQueries({ queryKey: workflowRunKeys.all }); if (action === "present_summary") focusRevision = _result.preparation?.summary?.revision ?? null; } }));
 </script>
 <DraftGuard dirty={notesDirty} />
 <Section title={editable ? "Prepare execution" : preparation.confirmation ? "Confirmed request" : "Request clarification"}>
@@ -58,9 +58,9 @@
   {#if Object.keys(errors).length}<div id="workflow-preparation-errors" tabindex="-1" role="alert" class="mb-3 rounded-md border border-destructive/40 bg-destructive-muted p-3 text-body-sm"><p class="font-semibold">Complete these answers before reviewing</p><ul class="mt-2 list-inside list-disc">{#each Object.entries(errors) as [id, error]}<li><a class="underline" href={`#${id}`}>{error}</a></li>{/each}</ul></div>{/if}
   {#if editable && run.document}
     {#if preparation.phase === "clarifying"}
-      <WorkflowRunForm {run} {definition} allowed={allowed && !$review.isPending} {errors} bind:dirty />
+      <WorkflowRunForm {run} {definition} allowed={allowed && !review.isPending} {errors} bind:dirty />
     {:else}
-      <details class="mb-4"><summary class="cursor-pointer py-2 text-body font-semibold">Correct answers or add a question</summary><div class="mt-3"><WorkflowRunForm {run} {definition} allowed={allowed && !$review.isPending} {errors} bind:dirty /></div></details>
+      <details class="mb-4"><summary class="cursor-pointer py-2 text-body font-semibold">Correct answers or add a question</summary><div class="mt-3"><WorkflowRunForm {run} {definition} allowed={allowed && !review.isPending} {errors} bind:dirty /></div></details>
     {/if}
   {/if}
   {#if summary}
@@ -89,15 +89,15 @@
     {#if preparation.phase === "clarifying"}
       <div class="space-y-4 border-t pt-6">
         <h3 class="text-body font-semibold">Additional agreements</h3>
-        <FormField id="preparation-notes" label="Additional agreements (optional)"><Textarea id="preparation-notes" rows={2} disabled={$review.isPending} bind:value={notes} /></FormField>
-        <Button disabled={dirty || $review.isPending} onclick={presentSummary}>Review execution summary</Button>
+        <FormField id="preparation-notes" label="Additional agreements (optional)"><Textarea id="preparation-notes" rows={2} disabled={review.isPending} bind:value={notes} /></FormField>
+        <Button disabled={dirty || review.isPending} onclick={presentSummary}>Review execution summary</Button>
       </div>
     {:else}
       <p class="mt-4 text-body">Review these details before confirming. Confirmation allows execution and queues a start message for the assigned coordinator. Without a coordinator, the confirmed request waits for an agent.</p>
-      <Button class="mt-3" disabled={dirty || $review.isPending} onclick={() => $review.mutate("confirm_summary")}>Confirm execution summary</Button>
+      <Button class="mt-3" disabled={dirty || review.isPending} onclick={() => review.mutate("confirm_summary")}>Confirm execution summary</Button>
     {/if}
     {#if dirty}<p role="status" class="mt-2 text-body-sm">Save your answers before reviewing or confirming the summary.</p>{/if}
   {/if}
-  {#if $review.error || $review.isPending}<div class="mt-3"><SaveState pending={$review.isPending} error={$review.error} /><Button class="mt-2" variant="outline" onclick={() => client.invalidateQueries({ queryKey: workflowRunKeys.all })}>Reload current preparation</Button></div>{/if}
+  {#if review.error || review.isPending}<div class="mt-3"><SaveState pending={review.isPending} error={review.error} /><Button class="mt-2" variant="outline" onclick={() => client.invalidateQueries({ queryKey: workflowRunKeys.all })}>Reload current preparation</Button></div>{/if}
   </div>
 </Section>

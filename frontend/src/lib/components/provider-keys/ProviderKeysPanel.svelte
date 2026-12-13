@@ -35,7 +35,7 @@
   const fleet = useFleetEngines();
   const canManage = $derived($authStore.can("keys.manage"));
 
-  const data = $derived($query.data);
+  const data = $derived(query.data);
   const row = $derived(data?.providers.find((p) => p.provider === providerId) ?? null);
   // A switched-off engine is not part of the fleet (INT-1): its provider's keys are kept
   // server-side, and its tab says so instead of listing them.
@@ -131,7 +131,7 @@
     }
   }
 
-  const stateMutation = createMutation<ProviderKey, Error, ProviderKey>({
+  const stateMutation = createMutation<ProviderKey, Error, ProviderKey>(() => ({
     mutationFn: (key) => providerKeysApi.setState(key.id, key.state === "active" ? "paused" : "active"),
     onMutate: (key) => {
       busyProvider = key.provider;
@@ -152,7 +152,7 @@
       busyProvider = null;
       refresh();
     },
-  });
+  }));
 
   function toggle(key: ProviderKey): void {
     // Pausing the last usable key of an API answered by a provider key stops it or hands it to the
@@ -163,10 +163,10 @@
       pauseOpen = true;
       return;
     }
-    $stateMutation.mutate(key);
+    stateMutation.mutate(key);
   }
 
-  const orderMutation = createMutation<{ keys: ProviderKey[] }, Error, { provider: ProviderId; ids: number[]; key: ProviderKey }>({
+  const orderMutation = createMutation<{ keys: ProviderKey[] }, Error, { provider: ProviderId; ids: number[]; key: ProviderKey }>(() => ({
     mutationFn: ({ provider, ids }) => providerKeysApi.reorder(provider, ids),
     onMutate: ({ provider }) => {
       busyProvider = provider;
@@ -184,18 +184,18 @@
       busyProvider = null;
       refresh();
     },
-  });
+  }));
 
   function move(key: ProviderKey, delta: -1 | 1): void {
     const all = keysOf(key.provider);
     const plain = displayOrder(all).filter((k) => !k.credit).map((k) => k.id);
     const next = moveAmong(all.map((k) => k.id), plain, key.id, delta);
-    if (next) $orderMutation.mutate({ provider: key.provider, ids: next, key });
+    if (next) orderMutation.mutate({ provider: key.provider, ids: next, key });
   }
 
   // Choosing or clearing the preferred key saves immediately (INT-3); the mark moves only on the server's answer.
   type Preference = { provider: ProviderId; key: ProviderKey | null; previous: ProviderKey | null };
-  const useMutation = createMutation<{ provider: ProviderId; preferred_key_id: number | null }, Error, Preference>({
+  const useMutation = createMutation<{ provider: ProviderId; preferred_key_id: number | null }, Error, Preference>(() => ({
     mutationFn: ({ provider, key }) => providerKeysApi.setPreferred(provider, key?.id ?? null),
     onMutate: ({ provider }) => {
       busyProvider = provider;
@@ -216,9 +216,9 @@
       busyProvider = null;
       refresh();
     },
-  });
+  }));
 
-  const deleteMutation = createMutation<unknown, Error, ProviderKey>({
+  const deleteMutation = createMutation<unknown, Error, ProviderKey>(() => ({
     mutationFn: (key) => providerKeysApi.remove(key.id),
     onMutate: (key) => {
       busyProvider = key.provider;
@@ -237,7 +237,7 @@
       busyProvider = null;
       refresh();
     },
-  });
+  }));
 </script>
 
 <div class="space-y-6">
@@ -254,13 +254,13 @@
   {/if}
   <p class="sr-only" role="status" aria-live="polite">{announcement}</p>
 
-  {#if $query.isPending}
+  {#if query.isPending}
     <StateBlock state="loading" />
-  {:else if $query.isError && !data}
-    <StateBlock state="error" cause={$query.error} message={`Could not load provider keys: ${errorText($query.error)}`} onRetry={() => void $query.refetch()} />
+  {:else if query.isError && !data}
+    <StateBlock state="error" cause={query.error} message={`Could not load provider keys: ${errorText(query.error)}`} onRetry={() => void query.refetch()} />
   {:else if data}
-    {#if $query.isError}
-      <StateBlock state="error" cause={$query.error} message={`Refresh failed. Showing previously loaded keys. ${errorText($query.error)}`} onRetry={() => void $query.refetch()} />
+    {#if query.isError}
+      <StateBlock state="error" cause={query.error} message={`Refresh failed. Showing previously loaded keys. ${errorText(query.error)}`} onRetry={() => void query.refetch()} />
     {/if}
     {#if !row}
       <StateBlock state="empty" message="Unknown provider" description="This server does not list this provider." />
@@ -286,8 +286,8 @@
         onToggle={toggle}
         onDelete={(key) => { deleteError = null; deleteTarget = key; deleteOpen = true; }}
         onMove={move}
-        onUse={(key) => $useMutation.mutate({ provider: key.provider, key, previous: keysOf(key.provider).find((k) => k.id === row.preferred_key_id) ?? null })}
-        onStopPreferring={(key) => $useMutation.mutate({ provider: key.provider, key: null, previous: key })}
+        onUse={(key) => useMutation.mutate({ provider: key.provider, key, previous: keysOf(key.provider).find((k) => k.id === row.preferred_key_id) ?? null })}
+        onStopPreferring={(key) => useMutation.mutate({ provider: key.provider, key: null, previous: key })}
         onCorrectCredit={(key) => { creditTarget = key; creditOpen = true; }}
       />
     {/if}
@@ -309,9 +309,9 @@
   confirmLabel="Delete key"
   busyLabel="Deleting…"
   destructive
-  busy={$deleteMutation.isPending}
+  busy={deleteMutation.isPending}
   error={deleteError}
-  onConfirm={() => { if (deleteTarget) $deleteMutation.mutate(deleteTarget); }}
+  onConfirm={() => { if (deleteTarget) deleteMutation.mutate(deleteTarget); }}
   onClose={() => { deleteTarget = null; deleteError = null; }}
 >
   {#if deleteConsequence}
@@ -328,9 +328,9 @@
   title={pauseTarget ? `Pause ${pauseTarget.label}?` : "Pause provider key?"}
   confirmLabel="Pause key"
   busyLabel="Pausing…"
-  busy={$stateMutation.isPending}
+  busy={stateMutation.isPending}
   error={pauseError}
-  onConfirm={() => { if (pauseTarget) $stateMutation.mutate(pauseTarget); }}
+  onConfirm={() => { if (pauseTarget) stateMutation.mutate(pauseTarget); }}
   onClose={() => { pauseTarget = null; pauseError = null; }}
 >
   {#if pauseConsequence}<p class="text-body-sm text-warning">{pauseConsequence.text}</p>{/if}

@@ -61,7 +61,7 @@
   $effect(() => { dirty = JSON.stringify([storedName, mimeType, description, content]) !== baseline; });
   function cancel() { if (!dirty || window.confirm("Discard unsaved changes?")) onDone(); }
 
-  const mutation = createMutation({
+  const mutation = createMutation(() => ({
     meta: { inlineError: true },
     mutationFn: (payload: FilePayload) => upsertFile(slug, payload),
     onSuccess: () => {
@@ -71,9 +71,9 @@
       void qc.invalidateQueries({ queryKey: projectKeys.detail(slug) });
       onDone();
     },
-  });
+  }));
   const invalidField = $derived.by(() => {
-    const { error, variables } = $mutation;
+    const { error, variables } = mutation;
     if (!(error instanceof ApiError) || error.status !== 422 || !variables) return null;
     const body = error.body;
     if (!body || typeof body !== "object" || !("param" in body)) return null;
@@ -83,13 +83,13 @@
   });
   let saveActions: HTMLDivElement;
   $effect(() => {
-    if ($mutation.isError) saveActions.scrollIntoView({ block: "nearest" });
+    if (mutation.isError) saveActions.scrollIntoView({ block: "nearest" });
   });
   const canSubmit = $derived(encoding !== null && !loadingBody && !loadError && storedName.trim().length > 0 && (encoding === "base64" || content.length > 0));
   function save(event: SubmitEvent) {
     event.preventDefault();
-    if (!canSubmit || !encoding || $mutation.isPending) return;
-    $mutation.mutate({ stored_name: storedName.trim(), mime_type: mimeType.trim() || null, description: description.trim() || null, content, encoding });
+    if (!canSubmit || !encoding || mutation.isPending) return;
+    mutation.mutate({ stored_name: storedName.trim(), mime_type: mimeType.trim() || null, description: description.trim() || null, content, encoding });
   }
 </script>
 
@@ -97,7 +97,7 @@
 <form class="flex flex-col gap-3" onsubmit={save}>
   {#if loadError}<p role="alert" class="text-destructive">{loadError}. Close and reopen this file to retry; saving is disabled to protect its contents.</p>{/if}
   <p role="status" class={loadingBody ? "text-body-sm text-muted-foreground" : "sr-only"}>{loadingBody ? "Loading file contents…" : ""}</p>
-  <fieldset disabled={$mutation.isPending} class="contents">
+  <fieldset disabled={mutation.isPending} class="contents">
   <div class="grid gap-3 sm:grid-cols-2">
     <div class="grid gap-1.5">
       <Label for="file-name">Stored name</Label>
@@ -115,10 +115,10 @@
   </div>
   </fieldset>
   <div bind:this={saveActions} class="flex flex-col gap-3">
-    <div id="file-save-feedback"><SaveState pending={$mutation.isPending} error={$mutation.error} {dirty} /></div>
+    <div id="file-save-feedback"><SaveState pending={mutation.isPending} error={mutation.error} {dirty} /></div>
     <div class="flex justify-end gap-2 pt-2">
-      <Button variant="ghost" type="button" disabled={$mutation.isPending} onclick={cancel}>Cancel</Button>
-      <Button type="submit" disabled={!canSubmit} aria-disabled={$mutation.isPending || undefined}><Save class="h-4 w-4" />{$mutation.isPending ? "Saving…" : "Save file"}</Button>
+      <Button variant="ghost" type="button" disabled={mutation.isPending} onclick={cancel}>Cancel</Button>
+      <Button type="submit" disabled={!canSubmit} aria-disabled={mutation.isPending || undefined}><Save class="h-4 w-4" />{mutation.isPending ? "Saving…" : "Save file"}</Button>
     </div>
   </div>
 </form>

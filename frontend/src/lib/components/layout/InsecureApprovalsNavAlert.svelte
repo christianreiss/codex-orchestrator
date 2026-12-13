@@ -17,8 +17,8 @@
   let { variant = "rail", onnavigate }: Props = $props();
 
   const pending = insecureApprovalsPendingQuery();
-  const pendingCount = $derived($pending.data?.requests?.length ?? 0);
-  const pendingError = $derived($pending.isError);
+  const pendingCount = $derived(pending.data?.requests?.length ?? 0);
+  const pendingError = $derived(pending.isError);
 
   const rowClass = $derived(
     cn(
@@ -33,7 +33,7 @@
   <button
     type="button"
     class={cn(rowClass, "border-destructive/40 bg-destructive-muted text-destructive-muted-foreground hover:bg-destructive-muted/80")}
-    onclick={() => $pending.refetch()}
+    onclick={() => pending.refetch()}
     title="The temporary access (insecure window) check failed, so hosts waiting on approval may not be shown. Click to retry."
   >
     <ShieldAlert class="h-4 w-4 shrink-0" />

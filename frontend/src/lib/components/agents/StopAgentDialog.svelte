@@ -1,6 +1,5 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { toStore } from "svelte/store";
   import { createQuery } from "@tanstack/svelte-query";
   import * as Dialog from "$lib/components/ui/dialog";
   import { Button } from "$lib/components/ui/button";
@@ -58,15 +57,15 @@
   });
 
   // After a native stop the wrapper's receipt is the truth. It is read once and again on request, never on a timer.
-  const receipt = createQuery(toStore(() => ({
+  const receipt = createQuery(() => ({
     queryKey: ["native-stop", watchReceipt],
     enabled: open && watchReceipt !== null,
     queryFn: ({ signal }: { signal: AbortSignal }) => fetchNativeReceipt(watchReceipt!, signal),
     retry: false,
-  })));
+  }));
   $effect(() => {
-    if (watchReceipt === null || !$receipt.data) return;
-    const settled = nativeReceiptOutcome($receipt.data.status);
+    if (watchReceipt === null || !receipt.data) return;
+    const settled = nativeReceiptOutcome(receipt.data.status);
     if (settled) outcome = settled;
   });
 
@@ -124,7 +123,7 @@
           <p class="flex items-center gap-2 font-medium">{#if outcome.tone === "warning"}<AlertIcon class="h-4 w-4" />{:else}<CheckIcon class="h-4 w-4" />{/if} {outcome.title}</p>
           {#each outcome.lines as line (line)}<p class="mt-1">{line}</p>{/each}
           {#if watchReceipt !== null && !(outcome.tone === "success" && outcome.title === "Process exited")}
-            <Button class="mt-2" variant="outline" size="sm" disabled={$receipt.isFetching} onclick={() => void $receipt.refetch()}>{$receipt.isFetching ? "Checking…" : "Check receipt again"}</Button>
+            <Button class="mt-2" variant="outline" size="sm" disabled={receipt.isFetching} onclick={() => void receipt.refetch()}>{receipt.isFetching ? "Checking…" : "Check receipt again"}</Button>
           {/if}
         </div>
       {/if}

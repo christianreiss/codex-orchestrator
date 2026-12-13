@@ -41,13 +41,13 @@
   // The last switched-on engine cannot be removed: a host left with only a
   // switched-off engine could not run anything.
   const enabledAssigned = $derived(assigned.filter((engine) => $fleet.isEnabled(engine)));
-  const locked = (engine: HostEngine) => $mutation.isPending || (assigned.includes(engine) && enabledAssigned.length <= 1);
+  const locked = (engine: HostEngine) => mutation.isPending || (assigned.includes(engine) && enabledAssigned.length <= 1);
 
   async function set(engine: HostEngine, enabled: boolean): Promise<void> {
     const current: HostEngine[] = assigned.length ? [...assigned] : ["codex"];
     const next = enabled ? Array.from(new Set([...current, engine])) : current.filter((item) => item !== engine);
     if (next.length === 0) return;
-    await runQuiet($mutation.mutateAsync({ id, engines: next }));
+    await runQuiet(mutation.mutateAsync({ id, engines: next }));
   }
 </script>
 

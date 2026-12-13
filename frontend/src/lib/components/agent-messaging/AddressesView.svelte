@@ -38,7 +38,7 @@
       return;
     }
     try {
-      await $addressEnabled.mutateAsync({ id: address.id, enabled });
+      await addressEnabled.mutateAsync({ id: address.id, enabled });
       toast.success(enabled ? "Address enabled" : "Address disabled; related pending work canceled");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Address update failed");
@@ -53,7 +53,7 @@
     const address = aliasTarget;
     if (!address) return;
     try {
-      await $addressAlias.mutateAsync({ id: address.id, alias: value || null });
+      await addressAlias.mutateAsync({ id: address.id, alias: value || null });
       toast.success(value ? "Alias updated" : "Alias cleared");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Alias update failed");
@@ -70,10 +70,10 @@
     <p class="text-body-sm text-muted-foreground">Created from eligible secure managed sessions. Aliases are optional; the stable address always works. Listening needs a connected receiver.</p>
   </div>
   <DataTable
-    items={$addresses.data?.addresses}
-    loading={$addresses.isPending}
-    error={$addresses.isError ? $addresses.error : null}
-    onRetry={() => $addresses.refetch()}
+    items={addresses.data?.addresses}
+    loading={addresses.isPending}
+    error={addresses.isError ? addresses.error : null}
+    onRetry={() => addresses.refetch()}
     key={(address) => address.id}
     emptyTitle="No agent addresses observed yet"
     emptyIcon={Bot}
@@ -112,7 +112,7 @@
             {#if canMutate}<Button size="sm" variant="outline" onclick={() => editAlias(address)}>Alias</Button>{/if}
             <Switch
               checked={address.enabled}
-              disabled={!canMutate || $addressEnabled.isPending || agentAddressToggleDisabled(address)}
+              disabled={!canMutate || addressEnabled.isPending || agentAddressToggleDisabled(address)}
               title={!address.enabled && !address.eligible ? (ineligibleLabel ?? undefined) : undefined}
               aria-label={address.enabled
                 ? `Disable ${routeLabel(address)}`
@@ -141,7 +141,7 @@
   bind:value={aliasValue}
   required={false}
   confirmLabel="Save alias"
-  busy={$addressAlias.isPending}
+  busy={addressAlias.isPending}
   onClose={() => (aliasTarget = null)}
   onConfirm={saveAlias}
 />

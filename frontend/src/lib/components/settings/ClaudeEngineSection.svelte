@@ -27,7 +27,7 @@
   let initializedSettings = false;
 
   $effect(() => {
-    const d = $settingsQ.data;
+    const d = settingsQ.data;
     if (d && !initializedSettings) {
       modelInput = d.default_model;
       maxTokensInput = d.max_tokens;
@@ -36,20 +36,20 @@
   });
 
   function saveSettings() {
-    $settingsM.mutate({
+    settingsM.mutate({
       default_model: modelInput.trim(),
       max_tokens: Number(maxTokensInput),
     });
   }
 
   const status = $derived.by(() => {
-    if ($settingsM.isPending) return "saving" as const;
-    if ($settingsM.isError) return "error" as const;
-    if ($settingsM.isSuccess) return "saved" as const;
+    if (settingsM.isPending) return "saving" as const;
+    if (settingsM.isError) return "error" as const;
+    if (settingsM.isSuccess) return "saved" as const;
     return "idle" as const;
   });
 
-  const errorMsg = $derived($settingsM.error?.message ?? null);
+  const errorMsg = $derived(settingsM.error?.message ?? null);
 </script>
 
 <SectionCard
@@ -80,7 +80,7 @@
       </div>
     </div>
     <div>
-      <Button size="sm" disabled={$settingsM.isPending} onclick={saveSettings}>Save proxy defaults</Button>
+      <Button size="sm" disabled={settingsM.isPending} onclick={saveSettings}>Save proxy defaults</Button>
     </div>
   </div>
 </SectionCard>

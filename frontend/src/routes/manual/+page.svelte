@@ -6,13 +6,13 @@
   import { fetchManifest } from "$lib/api/manual";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
 
-  const manifestQuery = createQuery({
+  const manifestQuery = createQuery(() => ({
     queryKey: ["manual", "manifest"],
     queryFn: fetchManifest,
     staleTime: 5 * 60_000,
-  });
+  }));
 
-  const articles = $derived($manifestQuery.data?.articles ?? []);
+  const articles = $derived(manifestQuery.data?.articles ?? []);
 
   // Featured: articles tagged "getting-started" if any, else the first
   // article in each of the first four sections.
@@ -40,7 +40,7 @@
     <ManualSidebar />
 
     <div class="min-w-0">
-      {#if $manifestQuery.isLoading}
+      {#if manifestQuery.isLoading}
         <StateBlock state="loading" rows={4} />
       {:else if featured.length}
         <Section title="Start here" description="Pick an article on the left, or jump into one of these.">

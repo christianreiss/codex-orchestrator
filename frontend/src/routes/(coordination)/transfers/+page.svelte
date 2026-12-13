@@ -30,7 +30,7 @@
   const listQuery = transferListQuery();
 
   // `moduleState`, not `state`: a local of that name shadows the `$state` rune.
-  const moduleState = $derived($stateQuery.data);
+  const moduleState = $derived(stateQuery.data);
   const canManage = $derived($authStore.can("transfers.manage"));
   const canDownload = $derived($authStore.can("transfers.download"));
 
@@ -39,7 +39,7 @@
   let auditRow = $state<TransferRow | null>(null);
   let deleteTarget = $state<TransferRow | null>(null);
 
-  const all = $derived($listQuery.data?.transfers);
+  const all = $derived(listQuery.data?.transfers);
   const rows = $derived(all?.filter((row) => [row.name, row.mime_type, row.uploaded_by].join(" ").toLowerCase().includes(search.trim().toLowerCase())));
 
   const stateMutation = transferStateMutation({
@@ -71,7 +71,7 @@
       {
         label: "Download",
         icon: Download,
-        onClick: () => $downloadMutation.mutate(row),
+        onClick: () => downloadMutation.mutate(row),
         disabled: !canDownload || !live,
         reason: !canDownload ? "Reading a file back needs the transfers.download capability" : !live ? `This file is ${row.status}; its bytes are gone` : undefined,
       },
@@ -95,23 +95,23 @@
   toggle={{
     label: "Enable shared files",
     checked: moduleState?.enabled ?? false,
-    disabled: !canManage || !moduleState || $stateQuery.isError || $stateQuery.isPending || $stateMutation.isPending,
-    onChange: (next) => $stateMutation.mutate(next),
+    disabled: !canManage || !moduleState || stateQuery.isError || stateQuery.isPending || stateMutation.isPending,
+    onChange: (next) => stateMutation.mutate(next),
   }}
 >
-  {#if $stateQuery.isError}<p role="alert" class="text-body-sm text-destructive">Shared files state unavailable: {$stateQuery.error.message}. Previously loaded values may be stale.</p><Button variant="outline" size="sm" onclick={() => $stateQuery.refetch()}>Retry shared files state</Button>{/if}
-  {#if $stateMutation.isError}<p role="alert" class="text-body-sm text-destructive">{$stateMutation.error.message}</p>{/if}
+  {#if stateQuery.isError}<p role="alert" class="text-body-sm text-destructive">Shared files state unavailable: {stateQuery.error.message}. Previously loaded values may be stale.</p><Button variant="outline" size="sm" onclick={() => stateQuery.refetch()}>Retry shared files state</Button>{/if}
+  {#if stateMutation.isError}<p role="alert" class="text-body-sm text-destructive">{stateMutation.error.message}</p>{/if}
   <section aria-labelledby="held-files-heading" class="space-y-2">
     <h2 id="held-files-heading" class="sr-only">Held files</h2>
     <Toolbar bind:search={filterState.values.q} filtersActive={filterState.active} onClearFilters={() => filterState.clear()} searchPlaceholder="Search held files" count={rows && all ? (rows.length === all.length ? `${all.length} file${all.length === 1 ? "" : "s"}` : `${rows.length} of ${all.length}`) : undefined} />
     <DataTable
       items={rows}
-      loading={$listQuery.isPending}
-      error={$listQuery.isError ? ($listQuery.error ?? "Could not load files") : null}
-      onRetry={() => $listQuery.refetch()}
+      loading={listQuery.isPending}
+      error={listQuery.isError ? (listQuery.error ?? "Could not load files") : null}
+      onRetry={() => listQuery.refetch()}
       key={(row) => row.id}
       emptyTitle="Nothing in the pool"
-      emptyDescription={!moduleState || $stateQuery.isError ? "No files are listed. The shared files module state is unavailable." : moduleState.enabled ? "No agent has uploaded a file yet. Uploads appear here until their TTL runs out." : "Shared files are switched off, so agents cannot upload anything."}
+      emptyDescription={!moduleState || stateQuery.isError ? "No files are listed. The shared files module state is unavailable." : moduleState.enabled ? "No agent has uploaded a file yet. Uploads appear here until their TTL runs out." : "Shared files are switched off, so agents cannot upload anything."}
       emptyIcon={FileUp}
       filtered={search.trim() !== ""}
       onClearFilters={() => filterState.clear()}
@@ -173,7 +173,7 @@
   description={deleteTarget ? `The bytes of "${deleteTarget.name}" go immediately, before its deadline. Its record and fetch history are kept. Any agent still waiting on the id will get a not-found.` : ""}
   confirmLabel="Delete file"
   destructive
-  busy={$deleteMutation.isPending}
-  error={$deleteMutation.error?.message}
-  onConfirm={() => { if (deleteTarget) $deleteMutation.mutate(deleteTarget.id); }}
+  busy={deleteMutation.isPending}
+  error={deleteMutation.error?.message}
+  onConfirm={() => { if (deleteTarget) deleteMutation.mutate(deleteTarget.id); }}
 />

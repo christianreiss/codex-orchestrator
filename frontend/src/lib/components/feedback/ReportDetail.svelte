@@ -4,7 +4,6 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { StateBlock } from "$lib/components/page";
   import { CopyButton } from "$lib/components/ui/copy-button";
-  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
   import { feedbackApi, feedbackKeys } from "$lib/api/feedback";
   import FeedbackReview from "./FeedbackReview.svelte";
   import ReportTriageForm from "./ReportTriageForm.svelte";
@@ -14,19 +13,19 @@
   let { id, canManage, onDeleted }: Props = $props();
 
   const detailQuery = createQuery(
-    reactiveOptions(() => ({
+    () => ({
       queryKey: feedbackKeys.detail(id),
       queryFn: () => feedbackApi.get(id),
       enabled: Boolean(id),
 
-    })),
+    }),
   );
-  const item = $derived($detailQuery.data?.feedback);
-  const events = $derived($detailQuery.data?.events ?? []);
+  const item = $derived(detailQuery.data?.feedback);
+  const events = $derived(detailQuery.data?.events ?? []);
 </script>
 
-{#if $detailQuery.isError}
-  <StateBlock state="error" cause={$detailQuery.error} message={$detailQuery.error.message} onRetry={() => void $detailQuery.refetch()} />
+{#if detailQuery.isError}
+  <StateBlock state="error" cause={detailQuery.error} message={detailQuery.error.message} onRetry={() => void detailQuery.refetch()} />
 {:else if !item}
   <StateBlock state="loading" rows={3} />
 {:else}

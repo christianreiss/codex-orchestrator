@@ -16,7 +16,6 @@
   import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
   import ProjectTabsNav from "$lib/components/projects/ProjectTabsNav.svelte";
   import ProjectAboutSheet from "$lib/components/projects/ProjectAboutSheet.svelte";
-  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte.js";
   import { ApiError } from "$lib/api/client";
   import { archiveProject, deleteProject, fetchProjectSummary, projectKeys, unarchiveProject } from "$lib/api/projects";
 
@@ -29,13 +28,13 @@
   // The lean summary, not `fetchProject`: this query runs on every tab, and the
   // detail response carries every file body (597 KB on one live project).
   const detail = createQuery(
-    reactiveOptions(() => ({ queryKey: projectKeys.summary(slug), queryFn: () => fetchProjectSummary(slug), enabled: slug.length > 0 })),
+    () => ({ queryKey: projectKeys.summary(slug), queryFn: () => fetchProjectSummary(slug), enabled: slug.length > 0 }),
   );
 
   let confirmOpen = $state(false);
   let aboutOpen = $state(false);
 
-  const deleteMutation = createMutation({
+  const deleteMutation = createMutation(() => ({
     mutationFn: () => deleteProject(slug),
     onSuccess: () => {
       toast.success(`Deleted project ${slug}`);
@@ -44,10 +43,10 @@
       void goto(`${base}/projects`);
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not delete project"),
-  });
+  }));
 
   // Archiving is reversible and keeps the project readable, so unlike Delete it needs no confirmation.
-  const archiveMutation = createMutation({
+  const archiveMutation = createMutation(() => ({
     mutationFn: (archive: boolean) => (archive ? archiveProject(slug) : unarchiveProject(slug)),
     onSuccess: (_data, archive) => {
       toast.success(archive ? `Archived ${slug}` : `Reopened ${slug}`);
@@ -55,9 +54,9 @@
       void qc.invalidateQueries({ queryKey: projectKeys.detail(slug) });
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not change archive state"),
-  });
+  }));
 
-  const project = $derived($detail.data?.project);
+  const project = $derived(detail.data?.project);
   const archivedAt = $derived(project?.archived_at ?? null);
   const about = $derived((project?.about ?? {}) as Record<string, unknown>);
   const title = $derived(typeof about.title === "string" && about.title ? about.title : slug);
@@ -76,12 +75,12 @@
     <DropdownMenu.Root>
       <DropdownMenu.Trigger
         class="inline-flex h-8 items-center justify-center gap-2 rounded-md border border-input bg-card px-2.5 text-body-sm font-medium transition-colors hover:bg-accent disabled:opacity-50"
-        disabled={!$detail.data}
+        disabled={!detail.data}
       >
         <Ellipsis class="h-4 w-4" /> More
       </DropdownMenu.Trigger>
       <DropdownMenu.Content align="end" class="w-56">
-        <DropdownMenu.Item onclick={() => $archiveMutation.mutate(!archivedAt)} disabled={$archiveMutation.isPending}>
+        <DropdownMenu.Item onclick={() => archiveMutation.mutate(!archivedAt)} disabled={archiveMutation.isPending}>
           {#if archivedAt}<ArchiveRestore class="h-4 w-4" /> Reopen project{:else}<Archive class="h-4 w-4" /> Archive project{/if}
         </DropdownMenu.Item>
         <DropdownMenu.Separator />
@@ -92,8 +91,8 @@
     </DropdownMenu.Root>
   {/snippet}
 
-  {#if $detail.isError}
-    <StateBlock state="error" cause={$detail.error} message={$detail.error instanceof ApiError ? $detail.error.message : "Could not load project"} onRetry={() => void $detail.refetch()} />
+  {#if detail.isError}
+    <StateBlock state="error" cause={detail.error} message={detail.error instanceof ApiError ? detail.error.message : "Could not load project"} onRetry={() => void detail.refetch()} />
   {/if}
 
   <ProjectTabsNav {slug} {counts} />
@@ -112,6 +111,6 @@
   description="This permanently removes {slug} and all of its notes, board cards, files, and reports."
   confirmLabel="Delete project"
   destructive
-  busy={$deleteMutation.isPending}
-  onConfirm={() => $deleteMutation.mutate()}
+  busy={deleteMutation.isPending}
+  onConfirm={() => deleteMutation.mutate()}
 />

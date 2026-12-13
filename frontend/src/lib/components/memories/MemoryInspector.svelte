@@ -13,7 +13,6 @@
   import Undo2 from "@lucide/svelte/icons/undo-2";
   import { ApiError } from "$lib/api/client";
   import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
   import {
     memoriesApi,
     memoriesKeys,
@@ -59,7 +58,7 @@
   });
 
   const detailQuery = createQuery(
-    reactiveOptions(() => ({
+    () => ({
       queryKey: selection
         ? memoriesKeys.detail(selection.scope, selection.recordId)
         : (["memories", "detail", "none"] as const),
@@ -68,11 +67,11 @@
         return memoriesApi.detail(selection.scope, selection.recordId);
       },
       enabled: open && !!selection,
-    })),
+    }),
   );
 
   const auditQuery = createQuery(
-    reactiveOptions(() => ({
+    () => ({
       queryKey: selection
         ? memoriesKeys.audit(selection.nodeId, auditCursor)
         : (["memories", "audit", "none"] as const),
@@ -81,10 +80,10 @@
         return memoriesApi.audit(selection.nodeId, 50, auditCursor);
       },
       enabled: open && activeTab === "activity" && !!selection,
-    })),
+    }),
   );
 
-  const memory = $derived($detailQuery.data?.memory ?? null);
+  const memory = $derived(detailQuery.data?.memory ?? null);
 
   // A shared revision that kept the body it replaced can be undone. The restore
   // carries the ETag of what is on screen, so a later write is never discarded.
@@ -93,7 +92,7 @@
   let restoreOpen = $state(false);
   const restorable = (item: { source: string; details: Record<string, unknown> | null }) =>
     item.source === "shared_revision" && item.details?.["restorable"] === true && typeof item.details?.["revision"] === "number";
-  const restore = createMutation({
+  const restore = createMutation(() => ({
     mutationFn: () => {
       if (!memory || !selection || restoreRevision === null) throw new Error("Nothing to restore");
       return memoriesApi.restoreShared(selection.recordId, restoreRevision, memory.etag);
@@ -109,7 +108,7 @@
           ? "The memory changed since you opened it. Reload it and try again."
           : err instanceof ApiError ? err.message : "Not restored",
       ),
-  });
+  }));
 
   // Renders as a label/value list when every value is scalar; null when
   // any value is nested/array (the raw-JSON fallback stays truthful there
@@ -161,7 +160,7 @@
   }
 
   function auditNext(): void {
-    const next = $auditQuery.data?.next_cursor;
+    const next = auditQuery.data?.next_cursor;
     if (!next) return;
     auditHistory = [...auditHistory, auditCursor];
     auditCursor = next;
@@ -191,17 +190,17 @@
       </Sheet.Header>
     </div>
 
-    {#if $detailQuery.isLoading}
+    {#if detailQuery.isLoading}
       <div class="space-y-4 p-5 sm:p-6">
         <Skeleton class="h-9 w-full" />
         <Skeleton class="h-36 w-full" />
         <Skeleton class="h-24 w-full" />
       </div>
-    {:else if $detailQuery.isError}
+    {:else if detailQuery.isError}
       <div class="m-5 rounded-md border border-destructive/35 bg-destructive-muted p-4 text-body-sm text-destructive-muted-foreground" role="alert">
         <p class="font-semibold">Could not load this memory</p>
-        <p class="mt-1">{($detailQuery.error instanceof Error && $detailQuery.error.message) || "The server returned no reason."}</p>
-        <Button class="mt-3" size="sm" variant="outline" onclick={() => $detailQuery.refetch()}>Try again</Button>
+        <p class="mt-1">{(detailQuery.error instanceof Error && detailQuery.error.message) || "The server returned no reason."}</p>
+        <Button class="mt-3" size="sm" variant="outline" onclick={() => detailQuery.refetch()}>Try again</Button>
       </div>
     {:else if memory}
       <div class="flex flex-wrap gap-2 border-b border-border/70 px-5 py-3 sm:px-6">
@@ -324,25 +323,25 @@
         </Tabs.Content>
 
         <Tabs.Content value="activity" class="space-y-3 pt-3">
-          {#if $auditQuery.isLoading}
+          {#if auditQuery.isLoading}
             <Skeleton class="h-28 w-full" />
             <Skeleton class="h-20 w-full" />
-          {:else if $auditQuery.isError}
+          {:else if auditQuery.isError}
             <div class="border border-destructive/30 bg-destructive-muted p-4 text-body-sm text-destructive-muted-foreground" role="alert">
-              {$auditQuery.error instanceof Error ? $auditQuery.error.message : "Could not load activity"}
+              {auditQuery.error instanceof Error ? auditQuery.error.message : "Could not load activity"}
             </div>
-          {:else if $auditQuery.data}
+          {:else if auditQuery.data}
             <div class="border border-warning/25 bg-warning-muted p-3 text-caption text-warning-muted-foreground">
               <p class="font-semibold">Operational history</p>
-              <p class="mt-1">{$auditQuery.data.retention.note}</p>
+              <p class="mt-1">{auditQuery.data.retention.note}</p>
               <p class="mt-1 opacity-80">Retention-bound · not immutable · bodies are kept only for the newest five replaces of a shared memory</p>
             </div>
 
-            {#if $auditQuery.data.activities.length === 0}
+            {#if auditQuery.data.activities.length === 0}
               <p class="border border-dashed border-border p-6 text-center text-body-sm text-muted-foreground">No retained activity for this memory.</p>
             {:else}
               <ol class="relative ml-2 border-l border-border/80 pl-5">
-                {#each $auditQuery.data.activities as item (item.id)}
+                {#each auditQuery.data.activities as item (item.id)}
                   <li class="relative pb-5 last:pb-0">
                     <span class="absolute -left-[1.53rem] top-1 h-2.5 w-2.5 rounded-full border-2 border-background bg-primary"></span>
                     <div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -376,7 +375,7 @@
             <div class="flex items-center justify-between gap-2 border-t border-border/70 pt-3">
               <Button size="sm" variant="outline" onclick={auditPrevious} disabled={!auditHistory.length}>Previous</Button>
               <span class="text-caption text-muted-foreground">{auditHistory.length ? `Page ${auditHistory.length + 1}` : "Latest"}</span>
-              <Button size="sm" variant="outline" onclick={auditNext} disabled={!$auditQuery.data.next_cursor}>Next</Button>
+              <Button size="sm" variant="outline" onclick={auditNext} disabled={!auditQuery.data.next_cursor}>Next</Button>
             </div>
           {/if}
         </Tabs.Content>
@@ -390,6 +389,6 @@
   title={`Restore ${memory?.id ?? "memory"}`}
   description={`Writes back the text this memory had before revision ${restoreRevision ?? ""}, as a new revision. Title, summary and tags stay as they are, and the restore itself can be undone the same way.`}
   confirmLabel="Restore text"
-  busy={$restore.isPending}
-  onConfirm={() => $restore.mutate()}
+  busy={restore.isPending}
+  onConfirm={() => restore.mutate()}
 />

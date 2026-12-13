@@ -11,7 +11,7 @@
 
   let { canManage, reportingEnabled }: { canManage: boolean; reportingEnabled: boolean } = $props();
   const client = useQueryClient();
-  const query = createQuery({ queryKey: feedbackKeys.configuration, queryFn: feedbackApi.configuration });
+  const query = createQuery(() => ({ queryKey: feedbackKeys.configuration, queryFn: feedbackApi.configuration }));
   let draft = $state<FeedbackConfiguration | null>(null);
   // Engines switched on fleet-wide; a stored switched-off choice stays visible as the current value only.
   const fleet = useFleetEngines();
@@ -20,8 +20,8 @@
   let token = $state('');
   let disconnect = $state(false);
   let saved = $state(false);
-  $effect(() => { if ($query.data?.revision && !dirty) draft = { ...$query.data }; });
-  const mutation = createMutation({
+  $effect(() => { if (query.data?.revision && !dirty) draft = { ...query.data }; });
+  const mutation = createMutation(() => ({
     mutationFn: feedbackApi.saveConfiguration,
     onSuccess: (result) => {
       client.setQueryData(feedbackKeys.configuration, result);
@@ -29,25 +29,25 @@
       void client.invalidateQueries({ queryKey: ['agents'] });
       void client.invalidateQueries({ queryKey: feedbackKeys.all });
     },
-  });
+  }));
   function save() {
     if (!draft) return;
     const { mode, auto_publish, runner_enabled, engine, model } = draft;
     saved = false;
-    $mutation.mutate({ expected_revision: draft.revision, config: { mode, auto_publish, runner_enabled, engine, model },
+    mutation.mutate({ expected_revision: draft.revision, config: { mode, auto_publish, runner_enabled, engine, model },
       ...(token.trim() ? { token: token.trim() } : {}), ...(disconnect ? { disconnect: true } : {}) });
   }
 </script>
 
 <details class="mb-5 border-b pb-4">
   <summary class="cursor-pointer text-body font-semibold">Feedback destination and automatic checks</summary>
-  {#if $query.isError}
-    <StateBlock state="error" cause={$query.error} message={$query.error.message} onRetry={() => void $query.refetch()} />
+  {#if query.isError}
+    <StateBlock state="error" cause={query.error} message={query.error.message} onRetry={() => void query.refetch()} />
   {:else if !draft}
     <StateBlock state="loading" rows={2} />
   {:else}
     <form class="mt-4 grid max-w-2xl gap-4" onsubmit={(e) => { e.preventDefault(); save(); }} oninput={() => { dirty = true; saved = false; }} onchange={() => { dirty = true; saved = false; }}>
-      <fieldset class="grid gap-4" disabled={!canManage || $mutation.isPending}>
+      <fieldset class="grid gap-4" disabled={!canManage || mutation.isPending}>
         <FormField id="feedback-mode" label="Feedback mode">
           <SimpleSelect id="feedback-mode" aria-label="Feedback mode" class="w-full" bind:value={draft.mode} options={[{ value: "source_developer", label: "Source Developer: local developer inbox" }, { value: "user", label: "User: local reports with GitHub checks" }]} />
         </FormField>
@@ -73,12 +73,12 @@
           <p class="text-body-sm text-muted-foreground">Old versions wait for an update and retest. Incomplete checks stay local. Turning this off stops new publications; confirmed GitHub posts remain public.</p>
         {/if}
       </fieldset>
-      {#if $mutation.isError}
-        <p role="alert" class="text-body-sm text-destructive">{$mutation.error.message} Your draft is retained.</p>
-        <Button type="button" variant="outline" onclick={() => { dirty = false; token = ''; disconnect = false; void $query.refetch(); }}>Reload saved feedback settings</Button>
+      {#if mutation.isError}
+        <p role="alert" class="text-body-sm text-destructive">{mutation.error.message} Your draft is retained.</p>
+        <Button type="button" variant="outline" onclick={() => { dirty = false; token = ''; disconnect = false; void query.refetch(); }}>Reload saved feedback settings</Button>
       {/if}
       <div class="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={!canManage || !dirty || $mutation.isPending}>{$mutation.isPending ? 'Saving…' : 'Save feedback settings'}</Button>
+        <Button type="submit" disabled={!canManage || !dirty || mutation.isPending}>{mutation.isPending ? 'Saving…' : 'Save feedback settings'}</Button>
         <span role="status" class="text-body-sm text-muted-foreground">{saved ? 'Saved' : dirty ? 'Unsaved changes' : ''}</span>
       </div>
     </form>

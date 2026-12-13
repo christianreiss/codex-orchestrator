@@ -19,7 +19,7 @@
   let title = $state("");
   let body = $state("");
 
-  const mutation = createMutation({
+  const mutation = createMutation(() => ({
     mutationFn: () => createFeedback(slug, { type, title: title.trim(), body: body.trim() }),
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save report"),
     onSuccess: () => { toast.success("Report recorded"); type = "feature"; title = ""; body = ""; open = false; onCreated?.(); },
@@ -27,13 +27,13 @@
       void qc.invalidateQueries({ queryKey: projectKeys.feedback(slug) });
       void qc.invalidateQueries({ queryKey: projectKeys.detail(slug) });
     },
-  });
+  }));
   const canSubmit = $derived(title.trim().length > 0 && body.trim().length > 0);
 </script>
 
 <Dialog.Root bind:open>
   <Dialog.Content>
-    <form class="grid gap-3" onsubmit={(e) => { e.preventDefault(); $mutation.mutate(); }}>
+    <form class="grid gap-3" onsubmit={(e) => { e.preventDefault(); mutation.mutate(); }}>
       <Dialog.Header>
         <Dialog.Title>New report</Dialog.Title>
         <Dialog.Description>Track a feature request, issue, test result or note for this project.</Dialog.Description>
@@ -47,7 +47,7 @@
       <FormField id="pr-body" label="Description"><textarea id="pr-body" class={areaClass} bind:value={body} rows="6" placeholder="Describe the report…"></textarea></FormField>
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
-        <Button type="submit" disabled={!canSubmit || $mutation.isPending}>{$mutation.isPending ? "Creating…" : "Create report"}</Button>
+        <Button type="submit" disabled={!canSubmit || mutation.isPending}>{mutation.isPending ? "Creating…" : "Create report"}</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>

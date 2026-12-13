@@ -82,6 +82,6 @@
 </PageShell>
 
 {#if host.canRemoteManage}
-  <StartAgentSheet bind:open={agents.startOpen} hostId={agents.startHost} hosts={host.daemonHosts.current.data?.hosts ?? []}
-    stale={host.daemonHosts.current.isError || !host.daemonHosts.current.dataUpdatedAt || $wsStatus !== "open"} onstarted={started} />
+  <StartAgentSheet bind:open={agents.startOpen} hostId={agents.startHost} hosts={host.daemonHosts.data?.hosts ?? []}
+    stale={host.daemonHosts.isError || !host.daemonHosts.dataUpdatedAt || $wsStatus !== "open"} onstarted={started} />
 {/if}

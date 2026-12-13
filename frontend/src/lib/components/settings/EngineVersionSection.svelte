@@ -51,11 +51,11 @@
   const draft = $derived(selection === "latest" ? "latest" : exactVersion.trim());
   const dirty = $derived(saved !== null && draft !== saved);
 
-  const summary = $derived($query.data ? (cfg.summary($query.data) ?? null) : null);
+  const summary = $derived(query.data ? (cfg.summary(query.data) ?? null) : null);
   const currentClient = $derived(summary?.client_version_lock ?? summary?.client_version ?? null);
   const enforceExact = $derived(Boolean(summary?.client_version_enforce_exact));
   const availableLatest = $derived(
-    ($query.data ? (cfg.available($query.data)?.version as string | null | undefined) : null) ?? null,
+    (query.data ? (cfg.available(query.data)?.version as string | null | undefined) : null) ?? null,
   );
 
   $effect(() => {
@@ -72,25 +72,25 @@
   });
 
   function save() {
-    if (!initialized || $query.isError || $query.isPending || $setM.isPending) return;
+    if (!initialized || query.isError || query.isPending || setM.isPending) return;
     const sent = draft;
     const onSuccess = () => { saved = sent; };
     if (selection === "latest") {
-      $setM.mutate("latest", { onSuccess });
+      setM.mutate("latest", { onSuccess });
     } else {
       const v = exactVersion.trim();
       if (!v) {
         toast.error(`Enter a version like ${cfg.example}`);
         return;
       }
-      $setM.mutate(v, { onSuccess });
+      setM.mutate(v, { onSuccess });
     }
   }
 
   const status = $derived.by(() => {
-    if ($setM.isPending) return "saving" as const;
-    if ($setM.isError) return "error" as const;
-    if ($setM.isSuccess && !dirty) return "saved" as const;
+    if (setM.isPending) return "saving" as const;
+    if (setM.isError) return "error" as const;
+    if (setM.isSuccess && !dirty) return "saved" as const;
     return "idle" as const;
   });
 
@@ -109,25 +109,25 @@
   description="Pin the fleet to the latest {cfg.release} release or a specific semantic version."
   {status}
   savedAt={dirty ? null : lastSavedAt}
-  error={$setM.error?.message}
+  error={setM.error?.message}
   {headingLevel}
 >
   {#snippet headerAction()}
     <Button
       variant="outline"
       size="sm"
-      onclick={() => $checkM.mutate()}
-      disabled={$checkM.isPending}
+      onclick={() => checkM.mutate()}
+      disabled={checkM.isPending}
     >
-      <RefreshCw class="mr-1.5 h-3.5 w-3.5 {$checkM.isPending ? 'animate-spin' : ''}" />
+      <RefreshCw class="mr-1.5 h-3.5 w-3.5 {checkM.isPending ? 'animate-spin' : ''}" />
       Check for updates
     </Button>
   {/snippet}
 
-  {#if $query.isPending}<p role="status">Loading current {cfg.label} version selection…</p>{/if}
-  {#if $query.isError}<p role="alert" class="text-body-sm text-destructive">Could not load {cfg.label} version selection: {$query.error.message}</p><Button variant="outline" size="sm" onclick={() => $query.refetch()}>Retry version selection</Button>{/if}
+  {#if query.isPending}<p role="status">Loading current {cfg.label} version selection…</p>{/if}
+  {#if query.isError}<p role="alert" class="text-body-sm text-destructive">Could not load {cfg.label} version selection: {query.error.message}</p><Button variant="outline" size="sm" onclick={() => query.refetch()}>Retry version selection</Button>{/if}
   {#if dirty}<p role="status" class="text-body-sm text-muted-foreground">Unsaved changes</p>{/if}
-  <fieldset disabled={!initialized || $query.isError || $query.isPending || $setM.isPending} class="grid gap-3 sm:grid-cols-2">
+  <fieldset disabled={!initialized || query.isError || query.isPending || setM.isPending} class="grid gap-3 sm:grid-cols-2">
     <div class="grid gap-1.5">
       <Label for="{idPrefix}-selection">Selection</Label>
       <Select.Root
@@ -182,6 +182,6 @@
   </dl>
 
   <div>
-    <Button size="sm" onclick={save} disabled={!initialized || $query.isError || $query.isPending || $setM.isPending}>{$setM.isPending ? "Saving…" : `Save ${cfg.label} version`}</Button>
+    <Button size="sm" onclick={save} disabled={!initialized || query.isError || query.isPending || setM.isPending}>{setM.isPending ? "Saving…" : `Save ${cfg.label} version`}</Button>
   </div>
 </SectionCard>

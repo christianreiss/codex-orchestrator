@@ -38,10 +38,10 @@
   // Hidden by default so a finished project stops competing with live work.
   const showArchived = $derived(filterState.values.archived === "1");
 
-  const stateQuery = createQuery({ queryKey: projectKeys.state, queryFn: fetchProjectsState });
-  const listQuery = createQuery({ queryKey: projectKeys.list, queryFn: fetchProjects });
+  const stateQuery = createQuery(() => ({ queryKey: projectKeys.state, queryFn: fetchProjectsState }));
+  const listQuery = createQuery(() => ({ queryKey: projectKeys.list, queryFn: fetchProjects }));
 
-  const stateMutation = createMutation({
+  const stateMutation = createMutation(() => ({
     mutationFn: (enabled: boolean) => updateProjectsState(enabled),
     onMutate: async (enabled) => {
       await qc.cancelQueries({ queryKey: projectKeys.state });
@@ -55,9 +55,9 @@
     },
     onSuccess: () => { toast.success("Module state updated"); void qc.invalidateQueries({ queryKey: projectKeys.list }); },
     onSettled: () => void qc.invalidateQueries({ queryKey: projectKeys.state }),
-  });
+  }));
 
-  const deleteMutation = createMutation({
+  const deleteMutation = createMutation(() => ({
     mutationFn: (project: ProjectSummary) => deleteProject(project.slug),
     onSuccess: (_data, project) => {
       toast.success(`Deleted project ${project.slug}`);
@@ -67,10 +67,10 @@
       void qc.removeQueries({ queryKey: projectKeys.detail(project.slug) });
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not delete project"),
-  });
+  }));
 
-  const enabled = $derived(($stateQuery.data?.enabled ?? false) === true);
-  const projects = $derived($listQuery.data?.projects ?? []);
+  const enabled = $derived((stateQuery.data?.enabled ?? false) === true);
+  const projects = $derived(listQuery.data?.projects ?? []);
   const archivedCount = $derived(projects.filter((p) => p.archived_at).length);
   const rows = $derived(visibleProjects(projects, { query: search, showArchived, sort }));
   const deleteTitle = $derived(projectToDelete?.title || projectToDelete?.slug || "this project");
@@ -87,7 +87,7 @@
   $effect(() => {
     const requested = page.url.searchParams.get("dialog") === "new";
     if (!requested) { handledDisabledRequest = false; return; }
-    if ($stateQuery.isLoading || $stateQuery.isError || !$stateQuery.data) return;
+    if (stateQuery.isLoading || stateQuery.isError || !stateQuery.data) return;
     if (enabled) { dialogOpen = true; return; }
     if (!handledDisabledRequest) {
       handledDisabledRequest = true;
@@ -103,18 +103,18 @@
   toggle={{
     label: "Enable project coordination",
     checked: enabled,
-    disabled: !$stateQuery.data || $stateQuery.isError || $stateQuery.isLoading || $stateMutation.isPending,
-    onChange: (next) => $stateMutation.mutate(next),
+    disabled: !stateQuery.data || stateQuery.isError || stateQuery.isLoading || stateMutation.isPending,
+    onChange: (next) => stateMutation.mutate(next),
   }}
 >
   {#snippet actions()}
     <Button variant="outline" href={`${base}/project-changelog`}><ScrollText class="h-4 w-4" /> Changelog</Button>
     <Button variant="outline" size="icon" aria-label="Project settings" onclick={() => (settingsOpen = true)}><Settings class="h-4 w-4" /></Button>
-    <Button onclick={() => (dialogOpen = true)} disabled={!enabled || $stateQuery.isError || !$stateQuery.data}><Plus class="h-4 w-4" /> New project</Button>
+    <Button onclick={() => (dialogOpen = true)} disabled={!enabled || stateQuery.isError || !stateQuery.data}><Plus class="h-4 w-4" /> New project</Button>
   {/snippet}
 
-  {#if $stateQuery.isError}<p role="alert" class="text-body-sm text-destructive">Project coordination state unavailable: {$stateQuery.error.message}. Existing list data may be stale.</p><Button variant="outline" size="sm" onclick={() => $stateQuery.refetch()}>Retry coordination state</Button>{/if}
-  {#if $stateMutation.isError}<p role="alert" class="text-body-sm text-destructive">{$stateMutation.error.message}</p>{/if}
+  {#if stateQuery.isError}<p role="alert" class="text-body-sm text-destructive">Project coordination state unavailable: {stateQuery.error.message}. Existing list data may be stale.</p><Button variant="outline" size="sm" onclick={() => stateQuery.refetch()}>Retry coordination state</Button>{/if}
+  {#if stateMutation.isError}<p role="alert" class="text-body-sm text-destructive">{stateMutation.error.message}</p>{/if}
   <Toolbar bind:search={filterState.values.q} filtersActive={search.trim() !== ""} onClearFilters={() => { filterState.values.q = ""; }} searchPlaceholder="Search projects" count={`${rows.length} of ${projects.length} projects`}>
     {#snippet filters()}
       {#if archivedCount > 0}
@@ -131,10 +131,10 @@
 
   <div class:opacity-60={!enabled}>
     <DataTable
-      items={$listQuery.data ? rows : undefined}
-      loading={$listQuery.isLoading}
-      error={$listQuery.isError ? ($listQuery.error instanceof ApiError ? $listQuery.error : "Could not load projects") : null}
-      onRetry={() => void $listQuery.refetch()}
+      items={listQuery.data ? rows : undefined}
+      loading={listQuery.isLoading}
+      error={listQuery.isError ? (listQuery.error instanceof ApiError ? listQuery.error : "Could not load projects") : null}
+      onRetry={() => void listQuery.refetch()}
       key={(project) => project.slug}
       filtered={search.trim() !== "" || !showArchived && archivedCount > 0}
       onClearFilters={() => { filterState.values.q = ""; filterState.values.archived = "1"; }}
@@ -181,8 +181,8 @@
   description={`This permanently removes ${deleteTitle} and all of its notes, board cards, files, and reports.`}
   confirmLabel="Delete project"
   destructive
-  busy={$deleteMutation.isPending}
-  error={$deleteMutation.error?.message}
-  onClose={() => { if (!$deleteMutation.isPending && !confirmOpen) projectToDelete = null; }}
-  onConfirm={() => { if (projectToDelete) $deleteMutation.mutate(projectToDelete); }}
+  busy={deleteMutation.isPending}
+  error={deleteMutation.error?.message}
+  onClose={() => { if (!deleteMutation.isPending && !confirmOpen) projectToDelete = null; }}
+  onConfirm={() => { if (projectToDelete) deleteMutation.mutate(projectToDelete); }}
 />

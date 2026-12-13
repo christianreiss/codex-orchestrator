@@ -29,7 +29,7 @@
 
   const catalog = $derived(confirmed?.catalog ?? []);
   const selected = $derived(catalog.find((entry) => entry.model === model));
-  const disabled = $derived(saving || needsRefresh || $query.isPending || $query.isError || !confirmed);
+  const disabled = $derived(saving || needsRefresh || query.isPending || query.isError || !confirmed);
 
   function apply(value: ModelDefaultsValue) {
     confirmed = value;
@@ -39,8 +39,8 @@
   }
 
   $effect(() => {
-    const data = $query.data;
-    if (!saving && !needsRefresh && !$query.isError && data) {
+    const data = query.data;
+    if (!saving && !needsRefresh && !query.isError && data) {
       untrack(() => {
         // Query observers batch notifications. Ignore a previous snapshot still
         // in the store after a write has already replaced the cached value.
@@ -53,7 +53,7 @@
 
   async function refresh() {
     needsRefresh = true;
-    const result = await $query.refetch();
+    const result = await query.refetch();
     if (result.isSuccess) {
       apply(result.data);
       needsRefresh = false;
@@ -79,7 +79,7 @@
     try {
       // A read begun before this write must never put the old selection back.
       await client.cancelQueries({ queryKey });
-      const value = await $mutation.mutateAsync(update);
+      const value = await mutation.mutateAsync(update);
       // The shared mutation invalidates on settlement. Replace that overlapping
       // read with the authoritative write response.
       await client.cancelQueries({ queryKey });
@@ -112,7 +112,7 @@
 
 <!-- Named region (the engine's Section heading is the visible title); radios auto-save. -->
 <section bind:this={card} aria-label={label} class="min-w-0">
-  {#if $query.isPending}
+  {#if query.isPending}
     <p class="py-4 text-body-sm text-muted-foreground" role="status">Loading {label} defaults…</p>
   {:else}
    <div class="flex flex-wrap items-start gap-x-8 gap-y-4">
@@ -174,7 +174,7 @@
   {/if}
 
   <div class="mt-3 min-h-5 text-caption text-muted-foreground" role="status" aria-live="polite">
-    {#if saving}Saving…{:else if needsRefresh && $query.isFetching}Refreshing saved settings…{:else if saved}Saved{:else}Selections save automatically.{/if}
+    {#if saving}Saving…{:else if needsRefresh && query.isFetching}Refreshing saved settings…{:else if saved}Saved{:else}Selections save automatically.{/if}
   </div>
   {#if confirmed?.stored_model}
     <p class="text-caption text-muted-foreground">Saved model {confirmed.stored_model} → {confirmed.model} under the current models policy.</p>
@@ -182,10 +182,10 @@
   {#if saveError}
     <p class="mt-2 text-body-sm text-destructive" role="alert">Could not save: {saveError}</p>
   {/if}
-  {#if $query.isError}
+  {#if query.isError}
     <div class="mt-2 space-y-2 text-body-sm text-destructive" role="alert">
-      <p>Could not load the latest {label} defaults: {$query.error.message}</p>
-      <Button variant="outline" size="sm" onclick={refresh} disabled={$query.isFetching || saving}>Retry {label} defaults</Button>
+      <p>Could not load the latest {label} defaults: {query.error.message}</p>
+      <Button variant="outline" size="sm" onclick={refresh} disabled={query.isFetching || saving}>Retry {label} defaults</Button>
     </div>
   {/if}
 </section>

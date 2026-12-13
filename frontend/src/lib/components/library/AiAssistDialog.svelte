@@ -36,7 +36,7 @@
   function request(text: string): Request { assistError = null; return { generation: ++requestGeneration, snapshot: skillSnapshot(), skill: { ...skill }, text: text.trim() }; }
   function isCurrent(request: Request) { return open && request.generation === requestGeneration && request.snapshot === skillSnapshot(); }
 
-  const draft = createMutation({
+  const draft = createMutation(() => ({
     mutationFn: (request: Request) => skillsApi.generate({ prompt: request.text, slug_hint: request.skill.slug }),
     onSuccess: (result, request) => {
       if (!isCurrent(request)) return;
@@ -45,9 +45,9 @@
       close();
     },
     onError: (err: unknown, request) => { if (isCurrent(request)) assistError = err instanceof ApiError ? err.message : "Failed to generate manifest"; },
-  });
+  }));
 
-  const ask = createMutation({
+  const ask = createMutation(() => ({
     mutationFn: (request: Request) =>
       skillsApi.assist({
         mode: "edit",
@@ -59,7 +59,7 @@
       reply = result.assistant_message?.content ?? result.manifest ?? "(no reply)";
     },
     onError: (err: unknown, request) => { if (isCurrent(request)) assistError = err instanceof ApiError ? err.message : "Failed to fetch assistant reply"; },
-  });
+  }));
 
   function close() {
     requestGeneration++;
@@ -69,8 +69,8 @@
   }
 
   function applyManifest() {
-    const manifest = $ask.data?.manifest;
-    if (!$ask.variables || !isCurrent($ask.variables)) { assistError = "The skill changed since this reply. Ask again before replacing the current draft."; return; }
+    const manifest = ask.data?.manifest;
+    if (!ask.variables || !isCurrent(ask.variables)) { assistError = "The skill changed since this reply. Ask again before replacing the current draft."; return; }
     if (!manifest) return void toast.error("Assistant did not return a manifest");
     onApplyManifest(manifest);
     toast.success("Manifest replaced from assistant");
@@ -99,7 +99,7 @@
         <button
           type="button"
           aria-pressed={mode === option.id}
-          disabled={$draft.isPending || $ask.isPending}
+          disabled={draft.isPending || ask.isPending}
           onclick={() => (mode = option.id)}
           class={cn(
             "h-8 rounded-md px-3 text-body-sm transition-colors",
@@ -113,24 +113,24 @@
 
     {#if assistError}<p role="alert" class="text-body-sm text-destructive">{assistError}</p>{/if}
     {#if mode === "draft"}
-      <Textarea class="min-h-36" aria-label="Skill description for the draft" placeholder="e.g. coordinate multi-step refactors on PHP repositories…" bind:value={prompt} disabled={$draft.isPending || $ask.isPending} />
+      <Textarea class="min-h-36" aria-label="Skill description for the draft" placeholder="e.g. coordinate multi-step refactors on PHP repositories…" bind:value={prompt} disabled={draft.isPending || ask.isPending} />
       <Dialog.Footer>
         <Button variant="outline" onclick={close}>Cancel</Button>
-        <Button disabled={$draft.isPending || !prompt.trim()} onclick={() => $draft.mutate(request(prompt))}>
-          {$draft.isPending ? "Generating…" : "Generate manifest"}
+        <Button disabled={draft.isPending || !prompt.trim()} onclick={() => draft.mutate(request(prompt))}>
+          {draft.isPending ? "Generating…" : "Generate manifest"}
         </Button>
       </Dialog.Footer>
     {:else}
       <div class="space-y-3">
-        <Textarea rows={3} aria-label="Question about the skill" placeholder="e.g. tighten the When-to-use section…" bind:value={question} disabled={$draft.isPending || $ask.isPending} />
-        <Button size="sm" disabled={$ask.isPending || !question.trim()} onclick={() => $ask.mutate(request(question))}>
-          {$ask.isPending ? "Thinking…" : "Ask"}
+        <Textarea rows={3} aria-label="Question about the skill" placeholder="e.g. tighten the When-to-use section…" bind:value={question} disabled={draft.isPending || ask.isPending} />
+        <Button size="sm" disabled={ask.isPending || !question.trim()} onclick={() => ask.mutate(request(question))}>
+          {ask.isPending ? "Thinking…" : "Ask"}
         </Button>
         {#if reply}
           <div class="rounded-md border bg-muted/50 p-3">
             <h4 class="section-label mb-2">Assistant reply</h4>
             <pre class="max-h-[40vh] overflow-y-auto whitespace-pre-wrap font-mono text-body-sm">{reply}</pre>
-            {#if $ask.data?.manifest}
+            {#if ask.data?.manifest}
               <div class="mt-2 flex justify-end">
                 <Button size="sm" variant="outline" onclick={applyManifest}>Apply manifest</Button>
               </div>
