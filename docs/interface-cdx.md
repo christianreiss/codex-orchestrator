@@ -329,13 +329,13 @@ so `resume -i a.png UUID` and `exec -i a.png resume UUID` still read `UUID` (and
 also covers `queue --thread/--message`, `migrate-rollouts --thread`, and the
 value options of the utility and refused commands (`sandbox`, `mcp add|login`,
 `app-server`, `exec-server`, `cloud`, `plugin add`; `cloud` only exists
-natively before 0.175); a unit test pins it to the complete 74-scope 0.174.0
-public help snapshot (`testdata/codex-0.174-value-options.json`), which includes
+natively before 0.175); a unit test pins it to the complete 67-scope 0.177.4
+public help snapshot (`testdata/codex-0.177-value-options.json`), which includes
 `exec-server --chatgpt-account-id`, `exec-server forward --connect`,
 `exec-server [forward] --tcp-upstream-proxy <HOST:PORT>`, `app-server proxy --sock`,
 generator `--out`/`--prettier`, marketplace `--ref`/`--sparse`, the exec-scope
 `--remote`/`--remote-auth-token-env` pair and `--env <ENV_ID>` on the root,
-`resume`, `fork` and `agents` scopes. Native
+`resume`, `fork`, `agents` and (as of 0.177.4) `exec`, `exec resume|fork|review` scopes. Native
 `--trust` stays a boolean; the wrapper never inserts it automatically. An opt-in
 `NATIVE_CODEX_ORACLE` test compares it with a live binary. Readers do not interpret those utility commands' semantics; the
 table only keeps their values (including command- or flag-shaped ones) opaque.

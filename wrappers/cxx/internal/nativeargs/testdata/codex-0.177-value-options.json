@@ -1,7 +1,7 @@
 {
-  "version": "0.174.0",
-  "source_commit": "2d42293d1d32079068f1e4ed8aa70fdbf146ec01",
-  "binary_sha256": "3ad531ae35b6619a9a6545d8d337aefb6efe9a63c7595da813a2c1e837944c1f",
+  "version": "0.177.4",
+  "source_commit": "14cc20e95e9a22439fdd9a5ae1a52a6b3269263e",
+  "binary_sha256": "3a06dba71debee8e224a2456767df20081b94478eae5341af05a8ba5f132885f",
   "commands": {
     "": [
       "-c, --config <key=value>",
@@ -32,6 +32,7 @@
       "-c, --config <key=value>",
       "--enable <FEATURE>",
       "--disable <FEATURE>",
+      "--env <ENV_ID>",
       "--remote <ADDR>",
       "--remote-auth-token-env <ENV_VAR>",
       "-i, --image <FILE>...",
@@ -122,11 +123,6 @@
       "-C, --cd <DIR>"
     ],
     "debug": [
-      "-c, --config <key=value>",
-      "--enable <FEATURE>",
-      "--disable <FEATURE>"
-    ],
-    "apply": [
       "-c, --config <key=value>",
       "--enable <FEATURE>",
       "--disable <FEATURE>"
@@ -229,11 +225,6 @@
       "--add-dir <DIR>",
       "-a, --ask-for-approval <APPROVAL_POLICY>"
     ],
-    "cloud": [
-      "-c, --config <key=value>",
-      "--enable <FEATURE>",
-      "--disable <FEATURE>"
-    ],
     "exec-server": [
       "-c, --config <key=value>",
       "--enable <FEATURE>",
@@ -268,6 +259,7 @@
       "--enable <FEATURE>",
       "--disable <FEATURE>",
       "-i, --image <FILE>",
+      "--env <ENV_ID>",
       "--remote <ADDR>",
       "--remote-auth-token-env <ENV_VAR>",
       "-m, --model <MODEL>",
@@ -281,6 +273,7 @@
       "-i, --image <FILE>",
       "--enable <FEATURE>",
       "--disable <FEATURE>",
+      "--env <ENV_ID>",
       "--remote <ADDR>",
       "--remote-auth-token-env <ENV_VAR>",
       "-m, --model <MODEL>",
@@ -295,8 +288,9 @@
       "--enable <FEATURE>",
       "--commit <SHA>",
       "--disable <FEATURE>",
-      "--remote <ADDR>",
       "--title <TITLE>",
+      "--env <ENV_ID>",
+      "--remote <ADDR>",
       "--remote-auth-token-env <ENV_VAR>",
       "-m, --model <MODEL>",
       "--thread-source <SOURCE>",
@@ -428,39 +422,6 @@
     "debug prompt-input": [
       "-c, --config <key=value>",
       "-i, --image <FILE>...",
-      "--enable <FEATURE>",
-      "--disable <FEATURE>"
-    ],
-    "cloud exec": [
-      "-c, --config <key=value>",
-      "--env <ENV_ID>",
-      "--attempts <ATTEMPTS>",
-      "--enable <FEATURE>",
-      "--branch <BRANCH>",
-      "--disable <FEATURE>"
-    ],
-    "cloud status": [
-      "-c, --config <key=value>",
-      "--enable <FEATURE>",
-      "--disable <FEATURE>"
-    ],
-    "cloud list": [
-      "-c, --config <key=value>",
-      "--env <ENV_ID>",
-      "--enable <FEATURE>",
-      "--limit <N>",
-      "--cursor <CURSOR>",
-      "--disable <FEATURE>"
-    ],
-    "cloud apply": [
-      "--attempt <N>",
-      "-c, --config <key=value>",
-      "--enable <FEATURE>",
-      "--disable <FEATURE>"
-    ],
-    "cloud diff": [
-      "--attempt <N>",
-      "-c, --config <key=value>",
       "--enable <FEATURE>",
       "--disable <FEATURE>"
     ],
