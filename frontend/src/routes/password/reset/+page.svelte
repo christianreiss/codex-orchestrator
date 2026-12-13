@@ -3,7 +3,8 @@
   import { base } from "$app/paths";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
-  import { AuthShell } from "$lib/components/page";
+  // Not from the page barrel, which would add every page component to the sign-in download.
+  import AuthShell from "$lib/components/page/AuthShell.svelte";
   import { FormField } from "$lib/components/ui/form-field";
   import { Alert, AlertDescription } from "$lib/components/ui/alert";
   import { ApiError } from "$lib/api/client";

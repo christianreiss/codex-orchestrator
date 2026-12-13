@@ -1,7 +1,9 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { base } from "$app/paths";
-  import { PageShell, StateBlock } from "$lib/components/page";
+  // Not from the page barrel: the error page loads with the sign-in screens.
+  import PageShell from "$lib/components/page/PageShell.svelte";
+  import StateBlock from "$lib/components/page/StateBlock.svelte";
   import { Button } from "$lib/components/ui/button";
   const missing = $derived(page.status === 404);
   let retrying = false;
