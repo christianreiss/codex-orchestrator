@@ -205,6 +205,15 @@ describe('checkArguments: observe and enforce', () => {
     expect(check.refusal).toMatch(/^'field/);
   });
 
+  it('reports a field pattern without array indexes or caller-chosen keys', () => {
+    const tags = object({ tags: { type: 'array', items: { type: 'string' } } });
+    expect(checkArguments(tags, { tags: ['a', 5] }).observed).toMatchObject({ path: 'tags[1]', field: 'tags[]' });
+    const files = object({ files: object({}, { additionalProperties: { type: 'string' } }) });
+    expect(checkArguments(files, { files: { 'secret/path.txt': 1 } }).observed).toMatchObject({ path: 'files.secret/path.txt', field: 'files.*' });
+    const nested = object({ items: { type: 'array', items: object({ name: { type: 'string' } }) } });
+    expect(checkArguments(nested, { items: [{ name: 'x' }, { name: 2 }] }).observed).toMatchObject({ path: 'items[1].name', field: 'items[].name' });
+  });
+
   it('observe mode reports nothing for valid arguments', () => {
     expect(checkArguments(required({ type: 'integer' }), { field: 5 })).toEqual({ refusal: null, observed: null });
   });
@@ -388,6 +397,15 @@ describe('McpToolsRegistry.dispatch', () => {
     expect(log.warn.mock.calls.map(([fields]) => fields)).toEqual([
       { tool: 'memory_search', field: 'limit', keyword: 'type', valueType: 'string' },
       { tool: 'memory_search', field: 'tags', keyword: 'type', valueType: 'string' },
+    ]);
+  });
+
+  it('logs an array item once whatever its index', async () => {
+    const { log, registry } = setup();
+    await registry.dispatch('memory_search', { query: 'q', tags: ['a', 5] }, HOST);
+    await registry.dispatch('memory_search', { query: 'q', tags: ['a', 'b', 6] }, HOST);
+    expect(log.warn.mock.calls.map(([fields]) => fields)).toEqual([
+      { tool: 'memory_search', field: 'tags[]', keyword: 'type', valueType: 'integer' },
     ]);
   });
 

@@ -233,11 +233,11 @@ export class McpToolsRegistry {
 
   /** Log a violation the schema check only observed, once per tool, field and keyword. Never the value. */
   private observe(tool: string, violation: SchemaViolation): void {
-    const key = [tool, violation.path, violation.keyword].join('\u0000');
+    const key = [tool, violation.field, violation.keyword].join('\u0000');
     if (observedViolations.has(key)) return;
     observedViolations.add(key);
     this.schemaCheck.log?.warn(
-      { tool, field: violation.path, keyword: violation.keyword, valueType: violation.valueType },
+      { tool, field: violation.field, keyword: violation.keyword, valueType: violation.valueType },
       'MCP arguments miss the advertised schema; accepted because MCP_SCHEMA_ENFORCE is off',
     );
   }
