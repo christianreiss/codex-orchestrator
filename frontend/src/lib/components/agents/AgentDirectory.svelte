@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Engine } from "../../constants/engines";
   /**
    * The Agents list (PLAN §1.1): Current shows Needs you, Working and Ready;
    * Recent shows offline and ended conversations and inactive rooms. Sleeping
@@ -53,7 +54,7 @@
     list: ListFilter;
     onlist: (value: ListFilter) => void;
     search: string;
-    engine: "all" | "codex" | "claude" | "grok" | "kimi";
+    engine: "all" | Engine;
     now: number;
     selectedId: string | null;
     selectedRoom: string | null;

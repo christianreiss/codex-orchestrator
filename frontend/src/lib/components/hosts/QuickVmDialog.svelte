@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Engine } from "../../constants/engines";
   import { formatDateTime } from "$lib/utils/format";
   import * as Dialog from "$lib/components/ui/dialog";
   import { Button } from "$lib/components/ui/button";
@@ -31,9 +32,9 @@
       : $fleet.enabled.map((engine) => engineLabel(engine)).join(" + "),
   );
   let result = $state<HostRegisterResponse | null>(null);
-  let pending = $state<"codex" | "claude" | "grok" | "kimi" | "all" | null>(null);
+  let pending = $state<Engine | "all" | null>(null);
 
-  async function spin(engines: ("codex" | "claude" | "grok" | "kimi")[], key: "codex" | "claude" | "grok" | "kimi" | "all"): Promise<void> {
+  async function spin(engines: (Engine)[], key: Engine | "all"): Promise<void> {
     pending = key;
     try {
       const data = await $mutation.mutateAsync({ engines });

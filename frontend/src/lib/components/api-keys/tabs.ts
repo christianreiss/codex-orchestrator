@@ -7,6 +7,7 @@
  *
  * Import-free so `node --test` loads it.
  */
+import type { Engine } from "../../constants/engines";
 export const PROVIDER_TABS = ["openai", "anthropic", "xai", "moonshot"] as const;
 export type ProviderTab = (typeof PROVIDER_TABS)[number];
 
@@ -26,7 +27,7 @@ export const API_KEYS_TAB_LABEL: Record<ApiKeysTab, string> = {
 };
 
 /** The fleet engine a provider tab belongs to; a switched-off engine hides its tab (INT-1). */
-export const PROVIDER_TAB_ENGINE: Record<ProviderTab, "codex" | "claude" | "grok" | "kimi"> = {
+export const PROVIDER_TAB_ENGINE: Record<ProviderTab, Engine> = {
   openai: "codex",
   anthropic: "claude",
   xai: "grok",

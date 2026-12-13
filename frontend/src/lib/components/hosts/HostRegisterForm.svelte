@@ -1,6 +1,7 @@
 <script lang="ts" module>
+  import type { Engine } from "../../constants/engines";
   export type HostOption = "trusted" | "curl_insecure" | "temporary" | "vip" | "daemon";
-  export type HostFormEngine = "codex" | "claude" | "grok" | "kimi";
+  export type HostFormEngine = Engine;
 
   /**
    * Each chip maps to exactly one register flag; none implies another.

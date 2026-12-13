@@ -3,6 +3,7 @@
  *
  * Backs the AGENTS.md editor with version history + serve mode.
  */
+import type { Engine } from "../constants/engines";
 import { api } from "./client";
 import type {
   AgentPolicyComposition,
@@ -21,7 +22,7 @@ export const agentsApi = {
   getVersion(id: number): Promise<AgentsVersion> {
     return api.get<AgentsVersion>(`/admin/agents/versions/${id}`);
   },
-  render(hostId: number, engine: "codex" | "claude" | "grok" | "kimi" = "codex"): Promise<AgentsRenderedDocument> {
+  render(hostId: number, engine: Engine = "codex"): Promise<AgentsRenderedDocument> {
     return api.get<AgentsRenderedDocument>(
       `/admin/agents/render?host_id=${encodeURIComponent(String(hostId))}&engine=${encodeURIComponent(engine)}`,
     );
@@ -37,7 +38,7 @@ export const agentsApi = {
   renderDraft(
     hostId: number,
     draft: { composition: AgentPolicyComposition } | { content: string },
-    engine: "codex" | "claude" | "grok" | "kimi" = "codex",
+    engine: Engine = "codex",
     securityLevels?: Record<string, number>,
     responseVerbosity?: number,
   ): Promise<AgentsRenderedDocument> {

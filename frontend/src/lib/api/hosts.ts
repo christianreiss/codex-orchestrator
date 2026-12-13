@@ -7,6 +7,7 @@
  * detail toggles flip instantly in the UI and roll back if the request
  * fails (using svelte-query's onMutate / onError / onSettled).
  */
+import type { Engine } from "../constants/engines";
 import {
   createQuery,
   createMutation,
@@ -370,7 +371,7 @@ export function createModelOverrideMutation(qc: QueryClient) {
     ApiError,
     {
       id: number | string;
-      engine?: "codex" | "claude" | "grok" | "kimi";
+      engine?: Engine;
       model?: string | null;
       reasoning_effort?: string | null;
     }

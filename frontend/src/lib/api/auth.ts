@@ -11,6 +11,7 @@
  *    native credentials JSON, or a genuine Anthropic API key) so the fleet can
  *    repair drifted hosts directly.
  */
+import type { Engine } from "../constants/engines";
 import {
   createMutation,
   type QueryClient,
@@ -18,7 +19,7 @@ import {
 import { api, ApiError } from "./client";
 import { hostsKeys } from "./hosts";
 
-export type AuthEngine = "codex" | "claude" | "grok" | "kimi";
+export type AuthEngine = Engine;
 
 export interface SeedCommandResponse {
   status?: string;

@@ -4,6 +4,7 @@
  * views. Must be constructed during component initialisation (it owns queries
  * and effects).
  */
+import type { Engine } from "../../constants/engines";
 import { onMount, untrack } from "svelte";
 import { fromStore, get } from "svelte/store";
 import { authStore } from "$lib/stores/auth";
@@ -14,7 +15,7 @@ import { emptyGhostState, filterGraph, graphModel, summarize, trackGhosts, type 
 import type TopologyGraph from "./TopologyGraph.svelte";
 
 export type AgentsViewName = "live" | "graph";
-type Engine = "all" | "codex" | "claude" | "grok" | "kimi";
+type EngineFilter = "all" | Engine;
 
 const PREFS_KEY = "topology-view-v1";
 
@@ -25,7 +26,7 @@ class AgentsView {
 
   // One shared filter row.
   search = $state("");
-  engine = $state<Engine>("all");
+  engine = $state<EngineFilter>("all");
   // Graph view.
   grouping = $state<'project' | 'connection'>('connection');
   layout = $state<"radial" | "list">("radial");

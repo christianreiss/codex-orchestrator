@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Engine } from "../../../constants/engines";
   /** Advanced: per-host exceptions (model / version / agents document overrides). Blank inherits the fleet default. */
   import { useQueryClient } from "@tanstack/svelte-query";
   import { Button } from "$lib/components/ui/button";
@@ -67,7 +68,7 @@
   const claudeBlocked = $derived(blockedModelsNote(filterModelOptions(claudeModels, $claudePolicy.data), "Claude Code"));
   let agentsOpen = $state(false);
 
-  const model = (engine: "codex" | "claude" | "grok" | "kimi") => (value: string | null) => runQuiet($modelOverride.mutateAsync({ id, engine, model: value }));
+  const model = (engine: Engine) => (value: string | null) => runQuiet($modelOverride.mutateAsync({ id, engine, model: value }));
   const effort = (engine: "codex" | "grok" | "kimi") => (value: string | null) => runQuiet($modelOverride.mutateAsync({ id, engine, reasoning_effort: value }));
 </script>
 

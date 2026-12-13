@@ -2,9 +2,10 @@
  * The Agents list's search and the snapshot clock (from the retired
  * portal/clients.ts). Pure, so `node --test` can load it.
  */
+import type { Engine } from "../constants/engines";
 import type { AgentSessionRow, AgentSessionsResponse } from "../api/agentSessions";
 
-export type EngineFilter = "all" | "codex" | "claude" | "grok" | "kimi";
+export type EngineFilter = "all" | Engine;
 
 /** Age server timestamps using the server snapshot clock, then elapsed browser time. */
 export function clientClock(snapshot: AgentSessionsResponse | undefined, updatedAt: number, now: number): number {

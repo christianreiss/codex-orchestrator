@@ -5,8 +5,9 @@
  * command word (for example a path such as "/admin/hosts is slow") is sent as
  * plain text.
  */
+import type { Engine } from "../../constants/engines";
 
-export type SlashEngine = "codex" | "claude" | "grok" | "kimi";
+export type SlashEngine = Engine;
 export type LocalCommand = "new" | "clear" | "model" | "wide" | "help";
 
 export interface SlashCommand {

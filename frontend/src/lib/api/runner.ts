@@ -13,6 +13,7 @@
  * No WebSocket events exist for runner state changes today, so the card
  * refreshes through the shared live-update stream.
  */
+import type { Engine } from "../constants/engines";
 import { api, ApiError } from "./client";
 import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
 
@@ -81,7 +82,7 @@ export interface RunnerStateResponse {
  */
 export interface RunnerRunResult {
   status: "ok" | "fail" | "unconfigured";
-  engine?: "codex" | "claude" | "grok" | "kimi";
+  engine?: Engine;
   verdict?: "verified" | "failed" | "unknown";
   applied?: boolean;
   probed?: boolean;

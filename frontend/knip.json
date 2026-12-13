@@ -5,6 +5,6 @@
     "src/app.html"
   ],
   "project": ["src/**/*.{ts,svelte}"],
-  "ignore": ["src/lib/components/ui/**"],
+  "ignore": ["src/lib/components/ui/**", "src/lib/api/wire-contracts.ts"],
   "ignoreExportsUsedInFile": true
 }
