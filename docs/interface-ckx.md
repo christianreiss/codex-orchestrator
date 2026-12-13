@@ -340,10 +340,10 @@ options with the initial prompt and session choice: `-S <id>` alone resumes
 the session and switches into its worktree.
 
 The checked-in help snapshot
-(`wrappers/cxx/internal/nativeargs/testdata/kimi-help.json`) records actual 2.9.1
+(`wrappers/cxx/internal/nativeargs/testdata/kimi-help.json`) records actual 2.10.0
 output (binary SHA-256
-`238682d3febac908feba6777c2fc393fdbba7d7df173c532d2acc8e4d6d87aee`, source
-commit `7216a4ce554d24dc36c6584ff3a763d11369764c`) plus separately labeled
+`065a41113b5d7f917e3a9d67314d0ba3620f79fcfd9b2ed29071293918083b14`, source
+commit `1597e9c3553f7e1cebbf534717275237f39da741`) plus separately labeled
 hidden option and command evidence (`hidden_source_options`,
 `hidden_source_commands`). The hidden `--socket`/`--managed-by` options of
 `web`/`server`/`rc` are deliberately not tabled: those commands are refused by
@@ -811,7 +811,7 @@ Claude projects `voice.enabled` while preserving other voice settings; it requir
 
 ## Native configuration maintenance
 
-The reviewed native baseline is Kimi Code 2.9.1, which the runner image pins.
+The reviewed native baseline is Kimi Code 2.10.0, which the runner image pins.
 The Engines editor validates user `config.toml` defaults against the
 source-tagged [Kimi Code configuration sections](https://github.com/MoonshotAI/kimi-code/tree/56145f849caa305d42acd09b67fb65d11146f887/packages/agent-core-v2/src)
 plus the 2.9.0 additions below (`[experimental]` tables, `[mcp] startup_wait_ms`,
@@ -828,7 +828,7 @@ The inventory covers default model/provider, permission/plan defaults, skill and
 agent paths, telemetry/session-title/survey flags, providers/models and model
 overrides, model catalog refresh, thinking, loop control, token counting,
 task/background, subagent/swarm timeouts, MCP timeouts, identity, tool selection,
-read/image limits, database/search/watch, workspace trust requirement,
+read/image limits, database base/watch, workspace trust requirement,
 experimental flags, the two built-in service configurations, permission rules,
 remote declarations and lifecycle hooks. Separate native `tui.toml`, projects
 registry/trust records, private authentication and remote-runtime provisioning
@@ -889,6 +889,13 @@ secondary tuning fields (`max_context_size`, `max_input_size`, `max_output_size`
 `task.max_running_tasks` / `background.max_running_tasks`, which have no
 replacement. Other engines, literal map names, sibling settings and stored TOML
 body/hash snapshots are preserved. New input cannot reintroduce removed keys.
+
+Kimi 2.10 removed global full-text search: new input refuses
+`database.global_search`, `database.search`, `database.search_sync_session_cap`
+and `database.search_sync_debounce_ms` (the CLI ignores them with a warning);
+`database.base` stays valid. The refusal is not gated on the host version, so
+hosts below 2.10 cannot be given these keys either. Stored values stay visible in
+the editor for correction and are never written to the rendered `config.toml`.
 Internal environment-bound `cron` controls and `thinking.forced_effort` are not
 persistent user settings; the latter uses `KIMI_MODEL_THINKING_EFFORT`, while
 `thinking.effort` remains the user default. The `[hosts."<name>"]` section
@@ -960,7 +967,7 @@ into it). Housekeeping works there, never in a private home.
 
 Default: enabled, 30 days inactivity, 5 GiB session files per engine/local user, with budget removal only after 7 days. The same protection rules as the other engines apply: native pins, incomplete metadata, fleet resume/wake/recovery bindings and the last session of a fleet address that can still be resumed are kept (`docs/interface-clx.md` → *Session housekeeping*).
 
-A session is a directory `sessions/<project>/<uuid>/`. Its `state.json` (or `session-meta/state.json`) must be version 2 and name the same id; `custom.parent_session_id` links a subagent session to its parent, which then share newest activity and protection, and `custom.pinned` is the native pin. A missing state file protects the session (`incomplete_native_metadata`); an unknown version, a mismatched id or an invalid parent stops the run (`unsupported Kimi session state`). Removal also drops the session's lines from `session_index.jsonl` (`sessionId`) and deletes the derived indexes `sessions/.index-cache` and `cache/query-store`, which Kimi rebuilds from `state.json` at its next start. Provider auth, config, `AGENTS.md`, skills and worktrees are not touched.
+A session is a directory `sessions/<project>/<uuid>/`. Its `state.json` (or `session-meta/state.json`) must be version 2 and name the same id; `custom.parent_session_id` links a subagent session to its parent, which then share newest activity and protection, and `custom.pinned` is the native pin. A missing state file protects the session (`incomplete_native_metadata`); an unknown version, a mismatched id or an invalid parent stops the run (`unsupported Kimi session state`). Removal also drops the session's lines from `session_index.jsonl` (`sessionId`) and deletes the derived indexes `sessions/.index-cache`, `cache/query-store` (Kimi up to 2.9) and `database/session-index-v5.sqlite` with its `-wal` and `-shm` files (Kimi 2.10), which Kimi rebuilds from `state.json` at its next start; other files in `database/` are left alone. Provider auth, config, `AGENTS.md`, skills and worktrees are not touched.
 
 Like Codex and Grok, and unlike Claude, Kimi is cleaned only while it is idle. A managed launch takes the shared `.cxx-housekeeping.lock` while it prepares and then holds the native lifetime lease `.ckx-sessions.lock` in the base home for its whole life (`kimi/runtime.go`); a run needs both exclusively and otherwise reports `active_launch_or_maintenance` or `active_native_runtime` with the holder (`held by pid N <cmd>`). A running `kimi` process of the same user also defers deletion (`native_process_active`), found in `/proc` on Linux and with `ps` on macOS and BSD. A dry run only reads and reports `native_process_active; deletion deferred`.
 

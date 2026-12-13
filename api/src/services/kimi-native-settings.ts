@@ -135,6 +135,8 @@ const schema = object({
 
 const removedSecondary = ['force', 'max_context_size', 'max_input_size', 'max_output_size', 'capabilities',
   'display_name', 'reasoning_key', 'adaptive_thinking', 'support_efforts', 'off_effort'] as const;
+/** Removed in Kimi 2.10 (global full-text search is gone); 2.10 ignores them with a warning. */
+export const removedKimiSearchKeys = ['global_search', 'search', 'search_sync_session_cap', 'search_sync_debounce_ms'] as const;
 const renames = { max_retries_per_step: 'max_attempts_per_step', max_steps_per_run: 'max_steps_per_turn' } as const;
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -142,7 +144,8 @@ function record(value: unknown): Record<string, unknown> | undefined {
 function reject(path: string, message: string): never {
   throw new ValidationError(`Kimi native_settings.${path}: ${message}`, { param: `settings.native_settings.${path}` });
 }
-export function normalizeKimiNativeSettings(value: unknown): Record<string, unknown> | undefined {
+/** `stored` reads keep the removed search keys visible for correction; new input refuses them. */
+export function normalizeKimiNativeSettings(value: unknown, stored = false): Record<string, unknown> | undefined {
   if (value === undefined || value === null) return undefined;
   const input = record(value);
   if (!input) throw new ValidationError('Kimi native_settings must be an object', { param: 'settings.native_settings' });
@@ -153,6 +156,8 @@ export function normalizeKimiNativeSettings(value: unknown): Record<string, unkn
     reject(`secondary_model.${key}`, key === 'force' ? 'removed; default_model already pins a single-model pool' : 'removed; configure tuning on the referenced models entry');
   for (const section of ['task', 'background']) if (Object.hasOwn(record(input[section]) ?? {}, 'max_running_tasks'))
     reject(`${section}.max_running_tasks`, 'removed in Kimi 2.6; no current replacement');
+  if (!stored) for (const key of removedKimiSearchKeys) if (Object.hasOwn(record(input.database) ?? {}, key))
+    reject(`database.${key}`, 'removed in Kimi 2.10; ignored with a warning because global search no longer exists');
   if (Object.hasOwn(input, 'cron')) reject('cron', 'internal environment-bound controls are not persistent user settings');
   if (Object.hasOwn(input, 'hosts')) reject('hosts', 'SSH hosts are consumed only by the Kimi web/desktop server bridge, which is outside the managed ckx lifecycle');
   if (Object.hasOwn(record(input.thinking) ?? {}, 'forced_effort')) reject('thinking.forced_effort', 'owned by KIMI_MODEL_THINKING_EFFORT; use thinking.effort for user defaults');

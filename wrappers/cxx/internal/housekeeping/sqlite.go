@@ -627,7 +627,7 @@ func cleanJSONIndexes(root, engine string, ids map[string]bool) error {
 		}
 		// These are derived indexes, rebuilt from state.json by native at startup.
 		// Remove them only under the native lifetime + housekeeping fences.
-		for _, rel := range []string{"sessions/.index-cache", "cache/query-store"} {
+		for _, rel := range []string{"sessions/.index-cache", "cache/query-store", "database/session-index-v5.sqlite", "database/session-index-v5.sqlite-wal", "database/session-index-v5.sqlite-shm"} {
 			path := filepath.Join(root, rel)
 			if _, err := os.Lstat(path); os.IsNotExist(err) {
 				continue

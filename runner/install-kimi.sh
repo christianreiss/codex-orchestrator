@@ -4,11 +4,11 @@
 # the file; it must agree with the pin and cannot change what is installed.
 set -eu
 arch=${1:-amd64}
-version=${KIMI_VERSION:-2.9.1}
+version=${KIMI_VERSION:-2.10.0}
 destination=${KIMI_INSTALL_PATH:-/usr/local/bin/kimi}
-# The pins belong to this exact version (runner/README.md, verified 2026-12-09);
+# The pins belong to this exact version (runner/README.md, verified 2026-12-13);
 # a different build arg must fail here with a reason, before any download.
-pinned_version=2.9.1
+pinned_version=2.10.0
 case "$arch" in
   amd64|x86_64) platform=linux-x64 ;;
   arm64|aarch64) platform=linux-arm64 ;;
@@ -21,8 +21,8 @@ if [ "$version" != "$pinned_version" ]; then
   echo "install-kimi.sh pins Kimi $pinned_version; update its SHA-256 pins for $version" >&2; exit 1
 fi
 case "$platform" in
-  linux-x64) pinned=238682d3febac908feba6777c2fc393fdbba7d7df173c532d2acc8e4d6d87aee ;;
-  linux-arm64) pinned=844819ccea479e5dfa4e96be4cba77c958fc94b109fa6bd40cd8838376567236 ;;
+  linux-x64) pinned=065a41113b5d7f917e3a9d67314d0ba3620f79fcfd9b2ed29071293918083b14 ;;
+  linux-arm64) pinned=e45cd5ef7ca02a773ca5314763520d1d55f02744cbb959f4e6322bf53f1aa8d9 ;;
 esac
 base="https://code.kimi.com/kimi-code/binaries/$version"
 work=$(mktemp -d)

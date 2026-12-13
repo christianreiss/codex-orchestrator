@@ -3,7 +3,7 @@
 The auth runner is a FastAPI sidecar (`auth-runner` in `docker-compose.yml`) that sanity-checks auth payloads, generates short skill/memory summaries, drafts new skill manifests, revises skill and project drafts from a conversation, and executes one-shot prompts by running `/usr/local/bin/codex` (or the selected Claude, Grok or Kimi CLI) in an isolated temp `$HOME`.
 
 The runner image pins Codex CLI 0.177.3, Claude Code 2.1.337, Grok Build 1.0.106
-and Kimi Code 2.9.1 (`runner/Dockerfile`), matching the fleet catalog. These image
+and Kimi Code 2.10.0 (`runner/Dockerfile`), matching the fleet catalog. These image
 pins do not change host minimum-version policy. The runner pins
 `-c approval_policy="never"` for Codex (see the probe step). A model the pinned CLI
 cannot serve fails even while `/health` and the gateway's `/v1/models` succeed, so
@@ -459,7 +459,7 @@ Both count against the memory limit. (Docker also leaves its default, unused
 
 ## Kimi execution isolation
 
-Kimi Code 2.9.1 is installed from its versioned binary manifest with SHA-256
+Kimi Code 2.10.0 is installed from its versioned binary manifest with SHA-256
 verification and exact version assertion for Linux amd64/arm64. The image
 requires `codex,claude,grok,kimi` and records `RUNNER_KIMI_VERSION` for readiness.
 Each request has a private `KIMI_CODE_HOME`, canonical `device_id`, provider/model
@@ -468,11 +468,11 @@ zero expiry fields). Canonical expiry must exceed timeout plus 300 seconds.
 Telemetry and auto-update are disabled. Native tools are removed through
 `--agent-file` with `tools: []`; `permission.rules` deny `*` alone does **not**
 block Bash in `-p` mode. `system` is written to private `SYSTEM.md` and an explicit agent profile with `tools: []`. Kimi rejects images, sampling controls, stop
-sequences and output caps. Its 2.9.1 stream-json supplies assistant/tool/meta
+sequences and output caps. Its 2.10.0 stream-json supplies assistant/tool/meta
 messages, no usage or stop reason: `usage_known: false`, `finish_reason: null`.
 Private homes are removed on success, error, timeout and cancellation.
 
-Kimi 2.9.1 rejects `-p` together with `--auto`; runner invocations never combine
+Kimi 2.10.0 rejects `-p` together with `--auto`; runner invocations never combine
 `-p` with `--auto` or `--yolo`. Print mode already uses Never Ask permissions.
 
 The API's OpenAI and Anthropic gateway adapters send `engine: "kimi"` to the
@@ -488,14 +488,14 @@ private CLI credential projection. No refresh token is sent to `/exec`.
 Kimi usage/finish metadata stays unknown: OpenAI uses null usage and finish
 reason; Anthropic uses required zero usage integers and a null stop reason.
 
-For non-default subscription environments (including `.ai`), native Kimi 2.9.1
+For non-default subscription environments (including `.ai`), native Kimi 2.10.0
 requires a scoped OAuth slot: `oauth/kimi-code-env-<digest>`, where `digest` is
 the first 16 hex characters of SHA-256 of compact JSON `{oauthHost,baseUrl}`
 in that order. The runner retains `credentials/kimi-code.json` and writes an
 identical access-only scoped alias; config references that slot and OAuth host.
 Neither file contains a spendable refresh token.
 
-The runner image pins Kimi 2.9.1. Its CDN manifest (SHA-256 `6326200748288a5107c4ef2a09e239511205ed0e6f270b81665b08bbbc459054`) lists the linux-x64 binary SHA-256 `238682d3febac908feba6777c2fc393fdbba7d7df173c532d2acc8e4d6d87aee` and linux-arm64 `844819ccea479e5dfa4e96be4cba77c958fc94b109fa6bd40cd8838376567236`. With the runner's argv (`-p`, `--output-format stream-json`, `-m`, `--agent-file` with `tools: []`) Kimi emits `system.version`, the assistant message and `session.resume_hint` and sends no tools; `-p` with `--auto` is rejected. This was checked against a mock provider, not a real account. Host discovery and global recovery minimums are separate policies.
+The runner image pins Kimi 2.10.0. Its CDN manifest (SHA-256 `26cae515a8c75d6c75635540e991bce6373721bd97d53f51b84dfb47c33ac7cd`) lists the linux-x64 binary SHA-256 `065a41113b5d7f917e3a9d67314d0ba3620f79fcfd9b2ed29071293918083b14` and linux-arm64 `e45cd5ef7ca02a773ca5314763520d1d55f02744cbb959f4e6322bf53f1aa8d9`. With the runner's argv (`-p`, `--output-format stream-json`, `-m`, `--agent-file` with `tools: []`) Kimi emits `system.version`, the assistant message and `session.resume_hint` and sends no tools; `-p` with `--auto` is rejected. This was checked against a mock provider, not a real account. Host discovery and global recovery minimums are separate policies.
 
 ## Auth-login sidecar
 

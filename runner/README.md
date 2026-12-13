@@ -6,7 +6,7 @@ All four engines are supported:
 
 - **Codex** path uses `/usr/local/bin/codex exec` with the installed Codex Rust CLI.
 - **Claude** path uses `/usr/local/bin/claude --print` with the installed `@anthropic-ai/claude-code` npm CLI.
-- **Kimi** path uses Kimi Code 2.9.1 stream-json in a private `KIMI_CODE_HOME`, with access-only credential projection and all native tools denied. The server alone owns refresh.
+- **Kimi** path uses Kimi Code 2.10.0 stream-json in a private `KIMI_CODE_HOME`, with access-only credential projection and all native tools denied. The server alone owns refresh.
 - **Grok** path uses the pinned official `grok` CLI with `--prompt-file` and JSON output in an isolated, access-only `GROK_HOME`; the server owns Grok refresh, so the runner never spends a refresh token.
 - Skill/memory/project endpoints accept an `engine: "codex" | "claude" | "grok" | "kimi"` field in the request body (defaults to `codex` for back-compat).
 - A dedicated `POST /verify-claude` endpoint validates Anthropic API keys against
@@ -34,7 +34,7 @@ docker build -t codex-auth-runner -f runner/Dockerfile runner
 
 The image bundles:
 
-- Kimi Code 2.9.1 from the official versioned binary manifest, with SHA-256 verification and a version assertion (`install-kimi.sh`, amd64/arm64).
+- Kimi Code 2.10.0 from the official versioned binary manifest, with SHA-256 verification and a version assertion (`install-kimi.sh`, amd64/arm64).
 - Grok Build 1.0.106 from the official `@xai-official/grok-linux-{x64,arm64}` native package, installed by `install-grok.mjs` using Node's built-in Brotli decoder.
 
 - The Codex CLI (default `rust-v0.177.3`, musl builds; see `CODEX_TAG` in `runner/Dockerfile`). The pin has to stay in step with the fleet's codex target so probes and gateway requests run the same model catalog as real hosts. Confirmed on 2026-10-15: 0.154.0 rejects `gpt-6.1-sol` with ChatGPT credentials; 0.162.1 completes the same prompt with the same refresh-stripped credentials. Confirmed on 2026-12-12: 0.175.0 and 0.177.0 reject `gpt-6.3-astra`; 0.177.1 and 0.177.3 answer it. Override via build args `CODEX_TAG`, `CODEX_VERSION`, `CODEX_ASSET_AMD64`, `CODEX_ASSET_ARM64`, `CODEX_SHA256_AMD64`, `CODEX_SHA256_ARM64`. Supported `TARGETARCH` values are `amd64` and `arm64`.
@@ -45,7 +45,7 @@ platform dependencies of `@xai-official/grok@1.0.106` on 2026-12-09 (both digest
 
 These are runner execution pins, separate from host minimum-version and private-install fallback policies. Verified 2026-12-12: Codex 0.177.3 (latest GitHub release, published 2026-12-11T23:26:08Z, tag commit `58a34cdec07973026e933ce8ee6d436df11d22b9`; the two musl release asset digests in `runner/Dockerfile` were verified by hashing the real downloads and match GitHub's published digests; 0.175.0 is the fallback pin if 0.177.3 has to be held back, but it cannot serve `gpt-6.3-astra`: amd64 `9ed2110b4f0a2792faa7ee5a6bec2c56c14204470affbdef0f03c4c184299c42`, arm64 `c0a23098ae235cb4336e04fe86a19dc0ffc81bcbcc07f7c1cc5e39dc88e11bad`); on 2026-12-09 Claude 2.1.337 is npm `latest` (published 2026-12-04; `next` is 2.1.340 and is not used; vendor `stable` is 2.1.332; main package integrity `sha512-JuH7xI6IzMtpOGblBFQMN9kAWw9WHT5HV8qkg2ITNAjV/57NdLyGASQAfm01lNDl5tnRcP1DHnB+m+sVmQ4GCw==`; the two native binary digests in `runner/Dockerfile` were verified by hashing the binaries of the real `claude-code-linux-x64` / `claude-code-linux-arm64` 2.1.337 packages); on 2026-12-09 Grok 1.0.106 is npm `latest` and the `x.ai/cli/stable` pointer (verified against `@xai-official/grok@1.0.106`; alpha 1.0.109 is not used). Local channel labels do not change the distributed version.
 
-Kimi 2.9.1 uses the verified versioned manifest and Linux binaries. Verified 2026-12-09: `code.kimi.com/kimi-code/latest` reports 2.9.1, whose CDN manifest (SHA-256 `6326200748288a5107c4ef2a09e239511205ed0e6f270b81665b08bbbc459054`) lists the linux-x64 binary SHA-256 `238682d3febac908feba6777c2fc393fdbba7d7df173c532d2acc8e4d6d87aee` and linux-arm64 `844819ccea479e5dfa4e96be4cba77c958fc94b109fa6bd40cd8838376567236` (`install-kimi.sh` pins both digests for 2.9.1, refuses a manifest whose checksum differs from the pin and any other version before downloading). With the runner's own argv shape against a mock provider, 2.9.0 produced the same stream-json event sequence as 2.8.1 and sent no tools; it was not proven against a real account. 2.9.1 (verified 2026-12-09) is three bug fixes on top of 2.9.0 with byte-identical help text for all 29 scopes; the argv shape was not re-run against a mock provider for it. Neither the vendor discovery endpoint nor global recovery minimums are changed by this image pin.
+Kimi 2.10.0 uses the verified versioned manifest and Linux binaries. Verified 2026-12-13: `code.kimi.com/kimi-code/latest` reports 2.10.0 (tag `@moonshot-ai/kimi-code@2.10.0`, commit `1597e9c3553f7e1cebbf534717275237f39da741`), whose CDN manifest (SHA-256 `26cae515a8c75d6c75635540e991bce6373721bd97d53f51b84dfb47c33ac7cd`) lists the linux-x64 binary SHA-256 `065a41113b5d7f917e3a9d67314d0ba3620f79fcfd9b2ed29071293918083b14` and linux-arm64 `e45cd5ef7ca02a773ca5314763520d1d55f02744cbb959f4e6322bf53f1aa8d9` (`install-kimi.sh` pins both digests for 2.10.0, refuses a manifest whose checksum differs from the pin and any other version before downloading; both digests were re-checked against the real downloads on 2026-12-13). The manifest now also lists a `zstd` object per platform, which the installer ignores. 2.10.0 removes global search from the CLI, moves its session index to `database/session-index-v5.sqlite` and keeps the help text of all 34 scopes byte-identical to 2.9.1. With the runner's own argv shape against a loopback provider, 2.10.0 emitted `system.version`, the assistant message and `session.resume_hint` as before; it was not proven against a real account. Neither the vendor discovery endpoint nor global recovery minimums are changed by this image pin.
 
 The image records what it installed in `RUNNER_CODEX_VERSION`, `RUNNER_CLAUDE_VERSION`, and `RUNNER_GROK_VERSION`, `RUNNER_KIMI_VERSION`, and names the engines it must have in `RUNNER_REQUIRED_ENGINES` (`codex,claude,grok,kimi`). `entrypoint.sh` and `app.py` both refuse to start when one of those is absent or has drifted, so a runner can never advertise an engine it cannot actually run.
 
@@ -148,8 +148,8 @@ Returns what the image actually carries, probed once at import:
     "kimi": {
       "available": true,
       "binary": "/usr/local/bin/kimi",
-      "version": "2.9.1",
-      "expected_version": "2.9.1",
+      "version": "2.10.0",
+      "expected_version": "2.10.0",
       "version_matches": true,
       "detail": "ready"
     }
@@ -688,13 +688,13 @@ request timeout plus 300 seconds. Only allowlisted locale/certificate environmen
 values survive; telemetry and updates are disabled. Homes are removed after
 success, failure, timeout or cancellation. `system` uses a private agent profile (and `SYSTEM.md`); the profile explicitly sets `tools: []`.
 The runner rejects images, sampling, stop sequences and output caps before launch.
-`stream-json` 2.9.1 exposes assistant text but no usage or stop reason; output
+`stream-json` 2.10.0 exposes assistant text but no usage or stop reason; output
 therefore carries `usage_known: false`, `finish_reason: null` and
 `native_stop_reason: null`. Tool-call output is rejected on this inference surface.
 
-Kimi 2.9.1 rejects `-p` together with `--auto`; the runner omits that flag because print mode already uses auto permissions.
+Kimi 2.10.0 rejects `-p` together with `--auto`; the runner omits that flag because print mode already uses auto permissions.
 
-For non-default subscription environments (including `.ai`), native Kimi 2.9.1
+For non-default subscription environments (including `.ai`), native Kimi 2.10.0
 requires a scoped OAuth slot: `oauth/kimi-code-env-<digest>`, where `digest` is
 the first 16 hex characters of SHA-256 of compact JSON `{oauthHost,baseUrl}`
 in that order. The runner retains `credentials/kimi-code.json` and writes an
