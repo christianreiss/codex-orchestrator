@@ -17,8 +17,8 @@ The Engines page authors fleet **user defaults**: Codex `config.toml` and named
 profile sidecars, Claude `settings.json`, Grok `config.toml` and Kimi Code `config.toml`. The generic
 editors complement the existing model, effort, posture, MCP and authentication
 controls. This is not a claim that every native file or enterprise policy plane
-can be authored centrally. Coverage was reviewed against Codex 0.175.0
-(2026-12-09), Claude Code 2.1.337 (2026-12-09), Grok Build 1.0.106 (2026-12-09) and Kimi Code 2.9.1 (2026-12-09).
+can be authored centrally. Coverage was reviewed against Codex 0.177.4
+(2026-12-13), Claude Code 2.1.337 (2026-12-09), Grok Build 1.0.106 (2026-12-09) and Kimi Code 2.9.1 (2026-12-09).
 
 | Engine | Centrally authored | Remains native-owned | Decision and reason |
 | --- | --- | --- | --- |
@@ -362,6 +362,15 @@ from `requirements.toml`/MDM), `features.guardian_native_action_framing`
 (a host-local Cloud choice the TUI writes; Cloud chats are not supported under
 `cdx`).
 See [Codex 0.174 maintenance](interface-cdx.md#native-configuration-maintenance-codex-01740).
+
+### Codex 0.177 scope update (2026-12-13)
+
+Shared user defaults now cover the 0.177.4 schema. The new feature switches,
+`features.multi_agent_v2.expose_spawn_agent_environment_ids`, the chat scroll and
+vim-normal keymap actions and `mcp_oauth_credentials_store = "disabled"` need an
+observed 0.176.0 host; `features.defer_current_time_tool`, the three further
+vim-normal actions and the OTel exporter kind `"gateway"` need 0.177.0. Details
+and the exact key list: [Codex 0.177.4 maintenance](interface-cdx.md#native-configuration-maintenance-codex-01774).
 
 ### Codex 0.175 scope update (2026-12-09)
 

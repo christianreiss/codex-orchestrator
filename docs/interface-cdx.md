@@ -3032,6 +3032,53 @@ level 4 (`danger-full-access` with `never`) runs them unprompted. Changing that 
 an authorization decision (tool annotations or `default_tools_approval_mode`),
 not part of this wrapper behaviour.
 
+## Native configuration maintenance (Codex 0.177.4)
+
+The Engines native-settings editor validates the published 0.177.4 schema
+(`rust-v0.177.4`, commit `14cc20e95e9a22439fdd9a5ae1a52a6b3269263e`, SHA-256
+`0b12ffb2a8b29e3e9b9f92f222690fbe92c566d1c122854932ccfd8d62dc2e8f`; identical to
+0.177.0 and 0.177.3) plus the same three retained definitions as for 0.174.
+Bundled SHA-256 `714929744f2efd92cb1f95ce90852b5d1f1ab01261782edf6fa5589890f0ce3a`.
+Like every earlier step, each new path requires an **observed** host of the
+release that introduced it, in root settings and every profile sidecar
+(structured profile `features` included), even when false. An older or
+unreported host is refused at render/sync with "codex native settings require
+CLI 0.176.0 (or 0.177.0) or newer". Map identifiers (MCP server names, provider
+IDs) stay opaque.
+
+Requires an observed 0.176.0 host (`needsCodex176`):
+
+- the feature switches `code_mode_schema_composition`, `compress_skill_paths`,
+  `config_tools`, `defer_async_user_messaging`, `defer_environment_context`,
+  `defer_goal_tools`, `guardian_audio_transcription`,
+  `hide_model_catalog_in_context`, `model_catalog_lookup`,
+  `omit_tool_namespace_descriptions` and `tui_dots`;
+- `features.multi_agent_v2.expose_spawn_agent_environment_ids`;
+- `tui.keymap.chat.scroll_up` and `scroll_down`;
+- `mcp_oauth_credentials_store = "disabled"` (skip local MCP OAuth storage and
+  use host-supplied credentials). `gateway_oauth.credentials_store` is a
+  separate definition and is unchanged.
+
+Requires an observed 0.177.0 host (`needsCodex177`): `features.defer_current_time_tool`,
+`tui.keymap.vim_normal.delete_char_backward`, `paste_before` and `substitute_line`,
+and the OTel exporter kind `"gateway"` in `otel.exporter`, `trace_exporter` or
+`metrics_exporter` (OTLP/HTTP to the managed inference gateway with the saved
+login). GPT-6.3 Astra needs 0.177.1 or newer on the provider side (`runner/README.md`),
+so a host that renders any of these is on a current release anyway.
+
+Semantics only, no validation change: an omitted
+`plugins.<id>.mcp_servers.<name>.enabled` now keeps the plugin's bundled value
+(0.176 dropped the `true` default); the fleet never invents the key. The
+Guardian sync elastic budget is on by default from 0.176 and its sections only
+apply when `sync_elastic_budgeting` is explicitly `true`, which is exactly when
+the fleet validates them, so no rule changed.
+
+The opt-in oracle in `codex-native-177.test.ts` (`CODEX_NATIVE_TEST_BIN`) loads a
+rendered document with every new key through the real 0.177.4 loader.
+
+Source: [versioned schema](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/config.schema.json),
+[feature registry](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/features/src/lib.rs).
+
 ## Native configuration maintenance (Codex 0.175.0)
 
 The Engines native-settings editor validates the published 0.175.0 schema
@@ -3607,7 +3654,7 @@ injected into individual profiles. Existing sessions are not restarted by the sw
 
 `POST /admin/config/render` and `/admin/config/store` accept the optional
 `settings.native_settings` JSON object. It uses the official native config
-schema, vendored from the 0.175.0 release as documented above.
+schema, vendored from the 0.177.4 release as documented above.
 The JSON schema covers native root settings and nested settings including agents,
 apps, hooks, browser/desktop controls, history, service tiers, providers, MCP
 transport/tool configuration, and structured feature options. Schema-defined
