@@ -110,15 +110,51 @@ func claudeTodo(name, id string) bool {
 	return strings.HasPrefix(name, id+"-agent-") && strings.HasSuffix(name, ".json")
 }
 
+// claudeExtraDirUsable reports whether a top-level folder of per-session
+// places may be touched. One that is a link or not a folder is left alone with
+// everything in it; one that does not exist yet may still be created.
+func claudeExtraDirUsable(root, dir string) bool {
+	st, err := os.Lstat(filepath.Join(root, dir))
+	if os.IsNotExist(err) {
+		return true
+	}
+	return err == nil && st.IsDir() && st.Mode()&os.ModeSymlink == 0
+}
+
+// usableClaudeParts drops the parts below a per-session folder that is left
+// alone (claudeExtraDirUsable).
+func usableClaudeParts(root string, parts []string) []string {
+	var out []string
+	for _, part := range parts {
+		top, _, _ := strings.Cut(part, string(filepath.Separator))
+		if top != "projects" && !claudeExtraDirUsable(root, top) {
+			continue
+		}
+		out = append(out, part)
+	}
+	return out
+}
+
+// addClaudeExtras adds what Claude Code keeps outside the project folder for
+// the session. An extra that is a link, not a regular file or unreadable keeps
+// this session (unsafe_native_artifact) instead of stopping the scan; one
+// that vanished meanwhile is an error, so the scan is repeated.
 func addClaudeExtras(root, id string, todos []os.DirEntry, s *session) error {
-	for _, part := range claudeExtraParts(id) {
+	unsafe := func(err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		s.Protected, s.Reason = true, "unsafe_native_artifact"
+		return nil
+	}
+	for _, part := range usableClaudeParts(root, claudeExtraParts(id)) {
 		path := filepath.Join(root, part)
 		st, err := os.Lstat(path)
 		if os.IsNotExist(err) {
 			continue
 		}
 		if err != nil {
-			return err
+			return unsafe(err)
 		}
 		if st.IsDir() {
 			err = addTree(root, path, s)
@@ -126,13 +162,13 @@ func addClaudeExtras(root, id string, todos []os.DirEntry, s *session) error {
 			err = addArtifact(root, path, s)
 		}
 		if err != nil {
-			return err
+			return unsafe(err)
 		}
 	}
 	for _, f := range todos {
 		if claudeTodo(f.Name(), id) {
 			if err := addArtifact(root, filepath.Join(root, "todos", f.Name()), s); err != nil {
-				return err
+				return unsafe(err)
 			}
 		}
 	}
@@ -195,9 +231,13 @@ func scan(root, engine string) ([]session, error) {
 		if err != nil {
 			return nil, err
 		}
-		todos, err := os.ReadDir(filepath.Join(root, "todos"))
-		if err != nil && !os.IsNotExist(err) {
-			return nil, err
+		byID := map[string]int{}
+		var todos []os.DirEntry
+		if claudeExtraDirUsable(root, "todos") {
+			todos, err = os.ReadDir(filepath.Join(root, "todos"))
+			if err != nil && !os.IsNotExist(err) {
+				return nil, err
+			}
 		}
 		for _, p := range projects {
 			if !p.IsDir() {
@@ -216,22 +256,34 @@ func scan(root, engine string) ([]session, error) {
 				if f.IsDir() || !strings.HasSuffix(f.Name(), ".jsonl") || !uuidRE.MatchString(id) {
 					continue
 				}
-				s := session{ID: id, IDs: []string{id}}
-				if err = addArtifact(root, filepath.Join(base, f.Name()), &s); err != nil {
+				// One id in several project folders (a session resumed from
+				// another directory) is one session: its copies share what
+				// Claude Code keeps per id, so they are kept or deleted
+				// together and the shared files count once.
+				i, copied := byID[id]
+				if !copied {
+					i = len(result)
+					byID[id] = i
+					result = append(result, session{ID: id, IDs: []string{id}})
+				}
+				s := &result[i]
+				if err = addArtifact(root, filepath.Join(base, f.Name()), s); err != nil {
 					return nil, err
 				}
 				artifacts := filepath.Join(base, id)
 				if _, err = os.Lstat(artifacts); err == nil {
-					if err = addTree(root, artifacts, &s); err != nil {
+					if err = addTree(root, artifacts, s); err != nil {
 						return nil, err
 					}
 				} else if !os.IsNotExist(err) {
 					return nil, err
 				}
-				if err = addClaudeExtras(root, id, todos, &s); err != nil {
+				if copied {
+					continue
+				}
+				if err = addClaudeExtras(root, id, todos, s); err != nil {
 					return nil, err
 				}
-				result = append(result, s)
 			}
 		}
 	case "grok":

@@ -68,9 +68,12 @@ func (h headlessRun) run(ctx context.Context) headlessResult {
 		return fail(err)
 	}
 	if h.Upstream != "" {
+		// Fenced first: a session housekeeping has set aside is not missing.
 		// Unproven absence is the engine's to decide: resuming an unknown
 		// session fails there, it never starts a new one.
-		if err := checkNativeTranscript(h.Engine, h.Upstream); err != nil && !errors.Is(err, errNativeTranscriptUnproven) {
+		release, err := holdNativeResume(ctx, h.Engine, h.Upstream)
+		defer release()
+		if err != nil && !errors.Is(err, errNativeTranscriptUnproven) {
 			return fail(err)
 		}
 	}

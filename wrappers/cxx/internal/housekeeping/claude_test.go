@@ -323,7 +323,7 @@ func TestClaudeCrashInTheMiddle(t *testing.T) {
 		a := &aside{Version: 1, Token: idChild, Deleting: deleting}
 		for _, s := range sessions {
 			if s.ID != idKeep {
-				a.Sessions = append(a.Sessions, newAsideSession(root, s))
+				a.Sessions = append(a.Sessions, newAsideSessions(root, s)...)
 			}
 		}
 		if err = writeJSON(asidePath(root), a); err != nil {
@@ -521,7 +521,7 @@ func TestClaudeSwitchedOffRestoresAnInterruptedRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &aside{Version: 1, Token: idKeep, Sessions: []asideSession{newAsideSession(root, sessions[0])}}
+	a := &aside{Version: 1, Token: idKeep, Sessions: newAsideSessions(root, sessions[0])}
 	if err = writeJSON(asidePath(root), a); err != nil {
 		t.Fatal(err)
 	}

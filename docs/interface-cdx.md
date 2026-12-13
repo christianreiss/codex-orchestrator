@@ -2851,7 +2851,11 @@ in any value. The desktop app's `.codex-global-state.sqlite` is read for pinned
 threads and queued follow-ups and never written. Its `sqlite/codex.db` is read
 for the threads that automations run into (`automations.target_thread_id`,
 whatever their status); those threads are retained (`native_automation`, cxx
-0.9.254 and later), and the file is never written. Transcripts that Codex has
+0.9.254 and later), and the file is never written. A `sqlite/codex.db` without
+an `automations` table or without its `target_thread_id` column is an unknown
+layout: Codex housekeeping deletes nothing and reports `skipped
+(unsupported_native_database: codex.db/automations: …)` without failing the
+maintenance run. Transcripts that Codex has
 compressed (`rollout-*.jsonl.zst`) are dated, counted and removed like plain
 ones. Supported current native layouts are Codex
 state_5/thread_history_1/goals_1/queue_1/logs_2/memories_1/memories_v2_1/turn_metadata_1
