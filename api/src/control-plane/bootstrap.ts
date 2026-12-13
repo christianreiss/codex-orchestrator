@@ -21,6 +21,7 @@ import { trackSessionActivity, stopSessionActivity, supportsSuspend, SUSPEND_REC
 import { ConnectionCredentials } from './credentials.js';
 import { AGENT_MESSAGING_RELAY_TOKEN_SECONDS } from '../services/agent-messaging/constants.js';
 import { hydrateRetentionIndex, bindOwnerRetention, noteExternalReceipt } from '../services/server-retention/owner.js';
+import type { BootTimer } from '../ops/boot-timing.js';
 
 /** Borrowing for the migrator must not return the ownership connection to its pool. */
 function migrationConnection(connection: PoolConnection): PoolConnection {
@@ -70,15 +71,21 @@ export async function createOwnedControlPlane(options: {
   prepare?: (database: PersistenceTransaction) => Promise<void>;
   committed?: (receipt: CommandReceipt, effects: readonly OutboxIntent[]) => void;
   error(error: unknown): void;
+  /** Receives the duration of each start phase and of each hydration step. */
+  timer?: BootTimer;
 }) {
+  const lap = (name: string) => options.timer?.lap(name);
   const ownership = new ControlPlaneOwnership(options.pool, options.env.DB_DATABASE);
   const deadlines = new DeadlineQueue(options.error);
   let stopState = () => deadlines.close();
   try {
     const connection = await ownership.acquire();
+    lap('owner lock');
     await runBootMigrations(options.env, { getConnection: async () => migrationConnection(connection) });
+    lap('migrations');
     // Boot defaults/checks complete under exclusive ownership, before state is visible.
     await options.prepare?.(drizzle(connection, { schema, mode: 'default' }));
+    lap('boot checks');
     const hydrated = await ownership.hydrate(async (held, epoch) => {
       const db = drizzle(held, { schema, mode: 'default' });
       // A previous owner's open socket could have lasted until its loss. Consume this
@@ -139,8 +146,12 @@ export async function createOwnedControlPlane(options: {
           ),
         );
       await recoverInterruptedSessions(db, Date.now());
+      lap('restart reconciliation');
       const retention = await hydrateRetentionIndex(db, options.env);
+      lap('retention index');
       const state = await hydrateOwnerState(db, { epoch, sequence: 0n }, { keyring: options.keyring });
+      lap('hydration');
+      options.timer?.hydration(state.timings);
       return {
         ...state,
         retention,
@@ -150,6 +161,7 @@ export async function createOwnedControlPlane(options: {
         reconciledProviderTasks: reconciledProviderTasks.affectedRows,
       };
     });
+    lap('hydration commit');
     const persistence = new OwnerPersistence(ownership, options.keyring);
     const commands = new CommandExecutor({
       state: hydrated.store,
@@ -196,6 +208,7 @@ export async function createOwnedControlPlane(options: {
     startWatchdogProgress(runtime);
     stopBoard = trackBoardOwnership(runtime);
     stopStateEvents = publishOwnerStateChanges(runtime);
+    lap('owner start');
     return {
       runtime,
       ownership,
