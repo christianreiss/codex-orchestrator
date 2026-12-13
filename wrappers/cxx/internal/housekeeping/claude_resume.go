@@ -21,7 +21,10 @@ import (
 // after its last look and keeps it through the deletion. So work that
 // resumes a session after that look (a message, wake or watchdog for the
 // address it is the last session of) either holds the fence first, and the
-// session moves back, or waits until the deletion has ended.
+// session moves back, or waits until the deletion has ended. clx takes the
+// fence at launch; the host's deliveries, daemon operations and reboot
+// continuations take it before they look for the transcript, so a session
+// set aside is not taken for a missing one (agentbus holdNativeResume).
 
 // resumeWaitLimit bounds the wait of a launch for a session set aside: the
 // settle wait, identification and a server answer fit well inside it.
@@ -116,6 +119,13 @@ func releaseFence(path string, lock *ipc.Lock) {
 	}
 	_ = os.Remove(path) // a system that cannot remove an open file keeps it
 	_ = last.Release()
+}
+
+// ClaudeSessionSetAside reports whether a housekeeping run holds the session
+// in quarantine and may still move it back. A session missing from its place
+// while that holds is not proven gone.
+func ClaudeSessionSetAside(root, id string) bool {
+	return setAside(root, []string{strings.ToLower(id)})
 }
 
 // setAside reports whether a run holds one of the sessions in quarantine and

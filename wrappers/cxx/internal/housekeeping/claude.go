@@ -27,11 +27,13 @@ import (
 // finished by it. No launch is refused, neither locally nor on the server: a
 // session gains a fleet binding from a process that has it open, or from new
 // work for the address it is the last session of (a message, wake or
-// watchdog), and step 3 asks for both again. A resume through clx is fenced
-// (claude_resume.go): it waits while its session is set aside, and one that
-// starts after step 3 either keeps its session or, once the deletion is
-// decided, waits for it to end. Work that resumes a session only after that
-// finds it gone and is settled dead (native_transcript_missing).
+// watchdog), and step 3 asks for both again. A resume is fenced
+// (claude_resume.go): a clx launch, and the host's message and wake
+// deliveries, daemon operations and reboot continuations before they look
+// for the transcript (agentbus). It waits while its session is set aside, and
+// one that starts after step 3 either keeps its session or, once the deletion
+// is decided, waits for it to end. Work that resumes a session only after
+// that finds it gone and is settled dead (native_transcript_missing).
 
 const (
 	claudeSettle   = 20 * time.Second

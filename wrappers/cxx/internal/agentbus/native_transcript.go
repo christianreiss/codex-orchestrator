@@ -1,6 +1,7 @@
 package agentbus
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/housekeeping"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/sessionguard"
 	"github.com/google/uuid"
 )
@@ -17,7 +19,27 @@ var (
 	errNativeTranscriptMissing = errors.New("native transcript missing; fresh start requires operator approval")
 	// errNativeTranscriptUnproven: not found, but part of the store was not searched.
 	errNativeTranscriptUnproven = errors.New("native transcript not found, and the session store has links that were not searched")
+	// errNativeTranscriptSetAside: not in its place, but a housekeeping run
+	// may still move it back. Never proof of absence.
+	errNativeTranscriptSetAside = errors.New("native session is set aside by a housekeeping run; retry later")
 )
+
+// holdNativeResume takes the housekeeping fence of a Claude session about to
+// be resumed, before its transcript is looked for. It waits while a run has the
+// session set aside, so a session that run keeps is found, and the run keeps a
+// session whose fence is held. Release it once the native process has ended.
+// Codex, Grok and Kimi runs need an idle engine and reserve it on the server,
+// so they set nothing aside beside a delivery.
+func holdNativeResume(ctx context.Context, engine, id string) (func(), error) {
+	if engine != config.EngineClaude || id == "" {
+		return func() {}, nil
+	}
+	root, err := sessionguard.Root(engine)
+	if err != nil {
+		return func() {}, nil // checkNativeTranscript reports it
+	}
+	return housekeeping.HoldClaudeResume(ctx, root, []string{"--resume", id})
+}
 
 // checkNativeTranscript looks for the session an engine is asked to resume in
 // that engine's own store. Only a complete search without a match is
@@ -38,7 +60,11 @@ func checkNativeTranscript(engine, id string) error {
 	case config.EngineCodex:
 		return checkCodexTranscript(root, id)
 	case config.EngineClaude:
-		return checkProjectTranscript(filepath.Join(root, "projects"), id+".jsonl")
+		err := checkProjectTranscript(filepath.Join(root, "projects"), id+".jsonl")
+		if errors.Is(err, errNativeTranscriptMissing) && housekeeping.ClaudeSessionSetAside(root, id) {
+			return errNativeTranscriptSetAside
+		}
+		return err
 	case config.EngineGrok:
 		return checkProjectTranscript(filepath.Join(root, "sessions"), filepath.Join(id, "summary.json"))
 	}
