@@ -366,15 +366,7 @@ func defaultHostUpdateDeps() hostUpdateDeps {
 			}
 			return client.CronCheck(ctx, orchestrator.CronCheckRequest{Engine: cfg.Engine, ClientVersion: version, WrapperVersion: Version, Probe: true})
 		},
-		version: func(ctx context.Context, engine string) string {
-			ops, ok := hostEngineOps[engine]
-			if !ok {
-				return ""
-			}
-			probe, cancel := context.WithTimeout(ctx, 5*time.Second)
-			defer cancel()
-			return ops.version(probe)
-		},
+		version: installedNativeVersion,
 		protect: func(ctx context.Context, cfg *config.Config) error {
 			ops, ok := hostEngineOps[cfg.Engine]
 			if !ok {
@@ -433,6 +425,18 @@ func guardUpdateHost(cfg *config.Config) error {
 		return fmt.Errorf("unsupported engine %q", cfg.Engine)
 	}
 	return ops.guard(cfg)
+}
+
+// installedNativeVersion is the engine's installed native CLI version, or
+// empty when it is unknown; /cron/check reads an empty one as not installed.
+func installedNativeVersion(ctx context.Context, engine string) string {
+	ops, ok := hostEngineOps[engine]
+	if !ok {
+		return ""
+	}
+	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return ops.version(probe)
 }
 
 func knownNativeVersion(version string) string {

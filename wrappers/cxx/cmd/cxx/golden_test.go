@@ -21,6 +21,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 	ui "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 	coreupdate "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/update"
 )
 
@@ -202,6 +203,14 @@ func TestUpdateRoutesWireGolden(t *testing.T) {
 	oldBuild := buildinfo.Version
 	buildinfo.Version = "dev"
 	t.Cleanup(func() { buildinfo.Version = oldBuild })
+	// The communicator probe names the installed Claude CLI: pin it, so the
+	// golden does not depend on this machine.
+	testhome.Isolate(t)
+	cli := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(cli, []byte("#!/bin/sh\necho '2.0.0 (Claude Code)'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLX_CLAUDE_BIN", cli)
 	var (
 		mu  sync.Mutex
 		log strings.Builder

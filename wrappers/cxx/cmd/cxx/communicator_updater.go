@@ -97,7 +97,9 @@ func newCommUpdater(env communicator.UpdaterEnv) *commUpdater {
 			if err != nil {
 				return nil, err
 			}
-			return client.CronCheck(ctx, orchestrator.CronCheckRequest{Engine: cfg.Engine, WrapperVersion: env.Version(), Probe: true})
+			// Name the installed native CLI like `cxx update` does: an empty
+			// version reads as "not installed" to the server.
+			return client.CronCheck(ctx, orchestrator.CronCheckRequest{Engine: cfg.Engine, ClientVersion: installedNativeVersion(ctx, cfg.Engine), WrapperVersion: env.Version(), Probe: true})
 		},
 		// detect already judged the offer against a freshly fetched signed
 		// config. Protect, Swap and Reexec run later in `cxx update` (apply).
