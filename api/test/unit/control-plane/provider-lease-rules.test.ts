@@ -4,6 +4,7 @@ import { acquireOwnedProvider } from '../../../src/control-plane/streams/provide
 import { isLiveLease, leaseExpired } from '../../../src/control-plane/streams/provider-lease-rules.js';
 import { continueLeases } from '../../../src/services/quota-pool.js';
 import { AccountSwitchService } from '../../../src/services/account-switch.js';
+import { ProviderAccountsService } from '../../../src/services/provider-accounts.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { memoryOwner } from '../../helpers/memory-owner.js';
 import { changeRow, storedRow } from '../../helpers/owner-rows.js';
@@ -67,6 +68,14 @@ describe('provider lease timing', () => {
     await changeRow(h.db, 'providerAccountSessions', 'l'.repeat(32), { expiresAt: '2026-12-10T12:00:00.500Z' });
     const svc = new AccountSwitchService(h.db, testKeyring());
     expect(await svc.scopeOf(1, 'claude', 'l'.repeat(32))).toBeNull();
+  });
+
+  it('lists no session on an account whose lease lapsed earlier in the same second', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-10T12:00:00.800Z') });
+    const h = harness();
+    await changeRow(h.db, 'providerAccountSessions', 'l'.repeat(32), { expiresAt: '2026-12-10T12:00:00.500Z' });
+    const listed = await new ProviderAccountsService(h.db, testKeyring()).list('claude', { maintenance: false });
+    expect(listed.find((a) => a.id === 1)?.sessions).toEqual([]);
   });
 
   it('gives a continuation no lease that has lapsed', async () => {

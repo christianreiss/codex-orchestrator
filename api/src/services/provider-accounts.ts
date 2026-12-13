@@ -613,9 +613,8 @@ export class ProviderAccountsService {
     const owner=ownerRuntimeFor(this.db); owner.assertOwner();
     const accountTable = owner.state.snapshot().accounts;
     const accounts = [...(engine ? accountTable.by('engine', engine) : accountTable.all())].sort((a,b)=>a.id-b.id);
-    const now = nowIso();
     const sessionTable = owner.state.snapshot().table('providerAccountSessions');
-    const sessions = (engine ? sessionTable.by('engine', engine) : sessionTable.all()).filter(r=>isLiveLease(r,now));
+    const sessions = (engine ? sessionTable.by('engine', engine) : sessionTable.all()).filter(r=>isLiveLease(r,nowMs));
     const sessionsByAccount = new Map<number, (typeof sessions)[number][]>();
     for (const session of sessions) {
       const group = sessionsByAccount.get(session.accountId);
