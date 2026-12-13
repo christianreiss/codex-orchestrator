@@ -139,38 +139,52 @@ func TickWithOptions(ctx context.Context, cfg *config.Config, minimal bool) (res
 		}
 		if !codex.SemverGT(check.Wrapper.TargetVersion, WrapperVersion) {
 			logger.Warn("cron: skipping wrapper downgrade", "current", WrapperVersion, "target", check.Wrapper.TargetVersion)
-		} else if pendingErr := protectPendingMaintenanceAuth(ctx, client, logger); pendingErr != nil {
-			return res, pendingErr
-		} else if exe, updateErr := selfupdate.Install(ctx, cfg, selfupdate.Offer{Version: check.Wrapper.TargetVersion, SHA256: check.Wrapper.SHA256}, WrapperVersion, logger); errors.As(updateErr, new(*coreupdate.RefusedError)) {
-			// The installed version keeps maintaining the host. The refusal
-			// still fails the tick, so it stays visible.
-			logger.Warn("cron: wrapper update refused", "err", updateErr)
-			res.WrapperAction = "refused"
-			defer func() {
-				err = errors.Join(fmt.Errorf("cron: wrapper self-update: %w", updateErr), err)
-			}()
-		} else if updateErr != nil {
-			return res, fmt.Errorf("cron: wrapper self-update: %w", updateErr)
 		} else {
-			if err := protectPendingMaintenanceAuth(ctx, client, logger); err != nil {
-				return res, err
+			offer := selfupdate.Offer{Version: check.Wrapper.TargetVersion, SHA256: check.Wrapper.SHA256}
+			var updateErr error
+			_, txErr := coreupdate.Transaction{
+				// selfupdate.Install resolves the offer against the signed
+				// configuration before it stages anything.
+				Resolve: coreupdate.Resolved(cfg),
+				Protect: func(ctx context.Context) error { return protectPendingMaintenanceAuth(ctx, client, logger) },
+				Install: func(ctx context.Context, signed *config.Config) (string, error) {
+					exe, err := selfupdate.Install(ctx, signed, offer, WrapperVersion, logger)
+					updateErr = err
+					return exe, err
+				},
+				Reexec: func(exe string) error {
+					logger.Info("cron: wrapper updated; re-exec'ing", "target", check.Wrapper.TargetVersion)
+					res.WrapperAction = "updated"
+					res.WrapperTarget = check.Wrapper.TargetVersion
+					reexecArgs := []string{"--cron", "run"}
+					if source := cfg.SourcePath(); source != "" {
+						reexecArgs = append(reexecArgs, "--config", source)
+					}
+					if minimal {
+						reexecArgs = append(reexecArgs, "--minimal")
+					}
+					return update.ReExecAfterUpdate(exe, reexecArgs)
+				},
+			}.Run(ctx)
+			continuation, reexecFailed := errors.AsType[*coreupdate.ReexecError](txErr)
+			switch {
+			case errors.As(updateErr, new(*coreupdate.RefusedError)):
+				// The installed version keeps maintaining the host. The
+				// refusal still fails the tick, so it stays visible.
+				logger.Warn("cron: wrapper update refused", "err", updateErr)
+				res.WrapperAction = "refused"
+				defer func() {
+					err = errors.Join(fmt.Errorf("cron: wrapper self-update: %w", updateErr), err)
+				}()
+			case updateErr != nil:
+				return res, fmt.Errorf("cron: wrapper self-update: %w", updateErr)
+			case reexecFailed:
+				return res, fmt.Errorf("cron: re-exec after wrapper update: %w", continuation.Err)
+			default:
+				// Protecting the credentials before or after the swap failed,
+				// or syscall.Exec returned without an error.
+				return res, txErr
 			}
-			logger.Info("cron: wrapper updated; re-exec'ing", "target", check.Wrapper.TargetVersion)
-			res.WrapperAction = "updated"
-			res.WrapperTarget = check.Wrapper.TargetVersion
-			reexecArgs := []string{"--cron", "run"}
-			if source := cfg.SourcePath(); source != "" {
-				reexecArgs = append(reexecArgs, "--config", source)
-			}
-			if minimal {
-				reexecArgs = append(reexecArgs, "--minimal")
-			}
-			if err := update.ReExecAfterUpdate(exe, reexecArgs); err != nil {
-				return res, fmt.Errorf("cron: re-exec after wrapper update: %w", err)
-			}
-			// syscall.Exec replaces the process, so reaching this point means it
-			// returned an error — treated as a hard failure above.
-			return res, nil
 		}
 	}
 
