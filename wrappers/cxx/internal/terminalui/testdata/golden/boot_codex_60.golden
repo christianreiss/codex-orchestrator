@@ -1,0 +1,21 @@
+╭────────────────────────────────────────────────────────╮
+│ CDX  /  CODEX                                  ● READY │
+│ C O D E X   O R C H E S T R A T O R                    │
+│                                                        │
+│ gpt-6-astra/high                                       │
+│ ws01.example.net · secure · 1.3K calls                 │
+│                                                        │
+│ ▪ SYSTEM ───────────────────────────────────────────── │
+│ ✓ codex 0.144.1    ✓ wrapper 0.8.0                     │
+│ ✓ api   ✓ auth   ✓ runner   ✓ agents ↑   ✓ config      │
+│ ✓ skills                                               │
+│                                                        │
+│ ▪ QUOTA ────────────────────────────────────────────── │
+│ 5h           32%  ███████────┃──────────  reset 2h 18m │
+│ weekly       64%  ██████████┃███▏───────  reset 4 days │
+│                                                        │
+│ ▪ ACTIVITY ─────────────────────────────────────────── │
+│ local procs 1    hosts 30m 8                           │
+│                                                        │
+│ ✓ Managed state is current. Ready to launch.           │
+╰────────────────────────────────────────────────────────╯

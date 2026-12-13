@@ -1,0 +1,17 @@
+<ESC>[38;2;255;138;61m<ESC>[1m╭───<ESC>[0m<ESC>[38;2;139;144;165m─────────────────────────────────────────────────────────────────────────╮<ESC>[0m
+<ESC>[38;2;139;144;165m│<ESC>[0m <ESC>[38;2;255;138;61m<ESC>[1mCDX<ESC>[0m  <ESC>[1mDOCTOR<ESC>[0m                                               <ESC>[38;2;139;144;165m2026-09-07 12:00<ESC>[0m <ESC>[38;2;139;144;165m│<ESC>[0m
+<ESC>[38;2;139;144;165m│<ESC>[0m <ESC>[38;2;139;144;165m3 passed  ·  1 warning  ·  2 failed<ESC>[0m                                        <ESC>[38;2;139;144;165m│<ESC>[0m
+<ESC>[38;2;139;144;165m│<ESC>[0m <ESC>[38;2;248;113;113m<ESC>[1m× 2 checks failed; the launch will not start.<ESC>[0m                              <ESC>[38;2;139;144;165m│<ESC>[0m
+<ESC>[38;2;139;144;165m│<ESC>[0m                                                                            <ESC>[38;2;139;144;165m│<ESC>[0m
+<ESC>[38;2;139;144;165m│<ESC>[0m <ESC>[38;2;229;233;240mCHECKS<ESC>[0m <ESC>[38;2;72;83;103m───────────────────────────────────────────────────────────────────<ESC>[0m <ESC>[38;2;139;144;165m│<ESC>[0m
+<ESC>[38;2;139;144;165m│<ESC>[0m <ESC>[38;2;52;211;153m<ESC>[1m✓<ESC>[0m <ESC>[1mCONFIG  <ESC>[0m  signature verified; engine codex                               <ESC>[38;2;139;144;165m│<ESC>[0m
+<ESC>[38;2;139;144;165m│<ESC>[0m <ESC>[38;2;52;211;153m<ESC>[1m✓<ESC>[0m <ESC>[1mCLIENT  <ESC>[0m  codex 0.144.1                                                  <ESC>[38;2;139;144;165m│<ESC>[0m
+<ESC>[38;2;139;144;165m│<ESC>[0m <ESC>[38;2;52;211;153m<ESC>[1m✓<ESC>[0m <ESC>[1mAPI     <ESC>[0m  reachable in 42ms                                              <ESC>[38;2;139;144;165m│<ESC>[0m
+<ESC>[38;2;139;144;165m│<ESC>[0m <ESC>[38;2;255;138;61m<ESC>[1m!<ESC>[0m <ESC>[1mSETTINGS<ESC>[0m  local settings changed since the last fleet sync               <ESC>[38;2;139;144;165m│<ESC>[0m
+<ESC>[38;2;139;144;165m│<ESC>[0m <ESC>[38;2;248;113;113m<ESC>[1m×<ESC>[0m <ESC>[1mAUTH    <ESC>[0m  credentials rejected by the server                             <ESC>[38;2;139;144;165m│<ESC>[0m
+<ESC>[38;2;139;144;165m│<ESC>[0m <ESC>[38;2;248;113;113m<ESC>[1m×<ESC>[0m <ESC>[1mCRON    <ESC>[0m  no shared cxx schedule installed                               <ESC>[38;2;139;144;165m│<ESC>[0m
+<ESC>[38;2;139;144;165m│<ESC>[0m                                                                            <ESC>[38;2;139;144;165m│<ESC>[0m
+<ESC>[38;2;139;144;165m│<ESC>[0m <ESC>[38;2;229;233;240mGUIDANCE<ESC>[0m <ESC>[38;2;72;83;103m─────────────────────────────────────────────────────────────────<ESC>[0m <ESC>[38;2;139;144;165m│<ESC>[0m
+<ESC>[38;2;139;144;165m│<ESC>[0m <ESC>[38;2;255;138;61m<ESC>[1m1<ESC>[0m  Run `cdx sync` to apply the managed settings, then retry `cdx doctor`.  <ESC>[38;2;139;144;165m│<ESC>[0m
+<ESC>[38;2;139;144;165m│<ESC>[0m <ESC>[38;2;255;138;61m<ESC>[1m2<ESC>[0m  Run `cdx auth-upload` once the server is reachable.                     <ESC>[38;2;139;144;165m│<ESC>[0m
+<ESC>[38;2;255;138;61m<ESC>[1m╰───<ESC>[0m<ESC>[38;2;139;144;165m─────────────────────────────────────────────────────────────────────────╯<ESC>[0m

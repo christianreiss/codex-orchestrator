@@ -1,0 +1,20 @@
+CDX WRAPPER HELP
+Fleet-managed Codex launcher and sync wrapper.
+
+Commands
+  cdx [run] [args...]
+    Sync managed state, then launch Codex.
+  cdx status
+    Show health, quota and the account pool.
+  cdx accounts [list|add|use]
+    List the account pool, enrol an account or choose the
+    next launch.
+
+Global flags
+  --wrapper-help
+    Show wrapper commands and flags.
+  --minimal
+    Portable output: no colour, no boxes.
+
+--help opens Codex help; --wrapper-help opens this wrapper
+surface.
