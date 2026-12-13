@@ -99,8 +99,8 @@ describe('external bridge on an idle client', () => {
 
 /**
  * Holds the first `external_clients` read of a re-registration until `release`, so an
- * admin change can land between that read and the room-index write. The fake takes its
- * rows when `from()` is called, so the held read returns the row as it was before.
+ * admin change can land between that read and the room-index write. The held read returns
+ * the row as it was before that change.
  */
 function holdFirstClientRead(fake: ReturnType<typeof harness>['fake']) {
   let release!: () => void, reached!: () => void;
@@ -120,7 +120,8 @@ function holdFirstClientRead(fake: ReturnType<typeof harness>['fake']) {
         return {
           where: (w: unknown) => ({
             limit: async (n: number) => {
-              const result = await chain.where(w).limit(n);
+              // A copy, as a database returns: the fake's update would change the shared row in place.
+              const result = structuredClone(await chain.where(w).limit(n));
               reached();
               await gate;
               return result;
@@ -148,5 +149,21 @@ describe('external bridge against admin changes during registration', () => {
     const addressId = (result as { addressId?: string }).addressId;
     expect(addressId).toBeTruthy();
     expect(externalProjectScopeKey(owner.state.snapshot(), addressId!)).toBeNull();
+  });
+
+  // The connector catalog builds its own service; only the admin routes' service sees admin changes.
+  it('a project view cleared through another service instance is not re-seated', async () => {
+    const { db, fake, client, owner } = harness('example.org/acme/tower');
+    const env = { AGENT_PORTAL_BRIDGE_TTL_SECONDS: 900, AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS: 45 } as Env;
+    const admin = new ExternalClientsService(db, env, testKeyring()),
+      connector = new ExternalClientsService(db, env, testKeyring());
+    const row = client();
+    const { read, release } = holdFirstClientRead(fake);
+    const registering = connector.bridge.ensure(row);
+    await read;
+    await admin.update(row.id, { projectRemote: null });
+    release();
+    const { addressId } = await registering;
+    expect(externalProjectScopeKey(owner.state.snapshot(), addressId)).toBeNull();
   });
 });

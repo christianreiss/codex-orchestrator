@@ -56,18 +56,28 @@ export const PRESENCE_GRACE_MS = 90_000;
  * a listening client polls again within seconds.
  */
 const TOUCH_INTERVAL_MS = 10 * 60_000;
-const lastPolls = new WeakMap<object, Map<string, string>>();
-function pollTimes(db: Database): Map<string, string> {
+/** Per owner (or, without one, per handle): every service instance over it shares the map. */
+function perOwner<T>(store: WeakMap<object, Map<string, T>>, db: Database): Map<string, T> {
   let key: object = db;
   try {
     key = ownerRuntimeFor(db);
   } catch {
     /* no owner bound (boot, tests): the handle itself */
   }
-  let times = lastPolls.get(key);
-  if (!times) lastPolls.set(key, (times = new Map()));
-  return times;
+  let map = store.get(key);
+  if (!map) store.set(key, (map = new Map()));
+  return map;
 }
+const lastPolls = new WeakMap<object, Map<string, string>>();
+function pollTimes(db: Database): Map<string, string> {
+  return perOwner(lastPolls, db);
+}
+/**
+ * Bumped when an admin change makes a client row stale (`forget`, `drop`,
+ * `forgetPolls`). Shared like the poll times: admin changes reach only the admin
+ * routes' service, while other services (the connector catalog) run their own bridge.
+ */
+const rowEpochs = new WeakMap<object, Map<string, number>>();
 /** The newest poll time of a client: the stored one, or a later one seen by this owner. */
 export function liveLastPoll(db: Database, clientId: string, stored: string | null): string | null {
   const live = pollTimes(db).get(clientId);
@@ -124,8 +134,9 @@ export class ExternalBridge {
   private readonly touched = new Map<string, number>();
   /** Clients whose newest poll time lives in memory only; written on shutdown. */
   private readonly unsaved = new Set<string>();
-  /** Bumped when an admin change makes a client row stale (`forget`, `drop`). */
-  private readonly rowEpoch = new Map<string, number>();
+  private get rowEpoch(): Map<string, number> {
+    return perOwner(rowEpochs, this.db);
+  }
   private readonly cache = new Map<string, { at: number; value: Virtual }>();
 
   /**
