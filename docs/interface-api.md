@@ -2110,7 +2110,17 @@ All four engine config GET/store routes share the revision contract: `revision` 
   - `POST /admin/agent-sessions/{id}/messages` — `{client_message_id, content}`;
     queues an instruction for the agent, `202`. Requires a live session and a
     ready relay, exactly as the portal does — the service owns those rules and
-    these routes are a thin shell over it.
+    these routes are a thin shell over it. While the session has exactly one
+    open, unexpired question that takes free text (`answer_mode` `text` or
+    `both`), a message with text and no `metadata.choice_value` answers it: the
+    row is stored as `kind:"answer"` with that `prompt_id`, the question
+    becomes `answered` with this `message_id`, and the `user_message` event
+    keeps the original text with `prompt_id`. The response shows `kind` and
+    `prompt_id`; an idempotent retry returns that answer. A buttons-only
+    question, or none, leaves the message an instruction. The companion send
+    route behaves the same. The answer reaches the agent like any answer,
+    through the Portal receiver source, which a busy native turn does not
+    claim until that turn ends.
   - `POST /admin/agent-sessions/{id}/prompts/{promptId}/answer` —
     `{client_message_id, answer, version?}`, `202`. Answering also clears the
     session's outstanding attention notice.
@@ -5317,7 +5327,7 @@ Device credentials expire after one year; pairing again creates a new device.
   - Cap: while the receiver is not ready, at most 20 undelivered (`queued`+`leased`) messages per session; the next is 409 `agent_queue_full` (`limit: 20`). Ready receivers are not capped.
   - Expiry: a `queued` message never offered (`attempts=0`) and older than 24 h is canceled instead of delivered, with the usual `message_canceled` undelivered event (`server:message-dead:<id>`). Applied at claim time and lazily on the next send to the same session; there is no periodic sweep, and session finish/relay close still cancel everything pending.
   - Errors: 409 `agent_relay_not_ready` (receiver failed, portal closed, relay not open, or an answer/close while not ready), 409 `agent_offline` (no owning native instance, i.e. native control or owner presence missing; also for answers and close requests), 409 `agent_session_finished`, 409 `agent_queue_full`. `agent_message_lease_lost` is not a send error; it is used for lease loss on claim and ack.
-- `POST /companion/v1/agents/{id}/messages/{messageId}/cancel` — `agent_portal.manage`; body `{}`. `messageId` is the send response's `message_id`; `{id}` resolves like the send route (a linked daemon conversation uses its bound portal session). Only a `queued` operator message (`kind:"message"`) can be canceled: it becomes `canceled` and a `message_canceled` event (`portal:message-cancel:<id>`, payload `{message_id,summary,delivery_status:"canceled",author,canceled_by:"operator"}`) is written; it raises no attention notice. 200 returns the message view plus `already_canceled:false`; repeating it returns 200 with `already_canceled:true`. `leased`, delivered, dead or non-message rows are 409 `agent_message_not_cancelable` with `{status,kind}`; an unknown message or one from another session is 404 `agent_message_not_found`.
+- `POST /companion/v1/agents/{id}/messages/{messageId}/cancel` — `agent_portal.manage`; body `{}`. `messageId` is the send response's `message_id`; `{id}` resolves like the send route (a linked daemon conversation uses its bound portal session). Only a `queued` operator message or answer (`kind:"message"` or `"answer"`) can be canceled: it becomes `canceled`, a withdrawn answer reopens its question (or expires it once its deadline passed or the session ended), and a `message_canceled` event (`portal:message-cancel:<id>`, payload `{message_id,summary,delivery_status:"canceled",author,canceled_by:"operator"}`) is written; it raises no attention notice. 200 returns the message view plus `already_canceled:false`; repeating it returns 200 with `already_canceled:true`. `leased`, delivered, dead or close rows are 409 `agent_message_not_cancelable` with `{status,kind}`; an unknown message or one from another session is 404 `agent_message_not_found`.
 - `POST /companion/v1/agents/{id}/prompts/{promptId}/answer` — `{client_message_id,answer,version?}`, returns 202, preserves first-answer-wins and follows the conversation. Both writes require `agent_portal.manage`.
 - `PUT /companion/v1/agents/{id}/follow` — `{followed}` changes reply notifications for this device; requires transcript access.
 - `GET /companion/v1/approvals` — current host-access `requests` plus default/max duration, currently 480 minutes; requires `hosts.activate_insecure`. Also returns `active_windows: [{host_id,fqdn,enabled_until,domain_allow}]` for insecure hosts with future deadlines, sorted by FQDN/ID, independently of daemon/engine readiness. `domain_allow` is a matching active domain name or null; a domain grant may reopen a host after individual disable. `fleet_window: {open,enabled_until}` exposes the fleet state, with a null deadline when absent. Dates are UTC ISO strings; secure, closed and expired host windows are excluded. Window changes share the `approvals` WebSocket scope and owner state/deadline notifications.

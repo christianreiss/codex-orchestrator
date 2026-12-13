@@ -7,7 +7,7 @@
   let { event }: { event: EventRow } = $props();
 </script>
 
-<article class="my-3 flex flex-col items-start">
+<article id={`session-event-${event.cursor}`} tabindex="-1" class="my-3 flex flex-col items-start">
   <p class="mb-0.5 pl-3 text-caption text-muted-foreground">Asked · {clockTime(event.created_at)}</p>
   <p class="max-w-[min(88%,40rem)] whitespace-pre-wrap rounded-lg border border-border bg-muted/40 px-3.5 py-2 text-body">{eventText(event)}</p>
 </article>
