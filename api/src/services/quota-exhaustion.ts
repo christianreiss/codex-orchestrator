@@ -1,5 +1,6 @@
 import type { Database } from '../db/client.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
+import { isLiveLease } from '../control-plane/streams/provider-lease-rules.js';
 import type { Engine } from '../util/engine.js';
 import { nowIso } from '../util/timestamp.js';
 import { appendAuditLog } from './audit-log.js';
@@ -218,7 +219,6 @@ const PREVIOUS_ACCOUNT_MS = 24 * 3_600_000;
  * of the run that failed there, delivered late: watchdogs.ts `failedAccount`).
  */
 async function hostRunsOn(db: Database, hostId: number, engine: Engine, accountId: number): Promise<boolean> {
-  const now = nowIso();
   const since = Date.now() - PREVIOUS_ACCOUNT_MS;
   type Row = { accountId: number; previousAccountId?: number | null; boundAt?: string | null };
   const ranOn = (r: Row) =>
@@ -234,7 +234,7 @@ async function hostRunsOn(db: Database, hostId: number, engine: Engine, accountI
         r.hostId === hostId &&
         r.engine === engine &&
         ranOn(r) &&
-        (r.ownershipMode === 'connection' || r.expiresAt > now),
+        isLiveLease(r),
     );
 }
 

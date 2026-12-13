@@ -3,6 +3,7 @@ import * as schema from '../../../src/db/schema.js';
 import { acquireOwnedProvider } from '../../../src/control-plane/streams/provider-leases.js';
 import { isLiveLease, leaseExpired } from '../../../src/control-plane/streams/provider-lease-rules.js';
 import { continueLeases } from '../../../src/services/quota-pool.js';
+import { recordQuotaExhaustion } from '../../../src/services/quota-exhaustion.js';
 import { AccountSwitchService } from '../../../src/services/account-switch.js';
 import { ProviderAccountsService } from '../../../src/services/provider-accounts.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
@@ -76,6 +77,14 @@ describe('provider lease timing', () => {
     await changeRow(h.db, 'providerAccountSessions', 'l'.repeat(32), { expiresAt: '2026-12-10T12:00:00.500Z' });
     const listed = await new ProviderAccountsService(h.db, testKeyring()).list('claude', { maintenance: false });
     expect(listed.find((a) => a.id === 1)?.sessions).toEqual([]);
+  });
+
+  it('lets a refusal be recorded on a lease that holds for the rest of its second', async () => {
+    // 300 ms left; compared as text against a "now" cut to whole seconds it looked lapsed.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-10T12:00:00.200Z') });
+    const h = harness();
+    await changeRow(h.db, 'providerAccountSessions', 'l'.repeat(32), { expiresAt: '2026-12-10T12:00:00.500Z' });
+    expect(await recordQuotaExhaustion(h.db, { engine: 'claude', accountId: 1, hostId: 1, sessionId: 'session-1' })).not.toBeNull();
   });
 
   it('gives a continuation no lease that has lapsed', async () => {

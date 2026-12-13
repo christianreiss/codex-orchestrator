@@ -26,6 +26,7 @@ import { createInsecureWindowService } from '../../services/insecure-window.js';
 import { parseEngine } from '../../util/engine.js';
 import { assertHostEngineEnabled } from '../../services/host-engine-policy.js';
 import { readFleetEngineState } from '../../services/engine-switch.js';
+import { isLiveLease, leaseExpired } from '../../control-plane/streams/provider-lease-rules.js';
 import { createAgentMessagingService, messagingHostEligible } from '../../services/agent-messaging.js';
 import { WATCHDOG_FAILURES } from '../../services/watchdog-lifecycle.js';
 import { WatchdogsService } from '../../services/watchdogs.js';
@@ -162,7 +163,7 @@ export async function registerAgentPortalAdminHostRoutes(
     const engine = parseEngine(body.engine);
     assertHostEngineEnabled(host, engine, await readFleetEngineState(ctx.db));
     const owner = ownerRuntimeFor(ctx.db);
-    const [providerLease] = body.provider_session_id ? owner.state.snapshot().table('providerAccountSessions').by('hostId',host.id).filter(row=>row.id===body.provider_session_id&&row.engine===engine&&(row.ownershipMode==='connection'||Date.parse(row.expiresAt)>Date.now())) : [];
+    const [providerLease] = body.provider_session_id ? owner.state.snapshot().table('providerAccountSessions').by('hostId',host.id).filter(row=>row.id===body.provider_session_id&&row.engine===engine&&isLiveLease(row)) : [];
     if (body.provider_session_id && !providerLease) throw new ForbiddenError('Provider account lease is unavailable');
     const sessionId = body.session_id ?? randomUUID();
     const bridgeToken = body.bridge_token ?? randomBytes(32).toString('base64url');
@@ -234,7 +235,7 @@ export async function registerAgentPortalAdminHostRoutes(
         const registered=command.draft.table('agentSessions').get(sessionId),lease=command.draft.table('providerAccountSessions').get(providerLease.id);
         // A live account switch (binding generation > 1) legitimately moves the session's account.
         const moved=(lease?.bindingGeneration??1)>1;
-        if(!registered||registered.hostId!==host.id||registered.engine!==engine||registered.endedAt||(registered.providerAccountId&&registered.providerAccountId!==providerLease.accountId&&!moved)||!lease||lease.hostId!==host.id||lease.engine!==engine||lease.accountId!==providerLease.accountId||(lease.ownershipMode!=='connection'&&Date.parse(lease.expiresAt)<=Date.now()))throw new ForbiddenError('Provider account binding changed');
+        if(!registered||registered.hostId!==host.id||registered.engine!==engine||registered.endedAt||(registered.providerAccountId&&registered.providerAccountId!==providerLease.accountId&&!moved)||!lease||lease.hostId!==host.id||lease.engine!==engine||lease.accountId!==providerLease.accountId||leaseExpired(lease))throw new ForbiddenError('Provider account binding changed');
         if(registered.providerAccountId!==lease.accountId||registered.providerSessionId!==lease.id)stageUpdate(command,'agentSessions',sessionId,{providerAccountId:lease.accountId,providerSessionId:lease.id});
         return null;
       }});
