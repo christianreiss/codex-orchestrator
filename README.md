@@ -116,10 +116,10 @@ requests and drains. Claude sessions sharing a credential directory move togethe
 Claude’s mid-turn credential reload has been observed with the native CLI
 against a local test provider. For Codex, Grok and Kimi, end-to-end rollover
 with two real subscriptions still awaits verification.
-[Codex switching](docs/interface-cdx.md#live-switching-by-restart-cdx-2026-11-28) ·
-[Claude switching](docs/interface-clx.md#mid-turn-switch-cxx-09222) ·
-[Grok switching](docs/interface-cgx.md#several-grok-subscriptions-and-live-switching-2026-11-28) ·
-[Kimi switching](docs/interface-ckx.md#account-switching-multi-account-phase-2-2026-11-28).
+[Codex switching](docs/interface-cdx.md#live-switching-by-restart-cdx) ·
+[Claude switching](docs/interface-clx.md#mid-turn-switch) ·
+[Grok switching](docs/interface-cgx.md#several-grok-subscriptions-and-live-switching) ·
+[Kimi switching](docs/interface-ckx.md#account-switching).
 
 Use `accounts list` with any wrapper to see the account IDs, then
 `accounts use <id>` to request a switch. If the current session cannot switch,
