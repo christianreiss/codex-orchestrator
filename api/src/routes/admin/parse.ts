@@ -38,3 +38,50 @@ export function engineMessage(field = 'engine'): string {
 export function plainEngineChoices(): string {
   return `${ENGINES.slice(0, -1).join(', ')}, or ${ENGINES[ENGINES.length - 1]}`;
 }
+
+/** A boolean as the console and older scripts send it: true/false, 1/0 or the usual words. */
+export function lenientBoolean(value: unknown): boolean | null {
+  if (value === true || value === false) return value;
+  if (typeof value === 'string') {
+    const s = value.trim().toLowerCase();
+    if (s === '1' || s === 'true' || s === 'yes' || s === 'on') return true;
+    if (s === '0' || s === 'false' || s === 'no' || s === 'off') return false;
+  }
+  if (value === 1) return true;
+  if (value === 0) return false;
+  return null;
+}
+
+/**
+ * A body field read by `read`. `read` returns `null` for a value it refuses,
+ * which is reported as `message` on that field. Absent fields reach `read` as
+ * `undefined`, so a required field needs no separate check.
+ */
+export function checked<T>(message: string, read: (value: unknown) => T | null) {
+  return z.unknown().transform((value, ctx): T => {
+    const result = read(value);
+    if (result === null) {
+      ctx.issues.push({ code: 'custom', message, input: value });
+      return z.NEVER;
+    }
+    return result;
+  });
+}
+
+/** A lenient boolean field that must be present. */
+export function flagField(message: string) {
+  return checked(message, lenientBoolean);
+}
+
+/**
+ * An object schema for a request body whose fields are all checked by their own
+ * schemas. An absent key reaches its schema as `undefined` (zod would otherwise
+ * refuse it before the schema runs), so a field decides for itself what absent means.
+ */
+export function bodyOf<T extends z.ZodRawShape>(shape: T) {
+  const keys = Object.keys(shape);
+  return z.preprocess(
+    (body) => ({ ...Object.fromEntries(keys.map((key) => [key, undefined])), ...plainBody(body) }),
+    z.object(shape),
+  );
+}
