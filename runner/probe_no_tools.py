@@ -278,6 +278,8 @@ def main() -> int:
                 codex_cli.build_command(prompt, model, json_output=True, catalog=True), None))
         faults += probe("codex, model newer than the CLI", "codex", lambda prompt, home: (
             codex_cli.build_command(prompt, "gpt-unknown", json_output=True, catalog=True), None))
+        faults += probe("codex command", "codex", lambda prompt, home: (
+            codex_cli.build_command(prompt, codex[0], json_output=True, catalog=True), None), command=True)
         faults += probe("codex image", "codex", lambda prompt, home: (
             codex_cli.build_command(prompt, codex[0], [image], json_output=True, catalog=True), None),
             expect_image=True)
@@ -304,6 +306,8 @@ def main() -> int:
         faults += probe("grok command", "grok", lambda prompt, home: (
             grok.build_command(prompt, home), None), command=True)
         faults += probe("kimi", "kimi", lambda prompt, home: (kimi.build_command(prompt, home), None))
+        faults += probe("kimi command", "kimi", lambda prompt, home: (kimi.build_command(prompt, home), None),
+                        command=True)
         for engine, model in (("codex", codex[0]), ("claude", claude), ("grok", "grok-4.6"),
                               ("kimi", kimi.DEFAULT_MODEL)):
             faults += probe(f"chatty {engine}", engine, chatty_turn(engine, model))

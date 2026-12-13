@@ -437,8 +437,8 @@ that catalog, so a verdict never depends on it.
 
 `python /app/probe_no_tools.py` proves this with the CLIs of the image, without
 network or login: a local stand-in for the providers records every request and
-answers with tool calls. Its `command` cases also send a prompt that starts
-with `/context` and fail when it does not reach the provider as written, and
+answers with tool calls. Its `command` cases (one per engine, plus Claude's web
+search) also send a prompt that starts with `/context` and fail when it does not reach the provider as written, and
 every Grok case fails when Grok no longer wraps a prompt as `grok.user_query`
 does. Run it after every CLI pin change:
 
