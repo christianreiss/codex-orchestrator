@@ -99,8 +99,10 @@ func newCommUpdater(env communicator.UpdaterEnv) *commUpdater {
 			}
 			return client.CronCheck(ctx, orchestrator.CronCheckRequest{Engine: cfg.Engine, WrapperVersion: env.Version(), Probe: true})
 		},
+		// detect already judged the offer against a freshly fetched signed
+		// config. Protect, Swap and Reexec run later in `cxx update` (apply).
 		prefetch: func(ctx context.Context, signed *config.Config) error {
-			_, err := coreupdate.Prefetch(ctx, signed)
+			_, err := coreupdate.Transaction{Resolve: coreupdate.Resolved(signed)}.Prefetch(ctx)
 			return err
 		},
 		agents:   func() int { return env.Busy() + len(agentquiet.Busy()) },
