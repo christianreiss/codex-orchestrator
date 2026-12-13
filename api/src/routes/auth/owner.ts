@@ -19,6 +19,22 @@ import { nowIso } from '../../util/timestamp.js';
 import { wsPublisher } from '../../ws/publisher.js';
 
 const pending = new WeakMap<OwnerRuntime, Map<number, number>>();
+const flushDue = new WeakMap<OwnerRuntime, number>();
+/**
+ * `hosts.api_calls` is display telemetry (the caller's own answer adds what is
+ * still buffered), plus one rule: a host with no recorded call is unprovisioned
+ * and pruned after 30 minutes. Counted hosts are therefore flushed every five
+ * minutes, a host's first call within 30 s. A clean shutdown flushes; a crash
+ * loses at most the open interval.
+ */
+const AUTH_CALL_FLUSH_MS = 5 * 60_000;
+const FIRST_AUTH_CALL_FLUSH_MS = 30_000;
+function scheduleAuthCallFlush(owner: OwnerRuntime, at: number): void {
+  const due = flushDue.get(owner);
+  if (due !== undefined && due <= at) return;
+  flushDue.set(owner, at);
+  owner.deadlines.schedule('host-auth-usage', at, () => flushAuthCalls(owner));
+}
 /** Approximate request telemetry; only dirty counters schedule one bounded flush. */
 export async function recordAuthCall(db: Database, host: Host): Promise<number> {
   const owner = ownerRuntimeFor(db);
@@ -28,13 +44,14 @@ export async function recordAuthCall(db: Database, host: Host): Promise<number> 
     buffer = new Map();
     pending.set(owner, buffer);
   }
-  const empty = buffer.size === 0,
-    count = (buffer.get(host.id) ?? 0) + 1;
+  const count = (buffer.get(host.id) ?? 0) + 1;
   buffer.set(host.id, count);
-  if (empty) owner.deadlines.schedule('host-auth-usage', Date.now() + 30000, () => flushAuthCalls(owner));
-  return Number(owner.state.snapshot().hosts.get(host.id)?.apiCalls ?? host.apiCalls ?? 0) + count;
+  const stored = Number(owner.state.snapshot().hosts.get(host.id)?.apiCalls ?? host.apiCalls ?? 0);
+  scheduleAuthCallFlush(owner, Date.now() + (stored > 0 ? AUTH_CALL_FLUSH_MS : FIRST_AUTH_CALL_FLUSH_MS));
+  return stored + count;
 }
 export async function flushAuthCalls(owner: OwnerRuntime): Promise<void> {
+  flushDue.delete(owner);
   const buffer = pending.get(owner);
   if (!buffer?.size) return;
   const batch = new Map(buffer);
@@ -57,7 +74,7 @@ export async function flushAuthCalls(owner: OwnerRuntime): Promise<void> {
     );
   } catch (error) {
     for (const [id, count] of batch) buffer.set(id, count + (buffer.get(id) ?? 0));
-    owner.deadlines.schedule('host-auth-usage', Date.now() + 30000, () => flushAuthCalls(owner));
+    scheduleAuthCallFlush(owner, Date.now() + FIRST_AUTH_CALL_FLUSH_MS);
     throw error;
   }
 }
