@@ -23,126 +23,17 @@ import {
   coordProjectFiles,
   coordProjectNotes,
 } from '../db/schema.js';
-import { NotFoundError, ValidationError } from '../http/errors.js';
+import { NotFoundError } from '../http/errors.js';
 import { nowIso } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { ProjectsService, formatFile, type ProjectFileView } from './projects.js';
 import {
-  isProjectFeedbackStatus,
-  isProjectFeedbackType,
-  projectFeedbackStatusList,
-  projectFeedbackTypeList,
-} from './project-feedback-types.js';
-import {
-  STORED_NAME_TOO_LONG_MESSAGE,
-  acceptFileBody,
-  hasProjectFileBody,
-  inferMimeType,
-  storedNameTooLong,
-  type FileBodyRejection,
-  type ProjectFileEncoding,
-} from './project-file-encoding.js';
-
-function trimStr(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-const STORED_NAME_RE = /^[^\0]+$/;
-
-function fileValidationError(field: FileBodyRejection['field'], message: string): ValidationError {
-  return new ValidationError(message, { param: field, extra: { param: field } });
-}
-
-function normalizeStoredName(value: unknown): string {
-  let name = trimStr(value);
-  if (name === '') {
-    throw fileValidationError('stored_name', 'stored_name is required');
-  }
-  if (!STORED_NAME_RE.test(name)) {
-    throw fileValidationError('stored_name', 'stored_name is invalid');
-  }
-  name = name.replace(/\\/g, '/');
-  name = name.replace(/\/+/g, '/');
-  const segments = name.split('/').filter((s) => s !== '');
-  if (segments.length === 0) {
-    throw fileValidationError('stored_name', 'stored_name is invalid');
-  }
-  for (const seg of segments) {
-    if (seg === '.' || seg === '..') {
-      throw fileValidationError('stored_name', 'stored_name cannot contain dot segments');
-    }
-  }
-  const joined = segments.join('/');
-  if (storedNameTooLong(joined)) {
-    throw fileValidationError('stored_name', STORED_NAME_TOO_LONG_MESSAGE);
-  }
-  return joined;
-}
-
-function normalizeOptionalString(value: unknown): string | null {
-  if (value === null || value === undefined || typeof value === 'boolean') return null;
-  const s = String(value).trim();
-  return s === '' ? null : s;
-}
-
-function normalizeNote(payload: Record<string, unknown>): { header: string; body: string } {
-  const header = trimStr(payload.header);
-  const body = trimStr(payload.body);
-  const errors: string[] = [];
-  if (header === '') errors.push('header is required');
-  if (body === '') errors.push('body is required');
-  if (errors.length > 0)
-    throw new ValidationError(errors.join('; '), { param: header === '' ? 'header' : 'body' });
-  return { header, body };
-}
-
-function normalizeFile(payload: Record<string, unknown>): {
-  storedName: string;
-  description: string | null;
-  content: string;
-  mimeType: string | null;
-  encoding: ProjectFileEncoding;
-  sha256: string;
-} {
-  const storedName = normalizeStoredName(payload.stored_name ?? payload.name);
-  const description = normalizeOptionalString(payload.description);
-  const content =
-    typeof payload.content === 'string'
-      ? payload.content
-      : typeof payload.text === 'string'
-        ? payload.text
-        : undefined;
-  const mimeType = normalizeOptionalString(payload.mime_type);
-  if (!hasProjectFileBody(content, payload.encoding)) {
-    throw fileValidationError('content', 'content is required');
-  }
-  // Same gate the host/MCP writer uses. A size limit only one of the two
-  // enforces is not a size limit.
-  const accepted = acceptFileBody(content, payload.encoding);
-  if (!accepted.ok) {
-    throw fileValidationError(accepted.error.field, accepted.error.message);
-  }
-  return {
-    storedName,
-    description,
-    content: accepted.value.body,
-    mimeType: mimeType ?? inferMimeType(storedName),
-    encoding: accepted.value.encoding,
-    sha256: accepted.value.sha256,
-  };
-}
-
-function normalizeFeedback(payload: Record<string, unknown>): { type: string; title: string; body: string } {
-  const type = trimStr(payload.type).toLowerCase() || 'feature';
-  if (!isProjectFeedbackType(type)) {
-    throw new ValidationError(`type must be one of: ${projectFeedbackTypeList()}`, { param: 'type' });
-  }
-  const title = trimStr(payload.title);
-  const body = trimStr(payload.body);
-  if (title === '') throw new ValidationError('title is required', { param: 'title' });
-  if (body === '') throw new ValidationError('body is required', { param: 'body' });
-  return { type, title, body };
-}
+  checkProjectFeedback,
+  checkProjectFeedbackPatch,
+  checkProjectFile,
+  checkProjectNote,
+  consoleValue,
+} from './project-rules.js';
 
 export class ProjectContentService {
   private event(
@@ -207,7 +98,7 @@ export class ProjectContentService {
     sourceHostId: number | null = null,
   ): Promise<{ project: string; note: typeof coordProjectNotes.$inferSelect }> {
     const project = await this.projects._resolveProject(slug);
-    const { header, body } = normalizeNote(payload);
+    const { header, body } = consoleValue(checkProjectNote(payload));
     const nowTs = nowIso();
     const owner = ownerRuntimeFor(this.db);
     let note!: typeof coordProjectNotes.$inferSelect;
@@ -304,7 +195,9 @@ export class ProjectContentService {
     sourceHostId: number | null = null,
   ): Promise<{ project: string; file: ProjectFileView }> {
     const project = await this.projects._resolveProject(slug);
-    const { storedName, description, content, mimeType, encoding, sha256: sha } = normalizeFile(payload);
+    const { storedName, description, content, mimeType, encoding, sha256: sha } = consoleValue(checkProjectFile(payload), {
+      exposeParam: true,
+    });
     const nowTs = nowIso();
     const owner = ownerRuntimeFor(this.db);
     let saved!: typeof coordProjectFiles.$inferSelect;
@@ -447,32 +340,7 @@ export class ProjectContentService {
           .filter((row) => row.projectId === project.id && row.id === id);
     if (!existing[0]) throw new NotFoundError('Project feedback not found');
 
-    const patch: Record<string, unknown> = {};
-    if (payload.status !== undefined) {
-      const status = trimStr(payload.status).toLowerCase();
-      if (!isProjectFeedbackStatus(status)) {
-        throw new ValidationError(`status must be one of: ${projectFeedbackStatusList()}`, {
-          param: 'status',
-        });
-      }
-      patch.status = status;
-    }
-    if (payload.type !== undefined) {
-      const type = trimStr(payload.type).toLowerCase();
-      if (!isProjectFeedbackType(type)) {
-        throw new ValidationError(`type must be one of: ${projectFeedbackTypeList()}`, { param: 'type' });
-      }
-      patch.type = type;
-    }
-    for (const field of ['title', 'body'] as const) {
-      if (payload[field] === undefined) continue;
-      const text = trimStr(payload[field]);
-      if (text === '') throw new ValidationError(`${field} cannot be blank`, { param: field });
-      patch[field] = text;
-    }
-    if (Object.keys(patch).length === 0) {
-      throw new ValidationError('nothing to update: pass status, type, title or body', { param: 'status' });
-    }
+    const patch = consoleValue(checkProjectFeedbackPatch(payload));
 
     const nowTs = nowIso();
     const owner = ownerRuntimeFor(this.db);
@@ -501,7 +369,7 @@ export class ProjectContentService {
     sourceHostId: number | null = null,
   ): Promise<{ project: string; feedback: typeof coordProjectFeedback.$inferSelect }> {
     const project = await this.projects._resolveProject(slug);
-    const { type, title, body } = normalizeFeedback(payload);
+    const { type, title, body } = consoleValue(checkProjectFeedback(payload));
     const nowTs = nowIso();
     const owner = ownerRuntimeFor(this.db);
     let feedback!: typeof coordProjectFeedback.$inferSelect;

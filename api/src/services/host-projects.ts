@@ -4,8 +4,27 @@ import { persistAuditLog } from './audit-log.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
 import { stageUpdate, stageDelete } from '../control-plane/state/rows.js';
 import { stageProjectEvent } from '../control-plane/state/projects.js';
+import {
+  readProjectChanges,
+  stageProjectAbout,
+  stageProjectArchived,
+  stageProjectInsert,
+  stageProjectRoster,
+} from './project-mutations.js';
 import { ProjectContentService } from './project-content.js';
 import { ProjectsService } from './projects.js';
+import {
+  checkProjectAbout,
+  checkProjectFeedback,
+  checkProjectFile,
+  checkProjectNote,
+  checkProjectRoster,
+  checkProjectSlug,
+  checkProjectStoredName,
+  checkProjectTodo,
+  hostValue,
+  type ProjectFileInput,
+} from './project-rules.js';
 import type { Json } from '../control-plane/commands.js';
 /**
  * Host-facing project coordination service. Mirrors the legacy
@@ -16,7 +35,7 @@ import type { Json } from '../control-plane/commands.js';
  * publishes a matching `project.*` WS event. The host (the authenticated
  * caller) is recorded in `source_host_id`.
  */
-import { eq, and, gt, asc, desc } from 'drizzle-orm';
+import { eq, desc } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import {
   coordProjects,
@@ -30,19 +49,10 @@ import { ValidationError, NotFoundError, ConflictError } from '../http/errors.js
 import { nowIso } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 import type { Host } from '../db/schema.js';
-import { isProjectFeedbackType, projectFeedbackTypeList } from './project-feedback-types.js';
 import { managedCocoBootstrapGuidance } from './managed-coco-skill.js';
 import { parseTags, sortedLowercase, sortedAssoc } from './memory-tags.js';
 import { checkMemoryContent, checkMemoryKey, checkMemoryMetadata, checkMemoryTags, MEMORY_MAX_CONTENT, type Checked } from './memory-validation.js';
-import {
-  STORED_NAME_TOO_LONG_MESSAGE,
-  acceptFileBody,
-  hasProjectFileBody,
-  decodedByteLength,
-  inferMimeType,
-  storedNameTooLong,
-  type ProjectFileEncoding,
-} from './project-file-encoding.js';
+import { decodedByteLength } from './project-file-encoding.js';
 import {
   DEFAULT_BOARD_TEMPLATE,
   ProjectBoardService,
@@ -53,9 +63,6 @@ import {
 } from './project-board.js';
 import { SettingsService } from './settings.js';
 import { sha256Hex } from '../security/hash.js';
-
-const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
-const STORED_NAME_RE = /^[^\0]+$/;
 
 // Memory validation is shared with mcp-memories.ts (memory-validation.ts), so
 // the two stores stay interchangeable from a caller's point of view, except
@@ -212,25 +219,23 @@ export class HostProjectsService {
   private content() {
     return new ProjectContentService(this.db, new ProjectsService(this.db));
   }
-  private async patchOwnedProject(
+  private async setOwnedArchived(
     project: ProjectRow,
-    patch: Partial<typeof coordProjects.$inferSelect>,
-    eventType: string,
-    action: string,
-    payload: Record<string, unknown>,
+    archivedAt: string | null,
+    detail: Record<string, unknown>,
     host: Host,
   ): Promise<ProjectRow> {
+    const action = archivedAt === null ? 'unarchive' : 'archive';
     const owner = ownerRuntimeFor(this.db);
     await mutateOwnerState(owner, {
-      kind: 'project.' + eventType + '.' + action,
+      kind: 'project.project.' + action,
       payload: { projectId: project.id },
       prepare: (ctx) => {
-        stageUpdate(ctx, 'coordProjects', project.id, { ...patch, updatedAt: nowIso() });
-        stageProjectEvent(ctx, project.id, eventType, action, 'project', project.id, payload, host.id);
+        stageProjectArchived(ctx, project.id, archivedAt, host.id, detail);
         ctx.write(async (tx) =>
           persistAuditLog(tx, {
             hostId: host.id,
-            action: 'project.' + eventType + '.' + action,
+            action: 'project.project.' + action,
             details: JSON.stringify({ slug: project.slug }),
             createdAt: nowIso(),
             engine: null,
@@ -290,14 +295,7 @@ export class HostProjectsService {
     if (project.archived_at)
       return { project: this.buildSummary(project), archived_at: project.archived_at, status: 'unchanged' };
     const now = nowIso(),
-      updated = await this.patchOwnedProject(
-        project,
-        { archivedAt: now },
-        'project',
-        'archive',
-        { archived_at: now, reason },
-        host,
-      );
+      updated = await this.setOwnedArchived(project, now, { reason }, host);
     wsPublisher.publish('project.archived', { slug, source_host_id: host.id });
     return { project: this.buildSummary(updated), archived_at: now, status: 'archived' };
   }
@@ -306,14 +304,7 @@ export class HostProjectsService {
     const project = await this.requireProject(slug);
     if (!project.archived_at)
       return { project: this.buildSummary(project), archived_at: null, status: 'unchanged' };
-    const updated = await this.patchOwnedProject(
-      project,
-      { archivedAt: null },
-      'project',
-      'unarchive',
-      { archived_at: null },
-      host,
-    );
+    const updated = await this.setOwnedArchived(project, null, {}, host);
     wsPublisher.publish('project.unarchived', { slug, source_host_id: host.id });
     return { project: this.buildSummary(updated), archived_at: null, status: 'unarchived' };
   }
@@ -334,29 +325,12 @@ export class HostProjectsService {
       kind: 'project.create',
       payload: { slug },
       prepare: (ctx) => {
-        if (
-          ctx.snapshot
-            .table('coordProjects')
-            .all()
-            .some((row) => row.slug === slug)
-        )
-          throw new ConflictError('Project already exists');
-        const now = nowIso(),
-          values = {
-            slug,
-            aboutJson: about,
-            rosterMarkdown: roster,
-            latestEventSeq: 0,
-            archivedAt: null,
-            createdAt: now,
-            updatedAt: now,
-          };
-        ctx.write(async (tx) => {
-          const inserted = await tx.insert(coordProjects).values(values),
-            id = Number(inserted[0].insertId);
-          ctx.draft.upsert('coordProjects', { ...values, id });
-          stageProjectEvent(ctx, id, 'project', 'create', 'project', id, { slug, about }, host.id);
-        });
+        const { now } = stageProjectInsert(
+          ctx,
+          { slug, about, roster },
+          host.id,
+          () => new ConflictError('Project already exists', 'project_slug_taken'),
+        );
         ctx.write(async (tx) =>
           persistAuditLog(tx, {
             hostId: host.id,
@@ -546,29 +520,18 @@ export class HostProjectsService {
       payload: { slug },
       prepare: (ctx) => {
         const row = ctx.snapshot.table('coordProjects').get(project.id);
-        if (!row) throw new NotFoundError('Project not found');
+        if (!row) throw new NotFoundError('Project not found', 'project_not_found');
         if (touchesAbout) {
           const incoming = this.normalizeAbout(payload['about']) ?? {},
             about =
               payload['replace'] === true
                 ? incoming
                 : { ...((row.aboutJson as Record<string, unknown>) ?? {}), ...incoming };
-          stageUpdate(ctx, 'coordProjects', project.id, { aboutJson: about });
-          stageProjectEvent(ctx, project.id, 'about', 'update', 'project', project.id, { about }, host.id);
+          stageProjectAbout(ctx, project.id, about, host.id);
         }
         if (touchesRoster) {
           const roster = this.normalizeRoster(payload['roster_markdown'] ?? payload['markdown'] ?? '');
-          stageUpdate(ctx, 'coordProjects', project.id, { rosterMarkdown: roster });
-          stageProjectEvent(
-            ctx,
-            project.id,
-            'roster',
-            'update',
-            'project',
-            project.id,
-            { roster_markdown: roster },
-            host.id,
-          );
+          stageProjectRoster(ctx, project.id, roster, host.id);
         }
         return null;
       },
@@ -595,12 +558,7 @@ export class HostProjectsService {
     const preview = String(args['payloads'] ?? '').toLowerCase() === 'preview';
     if (safeSince >= project.latest_event_seq)
       return { project: project.slug, since: safeSince, latest_seq: project.latest_event_seq, changes: [] };
-    const rows = await this.db
-      .select()
-      .from(coordProjectEvents)
-      .where(and(eq(coordProjectEvents.projectId, project.id), gt(coordProjectEvents.seq, safeSince)))
-      .orderBy(asc(coordProjectEvents.seq))
-      .limit(200);
+    const rows = await readProjectChanges(this.db, project.id, safeSince);
     const hydrated = rows.map((r) => this.hydrateEvent(r));
     const changes = preview ? hydrated.map((e) => this.toEventPreview(e)) : hydrated;
     return {
@@ -1103,7 +1061,7 @@ export class HostProjectsService {
   async requireProject(slug: string): Promise<ProjectRow> {
     const normalized = this.normalizeSlug(slug);
     const found = await this.findBySlug(normalized, true);
-    if (!found) throw new NotFoundError('Project not found');
+    if (!found) throw new NotFoundError('Project not found', 'project_not_found');
     return found;
   }
 
@@ -1407,129 +1365,31 @@ export class HostProjectsService {
   }
 
   normalizeSlug(value: unknown): string {
-    const slug = String(value ?? '').trim();
-    if (slug === '')
-      throw new ValidationError('Validation failed', { extra: { errors: { slug: ['slug is required'] } } });
-    if (!SLUG_RE.test(slug)) {
-      throw new ValidationError('Validation failed', {
-        extra: { errors: { slug: ['slug must match /^[A-Za-z0-9][A-Za-z0-9_-]*$/'] } },
-      });
-    }
-    return slug;
+    return hostValue(checkProjectSlug(value));
   }
 
   normalizeAbout(value: unknown): Record<string, unknown> | null {
-    if (value === null || value === undefined) return null;
-    if (typeof value !== 'object' || Array.isArray(value)) {
-      throw new ValidationError('Validation failed', {
-        extra: { errors: { about: ['about must be an object'] } },
-      });
-    }
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (!k.trim()) continue;
-      if (v === null || typeof v === 'boolean' || typeof v === 'number') {
-        out[k] = v;
-      } else if (typeof v === 'string') {
-        out[k] = v.trim();
-      } else if (typeof v === 'object') {
-        out[k] = v;
-      }
-    }
-    return Object.keys(out).length === 0 ? null : out;
+    return hostValue(checkProjectAbout(value));
   }
 
   normalizeRoster(value: unknown): string {
-    const text = String(value ?? '').trim();
-    if (text.length > 65535) {
-      throw new ValidationError('Validation failed', {
-        extra: { errors: { roster_markdown: ['roster_markdown must be 65535 characters or fewer'] } },
-      });
-    }
-    return text;
+    return hostValue(checkProjectRoster(value));
   }
 
   normalizeNotePayload(payload: Record<string, unknown>): { header: string; body: string } {
-    const header = String(payload['header'] ?? '').trim();
-    const body = String(payload['body'] ?? '').trim();
-    const errors: Record<string, string[]> = {};
-    if (!header) errors['header'] = ['header is required'];
-    if (!body) errors['body'] = ['body is required'];
-    if (Object.keys(errors).length) throw new ValidationError('Validation failed', { extra: { errors } });
-    return { header, body };
+    return hostValue(checkProjectNote(payload));
   }
 
   normalizeTodoPayload(payload: Record<string, unknown>): { title: string; detail: string } {
-    const title = String(payload['title'] ?? '').trim();
-    const detail = String(payload['detail'] ?? '').trim();
-    if (!title)
-      throw new ValidationError('Validation failed', { extra: { errors: { title: ['title is required'] } } });
-    return { title, detail };
+    return hostValue(checkProjectTodo(payload));
   }
 
-  normalizeFilePayload(payload: Record<string, unknown>): {
-    storedName: string;
-    description: string | null;
-    content: string;
-    mimeType: string | null;
-    encoding: ProjectFileEncoding;
-    sha256: string;
-  } {
-    const rawName = payload['stored_name'] ?? payload['name'] ?? '';
-    const storedName = this.normalizeStoredName(rawName);
-    const content = payload['content'] ?? payload['text'];
-    if (!hasProjectFileBody(content, payload['encoding']))
-      throw new ValidationError('Validation failed', {
-        extra: { errors: { content: ['content is required'] } },
-      });
-    const accepted = acceptFileBody(content, payload['encoding']);
-    if (!accepted.ok) {
-      throw new ValidationError('Validation failed', {
-        extra: { errors: { [accepted.error.field]: [accepted.error.message] } },
-      });
-    }
-    return {
-      storedName,
-      description: this.optString(payload['description']),
-      content: accepted.value.body,
-      // An explicit mime type always wins; inference only fills a gap the
-      // caller left, which is most of them.
-      mimeType: this.optString(payload['mime_type']) ?? inferMimeType(storedName),
-      encoding: accepted.value.encoding,
-      sha256: accepted.value.sha256,
-    };
+  normalizeFilePayload(payload: Record<string, unknown>): ProjectFileInput {
+    return hostValue(checkProjectFile(payload));
   }
 
   normalizeStoredName(value: unknown): string {
-    const name = String(value ?? '').trim();
-    if (!name)
-      throw new ValidationError('Validation failed', {
-        extra: { errors: { stored_name: ['stored_name is required'] } },
-      });
-    if (!STORED_NAME_RE.test(name))
-      throw new ValidationError('Validation failed', {
-        extra: { errors: { stored_name: ['stored_name is invalid'] } },
-      });
-    const normalized = name.replaceAll('\\', '/').replace(/\/+/g, '/');
-    const segments = normalized.split('/').filter((s) => s !== '');
-    if (segments.length === 0)
-      throw new ValidationError('Validation failed', {
-        extra: { errors: { stored_name: ['stored_name is invalid'] } },
-      });
-    for (const seg of segments) {
-      if (seg === '.' || seg === '..') {
-        throw new ValidationError('Validation failed', {
-          extra: { errors: { stored_name: ['stored_name cannot contain dot segments'] } },
-        });
-      }
-    }
-    const joined = segments.join('/');
-    if (storedNameTooLong(joined)) {
-      throw new ValidationError('Validation failed', {
-        extra: { errors: { stored_name: [STORED_NAME_TOO_LONG_MESSAGE] } },
-      });
-    }
-    return joined;
+    return hostValue(checkProjectStoredName(value));
   }
 
   normalizeMemoryPayload(payload: Record<string, unknown>): {
@@ -1586,17 +1446,7 @@ export class HostProjectsService {
   }
 
   normalizeFeedbackPayload(payload: Record<string, unknown>): { type: string; title: string; body: string } {
-    const type = String(payload['type'] ?? 'feature')
-      .trim()
-      .toLowerCase();
-    const title = String(payload['title'] ?? '').trim();
-    const body = String(payload['body'] ?? '').trim();
-    const errors: Record<string, string[]> = {};
-    if (!isProjectFeedbackType(type)) errors['type'] = [`type must be one of: ${projectFeedbackTypeList()}`];
-    if (!title) errors['title'] = ['title is required'];
-    if (!body) errors['body'] = ['body is required'];
-    if (Object.keys(errors).length) throw new ValidationError('Validation failed', { extra: { errors } });
-    return { type, title, body };
+    return hostValue(checkProjectFeedback(payload));
   }
 
   private optString(v: unknown): string | null {

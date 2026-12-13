@@ -229,6 +229,10 @@ const schema = z
     // directory. Every path argument is confined to this root after symlink
     // resolution.
     MCP_FS_ROOT: z.string().optional(),
+    // Off: MCP tool arguments that miss the advertised input schema in a way
+    // the older validator let through are logged once (tool, field, keyword,
+    // value type) and accepted. On: every advertised keyword refuses.
+    MCP_SCHEMA_ENFORCE: boolish.default(false),
     MCP_FS_MAX_READ_BYTES: intish(1024 * 1024),
     MCP_FS_MAX_LIST_ENTRIES: intish(1000),
     MCP_FS_MAX_SEARCH_HITS: intish(200),

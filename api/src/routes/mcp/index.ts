@@ -154,7 +154,7 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: RouteContext)
     workflows,
     slopJobs: slopJobsService(ctx),
     changelog: new ProjectChangelogService(ctx.db),
-  });
+  }, { enforceSchema: ctx.env.MCP_SCHEMA_ENFORCE, log: app.log });
   const server = new McpServer(tools, resources);
 
   const operatorToken = Buffer.from((ctx.env.MCP_OPERATOR_TOKEN ?? '').trim());

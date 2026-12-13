@@ -1,0 +1,1508 @@
+{
+  "steps": [
+    {
+      "step": "create",
+      "result": {
+        "project": {
+          "slug": "golden",
+          "about": {
+            "title": "Golden",
+            "n": 1,
+            "keep": true
+          },
+          "roster_markdown": "# Roster",
+          "latest_seq": 1,
+          "created_at": "<ts>",
+          "updated_at": "<ts>",
+          "counts": {
+            "notes": 0,
+            "open_todos": 0,
+            "done_todos": 0,
+            "files": 0,
+            "feedback": 0,
+            "memories": 0
+          }
+        },
+        "notes": [],
+        "todos": [],
+        "files": [],
+        "feedback": [],
+        "memories": [],
+        "recent_changes": [
+          {
+            "seq": 1,
+            "project_id": 1,
+            "event_type": "project",
+            "action": "create",
+            "entity_type": "project",
+            "entity_id": "1",
+            "payload": {
+              "slug": "golden",
+              "about": {
+                "title": "Golden",
+                "n": 1,
+                "keep": true
+              }
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          }
+        ]
+      }
+    },
+    {
+      "step": "update about (merge)",
+      "result": {
+        "project": {
+          "slug": "golden",
+          "title": "Golden",
+          "name": "golden",
+          "description": "d",
+          "about": {
+            "title": "Golden",
+            "n": 1,
+            "keep": true,
+            "description": "d"
+          },
+          "latest_seq": 2,
+          "created_at": "<ts>",
+          "updated_at": "<ts>",
+          "archived_at": null
+        },
+        "about": {
+          "title": "Golden",
+          "n": 1,
+          "keep": true,
+          "description": "d"
+        }
+      }
+    },
+    {
+      "step": "update about (replace)",
+      "result": {
+        "project": {
+          "slug": "golden",
+          "title": "T",
+          "name": "golden",
+          "description": "",
+          "about": {
+            "title": "T"
+          },
+          "latest_seq": 3,
+          "created_at": "<ts>",
+          "updated_at": "<ts>",
+          "archived_at": null
+        },
+        "about": {
+          "title": "T"
+        }
+      }
+    },
+    {
+      "step": "update roster",
+      "result": {
+        "project": {
+          "slug": "golden",
+          "title": "T",
+          "name": "golden",
+          "description": "",
+          "about": {
+            "title": "T"
+          },
+          "latest_seq": 4,
+          "created_at": "<ts>",
+          "updated_at": "<ts>",
+          "archived_at": null
+        },
+        "roster_markdown": "# R2"
+      }
+    },
+    {
+      "step": "update nothing",
+      "error": {
+        "status": 422,
+        "body": {
+          "message": "Validation failed",
+          "code": "validation_failed",
+          "type": "invalid_request_error",
+          "errors": {
+            "about": [
+              "nothing to update: pass about or roster_markdown"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "step": "archive",
+      "result": {
+        "project": {
+          "slug": "golden",
+          "title": "T",
+          "name": "golden",
+          "description": "",
+          "about": {
+            "title": "T"
+          },
+          "latest_seq": 5,
+          "created_at": "<ts>",
+          "updated_at": "<ts>",
+          "archived_at": "<ts>"
+        },
+        "archived_at": "<ts>",
+        "status": "archived"
+      }
+    },
+    {
+      "step": "archive again",
+      "result": {
+        "project": {
+          "slug": "golden",
+          "title": "T",
+          "name": "golden",
+          "description": "",
+          "about": {
+            "title": "T"
+          },
+          "latest_seq": 5,
+          "created_at": "<ts>",
+          "updated_at": "<ts>",
+          "archived_at": "<ts>"
+        },
+        "archived_at": "<ts>",
+        "status": "unchanged"
+      }
+    },
+    {
+      "step": "unarchive",
+      "result": {
+        "project": {
+          "slug": "golden",
+          "title": "T",
+          "name": "golden",
+          "description": "",
+          "about": {
+            "title": "T"
+          },
+          "latest_seq": 6,
+          "created_at": "<ts>",
+          "updated_at": "<ts>",
+          "archived_at": null
+        },
+        "archived_at": null,
+        "status": "unarchived"
+      }
+    },
+    {
+      "step": "note create",
+      "result": {
+        "project": "golden",
+        "note": {
+          "id": 1,
+          "project_id": 1,
+          "header": "H",
+          "body": "B",
+          "source_host_id": 5,
+          "created_at": "<ts>",
+          "updated_at": "<ts>"
+        }
+      }
+    },
+    {
+      "step": "note update",
+      "result": {
+        "project": "golden",
+        "note": {
+          "id": 1,
+          "project_id": 1,
+          "header": "H2",
+          "body": "B2",
+          "source_host_id": 5,
+          "created_at": "<ts>",
+          "updated_at": "<ts>"
+        }
+      }
+    },
+    {
+      "step": "note list",
+      "result": {
+        "project": "golden",
+        "notes": [
+          {
+            "id": 1,
+            "project_id": 1,
+            "header": "H2",
+            "body": "B2",
+            "source_host_id": 5,
+            "created_at": "<ts>",
+            "updated_at": "<ts>",
+            "body_length": 2
+          }
+        ]
+      }
+    },
+    {
+      "step": "note delete",
+      "result": {
+        "project": "golden",
+        "deleted": 1
+      }
+    },
+    {
+      "step": "note delete missing",
+      "error": {
+        "status": 404,
+        "body": {
+          "message": "Note not found",
+          "code": "note_not_found",
+          "type": "not_found_error"
+        }
+      }
+    },
+    {
+      "step": "file upsert",
+      "result": {
+        "project": "golden",
+        "file": {
+          "id": 1,
+          "stored_name": "docs/a/b.txt",
+          "description": "desc",
+          "content_encoding": "utf8",
+          "content_sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+          "mime_type": "text/plain",
+          "size_bytes": 5,
+          "updated_at": "<ts>",
+          "created_at": "<ts>",
+          "content": "hello"
+        }
+      }
+    },
+    {
+      "step": "file read by name",
+      "result": {
+        "project": "golden",
+        "file": {
+          "id": 1,
+          "project_id": 1,
+          "stored_name": "docs/a/b.txt",
+          "description": "desc",
+          "content": "hello",
+          "content_encoding": "utf8",
+          "content_sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+          "mime_type": "text/plain",
+          "size_bytes": 5,
+          "source_host_id": 5,
+          "created_at": "<ts>",
+          "updated_at": "<ts>"
+        }
+      }
+    },
+    {
+      "step": "file read window",
+      "result": {
+        "project": "golden",
+        "file": {
+          "id": 1,
+          "project_id": 1,
+          "stored_name": "docs/a/b.txt",
+          "description": "desc",
+          "content": "el",
+          "content_encoding": "utf8",
+          "content_sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+          "mime_type": "text/plain",
+          "size_bytes": 5,
+          "source_host_id": 5,
+          "created_at": "<ts>",
+          "updated_at": "<ts>",
+          "offset": 1,
+          "next_offset": 3,
+          "truncated": true
+        }
+      }
+    },
+    {
+      "step": "file delete",
+      "result": {
+        "project": "golden",
+        "deleted": 1
+      }
+    },
+    {
+      "step": "feedback create",
+      "result": {
+        "project": "golden",
+        "feedback": {
+          "id": 1,
+          "project_id": 1,
+          "type": "bug",
+          "title": "T",
+          "body": "B",
+          "status": "open",
+          "source_host_id": 5,
+          "created_at": "<ts>",
+          "updated_at": "<ts>"
+        }
+      }
+    },
+    {
+      "step": "feedback update",
+      "result": {
+        "project": "golden",
+        "feedback": {
+          "id": 1,
+          "project_id": 1,
+          "type": "bug",
+          "title": "T",
+          "body": "B",
+          "status": "resolved",
+          "source_host_id": 5,
+          "created_at": "<ts>",
+          "updated_at": "<ts>"
+        }
+      }
+    },
+    {
+      "step": "feedback list",
+      "result": {
+        "project": "golden",
+        "feedback": [
+          {
+            "id": 1,
+            "project_id": 1,
+            "type": "bug",
+            "title": "T",
+            "body": "B",
+            "status": "resolved",
+            "source_host_id": 5,
+            "created_at": "<ts>",
+            "updated_at": "<ts>"
+          }
+        ]
+      }
+    },
+    {
+      "step": "changes",
+      "result": {
+        "project": "golden",
+        "since": 0,
+        "latest_seq": 13,
+        "changes": [
+          {
+            "seq": 1,
+            "project_id": 1,
+            "event_type": "project",
+            "action": "create",
+            "entity_type": "project",
+            "entity_id": "1",
+            "payload": {
+              "slug": "golden",
+              "about": {
+                "title": "Golden",
+                "n": 1,
+                "keep": true
+              }
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 2,
+            "project_id": 1,
+            "event_type": "about",
+            "action": "update",
+            "entity_type": "project",
+            "entity_id": "1",
+            "payload": {
+              "about": {
+                "title": "Golden",
+                "n": 1,
+                "keep": true,
+                "description": "d"
+              }
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 3,
+            "project_id": 1,
+            "event_type": "about",
+            "action": "update",
+            "entity_type": "project",
+            "entity_id": "1",
+            "payload": {
+              "about": {
+                "title": "T"
+              }
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 4,
+            "project_id": 1,
+            "event_type": "roster",
+            "action": "update",
+            "entity_type": "project",
+            "entity_id": "1",
+            "payload": {
+              "roster_markdown": "# R2"
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 5,
+            "project_id": 1,
+            "event_type": "project",
+            "action": "archive",
+            "entity_type": "project",
+            "entity_id": "1",
+            "payload": {
+              "archived_at": "<ts>",
+              "reason": "done"
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 6,
+            "project_id": 1,
+            "event_type": "project",
+            "action": "unarchive",
+            "entity_type": "project",
+            "entity_id": "1",
+            "payload": {
+              "archived_at": null
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 7,
+            "project_id": 1,
+            "event_type": "note",
+            "action": "create",
+            "entity_type": "note",
+            "entity_id": "1",
+            "payload": {
+              "header": "H",
+              "body": "B"
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 8,
+            "project_id": 1,
+            "event_type": "note",
+            "action": "update",
+            "entity_type": "note",
+            "entity_id": "1",
+            "payload": {
+              "header": "H2",
+              "body": "B2"
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 9,
+            "project_id": 1,
+            "event_type": "note",
+            "action": "delete",
+            "entity_type": "note",
+            "entity_id": "1",
+            "payload": {
+              "id": 1
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 10,
+            "project_id": 1,
+            "event_type": "file",
+            "action": "create",
+            "entity_type": "file",
+            "entity_id": "1",
+            "payload": {
+              "stored_name": "docs/a/b.txt",
+              "description": "desc",
+              "content_sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+              "mime_type": "text/plain"
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 11,
+            "project_id": 1,
+            "event_type": "file",
+            "action": "delete",
+            "entity_type": "file",
+            "entity_id": "1",
+            "payload": {
+              "id": 1,
+              "stored_name": "docs/a/b.txt"
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 12,
+            "project_id": 1,
+            "event_type": "feedback",
+            "action": "create",
+            "entity_type": "feedback",
+            "entity_id": "1",
+            "payload": {
+              "projectId": 1,
+              "type": "bug",
+              "title": "T",
+              "body": "B",
+              "status": "open",
+              "sourceHostId": 5,
+              "createdAt": "<ts>",
+              "updatedAt": "<ts>",
+              "id": 1
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 13,
+            "project_id": 1,
+            "event_type": "feedback",
+            "action": "update",
+            "entity_type": "feedback",
+            "entity_id": "1",
+            "payload": {
+              "id": 1,
+              "projectId": 1,
+              "type": "bug",
+              "title": "T",
+              "status": "resolved",
+              "sourceHostId": 5,
+              "createdAt": "<ts>",
+              "updatedAt": "<ts>",
+              "body": "B"
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          }
+        ]
+      }
+    },
+    {
+      "step": "changes preview",
+      "result": {
+        "project": "golden",
+        "since": 0,
+        "latest_seq": 13,
+        "changes": [
+          {
+            "seq": 1,
+            "project_id": 1,
+            "event_type": "project",
+            "action": "create",
+            "entity_type": "project",
+            "entity_id": "1",
+            "payload": {
+              "slug": "golden",
+              "about": {
+                "title": "Golden",
+                "n": 1,
+                "keep": true
+              }
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 2,
+            "project_id": 1,
+            "event_type": "about",
+            "action": "update",
+            "entity_type": "project",
+            "entity_id": "1",
+            "payload": {
+              "about": {
+                "title": "Golden",
+                "n": 1,
+                "keep": true,
+                "description": "d"
+              }
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 3,
+            "project_id": 1,
+            "event_type": "about",
+            "action": "update",
+            "entity_type": "project",
+            "entity_id": "1",
+            "payload": {
+              "about": {
+                "title": "T"
+              }
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 4,
+            "project_id": 1,
+            "event_type": "roster",
+            "action": "update",
+            "entity_type": "project",
+            "entity_id": "1",
+            "payload": {
+              "roster_markdown": "# R2"
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 5,
+            "project_id": 1,
+            "event_type": "project",
+            "action": "archive",
+            "entity_type": "project",
+            "entity_id": "1",
+            "payload": {
+              "archived_at": "<ts>",
+              "reason": "done"
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 6,
+            "project_id": 1,
+            "event_type": "project",
+            "action": "unarchive",
+            "entity_type": "project",
+            "entity_id": "1",
+            "payload": {
+              "archived_at": null
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 7,
+            "project_id": 1,
+            "event_type": "note",
+            "action": "create",
+            "entity_type": "note",
+            "entity_id": "1",
+            "payload": {
+              "header": "H",
+              "body": "B"
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 8,
+            "project_id": 1,
+            "event_type": "note",
+            "action": "update",
+            "entity_type": "note",
+            "entity_id": "1",
+            "payload": {
+              "header": "H2",
+              "body": "B2"
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 9,
+            "project_id": 1,
+            "event_type": "note",
+            "action": "delete",
+            "entity_type": "note",
+            "entity_id": "1",
+            "payload": {
+              "id": 1
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 10,
+            "project_id": 1,
+            "event_type": "file",
+            "action": "create",
+            "entity_type": "file",
+            "entity_id": "1",
+            "payload": {
+              "stored_name": "docs/a/b.txt",
+              "description": "desc",
+              "content_sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+              "mime_type": "text/plain"
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 11,
+            "project_id": 1,
+            "event_type": "file",
+            "action": "delete",
+            "entity_type": "file",
+            "entity_id": "1",
+            "payload": {
+              "id": 1,
+              "stored_name": "docs/a/b.txt"
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 12,
+            "project_id": 1,
+            "event_type": "feedback",
+            "action": "create",
+            "entity_type": "feedback",
+            "entity_id": "1",
+            "payload": {
+              "projectId": 1,
+              "type": "bug",
+              "title": "T",
+              "body": "B",
+              "status": "open",
+              "sourceHostId": 5,
+              "createdAt": "<ts>",
+              "updatedAt": "<ts>",
+              "id": 1
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          },
+          {
+            "seq": 13,
+            "project_id": 1,
+            "event_type": "feedback",
+            "action": "update",
+            "entity_type": "feedback",
+            "entity_id": "1",
+            "payload": {
+              "id": 1,
+              "projectId": 1,
+              "type": "bug",
+              "title": "T",
+              "status": "resolved",
+              "sourceHostId": 5,
+              "createdAt": "<ts>",
+              "updatedAt": "<ts>",
+              "body": "B"
+            },
+            "source_host_id": 5,
+            "created_at": "<ts>"
+          }
+        ]
+      }
+    },
+    {
+      "step": "reject empty slug",
+      "error": {
+        "status": 422,
+        "body": {
+          "message": "Validation failed",
+          "code": "validation_failed",
+          "type": "invalid_request_error",
+          "errors": {
+            "slug": [
+              "slug is required"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "step": "reject bad slug",
+      "error": {
+        "status": 422,
+        "body": {
+          "message": "Validation failed",
+          "code": "validation_failed",
+          "type": "invalid_request_error",
+          "errors": {
+            "slug": [
+              "slug must match /^[A-Za-z0-9][A-Za-z0-9_-]*$/"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "step": "reject about array",
+      "error": {
+        "status": 422,
+        "body": {
+          "message": "Validation failed",
+          "code": "validation_failed",
+          "type": "invalid_request_error",
+          "errors": {
+            "about": [
+              "about must be an object"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "step": "reject long roster",
+      "error": {
+        "status": 422,
+        "body": {
+          "message": "Validation failed",
+          "code": "validation_failed",
+          "type": "invalid_request_error",
+          "errors": {
+            "roster_markdown": [
+              "roster_markdown must be 65535 characters or fewer"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "step": "reject note header",
+      "error": {
+        "status": 422,
+        "body": {
+          "message": "Validation failed",
+          "code": "validation_failed",
+          "type": "invalid_request_error",
+          "errors": {
+            "header": [
+              "header is required"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "step": "reject note body",
+      "error": {
+        "status": 422,
+        "body": {
+          "message": "Validation failed",
+          "code": "validation_failed",
+          "type": "invalid_request_error",
+          "errors": {
+            "body": [
+              "body is required"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "step": "reject file name",
+      "error": {
+        "status": 422,
+        "body": {
+          "message": "Validation failed",
+          "code": "validation_failed",
+          "type": "invalid_request_error",
+          "errors": {
+            "stored_name": [
+              "stored_name is required"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "step": "reject file dot segment",
+      "error": {
+        "status": 422,
+        "body": {
+          "message": "Validation failed",
+          "code": "validation_failed",
+          "type": "invalid_request_error",
+          "errors": {
+            "stored_name": [
+              "stored_name cannot contain dot segments"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "step": "reject file content",
+      "error": {
+        "status": 422,
+        "body": {
+          "message": "Validation failed",
+          "code": "validation_failed",
+          "type": "invalid_request_error",
+          "errors": {
+            "content": [
+              "content is required"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "step": "reject file encoding",
+      "error": {
+        "status": 422,
+        "body": {
+          "message": "Validation failed",
+          "code": "validation_failed",
+          "type": "invalid_request_error",
+          "errors": {
+            "encoding": [
+              "encoding must be 'utf8' or 'base64'"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "step": "reject feedback type",
+      "error": {
+        "status": 422,
+        "body": {
+          "message": "Validation failed",
+          "code": "validation_failed",
+          "type": "invalid_request_error",
+          "errors": {
+            "type": [
+              "type must be one of: bug, feature, note, issue, test"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "step": "reject feedback title",
+      "error": {
+        "status": 422,
+        "body": {
+          "message": "Validation failed",
+          "code": "validation_failed",
+          "type": "invalid_request_error",
+          "errors": {
+            "title": [
+              "title is required"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "step": "reject feedback status",
+      "error": {
+        "status": 422,
+        "body": {
+          "message": "status must be one of: open, acknowledged, resolved, dismissed",
+          "code": "validation_failed",
+          "type": "invalid_request_error",
+          "param": "status"
+        }
+      }
+    },
+    {
+      "step": "reject feedback empty patch",
+      "error": {
+        "status": 422,
+        "body": {
+          "message": "nothing to update: pass status, type, title or body",
+          "code": "validation_failed",
+          "type": "invalid_request_error",
+          "param": "status"
+        }
+      }
+    },
+    {
+      "step": "reject todo title",
+      "error": {
+        "status": 422,
+        "body": {
+          "message": "Validation failed",
+          "code": "validation_failed",
+          "type": "invalid_request_error",
+          "errors": {
+            "title": [
+              "title is required"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "step": "missing project",
+      "error": {
+        "status": 404,
+        "body": {
+          "message": "Project not found",
+          "code": "project_not_found",
+          "type": "not_found_error"
+        }
+      }
+    }
+  ],
+  "ws": [
+    [
+      "project.created",
+      {
+        "slug": "golden",
+        "source_host_id": 5
+      }
+    ],
+    [
+      "project.updated",
+      {
+        "slug": "golden",
+        "source_host_id": 5
+      }
+    ],
+    [
+      "project.updated",
+      {
+        "slug": "golden",
+        "source_host_id": 5
+      }
+    ],
+    [
+      "project.updated",
+      {
+        "slug": "golden",
+        "source_host_id": 5
+      }
+    ],
+    [
+      "project.updated",
+      {
+        "slug": "golden",
+        "source_host_id": 5
+      }
+    ],
+    [
+      "project.archived",
+      {
+        "slug": "golden",
+        "source_host_id": 5
+      }
+    ],
+    [
+      "project.updated",
+      {
+        "slug": "golden",
+        "source_host_id": 5
+      }
+    ],
+    [
+      "project.unarchived",
+      {
+        "slug": "golden",
+        "source_host_id": 5
+      }
+    ],
+    [
+      "project.note.created",
+      {
+        "slug": "golden",
+        "note_id": 1
+      }
+    ],
+    [
+      "project.changed",
+      {
+        "slug": "golden"
+      }
+    ],
+    [
+      "project.note.updated",
+      {
+        "slug": "golden",
+        "note_id": 1
+      }
+    ],
+    [
+      "project.changed",
+      {
+        "slug": "golden"
+      }
+    ],
+    [
+      "project.note.deleted",
+      {
+        "slug": "golden",
+        "note_id": 1
+      }
+    ],
+    [
+      "project.changed",
+      {
+        "slug": "golden"
+      }
+    ],
+    [
+      "project.file.upserted",
+      {
+        "slug": "golden",
+        "file_id": 1,
+        "stored_name": "docs/a/b.txt"
+      }
+    ],
+    [
+      "project.changed",
+      {
+        "slug": "golden"
+      }
+    ],
+    [
+      "project.file.deleted",
+      {
+        "slug": "golden",
+        "file_id": 1,
+        "stored_name": "docs/a/b.txt"
+      }
+    ],
+    [
+      "project.changed",
+      {
+        "slug": "golden"
+      }
+    ],
+    [
+      "project.feedback.created",
+      {
+        "slug": "golden",
+        "feedback_id": 1,
+        "type": "bug"
+      }
+    ],
+    [
+      "project.changed",
+      {
+        "slug": "golden"
+      }
+    ],
+    [
+      "project.feedback.updated",
+      {
+        "slug": "golden",
+        "feedback_id": 1
+      }
+    ],
+    [
+      "project.changed",
+      {
+        "slug": "golden"
+      }
+    ]
+  ],
+  "events": [
+    {
+      "id": 1,
+      "projectId": 1,
+      "seq": 1,
+      "eventType": "project",
+      "action": "create",
+      "entityType": "project",
+      "entityId": "1",
+      "payloadJson": {
+        "slug": "golden",
+        "about": {
+          "title": "Golden",
+          "n": 1,
+          "keep": true
+        }
+      },
+      "sourceHostId": 5,
+      "createdAt": "<ts>"
+    },
+    {
+      "id": 2,
+      "projectId": 1,
+      "seq": 2,
+      "eventType": "about",
+      "action": "update",
+      "entityType": "project",
+      "entityId": "1",
+      "payloadJson": {
+        "about": {
+          "title": "Golden",
+          "n": 1,
+          "keep": true,
+          "description": "d"
+        }
+      },
+      "sourceHostId": 5,
+      "createdAt": "<ts>"
+    },
+    {
+      "id": 3,
+      "projectId": 1,
+      "seq": 3,
+      "eventType": "about",
+      "action": "update",
+      "entityType": "project",
+      "entityId": "1",
+      "payloadJson": {
+        "about": {
+          "title": "T"
+        }
+      },
+      "sourceHostId": 5,
+      "createdAt": "<ts>"
+    },
+    {
+      "id": 4,
+      "projectId": 1,
+      "seq": 4,
+      "eventType": "roster",
+      "action": "update",
+      "entityType": "project",
+      "entityId": "1",
+      "payloadJson": {
+        "roster_markdown": "# R2"
+      },
+      "sourceHostId": 5,
+      "createdAt": "<ts>"
+    },
+    {
+      "id": 5,
+      "projectId": 1,
+      "seq": 5,
+      "eventType": "project",
+      "action": "archive",
+      "entityType": "project",
+      "entityId": "1",
+      "payloadJson": {
+        "archived_at": "<ts>",
+        "reason": "done"
+      },
+      "sourceHostId": 5,
+      "createdAt": "<ts>"
+    },
+    {
+      "id": 6,
+      "projectId": 1,
+      "seq": 6,
+      "eventType": "project",
+      "action": "unarchive",
+      "entityType": "project",
+      "entityId": "1",
+      "payloadJson": {
+        "archived_at": null
+      },
+      "sourceHostId": 5,
+      "createdAt": "<ts>"
+    },
+    {
+      "id": 7,
+      "projectId": 1,
+      "seq": 7,
+      "eventType": "note",
+      "action": "create",
+      "entityType": "note",
+      "entityId": "1",
+      "payloadJson": {
+        "header": "H",
+        "body": "B"
+      },
+      "sourceHostId": 5,
+      "createdAt": "<ts>"
+    },
+    {
+      "id": 8,
+      "projectId": 1,
+      "seq": 8,
+      "eventType": "note",
+      "action": "update",
+      "entityType": "note",
+      "entityId": "1",
+      "payloadJson": {
+        "header": "H2",
+        "body": "B2"
+      },
+      "sourceHostId": 5,
+      "createdAt": "<ts>"
+    },
+    {
+      "id": 9,
+      "projectId": 1,
+      "seq": 9,
+      "eventType": "note",
+      "action": "delete",
+      "entityType": "note",
+      "entityId": "1",
+      "payloadJson": {
+        "id": 1
+      },
+      "sourceHostId": 5,
+      "createdAt": "<ts>"
+    },
+    {
+      "id": 10,
+      "projectId": 1,
+      "seq": 10,
+      "eventType": "file",
+      "action": "create",
+      "entityType": "file",
+      "entityId": "1",
+      "payloadJson": {
+        "stored_name": "docs/a/b.txt",
+        "description": "desc",
+        "content_sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+        "mime_type": "text/plain"
+      },
+      "sourceHostId": 5,
+      "createdAt": "<ts>"
+    },
+    {
+      "id": 11,
+      "projectId": 1,
+      "seq": 11,
+      "eventType": "file",
+      "action": "delete",
+      "entityType": "file",
+      "entityId": "1",
+      "payloadJson": {
+        "id": 1,
+        "stored_name": "docs/a/b.txt"
+      },
+      "sourceHostId": 5,
+      "createdAt": "<ts>"
+    },
+    {
+      "id": 12,
+      "projectId": 1,
+      "seq": 12,
+      "eventType": "feedback",
+      "action": "create",
+      "entityType": "feedback",
+      "entityId": "1",
+      "payloadJson": {
+        "projectId": 1,
+        "type": "bug",
+        "title": "T",
+        "body": "B",
+        "status": "open",
+        "sourceHostId": 5,
+        "createdAt": "<ts>",
+        "updatedAt": "<ts>",
+        "id": 1
+      },
+      "sourceHostId": 5,
+      "createdAt": "<ts>"
+    },
+    {
+      "id": 13,
+      "projectId": 1,
+      "seq": 13,
+      "eventType": "feedback",
+      "action": "update",
+      "entityType": "feedback",
+      "entityId": "1",
+      "payloadJson": {
+        "id": 1,
+        "projectId": 1,
+        "type": "bug",
+        "title": "T",
+        "status": "resolved",
+        "sourceHostId": 5,
+        "createdAt": "<ts>",
+        "updatedAt": "<ts>",
+        "body": "B"
+      },
+      "sourceHostId": 5,
+      "createdAt": "<ts>"
+    }
+  ],
+  "audit": [
+    {
+      "id": 1,
+      "hostId": 5,
+      "action": "project.create",
+      "details": "{\"slug\":\"golden\",\"board_template\":\"software\"}",
+      "createdAt": "<ts>",
+      "engine": null
+    },
+    {
+      "id": 2,
+      "hostId": 5,
+      "action": "project.project.archive",
+      "details": "{\"slug\":\"golden\"}",
+      "createdAt": "<ts>",
+      "engine": null
+    },
+    {
+      "id": 3,
+      "hostId": 5,
+      "action": "project.project.unarchive",
+      "details": "{\"slug\":\"golden\"}",
+      "createdAt": "<ts>",
+      "engine": null
+    },
+    {
+      "id": 4,
+      "hostId": 5,
+      "action": "project.note.create",
+      "details": "{\"project_id\":1,\"entity_id\":1,\"header\":\"H\",\"body\":\"B\"}",
+      "createdAt": "<ts>",
+      "engine": null
+    },
+    {
+      "id": 5,
+      "hostId": 5,
+      "action": "project.note.update",
+      "details": "{\"project_id\":1,\"entity_id\":1,\"header\":\"H2\",\"body\":\"B2\"}",
+      "createdAt": "<ts>",
+      "engine": null
+    },
+    {
+      "id": 6,
+      "hostId": 5,
+      "action": "project.note.delete",
+      "details": "{\"project_id\":1,\"entity_id\":1,\"id\":1}",
+      "createdAt": "<ts>",
+      "engine": null
+    },
+    {
+      "id": 7,
+      "hostId": 5,
+      "action": "project.file.create",
+      "details": "{\"project_id\":1,\"entity_id\":1,\"stored_name\":\"docs/a/b.txt\",\"description\":\"desc\",\"content_sha256\":\"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\",\"mime_type\":\"text/plain\"}",
+      "createdAt": "<ts>",
+      "engine": null
+    },
+    {
+      "id": 8,
+      "hostId": 5,
+      "action": "project.file.delete",
+      "details": "{\"project_id\":1,\"entity_id\":1,\"id\":1,\"stored_name\":\"docs/a/b.txt\"}",
+      "createdAt": "<ts>",
+      "engine": null
+    },
+    {
+      "id": 9,
+      "hostId": 5,
+      "action": "project.feedback.create",
+      "details": "{\"project_id\":1,\"entity_id\":1,\"projectId\":1,\"type\":\"bug\",\"title\":\"T\",\"body\":\"B\",\"status\":\"open\",\"sourceHostId\":5,\"createdAt\":\"<ts>\",\"updatedAt\":\"<ts>\",\"id\":1}",
+      "createdAt": "<ts>",
+      "engine": null
+    },
+    {
+      "id": 10,
+      "hostId": 5,
+      "action": "project.feedback.update",
+      "details": "{\"project_id\":1,\"entity_id\":1,\"id\":1,\"projectId\":1,\"type\":\"bug\",\"title\":\"T\",\"status\":\"resolved\",\"sourceHostId\":5,\"createdAt\":\"<ts>\",\"updatedAt\":\"<ts>\",\"body\":\"B\"}",
+      "createdAt": "<ts>",
+      "engine": null
+    }
+  ]
+}
