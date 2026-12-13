@@ -90,6 +90,55 @@ func addTree(root, path string, s *session) error {
 		return safePath(root, p)
 	})
 }
+
+// claudeExtraParts are the places outside projects/ that Claude Code names
+// after a session id: edit backups, the session environment, the task list
+// and the debug log. Claude Code prunes them only after cleanupPeriodDays,
+// which clx sets to ten years, so a removed session takes them along.
+func claudeExtraParts(id string) []string {
+	return []string{
+		filepath.Join("file-history", id),
+		filepath.Join("session-env", id),
+		filepath.Join("tasks", id),
+		filepath.Join("debug", id+".txt"),
+	}
+}
+
+// claudeTodo reports whether a file in todos/ belongs to the session: older
+// Claude Code versions keep one list per session and agent there.
+func claudeTodo(name, id string) bool {
+	return strings.HasPrefix(name, id+"-agent-") && strings.HasSuffix(name, ".json")
+}
+
+func addClaudeExtras(root, id string, todos []os.DirEntry, s *session) error {
+	for _, part := range claudeExtraParts(id) {
+		path := filepath.Join(root, part)
+		st, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if st.IsDir() {
+			err = addTree(root, path, s)
+		} else {
+			err = addArtifact(root, path, s)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	for _, f := range todos {
+		if claudeTodo(f.Name(), id) {
+			if err := addArtifact(root, filepath.Join(root, "todos", f.Name()), s); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func scan(root, engine string) ([]session, error) {
 	var result []session
 	switch engine {
@@ -146,6 +195,10 @@ func scan(root, engine string) ([]session, error) {
 		if err != nil {
 			return nil, err
 		}
+		todos, err := os.ReadDir(filepath.Join(root, "todos"))
+		if err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
 		for _, p := range projects {
 			if !p.IsDir() {
 				continue
@@ -173,6 +226,9 @@ func scan(root, engine string) ([]session, error) {
 						return nil, err
 					}
 				} else if !os.IsNotExist(err) {
+					return nil, err
+				}
+				if err = addClaudeExtras(root, id, todos, &s); err != nil {
 					return nil, err
 				}
 				result = append(result, s)

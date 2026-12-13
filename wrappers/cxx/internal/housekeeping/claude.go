@@ -79,10 +79,18 @@ func (a *aside) quarantine(root string) string {
 	return filepath.Join(root, ".cxx-housekeeping", "quarantine", a.Token)
 }
 
-// parts are the transcript and the folder with subagents and tool results.
+// parts are the transcript, the folder with subagents and tool results, and
+// the session's other places (claudeExtraParts, its todo lists). The todo
+// lists come from the record, so a run restores exactly what it moved.
 func (s asideSession) parts() []string {
 	base := filepath.Join("projects", s.Project, s.ID)
-	return []string{base + ".jsonl", base}
+	parts := append([]string{base + ".jsonl", base}, claudeExtraParts(s.ID)...)
+	for _, f := range s.Files {
+		if filepath.Dir(f.Path) == "todos" && claudeTodo(filepath.Base(f.Path), s.ID) {
+			parts = append(parts, f.Path)
+		}
+	}
+	return parts
 }
 
 func runClaude(ctx context.Context, o Options, r Result) (Result, error) {
