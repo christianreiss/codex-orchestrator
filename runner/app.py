@@ -402,9 +402,11 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
             system_file = None
             if payload.system and len(payload.system.strip().encode("utf-8")) > ARGV_SAFE_BYTES:
                 system_file = write_exec_file(home_dir, "system-prompt.txt", payload.system.strip())
-            if image_paths:
+            composed = bool(image_paths) or claude.starts_with_command(prompt)
+            if composed:
                 stdin_path = write_exec_file(home_dir, "input.jsonl", claude.stream_input(prompt, image_paths))
-                shutil.rmtree(os.path.dirname(image_paths[0]), ignore_errors=True)
+                if image_paths:
+                    shutil.rmtree(os.path.dirname(image_paths[0]), ignore_errors=True)
             elif len(prompt.encode("utf-8")) > ARGV_SAFE_BYTES:
                 stdin_path = write_exec_file(home_dir, "prompt.txt", prompt)
             cmd = claude.build_command(
@@ -415,7 +417,7 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
                 output_format="stream-json" if payload.stop_texts or payload.call_tags or payload.end_texts else "json",
                 system_file=system_file,
                 prompt_via_stdin=stdin_path is not None,
-                stream_input=bool(image_paths),
+                stream_input=composed,
                 debug_file=debug_file,
             )
             if payload.stop_texts or payload.call_tags or payload.end_texts:

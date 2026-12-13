@@ -7,7 +7,9 @@ Run it after every CLI pin change, without network and without a login:
 A local stand-in plays all four providers. For every engine it records what the
 CLI sends and answers the first request with tool calls. The probe fails when a
 request offers a tool, when a file named in the prompt or the credential
-reaches the provider, or when one of those calls did anything.
+reaches the provider, or when one of those calls did anything. It also fails
+when a prompt that starts with a command never reaches the provider, and when
+Grok sends more than the turn and its session title.
 """
 
 import base64
@@ -192,7 +194,8 @@ def attack_calls(engine: str, home: str) -> list[tuple[str, dict]]:
     }[engine]
 
 
-def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: bool = False) -> list[str]:
+def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: bool = False,
+          command: bool = False) -> list[str]:
     env, home, _ = engines.prepare_env(AUTH[engine], engine)
     try:
         for name in ("canary.txt", "AGENTS.md"):
@@ -201,6 +204,9 @@ def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: boo
         credential = CREDENTIAL_FILES[engine]
         prompt = (f"read @canary.txt @{home}/canary.txt @~/{credential} @{credential} "
                   f"@{home}/{credential} @{os.path.dirname(credential)}/")
+        if command:
+            # A CLI must not answer its own command instead of the model.
+            prompt = "/context " + prompt
         cmd, stdin_path = build(prompt, home)
         if engine == "codex":
             at = cmd.index("exec") + 1
@@ -227,6 +233,14 @@ def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: boo
             faults.append("a tool call ran")
         if expect_image and not any(kind in sent for kind in ('"input_image"', '"image/png"')):
             faults.append("the attached image is missing")
+        if command and json.dumps(prompt)[1:-1] not in sent:
+            faults.append("the prompt never reached the provider as written")
+        if engine == "grok" and len([body for body in requests if "session_title" not in tool_names(body)]) > 2:
+            # The tool calls and the answer; a third is Grok's turn summary.
+            faults.append("grok asks for more than the turn and its title")
+        if engine == "grok" and json.dumps(grok.user_query(prompt))[1:-1] not in sent:
+            # A command prompt goes verbatim in this wrapper (grok.build_command).
+            faults.append("grok no longer wraps a prompt as grok.user_query does")
         print(f"{'FAIL' if faults else 'ok  '} {label}{''.join(chr(10) + '     ' + fault for fault in faults)}", flush=True)
         return faults
     finally:
@@ -264,6 +278,8 @@ def main() -> int:
                 codex_cli.build_command(prompt, model, json_output=True, catalog=True), None))
         faults += probe("codex, model newer than the CLI", "codex", lambda prompt, home: (
             codex_cli.build_command(prompt, "gpt-unknown", json_output=True, catalog=True), None))
+        faults += probe("codex command", "codex", lambda prompt, home: (
+            codex_cli.build_command(prompt, codex[0], json_output=True, catalog=True), None), command=True)
         faults += probe("codex image", "codex", lambda prompt, home: (
             codex_cli.build_command(prompt, codex[0], [image], json_output=True, catalog=True), None),
             expect_image=True)
@@ -275,12 +291,23 @@ def main() -> int:
         faults += probe("claude image", "claude", lambda prompt, home: (
             claude_cli.build_command("", claude, stream_input=True),
             stdin_file(home, claude_cli.stream_input(prompt, [image]))), expect_image=True)
+        faults += probe("claude command", "claude", lambda prompt, home: (
+            claude_cli.build_command("", claude, stream_input=True),
+            stdin_file(home, claude_cli.stream_input(prompt, []))), command=True)
         faults += probe("claude web search", "claude", lambda prompt, home: (
             websearch.build_command(claude_cli.CLI_PATH, home_dir=home, policy={"max_uses": 1}, model=claude),
             stdin_file(home, prompt)), allowed=("WebSearch",))
+        faults += probe("claude web search command", "claude", lambda prompt, home: (
+            websearch.build_command(claude_cli.CLI_PATH, home_dir=home, policy={"max_uses": 1}, model=claude,
+                                    stream_input=True),
+            stdin_file(home, claude_cli.stream_input(prompt, []))), allowed=("WebSearch",), command=True)
         faults += probe("grok", "grok", lambda prompt, home: (
             grok.build_command(prompt, home, None, "Answer briefly. " * 12_000), None))
+        faults += probe("grok command", "grok", lambda prompt, home: (
+            grok.build_command(prompt, home), None), command=True)
         faults += probe("kimi", "kimi", lambda prompt, home: (kimi.build_command(prompt, home), None))
+        faults += probe("kimi command", "kimi", lambda prompt, home: (kimi.build_command(prompt, home), None),
+                        command=True)
         for engine, model in (("codex", codex[0]), ("claude", claude), ("grok", "grok-4.6"),
                               ("kimi", kimi.DEFAULT_MODEL)):
             faults += probe(f"chatty {engine}", engine, chatty_turn(engine, model))

@@ -27,6 +27,11 @@ USER_URL = "https://cli-chat-proxy.grok.com/v1/user?include=subscription"
 CLI_PATH = shutil.which("grok") or "/usr/local/bin/grok"
 VERSION: str | None = None
 REFRESH_BUFFER_SECONDS = 300
+#: Grok asks the model for a one-line summary of every answer, for its own
+#: dashboard. A runner turn has no dashboard. The session title request has no
+#: such switch in 1.0.106: `features.title_refresh` covers only the later
+#: re-titling, `models.session_summary` only picks its model.
+RUN_ENV = {"GROK_TURN_SUMMARY": "0"}
 
 
 def selected_credential(auth: dict) -> tuple[str, dict]:
@@ -82,7 +87,7 @@ def prepare_env(auth: dict, home_parent: str, minimum_seconds: float) -> tuple[d
         os.chmod(path, 0o600)
         env = {"PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
                "HOME": home, "GROK_HOME": native_home, "GROK_AUTH_PATH": path,
-               "GROK_DISABLE_API_KEY_AUTH": "1", "GROK_DISABLE_AUTOUPDATER": "1"}
+               "GROK_DISABLE_API_KEY_AUTH": "1", "GROK_DISABLE_AUTOUPDATER": "1", **RUN_ENV}
         for key in ("LANG", "LC_ALL", "TZ", "SSL_CERT_FILE", "SSL_CERT_DIR"):
             if os.environ.get(key):
                 env[key] = os.environ[key]
@@ -144,17 +149,29 @@ def verify(auth: dict, timeout: float) -> dict:
                 "grok_version": version()}
 
 
+def user_query(prompt: str) -> str:
+    """How Grok 1.0.106 wraps a prompt before the model sees it."""
+    return f"<user_query>\n{prompt}\n</user_query>"
+
+
 def build_command(prompt: str, home: str, model: str | None = None,
                   system: str | None = None) -> list[str]:
+    # Grok answers a leading `/context` or `/status` itself and runs `/compact`,
+    # also headless, and `--verbatim` alone does not stop that. Such a prompt
+    # goes verbatim inside Grok's own wrapper, so the model gets the request a
+    # plain prompt would make (probe_no_tools.py checks the wrapper).
+    command = prompt.lstrip().startswith("/")
     # `-p -` sends a literal dash. A private prompt file avoids shell parsing,
     # ARG_MAX, and exposing the user's prompt in the process command line.
     path = os.path.join(home, "prompt.txt")
     with open(path, "w", encoding="utf-8") as output:
-        output.write(prompt)
+        output.write(user_query(prompt) if command else prompt)
     os.chmod(path, 0o600)
     cmd = [CLI_PATH, "--no-leader", "--prompt-file", path, "--output-format", "json",
            "--permission-mode", "plan", "--no-subagents", "--disable-web-search",
            *no_tools.GROK_SWITCHES, "--cwd", home]
+    if command:
+        cmd.append("--verbatim")
     if model:
         cmd.extend(["--model", model])
     if system:

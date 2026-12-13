@@ -373,7 +373,8 @@ def build_command(
     `prompt_via_stdin` leaves the prompt off the command line (the caller feeds
     it as stdin): both for payloads too large for one argv entry.
     `stream_input` reads stdin as the stream-json message of
-    `stream_input`, the only way to hand the CLI an image.
+    `stream_input`, the only way to hand the CLI an image or a prompt that
+    starts with a command name.
     """
     cmd = [CLI_PATH, "--print"]
     if isinstance(model, str) and model.strip():
@@ -411,8 +412,24 @@ def build_command(
     return cmd
 
 
+def starts_with_command(prompt: str) -> bool:
+    """Whether Claude Code would read the prompt as one of its own commands.
+
+    Even with `--print` it answers `/context` or `/compact` itself, replaces
+    `/review` or `/init` with its own prompt and adds a note to an unknown
+    `/name`; `--disable-slash-commands` still answers the built-in ones. Such
+    a prompt goes as a `stream_input` message, which the CLI delivers as
+    written (2.1.337).
+    """
+    return prompt.lstrip().startswith("/")
+
+
 def stream_input(prompt: str, image_paths: list[str]) -> str:
-    """The turn as one stream-json user message: the images, then the prompt."""
+    """The turn as one stream-json user message: the images, then the prompt.
+
+    `client_composed` tells the CLI that no person typed the text, so it sends
+    it as written: no command dispatch, no `@path` expansion.
+    """
     content: list[dict] = []
     for path in image_paths:
         with open(path, "rb") as handle:
@@ -421,7 +438,8 @@ def stream_input(prompt: str, image_paths: list[str]) -> str:
             "type": "base64", "media_type": sniff_image_type(raw), "data": base64.b64encode(raw).decode("ascii"),
         }})
     content.append({"type": "text", "text": prompt})
-    return json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"
+    return json.dumps({"type": "user", "message": {"role": "user", "content": content},
+                       "client_composed": True}) + "\n"
 
 
 def stdout_messages(stdout: str) -> object:
@@ -541,11 +559,14 @@ def exec_web_search(
     the provider searches that ran and the ordered text/search blocks.
     """
     system = (payload.system or "").strip()
+    composed = starts_with_command(prompt)
     cmd = websearch.build_command(
         CLI_PATH, home_dir=home_dir, policy=policy, model=payload.model,
         system_file=write_exec_file(home_dir, "system-prompt.txt", system) if system else None,
+        stream_input=composed,
     )
-    stdin_path = write_exec_file(home_dir, "prompt.txt", prompt)
+    stdin_path = (write_exec_file(home_dir, "input.jsonl", stream_input(prompt, [])) if composed
+                  else write_exec_file(home_dir, "prompt.txt", prompt))
     start = time.perf_counter()
     # The private HOME is the working directory: the CLI has no file tools,
     # and nothing under the runner's own directory is in reach.

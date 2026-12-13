@@ -282,6 +282,7 @@ case("exec claude big prompt and system", "/exec",
      {**claude_exec, "prompt": "p" * (runner_app.ARGV_SAFE_BYTES + 5), "system": "s" * (runner_app.ARGV_SAFE_BYTES + 5)},
      const(proc(claude_json())))
 case("exec claude image", "/exec", {**claude_exec, "images": [{"url": PNG_URL}]}, const(proc(claude_json())))
+case("exec claude slash command", "/exec", {**claude_exec, "prompt": "/context"}, const(proc(claude_json())))
 case("exec claude timeout", "/exec", claude_exec, raises(subprocess.TimeoutExpired("claude", 1)))
 case("exec claude native output error", "/exec", claude_exec, raises(NativeOutputError("cut")))
 case("exec claude no token", "/exec", {**claude_exec, "auth_json": {}})
@@ -318,6 +319,8 @@ case("exec claude web search not a stream", "/exec", web, const(proc("x")))
 case("exec claude web search big system", "/exec",
      {**web, "system": "s" * (runner_app.ARGV_SAFE_BYTES + 5)}, const(proc("", 1, "x")))
 case("exec claude web search with images", "/exec", {**web, "images": [{"url": PNG_URL}]})
+case("exec claude web search slash command", "/exec", {**web, "prompt": "/context"},
+     const(proc(fixture("claude-2.1.332-web-search-max-uses.stream.jsonl"))))
 case("exec claude web search bad policy", "/exec", {**claude_exec, "web_search": {"max_uses": "many"}})
 
 # /exec, Grok and Kimi
@@ -330,6 +333,7 @@ for engine in ("grok", "kimi"):
         "usage": {"input_tokens": 1, "output_tokens": 2, "cache_read_input_tokens": 0,
                   "cache_creation_input_tokens": 0}})
     case(f"exec {engine} ok", "/exec", exec_body, const(proc(native)))
+    case(f"exec {engine} slash command", "/exec", {**exec_body, "prompt": "/context"}, const(proc(native)))
     case(f"exec {engine} nonzero", "/exec", exec_body, const(proc("bad", 1, "stderr")))
     case(f"exec {engine} unexpected format", "/exec", exec_body, const(proc("not json")))
     case(f"exec {engine} control refused", "/exec", {**exec_body, "temperature": 0.5, "top_k": 3})
@@ -357,7 +361,14 @@ def _scrub(value, parent):
     return value
 
 
-def _file(path):
+def _cut(text, parent):
+    """Long text as its length and head, measured after the home parent is
+    replaced: the parent's length differs per TMPDIR."""
+    text = _scrub(text, parent)
+    return text if len(text) < 300 else {"chars": len(text), "head": text[:40]}
+
+
+def _file(path, parent):
     try:
         with open(path, encoding="utf-8") as handle:
             text = handle.read()
@@ -366,14 +377,14 @@ def _file(path):
     try:
         return json.loads(text)
     except ValueError:
-        return text if len(text) < 300 else {"chars": len(text), "head": text[:40]}
+        return _cut(text, parent)
 
 
 def _host_neutral(arg):
     """An argument with this host's interpreter and checkout replaced.
 
     The web search hook command embeds both, so its length would differ per machine.
-    Home paths are left for _scrub.
+    Home paths are replaced by _cut and _scrub.
     """
     if not isinstance(arg, str):
         return arg
@@ -381,25 +392,25 @@ def _host_neutral(arg):
     return arg.replace(sys.executable, "<python>").replace(runner_dir + "/", "<runner>/")
 
 
-def _launch_record(cmd, kwargs):
+def _launch_record(cmd, kwargs, parent):
     env = kwargs.get("env") or {}
     home = env.get("HOME")
     neutral = [_host_neutral(arg) for arg in cmd]
     record = {
-        "cmd": [arg if len(arg) < 300 else {"chars": len(arg), "head": arg[:40]} for arg in neutral],
+        "cmd": [_cut(arg, parent) for arg in neutral],
         "kwargs": sorted(key for key in kwargs if key not in ("env",)),
         "cwd": kwargs.get("cwd"),
         "env": dict(sorted(env.items())),
         "home": sorted(os.listdir(home)) if home and os.path.isdir(home) else None,
     }
     if kwargs.get("stdin_path"):
-        record["stdin"] = _file(kwargs["stdin_path"])
+        record["stdin"] = _file(kwargs["stdin_path"], parent)
     if home:
-        record["files"] = {name: _file(os.path.join(home, name))
+        record["files"] = {name: _file(os.path.join(home, name), parent)
                            for name in (".claude/.credentials.json", ".codex/auth.json")
                            if os.path.exists(os.path.join(home, name))}
     # Files the command line points at (system prompt, prompt file, images).
-    record["argfiles"] = {arg: _file(arg) for arg in cmd
+    record["argfiles"] = {arg: _file(arg, parent) for arg in cmd
                           if isinstance(arg, str) and home and arg.startswith(home) and os.path.isfile(arg)
                           and not arg.endswith((".png", ".jpg", ".webp"))}
     return record
@@ -409,7 +420,7 @@ def _run_case(item, parent, monkeypatch):
     log: list = []
 
     def fake_launch(cmd, **kwargs):
-        record = _launch_record(cmd, kwargs)
+        record = _launch_record(cmd, kwargs, parent)
         if "--version" in cmd:
             engine = next(name for name in VERSIONS if os.path.basename(cmd[0]).startswith(name))
             record["version"] = True

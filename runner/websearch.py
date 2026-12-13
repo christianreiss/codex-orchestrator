@@ -125,9 +125,11 @@ def build_command(
     policy: dict,
     model: Optional[str] = None,
     system_file: Optional[str] = None,
+    stream_input: bool = False,
 ) -> list[str]:
     """`claude --print` with the native WebSearch tool as its only tool. The
-    caller feeds the prompt as stdin: a conversation can outgrow one argument."""
+    caller feeds the prompt as stdin: a conversation can outgrow one argument.
+    `stream_input` reads it as a stream-json message (`claude.stream_input`)."""
     settings, mcp_path = prepare(home_dir, policy)
     cmd = [cli_path, "--print"]
     if isinstance(model, str) and model.strip():
@@ -145,6 +147,8 @@ def build_command(
         "--output-format", "stream-json",
         "--verbose",
     ])
+    if stream_input:
+        cmd.extend(["--input-format", "stream-json"])
     return cmd
 
 

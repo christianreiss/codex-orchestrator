@@ -118,11 +118,16 @@ def register_chatty(app, require_auth, prepare_env, claude_path, grok_module, ru
             # Do not pass deployment secrets or unrelated provider credentials.
             allowed = {"PATH", "HOME", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"}
             allowed.update({"CODEX_HOME", "OPENAI_API_KEY"} if payload.engine == "codex" else
-                           {"CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"} if payload.engine == "claude" else {"GROK_HOME"} if payload.engine == "grok" else
+                           {"CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"} if payload.engine == "claude" else
+                           # grok.prepare_env builds its environment from scratch:
+                           # keep all of it (the selected credential file, no
+                           # API-key login, no updater, TZ).
+                           {"GROK_HOME", "GROK_AUTH_PATH", "GROK_DISABLE_API_KEY_AUTH", "GROK_DISABLE_AUTOUPDATER", "TZ"} if payload.engine == "grok" else
                            {"KIMI_CODE_HOME", "KIMI_DISABLE_TELEMETRY", "KIMI_CODE_NO_AUTO_UPDATE"})
             env = {k: v for k, v in env.items() if k in allowed}
             env.update(no_tools.CODEX_ENV if payload.engine == "codex" else
-                       no_tools.CLAUDE_ENV if payload.engine == "claude" else {})
+                       no_tools.CLAUDE_ENV if payload.engine == "claude" else
+                       grok_module.RUN_ENV if payload.engine == "grok" else {})
             proc = None
             tasks = []
             readers = []
