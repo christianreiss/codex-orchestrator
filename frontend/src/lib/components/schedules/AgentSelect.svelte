@@ -26,10 +26,10 @@
     </span>
     <ChevronsUpDown class="h-4 w-4 shrink-0 text-muted-foreground" />
   </Popover.Trigger>
-  <Popover.Content class="w-[var(--bits-popover-anchor-width)] max-w-[calc(100vw-3rem)] p-0">
-    <Command.Root>
+  <Popover.Content class="flex w-[var(--bits-popover-anchor-width)] max-w-[calc(100vw-3rem)] flex-col overflow-hidden p-0">
+    <Command.Root class="min-h-0 flex-1">
       <Command.Input placeholder="Search name, alias or host…" aria-label="Search agents" />
-      <Command.List class="max-h-[min(16rem,calc(var(--bits-popover-content-available-height)-3rem))] overflow-y-auto p-1">
+      <Command.List class="min-h-0 max-h-64 flex-1 overflow-y-auto p-1">
         <Command.Empty>No matching agents.</Command.Empty>
         {#each agents as agent (agent.address)}
           <Command.Item value={agent.address} keywords={[label(agent), agent.alias ?? "", agent.username, agent.fqdn ?? "", engineLabel(agent.engine)]} onSelect={() => { value = agent.address; open = false; }}>
