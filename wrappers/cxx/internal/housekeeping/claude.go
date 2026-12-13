@@ -24,11 +24,14 @@ import (
 //  4. Delete the rest and its index entries.
 //
 // A crash in step 2 or 3 is undone by the next run, a crash in step 4 is
-// finished by it. Nothing here fences a launch, neither locally nor on the
-// server: a session gains a fleet binding from a process that has it open, or
-// from new work for the address it is the last session of (a message, wake or
-// watchdog), and step 3 asks for both again. Work that arrives after step 3
-// finds the session gone and is settled dead (native_transcript_missing).
+// finished by it. No launch is refused, neither locally nor on the server: a
+// session gains a fleet binding from a process that has it open, or from new
+// work for the address it is the last session of (a message, wake or
+// watchdog), and step 3 asks for both again. A resume through clx is fenced
+// (claude_resume.go): it waits while its session is set aside, and one that
+// starts after step 3 either keeps its session or, once the deletion is
+// decided, waits for it to end. Work that resumes a session only after that
+// finds it gone and is settled dead (native_transcript_missing).
 
 const (
 	claudeSettle   = 20 * time.Second
@@ -79,10 +82,18 @@ func (a *aside) quarantine(root string) string {
 	return filepath.Join(root, ".cxx-housekeeping", "quarantine", a.Token)
 }
 
-// parts are the transcript and the folder with subagents and tool results.
+// parts are the transcript, the folder with subagents and tool results, and
+// the session's other places (claudeExtraParts, its todo lists). The todo
+// lists come from the record, so a run restores exactly what it moved.
 func (s asideSession) parts() []string {
 	base := filepath.Join("projects", s.Project, s.ID)
-	return []string{base + ".jsonl", base}
+	parts := append([]string{base + ".jsonl", base}, claudeExtraParts(s.ID)...)
+	for _, f := range s.Files {
+		if filepath.Dir(f.Path) == "todos" && claudeTodo(filepath.Base(f.Path), s.ID) {
+			parts = append(parts, f.Path)
+		}
+	}
+	return parts
 }
 
 func runClaude(ctx context.Context, o Options, r Result) (Result, error) {
@@ -171,6 +182,17 @@ func runClaude(ctx context.Context, o Options, r Result) (Result, error) {
 		if err != nil || r.Outcome == "skipped" {
 			return r, errors.Join(err, a.undo(o.Root))
 		}
+		// From here to the end of the deletion a resume of these sessions waits;
+		// one that took its fence first keeps its session (claude_resume.go).
+		fences, err := fenceDeletions(o.Root, a.Sessions, keep)
+		defer func() {
+			for _, fence := range fences {
+				_ = fence.Release()
+			}
+		}()
+		if err != nil {
+			return r, errors.Join(err, a.undo(o.Root))
+		}
 		// Move back what must stay while the record still says "undo", so a
 		// crash in between restores rather than deletes.
 		var gone []asideSession
@@ -189,6 +211,10 @@ func runClaude(ctx context.Context, o Options, r Result) (Result, error) {
 		}
 		if err = a.finish(ctx, o.Root, &r); err != nil {
 			return r, err
+		}
+		// Still held: a waiting resume opens the path again (ipc) and finds no session.
+		for _, s := range gone {
+			_ = os.Remove(resumeLockPath(o.Root, strings.ToLower(s.ID)))
 		}
 		r.BytesAfter = total - r.FreedBytes
 	}

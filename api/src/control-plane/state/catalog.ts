@@ -445,7 +445,24 @@ export function workingSetPredicate(name: OwnedTableName): SQL | undefined {
         )`,
       );
     case 'workflowRunEvents':
-      return sql`${schema.workflowRunEvents.type} = 'note.knowledge' AND JSON_EXTRACT(${schema.workflowRunEvents.detail}, '$.source.knowledge_id') IS NOT NULL AND EXISTS (SELECT 1 FROM workflow_runs r WHERE BINARY r.id = BINARY ${schema.workflowRunEvents.runId} AND r.status <> 'completed') AND NOT EXISTS (SELECT 1 FROM workflow_run_events n WHERE n.run_id = ${schema.workflowRunEvents.runId} AND n.type = 'note.knowledge' AND n.sequence > ${schema.workflowRunEvents.sequence} AND JSON_EXTRACT(n.detail,'$.source.knowledge_id') <=> JSON_EXTRACT(${schema.workflowRunEvents.detail},'$.source.knowledge_id') AND JSON_EXTRACT(n.detail,'$.task_id') <=> JSON_EXTRACT(${schema.workflowRunEvents.detail},'$.task_id') AND JSON_EXTRACT(n.actor,'$.address_id') <=> JSON_EXTRACT(${schema.workflowRunEvents.actor},'$.address_id') AND JSON_EXTRACT(n.actor,'$.session_id') <=> JSON_EXTRACT(${schema.workflowRunEvents.actor},'$.session_id') AND JSON_EXTRACT(n.actor,'$.binding_generation') <=> JSON_EXTRACT(${schema.workflowRunEvents.actor},'$.binding_generation'))`;
+      // The newest knowledge note per (knowledge id, task, address, session,
+      // binding generation) of each open run. One window pass over the run's
+      // notes replaces a NOT EXISTS that re-read the JSON of every later note
+      // for each note; PARTITION BY groups JSON scalars exactly like <=>.
+      // `r.id = e.run_id` lets the run lookup use the primary key.
+      return sql`${schema.workflowRunEvents.id} IN (
+        SELECT id FROM (
+          SELECT e.id, ROW_NUMBER() OVER (
+            PARTITION BY e.run_id,
+              JSON_EXTRACT(e.detail, '$.source.knowledge_id'), JSON_EXTRACT(e.detail, '$.task_id'),
+              JSON_EXTRACT(e.actor, '$.address_id'), JSON_EXTRACT(e.actor, '$.session_id'),
+              JSON_EXTRACT(e.actor, '$.binding_generation')
+            ORDER BY e.sequence DESC) AS position
+          FROM workflow_run_events e
+          JOIN workflow_runs r ON r.id = e.run_id AND BINARY r.id = BINARY e.run_id AND r.status <> 'completed'
+          WHERE e.type = 'note.knowledge' AND JSON_EXTRACT(e.detail, '$.source.knowledge_id') IS NOT NULL
+        ) latest WHERE position = 1
+      )`;
     case 'workflowTaskAttempts':
       return isNull(schema.workflowTaskAttempts.endedAt);
     // Sessions, identities, claims and grants are intentionally not filtered by

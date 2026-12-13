@@ -10,9 +10,11 @@ It is vendored because the server-side image build has no access to that private
 repository. The slop worker runs only `scan`, `report` and `rubric`; `capture`,
 `native` and `verify` execute pages or commands and are never invoked server-side.
 
-Update: `git -C ../slop-detector archive <commit> src package.json package-lock.json
-tsconfig.json 0*.md README.md CHANGELOG.md | tar -x -C slop-worker/vendor/slop-detector`
-(remove the old directory first), update the commit above and the CHANGELOG.
+Update: `slop-worker/vendor/update.sh ../slop-detector <commit>` archives that commit and
+applies the local patches in `patches/` in order; it replaces the tree only when every patch
+applies. Then update the commit above and the CHANGELOG. A local change to the tree is made as a
+new numbered patch in `patches/` as well (`api/test/unit/services/slop-vendor-patches.test.ts`
+checks that the patches and the tree agree).
 
 Local patches (2026-11-08, re-applied on 2026-11-12): web typography checks require a font declaration and a whole font name; source coverage reports unsupported-extension skips. Regression tests live in `api/test/unit/services/slop-scanner.test.ts`.
 

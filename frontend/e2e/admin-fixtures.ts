@@ -959,9 +959,9 @@ export function fixture(pathname: string): Record<string, unknown> {
 export type FixtureOverride = (pathname: string, body: unknown) => Record<string, unknown> | undefined;
 
 /**
- * Sections a page shows beside the one a spec stubs by hand. A section that throws on a malformed
- * answer takes its page down (from SvelteKit 3 on, the error page replaces it), so a hand-written
- * route that answers `{}` for everything else serves these from `fixture()` instead.
+ * Sections a page shows beside the one a spec stubs by hand. Given `{}`, such a section shows its
+ * error state (src/lib/api/answer-shape.ts; admin-incomplete-answers.spec.ts), so a hand-written
+ * route that answers `{}` for everything else serves these from `fixture()` to show them as usual.
  */
 export const SECTION_FIXTURES: ReadonlySet<string> = new Set([
   "/admin/topology",

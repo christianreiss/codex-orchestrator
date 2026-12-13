@@ -15,6 +15,7 @@ import {
   type CreateMutationOptions,
 } from "@tanstack/svelte-query";
 import { api } from "./client";
+import { expectModelDefaults, expectModelTiers } from "./answer-shape.ts";
 import type {
   ApiStateValue,
   ApiSurfaceRow,
@@ -211,7 +212,7 @@ export const modelDefaultsQueryKey = (engine: ModelDefaultsEngine) =>
 export function modelDefaultsQuery(engine: ModelDefaultsEngine) {
   return createQuery<ModelDefaultsValue>(() => ({
     queryKey: modelDefaultsQueryKey(engine),
-    queryFn: () => api.get<ModelDefaultsValue>(`/admin/model-defaults/${engine}`),
+    queryFn: () => api.get<unknown>(`/admin/model-defaults/${engine}`).then(expectModelDefaults),
   }));
 }
 
@@ -460,14 +461,14 @@ export const modelTiersQueryKey = ["settings", "model-tiers"] as const;
 export function modelTiersQuery() {
   return createQuery<ModelTiersValue>(() => ({
     queryKey: modelTiersQueryKey,
-    queryFn: () => api.get<ModelTiersValue>("/admin/model-tiers"),
+    queryFn: () => api.get<unknown>("/admin/model-tiers").then(expectModelTiers<ModelTiersValue>),
   }));
 }
 /** Replaces every placement: send each model's tier; the server keeps only deviations. */
 export function modelTiersMutation(opts: MutationOpts<ModelTiersValue, Record<string, Record<string, number>>> = {}) {
   const qc = useQueryClient();
   return createMutation<ModelTiersValue, Error, Record<string, Record<string, number>>>(() => ({
-    mutationFn: (tiers) => api.post<ModelTiersValue>("/admin/model-tiers", { tiers }),
+    mutationFn: (tiers) => api.post<unknown>("/admin/model-tiers", { tiers }).then(expectModelTiers<ModelTiersValue>),
     ...opts,
     onSuccess: (value, ...rest) => {
       qc.setQueryData(modelTiersQueryKey, value);

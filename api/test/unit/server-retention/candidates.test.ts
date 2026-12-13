@@ -156,8 +156,20 @@ describe('owner history candidates', () => {
       expect(hasOwnerHistoryWork(state, 'portal', cutoff, now, presence)).toBe(true);
     });
 
-    it.each(['queued', 'leased', 'reboot_hold'])('keeps an ended session while its message is %s', (status) => {
+    // An offered (leased) instruction waits for a late receipt and a queued one for a
+    // claim, but a session that ended for good never claims again, and a receipt may
+    // never come: like an accepted one, they keep it for history_hours only.
+    it.each(['queued', 'leased'])('lets a session that ended for good go while its message is %s', (status) => {
       const { state, ended, scope } = fixture(status);
+      const candidates = ownerHistoryCandidates(state, cutoff, now, presence, false);
+      expect(candidates.portal().map((s) => s.id)).toEqual([ended]);
+      expect(candidates.facts.protectedSessions.has(ended)).toBe(false);
+      expect(candidates.facts.protectedScopes.has(scope)).toBe(false);
+    });
+
+    // The reboot handoff settles it (resumed, or dead when the handoff fails or expires).
+    it('keeps an ended session while its message is reboot_hold', () => {
+      const { state, ended, scope } = fixture('reboot_hold');
       const candidates = ownerHistoryCandidates(state, cutoff, now, presence, false);
       expect(candidates.portal()).toEqual([]);
       expect(candidates.facts.protectedSessions.has(ended)).toBe(true);
@@ -204,6 +216,13 @@ describe('owner history candidates', () => {
       ]);
       expect(portal(state, at(45))).toEqual([]);
       expect(portal(state, at(60))).toEqual([id]);
+    });
+
+    // An offered instruction may still get its late receipt, a retried one its claim.
+    it.each(['leased', 'queued'])('holds it the same way while its instruction is %s', (status) => {
+      const { state, id } = fixture({}, { status });
+      expect(portal(state, at(29))).toEqual([]);
+      expect(portal(state, at(30))).toEqual([id]);
     });
 
     it('wakes the portal clock when the hold ends', () => {

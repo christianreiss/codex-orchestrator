@@ -430,8 +430,10 @@ records; retained includes younger data and protected work. Deletion rechecks th
 current state in bounded batches. Active native sessions, paused wakes, pending
 work, claims and unresolved outcomes stay protected even when older than the
 chosen interval. Ended operator sessions leave after the interval even when
-their last instruction was accepted. A session the server closed as abandoned
-while it held an accepted instruction (for example a laptop asleep mid-turn)
+their last instruction was accepted, offered or still queued; only an
+instruction held for a reboot handoff keeps one until the handoff settles it. A
+session the server closed as abandoned while it held such an instruction (for
+example a laptop asleep mid-turn)
 can still come back and answer it, so it stays until the session
 housekeeping retention period of its host and engine has passed since it
 ended. A completed cleanup means the guarded pass finished.

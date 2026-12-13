@@ -290,7 +290,7 @@ describe.skipIf(!handle)('live Claude account switching under the owner runtime'
         },
       });
       const accounts = new ProviderAccountsService(ownerDb, keyring);
-      const email = async () => (await accounts.list('claude', { maintenance: false })).find((row) => row.id === a)?.provider_email ?? null;
+      const email = async () => (await accounts.list('claude')).find((row) => row.id === a)?.provider_email ?? null;
       expect(await email()).toBeNull();
       const ownerStore = createPooledAuthStoreService({ db: ownerDb, keyring, runnerValidation: createRunnerValidationService({ db: ownerDb, keyring }), runner });
       const rotated = await ownerStore.storeCandidate({ engine: 'claude', auth: auth('2', 'alpha'), accountId: a, sourceHostId: hostId, requireLastRefresh: false, logAction: 'test.store' });

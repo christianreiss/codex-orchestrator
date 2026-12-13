@@ -33,9 +33,14 @@ const clientStubSource = `
 /** Every request the builders issued, in call order; shared with the test. */
 export const calls = [];
 
+// Answers the shape checks read (answer-shape.ts); everything else gets null.
+const answers = {
+  "/admin/model-tiers": { levels: [], models: [], updated_at: null },
+};
 const record = (method, path, body) => {
   calls.push({ method, path, body });
-  return Promise.resolve(null);
+  if (path.startsWith("/admin/model-defaults/")) return Promise.resolve({ catalog: [] });
+  return Promise.resolve(answers[path] ?? null);
 };
 
 export const api = {

@@ -75,7 +75,7 @@ describe('provider lease timing', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-10T12:00:00.800Z') });
     const h = harness();
     await changeRow(h.db, 'providerAccountSessions', 'l'.repeat(32), { expiresAt: '2026-12-10T12:00:00.500Z' });
-    const listed = await new ProviderAccountsService(h.db, testKeyring()).list('claude', { maintenance: false });
+    const listed = await new ProviderAccountsService(h.db, testKeyring()).list('claude');
     expect(listed.find((a) => a.id === 1)?.sessions).toEqual([]);
   });
 

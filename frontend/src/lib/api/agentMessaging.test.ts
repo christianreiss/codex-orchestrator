@@ -26,6 +26,8 @@ function record(method, path, body) {
   if (path.endsWith("/reveal")) {
     return Promise.resolve({ message_id: "message-1", content: "decrypted content" });
   }
+  // The message lists are shape-checked (answer-shape.ts).
+  if (path.startsWith("/admin/agent-messaging/messages")) return Promise.resolve({ messages: [] });
   return Promise.resolve({});
 }
 export const api = {

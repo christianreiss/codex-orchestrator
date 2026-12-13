@@ -7,6 +7,7 @@ import {
   type CreateQueryOptions,
 } from "@tanstack/svelte-query";
 import { api } from "./client";
+import { expectMessages } from "./answer-shape.ts";
 
 export type AgentEngine = Engine;
 export type AgentActor = AgentEngine | "server" | "external";
@@ -296,7 +297,7 @@ export function agentMessagingMessagesQuery(
       { conversation_id: conversationId ?? null, message_id: messageId ?? null, status: status ?? null, limit, participant: participant ?? null, includeService, enabled },
     ] as const,
     queryFn: () =>
-      api.get<{ messages: AgentMessageMetadata[] }>(`/admin/agent-messaging/messages${query}`),
+      api.get<unknown>(`/admin/agent-messaging/messages${query}`).then(expectMessages<{ messages: AgentMessageMetadata[] }>),
     enabled,
   };
 }
@@ -324,14 +325,14 @@ export function agentMessagingTranscriptQuery(
       { conversation_id: conversationId ?? null, message_id: messageId ?? null, status: status ?? null, limit, participant: participant ?? null, includeService, enabled },
     ] as const,
     queryFn: () =>
-      api.post<{ messages: AgentMessageMetadata[] }>("/admin/agent-messaging/messages/read", {
+      api.post<unknown>("/admin/agent-messaging/messages/read", {
         conversation_id: conversationId,
         message_id: messageId,
         status,
         limit,
         participant,
         include_service: includeService || undefined,
-      }),
+      }).then(expectMessages<{ messages: AgentMessageMetadata[] }>),
     enabled,
     gcTime: 0,
   };

@@ -106,7 +106,9 @@ describe.skipIf(!config)('cold scope history on MySQL', () => {
         messageId: randomUUID(),
         clientMessageId: randomUUID(),
         contentEnc: body,
-        status: 'queued',
+        // Held by a reboot handoff: the only operator message that keeps a
+        // session that ended for good (a queued one no longer does).
+        status: 'reboot_hold',
         nextAttemptAt: now,
         createdAt: old,
         updatedAt: old,

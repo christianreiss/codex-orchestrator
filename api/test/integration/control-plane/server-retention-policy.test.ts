@@ -399,7 +399,8 @@ describe.skipIf(!config)('retention policy on MySQL', () => {
     try {
       const [host]=await db.insert(schema.hosts).values({fqdn:randomUUID()+'.test',apiKey:randomUUID(),secure:1,status:'active',engines:'codex,claude,grok,kimi',createdAt:now,updatedAt:now}).$returningId();hostId=host!.id;
       await db.insert(schema.agentSessions).values(ids.map((id,i)=>({id,hostId,engine:'codex',username:'root',cwd:'/fixture',invocationKind:'native',status:i===0?'active':'ended',hostAuthFingerprint:'0'.repeat(64),bridgeTokenHash:'0'.repeat(64),bridgeExpiresAt:future,startedAt:old,heartbeatAt:old,endedAt:i===0?null:old,expiresAt:future,createdAt:old,updatedAt:old})));
-      await db.insert(schema.agentMessages).values({sessionId:ids[2]!,messageId:randomUUID(),clientMessageId:randomUUID(),contentEnc:encrypt('{}',keyring),status:'queued',nextAttemptAt:future,createdAt:old,updatedAt:old});
+      // Held by a reboot handoff: the only operator message that keeps a session that ended for good.
+      await db.insert(schema.agentMessages).values({sessionId:ids[2]!,messageId:randomUUID(),clientMessageId:randomUUID(),contentEnc:encrypt('{}',keyring),status:'reboot_hold',nextAttemptAt:future,createdAt:old,updatedAt:old});
       const env={...loadTestEnv(),DB_DATABASE:String(config!.database)};
       plane=await createOwnedControlPlane({pool,handle:db,env,keyring,error(error){throw error;}});
       const previous=retentionStatus(db);

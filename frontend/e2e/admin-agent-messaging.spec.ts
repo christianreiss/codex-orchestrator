@@ -141,10 +141,11 @@ test("delivery timing defaults to after-turn and an edited timing has a new retr
   await chooseOption(timing, "During the current turn");
   await expect(page.getByText("Surface this update at the next supported boundary", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Publish to subscribers", exact: true }).click();
+  const receipt = page.getByRole("status", { name: "Publication receipt" });
+  // The click returns before the request is routed; the receipt shows it was answered.
+  await expect(receipt).toContainText("Requested timing: During the current turn");
   expect(state.bodies[1].body.delivery_timing).toBe("immediate");
   expect(state.bodies[1].body.client_message_id).not.toBe(state.bodies[0].body.client_message_id);
-  const receipt = page.getByRole("status", { name: "Publication receipt" });
-  await expect(receipt).toContainText("Requested timing: During the current turn");
   await expect(receipt).toContainText("Queued is not yet delivered");
 });
 

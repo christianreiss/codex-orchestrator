@@ -14,7 +14,7 @@ architectures the Codex download knows how to fetch, the Node major, and the
 truth — a failure here is fixed by correcting the README.
 
 The runner image carries no Dockerfile parser — requirements.txt is FastAPI
-and pytest — so the instructions are read directly. That is enough for this
+and its server — so the instructions are read directly. That is enough for this
 file: unindented `ARG`/`ENV` lines, and one `case "$arch" in` per download
 step.
 """

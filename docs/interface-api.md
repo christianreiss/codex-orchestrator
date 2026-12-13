@@ -5478,7 +5478,7 @@ their routes, fields, defaults and error codes. Clients treat an absent field as
 
 `GET /companion/v1/accounts` (device bearer; `admin.read` + `auth.read_metadata`, checked before and after the read like `/quotas`). `/companion/v1/quotas` is unchanged. Live: the `quotas` scope.
 
-- **Source.** The console's account rows (`GET /admin/accounts`: listing + `pool` + `drain`), built by `ProviderAccountsService.list(engine, { maintenance: false, decryptBodies: false })`: no `drainRemoved()` (no writes; a `removing` account stays listed as `removing`) and no credential body is read or decrypted. Without a body the row loses the Claude plan name, the Codex e-mail when `provider_email` is empty, and the access expiry of a Claude/Codex head whose metadata lacks it; such a head reads `login_health: unchecked` ("Login not checked"), never `ok`. The default `list()` and `GET /admin/accounts` are unchanged.
+- **Source.** The console's account rows (`GET /admin/accounts`: listing + `pool` + `drain`), built by `ProviderAccountsService.list(engine, { decryptBodies: false })`: like every listing it never writes (since 0.9.254 removing accounts are retired by the write paths and the `provider-drain` owner worker, not by a listing) and no credential body is read or decrypted. Without a body the row loses the Claude plan name, the Codex e-mail when `provider_email` is empty, and the access expiry of a Claude/Codex head whose metadata lacks it; such a head reads `login_health: unchecked` ("Login not checked"), never `ok`. The default `list()` and `GET /admin/accounts` are unchanged.
 - **Derivation.** `api/src/services/account-view.ts` is the one rule source for the API and the console: the console's `frontend/src/lib/components/accounts/account-state.ts` imports it and adds the words, while this route emits the codes; `test/unit/companion/accounts-parity.test.ts` runs the same rows through both. Engines switched off fleet-wide, and engines without an account, are omitted, so `engine_off` is never sent. Pace comes from the owner pace cache only (`null` while it is cold after a boot; the pace worker fills it), so this read never computes pace either.
 - **Response.** `generated_at`; `attention {level: none|warning|critical, count}`: `critical` when an engine's pool is `logins_attention` or `no_usable`, `warning` when any pool is not `ok` or its pace is `too_hot`; `count` = engines needing attention. `engines[]` in fleet order (codex, claude, grok, kimi):
   - `engine`, `ceiling_percent` (the hand-over ceiling the console's Cooldown uses, `drain_ceiling_percent`; null for Grok), `stops_open` (open quota stops of the engine).
@@ -7402,11 +7402,12 @@ conversation and both addresses, but not every other conversation of those addre
 Ended operator sessions: an ended session is deleted once its
 `expires_at` (`history_hours` after it was last seen) has passed, together with
 its messages, prompts, events, notices, claims and memberships, even when its
-last instruction was `accepted`; queued, leased, reboot-held and ambiguous
-instructions still keep it. One exception: a session the server closed as
+last instruction was `accepted`, `leased` (offered, no receipt) or `queued`;
+only a reboot-held instruction still keeps it, until its handoff settles it.
+One exception: a session the server closed as
 abandoned (`status: failed`, no close request, `interactive` or `execute`, not
-the old session of a reboot handoff) while it holds an `accepted` instruction
-may still be resumed by its own process, which then answers that instruction
+the old session of a reboot handoff) while it holds an `accepted`, `leased` or
+`queued` instruction may still be resumed by its own process, which then answers that instruction
 (a `replied_at` does not end this; the first interim line of a turn sets it). It is kept until the session housekeeping `retention_days` of its
 host and engine (default 30) have passed since `ended_at`; a rule that cannot
 be read keeps it. A session that ended for good keeps the `history_hours` rule.

@@ -1,9 +1,14 @@
 #!/bin/sh
-# Install the pinned official bare binary only after manifest SHA-256 verification.
+# Install the pinned official bare binary only when it has the SHA-256 pinned
+# here. The manifest comes from the same origin as the binary, so it only names
+# the file; it must agree with the pin and cannot change what is installed.
 set -eu
 arch=${1:-amd64}
 version=${KIMI_VERSION:-2.9.1}
 destination=${KIMI_INSTALL_PATH:-/usr/local/bin/kimi}
+# The pins belong to this exact version (runner/README.md, verified 2026-12-09);
+# a different build arg must fail here with a reason, before any download.
+pinned_version=2.9.1
 case "$arch" in
   amd64|x86_64) platform=linux-x64 ;;
   arm64|aarch64) platform=linux-arm64 ;;
@@ -11,6 +16,13 @@ case "$arch" in
 esac
 case "$version" in
   *[!0-9.]*|'') echo 'Invalid Kimi version' >&2; exit 1 ;;
+esac
+if [ "$version" != "$pinned_version" ]; then
+  echo "install-kimi.sh pins Kimi $pinned_version; update its SHA-256 pins for $version" >&2; exit 1
+fi
+case "$platform" in
+  linux-x64) pinned=238682d3febac908feba6777c2fc393fdbba7d7df173c532d2acc8e4d6d87aee ;;
+  linux-arm64) pinned=844819ccea479e5dfa4e96be4cba77c958fc94b109fa6bd40cd8838376567236 ;;
 esac
 base="https://code.kimi.com/kimi-code/binaries/$version"
 work=$(mktemp -d)
@@ -24,8 +36,11 @@ esac
 if ! printf '%s' "$checksum" | grep -Eq '^[a-fA-F0-9]{64}$'; then
   echo 'Invalid Kimi manifest checksum' >&2; exit 1
 fi
+if [ "$(printf '%s' "$checksum" | tr 'A-F' 'a-f')" != "$pinned" ]; then
+  echo "Kimi manifest checksum for $platform differs from the pinned SHA-256" >&2; exit 1
+fi
 curl -fsSL "$base/$filename" -o "$work/kimi"
-printf '%s  %s\n' "$checksum" "$work/kimi" | sha256sum -c -
+printf '%s  %s\n' "$pinned" "$work/kimi" | sha256sum -c -
 chmod 755 "$work/kimi"
 # No operator home, update machinery or telemetry during the version assertion.
 mkdir "$work/home"

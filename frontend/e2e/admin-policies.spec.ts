@@ -153,10 +153,12 @@ for (const width of [390, 1440]) for (const theme of ['light', 'dark']) test(`re
   for (const [group] of GROUPS) {
     await page.goto(`/admin/settings?group=${group}`);
     await expect(page.locator('main [id]').first()).toBeVisible();
+    // Every section loaded: the checks below read the switches and the width once.
+    await expect(page.locator('main .animate-pulse')).toHaveCount(0);
     for (const control of await page.getByRole('switch').all()) await expect(control).toBeDisabled();
     if (group === 'hosts') await expect(page.getByLabel('Inactivity window (days)')).toBeDisabled();
     if (group === 'agents') await expect(page.getByLabel('Role checks')).toBeDisabled();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     expect((await new AxeBuilder({ page }).include('main').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
     await page.screenshot({ path: `test-results/settings-${group}-${width}-${theme}.png`, fullPage: true });
   }

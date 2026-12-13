@@ -6,6 +6,20 @@ type Settings = { message_style: 'short' | 'long'; ai_attribution: boolean };
 function state() {
   return { settings: { message_style: 'short', ai_attribution: false } as Settings, writes: [] as Settings[], fail: false };
 }
+/** Commit-settings reads per page, to tell the owner stream's resync refetch from the first load. */
+const reads = new WeakMap<Page, number>();
+
+/**
+ * Opens the settings once the owner stream has connected and its resync refetch has answered. The
+ * controls are disabled while the settings refetch, which closes a menu opened just before; under
+ * load the stream connects late and a first pick could land in that refetch.
+ */
+async function open(page: Page, editable = true) {
+  await page.goto('/admin/git-director?view=settings');
+  await expect.poll(() => reads.get(page) ?? 0).toBeGreaterThanOrEqual(2);
+  if (editable) await expect(page.getByLabel('Message length')).toBeEnabled();
+}
+
 async function fixture(page: Page, shared: ReturnType<typeof state>, manage = true) {
   let emit: ((data: string) => void) | undefined;
   await page.routeWebSocket('**/commit-ws', (ws) => { ownerStream(ws); emit = (data) => ws.send(data); });
@@ -23,6 +37,7 @@ async function fixture(page: Page, shared: ReturnType<typeof state>, manage = tr
     if (path === '/admin/git-director/state') return json({ enabled: false, model: 'test', clones: 0, worktrees: 0, updated_at: null });
     if (path === '/admin/git-director') return json({ clones: [] });
     if (path === '/admin/git-director/commit-settings') {
+      if (req.method() === 'GET') reads.set(page, (reads.get(page) ?? 0) + 1);
       if (req.method() === 'POST') {
         const payload = req.postDataJSON() as Settings;
         shared.writes.push(payload);
@@ -42,7 +57,7 @@ async function fixture(page: Page, shared: ReturnType<typeof state>, manage = tr
 test('saves all combinations and previews each engine with the Director disabled', async ({ page }) => {
   const shared = state();
   await fixture(page, shared);
-  await page.goto('/admin/git-director?view=settings');
+  await open(page);
   const card = page.locator('#git-commit-messages');
   const style = card.getByLabel('Message length');
   const attribution = card.getByRole('switch', { name: 'AI Attribution', exact: true });
@@ -78,10 +93,10 @@ test('failed saves restore controls; another tab receives settings updates', asy
   await fixture(page, shared);
   const other = await context.newPage();
   const refreshOther = await fixture(other, shared);
-  await page.goto('/admin/git-director?view=settings');
+  await open(page);
   const style = page.getByLabel('Message length');
   await expect(style).toBeEnabled();
-  await other.goto('/admin/git-director?view=settings');
+  await open(other);
   await expect(other.getByLabel('Message length')).toBeEnabled();
   shared.fail = true;
   await pick(page, style, 'Long');
@@ -103,7 +118,7 @@ test('read-only users see disabled settings and previews on mobile', async ({ pa
   const shared = state();
   await page.setViewportSize({ width: 390, height: 844 });
   await fixture(page, shared, false);
-  await page.goto('/admin/git-director?view=settings');
+  await open(page, false);
   await expect(page.getByLabel('Message length')).toBeDisabled();
   await expect(page.getByRole('switch', { name: 'AI Attribution', exact: true })).toBeDisabled();
   await pick(page, page.getByLabel('Engine', { exact: true }), 'Grok');

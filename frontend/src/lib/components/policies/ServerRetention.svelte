@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { api } from "#lib/api/client.ts";
+  import { expectServerRetention } from "#lib/api/answer-shape.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import DraftGuard from "#lib/components/page/DraftGuard.svelte";
   import StateBlock from "#lib/components/page/StateBlock.svelte";
@@ -13,7 +14,7 @@
   type Status = { policy: Policy; revision: string; observed_at: string; run: Run | null; limits: Record<string, [number, number]>; fixed: { receipt_result_days: number; receipt_record_days: number; internal_receipt_days: number; transfer_days: number; git_days: number; docker_max_files: number; docker_file_mb: number; docker_age_limit: boolean }; obligations: { family: string; due: boolean; due_at: string | null }[] };
   type Preview = { revision: string; observed_at: string; families: Record<string, { eligible: number; retained: number }>; history: { sessions: number; messages: number; note: string } };
   const qc = useQueryClient(), key = ["settings", "server-retention"];
-  const query = createQuery<Status>(() => ({ queryKey: key, queryFn: () => api.get<Status>("/admin/server-retention") }));
+  const query = createQuery<Status>(() => ({ queryKey: key, queryFn: () => api.get<unknown>("/admin/server-retention").then(expectServerRetention<Status>) }));
   let audit = $state(14), hours = $state(24), quota = $state(7);
   let baseline = $state(""), baselineRevision = $state("");
   let confirmOpen = $state(false), activation = $state(false), runRequest = $state<string | null>(null);
@@ -25,13 +26,13 @@
   const valid = $derived(Object.entries({ audit_days:audit, history_hours:hours, quota_days:quota }).every(([name,value]) => Number.isInteger(value) && value >= (query.data?.limits[name]?.[0] ?? 1) && value <= (query.data?.limits[name]?.[1] ?? (name === "history_hours" ? 87600 : 3650))));
   function adopt(data: Status) { audit=data.policy.audit_days; hours=data.policy.history_hours; quota=data.policy.quota_days; baseline=signature(data.policy); baselineRevision=data.revision; }
   $effect(() => { const data=query.data; if (data) untrack(() => { if (!dirty) adopt(data); }); });
-  const save = createMutation(() => ({ mutationFn: (policy: Policy) => api.post<Status>("/admin/server-retention", { policy, expected_revision: baselineRevision }),
+  const save = createMutation(() => ({ mutationFn: (policy: Policy) => api.post<unknown>("/admin/server-retention", { policy, expected_revision: baselineRevision }).then(expectServerRetention<Status>),
     onSuccess: data => { adopt(data); qc.setQueryData(key,data); preview.reset(); }, onSettled: () => { void qc.invalidateQueries({ queryKey:key }); } }));
   const preview = createMutation(() => ({ mutationFn: () => api.post<Preview>("/admin/server-retention/preview", {}) }));
   const start = createMutation(() => ({ mutationFn: async () => {
     if (!query.data || !preview.data || preview.data.revision !== query.data.revision) throw new Error("The policy changed. Refresh the preview before deleting history.");
     let status=query.data;
-    if (activation) { status=await api.post<Status>("/admin/server-retention", { policy:{...status.policy,armed:true}, expected_revision:status.revision }); qc.setQueryData(key,status); adopt(status); }
+    if (activation) { status=await api.post<unknown>("/admin/server-retention", { policy:{...status.policy,armed:true}, expected_revision:status.revision }).then(expectServerRetention<Status>); qc.setQueryData(key,status); adopt(status); }
     runRequest ??= crypto.randomUUID();
     return api.post<Run>("/admin/server-retention/run", { client_request_id:runRequest, expected_revision:status.revision });
   }, onSuccess: () => { confirmOpen=false; runRequest=null; preview.reset(); }, onSettled: () => { void qc.invalidateQueries({ queryKey:key }); } }));

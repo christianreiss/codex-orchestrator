@@ -126,7 +126,7 @@ describe('centrally refreshed account health', () => {
       verificationState: 'verified', verificationCheckedAt: new Date().toISOString(), accessExpiresAt: expires,
     }]);
     const rows = await new ProviderAccountsService(db as unknown as Database, keyring)
-      .list(engine, { maintenance: false, decryptBodies: false });
+      .list(engine, { decryptBodies: false });
     expect(rows[0]).toMatchObject({ login_health: 'ok', proven: true, access_expires_at: expires });
   });
 });

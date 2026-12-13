@@ -123,6 +123,12 @@ var codexSupportedDatabases = map[string]bool{"state_5.sqlite": true, "thread_hi
 // threads and queued follow-ups; cxx reads those and never writes to it.
 const desktopState = ".codex-global-state.sqlite"
 
+// desktopStore is the desktop app's own database. Its automations may run
+// into an existing thread (target_thread_id); those threads stay. It is read
+// for that only and never written, and a store without automations (or
+// without thread targets) protects nothing.
+var desktopStore = filepath.Join("sqlite", "codex.db")
+
 var versionedDatabase = regexp.MustCompile(`^([a-z][a-z_]*?)_([0-9]+)\.sqlite$`)
 
 // supersededDatabase reports whether name is an older version of a supported
@@ -267,6 +273,12 @@ func nativeDatabases(root, engine string) ([]database, error) {
 			}
 			paths = append(paths, filepath.Join(root, n))
 		}
+		store := filepath.Join(root, desktopStore)
+		if _, err := os.Lstat(store); err == nil {
+			paths = append(paths, store)
+		} else if !os.IsNotExist(err) {
+			return nil, err
+		}
 	} else if engine == "grok" {
 		p := filepath.Join(root, "sessions/session_search.sqlite")
 		if _, err := os.Lstat(p); err == nil {
@@ -390,6 +402,26 @@ func databaseProtection(dbs []database, sessions []session) ([]session, error) {
 				}
 				return nil
 			})
+		case filepath.Base(desktopStore):
+			if !d.tables["automations"]["target_thread_id"] {
+				break
+			}
+			// No real target was seen yet: take any thread id in the value.
+			err = query(`SELECT DISTINCT target_thread_id FROM automations WHERE target_thread_id IS NOT NULL`, func(rs *sql.Rows) error {
+				var value string
+				if e := rs.Scan(&value); e != nil {
+					return e
+				}
+				for _, id := range anyUUID.FindAllString(value, -1) {
+					id = strings.ToLower(id)
+					nativeProtected[id] = true
+					if i, ok := byID[id]; ok {
+						sessions[i].Protected = true
+						sessions[i].Reason = "native_automation"
+					}
+				}
+				return nil
+			})
 		case desktopState:
 			err = query(`SELECT value FROM settings WHERE key LIKE '%pinned%' OR key LIKE '%queued-follow-ups%'`, func(rs *sql.Rows) error {
 				var value string
@@ -461,8 +493,8 @@ func databaseProtection(dbs []database, sessions []session) ([]session, error) {
 }
 func cleanDatabases(ctx context.Context, dbs []database, ids map[string]bool) error {
 	for _, d := range dbs {
-		if filepath.Base(d.path) == desktopState {
-			continue // the desktop app's own file
+		if base := filepath.Base(d.path); base == desktopState || base == filepath.Base(desktopStore) {
+			continue // the desktop app's own files
 		}
 		db, err := openDB(d.path, true)
 		if err != nil {

@@ -1,7 +1,7 @@
 """Every third-party module `runner/app.py` imports has to be pinned.
 
 `app.py` imports `pydantic` at module scope, but requirements.txt named only
-fastapi, starlette, httpx, uvicorn and pytest — pydantic reached the image and
+fastapi, starlette, httpx, uvicorn and (then) pytest — pydantic reached the image and
 CI purely as a transitive dependency of FastAPI. The Dockerfile
 (`pip install --no-cache-dir -r requirements.txt`) and the runner workflow
 (`pip install -r requirements.txt`) install from that file and nothing else, so
@@ -38,7 +38,6 @@ DISTRIBUTION_FOR_IMPORT = {}
 UNIMPORTED_DISTRIBUTIONS = {
     "starlette": "FastAPI's ASGI layer, pinned so the version is ours to pick.",
     "uvicorn": "the ASGI server entrypoint.sh execs: `uvicorn app:app`.",
-    "pytest": "runs this suite; a test-time tool app.py never imports.",
 }
 
 # The distribution at the head of a requirement line, before any extras or
@@ -149,3 +148,23 @@ class RequirementsCoverImportsTest(unittest.TestCase):
         )
 
         self.assertEqual([], stale)
+
+
+DEV_REQUIREMENTS_PATH = os.path.join(RUNNER_DIR, "requirements-dev.txt")
+# Installed by the runner CI job and scripts/gate.sh from requirements-dev.txt;
+# the image installs requirements.txt only and must not carry them.
+TEST_TOOLS = {"pytest", "ruff"}
+
+
+class TestToolsStayOutOfTheImageTest(unittest.TestCase):
+    def test_the_image_requirements_name_no_test_tool(self):
+        self.assertEqual(set(), PINNED & TEST_TOOLS)
+
+    def test_the_dev_requirements_carry_them(self):
+        with open(DEV_REQUIREMENTS_PATH, encoding="utf-8") as fh:
+            dev = {
+                _normalize(REQUIREMENT_RE.match(entry).group())
+                for entry in (line.split("#", 1)[0].strip() for line in fh)
+                if entry
+            }
+        self.assertEqual(TEST_TOOLS, dev & TEST_TOOLS)

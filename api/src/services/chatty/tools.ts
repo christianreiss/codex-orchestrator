@@ -213,7 +213,7 @@ export function administrationTools(): ChattyTool[] {
       { id },
       async (c, a) => {
         // The list view carries login health and quota windows; the bare row does not.
-        const row = (await account(c).list(undefined, { maintenance: false })).find((entry) => entry.id === a.id);
+        const row = (await account(c).list()).find((entry) => entry.id === a.id);
         if (!row || row.state === 'removing') throw new NotFoundError('Provider account not found');
         return modelSafe(row);
       },
