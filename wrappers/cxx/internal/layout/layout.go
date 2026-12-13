@@ -57,8 +57,9 @@ func AcquireForTarget(ctx context.Context, target string) (*Lock, error) {
 	case err == nil:
 		lock.files = append(lock.files, f)
 	case errors.Is(err, errLockDirUnavailable):
-		// No usable fixed directory (no /tmp, or a read-only one): fall back to
-		// the legacy location alone, which is what every process here uses.
+		// No usable fixed directory (no /tmp, a read-only one, or one this
+		// process may not create in): fall back to the legacy location alone,
+		// which is what such a process used before.
 	default:
 		return nil, err
 	}
@@ -81,13 +82,20 @@ func AcquireForTarget(ctx context.Context, target string) (*Lock, error) {
 
 var errLockDirUnavailable = errors.New("cxx layout lock directory unavailable")
 
+// lockFileAbsent separates a directory that refuses creation from an existing
+// lock file this process may not open; only the first is a fallback case.
+func lockFileAbsent(path string) bool {
+	_, err := os.Lstat(path)
+	return errors.Is(err, os.ErrNotExist)
+}
+
 // acquireLockFile opens and flocks one lock file. It returns nil, nil when the
 // file is one already held (TMPDIR naming the fixed directory, perhaps through
 // a symlink): a second flock on it would wait for this process itself.
 func acquireLockFile(ctx context.Context, path string, held []*os.File) (*os.File, error) {
 	f, created, err := openSharedLock(path)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.EROFS) {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.EROFS) || (errors.Is(err, os.ErrPermission) && lockFileAbsent(path)) {
 			return nil, fmt.Errorf("%w: %v", errLockDirUnavailable, err)
 		}
 		return nil, fmt.Errorf("open cxx layout lock: %w", err)

@@ -131,3 +131,39 @@ func TestLayoutLockTakesOneFileOnce(t *testing.T) {
 		_ = lock.Release()
 	}
 }
+
+// A fixed directory this process cannot create the lock in (a sandbox that
+// leaves /tmp read-only to it) falls back to the TMPDIR file alone, which is
+// what such a process used before.
+func TestLayoutLockFallsBackWhenFixedDirectoryRefusesCreation(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	fixed := lockDirFixture(t)
+	if err := os.Chmod(fixed, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(fixed, 0o755) })
+	target := filepath.Join(t.TempDir(), "cxx")
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	lock, err := AcquireForTarget(context.Background(), target)
+	if err != nil {
+		t.Fatalf("no lock without a writable fixed directory: %v", err)
+	}
+	mustNotAcquire(t, target, "the TMPDIR lock was not held")
+	if err := lock.Release(); err != nil {
+		t.Fatal(err)
+	}
+	// An existing file this process may not open is refused, not bypassed.
+	if err := os.Chmod(fixed, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lockPathForTarget(target), nil, 0o200); err != nil {
+		t.Fatal(err)
+	}
+	if lock, err := AcquireForTarget(context.Background(), target); err == nil {
+		_ = lock.Release()
+		t.Fatal("an unreadable fixed lock file was bypassed")
+	}
+}
