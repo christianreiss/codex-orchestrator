@@ -2,7 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import type { RouteContext } from '../../index.js';
 import type { Database } from '../../../db/client.js';
 import { ValidationError } from '../../../http/errors.js';
-import { AccountSwitchService, poolPosition, type PoolPosition } from '../../../services/account-switch.js';
+import { AccountSwitchService, headVerdict, poolPosition, type PoolPosition } from '../../../services/account-switch.js';
+import { ownerRuntimeFor } from '../../../control-plane/state/runtime.js';
 import { effectiveReserve, reserveSuspended } from '../../../services/account-drain/store.js';
 import { accountCeiling, policyCeiling, readAccountPolicy, type AccountPolicy } from '../../../services/account-policy.js';
 import { drainHandover, drainMaxTarget, drainViews, readStoredDrains, type DrainAccount, type DrainView } from '../../../services/account-drain.js';
@@ -26,7 +27,9 @@ export async function withPoolPositions<T extends Listed>(db: Database, listed: 
     if (!listed.some((a) => a.engine === engine)) continue;
     for (const d of await readStoredDrains(db, engine)) drains.set(d.account_id, d);
   }
-  return listed.map((account) => ({ ...account, pool: poolPosition({ ...account, reserve_percent: effectiveReserve(account.reserve_percent, drains.get(account.id)) }, now) }));
+  // An account without a head pointer is not usable in the pool, whatever its newest credential reads (`headVerdict`).
+  const owned = ownerRuntimeFor(db).state.snapshot();
+  return listed.map((account) => ({ ...account, pool: poolPosition({ ...account, verification_state: headVerdict(owned, account), reserve_percent: effectiveReserve(account.reserve_percent, drains.get(account.id)) }, now) }));
 }
 
 /** The listed accounts with their drain (`drain: null` without one) and the highest target a drain may have. */

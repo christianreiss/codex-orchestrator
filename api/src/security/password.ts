@@ -38,7 +38,41 @@ export function nobodyHash(): Promise<string> {
   return (nobody ??= hash(randomHex(32)));
 }
 
-export async function verify(stored: string, candidate: string): Promise<VerifyResult> {
+/**
+ * How long a failed check takes at least, so that a failure takes the same
+ * time whatever format the stored hash has. Above bcrypt cost 12 the check
+ * itself may take longer; an imported hash is replaced by argon2id on the
+ * next successful sign-in.
+ */
+export const FAILED_VERIFY_FLOOR_MS = 300;
+
+/** The clock `verify` pads failures with; tests pass their own. */
+export interface VerifyTiming {
+  now(): number;
+  sleep(ms: number): Promise<void>;
+}
+
+const realTiming: VerifyTiming = {
+  now: () => performance.now(),
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
+
+/**
+ * Checks `candidate` against `stored`. A failure, whatever the stored format,
+ * returns no earlier than `FAILED_VERIFY_FLOOR_MS` after the call; a success
+ * is not delayed.
+ */
+export async function verify(stored: string, candidate: string, timing: VerifyTiming = realTiming): Promise<VerifyResult> {
+  const started = timing.now();
+  const result = await check(stored, candidate);
+  if (!result.ok) {
+    const left = started + FAILED_VERIFY_FLOOR_MS - timing.now();
+    if (left > 0) await timing.sleep(left);
+  }
+  return result;
+}
+
+async function check(stored: string, candidate: string): Promise<VerifyResult> {
   if (!stored || !candidate) return { ok: false };
 
   if (stored.startsWith('$argon2')) {

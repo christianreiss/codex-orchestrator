@@ -6,17 +6,17 @@
  * Pure reads of a snapshot: callable inside an owner command.
  *
  * Two other pool readers stay separate on purpose, because their rules
- * differ from the pick's: `AccountSwitchService.pool` reads the console's
- * account list (credential metadata from the body, the newest payload for an
- * empty head pointer, readings with a provider error, an emulated block as
- * full), and `poolQuotaState` scores the windows of `quotaSnapshot`.
+ * differ from the pick's (docs/interface-api.md -> Pool readers):
+ * `AccountSwitchService.pool` reads the console's account list (credential
+ * metadata from the body, an emulated block as full), and
+ * `poolQuotaState` scores the windows of `quotaSnapshot`.
  */
 import type { OwnerStateSnapshot } from '../state/store.js';
 import { ConflictError } from '../../http/errors.js';
 import { accountScore, quotaWindowScore } from '../../services/account-selection.js';
 import { accountPolicyKey, parseStoredPolicy, selectForLaunch, softPreference, withDrains, type AccountPolicy, type PolicyCandidate } from '../../services/account-policy.js';
 import { accountDrainKey, effectiveReserve, ownedDrains, parseDrain } from '../../services/account-drain/store.js';
-import { DEFAULT_QUOTA_POLICY, quotaPolicySchema } from '../../services/quota-policy.js';
+import { quotaUnlimited } from '../../services/quota-policy.js';
 import { ownedQuotaExhaustion } from '../../services/quota-exhaustion.js';
 import { assertEmulationAdmission } from '../../services/quota-emulation.js';
 import { grokPoolWindow } from '../../services/grok-usage.js';
@@ -66,14 +66,6 @@ export function ownedAccountUsable(s: OwnerStateSnapshot, account: OwnedAccountR
   });
 }
 
-function unlimited(s: OwnerStateSnapshot, engine: Engine, id: number) {
-  const raw = s.setting(`quota_policy_account_${id}`) || s.setting(`quota_policy_${engine}`);
-  try {
-    return raw ? quotaPolicySchema.parse(JSON.parse(raw)).unlimited : DEFAULT_QUOTA_POLICY.unlimited;
-  } catch {
-    return false;
-  }
-}
 /** Where an account stands for the launch pick (`ownedPoolPosition`). */
 export interface OwnedPoolPosition {
   score: number | null;
@@ -92,7 +84,7 @@ export function ownedPoolPosition(s: OwnerStateSnapshot, engine: Engine, id: num
   // An active overdrive drain suspends the reserve (`effectiveReserve`).
   const reserve = effectiveReserve(s.accounts.get(id)?.reservePercent, parseDrain(s.setting(accountDrainKey(id)), id));
   // Unlimited quota never expires, so it has no reset to race.
-  if (unlimited(s, engine, id)) return { score: 0, weekly: null, weeklyResetsAt: null, reserve, fiveHour: false };
+  if (quotaUnlimited((key) => s.setting(key), engine, id)) return { score: 0, weekly: null, weeklyResetsAt: null, reserve, fiveHour: false };
   // The provider refused a turn on this account with its usage limit: a new
   // launch goes elsewhere while any other account has room.
   const exhausted = !!ownedQuotaExhaustion(s, id, now);
@@ -113,10 +105,12 @@ export function ownedPoolPosition(s: OwnerStateSnapshot, engine: Engine, id: num
     grokWeekly = billing.weekly;
     weeklyResetsAt = billing.weekly_resets_at;
   } else if (engine === 'kimi') {
+    // A failed fetch keeps the last reading and only sets `errorCode`
+    // (kimi-usage.ts): it is scored like the last good reading of the other engines.
     const r = s.table('kimiUsageSnapshots').get(id);
-    values = r?.errorCode ? [] : [quotaWindowScore(r?.fiveHourUsedPercent ?? null, r?.fiveHourResetsAt ?? null, now), quotaWindowScore(r?.weeklyUsedPercent ?? null, r?.weeklyResetsAt ?? null, now)];
-    fiveHour = !r?.errorCode && r?.fiveHourUsedPercent != null;
-    weeklyResetsAt = r?.errorCode ? null : (r?.weeklyResetsAt ?? null);
+    values = [quotaWindowScore(r?.fiveHourUsedPercent ?? null, r?.fiveHourResetsAt ?? null, now), quotaWindowScore(r?.weeklyUsedPercent ?? null, r?.weeklyResetsAt ?? null, now)];
+    fiveHour = r?.fiveHourUsedPercent != null;
+    weeklyResetsAt = r?.weeklyResetsAt ?? null;
   } else if (engine === 'claude') {
     const r = [...s.table('claudeUsageSnapshots').by('accountId', id)].sort((a, b) => b.id - a.id)[0];
     values = [

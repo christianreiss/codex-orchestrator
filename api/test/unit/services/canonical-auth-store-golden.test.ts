@@ -335,6 +335,71 @@ describe('canonical auth store golden output', () => {
     });
   });
 
+  it('ensureServedVerification: the launch gate', async () => {
+    await check('served-verification', async (w) => {
+      const serve = async (
+        engine: 'claude' | 'codex' | 'grok' | 'kimi',
+        accountId: number | undefined,
+        extra: Partial<Parameters<CanonicalAuthStoreService['ensureServedVerification']>[0]> = {},
+      ) => {
+        const row = extra.row ?? (await head(w, engine, accountId));
+        const valid = createRunnerValidationService({ db: w.handle, keyring }).validateCanonicalPayload(row as Awaited<ReturnType<typeof head>>)!;
+        return w.store().ensureServedVerification({ engine, hostId: 7, row, auth: valid.auth, digest: valid.digest, lastRefresh: valid.last_refresh, ttlSeconds: 3600, accountId, ...extra });
+      };
+      const payloads = () => (w.db.tables.get(schema.authPayloads) ?? []) as unknown as Array<Awaited<ReturnType<typeof head>>>;
+      const rotated = (tag: string, last: string) => ({ ok: true, status: 'ok', reachable: true, definitive: true, auth_readback: 'updated', updated_auth: claude(tag, last) }) as RunnerVerifyResult;
+
+      await w.step('first head', () => put(w, { engine: 'claude', accountId: 1, auth: claude('a', iso(-2 * HOUR)) }));
+      w.runner.isConfigured = () => false;
+      await w.step('no runner', () => serve('claude', 1, { forceLive: true }));
+      w.runner.isConfigured = () => true;
+      await w.step('verified within the ttl', () => serve('claude', 1));
+      await w.step('forced live, verified', () => serve('claude', 1, { forceLive: true }));
+      w.runner.verdicts.push({ ok: false, status: 'fail', reachable: false, definitive: false });
+      await w.step('forced live, runner unreachable', () => serve('claude', 1, { forceLive: true }));
+      w.runner.verdicts.push({ ok: false, status: 'fail', reachable: true, definitive: false, reason: 'probe timed out' });
+      await w.step('forced live, inconclusive', () => serve('claude', 1, { forceLive: true }));
+      w.runner.verdicts.push(rotated('a-rotated', iso(-HOUR)));
+      await w.step('forced live, rotated and verified', () => serve('claude', 1, { forceLive: true }));
+      await w.step('reissue a verified head', () => serve('claude', 1, { forceLive: true, reissueCanonical: true }));
+      const before = await head(w, 'claude', 1);
+      await w.step('newer head', () => put(w, { engine: 'claude', accountId: 1, sourceKind: 'admin', auth: claude('b', iso(0)) }));
+      await w.step('stale row after the head moved', () => serve('claude', 1, { row: before, forceLive: true }));
+      await w.step('two launches at once', () =>
+        Promise.all([serve('claude', 1, { forceLive: true }), serve('claude', 1, { forceLive: true })]),
+      );
+      w.runner.verdicts.push({ ok: true, status: 'ok', reachable: true, definitive: true, auth_readback: 'error', auth_readback_error: 'file vanished' });
+      await w.step('forced live, readback error', () => serve('claude', 1, { forceLive: true }));
+      await w.step('failed within the ttl', () => serve('claude', 1));
+      await w.step('repair', () => put(w, { engine: 'claude', accountId: 1, auth: claude('c', iso(-20 * 60_000)) }));
+      w.runner.verdicts.push({ ok: true, status: 'ok', reachable: true, definitive: true, updated_auth: { last_refresh: iso(-HOUR), claudeAiOauth: { accessToken: 'sk-ant-oat01-lost-refresh' } } });
+      await w.step('forced live, unusable rotation', () => serve('claude', 1, { forceLive: true }));
+      await w.step('repair again', () => put(w, { engine: 'claude', accountId: 1, auth: claude('d', iso(-15 * 60_000)) }));
+      w.runner.verdicts.push({ ok: false, status: 'fail', reachable: true, definitive: false, reason: 'probe timed out', auth_readback: 'updated', updated_auth: { claudeAiOauth: claude('d-rotated', iso(0)).claudeAiOauth } });
+      await w.step('forced live, rotated then inconclusive', () => serve('claude', 1, { forceLive: true }));
+      const quarantined = payloads().find((row) => row.verificationState === 'pending');
+      await w.step('retry the quarantined rotation', () => (quarantined ? serve('claude', 1, { row: quarantined, forceLive: true }) : Promise.resolve('no quarantine')));
+      await w.step('repair once more', () => put(w, { engine: 'claude', accountId: 1, auth: claude('e', iso(-5 * 60_000)) }));
+      w.runner.verdicts.push({ ok: false, status: 'fail', reachable: true, definitive: true, reason: 'invalid_grant' });
+      await w.step('forced live, definitive rejection', () => serve('claude', 1, { forceLive: true }));
+      await w.step('repair for expiry', () => put(w, { engine: 'claude', accountId: 1, auth: claude('f', iso(-4 * 60_000)) }));
+      vi.setSystemTime(NOW + 9 * HOUR);
+      try {
+        await w.step('expired access is not probed', () => serve('claude', 1, { forceLive: true }));
+      } finally {
+        vi.setSystemTime(NOW);
+      }
+
+      await w.step('codex legacy head', () => put(w, { engine: 'codex', auth: codexKey('legacy', iso(-HOUR)) }));
+      await w.step('codex legacy, forced live', () => serve('codex', undefined, { forceLive: true }));
+      await w.step('grok first login', () => put(w, { engine: 'grok', accountId: 3, auth: grok('a') }));
+      await w.step('grok, forced live', () => serve('grok', 3, { forceLive: true }));
+      await w.step('kimi first login', () => put(w, { engine: 'kimi', accountId: 4, auth: kimi('a') }));
+      w.runner.verdicts.push({ ok: false, status: 'fail', reachable: true, definitive: true, reason: 'invalid_grant' });
+      await w.step('kimi, forced live rejection', () => serve('kimi', 4, { forceLive: true }));
+    });
+  });
+
   it('refresh spend promotion and failure', async () => {
     await check('refresh-spend', async (w) => {
       await w.step('first head', () => put(w, { engine: 'codex', accountId: 2, auth: codexKey('a', iso(-2 * HOUR)) }));
