@@ -236,84 +236,60 @@ def _project_assist_prompt(payload: ProjectAssistRequest) -> str:
     )
 
 
+def _draft(payload, prompt: str, normalize, failure: str) -> dict:
+    """One draft turn: run the prompt on the payload's engine, clean the JSON it answers with.
+
+    `payload` supplies `auth_json`, `engine` and `timeout_seconds`; `normalize`
+    turns the parsed JSON object into the endpoint's fields or raises.
+    """
+    engine = payload.engine
+    env, home_dir, _ = engines.prepare_env(payload.auth_json, engine)
+    try:
+        timeout = payload.timeout_seconds or DEFAULT_TIMEOUT
+        proc, latency_ms = engines.run(prompt, env, timeout, engine)
+        stdout = (proc.stdout or "").strip()
+        stderr = (proc.stderr or "").strip()
+
+        try:
+            drafted = normalize(_extract_json_payload(stdout))
+        except Exception as exc:
+            drafted = None
+            parse_error = str(exc)
+        else:
+            parse_error = ""
+
+        ok = proc.returncode == 0 and drafted is not None
+        result = {
+            "status": "ok" if ok else "fail",
+            "latency_ms": latency_ms,
+            "reachable": True,
+            engines.version_key(engine): engines.version(env, engine),
+        }
+        if ok and drafted is not None:
+            result.update(drafted)
+            return result
+
+        parts = [p for p in [parse_error, stderr, stdout] if p]
+        message = "\n".join(parts).strip()
+        result["reason"] = message[:600] if message else failure
+        return result
+    finally:
+        shutil.rmtree(home_dir, ignore_errors=True)
+
+
 def generate_skill(payload: SkillGenerateRequest) -> dict:
     prompt = payload.prompt.strip()
     slug_hint = (payload.slug_hint or "").strip()
     if prompt == "":
         raise HTTPException(status_code=400, detail="prompt is required")
-
-    engine = payload.engine
-    env, home_dir, _ = engines.prepare_env(payload.auth_json, engine)
-    try:
-        timeout = payload.timeout_seconds or DEFAULT_TIMEOUT
-        proc, latency_ms = engines.run(_skill_generation_prompt(prompt, slug_hint), env, timeout, engine)
-        stdout = (proc.stdout or "").strip()
-        stderr = (proc.stderr or "").strip()
-
-        try:
-            generated = _normalize_generated_skill(_extract_json_payload(stdout))
-        except Exception as exc:
-            generated = None
-            parse_error = str(exc)
-        else:
-            parse_error = ""
-
-        ok = proc.returncode == 0 and generated is not None
-        result = {
-            "status": "ok" if ok else "fail",
-            "latency_ms": latency_ms,
-            "reachable": True,
-            engines.version_key(engine): engines.version(env, engine),
-        }
-        if ok and generated is not None:
-            result.update(generated)
-            return result
-
-        parts = [p for p in [parse_error, stderr, stdout] if p]
-        message = "\n".join(parts).strip()
-        result["reason"] = message[:600] if message else "skill generation failed"
-        return result
-    finally:
-        shutil.rmtree(home_dir, ignore_errors=True)
+    return _draft(payload, _skill_generation_prompt(prompt, slug_hint), _normalize_generated_skill,
+                  "skill generation failed")
 
 
 def assist_skill(payload: SkillAssistRequest) -> dict:
     if not payload.messages:
         raise HTTPException(status_code=400, detail="messages are required")
-
-    engine = payload.engine
-    env, home_dir, _ = engines.prepare_env(payload.auth_json, engine)
-    try:
-        timeout = payload.timeout_seconds or DEFAULT_TIMEOUT
-        proc, latency_ms = engines.run(_skill_assist_prompt(payload), env, timeout, engine)
-        stdout = (proc.stdout or "").strip()
-        stderr = (proc.stderr or "").strip()
-
-        try:
-            assisted = _normalize_assisted_skill(_extract_json_payload(stdout))
-        except Exception as exc:
-            assisted = None
-            parse_error = str(exc)
-        else:
-            parse_error = ""
-
-        ok = proc.returncode == 0 and assisted is not None
-        result = {
-            "status": "ok" if ok else "fail",
-            "latency_ms": latency_ms,
-            "reachable": True,
-            engines.version_key(engine): engines.version(env, engine),
-        }
-        if ok and assisted is not None:
-            result.update(assisted)
-            return result
-
-        parts = [p for p in [parse_error, stderr, stdout] if p]
-        message = "\n".join(parts).strip()
-        result["reason"] = message[:600] if message else "skill assist failed"
-        return result
-    finally:
-        shutil.rmtree(home_dir, ignore_errors=True)
+    return _draft(payload, _skill_assist_prompt(payload), _normalize_assisted_skill, "skill assist failed")
 
 
 def assist_project(payload: ProjectAssistRequest) -> dict:
@@ -322,37 +298,4 @@ def assist_project(payload: ProjectAssistRequest) -> dict:
         raise HTTPException(status_code=400, detail="slug is required")
     if not isinstance(payload.project, dict) or not payload.project:
         raise HTTPException(status_code=400, detail="project is required")
-
-    engine = payload.engine
-    env, home_dir, _ = engines.prepare_env(payload.auth_json, engine)
-    try:
-        timeout = payload.timeout_seconds or DEFAULT_TIMEOUT
-        proc, latency_ms = engines.run(_project_assist_prompt(payload), env, timeout, engine)
-        stdout = (proc.stdout or "").strip()
-        stderr = (proc.stderr or "").strip()
-
-        try:
-            assisted = _normalize_assisted_project(_extract_json_payload(stdout))
-        except Exception as exc:
-            assisted = None
-            parse_error = str(exc)
-        else:
-            parse_error = ""
-
-        ok = proc.returncode == 0 and assisted is not None
-        result = {
-            "status": "ok" if ok else "fail",
-            "latency_ms": latency_ms,
-            "reachable": True,
-            engines.version_key(engine): engines.version(env, engine),
-        }
-        if ok and assisted is not None:
-            result.update(assisted)
-            return result
-
-        parts = [p for p in [parse_error, stderr, stdout] if p]
-        message = "\n".join(parts).strip()
-        result["reason"] = message[:600] if message else "project assist failed"
-        return result
-    finally:
-        shutil.rmtree(home_dir, ignore_errors=True)
+    return _draft(payload, _project_assist_prompt(payload), _normalize_assisted_project, "project assist failed")

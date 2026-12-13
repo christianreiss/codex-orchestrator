@@ -152,20 +152,24 @@ def _require_runner_auth(request: Request) -> None:
         raise HTTPException(status_code=401, detail="unauthorized")
 
 
-@app.post("/verify")
-def verify(payload: VerifyRequest, request: Request):
-    _require_runner_auth(request)
-
+def _answer(work, timeout_detail: str):
+    """Run one endpoint's work and map its failures to the runner's HTTP answers."""
     try:
-        return codex.verify(payload)
+        return work()
     except subprocess.TimeoutExpired:
-        raise HTTPException(status_code=504, detail="probe timeout")
+        raise HTTPException(status_code=504, detail=timeout_detail)
     except NativeOutputError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/verify")
+def verify(payload: VerifyRequest, request: Request):
+    _require_runner_auth(request)
+    return _answer(lambda: codex.verify(payload), "probe timeout")
 
 
 @app.post("/verify-kimi")
@@ -234,49 +238,19 @@ def assist_project_health():
 @app.post("/skills/generate")
 def generate_skill(payload: SkillGenerateRequest, request: Request):
     _require_runner_auth(request)
-
-    try:
-        return assist.generate_skill(payload)
-    except subprocess.TimeoutExpired:
-        raise HTTPException(status_code=504, detail="skill generation timeout")
-    except NativeOutputError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
-    except HTTPException:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=500, detail=str(exc))
+    return _answer(lambda: assist.generate_skill(payload), "skill generation timeout")
 
 
 @app.post("/skills/assist")
 def assist_skill(payload: SkillAssistRequest, request: Request):
     _require_runner_auth(request)
-
-    try:
-        return assist.assist_skill(payload)
-    except subprocess.TimeoutExpired:
-        raise HTTPException(status_code=504, detail="skill assist timeout")
-    except NativeOutputError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
-    except HTTPException:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=500, detail=str(exc))
+    return _answer(lambda: assist.assist_skill(payload), "skill assist timeout")
 
 
 @app.post("/projects/assist")
 def assist_project(payload: ProjectAssistRequest, request: Request):
     _require_runner_auth(request)
-
-    try:
-        return assist.assist_project(payload)
-    except subprocess.TimeoutExpired:
-        raise HTTPException(status_code=504, detail="project assist timeout")
-    except NativeOutputError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
-    except HTTPException:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=500, detail=str(exc))
+    return _answer(lambda: assist.assist_project(payload), "project assist timeout")
 
 
 # --- OpenAI-compatible prompt execution ---
