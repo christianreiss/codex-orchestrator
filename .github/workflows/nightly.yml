@@ -1,0 +1,51 @@
+name: nightly
+
+# A real install of main on a fresh machine, every night: bin/install.sh as an
+# operator runs it, its doctor, a host installed from the new server, and the
+# update of the previous release's cxx to this build. CI proves the parts;
+# this proves they still fit together. It gates nothing (ci.yml's all-green is
+# the one result) and uses no secrets: every credential is generated on the
+# machine and dies with it. The phases are in .github/scripts/nightly-install.sh.
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # The update phase builds the previous release tag.
+          fetch-depth: 0
+      # The wrapper step builds with the host toolchain when one is present;
+      # the update phase needs it for the previous release.
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: wrappers/cxx/go.mod
+          cache: true
+          cache-dependency-path: 'wrappers/cxx/go.sum'
+      - name: install the server, then doctor
+        run: .github/scripts/nightly-install.sh server
+      - name: install a host from it
+        run: .github/scripts/nightly-install.sh host
+      - name: update the previous release's cxx to this build
+        run: .github/scripts/nightly-install.sh update
+      - name: service state and logs
+        if: ${{ failure() }}
+        run: |
+          docker compose ps --all || true
+          for service in $(docker compose config --services 2>/dev/null); do
+            echo "::group::$service"
+            docker compose logs --no-color --tail 200 "$service" || true
+            echo "::endgroup::"
+          done
