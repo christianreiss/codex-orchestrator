@@ -45,6 +45,14 @@ Before landing an engine-agnostic feature, add Codex (`cdx`), Claude (`clx`), Gr
 
 - Effort: do not send the Codex key (`model_reasoning_effort`) to Claude, whose fleet field is `effortLevel`, or confuse either CLI setting with the Anthropic API's `effort` request parameter.
 - Some features are **Claude-only** (`clx`) because Codex has no on-disk analogue: Claude-native collections and the `settings.json` sub-blocks. Do not force a cdx path for these.
+- Invariants recorded there that a change must not break:
+  - A canonical Grok login has exactly one refresher, so seeding always uses a dedicated device login.
+  - The server reads Claude usage with the canonical access token only: never a refresh, never a periodic poll.
+  - Claude banked-reset grant ids never leave the host; the server stores only `sha256(id)`.
+  - Provider API credit prices an unknown model at the provider's most expensive rate, never 0.
+  - The server never sends Claude a top-level `"auto"` auto-compact window.
+  - Codex, Grok and Kimi backends refuse Anthropic's `web_search` server tool (`tools_not_supported`), never fall back.
+  - Claude `settings.json` is deep-merged, never wholesale-overwritten; the fleet owns only `owned_paths`.
 - Recorded deltas, one entry each in `docs/engine-parity.md`: Kimi Code hooks, gateway and refresh; Grok Skills, usage and posture; multiple accounts and live switching; server-side runner leases; draining past the hand-over ceiling; replaced-login retention; drain limit; usage reads after a reset; banked resets; off-schedule resets; rejected-refresh report; full-account verification; provider API credit; rejected-login failure class; macOS Keychain; session housekeeping; native session age sweep; account-move dialog; fleet auto-compact; console provider sign-in; gateway web search; gateway client tools; ChatGPT quota lanes; effort naming; CLI download; SSH alt-screen; gateway auth headers; runner prompts that start with `/`; Claude-only collections and `settings.json` merge.
 
 ## Voice & Contact Rules
