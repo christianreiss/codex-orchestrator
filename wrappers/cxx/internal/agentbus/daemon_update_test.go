@@ -38,7 +38,6 @@ type fakeDaemonHost struct {
 	sudoOut  string
 	sudoErr  error
 	started  time.Time // when the running daemon process started
-	onFreeze func()
 }
 
 // exitStatus stands in for the *exec.ExitError sudo returns with the
@@ -130,23 +129,10 @@ func newFakeDaemonHost(t *testing.T) *fakeDaemonHost {
 		h.sudoArgs = append(h.sudoArgs, args)
 		return []byte(h.sudoOut), h.sudoErr
 	}
-	oldStarted, oldFreeze := daemonProcessStarted, daemonFreeze
-	restore(func() { daemonProcessStarted, daemonFreeze = oldStarted, oldFreeze })
+	oldStarted, oldCount := daemonProcessStarted, daemonStateCount
+	restore(func() { daemonProcessStarted, daemonStateCount = oldStarted, oldCount })
 	h.started = time.Now().Add(-time.Hour)
 	daemonProcessStarted = func(int) (time.Time, error) { return h.started, nil }
-	daemonFreeze = func(pid int) (func(), error) {
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		h.calls = append(h.calls, fmt.Sprintf("freeze %d", pid))
-		if h.onFreeze != nil {
-			h.onFreeze()
-		}
-		return func() {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			h.calls = append(h.calls, fmt.Sprintf("thaw %d", pid))
-		}, nil
-	}
 	t.Cleanup(func() {
 		for i := len(saved) - 1; i >= 0; i-- {
 			saved[i]()
@@ -874,35 +860,38 @@ func TestEscalatedUpdateNeverStartsOrEnablesTheService(t *testing.T) {
 	}
 }
 
-// The old daemon's main process is frozen for the final check, so it cannot
-// accept work between that check and the restart.
-func TestAnOldDaemonIsCheckedAgainWhileFrozen(t *testing.T) {
+// The old daemon's state is read twice, once to decide and again right
+// before the restart, so work accepted while the update was being staged and
+// checked survives. The process itself is never paused.
+func TestAnOldDaemonIsCheckedAgainRightBeforeTheRestart(t *testing.T) {
 	h := newFakeDaemonHost(t)
-	h.onFreeze = func() { h.writeState("late.json", `{"operation":{"operation_id":"late"}}`) }
+	reads := 0
+	daemonStateCount = func(dir string, since time.Time) (int, error) {
+		reads++
+		if reads == 1 {
+			// Idle at the first read; an operation is accepted right after.
+			busy, err := daemonStateBusy(dir, since)
+			h.writeState("late.json", `{"operation":{"operation_id":"late"}}`)
+			return busy, err
+		}
+		return daemonStateBusy(dir, since)
+	}
 	if err := installHostDaemon(daemonModeReconcile, "", io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	calls := h.takeCalls()
-	if hasCall(calls, "restart cxx-daemon.service") || !hasCall(calls, "thaw 4242") {
-		t.Fatalf("work accepted during the check was killed or the daemon stayed frozen: %v", calls)
+	if calls := h.takeCalls(); hasCall(calls, "restart cxx-daemon.service") || reads != 2 {
+		t.Fatalf("work accepted after the first idle read was killed: reads=%d calls=%v", reads, calls)
+	}
+	if readDaemonPendingPID(daemonRestartPendingPath()) != h.pid {
+		t.Fatal("a deferred restart left no pending record")
 	}
 	_ = os.Remove(filepath.Join(h.stateDir(), "late.json"))
-	h.onFreeze = nil
+	reads = 1 // later reads see no new work
 	if err := installHostDaemon(daemonModeReconcile, "", io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	calls = h.takeCalls()
-	freeze, restart := -1, -1
-	for i, call := range calls {
-		switch call {
-		case "freeze 4242":
-			freeze = i
-		case "restart cxx-daemon.service":
-			restart = i
-		}
-	}
-	if freeze < 0 || restart < freeze {
-		t.Fatalf("restart without the frozen check: %v", calls)
+	if calls := h.takeCalls(); !hasCall(calls, "restart cxx-daemon.service") || reads != 3 {
+		t.Fatalf("idle on both reads was not restarted: reads=%d calls=%v", reads, calls)
 	}
 }
 

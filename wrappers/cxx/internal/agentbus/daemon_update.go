@@ -67,9 +67,10 @@ var (
 	daemonUpdateCheckEvery = time.Minute
 	// daemonDeferredRetry spaces out escalations while an older daemon is
 	// too busy to restart; each one costs sudo, a config fetch and a reload.
-	daemonDeferredRetry  = 15 * time.Minute
+	daemonDeferredRetry = 15 * time.Minute
+	// daemonStateCount counts running work in a daemon state directory.
+	daemonStateCount     = daemonStateBusy
 	daemonProcessStarted = func(pid int) (time.Time, error) { return processStart(daemonProcRoot, pid) }
-	daemonFreeze         = freezeDaemonProcess
 )
 
 // daemonDeferredExit is the status of an escalated update that staged the
@@ -345,9 +346,9 @@ func (d daemonDeployment) activate(pid int, id string, changed bool, stdout, std
 	if err != nil {
 		since = time.Time{} // unknown: every unfinished journal counts
 	}
-	busy, err := daemonStateBusy(d.stateDir, since)
+	busy, err := daemonStateCount(d.stateDir, since)
 	if err == nil && busy == 0 {
-		restarted, err := d.restartIdle(pid, since, stdout, stderr)
+		restarted, err := d.restartIdle(since, stdout, stderr)
 		if err != nil || restarted {
 			return false, err
 		}
@@ -364,22 +365,16 @@ func (d daemonDeployment) activate(pid int, id string, changed bool, stdout, std
 	return true, nil
 }
 
-// restartIdle freezes the old daemon's main process, which accepts every
-// operation and peer delivery, checks its state once more and restarts it
-// only if it is still idle. A frozen process cannot accept work between that
-// check and the restart; systemd sends SIGCONT with the stop signal.
-func (d daemonDeployment) restartIdle(pid int, since time.Time, stdout, stderr io.Writer) (bool, error) {
-	thaw, err := daemonFreeze(pid)
-	if err != nil {
-		fmt.Fprintln(stderr, "host daemon: cannot pause the daemon for the final check:", err)
-		thaw = func() {}
-	}
-	if busy, err := daemonStateBusy(d.stateDir, since); err != nil || busy != 0 {
-		thaw()
+// restartIdle reads the old daemon's state once more right before the
+// restart and restarts only if it is still idle. The process is deliberately
+// not paused: a reconcile that died while it was paused would leave the
+// daemon frozen with nobody to continue it. What remains is the moment
+// between this read and systemd's stop signal.
+func (d daemonDeployment) restartIdle(since time.Time, stdout, stderr io.Writer) (bool, error) {
+	if busy, err := daemonStateCount(d.stateDir, since); err != nil || busy != 0 {
 		return false, nil
 	}
 	if err := daemonSystemctl(stdout, stderr, "restart", daemonServiceUnit); err != nil {
-		thaw()
 		return false, err
 	}
 	_ = os.Remove(d.pending)

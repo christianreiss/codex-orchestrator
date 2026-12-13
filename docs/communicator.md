@@ -249,14 +249,16 @@ work.
     however old: they are its running operations. Peer receipts need no bound,
     because every daemon start marks the earlier ones ready. When the start
     time cannot be read, every unfinished journal counts.
-  - For the final check the daemon's main process, which accepts every
-    operation and peer delivery, is stopped with SIGSTOP; the state is read
-    again and the unit restarted only if it is still idle (systemd sends SIGCONT
-    with the stop signal), otherwise the process is continued. What remains:
-    an operation offered to the frozen process but not yet accepted
-    is never accepted by it, so it never starts (the server treats it as it
-    does after any daemon restart); a peer delivery the relay had claimed but
-    not yet started is not run and returns as after any restart. Where SIGSTOP fails, the check is repeated without it.
+  - The state is read twice: once to decide, and again right before
+    `systemctl restart`, so work accepted while the update was being staged
+    and checked is not killed. The daemon is deliberately not paused for the
+    check (for example with SIGSTOP): a reconcile that died in between
+    (timeout, SIGKILL, OOM, a killed sudo session) would leave it frozen with
+    nobody to continue it. What remains is the moment between the second read
+    and systemd's stop signal: an operation or peer delivery an old daemon
+    accepts in those milliseconds is ended by the restart. It applies only to
+    daemons from 0.9.251 or older, so once per host, on the first rollout; a
+    daemon from 0.9.252 decides about its own restart under its work lock.
 - A stopped service is started at once by root (sync, cron, launch, install).
   An escalated update never starts a stopped service or enables a disabled
   one; it stages the files and the service runs them when the operator starts
