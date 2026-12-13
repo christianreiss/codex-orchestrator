@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildHostApiTestApp } from '../../helpers/build-host-api-app.js';
-import { createDbFake } from '../../helpers/db-fake.js';
+import { createDbFake, asDatabase } from '../../helpers/db-fake.js';
 import { changeRow } from '../../helpers/owner-rows.js';
 import { createHash, createHmac } from 'node:crypto';
 import { requireOwnerRuntime } from '../../../src/control-plane/state/runtime.js';
@@ -476,7 +476,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
         createdAt: '2026-07-15T12:00:00Z',
       },
     ]);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
 
     const r = await app.inject({
       method: 'POST',
@@ -788,7 +788,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
       vi.fn(async () => new Response(JSON.stringify({ status: 'ok', reachable: true }), { status: 200 })),
     );
     const app = await buildHostApiTestApp({
-      db: db as any,
+      db: asDatabase(db),
       env: envWithRunner,
       keyring: makeKeyring(),
     });
@@ -857,7 +857,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
     ]);
     db.tables.set(authCanonicalHeads, [{ engine: 'claude', payloadId: 3, generation: 1, updatedAt: '2026-07-10T09:00:00Z' }]);
 
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring });
     const r = await app.inject({
       method: 'POST',
       url: '/sync/bootstrap',
@@ -1221,7 +1221,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
       })),
     );
 
-    const app = await buildHostApiTestApp({ db: db as any, env: envWithRunner, keyring });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env: envWithRunner, keyring });
     const r = await app.inject({
       method: 'POST',
       url: '/sync/bootstrap',
@@ -1390,7 +1390,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
       'fetch',
       vi.fn(async () => new Response(JSON.stringify({ status: 'ok', reachable: true }), { status: 200 })),
     );
-    const app = await buildHostApiTestApp({ db: db as any, env: envWithRunner, keyring });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env: envWithRunner, keyring });
 
     const r = await app.inject({
       method: 'POST',
@@ -1454,7 +1454,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
       },
     ]);
 
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const first = await app.inject({
       method: 'POST',
       url: '/sync/bootstrap',
@@ -1503,7 +1503,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
     db.tables.set(agentsDocuments, []);
     db.tables.set(clientConfigDocuments, []);
 
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: '/sync/bootstrap',
@@ -1573,7 +1573,7 @@ describe('POST /sync/status periodic check-in', () => {
     seedVerifiedCodexCanonical(db, keyring, stamp);
     const canonicalDigest = db.tables.get(authPayloads)![0]!.sha256 as string;
 
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring });
     const r = await app.inject({
       method: 'POST',
       url: '/sync/status',

@@ -12,6 +12,7 @@
 
 import { getTableColumns, type Table } from 'drizzle-orm';
 import { hosts, versions as versionsTable } from '../../src/db/schema.js';
+import type { Database } from '../../src/db/client.js';
 import { bindFakeOwner } from './test-owner.js';
 
 type Row = Record<string, unknown>;
@@ -33,6 +34,11 @@ export interface DbFake {
   delete(table: unknown): unknown;
   transaction<T>(cb: (tx: DbFake) => Promise<T>, config?: unknown): Promise<T>;
   execute(query: unknown): Promise<unknown>;
+}
+
+/** The fake where a service expects the typed database handle. */
+export function asDatabase(fake: DbFake): Database {
+  return fake as unknown as Database;
 }
 
 /** A fake with an owner bound to it, like every database handle in production. */

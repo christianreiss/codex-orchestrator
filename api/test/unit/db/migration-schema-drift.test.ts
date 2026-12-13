@@ -140,6 +140,7 @@ describe('migrations against the test baseline', () => {
       'chatgpt_usage_snapshots.has_credits',
       'chatgpt_usage_snapshots.raw',
       'chatgpt_usage_snapshots.unlimited',
+      'chatty_sessions.summary_enc',
       'claude_usage_snapshots',
       'cli_auth_requests',
       'coord_project_cards.claim_expires_at',

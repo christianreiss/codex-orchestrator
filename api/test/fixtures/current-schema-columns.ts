@@ -329,5 +329,10 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
     throw new Error('Migration 0197 retired schema inventory changed; cannot project the bootstrap schema');
   for (const table of retiredTables) tables.delete(table);
   for (const [table, column] of retiredColumns) tables.get(table)!.delete(column);
+  // Migration 0198 drops the Chatty summary column kept for one release.
+  const chattySummary = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0198_drop_chatty_summary.sql'), 'utf8');
+  if (!/^CALL drop_retired_column\('chatty_sessions', 'summary_enc'\);/m.test(chattySummary))
+    throw new Error('Migration 0198 Chatty summary inventory changed; cannot project the bootstrap schema');
+  tables.get('chatty_sessions')!.delete('summary_enc');
   return tables;
 }

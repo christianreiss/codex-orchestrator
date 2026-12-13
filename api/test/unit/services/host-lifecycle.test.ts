@@ -3,7 +3,7 @@ import Fastify from 'fastify';
 import { hosts, hostAuthStates, hostAuthDigests, hostUsers, installTokens, authPayloads, logs, type Host } from '../../../src/db/schema.js';
 import { pruneHosts, recordHostContact } from '../../../src/services/host-lifecycle.js';
 import { makeAuthHostPlugin } from '../../../src/http/plugins/auth-host.js';
-import { createDbFake } from '../../helpers/db-fake.js';
+import { createDbFake, asDatabase } from '../../helpers/db-fake.js';
 import { changeRow, removeRow, storedRow } from '../../helpers/owner-rows.js';
 import { requireOwnerRuntime } from '../../../src/control-plane/state/runtime.js';
 import { loadTestEnv } from '../../helpers/test-keyring.js';
@@ -25,29 +25,29 @@ describe('host lifecycle', () => {
   ])('writes the contact of a permanent %s host once per interval and judges every contact on the current row', async (_name, apiCalls, interval) => {
     const live = row({ apiCalls });
     const db = setup([live]);
-    await recordHostContact(db as any, live, now);
+    await recordHostContact(asDatabase(db), live, now);
     for (let i = 1; i < 30; i++) {
       const at = new Date(now.getTime() + (i * interval) / 30);
-      expect((await recordHostContact(db as any, live, at)).lastContactAt).toBe(at.toISOString());
+      expect((await recordHostContact(asDatabase(db), live, at)).lastContactAt).toBe(at.toISOString());
     }
     expect(db.updates.filter(update => update.table === hosts)).toHaveLength(1);
     expect(db.tables.get(hosts)![0]!.lastContactAt).toBe(now.toISOString());
     const later = new Date(now.getTime() + interval);
-    await recordHostContact(db as any, live, later);
+    await recordHostContact(asDatabase(db), live, later);
     expect(db.tables.get(hosts)![0]!.lastContactAt).toBe(later.toISOString());
     await changeRow(db, 'hosts', 1, { status: 'disabled' });
-    await expect(recordHostContact(db as any, live, later)).rejects.toMatchObject({ code: 'host_disabled' });
+    await expect(recordHostContact(asDatabase(db), live, later)).rejects.toMatchObject({ code: 'host_disabled' });
     await changeRow(db, 'hosts', 1, { status: 'active', apiKeyHash: 'rotated' });
-    await expect(recordHostContact(db as any, live, later)).rejects.toMatchObject({ code: 'invalid_api_key' });
+    await expect(recordHostContact(asDatabase(db), live, later)).rejects.toMatchObject({ code: 'invalid_api_key' });
     await removeRow(db, 'hosts', 1);
-    await expect(recordHostContact(db as any, live, later)).rejects.toMatchObject({ code: 'invalid_api_key' });
+    await expect(recordHostContact(asDatabase(db), live, later)).rejects.toMatchObject({ code: 'invalid_api_key' });
   });
   it('judges a contact that waits behind a key rotation on the rotated key', async () => {
     const live = row({ apiCalls: 1 });
     const db = setup([live]);
     const [, contact] = await Promise.allSettled([
       changeRow(db, 'hosts', 1, { apiKeyHash: 'rotated' }),
-      recordHostContact(db as any, live, now),
+      recordHostContact(asDatabase(db), live, now),
     ]);
     expect(contact).toMatchObject({ status: 'rejected', reason: { code: 'invalid_api_key' } });
     expect(db.tables.get(hosts)![0]!.lastContactAt ?? null).toBeNull();
@@ -62,7 +62,7 @@ describe('host lifecycle', () => {
     each(hostAuthStates, { engine: 'codex', payloadId: 1, seenDigest: 'digest', seenAt: at });
     each(hostAuthDigests, { engine: 'codex', digest: 'digest', lastSeen: at });
     db.tables.set(authPayloads, [storedRow(authPayloads, { id: 1, sourceHostId: 1, accountId: 7, lastRefresh: at, sha256: 'digest', createdAt: at })]);
-    expect(await pruneHosts(db as any, settings, now)).toBe(2);
+    expect(await pruneHosts(asDatabase(db), settings, now)).toBe(2);
     expect(db.tables.get(hosts)?.map(h => h.id)).toEqual([3]);
     for (const table of [installTokens, hostUsers, hostAuthStates, hostAuthDigests]) expect(db.tables.get(table)!.map(child => child.hostId)).toEqual([3]);
     expect(db.tables.get(authPayloads)).toMatchObject([{ id: 1, accountId: 7 }]);
@@ -72,24 +72,24 @@ describe('host lifecycle', () => {
   it.each(['codex', 'claude', 'grok', 'kimi'])('retains %s provisioning metadata and pooled-account contacts', async engine => {
     const version = engine === 'codex' ? 'wrapperVersion' : `${engine}WrapperVersion`;
     const db = setup([row({ engines: engine, [version]: '0.9.45' }), row({ id: 2, engines: engine, apiCalls: 1 })]);
-    expect(await pruneHosts(db as any, settings, now)).toBe(0);
+    expect(await pruneHosts(asDatabase(db), settings, now)).toBe(0);
   });
   it.each(['codex', 'claude', 'grok', 'kimi'])('renews %s temporary contact for two hours and refuses resurrection', async engine => {
     const live = row({ engines: engine, expiresAt: '2026-10-11T16:01:00Z' });
     const db = setup([live]);
-    const touched = await recordHostContact(db as any, live, now);
+    const touched = await recordHostContact(asDatabase(db), live, now);
     expect(touched).toMatchObject({ updatedAt: now.toISOString(), expiresAt: '2026-10-11T18:00:00Z' });
-    expect(await pruneHosts(db as any, settings, now)).toBe(0);
-    await expect(recordHostContact(db as any, live, new Date('2026-10-11T18:00:00Z'))).rejects.toMatchObject({ code: 'host_expired' });
+    expect(await pruneHosts(asDatabase(db), settings, now)).toBe(0);
+    await expect(recordHostContact(asDatabase(db), live, new Date('2026-10-11T18:00:00Z'))).rejects.toMatchObject({ code: 'host_expired' });
   });
   it('rechecks a stale candidate when a contact wins the race', async () => {
     const live = row(), db = setup([live]);
     const owner = requireOwnerRuntime(db), execute = owner.execute.bind(owner);
     vi.spyOn(owner, 'execute').mockImplementationOnce(async command => {
-      await recordHostContact(db as any, live, now);
+      await recordHostContact(asDatabase(db), live, now);
       return execute(command);
     });
-    expect(await pruneHosts(db as any, settings, now)).toBe(0);
+    expect(await pruneHosts(asDatabase(db), settings, now)).toBe(0);
     expect(db.tables.get(hosts)).toMatchObject([{ id: 1, lastContactAt: now.toISOString() }]);
   });
   it('administrative edits and provider refreshes cannot postpone inactivity pruning', async () => {
@@ -98,7 +98,7 @@ describe('host lifecycle', () => {
   });
   it('rejects expired credentials immediately while leaving cleanup to the retention sweep', async () => {
     const db = setup([row({ secure: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), apiCalls: 1, apiKeyHash: hashApiKey('good'), expiresAt: new Date(Date.now()+60_000).toISOString() }), row({ id: 2, apiKeyHash: hashApiKey('expired'), expiresAt: '2020-01-01T00:00:00Z' }), row({ id: 3 })]);
-    const app = Fastify(); await app.register(makeAuthHostPlugin(db as any, loadTestEnv()));
+    const app = Fastify(); await app.register(makeAuthHostPlugin(asDatabase(db), loadTestEnv()));
     app.get('/probe', { preHandler: app.requireHost }, async () => ({ ok: true }));
     try {
       const response = await app.inject({ url: '/probe', headers: { 'x-api-key': 'good' } });

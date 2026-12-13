@@ -172,7 +172,7 @@ describe('owner state projections', () => {
           expect([...notified].sort()).toEqual([0, 1]);
           expect(authorize).toHaveBeenCalledTimes(2);
           expect(h.execute).not.toHaveBeenCalled();
-          console.info(
+          process.stdout.write(
             JSON.stringify({
               benchmark: 'receiver projections',
               streams: n,
@@ -180,7 +180,7 @@ describe('owner state projections', () => {
               unrelated: 0,
               targeted: 1,
               moved: notified.size,
-            }),
+            }) + '\n',
           );
         } finally {
           authorize.mockRestore();
@@ -313,12 +313,12 @@ describe('owner state projections', () => {
     changed.mockClear();
     const started = performance.now();
     for (let n = 0; n < 100; n++) h.publish('versions', { name: 'unrelated', version: String(n) });
-    console.info(
+    process.stdout.write(
       JSON.stringify({
         benchmark: '100 streams x 100 unrelated publications',
         authorizationCalls: authorize.mock.calls.length,
         elapsedMs: performance.now() - started,
-      }),
+      }) + '\n',
     );
     expect(authorize.mock.calls.length).toBe(0);
     expect(changed).not.toHaveBeenCalled();

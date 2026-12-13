@@ -211,6 +211,7 @@ export class ExternalClientsService {
     await writeExternalClients(this.db, 'external_client.delete', { id }, (tx) =>
       tx.delete(externalClients).where(eq(externalClients.id, id)),
     );
+    this.bridge.forgetPolls(id);
     wsPublisher.publish('external_client.changed', { id });
   }
 

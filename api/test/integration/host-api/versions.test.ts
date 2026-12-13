@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { buildHostApiTestApp } from '../../helpers/build-host-api-app.js';
-import { createDbFake } from '../../helpers/db-fake.js';
+import { createDbFake, asDatabase } from '../../helpers/db-fake.js';
 import { hosts as hostsTable, versions as versionsTable, logs as logsTable } from '../../../src/db/schema.js';
 import { Keyring } from '../../../src/security/keyring.js';
 import { hashApiKey } from '../../../src/util/api-key-helpers.js';
@@ -64,7 +64,7 @@ describe('GET /versions', () => {
       { name: 'auto_update_enabled', version: '1' },
     ]);
     const keyring = makeKeyring();
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring });
     const r = await app.inject({ method: 'GET', url: '/versions' });
     expect(r.statusCode).toBe(200);
     const body = JSON.parse(r.payload);
@@ -81,7 +81,7 @@ describe('GET /versions', () => {
     const db = createDbFake();
     db.tables.set(versionsTable, [{ name: 'api_disabled', version: '1' }]);
     const keyring = makeKeyring();
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring });
     const r = await app.inject({ method: 'GET', url: '/versions' });
     expect(r.statusCode).toBe(503);
     expect(JSON.parse(r.payload)).toMatchObject({ status: 'error', code: 'api_disabled' });
@@ -225,7 +225,7 @@ describe('POST /cron/check', () => {
       { name: 'wrapper_version_codex', version: '0.6.2' },
       { name: 'auto_update_enabled', version: '1' },
     ]);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: '/cron/check',
@@ -254,7 +254,7 @@ describe('POST /cron/check', () => {
       { name: 'wrapper_version_codex', version: '0.6.2' },
       { name: 'auto_update_enabled', version: '1' },
     ]);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: '/cron/check',
@@ -287,7 +287,7 @@ describe('POST /cron/check', () => {
       { name: 'wrapper_version_codex', version: '0.6.2' },
       { name: 'auto_update_enabled', version: '1' },
     ]);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: '/cron/check',
@@ -322,7 +322,7 @@ describe('POST /cron/check', () => {
         { name: 'wrapper_version_codex', version: '0.6.2' },
         { name: 'auto_update_enabled', version: '1' },
       ]);
-      const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+      const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
       const r = await app.inject({
         method: 'POST',
         url: '/cron/check',
@@ -359,7 +359,7 @@ describe('POST /cron/check', () => {
       { name: 'wrapper_version_codex', version: '0.6.2' },
       { name: 'auto_update_enabled', version: '1' },
     ]);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: '/cron/check',
@@ -422,7 +422,7 @@ describe('POST /cron/check', () => {
     let app: Awaited<ReturnType<typeof buildHostApiTestApp>> | null = null;
     try {
       app = await buildHostApiTestApp({
-        db: db as any,
+        db: asDatabase(db),
         env: { ...env, DATA_ROOT: dataRoot },
         keyring: makeKeyring(),
       });
@@ -494,7 +494,7 @@ describe('POST /cron/check', () => {
     let app: Awaited<ReturnType<typeof buildHostApiTestApp>> | null = null;
     try {
       app = await buildHostApiTestApp({
-        db: db as any,
+        db: asDatabase(db),
         env: { ...env, DATA_ROOT: dataRoot },
         keyring: makeKeyring(),
       });
@@ -570,7 +570,7 @@ describe('POST /cron/check', () => {
       let app: Awaited<ReturnType<typeof buildHostApiTestApp>> | null = null;
       try {
         app = await buildHostApiTestApp({
-          db: db as any,
+          db: asDatabase(db),
           env: { ...env, DATA_ROOT: dataRoot },
           keyring: makeKeyring(),
         });
@@ -611,7 +611,7 @@ describe('POST /cron/check (claude engine)', () => {
       { name: 'wrapper_version_claude', version: '0.6.2' },
       { name: 'auto_update_enabled', version: '1' },
     ]);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: '/cron/check',
@@ -644,7 +644,7 @@ describe('POST /cron/check (claude engine)', () => {
       { name: 'wrapper_version_claude', version: '0.6.2' },
       { name: 'auto_update_enabled', version: '1' },
     ]);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: '/cron/check',
@@ -676,7 +676,7 @@ describe('POST /cron/check (claude engine)', () => {
       { name: 'wrapper_version_claude', version: '0.6.2' },
       { name: 'auto_update_enabled', version: '1' },
     ]);
-    const app = await buildHostApiTestApp({ db: db as any, env, keyring: makeKeyring() });
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
     const r = await app.inject({
       method: 'POST',
       url: '/cron/check',

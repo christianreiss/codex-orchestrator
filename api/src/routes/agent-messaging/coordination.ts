@@ -160,8 +160,11 @@ export function registerCoordinationRoutes(
     const changed=relevant.some(table=>semanticTableToken(observed,table)!==semanticTableToken(snapshot,table)); observed=snapshot;
     if(changed)schedule();
   });
-  const unsubscribePresence=ownerPresence(owner).subscribe(change => {
-    if (change.kind !== 'metadata' || change.attachment.scope.topic === 'session') schedule();
+  const presence = ownerPresence(owner);
+  const unsubscribePresence=presence.subscribe(change => {
+    // An edge that leaves the same sessions and daemons connected (an external client's
+    // back-to-back polls attach and detach one connection each) changes nothing the tick reads.
+    if (change.kind !== 'metadata' ? presence.flipsConnected(change) : change.attachment.scope.topic === 'session') schedule();
   }, { metadata: true });
   schedule();
   app.addHook('onClose',async()=>{closed=true;unsubscribeState();unsubscribePresence();owner.deadlines.cancel(key);owner.deadlines.cancel(pendingKey);owner.deadlines.cancel(gitKey);owner.deadlines.cancel(livenessKey);await running;});
