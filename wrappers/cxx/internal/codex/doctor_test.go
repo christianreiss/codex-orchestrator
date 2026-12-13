@@ -111,7 +111,7 @@ func TestDoctorReportsACodexPoolProblem(t *testing.T) {
 	broken := serve(`[{"id":2,"state":"paused","verified":true},{"id":5,"state":"enabled","verified":false}]`)
 	defer broken.Close()
 	_, _, _, _, pool := probeAPI(context.Background(), doctorConfig(broken.URL))
-	if pool == nil || pool.row.Tone != ui.ToneFail || strings.Contains(pool.hint, "accounts add") {
+	if pool == nil || pool.row.Tone != ui.ToneFail || !strings.Contains(pool.hint, "cdx accounts add") {
 		t.Fatalf("no usable account: %+v", pool)
 	}
 }

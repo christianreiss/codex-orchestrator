@@ -183,9 +183,9 @@ func probeAPI(ctx context.Context, cfg *config.Config) (ui.DoctorRow, ui.DoctorR
 	}
 	var pool *doctorPool
 	// AuthRetrieve bound client.Pool to this scope; quota_pool marks an
-	// engine with more than one account. cdx has no `accounts add`.
+	// engine with more than one account.
 	if ar.QuotaPool != nil && len(ar.QuotaPool.Accounts) > 1 {
-		if row, hint, ok := poolview.DoctorRow(ctx, client, client.Pool, "codex", ar.QuotaLimitPercent, ""); ok {
+		if row, hint, ok := poolview.DoctorRow(ctx, client, client.Pool, "codex", ar.QuotaLimitPercent, "cdx accounts add"); ok {
 			pool = &doctorPool{row: row, hint: hint}
 		}
 	}
