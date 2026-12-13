@@ -190,3 +190,27 @@ export function needsCodex175(value: Record<string, unknown>): boolean {
     || Object.hasOwn(record(value.tui), 'max_conversation_width')
     || Object.values(record(value.model_providers)).some(provider => Object.hasOwn(record(provider), 'usage_url'));
 }
+
+const features176 = ['code_mode_schema_composition', 'compress_skill_paths', 'config_tools', 'defer_async_user_messaging',
+  'defer_environment_context', 'defer_goal_tools', 'guardian_audio_transcription', 'hide_model_catalog_in_context',
+  'model_catalog_lookup', 'omit_tool_namespace_descriptions', 'tui_dots'];
+
+/** New 0.176 fields only (schema diff 0.175 to 0.176.0). Older hosts warn about or
+ * ignore an unknown feature key and refuse an unknown enum member, so each one
+ * gates even when false. `plugins.*.mcp_servers.*.enabled` only changed meaning
+ * (omission now keeps the bundled value), so it is not a gate. */
+export function needsCodex176(value: Record<string, unknown>): boolean {
+  const features = record(value.features), keymap = record(record(value.tui).keymap);
+  return features176.some(key => Object.hasOwn(features, key))
+    || Object.hasOwn(record(features.multi_agent_v2), 'expose_spawn_agent_environment_ids')
+    || ['scroll_up', 'scroll_down'].some(key => Object.hasOwn(record(keymap.chat), key))
+    || value.mcp_oauth_credentials_store === 'disabled';
+}
+
+/** New 0.177.0 fields only (schema diff 0.176.1 to 0.177.0). */
+export function needsCodex177(value: Record<string, unknown>): boolean {
+  const otel = record(value.otel);
+  return Object.hasOwn(record(value.features), 'defer_current_time_tool')
+    || ['delete_char_backward', 'paste_before', 'substitute_line'].some(key => Object.hasOwn(record(record(record(value.tui).keymap).vim_normal), key))
+    || ['exporter', 'trace_exporter', 'metrics_exporter'].some(key => otel[key] === 'gateway');
+}

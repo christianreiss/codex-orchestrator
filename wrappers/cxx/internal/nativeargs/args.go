@@ -18,7 +18,7 @@ type spec struct {
 	arity arity
 }
 
-// Sources: Codex rust-v0.174.0 SharedCliOptions/TuiCli/exec cli.rs (help snapshot testdata/codex-0.174-value-options.json) and Grok Build 1.0.70
+// Sources: Codex rust-v0.174.0 SharedCliOptions/TuiCli/exec cli.rs (help snapshot re-verified against 0.177.4: testdata/codex-0.177-value-options.json) and Grok Build 1.0.70
 // help/PagerArgs (worker options re-checked against 1.0.77; the complete help tree against 1.0.106 (help tree identical to 1.0.100),
 // testdata/grok-1.0.100-help.json). Comma-delimited vectors take one argv value unless num_args
 // explicitly says otherwise. An attached/equal value ends a variadic occurrence.

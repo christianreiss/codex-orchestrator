@@ -11,10 +11,11 @@ import (
 
 // Captured from every public native help scope (74), including nested
 // utility/refused services; no account or running native session was used.
-// Restamped to 0.174.0 on 2026-12-04 (0.171 to 0.174 only added `--env <ENV_ID>`
-// to the root, resume, fork and agents scopes).
+// Restamped to 0.177.4 on 2026-12-13 (67 scopes): since 0.174 `--env <ENV_ID>`
+// also sits on exec, exec fork, exec resume and exec review; `apply` and
+// `cloud` (7 scopes) no longer exist natively.
 func TestCodexAllHelpValueOptions(t *testing.T) {
-	raw, err := os.ReadFile("testdata/codex-0.174-value-options.json")
+	raw, err := os.ReadFile("testdata/codex-0.177-value-options.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +23,7 @@ func TestCodexAllHelpValueOptions(t *testing.T) {
 		Version  string              `json:"version"`
 		Commands map[string][]string `json:"commands"`
 	}
-	if err := json.Unmarshal(raw, &snapshot); err != nil || snapshot.Version != "0.174.0" {
+	if err := json.Unmarshal(raw, &snapshot); err != nil || snapshot.Version != "0.177.4" {
 		t.Fatalf("invalid native snapshot: %v", err)
 	}
 	for scope, options := range snapshot.Commands {
@@ -50,6 +51,15 @@ func TestCodexAllHelpValueOptions(t *testing.T) {
 			}
 		}
 	}
+	for _, scope := range [][]string{{"exec"}, {"exec", "resume"}, {"exec", "fork"}, {"exec", "review"}} {
+		args := append(append([]string{}, scope...), "--env", "env_1")
+		if name, value, end := Option("codex", args, len(scope)); name != "--env" || value != "env_1" || end != len(scope)+1 {
+			t.Fatalf("%q: --env %q %q %d", scope, name, value, end)
+		}
+		if _, ok := snapshotHas(snapshot.Commands, strings.Join(scope, " "), "--env <ENV_ID>"); !ok {
+			t.Fatalf("snapshot lacks --env for %q", scope)
+		}
+	}
 	if Has("codex", []string{"exec-server", "--chatgpt-account-id", "--remote"}, "--remote") {
 		t.Fatal("account ID became a remote flag")
 	}
@@ -59,6 +69,15 @@ func TestCodexAllHelpValueOptions(t *testing.T) {
 	if command, _ := Command("codex", []string{"--trust", "exec"}); command != "exec" {
 		t.Fatalf("zero-arity trust consumed the command: %q", command)
 	}
+}
+
+func snapshotHas(commands map[string][]string, scope, option string) (int, bool) {
+	for i, have := range commands[scope] {
+		if have == option {
+			return i, true
+		}
+	}
+	return 0, false
 }
 
 func TestKimi272OpaqueScopedOptionsAndAliases(t *testing.T) {

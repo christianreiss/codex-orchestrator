@@ -1,8 +1,8 @@
 /**
- * Codex 0.175.0 native configuration, audited 2026-12-09.
- * Schema: https://raw.githubusercontent.com/openai/codex/rust-v0.175.0/codex-rs/core/config.schema.json
- * (tag commit e238de1bcd1053af0d24da373a37391f5dd4df63)
- * Original SHA-256: c6db7d663e2e77eccd378c0415e48b4c6de88ce8ac450654c04539313e57f8a6.
+ * Codex 0.177.4 native configuration, audited 2026-12-13.
+ * Schema: https://raw.githubusercontent.com/openai/codex/rust-v0.177.4/codex-rs/core/config.schema.json
+ * (tag commit 14cc20e95e9a22439fdd9a5ae1a52a6b3269263e)
+ * Original SHA-256: 0b12ffb2a8b29e3e9b9f92f222690fbe92c566d1c122854932ccfd8d62dc2e8f.
  * The bundled copy is that file plus three definitions upstream dropped while
  * older fleet hosts still honour them, so stored values for those hosts stay
  * valid: `realtime.voice` (RealtimeVoice, from 0.173.0),
