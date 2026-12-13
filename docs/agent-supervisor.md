@@ -74,7 +74,16 @@ with a `reason` if it helps the operator. `waiting_agent` needs a fleet agent or
 work message and must not be used for native children.
 
 A stored `succeeded`, `failed` or `blocked` result ends handoff reminders and
-unanswered-handoff escalation for an explicit wait on that message. The requester
+unanswered-handoff escalation for an explicit wait on that message.
+Ambiguous work, for example after a reboot or a lost lease, can no longer take a
+result: `agent_task_result` refuses it for good (2026-12-13, feedback 43d6e48a). A
+reminder about such work names the `agent_send` route instead of the original work
+ID: the measured outcome goes to the requester in the work's conversation. The first
+message, other than progress, from the worker to the requester in that conversation
+after the work became ambiguous settles its handoff edge (`notified`) and ends the
+reminders for the requester's explicit wait on it. Work left ambiguous only because
+its relay process vanished (`relay_instance_lost`) can still take its result from the
+relay's next worker and is chased as before. The requester
 receives its result notice when its session can receive mail and updates its own
 work state.
 A wait registered by agent address alone continues until the requester updates

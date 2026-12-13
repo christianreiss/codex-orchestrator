@@ -1,5 +1,6 @@
 import type { StateRow } from '../../control-plane/state/catalog.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
+import { ambiguousResultRefused } from '../agent-messaging/constants.js';
 
 export const SUPERVISOR = {
   reminderSeconds: 600,
@@ -91,3 +92,31 @@ export function recoveryBudget(work: Work, count: number, now: number): string |
   if (count >= SUPERVISOR.attempts) return 'recovery_limit';
   return null;
 }
+
+type Messages = { by(field: 'conversationId', value: string): readonly StateRow<'agentBusMessages'>[] };
+
+/**
+ * Accepted work that can no longer take a result, and whether its worker already sent
+ * the outcome the way the refusal tells it to: a message to the requester in the work's
+ * conversation after the work became ambiguous. A progress update is not an outcome.
+ * Feedback 43d6e48a: reminders kept demanding the refused result.
+ */
+export function refusedWorkResult(messages: Messages, work: StateRow<'agentBusMessages'>) {
+  if (!work.workKind || work.taskResultStatus || !ambiguousResultRefused(work)) return null;
+  const since = work.ambiguousAt ?? work.acceptedAt ?? work.createdAt;
+  const reported = messages
+    .by('conversationId', work.conversationId)
+    .some(
+      (m) =>
+        m.id !== work.id &&
+        m.senderAddressId === work.targetAddressId &&
+        m.targetAddressId === work.senderAddressId &&
+        m.deliveryClass !== 'progress' &&
+        m.createdAt >= since,
+    );
+  return { reported };
+}
+
+/** What a reminder asks the worker of work that can no longer take a result. */
+export const refusedResultAction = (work: StateRow<'agentBusMessages'>) =>
+  `can no longer take a result: send the measured outcome to agent:${work.senderAddressId} with agent_send in conversation ${work.conversationId}, naming ${work.id}`;

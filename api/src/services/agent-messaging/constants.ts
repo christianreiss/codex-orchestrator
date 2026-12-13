@@ -64,3 +64,13 @@ export const CONFERENCE_PIN_RE = /^[0-9]{4}$/;
 export const LIVE_MESSAGE_STATUSES = ['queued', 'leased', 'accepted', 'reboot_hold'] as const;
 export const CANCELABLE_MESSAGE_STATUSES = ['queued', 'leased', 'reboot_hold', 'batched'] as const;
 export const TERMINAL_MESSAGE_STATUSES = ['completed', 'ambiguous', 'dead', 'expired', 'canceled', 'digested', 'superseded'] as const;
+
+/**
+ * Ambiguous work whose result can no longer be stored. Only work left ambiguous
+ * because its relay process vanished can still take one: the relay's next worker
+ * reports it under the same claim (adoptLateReceipt). Any other ambiguous work
+ * refuses a result for good; its worker reports the outcome with agent_send.
+ */
+export function ambiguousResultRefused(message: { status: string; lastErrorCode: string | null }): boolean {
+  return message.status === 'ambiguous' && message.lastErrorCode !== 'relay_instance_lost';
+}

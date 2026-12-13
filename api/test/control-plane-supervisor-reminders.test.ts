@@ -395,3 +395,109 @@ describe('supervisor reminders reach one agent once per interval', () => {
     expect(notices(f, 1)[0]!.text).toContain('is waiting for your handoff');
   });
 });
+
+// Feedback 43d6e48a: after a reboot the accepted work became ambiguous, agent_task_result
+// refused its result for good, and the worker sent the outcome with agent_send as told.
+// The reminder still demanded the result under its original work ID.
+describe('work that can no longer take a result', () => {
+  async function refuse(f: Fixture, request: string, code = 'reboot_resume_without_result') {
+    await patch(f, 'agentBusMessages', request, {
+      status: 'ambiguous',
+      ambiguousAt: new Date().toISOString(),
+      lastErrorCode: code,
+      leaseOwner: null,
+    });
+  }
+  /** The worker's outcome report: a plain message to the requester in the work's conversation. */
+  async function reportOutcome(f: Fixture, request: string, deliveryClass = 'information') {
+    const message = f.state.snapshot().messages.get(request)!,
+      from = f.agents[1]!,
+      to = f.agents[0]!,
+      now = new Date().toISOString();
+    await mutateOwnerState(f.owner, {
+      kind: 'test.outcome',
+      payload: { request },
+      prepare: (ctx) => {
+        stageQueuedMessage(ctx, {
+          ...newQueuedMessage({
+            id: randomUUID(),
+            conversationId: message.conversationId,
+            sequence: 2,
+            sender: ctx.draft.table('agentBusAddresses').get(from.addressId)!,
+            senderSessionId: from.id,
+            target: ctx.draft.table('agentBusAddresses').get(to.addressId)!,
+            kind: 'message',
+            content: `Outcome of ${request}: succeeded`,
+            contentEnc: 'fixture',
+            clientMessageId: randomUUID(),
+            expiresAt: '2099-01-01T00:00:00Z',
+            now,
+          }),
+          deliveryClass,
+        } as never);
+        return null;
+      },
+    });
+  }
+  const edge = (f: Fixture, request: string) => f.state.snapshot().table('agentWorkDependencies').get(request);
+  const about = (f: Fixture, request: string) => notices(f, 1).filter((n) => n.text.includes(request));
+
+  it.each([false, true])('names agent_send instead of the refused result (explicit wait: %s)', async (explicit) => {
+    const f = fixture(),
+      request = await workRequest(f, 0, 1);
+    if (explicit) await f.service.report(f.agents[0]!.id, f.token, { state: 'waiting_agent', message_id: request });
+    await f.service.tick();
+    await refuse(f, request);
+    at(601);
+    await f.service.tick();
+    const [notice] = about(f, request);
+    expect(notice!.text).toContain('can no longer take a result');
+    expect(notice!.text).toContain(`agent_send in conversation ${f.state.snapshot().messages.get(request)!.conversationId}`);
+    expect(notice!.text).not.toContain(`still needs the result for ${request}`);
+  });
+
+  it.each([false, true])('stops once the worker sent the outcome (explicit wait: %s)', async (explicit) => {
+    const f = fixture(),
+      request = await workRequest(f, 0, 1);
+    if (explicit) await f.service.report(f.agents[0]!.id, f.token, { state: 'waiting_agent', message_id: request });
+    await f.service.tick();
+    at(30);
+    await refuse(f, request);
+    at(60);
+    await reportOutcome(f, request);
+    for (const seconds of [61, 601, 905, 1210]) {
+      at(seconds);
+      await f.service.tick();
+    }
+    expect(about(f, request)).toEqual([]);
+    expect(edge(f, request)?.status).toBe('notified');
+    expect(work(f, 0).escalation).toBeNull();
+    expect(f.state.snapshot().table('agentChatNotices').all()).toHaveLength(0);
+  });
+
+  it('does not count a progress update or a message from before the work became ambiguous', async () => {
+    const f = fixture(),
+      request = await workRequest(f, 0, 1);
+    await f.service.tick();
+    at(10);
+    await reportOutcome(f, request);
+    at(30);
+    await refuse(f, request);
+    at(60);
+    await reportOutcome(f, request, 'progress');
+    at(601);
+    await f.service.tick();
+    expect(about(f, request)).toHaveLength(1);
+    expect(edge(f, request)?.status).toBe('waiting');
+  });
+
+  it('keeps asking for the result while a vanished relay process may still report it', async () => {
+    const f = fixture(),
+      request = await workRequest(f, 0, 1);
+    await f.service.tick();
+    await refuse(f, request, 'relay_instance_lost');
+    at(601);
+    await f.service.tick();
+    expect(about(f, request)[0]!.text).toContain(`still needs the result for ${request}`);
+  });
+});

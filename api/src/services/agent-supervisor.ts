@@ -56,6 +56,8 @@ import {
   type Work,
   observedNativeTask,
   supervisorHasOutstandingWork,
+  refusedResultAction,
+  refusedWorkResult,
 } from './agent-supervisor/policy.js';
 
 const address = z
@@ -587,11 +589,20 @@ export class AgentSupervisor {
           const dependency = work.waitingForMessageId
             ? ctx.draft.table('agentBusMessages').get(work.waitingForMessageId)
             : undefined;
+          // The requester waits on its worker for work that can no longer take a result.
+          const refused =
+            dependency &&
+            dependency.senderAddressId === work.addressId &&
+            dependency.targetAddressId === work.waitingForAddressId
+              ? refusedWorkResult(ctx.draft.table('agentBusMessages'), dependency)
+              : null;
           if (work.state === 'waiting_agent') {
             if (dependency && hasHandoffResult(dependency.taskResultStatus)) {
               stageExplicitResultNotice(ctx, this.keyring, work, dependency, session, timestamp);
               continue;
             }
+            // The worker already sent the outcome the refusal asks for; nothing is left to chase.
+            if (refused?.reported) continue;
             if (work.reminderAt && now.getTime() - Date.parse(work.reminderAt) >= 300000) {
               const peer = work.waitingForAddressId
                 ? ctx.draft.table('agentWorkStates').get(work.waitingForAddressId)
@@ -644,7 +655,11 @@ export class AgentSupervisor {
             continue;
           const sharedRequest =
             dependency && (dependency.senderAddressId === recipientId || dependency.targetAddressId === recipientId);
-          const handoff = sharedRequest ? `work ${dependency.id}` : 'no shared work message';
+          const handoff = sharedRequest
+            ? refused
+              ? `work ${dependency.id}, which ${refusedResultAction(dependency)}`
+              : `work ${dependency.id}`
+            : 'no shared work message';
           reminders.remind(
             recipientSession,
             work.state === 'waiting_agent' ? `${work.addressId}:${work.waitingForMessageId ?? ''}` : 'self',
