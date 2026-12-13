@@ -1176,6 +1176,22 @@ session with client type `kimi_code_cli`. Both checks use synthetic inference.
 Live subscription entitlement and end-to-end fleet delivery still require
 provider and receiver acceptance.
 
+## Session housekeeping
+
+Kimi sessions live in the durable base home, `~/.kimi-code` or the user's own
+`KIMI_CODE_HOME` (the private per-launch home links `sessions/` and `cache/`
+into it). Housekeeping works there, never in a private home.
+
+`ckx housekeeping status`, `ckx housekeeping run --dry-run`, and `ckx housekeeping run` inspect or remove local native sessions using the centrally signed/current effective policy. `--json` returns structured results; `--engine kimi` selects Kimi when using `cxx`. `ckx housekeeping pin UUID` and `unpin UUID` manage local protection. Automatic upkeep uses the existing cxx coordinator, at most daily after success; an engine in use retries on later maintenance ticks.
+
+Default: enabled, 30 days inactivity, 5 GiB session files per engine/local user, with budget removal only after 7 days. The same protection rules as the other engines apply: native pins, incomplete metadata, fleet resume/wake/recovery bindings and the last session of a fleet address that can still be resumed are kept (`docs/interface-clx.md` → *Session housekeeping*).
+
+A session is a directory `sessions/<project>/<uuid>/`. Its `state.json` (or `session-meta/state.json`) must be version 2 and name the same id; `custom.parent_session_id` links a subagent session to its parent, which then share newest activity and protection, and `custom.pinned` is the native pin. A missing state file protects the session (`incomplete_native_metadata`); an unknown version, a mismatched id or an invalid parent stops the run (`unsupported Kimi session state`). Removal also drops the session's lines from `session_index.jsonl` (`sessionId`) and deletes the derived indexes `sessions/.index-cache` and `cache/query-store`, which Kimi rebuilds from `state.json` at its next start. Provider auth, config, `AGENTS.md`, skills and worktrees are not touched.
+
+Like Codex and Grok, and unlike Claude, Kimi is cleaned only while it is idle. A managed launch takes the shared `.cxx-housekeeping.lock` while it prepares and then holds the native lifetime lease `.ckx-sessions.lock` in the base home for its whole life (`kimi/runtime.go`); a run needs both exclusively and otherwise reports `active_launch_or_maintenance` or `active_native_runtime` with the holder (`held by pid N <cmd>`). A running `kimi` process of the same user also defers deletion (`native_process_active`), found in `/proc` on Linux and with `ps` on macOS and BSD. A dry run only reads and reports `native_process_active; deletion deferred`.
+
+Removal uses the journal, quarantine, server reservation and recovery of the other engines (`docs/interface-cgx.md` → *Session housekeeping*); run `ckx housekeeping run` to finish an interrupted cleanup. Output and `--json` name what keeps the space (`held`: reason, sessions, bytes), and `.cxx-housekeeping/skips.json` reports a run that has not completed for 7 days. The orphan reaper (`cxx housekeeping reap`) is Grok-only.
+
 ## Explicit task-title and result reconciliation
 
 `agent_session_name(name, replace?)` preserves an existing title by default.
