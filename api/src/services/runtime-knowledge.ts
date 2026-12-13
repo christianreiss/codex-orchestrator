@@ -1,5 +1,6 @@
 import type { Row, StateRow } from '../control-plane/state/catalog.js';
 import { ownerSnapshotScope, type OwnerStateSnapshot } from '../control-plane/state/store.js';
+import { ALL_ROWS, observeRowRead } from '../control-plane/state/read-subscriptions.js';
 import { chunkContent, type Chunk } from './shared-memory-chunker.js';
 import { parseTags } from './memory-tags.js';
 
@@ -110,6 +111,9 @@ function currentSharedIndex(snapshot: OwnerStateSnapshot): SharedIndex {
   const scope = ownerSnapshotScope(snapshot);
   let index = sharedIndexes.get(scope);
   if (!index) sharedIndexes.set(scope, (index = { view: null, documents: new Map(), postings: new Map(), hitCount: 0 }));
+  // The index answers for the whole table, so a reader depends on all of it, also
+  // when nothing is read below (a read subscription must hear the next change).
+  observeRowRead('sharedMemories', ALL_ROWS, '');
   if (index.view === view) return index;
   // Until the patch completes the index matches no view: a throw leaves it to be patched again.
   index.view = null;
