@@ -25,8 +25,10 @@ import (
 //
 // A crash in step 2 or 3 is undone by the next run, a crash in step 4 is
 // finished by it. Nothing here fences a launch, neither locally nor on the
-// server: a session can only gain a fleet binding from a process that has it
-// open or an address that already protects it, and step 3 asks for both again.
+// server: a session gains a fleet binding from a process that has it open, or
+// from new work for the address it is the last session of (a message, wake or
+// watchdog), and step 3 asks for both again. Work that arrives after step 3
+// finds the session gone and ends native_transcript_missing.
 
 const (
 	claudeSettle   = 20 * time.Second

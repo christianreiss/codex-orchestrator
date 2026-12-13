@@ -136,6 +136,8 @@ export function retentionFacts(state: OwnerStateSnapshot, cutoff: string, presen
   }
   return {
     protectedAddresses,
+    /** Addresses with work that can still move: a wake, live watchdog, open work or dependency, reboot, or unsettled bus message. */
+    sessionPinningAddresses,
     activeAddresses,
     protectedSessions,
     protectedScopes,

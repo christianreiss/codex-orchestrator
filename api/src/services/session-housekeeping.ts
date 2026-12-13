@@ -13,13 +13,28 @@ import { ConflictError, ValidationError } from '../http/errors.js';
 import { nowIso } from '../util/timestamp.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
+import { ownerPresence, type ConnectionPresence } from '../control-plane/presence.js';
+import { retentionFacts } from './server-retention/ram.js';
 
-function ownedProtection(snapshot: OwnerStateSnapshot, hostId: number, engine: Engine): string[] {
+/**
+ * Native sessions the host must keep. A running session, a live watchdog's and
+ * an open quota stop's session always stay. An address's last native session
+ * stays only while work can still resume it (a retention live hold: wake,
+ * watchdog, open work or dependency, reboot, unsettled message) or while the
+ * address was seen within the host's own housekeeping `retention_days`; after
+ * that it is an idle session like any other. A message sent later to such an
+ * address ends `native_transcript_missing` once the host removed the session.
+ */
+function ownedProtection(snapshot: OwnerStateSnapshot, hostId: number, engine: Engine, presence: ConnectionPresence, now = Date.now()): string[] {
+  const seenSince = new Date(now - ownedPolicy(snapshot, engine, hostId).retention_days * 86_400_000).toISOString();
+  const held = retentionFacts(snapshot, new Date(now).toISOString(), presence).sessionPinningAddresses;
   const addresses = snapshot.addresses.by('hostId', hostId).filter(row => row.engine === engine);
   const ids = new Set(addresses.map(row => row.id));
+  const kept = addresses.filter(row => held.has(row.id) || (!row.archivedAt && row.lastSeenAt > seenSince));
   const sessions = snapshot.sessions.by('hostId', hostId).filter(row => row.engine === engine && !row.endedAt);
   const watchdogs = snapshot.table('agentWatchdogs').all().filter(row => ids.has(row.targetAddressId) && ['watching','recovering','capacity_wait'].includes(row.status));
-  return [...new Set([...addresses.map(row => row.lastUpstreamSessionId), ...sessions.map(row => row.upstreamSessionId), ...watchdogs.map(row => row.nativeSessionId)].filter((id): id is string => !!id))];
+  const stops = snapshot.table('agentQuotaStops').all().filter(row => row.hostId === hostId && row.engine === engine && ['open', 'recovering'].includes(row.state));
+  return [...new Set([...kept.map(row => row.lastUpstreamSessionId), ...sessions.map(row => row.upstreamSessionId), ...watchdogs.map(row => row.nativeSessionId), ...stops.map(row => row.nativeSessionId)].filter((id): id is string => !!id))];
 }
 function ownedPolicy(snapshot: OwnerStateSnapshot, engine: Engine, hostId: number) {
   const raw = snapshot.setting(key(engine, hostId)), fleetRaw = snapshot.setting(key(engine));
@@ -105,7 +120,7 @@ export async function stalledHousekeeping(db: Database, now = Date.now()) {
   return found.flat().sort((a, b) => a.skipped_since.localeCompare(b.skipped_since) || a.fqdn.localeCompare(b.fqdn));
 }
 export async function housekeepingProtection(db: Database, hostId: number, engine: Engine) {
-  const owner = ownerRuntimeFor(db); owner.assertOwner(); return ownedProtection(owner.state.snapshot(), hostId, engine);
+  const owner = ownerRuntimeFor(db); owner.assertOwner(); return ownedProtection(owner.state.snapshot(), hostId, engine, ownerPresence(owner));
 }
 export async function reserveHousekeeping(db: Database, hostId: number, engine: Engine, token: string) {
   const owner = ownerRuntimeFor(db);
@@ -114,7 +129,7 @@ export async function reserveHousekeeping(db: Database, hostId: number, engine: 
     const prior = ctx.snapshot.table('sessionHousekeepingReservations').by('hostId',hostId).find(row => row.engine === engine);
     if (prior && prior.token !== token) throw new ConflictError('Another housekeeping journal owns this engine','session_housekeeping_busy');
     if (!prior) { const row={hostId,engine,token,createdAt:nowIso()}; ctx.draft.upsert('sessionHousekeepingReservations',row); ctx.write(tx=>tx.insert(sessionHousekeepingReservations).values(row)); }
-    return JSON.parse(JSON.stringify({protected_ids:ownedProtection(ctx.snapshot,hostId,engine),policy:ownedPolicy(ctx.snapshot,engine,hostId)})) as import('../control-plane/commands.js').Json;
+    return JSON.parse(JSON.stringify({protected_ids:ownedProtection(ctx.snapshot,hostId,engine,ownerPresence(owner)),policy:ownedPolicy(ctx.snapshot,engine,hostId)})) as import('../control-plane/commands.js').Json;
   } }) as unknown as Promise<{protected_ids:string[];policy:ReturnType<typeof ownedPolicy>}>;
 }
 export async function releaseHousekeeping(db: Database, hostId: number, engine: Engine, token: string) {
