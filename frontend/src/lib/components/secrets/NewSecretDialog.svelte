@@ -1,15 +1,15 @@
 <script lang="ts">
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
   import { untrack } from "svelte";
   import { toast } from "svelte-sonner";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { secretsApi, secretQueryKeys } from "$lib/api/secrets";
-  import type { AdminSecret, AdminSecretResponse, CreateSecretPayload } from "$lib/api/types";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { secretsApi, secretQueryKeys } from "#lib/api/secrets.ts";
+  import type { AdminSecret, AdminSecretResponse, CreateSecretPayload } from "#lib/api/types.ts";
 
   type Props = {
     open: boolean;

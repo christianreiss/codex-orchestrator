@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import { authStore } from "$lib/stores/auth";
-  import { nativeSettingsApi, nativeSettingsKeys, type EngineConfig } from "$lib/api/nativeSettings";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { nativeSettingsApi, nativeSettingsKeys, type EngineConfig } from "#lib/api/nativeSettings.ts";
   import SettingRow from "./SettingRow.svelte";
   import { codexAsyncCompactionEnabled, setCodexAsyncCompaction } from "./codex-compaction";
 

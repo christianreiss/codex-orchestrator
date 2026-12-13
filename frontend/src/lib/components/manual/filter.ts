@@ -3,7 +3,7 @@
  * whose title, summary, section or tags contain every token (case-insensitive).
  */
 
-import type { ManualArticleSummary } from "$lib/api/types";
+import type { ManualArticleSummary } from "#lib/api/types.ts";
 
 export function filterArticles(
   articles: ManualArticleSummary[],

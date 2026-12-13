@@ -1,17 +1,17 @@
 <script lang="ts">
-  import { formatTime } from "$lib/utils/format";
+  import { formatTime } from "#lib/utils/format.ts";
   /** The Graph view: the connection tree as a radial map or a list, with the conversation drawer beside it. */
-  import { Button } from "$lib/components/ui/button";
-  import { Skeleton } from "$lib/components/ui/skeleton";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { StateBlock } from "$lib/components/page";
-  import DirectConversation from "$lib/components/agents/DirectConversation.svelte";
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
-  import type { ConversationHost } from "$lib/components/agents/conversation-host.svelte";
-  import { base } from '$app/paths';
-  import { coordinationQuery, coordinationStateQuery } from '$lib/api/coordination';
-  import { authStore } from '$lib/stores/auth';
-  import { scopeGroups, projectDirectoryClouds } from '$lib/topology/scope-groups';
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { StateBlock } from "#lib/components/page/index.ts";
+  import DirectConversation from "#lib/components/agents/DirectConversation.svelte";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
+  import type { ConversationHost } from "#lib/components/agents/conversation-host.svelte.ts";
+  import { resolve } from '$app/paths';
+  import { coordinationQuery, coordinationStateQuery } from '#lib/api/coordination.ts';
+  import { authStore } from '#lib/stores/auth.ts';
+  import { scopeGroups, projectDirectoryClouds } from '#lib/topology/scope-groups.ts';
   import ScopeChat from './ScopeChat.svelte';
   import TopologyGraph from "./TopologyGraph.svelte";
   import TopologyList from "./TopologyList.svelte";
@@ -54,7 +54,7 @@
     <label for="scope-grouping" class="text-caption">Group clouds</label>
     <SimpleSelect id="scope-grouping" value={agents.grouping} onValueChange={(value) => (agents.grouping = value === "project" ? "project" : "connection")} options={[{ value: "connection", label: "None" }, { value: "project", label: "Same project + directory" }]} />
     <span class="text-body-sm" role="status">Agent coordination: {#if !$authStore.can('agent_messaging.read')}access restricted{:else if coordination.isPending}loading…{:else if coordination.isError}{coordination.data ? `${coordination.data.enabled ? 'Enabled' : 'Disabled'} (stale)` : 'unavailable'}{:else}{coordination.data?.enabled ? 'Enabled' : 'Disabled'}{/if}</span>
-    <Button href={`${base}/settings#agent-coordination`} size="sm" variant="outline">Agent coordination settings</Button>
+    <Button href={resolve("settings#agent-coordination")} size="sm" variant="outline">Agent coordination settings</Button>
     {#if coordination.isError}<Button size="sm" variant="outline" onclick={() => void coordination.refetch()}>Retry coordination status</Button>{/if}
   </div>
   {#if scopes.error}<StateBlock state="error" message="Project and host rooms could not be loaded. The connection graph remains available; coordination settings are separate." onRetry={() => void scopes.refetch()} />{/if}

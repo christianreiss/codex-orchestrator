@@ -1,15 +1,15 @@
 <script lang="ts">
-  import { cloudContours, type Rect } from "$lib/topology/clouds";
+  import { cloudContours, type Rect } from "#lib/topology/clouds.ts";
   import { onMount, tick, untrack } from "svelte";
   import ServerIcon from "@lucide/svelte/icons/server";
   import RadioTowerIcon from "@lucide/svelte/icons/radio-tower";
   import ZoomInIcon from "@lucide/svelte/icons/zoom-in";
   import ZoomOutIcon from "@lucide/svelte/icons/zoom-out";
   import MaximizeIcon from "@lucide/svelte/icons/maximize";
-  import { ENGINE_META, engineLabel, isEngine } from "$lib/constants/engines";
-  import { radialLayout, traversalOrder, SERVER_ID, polar, type PlacedNode } from "$lib/topology/layout";
-  import { communicatorLabel, matchesQuery, nodeState, type GraphModel } from "$lib/topology/model";
-  import type { TopologyAgent, TopologyCommunicator, TopologyServer } from "$lib/api/topology";
+  import { ENGINE_META, engineLabel, isEngine } from "#lib/constants/engines.ts";
+  import { radialLayout, traversalOrder, SERVER_ID, polar, type PlacedNode } from "#lib/topology/layout.ts";
+  import { communicatorLabel, matchesQuery, nodeState, type GraphModel } from "#lib/topology/model.ts";
+  import type { TopologyAgent, TopologyCommunicator, TopologyServer } from "#lib/api/topology.ts";
 
   type Props = {
     clouds?: Array<{ id: string; title: string; color: string; members: string[] }>;

@@ -3,8 +3,8 @@
    * Fleet-wide formal ("Sie") or informal ("du") address. Rendered into every
    * engine's served instructions — see api/src/services/agent-address-form.ts.
    */
-  import * as Card from "$lib/components/ui/card";
-  import type { AddressFormOption } from "$lib/api/agents";
+  import * as Card from "#lib/components/ui/card/index.ts";
+  import type { AddressFormOption } from "#lib/api/agents.ts";
 
   type Form = "informal" | "formal";
   type Props = { form: Form; options: AddressFormOption[]; disabled?: boolean; onChange: (form: Form) => void };

@@ -1,8 +1,8 @@
 <script lang="ts">
-  import type { Scope } from "$lib/api/connectors";
-  import { Input } from "$lib/components/ui/input";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { Checkbox } from "$lib/components/ui/checkbox";
+  import type { Scope } from "#lib/api/connectors.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
   let {
     value = $bindable(),
     hosts,

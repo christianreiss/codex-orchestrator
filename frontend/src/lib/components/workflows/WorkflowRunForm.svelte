@@ -1,15 +1,15 @@
 <script lang="ts">
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
-  import { workflowsApi, workflowRunKeys, type WorkflowDefinition, type WorkflowRun, type WorkflowQuestion } from "$lib/api/workflows";
-  import { ApiError } from "$lib/api/client";
-  import { FormField } from "$lib/components/ui/form-field";
-  import * as Select from "$lib/components/ui/select";
-  import { Input } from "$lib/components/ui/input";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { Button } from "$lib/components/ui/button";
-  import { SaveState, DraftGuard } from "$lib/components/page";
+  import { resolve } from "$app/paths";
+  import { workflowsApi, workflowRunKeys, type WorkflowDefinition, type WorkflowRun, type WorkflowQuestion } from "#lib/api/workflows.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import * as Select from "#lib/components/ui/select/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { SaveState, DraftGuard } from "#lib/components/page/index.ts";
   let { definition, run, allowed = false, dirty = $bindable(false), errors = {} }: { definition: WorkflowDefinition; run?: WorkflowRun; allowed?: boolean; dirty?: boolean; errors?: Record<string, string> } = $props();
   let title = $state(""), inputs = $state<Record<string, string | number | boolean>>({}), initialized = $state(false), saved = $state(false);
   let conflictHead = $state<WorkflowRun | null>(null), conflictError = $state("");
@@ -31,7 +31,7 @@
     if (request?.fingerprint !== fingerprint) request = { fingerprint, id: crypto.randomUUID() };
     if (run) return workflowsApi.control(run.run_id, { client_request_id: request!.id, expected_run_version: expected, action: "configure", title, inputs, ...(run.preparation ? { questions } : {}) });
     return workflowsApi.prepare({ client_request_id: request!.id, workflow_id: definition.workflow_id, version: definition.version, title, inputs });
-  }, onSuccess: async result => { dirty = false; saved = true; request = null; conflictHead = null; await client.invalidateQueries({ queryKey: workflowRunKeys.all }); if (!run) await goto(`${base}/workflows/runs/${result.run_id}`); } }));
+  }, onSuccess: async result => { dirty = false; saved = true; request = null; conflictHead = null; await client.invalidateQueries({ queryKey: workflowRunKeys.all }); if (!run) await goto(resolve(`workflows/runs/${result.run_id}`)); } }));
 </script>
 <DraftGuard {dirty} />
 <form class="max-w-3xl space-y-6" oninput={() => dirty = true} onsubmit={e => { e.preventDefault(); save.mutate(); }}>

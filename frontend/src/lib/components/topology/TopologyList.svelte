@@ -1,10 +1,10 @@
 <script lang="ts">
-  import EngineAvatar from "$lib/components/portal/EngineAvatar.svelte";
-  import { Badge } from "$lib/components/ui/badge";
-  import { hostWrapperTarget, isWrapperBehind, wrapperRolloutQuery } from "$lib/api/wrapper-rollout";
-  import { isEngine } from "$lib/constants/engines";
-  import { ageLabel, communicatorLabel, matchesQuery, type GraphModel } from "$lib/topology/model";
-  import type { Presence } from "$lib/portal/types";
+  import EngineAvatar from "#lib/components/portal/EngineAvatar.svelte";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { hostWrapperTarget, isWrapperBehind, wrapperRolloutQuery } from "#lib/api/wrapper-rollout.ts";
+  import { isEngine } from "#lib/constants/engines.ts";
+  import { ageLabel, communicatorLabel, matchesQuery, type GraphModel } from "#lib/topology/model.ts";
+  import type { Presence } from "#lib/portal/types.ts";
 
   type Props = { model: GraphModel; selectedId: string | null; query?: string; onselect: (id: string | null) => void };
   let { model, selectedId, query = "", onselect }: Props = $props();

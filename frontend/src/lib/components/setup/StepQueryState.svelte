@@ -6,8 +6,8 @@
    */
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
-  import { EmptyState } from "$lib/components/ui/empty-state";
-  import { Button } from "$lib/components/ui/button";
+  import { EmptyState } from "#lib/components/ui/empty-state/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
 
   type Props = {
     loading: boolean;

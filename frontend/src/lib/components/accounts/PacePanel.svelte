@@ -12,16 +12,16 @@
   import { tick, untrack } from "svelte";
   import { page } from "$app/state";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import { cn } from "$lib/utils/cn";
-  import { Section, StateBlock, Timestamp } from "$lib/components/page";
-  import { Badge } from "$lib/components/ui/badge";
-  import { InfoTip } from "$lib/components/ui/tooltip";
-  import { Button } from "$lib/components/ui/button";
-  import * as Collapsible from "$lib/components/ui/collapsible";
-  import { paceChartQuery, paceQuery, type PaceVerdict } from "$lib/api/accounts";
+  import { cn } from "#lib/utils/cn.ts";
+  import { Section, StateBlock, Timestamp } from "#lib/components/page/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { InfoTip } from "#lib/components/ui/tooltip/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import * as Collapsible from "#lib/components/ui/collapsible/index.ts";
+  import { paceChartQuery, paceQuery, type PaceVerdict } from "#lib/api/accounts.ts";
   import PaceChart from "./PaceChart.svelte";
-  import { engineLabel, type Engine } from "$lib/constants/engines";
-  import { loadFailure } from "$lib/api/access-denied";
+  import { engineLabel, type Engine } from "#lib/constants/engines.ts";
+  import { loadFailure } from "#lib/api/access-denied.ts";
   import {
     VERDICTS, REASON_WORDS, agedReadings, bandLabel, bandRangeText, basisText, ceilingText, excludedRows, floorText,
     paceBandGeometry, paceEngines, rateText, roomNowText, strategyText, verdictAnnouncement, wasteRows, wasteTotalText,
@@ -77,7 +77,7 @@
   /** The policy form follows the engine tab, so a link for another engine switches to its tab. */
   function policyHref(engine: Engine): string {
     if (engine === policyEngine) return "#account-policy";
-    const params = new URLSearchParams(page.url.searchParams);
+    const params = new URLSearchParams(page.url.search);
     params.set("engine", engine);
     return `?${params.toString()}#account-policy`;
   }

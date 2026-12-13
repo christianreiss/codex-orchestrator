@@ -2,7 +2,7 @@
  * The console's read of the fleet-wide engine master switches.
  *
  * Pure and import-free at runtime (type imports are erased), so `node --test`
- * can load it without the `$lib` alias or svelte-query. The store that feeds
+ * can load it without the `#lib` alias or svelte-query. The store that feeds
  * it lives in `fleet-engines.ts`.
  *
  * The one rule that matters: anything short of a well-formed server answer —

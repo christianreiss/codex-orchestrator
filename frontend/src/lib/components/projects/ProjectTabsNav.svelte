@@ -1,7 +1,7 @@
 <script lang="ts">
   /** The one tab level on a project page: Board, Documents, Reports, Changelog, Design review, Activity. */
-  import { base } from "$app/paths";
-  import TabNav from "$lib/components/layout/TabNav.svelte";
+  import { resolve } from "$app/paths";
+  import TabNav from "#lib/components/layout/TabNav.svelte";
 
   type Props = {
     slug: string;
@@ -10,7 +10,7 @@
   };
   let { slug, counts }: Props = $props();
 
-  const root = $derived(`${base}/projects/${encodeURIComponent(slug)}`);
+  const root = $derived(resolve(`projects/${encodeURIComponent(slug)}`));
   const badge = (n: number | undefined) => (n && n > 0 ? n : undefined);
   const items = $derived([
     { label: "Board", href: `${root}/board`, badge: badge(counts?.board) },

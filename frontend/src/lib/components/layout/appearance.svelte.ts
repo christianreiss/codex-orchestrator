@@ -1,8 +1,8 @@
 import { get } from "svelte/store";
 import { createMutation, useQueryClient } from "@tanstack/svelte-query";
 import { toast } from "svelte-sonner";
-import { accountKeys, setTheme as persistTheme } from "$lib/api/account";
-import { setTheme, themeStore, type ThemeChoice } from "$lib/stores/theme";
+import { accountKeys, setTheme as persistTheme } from "#lib/api/account.ts";
+import { setTheme, themeStore, type ThemeChoice } from "#lib/stores/theme.ts";
 
 /**
  * The quick light/dark/system switch of the shell. `AppShell` creates one

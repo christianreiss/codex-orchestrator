@@ -5,7 +5,7 @@
    * applies to the whole fleet at once and does not save a version.
    */
   import { untrack } from "svelte";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
   import { GENERATION_MODES, type RulesDocState } from "./rules-doc.svelte";
 
   let { doc }: { doc: RulesDocState } = $props();

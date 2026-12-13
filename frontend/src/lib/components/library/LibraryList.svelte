@@ -1,31 +1,31 @@
 <script lang="ts">
-  import { UrlFilters } from "$lib/utils/url-filters.svelte";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
   /**
    * The one list for every named Library document: search first, then the
    * table, with a single "New …" action. Skills add a secondary import action.
    */
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { toast } from "svelte-sonner";
   import Plus from "@lucide/svelte/icons/plus";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import Download from "@lucide/svelte/icons/download";
-  import { ApiError } from "$lib/api/client";
-  import { relativeTime } from "$lib/utils/format";
-  import { DataTable, Toolbar } from "$lib/components/page";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import * as Table from "$lib/components/ui/table";
-  import RowActions from "$lib/components/data-table/RowActions.svelte";
-  import SortableHead from "$lib/components/data-table/SortableHead.svelte";
+  import { ApiError } from "#lib/api/client.ts";
+  import { relativeTime } from "#lib/utils/format.ts";
+  import { DataTable, Toolbar } from "#lib/components/page/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import RowActions from "#lib/components/data-table/RowActions.svelte";
+  import SortableHead from "#lib/components/data-table/SortableHead.svelte";
   import CreateDocumentSheet from "./CreateDocumentSheet.svelte";
   import SkillSourceSheet from "./SkillSourceSheet.svelte";
   import { libraryDocHref, type DocListConfig, type LibraryRow } from "./library-types";
-  import { loadFailure } from "$lib/api/access-denied";
+  import { loadFailure } from "#lib/api/access-denied.ts";
 
   let { config }: { config: DocListConfig } = $props();
 
@@ -80,7 +80,7 @@
   const count = $derived(
     search.trim() ? `${sorted.length} of ${items.length}` : `${items.length} ${items.length === 1 ? config.singular : plural}`,
   );
-  const href = (row: LibraryRow) => `${base}${libraryDocHref(config.id, row.slug)}`;
+  const href = (row: LibraryRow) => resolve(libraryDocHref(config.id, row.slug).slice(1));
 </script>
 
 <div class="space-y-3">

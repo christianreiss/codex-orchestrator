@@ -2,7 +2,7 @@
  * Pure helpers behind the Activity feed: time windows, filtering of admin and system changes, action grouping and paging.
  * No Svelte, no network, so they are unit-testable.
  */
-import type { AdminAuditLogRow } from "$lib/api/types";
+import type { AdminAuditLogRow } from "#lib/api/types.ts";
 
 export const PAGE_SIZE = 50;
 

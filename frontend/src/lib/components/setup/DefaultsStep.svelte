@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Engine } from "../../constants/engines";
-  import { engineLabel } from "$lib/constants/engines";
+  import { engineLabel } from "#lib/constants/engines.ts";
   /**
    * Fleet model defaults — and, more importantly, the step that turns MCP on.
    *
@@ -25,19 +25,19 @@
   import { untrack } from "svelte";
   import { toast } from "svelte-sonner";
   import { useQueryClient } from "@tanstack/svelte-query";
-  import { Label } from "$lib/components/ui/label";
-  import * as Select from "$lib/components/ui/select";
-  import { ModelSelect } from "$lib/components/ui/model-select";
-  import { Alert, AlertDescription, AlertTitle } from "$lib/components/ui/alert";
-  import { modelDefaultsQuery, modelDefaultsMutation } from "$lib/api/settings";
-  import { invalidateSetup } from "$lib/api/setup";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import * as Select from "#lib/components/ui/select/index.ts";
+  import { ModelSelect } from "#lib/components/ui/model-select/index.ts";
+  import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
+  import { modelDefaultsQuery, modelDefaultsMutation } from "#lib/api/settings.ts";
+  import { invalidateSetup } from "#lib/api/setup.ts";
   import type {
     ModelDefaultsCatalogEntry,
     ModelDefaultsEngine,
     ModelDefaultsValue,
-  } from "$lib/api/types";
+  } from "#lib/api/types.ts";
   import StepQueryState from "./StepQueryState.svelte";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
 
   type Props = { engines: (Engine)[] };
   let { engines }: Props = $props();

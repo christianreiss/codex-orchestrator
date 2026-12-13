@@ -5,7 +5,7 @@ import {
   type QueryClient,
 } from "@tanstack/svelte-query";
 import { get } from "svelte/store";
-import type { Engine } from "$lib/portal/types";
+import type { Engine } from "#lib/portal/types.ts";
 import { authStore } from "../stores/auth";
 import { api } from "./client";
 import { createSessionWriter } from "./session-write";

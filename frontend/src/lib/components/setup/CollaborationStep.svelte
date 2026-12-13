@@ -8,8 +8,8 @@
    */
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { api } from "$lib/api/client";
-  import ModuleSwitchRow from "$lib/components/layout/ModuleSwitchRow.svelte";
+  import { api } from "#lib/api/client.ts";
+  import ModuleSwitchRow from "#lib/components/layout/ModuleSwitchRow.svelte";
   import StepQueryState from "./StepQueryState.svelte";
 
   type PortalState = { enabled: boolean; configured?: boolean };

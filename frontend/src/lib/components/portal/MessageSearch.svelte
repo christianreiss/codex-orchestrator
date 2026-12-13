@@ -1,17 +1,17 @@
 <script lang="ts">
-  import { formatDateTime } from "$lib/utils/format";
-  import { Input } from "$lib/components/ui/input";
-  import * as Sheet from "$lib/components/ui/sheet";
-  import { Button } from "$lib/components/ui/button";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { api } from "$lib/api/client";
-  import { authStore } from "$lib/stores/auth";
+  import { formatDateTime } from "#lib/utils/format.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { api } from "#lib/api/client.ts";
+  import { authStore } from "#lib/stores/auth.ts";
   import {
     highlightSegments,
     searchPath,
     type SearchHit,
     type SearchPage,
-  } from "$lib/portal/room-annotations";
+  } from "#lib/portal/room-annotations.ts";
 
   let {
     open = $bindable(false),

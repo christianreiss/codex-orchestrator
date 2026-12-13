@@ -5,13 +5,13 @@
    * None of it changes the draft, so the live preview does not react to it.
    */
   import History from "@lucide/svelte/icons/history";
-  import { relativeTime } from "$lib/utils/format";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import * as Select from "$lib/components/ui/select";
-  import * as Sheet from "$lib/components/ui/sheet";
+  import { relativeTime } from "#lib/utils/format.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import * as Select from "#lib/components/ui/select/index.ts";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
   import type { RulesHistoryState } from "./rules-history.svelte";
 
   let { open = $bindable(), history }: { open: boolean; history: RulesHistoryState } = $props();

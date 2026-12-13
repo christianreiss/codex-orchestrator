@@ -8,9 +8,9 @@
    * The pool's finer print (coverage, the full reset order, who least-used leaves out) sits in the
    * Usage label's tooltip. An unmeasured account is never counted as 0 % (INT-6).
    */
-  import { InfoTip } from "$lib/components/ui/tooltip";
-  import { formatDateTime } from "$lib/utils/format";
-  import { cn } from "$lib/utils/cn";
+  import { InfoTip } from "#lib/components/ui/tooltip/index.ts";
+  import { formatDateTime } from "#lib/utils/format.ts";
+  import { cn } from "#lib/utils/cn.ts";
   import {
     displayName, loginHealthOf, poolScore, poolDetailText, poolResetOrderText, poolResets, scoreText, unreadText, type EnginePool,
   } from "./account-state";

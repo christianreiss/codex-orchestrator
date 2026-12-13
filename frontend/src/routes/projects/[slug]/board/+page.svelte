@@ -1,19 +1,19 @@
 <script lang="ts">
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
   import { page } from "$app/state";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import Plus from "@lucide/svelte/icons/plus";
-  import { Section, StateBlock } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Skeleton } from "$lib/components/ui/skeleton";
-  import BoardColumnPane from "$lib/components/projects/board/BoardColumn.svelte";
-  import CardEditSheet from "$lib/components/projects/board/CardEditSheet.svelte";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import { ApiError } from "$lib/api/client";
-  import { createCard, deleteCard, fetchBoard, moveCard, projectKeys, releaseCard } from "$lib/api/projects";
-  import type { BoardCard } from "$lib/api/types";
+  import { Section, StateBlock } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
+  import BoardColumnPane from "#lib/components/projects/board/BoardColumn.svelte";
+  import CardEditSheet from "#lib/components/projects/board/CardEditSheet.svelte";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { ApiError } from "#lib/api/client.ts";
+  import { createCard, deleteCard, fetchBoard, moveCard, projectKeys, releaseCard } from "#lib/api/projects.ts";
+  import type { BoardCard } from "#lib/api/types.ts";
 
   const qc = useQueryClient();
   const slug = $derived(page.params.slug ?? "");

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Command as CommandPrimitive } from "bits-ui";
   import type { Snippet } from "svelte";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = CommandPrimitive.GroupProps & { heading?: string; children?: Snippet };
   let { class: className, heading, children, ...rest }: Props = $props();

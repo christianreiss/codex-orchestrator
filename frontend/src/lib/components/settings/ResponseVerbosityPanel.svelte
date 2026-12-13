@@ -3,10 +3,10 @@
    * Fleet response-verbosity dial: one slider, 0 (today's behavior) to 4 (at
    * most 2 sentences). Global, not per-host — see agent-response-style.ts.
    */
-  import { Label } from "$lib/components/ui/label";
-  import { Slider } from "$lib/components/ui/slider";
-  import * as Card from "$lib/components/ui/card";
-  import type { ResponseVerbosityLevelOption } from "$lib/api/agents";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Slider } from "#lib/components/ui/slider/index.ts";
+  import * as Card from "#lib/components/ui/card/index.ts";
+  import type { ResponseVerbosityLevelOption } from "#lib/api/agents.ts";
 
   type Props = {
     level: number;

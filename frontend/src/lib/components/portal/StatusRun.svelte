@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { EventRow } from "$lib/portal/types";
+  import type { EventRow } from "#lib/portal/types.ts";
   import StatusLine from "./StatusLine.svelte";
 
   // Collapsing these runs is what physically stops progress chatter from

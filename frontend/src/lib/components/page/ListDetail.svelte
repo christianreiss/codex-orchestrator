@@ -5,7 +5,7 @@
    * only mounted while open.
    */
   import type { Snippet } from "svelte";
-  import * as Sheet from "$lib/components/ui/sheet";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
 
   type Props = {
     open: boolean;

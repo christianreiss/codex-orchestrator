@@ -6,9 +6,9 @@
  */
 import { createMutation, useQueryClient } from "@tanstack/svelte-query";
 import { toast } from "svelte-sonner";
-import { agentsApi } from "$lib/api/agents";
-import { ApiError } from "$lib/api/client";
-import type { AgentsVersion, AgentsVersionMeta } from "$lib/api/types";
+import { agentsApi } from "#lib/api/agents.ts";
+import { ApiError } from "#lib/api/client.ts";
+import type { AgentsVersion, AgentsVersionMeta } from "#lib/api/types.ts";
 import type { RulesDocState } from "./rules-doc.svelte";
 
 export class RulesHistoryState {

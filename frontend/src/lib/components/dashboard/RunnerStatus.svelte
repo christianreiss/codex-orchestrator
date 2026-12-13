@@ -10,11 +10,11 @@
    *
    * A manual run invalidates the runner query; Refresh and live events re-read it.
    */
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { toast } from "svelte-sonner";
-  import { Button } from "$lib/components/ui/button";
-  import { Badge } from "$lib/components/ui/badge";
-  import { StateBlock, Timestamp } from "$lib/components/page";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { StateBlock, Timestamp } from "#lib/components/page/index.ts";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import {
     createRunnerStateQuery,
@@ -25,12 +25,12 @@
     type RunnerEngineStatus,
     type RunnerRunResult,
     type RunnerStatus,
-  } from "$lib/api/runner";
-  import { ENGINE_META, type Engine } from "$lib/constants/engines";
+  } from "#lib/api/runner.ts";
+  import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
   import { runnerEngineStatus, runnerToken } from "./runner-state";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import { cn } from "$lib/utils/cn";
-  import { formatDateTime } from "$lib/utils/format";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import { formatDateTime } from "#lib/utils/format.ts";
 
   type BadgeVariant = "danger" | "warning" | "secondary";
 
@@ -102,7 +102,7 @@
 
 {#if $fleet.enabled.length === 0}
   <StateBlock state="disabled" message="All engines are disabled fleet-wide" description="Enable an engine to run login verification.">
-    {#snippet action()}<Button variant="outline" href={`${base}/engines`}>Configure engines</Button>{/snippet}
+    {#snippet action()}<Button variant="outline" href={resolve("engines")}>Configure engines</Button>{/snippet}
   </StateBlock>
 {:else if state.isPending}
   <StateBlock state="loading" rows={3} />

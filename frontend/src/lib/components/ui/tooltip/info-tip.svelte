@@ -9,7 +9,7 @@
   import { Tooltip as TooltipPrimitive } from "bits-ui";
   import type { Snippet } from "svelte";
   import Content from "./tooltip-content.svelte";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = {
     /** The visible trigger content. */

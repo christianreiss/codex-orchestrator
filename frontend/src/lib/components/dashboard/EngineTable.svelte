@@ -4,12 +4,12 @@
    * live on Engines. The release lookups run together, so their age is said once under the table
    * (the oldest one); a row names its own check only when that lookup is failing ("stale").
    */
-  import * as Table from "$lib/components/ui/table";
-  import { ENGINE_META, type Engine } from "$lib/constants/engines";
-  import { engineInstallCounts, type OverviewResponse } from "$lib/api/overview";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import { Skeleton } from "$lib/components/ui/skeleton";
-  import { StateBlock, Timestamp } from "$lib/components/page";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
+  import { engineInstallCounts, type OverviewResponse } from "#lib/api/overview.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
+  import { StateBlock, Timestamp } from "#lib/components/page/index.ts";
   import { releaseCheck } from "./engine-releases";
 
   let { overview, loading = false }: { overview: OverviewResponse | undefined; loading?: boolean } = $props();

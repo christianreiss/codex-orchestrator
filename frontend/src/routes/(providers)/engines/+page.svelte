@@ -1,19 +1,19 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { base } from "$app/paths";
-  import { PageShell } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import { Badge } from "$lib/components/ui/badge";
-  import * as Tabs from "$lib/components/ui/tabs";
+  import { resolve } from "$app/paths";
+  import { PageShell } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import * as Tabs from "#lib/components/ui/tabs/index.ts";
   import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
-  import EngineMasterSwitches from "$lib/components/settings/EngineMasterSwitches.svelte";
-  import EngineSection from "$lib/components/engines/EngineSection.svelte";
-  import EngineDangerZone from "$lib/components/engines/EngineDangerZone.svelte";
-  import { advancedEngineForHash, movedAnchorTarget, tabEngineForHash } from "$lib/components/engines/engine-anchors";
-  import { ENGINES, ENGINE_META, isEngine, type Engine } from "$lib/constants/engines";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import { followHash } from "$lib/utils/follow-hash.svelte";
+  import EngineMasterSwitches from "#lib/components/settings/EngineMasterSwitches.svelte";
+  import EngineSection from "#lib/components/engines/EngineSection.svelte";
+  import EngineDangerZone from "#lib/components/engines/EngineDangerZone.svelte";
+  import { advancedEngineForHash, movedAnchorTarget, tabEngineForHash } from "#lib/components/engines/engine-anchors.ts";
+  import { ENGINES, ENGINE_META, isEngine, type Engine } from "#lib/constants/engines.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { followHash } from "#lib/utils/follow-hash.svelte.ts";
 
   const fleet = useFleetEngines();
 
@@ -29,16 +29,16 @@
 
   function selectEngine(engine: string) {
     if (!isEngine(engine)) return;
-    void goto(`?engine=${engine}`, { replaceState: true, noScroll: true, keepFocus: true });
+    void goto(`?engine=${engine}`, { replace: true, reset: false });
   }
 
   followHash(async (hash) => {
     // Sections that moved to /limits and /settings keep their old bookmarks working.
     const moved = movedAnchorTarget(hash);
-    if (moved) { void goto(`${base}${moved}`, { replaceState: true }); return false; }
+    if (moved) { void goto(resolve(moved.slice(1)), { replace: true }); return false; }
 
     const engine = tabEngineForHash(hash);
-    if (engine && engine !== current) await goto(`?engine=${engine}${hash}`, { replaceState: true, noScroll: true, keepFocus: true });
+    if (engine && engine !== current) await goto(`?engine=${engine}${hash}`, { replace: true, reset: false });
     const advancedEngine = advancedEngineForHash(hash);
     if (advancedEngine) advanced[advancedEngine] = true;
   });
@@ -46,7 +46,7 @@
 
 <PageShell title="Engines" description="Turn engines on or off and set what new sessions of each use. Per-host exceptions override these defaults; quotas are under Usage limits.">
   {#snippet actions()}
-    <Button variant="outline" href={`${base}/hosts`} title="Host overrides">Per-host exceptions <ArrowUpRight class="h-4 w-4" /></Button>
+    <Button variant="outline" href={resolve("hosts")} title="Host overrides">Per-host exceptions <ArrowUpRight class="h-4 w-4" /></Button>
   {/snippet}
 
   <div id="engine-state" class="scroll-mt-20"><EngineMasterSwitches /></div>

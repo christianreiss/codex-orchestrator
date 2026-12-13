@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatTime } from "$lib/utils/format";
+  import { formatTime } from "#lib/utils/format.ts";
   /**
    * The fleet-wide insecure window — "let every insecure host through until
    * this evening", with a deadline and an off.
@@ -8,10 +8,10 @@
    * popover uses: this switch is scoped to a working day, and "until end of
    * day" has to be able to exceed eight hours.
    */
-  import { Button } from "$lib/components/ui/button";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import { toast } from "svelte-sonner";
-  import { authStore } from "$lib/stores/auth";
-  import type { InsecureFleetWindow } from "$lib/api/types";
+  import { authStore } from "#lib/stores/auth.ts";
+  import type { InsecureFleetWindow } from "#lib/api/types.ts";
   import InsecureCountdown from "./InsecureCountdown.svelte";
   import ShieldOff from "@lucide/svelte/icons/shield-off";
   import Clock from "@lucide/svelte/icons/clock";

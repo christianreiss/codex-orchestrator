@@ -1,7 +1,7 @@
 import { createQuery } from '@tanstack/svelte-query';
 import { api } from './client';
 import { fromStore } from 'svelte/store';
-import { authStore } from '$lib/stores/auth';
+import { authStore } from '#lib/stores/auth.ts';
 export interface CoordinationState { enabled: boolean; protocol: number; shell_enforcement: boolean }
 export const coordinationStateKey = ['agent-coordination-state'] as const;
 function checkedState(value: CoordinationState): CoordinationState {

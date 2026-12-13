@@ -2,7 +2,7 @@
   import { Select as SelectPrimitive } from "bits-ui";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import type { Snippet } from "svelte";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = SelectPrimitive.TriggerProps & { children?: Snippet };
   let { class: className, children, ...rest }: Props = $props();

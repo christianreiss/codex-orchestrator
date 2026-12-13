@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { supervisorQuery, supervisorKey, writeSupervisor } from "$lib/api/supervisor";
+  import { supervisorQuery, supervisorKey, writeSupervisor } from "#lib/api/supervisor.ts";
   import ConfirmedSwitchSetting from "./ConfirmedSwitchSetting.svelte";
 </script>
 

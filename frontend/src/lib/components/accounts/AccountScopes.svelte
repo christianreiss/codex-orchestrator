@@ -3,18 +3,18 @@
    * Live scopes of one engine: one row per host + user + native credential directory. Every
    * session of that user on that host shares the scope's account, so a switch moves them all.
    */
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { accountsApi, accountsKeys, type AccountScope, type ProviderAccount } from "$lib/api/accounts";
-  import { ENGINE_META, type Engine } from "$lib/constants/engines";
-  import { Button } from "$lib/components/ui/button";
-  import { Badge } from "$lib/components/ui/badge";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import * as Table from "$lib/components/ui/table";
-  import { Label } from "$lib/components/ui/label";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { Section, DataTable, Timestamp } from "$lib/components/page";
+  import { accountsApi, accountsKeys, type AccountScope, type ProviderAccount } from "#lib/api/accounts.ts";
+  import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { Section, DataTable, Timestamp } from "#lib/components/page/index.ts";
   import { boundReasonText, scopePauseStatus, switchReasonText, switchTargets, withdrawalText } from "./account-policy";
   import { displayName, proofGapText, unprovenMoveMessage } from "./account-state";
 
@@ -74,7 +74,7 @@
     {/snippet}
     {#snippet row(scope)}
       <Table.Row>
-        <Table.Cell class="min-w-40"><a class="text-primary underline-offset-2 hover:underline" href={`${base}/hosts/${scope.host_id}`}>{scope.host_fqdn}</a></Table.Cell>
+        <Table.Cell class="min-w-40"><a class="text-primary underline-offset-2 hover:underline" href={resolve(`hosts/${scope.host_id}`)}>{scope.host_fqdn}</a></Table.Cell>
         <Table.Cell class="whitespace-nowrap">
           <span class="font-medium">{scope.account_label}</span>{#if scope.bound_at}<span class="text-caption text-muted-foreground">{" · since "}<Timestamp value={scope.bound_at} /></span>{/if}
           {@const bound = boundReasonText(scope.bound_reason)}

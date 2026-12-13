@@ -6,7 +6,7 @@
  * in `api-keys/gateway-model.ts`.
  *
  * Import-free at runtime (type imports are erased) so `node --test` loads it
- * without the `$lib` alias or svelte-query.
+ * without the `#lib` alias or svelte-query.
  */
 import type { ProviderKey, ProviderKeyCredit, ProviderKeyProvider, ProviderKeyVerificationState } from "../../api/types";
 

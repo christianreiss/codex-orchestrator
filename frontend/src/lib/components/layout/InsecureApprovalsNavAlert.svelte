@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { base } from "$app/paths";
-  import { cn } from "$lib/utils/cn";
+  import { resolve } from "$app/paths";
+  import { cn } from "#lib/utils/cn.ts";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
-  import { insecureApprovalsPendingQuery } from "$lib/api/overview";
+  import { insecureApprovalsPendingQuery } from "#lib/api/overview.ts";
 
   /**
    * Alerting navigation row for hosts waiting on an insecure-window approval.
@@ -42,7 +42,7 @@
   </button>
 {:else if pendingCount > 0}
   <a
-    href={`${base}/hosts?insecure=1`}
+    href={resolve("hosts?insecure=1")}
     class={cn(rowClass, "border-warning/30 bg-warning-muted text-warning-muted-foreground hover:bg-warning-muted/80")}
     aria-label={pendingCount === 1 ? "1 host waiting for temporary access approval" : `${pendingCount} hosts waiting for temporary access approval`}
     title="Review temporary access (insecure window) requests"

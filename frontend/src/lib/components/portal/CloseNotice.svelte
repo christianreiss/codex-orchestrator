@@ -1,7 +1,7 @@
 <script lang="ts">
-  import type { EventRow } from "$lib/portal/types";
-  import { eventText } from "$lib/portal/grouping";
-  import { clockTime } from "$lib/portal/browser";
+  import type { EventRow } from "#lib/portal/types.ts";
+  import { eventText } from "#lib/portal/grouping.ts";
+  import { clockTime } from "#lib/portal/browser.ts";
 
   let { event }: { event: EventRow } = $props();
 

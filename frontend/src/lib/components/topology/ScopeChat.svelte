@@ -5,18 +5,18 @@
 </script>
 <script lang="ts">
   import { createQuery, createMutation, useQueryClient } from '@tanstack/svelte-query';
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { Input } from "$lib/components/ui/input";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
   import { get } from 'svelte/store';
   import { untrack } from 'svelte';
-  import DraftGuard from '$lib/components/page/DraftGuard.svelte';
-  import Timestamp from '$lib/components/page/Timestamp.svelte';
-  import { api } from '$lib/api/client';
-  import { authStore } from '$lib/stores/auth';
-  import { type ScopeRoom, type ResourceClaim } from '$lib/api/coordination';
-  import { roomHistoryOptions, roomKeys, type RoomEvent, type RoomHistory, type RoomSend } from '$lib/api/roomChats';
-  import { Button } from '$lib/components/ui/button';
+  import DraftGuard from '#lib/components/page/DraftGuard.svelte';
+  import Timestamp from '#lib/components/page/Timestamp.svelte';
+  import { api } from '#lib/api/client.ts';
+  import { authStore } from '#lib/stores/auth.ts';
+  import { type ScopeRoom, type ResourceClaim } from '#lib/api/coordination.ts';
+  import { roomHistoryOptions, roomKeys, type RoomEvent, type RoomHistory, type RoomSend } from '#lib/api/roomChats.ts';
+  import { Button } from '#lib/components/ui/button/index.ts';
   let { room, claims, onclose }: { room: ScopeRoom; claims: ResourceClaim[]; onclose: () => void } = $props();
   const client = useQueryClient();
   const drafts = sessionDrafts.get(client) ?? new Map<string, ScopeDraft>();

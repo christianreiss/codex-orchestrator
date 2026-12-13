@@ -1,7 +1,7 @@
 <script lang="ts">
   /** Scope chips on one line; tag chips collapsed until asked for (open while any tag is selected). */
-  import { Button } from "$lib/components/ui/button";
-  import { cn } from "$lib/utils/cn";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { cn } from "#lib/utils/cn.ts";
   import type { MemoriesState } from "./memories-state.svelte";
 
   let { state }: { state: MemoriesState } = $props();

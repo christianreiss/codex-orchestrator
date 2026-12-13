@@ -1,9 +1,9 @@
 <script lang="ts">
   /** Searchable picker for the agent a wake-up is addressed to. */
-  import * as Popover from "$lib/components/ui/popover";
-  import * as Command from "$lib/components/ui/command";
-  import type { AgentAddress } from "$lib/api/agentMessaging";
-  import { engineLabel } from "$lib/constants/engines";
+  import * as Popover from "#lib/components/ui/popover/index.ts";
+  import * as Command from "#lib/components/ui/command/index.ts";
+  import type { AgentAddress } from "#lib/api/agentMessaging.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
   import ChevronsUpDown from "@lucide/svelte/icons/chevrons-up-down";
   import Check from "@lucide/svelte/icons/check";
 

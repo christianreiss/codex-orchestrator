@@ -10,16 +10,16 @@
   import { untrack } from "svelte";
   import GripVertical from "@lucide/svelte/icons/grip-vertical";
   import MoreHorizontal from "@lucide/svelte/icons/more-horizontal";
-  import { Section, StateBlock, DraftGuard, SaveState } from "$lib/components/page";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
-  import HiddenEngineNote from "$lib/components/engines/HiddenEngineNote.svelte";
-  import { modelTiersMutation, modelTiersQuery, type ModelTierModel } from "$lib/api/settings";
-  import { authStore } from "$lib/stores/auth";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import { ENGINE_META } from "$lib/constants/engines";
-  import { cn } from "$lib/utils/cn";
+  import { Section, StateBlock, DraftGuard, SaveState } from "#lib/components/page/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
+  import HiddenEngineNote from "#lib/components/engines/HiddenEngineNote.svelte";
+  import { modelTiersMutation, modelTiersQuery, type ModelTierModel } from "#lib/api/settings.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { ENGINE_META } from "#lib/constants/engines.ts";
+  import { cn } from "#lib/utils/cn.ts";
   import { defaultsDraft, deviations, draftFrom, tierColumns, tierKey, tierPayload, unsavedMoves, type TierDraft } from "./model-tier-board";
 
   const query = modelTiersQuery();

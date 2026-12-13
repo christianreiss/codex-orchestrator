@@ -1,12 +1,12 @@
 <script lang="ts">
   import { createMutation, createQuery } from "@tanstack/svelte-query";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { toast } from "svelte-sonner";
-  import { api } from "$lib/api/client";
-  import { emptyScope, type Config, type Scope } from "$lib/api/connectors";
-  import { Section, StateBlock } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
+  import { api } from "#lib/api/client.ts";
+  import { emptyScope, type Config, type Scope } from "#lib/api/connectors.ts";
+  import { Section, StateBlock } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import ScopeEditor from "./ScopeEditor.svelte";
   /** The OAuth consent step of a chat app's connection request (`?request=`). */
   let { c }: { c: Config } = $props();
@@ -80,7 +80,7 @@
   description="Permissions are limited by your account and the administrator policy. New access always needs fresh consent."
 >
   {#if consent.error}<StateBlock state="error" cause={consent.error} message={`Could not load this authorization request: ${consent.error.message}`}>
-      {#snippet action()}<Button variant="outline" href={`${base}/connectors`}>Return to connectors</Button>{/snippet}
+      {#snippet action()}<Button variant="outline" href={resolve("connectors")}>Return to connectors</Button>{/snippet}
     </StateBlock>
   {:else if consent.data}
     <p class="mb-4">

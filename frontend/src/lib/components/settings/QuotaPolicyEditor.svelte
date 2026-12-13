@@ -15,16 +15,16 @@
 </script>
 <script lang="ts">
   import { untrack } from "svelte";
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { api } from "$lib/api/client";
-  import type { Engine } from "$lib/constants/engines";
-  import { Button } from "$lib/components/ui/button";
-  import * as Select from "$lib/components/ui/select";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { Switch } from "$lib/components/ui/switch";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
+  import { api } from "#lib/api/client.ts";
+  import type { Engine } from "#lib/constants/engines.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import * as Select from "#lib/components/ui/select/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
 
   let { engine, accountId }: { engine: Engine; accountId?: number } = $props();
   const qc = useQueryClient();

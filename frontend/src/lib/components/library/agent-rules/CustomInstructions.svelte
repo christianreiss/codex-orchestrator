@@ -1,8 +1,8 @@
 <script lang="ts">
   /** Free text appended to the generated document, linked to its block in the preview. */
-  import { Label } from "$lib/components/ui/label";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { cn } from "$lib/utils/cn";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { cn } from "#lib/utils/cn.ts";
   import type { RulesDocState } from "./rules-doc.svelte";
   import type { RulesPreviewState } from "./rules-preview.svelte";
 

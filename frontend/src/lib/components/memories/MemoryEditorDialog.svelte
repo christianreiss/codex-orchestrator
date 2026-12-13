@@ -4,7 +4,7 @@
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Copy from "@lucide/svelte/icons/copy";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import { ApiError } from "$lib/api/client";
+  import { ApiError } from "#lib/api/client.ts";
   import {
     memoriesApi,
     memoriesKeys,
@@ -12,22 +12,22 @@
     type MemoryRecord,
     type MemoryScope,
     type MemoryUpdatePayload,
-  } from "$lib/api/memories";
-  import { fetchProjects, projectKeys } from "$lib/api/projects";
-  import { hostsListQuery } from "$lib/api/hosts";
-  import { copyTextToClipboard } from "$lib/utils/clipboard";
-  import * as Alert from "$lib/components/ui/alert";
-  import { Button } from "$lib/components/ui/button";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
+  } from "#lib/api/memories.ts";
+  import { fetchProjects, projectKeys } from "#lib/api/projects.ts";
+  import { hostsListQuery } from "#lib/api/hosts.ts";
+  import { copyTextToClipboard } from "#lib/utils/clipboard.ts";
+  import * as Alert from "#lib/components/ui/alert/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
   import { untrack } from "svelte";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import * as Select from "$lib/components/ui/select";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import KeyValueList, { type KeyValueRow } from "$lib/components/authoring/KeyValueList.svelte";
-  import { engineLabel, isEngine, type Engine } from "$lib/constants/engines";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import * as Select from "#lib/components/ui/select/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import KeyValueList, { type KeyValueRow } from "#lib/components/authoring/KeyValueList.svelte";
+  import { engineLabel, isEngine, type Engine } from "#lib/constants/engines.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
 
   type Props = {
     open: boolean;

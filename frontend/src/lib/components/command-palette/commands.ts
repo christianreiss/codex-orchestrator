@@ -40,14 +40,14 @@ import {
   FileText,
   Users,
 } from "@lucide/svelte";
-import { NAV } from "$lib/nav";
-import type { Engine } from "$lib/constants/engines";
-import { POLICY_PALETTE_ENTRIES } from "$lib/components/policies/policy-terms";
-import { setTheme } from "$lib/stores/theme";
-import { signOut } from "$lib/auth/sign-out";
-import { commandPalette } from "$lib/stores/command-palette";
+import { NAV } from "#lib/nav.ts";
+import type { Engine } from "#lib/constants/engines.ts";
+import { POLICY_PALETTE_ENTRIES } from "#lib/components/policies/policy-terms.ts";
+import { setTheme } from "#lib/stores/theme.ts";
+import { signOut } from "#lib/auth/sign-out.ts";
+import { commandPalette } from "#lib/stores/command-palette.ts";
 import { goto } from "$app/navigation";
-import { base } from "$app/paths";
+import { resolve } from "$app/paths";
 import {
   fetchHosts,
   fetchProjects,
@@ -58,7 +58,7 @@ import {
   type QuickProject,
   type QuickSkill,
   type QuickUser,
-} from "$lib/api/quicksearch";
+} from "#lib/api/quicksearch.ts";
 
 export const COMMAND_GROUPS = [
   "Recent",
@@ -107,7 +107,7 @@ function navigateCommand(
     icon,
     keywords: ["go", "navigate", "open", label.toLowerCase(), ...extraKeywords],
     run() {
-      void goto(`${base}${href}`);
+      void goto(resolve(href.slice(1)));
       commandPalette.close();
     },
   };
@@ -179,7 +179,7 @@ function buildNavigationCommands(): PaletteCommand[] {
       keywords: ["go", "navigate", "open", d.label.toLowerCase(), ...(d.keywords ?? [])],
       engine: d.engine,
       run() {
-        void goto(`${base}${d.href}`);
+        void goto(resolve(d.href.slice(1)));
         commandPalette.close();
       },
     });
@@ -197,7 +197,7 @@ function buildActionCommands(): PaletteCommand[] {
       icon: Plus,
       keywords: ["host", "add", "register", "create"],
       run() {
-        void goto(`${base}/hosts?dialog=new-host`);
+        void goto(resolve("hosts?dialog=new-host"));
         if (typeof window !== "undefined") {
           window.dispatchEvent(new CustomEvent("codex:open-new-host"));
         }
@@ -213,7 +213,7 @@ function buildActionCommands(): PaletteCommand[] {
       keywords: ["vm", "quick", "temporary", "host"],
       run() {
         // The /hosts route listens for either the query string or this event.
-        void goto(`${base}/hosts?dialog=quick-vm`);
+        void goto(resolve("hosts?dialog=quick-vm"));
         if (typeof window !== "undefined") {
           window.dispatchEvent(new CustomEvent("codex:open-quick-vm"));
         }
@@ -228,7 +228,7 @@ function buildActionCommands(): PaletteCommand[] {
       icon: Plus,
       keywords: ["project", "create", "new"],
       run() {
-        void goto(`${base}/projects?dialog=new`);
+        void goto(resolve("projects?dialog=new"));
         commandPalette.close();
       },
     },
@@ -240,7 +240,7 @@ function buildActionCommands(): PaletteCommand[] {
       icon: KeyRound,
       keywords: ["sign in", "login", "log in", "account", "provider", "add account", "claude", "codex", "chatgpt", "subscription"],
       run() {
-        void goto(`${base}/accounts?login=new`);
+        void goto(resolve("accounts?login=new"));
         commandPalette.close();
       },
     },
@@ -252,7 +252,7 @@ function buildActionCommands(): PaletteCommand[] {
       icon: Plus,
       keywords: ["api", "key", "gateway", "openai", "anthropic", "claude", "grok", "kimi", "create"],
       run() {
-        void goto(`${base}/api-keys?dialog=new`);
+        void goto(resolve("api-keys?dialog=new"));
         commandPalette.close();
       },
     },
@@ -384,7 +384,7 @@ function hostCommand(h: QuickHost): PaletteCommand {
     icon: Server,
     keywords: ["host", h.fqdn.toLowerCase(), h.status ?? ""],
     run() {
-      void goto(`${base}/hosts/${h.id}`);
+      void goto(resolve(`hosts/${h.id}`));
       commandPalette.close();
     },
   };
@@ -399,7 +399,7 @@ function projectCommand(p: QuickProject): PaletteCommand {
     icon: FolderKanban,
     keywords: ["project", p.slug.toLowerCase(), (p.name ?? "").toLowerCase()],
     run() {
-      void goto(`${base}/projects/${p.slug}`);
+      void goto(resolve(`projects/${p.slug}`));
       commandPalette.close();
     },
   };
@@ -415,7 +415,7 @@ function skillCommand(s: QuickSkill): PaletteCommand {
     icon: Library,
     keywords: ["skill", s.slug.toLowerCase(), (s.name ?? "").toLowerCase()],
     run() {
-      void goto(`${base}/library/skills/${encodeURIComponent(s.slug)}`);
+      void goto(resolve(`library/skills/${encodeURIComponent(s.slug)}`));
       commandPalette.close();
     },
   };
@@ -430,7 +430,7 @@ function userCommand(u: QuickUser): PaletteCommand {
     icon: UserCircle,
     keywords: ["user", u.username.toLowerCase(), (u.name ?? "").toLowerCase(), (u.email ?? "").toLowerCase()],
     run() {
-      void goto(`${base}/people?user=${encodeURIComponent(String(u.id))}`);
+      void goto(resolve(`people?user=${encodeURIComponent(String(u.id))}`));
       commandPalette.close();
     },
   };

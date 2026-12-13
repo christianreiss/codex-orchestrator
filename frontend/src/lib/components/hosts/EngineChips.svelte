@@ -8,11 +8,11 @@
    * `title`) so the state is reachable by keyboard users and tests, not only
    * by colour.
    */
-  import { ENGINE_META } from "$lib/constants/engines";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import { cn } from "$lib/utils/cn";
-  import type { HostListItem, HostEngineReadinessReason } from "$lib/api/types";
-  import { hostEngines } from "$lib/api/hosts";
+  import { ENGINE_META } from "#lib/constants/engines.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import type { HostListItem, HostEngineReadinessReason } from "#lib/api/types.ts";
+  import { hostEngines } from "#lib/api/hosts.ts";
 
   let { host }: { host: HostListItem } = $props();
   const fleet = useFleetEngines();

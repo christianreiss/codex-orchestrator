@@ -1,23 +1,23 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { get } from "svelte/store";
-  import { authStore } from "$lib/stores/auth";
-  import { chattyKeys, fetchChattyStatus } from "$lib/api/chatty";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { chattyKeys, fetchChattyStatus } from "#lib/api/chatty.ts";
   import { useQueryClient } from "@tanstack/svelte-query";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import KeyRound from "@lucide/svelte/icons/key-round";
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
-  import { accountsApi, accountsKeys } from "$lib/api/accounts";
-  import { displayName, loginNeedsRenewal } from "$lib/components/accounts/account-state";
-  import { engineLabel } from "$lib/constants/engines";
+  import { resolve } from "$app/paths";
+  import { accountsApi, accountsKeys } from "#lib/api/accounts.ts";
+  import { displayName, loginNeedsRenewal } from "#lib/components/accounts/account-state.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import * as Command from "$lib/components/ui/command";
-  import ShortcutsModal from "$lib/components/shortcuts/ShortcutsModal.svelte";
-  import { commandPalette } from "$lib/stores/command-palette";
-  import { getRecentCommandIds, recordRecentCommand } from "$lib/stores/recent-commands";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import * as Command from "#lib/components/ui/command/index.ts";
+  import ShortcutsModal from "#lib/components/shortcuts/ShortcutsModal.svelte";
+  import { commandPalette } from "#lib/stores/command-palette.ts";
+  import { getRecentCommandIds, recordRecentCommand } from "#lib/stores/recent-commands.ts";
   import {
     STATIC_COMMANDS,
     buildDynamicSources,
@@ -55,7 +55,7 @@
         window.dispatchEvent(new CustomEvent('codex:open-chatty'));
       } }, { id: 'nav:chatty-conversations', label: 'Chatty conversations', description: 'The full Chatty page with your past conversations', group: 'Actions', run() {
         commandPalette.close();
-        void goto(`${base}/assistant`);
+        void goto(resolve("assistant"));
       } }];
     });
     // "Renew login" for each account, opening its renewal on Accounts. With no query only the
@@ -78,7 +78,7 @@
           group: "Actions",
           icon: KeyRound,
           run() {
-            void goto(`${base}/accounts?login=${account.id}`);
+            void goto(resolve(`accounts?login=${account.id}`));
             commandPalette.close();
           },
         }));

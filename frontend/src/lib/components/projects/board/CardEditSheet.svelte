@@ -1,18 +1,18 @@
 <script lang="ts">
   /** Edit a board card's title, detail, due date and dependencies. Never moves it or touches its claim. */
-  import ChangelogTimeline from "$lib/components/projects/changelog/ChangelogTimeline.svelte";
+  import ChangelogTimeline from "#lib/components/projects/changelog/ChangelogTimeline.svelte";
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import * as Sheet from "$lib/components/ui/sheet";
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
-  import * as Alert from "$lib/components/ui/alert";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { ApiError } from "$lib/api/client";
-  import { projectKeys, updateCard } from "$lib/api/projects";
-  import type { BoardCard } from "$lib/api/types";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
+  import * as Alert from "#lib/components/ui/alert/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { projectKeys, updateCard } from "#lib/api/projects.ts";
+  import type { BoardCard } from "#lib/api/types.ts";
 
   type Props = { slug: string; card: BoardCard | null; onClose: () => void };
   let { slug, card, onClose }: Props = $props();

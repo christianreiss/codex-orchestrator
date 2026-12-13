@@ -9,13 +9,13 @@
    */
   import { untrack } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
-  import { ApiError } from "$lib/api/client";
-  import { verifyChattyProposal, type ChattyPreview, type ChattyProposalCheck } from "$lib/api/chatty";
-  import { createAutoUpdateToggleMutation, createHostEnginesMutation } from "$lib/api/hosts";
-  import { createDisableInsecureMutation } from "$lib/api/insecure";
-  import { accountsApi, accountsKeys } from "$lib/api/accounts";
-  import { versionsCheckMutation } from "$lib/api/settings";
-  import { engineLabel } from "$lib/constants/engines";
+  import { ApiError } from "#lib/api/client.ts";
+  import { verifyChattyProposal, type ChattyPreview, type ChattyProposalCheck } from "#lib/api/chatty.ts";
+  import { createAutoUpdateToggleMutation, createHostEnginesMutation } from "#lib/api/hosts.ts";
+  import { createDisableInsecureMutation } from "#lib/api/insecure.ts";
+  import { accountsApi, accountsKeys } from "#lib/api/accounts.ts";
+  import { versionsCheckMutation } from "#lib/api/settings.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
   import { ACTION_RISK, actionRequest, samePlan, type ActionRequest, type ChattyActionElement } from "./actions";
   import ChangeCard from "./ChangeCard.svelte";
   import type { ProposalCard, Verified } from "./proposals.svelte";

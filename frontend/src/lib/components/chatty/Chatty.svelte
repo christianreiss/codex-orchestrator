@@ -10,29 +10,30 @@
   import { onMount, tick, untrack } from "svelte";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
+  import { base } from "#lib/utils/base-path.ts";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { authStore } from "$lib/stores/auth";
-  import type { Capability } from "$lib/auth/capabilities";
-  import { pageLabel } from "$lib/stores/page-label";
-  import { getBreadcrumbs } from "$lib/nav";
-  import { api, ApiError } from "$lib/api/client";
-  import { chattyKeys, fetchChattyStatus, fetchChattySession, chattyContext, deleteChattyConversation, startChattyConversation, type ChattyDecision, type ChattyEvent, type Engine } from "$lib/api/chatty";
-  import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
+  import { authStore } from "#lib/stores/auth.ts";
+  import type { Capability } from "#lib/auth/capabilities.ts";
+  import { pageLabel } from "#lib/stores/page-label.ts";
+  import { getBreadcrumbs } from "#lib/nav.ts";
+  import { api, ApiError } from "#lib/api/client.ts";
+  import { chattyKeys, fetchChattyStatus, fetchChattySession, chattyContext, deleteChattyConversation, startChattyConversation, type ChattyDecision, type ChattyEvent, type Engine } from "#lib/api/chatty.ts";
+  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
   import { conversationFrames, focusFirstNew, isPlainClick } from "./elements";
   import { chattyDock as dock, draftKey, loadDraft, saveDraft } from "./dock.svelte";
   import { cardStateOf, isLive, phaseOf, previewOf, reasonText, retryText, stateCaption, requestState, timeline, DELETE_KEPT, DRAFT_STAYS } from "./presentation";
-  import { Button } from "$lib/components/ui/button";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
-  import { engineLabel } from "$lib/constants/engines";
+  import { engineLabel } from "#lib/constants/engines.ts";
   import { parseSlash } from "./slash";
   import { mentionPayload, type MentionCandidate } from "./mentions";
   import { ProposalCards } from "./proposals.svelte";
-  import { fetchProjects, fetchSkills } from "$lib/api/quicksearch";
-  import { hostStatusLabel } from "$lib/api/hosts";
-  import type { HostsListResponse } from "$lib/api/types";
-  import { accountsApi } from "$lib/api/accounts";
-  import { workflowsApi } from "$lib/api/workflows";
+  import { fetchProjects, fetchSkills } from "#lib/api/quicksearch.ts";
+  import { hostStatusLabel } from "#lib/api/hosts.ts";
+  import type { HostsListResponse } from "#lib/api/types.ts";
+  import { accountsApi } from "#lib/api/accounts.ts";
+  import { workflowsApi } from "#lib/api/workflows.ts";
   import ChattyMascot, { type MascotPose } from "./ChattyMascot.svelte";
   import ChattyStarters from "./ChattyStarters.svelte";
   import ChattyTimeline from "./ChattyTimeline.svelte";
@@ -222,7 +223,7 @@
   async function navigate(event: MouseEvent, target: string) {
     if (!isPlainClick(event)) return;
     event.preventDefault();
-    await goto(`${base}${target}`);
+    await goto(resolve(target.slice(1)));
     if (dock.phone && !dock.slot) { rememberScroll(); dock.open = false; }
   }
   async function operation(fn: () => Promise<unknown>) {
@@ -443,7 +444,7 @@
     const flip = () => {
       if (!status.data?.visible || dock.slot) return;
       // On the Chatty page the current conversation lives in the page, not in a panel over it.
-      if (onChattyPage) void goto(`${base}/assistant?c=current`); else toggle();
+      if (onChattyPage) void goto(resolve("assistant?c=current")); else toggle();
     };
     // The Chatty page's "New chat" goes through the panel, which asks once while a request still runs.
     const resetFrom = (event: Event) => { const kind = (event as CustomEvent<"new" | "clear">).detail; if (kind === "new" || kind === "clear") void tick().then(() => reset(kind)); };
@@ -485,11 +486,11 @@
           <DropdownMenu.Content align="end" class="w-64">
             <DropdownMenu.Item disabled={busy || !session.data} onSelect={() => void reset("new")}><SquarePen size={16} aria-hidden="true" />New chat</DropdownMenu.Item>
             {#if !dock.slot}
-              <DropdownMenu.Item onSelect={() => void goto(`${base}/assistant`)}><AppWindow size={16} aria-hidden="true" />Open full page</DropdownMenu.Item>
+              <DropdownMenu.Item onSelect={() => void goto(resolve("assistant"))}><AppWindow size={16} aria-hidden="true" />Open full page</DropdownMenu.Item>
             {/if}
             <DropdownMenu.Item onSelect={() => { showHelp = true; }}><CircleHelp size={16} aria-hidden="true" />Commands</DropdownMenu.Item>
             {#if $authStore.can("chatty.manage")}
-              <DropdownMenu.Item onSelect={() => void goto(`${base}/settings#chatty`).then(() => { if (dock.phone && !dock.slot) dock.open = false; })}><Settings size={16} aria-hidden="true" />Chatty settings</DropdownMenu.Item>
+              <DropdownMenu.Item onSelect={() => void goto(resolve("settings#chatty")).then(() => { if (dock.phone && !dock.slot) dock.open = false; })}><Settings size={16} aria-hidden="true" />Chatty settings</DropdownMenu.Item>
             {/if}
             <DropdownMenu.Separator />
             <DropdownMenu.Item disabled={busy || !session.data} onSelect={() => void reset("clear")}><Trash2 size={16} aria-hidden="true" />Delete conversation…</DropdownMenu.Item>
@@ -514,7 +515,7 @@
           </div>
         {:else if events.length === 0}
           <ChattyStarters context={routeContext} {canSend} offline={!ready} offlineReason={unavailableReason}
-            settingsHref={$authStore.can("chatty.manage") ? `${base}/settings#chatty` : null} onSettings={(e) => void navigate(e, "/settings#chatty")} onSend={(text) => void send(text).then(focusComposer)}
+            settingsHref={$authStore.can("chatty.manage") ? resolve("settings#chatty") : null} onSettings={(e) => void navigate(e, "/settings#chatty")} onSend={(text) => void send(text).then(focusComposer)}
             onCommand={starterCommand} onHelp={() => { showHelp = true; }} {pose} />
         {/if}
         <ChattyTimeline {events} {active} {canSend} {clock} {proposals} bind:cardDrafts {decisions}
@@ -533,7 +534,7 @@
         {#if unreadOutput}<button type="button" class="chatty-strip" onclick={followLatest}><ArrowDown size={16} aria-hidden="true" />Show new messages</button>{/if}
         {#if pendingCardId && phase === "waiting_confirmation" && !pendingVisible}<button type="button" class="chatty-strip text-primary" onclick={() => void jumpToPending(true)}>Needs your OK: review the change</button>{/if}
         {#if !ready && (events.length > 0 || !session.data)}
-          <p class="pt-2 text-body-sm text-muted-foreground">Chatty can't reach an AI right now{unavailableReason ? `: ${unavailableReason}` : ""}.{draft.trim() ? " Your draft stays here." : ""}{#if $authStore.can("chatty.manage")}{" "}<a class="text-primary underline-offset-4 hover:underline" href={`${base}/settings#chatty`} onclick={(e) => void navigate(e, "/settings#chatty")}>Chatty settings</a>{/if}</p>
+          <p class="pt-2 text-body-sm text-muted-foreground">Chatty can't reach an AI right now{unavailableReason ? `: ${unavailableReason}` : ""}.{draft.trim() ? " Your draft stays here." : ""}{#if $authStore.can("chatty.manage")}{" "}<a class="text-primary underline-offset-4 hover:underline" href={resolve("settings#chatty")} onclick={(e) => void navigate(e, "/settings#chatty")}>Chatty settings</a>{/if}</p>
         {/if}
         {#if confirmReset}
           {@const running = applying ? "A change is being applied right now. " : phase === "waiting_confirmation" ? "A change is waiting for your OK; it is not made if you go on. " : active ? "Chatty is still working on a request. " : ""}

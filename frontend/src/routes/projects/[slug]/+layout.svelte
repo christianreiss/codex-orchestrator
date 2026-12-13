@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { goto } from "$app/navigation";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
@@ -9,15 +9,15 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Archive from "@lucide/svelte/icons/archive";
   import ArchiveRestore from "@lucide/svelte/icons/archive-restore";
-  import { PageShell, StateBlock } from "$lib/components/page";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import ProjectTabsNav from "$lib/components/projects/ProjectTabsNav.svelte";
-  import ProjectAboutSheet from "$lib/components/projects/ProjectAboutSheet.svelte";
-  import { ApiError } from "$lib/api/client";
-  import { archiveProject, deleteProject, fetchProjectSummary, projectKeys, unarchiveProject } from "$lib/api/projects";
+  import { PageShell, StateBlock } from "#lib/components/page/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import ProjectTabsNav from "#lib/components/projects/ProjectTabsNav.svelte";
+  import ProjectAboutSheet from "#lib/components/projects/ProjectAboutSheet.svelte";
+  import { ApiError } from "#lib/api/client.ts";
+  import { archiveProject, deleteProject, fetchProjectSummary, projectKeys, unarchiveProject } from "#lib/api/projects.ts";
 
   let { children } = $props();
 
@@ -40,7 +40,7 @@
       toast.success(`Deleted project ${slug}`);
       void qc.invalidateQueries({ queryKey: projectKeys.list });
       void qc.removeQueries({ queryKey: projectKeys.detail(slug) });
-      void goto(`${base}/projects`);
+      void goto(resolve("projects"));
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not delete project"),
   }));

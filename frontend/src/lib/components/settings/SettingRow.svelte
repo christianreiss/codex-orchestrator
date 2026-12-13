@@ -7,8 +7,8 @@
    * `divide-y`) instead of each carrying its own border.
    */
   import type { Snippet } from "svelte";
-  import { Switch } from "$lib/components/ui/switch";
-  import { Label } from "$lib/components/ui/label";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
   import Check from "@lucide/svelte/icons/check";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
 

@@ -12,8 +12,8 @@
     type Edge,
   } from "@xyflow/svelte";
   import "@xyflow/svelte/dist/style.css";
-  import type { MemoryGraphEdge, MemoryGraphNode } from "$lib/api/memories";
-  import { DEFAULT_NODE_COLOR, EDGE_COLORS, SCOPE_COLORS } from "$lib/constants/graph-palette";
+  import type { MemoryGraphEdge, MemoryGraphNode } from "#lib/api/memories.ts";
+  import { DEFAULT_NODE_COLOR, EDGE_COLORS, SCOPE_COLORS } from "#lib/constants/graph-palette.ts";
   import MemoryGraphNodeComponent from "./MemoryGraphNode.svelte";
   import {
     MEMORY_NODE_HEIGHT,

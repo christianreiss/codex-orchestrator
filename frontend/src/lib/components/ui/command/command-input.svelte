@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Command as CommandPrimitive } from "bits-ui";
   import Search from "@lucide/svelte/icons/search";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = CommandPrimitive.InputProps;
   let { class: className, ...rest }: Props = $props();

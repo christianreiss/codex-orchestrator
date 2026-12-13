@@ -7,7 +7,7 @@
    * that finished carries a check mark and the last line says what is
    * happening now: the step in progress while a tool runs, otherwise the phase.
    */
-  import type { ChattyPhase } from "$lib/api/chatty";
+  import type { ChattyPhase } from "#lib/api/chatty.ts";
   import type { ActivityStep } from "./presentation";
   import { runSummary } from "./presentation";
   import Check from "@lucide/svelte/icons/check";

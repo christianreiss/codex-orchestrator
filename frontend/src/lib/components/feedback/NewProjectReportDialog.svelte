@@ -1,16 +1,16 @@
 <script lang="ts">
   /** "New report" for one project: a type, a title and a description. */
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import { Input } from "$lib/components/ui/input";
-  import { Textarea } from "$lib/components/ui/textarea";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import { toast } from "svelte-sonner";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { Button } from "$lib/components/ui/button";
-  import { FormField } from "$lib/components/ui/form-field";
-  import { ApiError } from "$lib/api/client";
-  import { createFeedback, projectKeys } from "$lib/api/projects";
-  import type { ProjectFeedbackType } from "$lib/api/types";
-  import { SimpleSelect } from "$lib/components/ui/select";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { createFeedback, projectKeys } from "#lib/api/projects.ts";
+  import type { ProjectFeedbackType } from "#lib/api/types.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import { sentence } from "./report-model";
 
   type Props = { slug: string; open: boolean; onCreated?: () => void };

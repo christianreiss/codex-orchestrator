@@ -2,7 +2,7 @@
   import { Checkbox as CheckboxPrimitive } from "bits-ui";
   import Check from "@lucide/svelte/icons/check";
   import Minus from "@lucide/svelte/icons/minus";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = CheckboxPrimitive.RootProps;
   let {

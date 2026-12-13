@@ -1,10 +1,10 @@
 <script lang="ts">
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
   /** One report: status, original evidence, outcome, triage (if allowed) and history. */
   import { createQuery } from "@tanstack/svelte-query";
-  import { StateBlock } from "$lib/components/page";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import { feedbackApi, feedbackKeys } from "$lib/api/feedback";
+  import { StateBlock } from "#lib/components/page/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import { feedbackApi, feedbackKeys } from "#lib/api/feedback.ts";
   import FeedbackReview from "./FeedbackReview.svelte";
   import ReportTriageForm from "./ReportTriageForm.svelte";
   import { actorLabel, humanize } from "./report-model";

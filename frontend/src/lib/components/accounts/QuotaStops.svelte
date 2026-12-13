@@ -6,18 +6,18 @@
    * whose agent is gone, or that only a command on the host could resume, is not listed. Nothing
    * listed: no section at all. "Mark handled" closes a stop.
    */
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { quotaStopsApi, quotaStopsKeys, quotaStopsQuery, type QuotaStop } from "$lib/api/quota-stops";
-  import { authStore } from "$lib/stores/auth";
-  import * as Table from "$lib/components/ui/table";
-  import { Button } from "$lib/components/ui/button";
-  import { ENGINE_META } from "$lib/constants/engines";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import RowActions, { type RowAction } from "$lib/components/data-table/RowActions.svelte";
-  import { Section, DataTable, Timestamp } from "$lib/components/page";
+  import { quotaStopsApi, quotaStopsKeys, quotaStopsQuery, type QuotaStop } from "#lib/api/quota-stops.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { ENGINE_META } from "#lib/constants/engines.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import RowActions, { type RowAction } from "#lib/components/data-table/RowActions.svelte";
+  import { Section, DataTable, Timestamp } from "#lib/components/page/index.ts";
   import { isOpenStop, quotaStopResumePlan, quotaStopSessionText, quotaStopStateText, quotaStopWindowText } from "./quota-stops";
 
   const canRead = $derived($authStore.can("agent_messaging.read"));
@@ -92,7 +92,7 @@
           <Table.Cell class="min-w-48 max-sm:pr-12">
             <div class="font-medium">{agentName(stop)}</div>
             <div class="text-caption text-muted-foreground">
-              <a class="text-primary underline-offset-2 hover:underline" href={`${base}/hosts/${stop.host.id}`}>{stop.host.fqdn ?? `Host ${stop.host.id}`}</a>{#if stop.username}{" · "}{stop.username}{/if}
+              <a class="text-primary underline-offset-2 hover:underline" href={resolve(`hosts/${stop.host.id}`)}>{stop.host.fqdn ?? `Host ${stop.host.id}`}</a>{#if stop.username}{" · "}{stop.username}{/if}
             </div>
             {#if stop.cwd}<div class="truncate text-caption text-muted-foreground" title={stop.cwd}>{stop.cwd}</div>{/if}
           </Table.Cell>

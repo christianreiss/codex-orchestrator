@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatDateTime } from "$lib/utils/format";
+  import { formatDateTime } from "#lib/utils/format.ts";
   /**
    * Fleet-wide engine master switches: one compact row, each switch confirmed in
    * both directions. Turning an engine off suspends it on every host and stops
@@ -10,22 +10,22 @@
   import { toast } from "svelte-sonner";
   import { useQueryClient } from "@tanstack/svelte-query";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
-  import { Alert, AlertDescription, AlertTitle } from "$lib/components/ui/alert";
-  import { Badge } from "$lib/components/ui/badge";
-  import { authStore } from "$lib/stores/auth";
+  import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
   import {
     apiSurfacesQuery,
     engineStateMutation,
     engineStateQuery,
     engineStateQueryKey,
-  } from "$lib/api/settings";
-  import { hostEngines, hostsListQuery } from "$lib/api/hosts";
-  import { ENGINES, ENGINE_META, type Engine } from "$lib/constants/engines";
-  import { fleetEngineView } from "$lib/engines/fleet-state";
-  import type { EngineStateRow, EngineStateValue } from "$lib/api/types";
-  import { Switch } from "$lib/components/ui/switch";
-  import { Label } from "$lib/components/ui/label";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
+  } from "#lib/api/settings.ts";
+  import { hostEngines, hostsListQuery } from "#lib/api/hosts.ts";
+  import { ENGINES, ENGINE_META, type Engine } from "#lib/constants/engines.ts";
+  import { fleetEngineView } from "#lib/engines/fleet-state.ts";
+  import type { EngineStateRow, EngineStateValue } from "#lib/api/types.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import ConsequenceList from "./ConsequenceList.svelte";
   import { engineSwitchConfirmCopy } from "./engine-switch-consequences";
 

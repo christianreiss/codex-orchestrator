@@ -4,12 +4,12 @@
    * off the key list's toolbar. Reference information, not the page's data.
    */
   import Globe from "@lucide/svelte/icons/globe";
-  import * as Popover from "$lib/components/ui/popover";
-  import { Button } from "$lib/components/ui/button";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import { Skeleton } from "$lib/components/ui/skeleton";
-  import { apiStateQuery, apiSurfacesQuery, engineStateQuery } from "$lib/api/settings";
-  import type { ApiBackendEngine, ApiKeyEngine } from "$lib/api/types";
+  import * as Popover from "#lib/components/ui/popover/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
+  import { apiStateQuery, apiSurfacesQuery, engineStateQuery } from "#lib/api/settings.ts";
+  import type { ApiBackendEngine, ApiKeyEngine } from "#lib/api/types.ts";
   import { answeredByLabel, surfaceKeys, surfaceLabel, surfaceStatus } from "./gateway-model";
   import { BACKEND_LABEL } from "./connection";
 

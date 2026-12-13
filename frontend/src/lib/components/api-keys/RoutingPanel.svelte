@@ -5,13 +5,13 @@
    * Flat sections (VIS-5); the ids of the retired Configure panel stay, so old
    * links still land on their control.
    */
-  import { Section } from "$lib/components/page";
+  import { Section } from "#lib/components/page/index.ts";
   import ExposedApisTable from "./ExposedApisTable.svelte";
-  import ApiStateSection from "$lib/components/settings/ApiStateSection.svelte";
-  import KimiEngineSection from "$lib/components/settings/KimiEngineSection.svelte";
-  import GrokEngineSection from "$lib/components/settings/GrokEngineSection.svelte";
-  import ClaudeEngineSection from "$lib/components/settings/ClaudeEngineSection.svelte";
-  import type { ApiKeyEngine } from "$lib/api/types";
+  import ApiStateSection from "#lib/components/settings/ApiStateSection.svelte";
+  import KimiEngineSection from "#lib/components/settings/KimiEngineSection.svelte";
+  import GrokEngineSection from "#lib/components/settings/GrokEngineSection.svelte";
+  import ClaudeEngineSection from "#lib/components/settings/ClaudeEngineSection.svelte";
+  import type { ApiKeyEngine } from "#lib/api/types.ts";
 
   let { onShowKeys }: { onShowKeys?: (vendor: ApiKeyEngine) => void } = $props();
 </script>

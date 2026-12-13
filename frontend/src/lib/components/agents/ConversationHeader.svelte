@@ -1,14 +1,14 @@
 <script lang="ts">
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { goto } from "$app/navigation";
   import ArrowLeftIcon from "@lucide/svelte/icons/arrow-left";
   import EllipsisIcon from "@lucide/svelte/icons/ellipsis";
-  import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
-  import { Button } from "$lib/components/ui/button";
-  import EngineAvatar from "$lib/components/portal/EngineAvatar.svelte";
-  import { engineLabel } from "$lib/constants/engines";
-  import type { AgentSessionRow } from "$lib/api/agentSessions";
-  import type { Presence } from "$lib/portal/types";
+  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import EngineAvatar from "#lib/components/portal/EngineAvatar.svelte";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import type { AgentSessionRow } from "#lib/api/agentSessions.ts";
+  import type { Presence } from "#lib/portal/types.ts";
   import { TONE_CLASS, type Tone } from "./conversation-gate";
 
   /**
@@ -53,7 +53,7 @@
     <DropdownMenu.Content align="end" class="w-52">
       <DropdownMenu.Item onclick={oninfo}>Agent info</DropdownMenu.Item>
       {#if oninspect}<DropdownMenu.Item onclick={() => oninspect(agent.id)}>Connection details</DropdownMenu.Item>{/if}
-      <DropdownMenu.Item onclick={() => void goto(`${base}/hosts/${agent.host_id}`)}>Open host</DropdownMenu.Item>
+      <DropdownMenu.Item onclick={() => void goto(resolve(`hosts/${agent.host_id}`))}>Open host</DropdownMenu.Item>
       {#if onstop}
         <DropdownMenu.Separator />
         <DropdownMenu.Item class="text-destructive" onclick={onstop}>Stop agent…</DropdownMenu.Item>

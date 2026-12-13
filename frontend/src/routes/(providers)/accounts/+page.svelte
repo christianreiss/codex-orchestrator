@@ -3,29 +3,29 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { toast } from "svelte-sonner";
-  import { PageShell, Toolbar, DataTable, StateBlock } from "$lib/components/page";
-  import * as Tabs from "$lib/components/ui/tabs";
-  import * as Table from "$lib/components/ui/table";
-  import { Button } from "$lib/components/ui/button";
-  import { hostsListQuery } from "$lib/api/hosts";
-  import { accountsApi, accountsKeys, accountsQuery, type ProviderAccount } from "$lib/api/accounts";
-  import { authStore } from "$lib/stores/auth";
-  import { ENGINE_META, isEngine, type Engine } from "$lib/constants/engines";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import AccountRow from "$lib/components/accounts/AccountRow.svelte";
-  import AccountSummary from "$lib/components/accounts/AccountSummary.svelte";
-  import AccountDialogs, { type AccountDialog } from "$lib/components/accounts/AccountDialogs.svelte";
-  import AccountPolicy from "$lib/components/accounts/AccountPolicy.svelte";
-  import AccountScopes from "$lib/components/accounts/AccountScopes.svelte";
-  import PacePanel from "$lib/components/accounts/PacePanel.svelte";
-  import QuotaStops from "$lib/components/accounts/QuotaStops.svelte";
+  import { PageShell, Toolbar, DataTable, StateBlock } from "#lib/components/page/index.ts";
+  import * as Tabs from "#lib/components/ui/tabs/index.ts";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { hostsListQuery } from "#lib/api/hosts.ts";
+  import { accountsApi, accountsKeys, accountsQuery, type ProviderAccount } from "#lib/api/accounts.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { ENGINE_META, isEngine, type Engine } from "#lib/constants/engines.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import AccountRow from "#lib/components/accounts/AccountRow.svelte";
+  import AccountSummary from "#lib/components/accounts/AccountSummary.svelte";
+  import AccountDialogs, { type AccountDialog } from "#lib/components/accounts/AccountDialogs.svelte";
+  import AccountPolicy from "#lib/components/accounts/AccountPolicy.svelte";
+  import AccountScopes from "#lib/components/accounts/AccountScopes.svelte";
+  import PacePanel from "#lib/components/accounts/PacePanel.svelte";
+  import QuotaStops from "#lib/components/accounts/QuotaStops.svelte";
   import {
     displayName, enginePools, matchesSearch, needsAttention, poolCoveredIds, signInName, sortAccounts, unprovenMoveMessage, verifyOutcome,
-  } from "$lib/components/accounts/account-state";
-  import { UrlFilters } from "$lib/utils/url-filters.svelte";
-  import { loginKeys, loginsApi } from "$lib/api/logins";
-  import { openAdds, openRenewals, parseLoginParam } from "$lib/components/accounts/login-flow";
-  import { base } from "$app/paths";
+  } from "#lib/components/accounts/account-state.ts";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
+  import { loginKeys, loginsApi } from "#lib/api/logins.ts";
+  import { openAdds, openRenewals, parseLoginParam } from "#lib/components/accounts/login-flow.ts";
+  import { resolve } from "$app/paths";
 
   const query = accountsQuery();
   const qc = useQueryClient();
@@ -158,9 +158,9 @@
       if (target && canManage) dialog = { kind: "renew", account: target };
       else if (!target) toast.info("That account is not listed here any more.");
     }
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     url.searchParams.delete("login");
-    void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+    void goto(url, { replace: true, reset: false });
   });
 </script>
 
@@ -207,13 +207,13 @@
     </Tabs.Root>
   {:else if query.data}
     <StateBlock state="disabled" message="All engines are disabled fleet-wide" description="Enable an engine under Engines to manage its accounts. Stored accounts are kept.">
-      {#snippet action()}<Button variant="outline" href={`${base}/engines`}>Configure engines</Button>{/snippet}
+      {#snippet action()}<Button variant="outline" href={resolve("engines")}>Configure engines</Button>{/snippet}
     </StateBlock>
   {/if}
 
   {#if hidden > 0}
     <p class="text-body-sm text-muted-foreground" role="status">
-      {hidden} stored {hidden === 1 ? "account belongs" : "accounts belong"} to engines switched off fleet-wide and {hidden === 1 ? "is" : "are"} hidden. {hidden === 1 ? "It returns" : "They return"} when the engine is switched back on under <a class="text-primary underline-offset-2 hover:underline" href={`${base}/engines`}>Engines</a>.
+      {hidden} stored {hidden === 1 ? "account belongs" : "accounts belong"} to engines switched off fleet-wide and {hidden === 1 ? "is" : "are"} hidden. {hidden === 1 ? "It returns" : "They return"} when the engine is switched back on under <a class="text-primary underline-offset-2 hover:underline" href={resolve("engines")}>Engines</a>.
     </p>
   {/if}
 </PageShell>

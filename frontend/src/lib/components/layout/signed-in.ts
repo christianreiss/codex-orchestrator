@@ -4,6 +4,6 @@
  * download the shell, Chatty, the command palette or the search modal.
  */
 export { default as AppShell } from "./AppShell.svelte";
-export { default as CommandPalette } from "$lib/components/command-palette/CommandPalette.svelte";
-export { default as SearchModal } from "$lib/components/search-modal/SearchModal.svelte";
-export { default as InsecureApprovalsAutoPopup } from "$lib/components/hosts/InsecureApprovalsAutoPopup.svelte";
+export { default as CommandPalette } from "#lib/components/command-palette/CommandPalette.svelte";
+export { default as SearchModal } from "#lib/components/search-modal/SearchModal.svelte";
+export { default as InsecureApprovalsAutoPopup } from "#lib/components/hosts/InsecureApprovalsAutoPopup.svelte";

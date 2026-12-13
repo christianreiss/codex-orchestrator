@@ -5,15 +5,15 @@
    * block. Shares its host/engine choice and render query with the live preview.
    */
   import Eye from "@lucide/svelte/icons/eye";
-  import { formatBytes } from "$lib/utils/format";
-  import { engineLabel } from "$lib/constants/engines";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { Label } from "$lib/components/ui/label";
-  import * as Select from "$lib/components/ui/select";
-  import RenderedMarkdown from "$lib/components/authoring/RenderedMarkdown.svelte";
+  import { formatBytes } from "#lib/utils/format.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import * as Select from "#lib/components/ui/select/index.ts";
+  import RenderedMarkdown from "#lib/components/authoring/RenderedMarkdown.svelte";
   import type { RulesPreviewState } from "./rules-preview.svelte";
 
   let { preview }: { preview: RulesPreviewState } = $props();

@@ -1,10 +1,10 @@
 <script lang="ts">
   import Plus from '@lucide/svelte/icons/plus';
-  import * as Popover from '$lib/components/ui/popover';
+  import * as Popover from '#lib/components/ui/popover/index.ts';
   import { onDestroy } from 'svelte';
-  import { api } from '$lib/api/client';
-  import { Button, buttonVariants } from '$lib/components/ui/button';
-  import { attachmentBase, uploadChatFile, type UploadItem } from '$lib/portal/chat-files';
+  import { api } from '#lib/api/client.ts';
+  import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
+  import { attachmentBase, uploadChatFile, type UploadItem } from '#lib/portal/chat-files.ts';
   let { session, items, onitems, disabled = false }: {session: string; items: UploadItem[]; onitems: (session: string, items: UploadItem[]) => void; disabled?: boolean} = $props();
   let open = $state(false);
   let error = $state('');

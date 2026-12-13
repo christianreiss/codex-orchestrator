@@ -15,16 +15,16 @@
     mattPocockSkillsKeys,
     type SkillSourceState,
     type SkillSourceUpdate,
-  } from "$lib/api/skillSources";
-  import { authStore } from "$lib/stores/auth";
-  import { relativeTime } from "$lib/utils/format";
-  import * as Alert from "$lib/components/ui/alert";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import { StateBlock } from "$lib/components/page";
-  import { Label } from "$lib/components/ui/label";
-  import { Switch } from "$lib/components/ui/switch";
-  import * as Sheet from "$lib/components/ui/sheet";
+  } from "#lib/api/skillSources.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { relativeTime } from "#lib/utils/format.ts";
+  import * as Alert from "#lib/components/ui/alert/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { StateBlock } from "#lib/components/page/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
 
   let { open = $bindable() }: { open: boolean } = $props();
 

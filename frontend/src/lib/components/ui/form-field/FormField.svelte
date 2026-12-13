@@ -6,8 +6,8 @@
 <script lang="ts">
   import type { HTMLAttributes } from "svelte/elements";
   import type { Snippet } from "svelte";
-  import { Label } from "$lib/components/ui/label";
-  import { cn } from "$lib/utils/cn";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = Omit<HTMLAttributes<HTMLDivElement>, "children"> & {
     id: string;

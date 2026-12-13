@@ -2,14 +2,14 @@
   /**
    * Dialog chrome around the shared seeding panel.
    *
-   * The form itself lives in `$lib/components/setup/SeedAuthPanel.svelte` so
+   * The form itself lives in `#lib/components/setup/SeedAuthPanel.svelte` so
    * this dialog and the first-run wizard cannot drift — between them they are
    * the only canonical-auth UI in the product.
    */
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { Button } from "$lib/components/ui/button";
-  import SeedAuthPanel from "$lib/components/setup/SeedAuthPanel.svelte";
-  import type { AuthEngine } from "$lib/api/auth";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import SeedAuthPanel from "#lib/components/setup/SeedAuthPanel.svelte";
+  import type { AuthEngine } from "#lib/api/auth.ts";
 
   type Props = {
     open: boolean;

@@ -5,17 +5,17 @@
    * (list by default). The inspector and the edit/append dialogs are shared
    * with the rest of the memory tooling.
    */
-  import HiddenEngineNote from "$lib/components/engines/HiddenEngineNote.svelte";
+  import HiddenEngineNote from "#lib/components/engines/HiddenEngineNote.svelte";
   import Network from "@lucide/svelte/icons/network";
   import List from "@lucide/svelte/icons/list";
   import Plus from "@lucide/svelte/icons/plus";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import { Toolbar } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import MemoryAppendDialog from "$lib/components/memories/MemoryAppendDialog.svelte";
-  import MemoryEditorDialog from "$lib/components/memories/MemoryEditorDialog.svelte";
-  import MemoryInspector from "$lib/components/memories/MemoryInspector.svelte";
+  import { Toolbar } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import MemoryAppendDialog from "#lib/components/memories/MemoryAppendDialog.svelte";
+  import MemoryEditorDialog from "#lib/components/memories/MemoryEditorDialog.svelte";
+  import MemoryInspector from "#lib/components/memories/MemoryInspector.svelte";
   import MemoryFilters from "./MemoryFilters.svelte";
   import MemoryMap from "./MemoryMap.svelte";
   import MemoryPager from "./MemoryPager.svelte";

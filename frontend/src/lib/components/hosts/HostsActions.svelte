@@ -5,8 +5,8 @@
   import Rocket from "@lucide/svelte/icons/rocket";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
-  import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
-  import { Button } from "$lib/components/ui/button";
+  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
 
   type Props = { onAdd: () => void; onQuickVm: () => void; onReviewAccess: () => void };
   let { onAdd, onQuickVm, onReviewAccess }: Props = $props();

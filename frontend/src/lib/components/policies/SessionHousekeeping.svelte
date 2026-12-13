@@ -1,21 +1,21 @@
 <script lang="ts">
   import type { Engine } from "../../constants/engines";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { formatDateTime } from "$lib/utils/format";
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { formatDateTime } from "#lib/utils/format.ts";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
   import { untrack } from "svelte";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import { base } from "$app/paths";
-  import { api } from "$lib/api/client";
-  import { hostOverridesQuery } from "$lib/api/settings";
-  import { authStore } from "$lib/stores/auth";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Switch } from "$lib/components/ui/switch";
+  import { resolve } from "$app/paths";
+  import { api } from "#lib/api/client.ts";
+  import { hostOverridesQuery } from "#lib/api/settings.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
   import PolicyRow from "./PolicyRow.svelte";
-  import { ENGINE_META } from "$lib/constants/engines";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
+  import { ENGINE_META } from "#lib/constants/engines.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   type Policy = { enabled: boolean; retention_days: number; max_bytes: number; min_age_days: number };
   type Effective = Policy & { source: "fleet" | "host"; override: Policy | null; fleet: Policy };
   type Stalled = { host_id: number; fqdn: string; engine: Engine; reason: string | null; skipped_since: string };
@@ -114,7 +114,7 @@
         <ul class="divide-y rounded-md border text-body-sm" aria-label="Hosts without a completed cleanup">
           {#each query.data.stalled as row (`${row.host_id}:${row.engine}`)}
             <li class="px-3 py-2">
-              <a class="font-medium underline-offset-4 hover:underline focus-visible:underline" href={`${base}/hosts/${row.host_id}?tab=operations`}>{row.fqdn}</a>, {ENGINE_META[row.engine].label}
+              <a class="font-medium underline-offset-4 hover:underline focus-visible:underline" href={resolve(`hosts/${row.host_id}?tab=operations`)}>{row.fqdn}</a>, {ENGINE_META[row.engine].label}
               <span class="block text-muted-foreground">Since {formatDateTime(row.skipped_since)}: {WAITS_FOR[row.reason ?? ""] ?? "the run failed"}. <code class="font-mono">cxx housekeeping status</code> on the host names the cause.</span>
             </li>
           {/each}

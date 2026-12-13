@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { UrlFilters } from "$lib/utils/url-filters.svelte";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
   /**
    * People (admin users): one compact table, email under the name, a quick
    * active switch and a row menu. The destructive "wipe all" lives in
@@ -12,26 +12,26 @@
   import Plus from "@lucide/svelte/icons/plus";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Trash2 from "@lucide/svelte/icons/trash-2";
-  import { Button } from "$lib/components/ui/button";
-  import { Switch } from "$lib/components/ui/switch";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import * as Table from "$lib/components/ui/table";
-  import { Alert, AlertDescription } from "$lib/components/ui/alert";
-  import { Section, Toolbar, DataTable } from "$lib/components/page";
-  import SortableHead from "$lib/components/data-table/SortableHead.svelte";
-  import RowActions from "$lib/components/data-table/RowActions.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import { Alert, AlertDescription } from "#lib/components/ui/alert/index.ts";
+  import { Section, Toolbar, DataTable } from "#lib/components/page/index.ts";
+  import SortableHead from "#lib/components/data-table/SortableHead.svelte";
+  import RowActions from "#lib/components/data-table/RowActions.svelte";
   import RoleBadge from "./RoleBadge.svelte";
   import UserFormDialog from "./UserFormDialog.svelte";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
   import {
     createUsersQuery,
     createUserCreateMutation,
     createUserUpdateMutation,
     createUserDeleteMutation,
-  } from "$lib/api/users";
-  import { USER_ROLES, type AdminUser, type AdminUserPayload } from "$lib/api/types";
-  import { authStore } from "$lib/stores/auth";
-  import { loadFailure } from "$lib/api/access-denied";
+  } from "#lib/api/users.ts";
+  import { USER_ROLES, type AdminUser, type AdminUserPayload } from "#lib/api/types.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { loadFailure } from "#lib/api/access-denied.ts";
 
   type SortKey = "person" | "role" | "status" | "last_login";
 
@@ -101,9 +101,9 @@
 
   function clearUserParam(): void {
     if (!page.url.searchParams.has("user")) return;
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     url.searchParams.delete("user");
-    void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+    void goto(url, { replace: true, reset: false });
   }
 
   // `?user=ID` deep link (used by notifications and the command palette).

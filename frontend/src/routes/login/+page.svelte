@@ -1,19 +1,19 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
   // Not from the page barrel, which would add every page component to the sign-in download.
-  import AuthShell from "$lib/components/page/AuthShell.svelte";
-  import { FormField } from "$lib/components/ui/form-field";
-  import { Alert, AlertDescription } from "$lib/components/ui/alert";
+  import AuthShell from "#lib/components/page/AuthShell.svelte";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { Alert, AlertDescription } from "#lib/components/ui/alert/index.ts";
   import Fingerprint from "@lucide/svelte/icons/fingerprint";
-  import { api, ApiError } from "$lib/api/client";
-  import { authenticatePasskey, type PublicKeyAuthenticationOptionsJSON } from "$lib/components/account/webauthn";
-  import { authActions, authStore } from "$lib/stores/auth";
-  import { requestPasswordReset } from "$lib/api/account";
+  import { api, ApiError } from "#lib/api/client.ts";
+  import { authenticatePasskey, type PublicKeyAuthenticationOptionsJSON } from "#lib/components/account/webauthn.ts";
+  import { authActions, authStore } from "#lib/stores/auth.ts";
+  import { requestPasswordReset } from "#lib/api/account.ts";
 
   let username = $state("");
   let password = $state("");
@@ -36,8 +36,8 @@
    */
   function landing(): string {
     const next = page.url.searchParams.get("next");
-    if (next && /^\/(?!\/)/.test(next) && !next.includes("\\")) return `${base}${next}`;
-    return `${base}/dashboard`;
+    if (next && /^\/(?!\/)/.test(next) && !next.includes("\\")) return resolve(next.slice(1));
+    return resolve("dashboard");
   }
 
   onMount(() => {
@@ -46,7 +46,7 @@
     const unsub = authStore.subscribe((s) => {
       signedIn = s.authenticated && !s.loading;
       if (s.authenticated && !s.loading) {
-        void goto(landing(), { replaceState: true });
+        void goto(landing(), { replace: true });
       }
     });
     passkeySupported = typeof PublicKeyCredential !== "undefined";
@@ -98,7 +98,7 @@
     submitting = true;
     try {
       await authActions.login({ username: username.trim(), password, method: "password" });
-      void goto(landing(), { replaceState: true });
+      void goto(landing(), { replace: true });
     } catch (err) {
       error = err instanceof ApiError ? err.message : "Sign-in failed.";
     } finally {
@@ -125,7 +125,7 @@
         trimmedUsername ? { response, username: trimmedUsername } : { response },
       );
       await authActions.refresh();
-      void goto(landing(), { replaceState: true });
+      void goto(landing(), { replace: true });
     } catch (err) {
       if (auto) {
         phase = "username";

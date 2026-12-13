@@ -1,16 +1,16 @@
 <script lang="ts">
-  import { formatDateTime } from "$lib/utils/format";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
-  import { authStore } from '$lib/stores/auth';
+  import { formatDateTime } from "#lib/utils/format.ts";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
+  import { authStore } from '#lib/stores/auth.ts';
   import { useQueryClient } from '@tanstack/svelte-query';
-  import { hostDaemonQuery, configureDaemon, daemonDefaults } from '$lib/api/hostDaemons';
-  import { createEnableInsecureMutation } from '$lib/api/insecure';
+  import { hostDaemonQuery, configureDaemon, daemonDefaults } from '#lib/api/hostDaemons.ts';
+  import { createEnableInsecureMutation } from '#lib/api/insecure.ts';
   import DaemonIndicator from './DaemonIndicator.svelte';
-  import { base } from '$app/paths';
-  import { Button } from '$lib/components/ui/button';
-  import { Input } from '$lib/components/ui/input';
-  import { Label } from '$lib/components/ui/label';
-  import { Switch } from '$lib/components/ui/switch';
+  import { resolve } from '$app/paths';
+  import { Button } from '#lib/components/ui/button/index.ts';
+  import { Input } from '#lib/components/ui/input/index.ts';
+  import { Label } from '#lib/components/ui/label/index.ts';
+  import { Switch } from '#lib/components/ui/switch/index.ts';
   let { id }: { id: string | number } = $props();
   // The host page keys this component by host id, retaining it across tab changes.
   // svelte-ignore state_referenced_locally
@@ -76,7 +76,7 @@
     </fieldset>
     <div class="flex flex-wrap items-center gap-2">
       <Button type="submit" size="sm" disabled={!$authStore.can('agent_messaging.manage') || !dirty || save.isPending || query.isPending || !!query.error}>{save.isPending ? 'Saving…' : 'Save settings'}</Button>
-      <Button variant="outline" size="sm" href={`${base}/agents?host=${id}`}>Start agent on this host</Button>
+      <Button variant="outline" size="sm" href={resolve(`agents?host=${id}`)}>Start agent on this host</Button>
       {#if save.isSuccess && !dirty}<span role="status" class="text-body-sm text-muted-foreground">Settings saved.</span>{/if}
     </div>
     {#if save.error}<p role="alert" class="text-body text-destructive">{save.error.message}</p>{/if}

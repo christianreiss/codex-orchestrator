@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
-  import * as Tooltip from "$lib/components/ui/tooltip";
-  import { Button } from "$lib/components/ui/button";
+  import * as Tooltip from "#lib/components/ui/tooltip/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Inbox from "@lucide/svelte/icons/inbox";
   import Search from "@lucide/svelte/icons/search";
@@ -10,17 +10,18 @@
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import WifiOff from "@lucide/svelte/icons/wifi-off";
   import { page } from "$app/state";
-  import { base } from "$app/paths";
-  import { getBreadcrumbs } from "$lib/nav";
-  import { pageLabel } from "$lib/stores/page-label";
-  import { commandPalette } from "$lib/stores/command-palette";
-  import { insecureSummaryQuery } from "$lib/api/insecure";
-  import { isInsecureWindowActive } from "$lib/api/hosts";
-  import { wsStatus } from "$lib/stores/ws-status";
-  import { feedbackApi, feedbackKeys } from "$lib/api/feedback";
-  import { authStore } from "$lib/stores/auth";
-  import { cn } from "$lib/utils/cn";
-  import InsecureCountdown from "$lib/components/hosts/InsecureCountdown.svelte";
+  import { resolve } from "$app/paths";
+  import { base } from "#lib/utils/base-path.ts";
+  import { getBreadcrumbs } from "#lib/nav.ts";
+  import { pageLabel } from "#lib/stores/page-label.ts";
+  import { commandPalette } from "#lib/stores/command-palette.ts";
+  import { insecureSummaryQuery } from "#lib/api/insecure.ts";
+  import { isInsecureWindowActive } from "#lib/api/hosts.ts";
+  import { wsStatus } from "#lib/stores/ws-status.ts";
+  import { feedbackApi, feedbackKeys } from "#lib/api/feedback.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import InsecureCountdown from "#lib/components/hosts/InsecureCountdown.svelte";
   import type { AppearanceControl } from "./appearance.svelte";
 
   let { appearance }: { appearance: AppearanceControl } = $props();
@@ -104,7 +105,7 @@
         {/if}
         <li class="inline break-words">
           {#if crumb.route}
-            <a href={`${base}${crumb.route}`} class="rounded-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">{crumb.label}</a>
+            <a href={resolve(crumb.route.slice(1))} class="rounded-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">{crumb.label}</a>
           {:else}
             <span class="font-semibold text-foreground" aria-current="page" title={crumb.label}>{crumb.label}</span>
           {/if}
@@ -129,17 +130,17 @@
       </Tooltip.Provider>
     {/if}
     {#if fleetWindowUntil}
-      <a href={`${base}/hosts?insecure=1`} class={cn(chip, tones.danger)}>
+      <a href={resolve("hosts?insecure=1")} class={cn(chip, tones.danger)}>
         <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="max-sm:sr-only">Fleet open</span><span class="sm:hidden" aria-hidden="true">Open</span><span class="sr-only">(temporary access)</span><InsecureCountdown until={fleetWindowUntil} class="hidden border-0 bg-transparent p-0 font-sans tabular-nums text-current sm:inline" />
       </a>
     {:else if activeWindows > 0}
-      <a href={`${base}/hosts?insecure=1`} class={cn(chip, tones.warning)} aria-label={`${activeWindows} access ${activeWindows === 1 ? "window" : "windows"} open (temporary access)`}>
+      <a href={resolve("hosts?insecure=1")} class={cn(chip, tones.warning)} aria-label={`${activeWindows} access ${activeWindows === 1 ? "window" : "windows"} open (temporary access)`}>
         <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="tabular-nums">{activeWindows}</span> <span class="hidden sm:inline">access {activeWindows === 1 ? "window" : "windows"}</span>
       </a>
     {/if}
     {#if openReports > 0}
       <a
-        href={`${base}/reports`}
+        href={resolve("reports")}
         class={cn(chip, tones.info)}
         aria-label={`${openReports} open ${openReports === 1 ? "report" : "reports"} nobody has claimed`}
         title={`${openReports} open ${openReports === 1 ? "report" : "reports"} nobody has claimed`}

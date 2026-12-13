@@ -1,16 +1,16 @@
 <script lang="ts">
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { Input } from "$lib/components/ui/input";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { engineLabel } from "$lib/constants/engines";
-  import { Button } from "$lib/components/ui/button";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
-  import { Checkbox } from "$lib/components/ui/checkbox";
-  import { api } from "$lib/api/client";
-  import { roomKeys, roomRoot } from "$lib/api/roomChats";
-  import type { AgentAddress } from "$lib/api/agentMessaging";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
+  import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
+  import { api } from "#lib/api/client.ts";
+  import { roomKeys, roomRoot } from "#lib/api/roomChats.ts";
+  import type { AgentAddress } from "#lib/api/agentMessaging.ts";
   let {
     open = $bindable(false),
     oncreated,

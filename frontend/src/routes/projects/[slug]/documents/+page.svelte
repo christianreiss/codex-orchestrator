@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { UrlFilters } from "$lib/utils/url-filters.svelte";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
   import type { Snapshot } from "./$types";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
@@ -9,21 +9,21 @@
   import StickyNote from "@lucide/svelte/icons/sticky-note";
   import Plus from "@lucide/svelte/icons/plus";
   import Trash2 from "@lucide/svelte/icons/trash-2";
-  import { DataTable, ListDetail, Toolbar } from "$lib/components/page";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
-  import * as Table from "$lib/components/ui/table";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import SegmentedControl from "$lib/components/page/SegmentedControl.svelte";
-  import RowActions from "$lib/components/data-table/RowActions.svelte";
-  import FileEditor from "$lib/components/projects/FileEditor.svelte";
-  import NoteEditor from "$lib/components/projects/NoteEditor.svelte";
-  import { KIND_OPTIONS, documentRows, parseKind, type DocRow, type KindFilter } from "$lib/components/projects/documents-model";
-  import { ApiError } from "$lib/api/client";
-  import { deleteFile, deleteNote, fetchFiles, fetchNotes, projectKeys } from "$lib/api/projects";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import { formatBytes } from "$lib/utils/format";
+  import { DataTable, ListDetail, Toolbar } from "#lib/components/page/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import SegmentedControl from "#lib/components/page/SegmentedControl.svelte";
+  import RowActions from "#lib/components/data-table/RowActions.svelte";
+  import FileEditor from "#lib/components/projects/FileEditor.svelte";
+  import NoteEditor from "#lib/components/projects/NoteEditor.svelte";
+  import { KIND_OPTIONS, documentRows, parseKind, type DocRow, type KindFilter } from "#lib/components/projects/documents-model.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { deleteFile, deleteNote, fetchFiles, fetchNotes, projectKeys } from "#lib/api/projects.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import { formatBytes } from "#lib/utils/format.ts";
 
   const qc = useQueryClient();
   const slug = $derived(page.params.slug ?? "");
@@ -33,10 +33,10 @@
   const filterState = new UrlFilters({ q: "" });
   const search = $derived(filterState.values.q);
   $effect(() => {
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     if (kind === "all") url.searchParams.delete("kind");
     else url.searchParams.set("kind", kind);
-    if (url.search !== page.url.search) void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+    if (url.search !== page.url.search) void goto(url, { replace: true, reset: false });
   });
 
   const notesQuery = createQuery(

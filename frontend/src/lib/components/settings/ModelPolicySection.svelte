@@ -1,11 +1,11 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { toast } from 'svelte-sonner';
-  import type { Engine } from '$lib/constants/engines';
-  import { modelPolicyQuery, modelPolicyMutation } from '$lib/api/model-policy';
-  import { authStore } from '$lib/stores/auth';
-  import { Switch } from '$lib/components/ui/switch';
-  import { Label } from '$lib/components/ui/label';
+  import type { Engine } from '#lib/constants/engines.ts';
+  import { modelPolicyQuery, modelPolicyMutation } from '#lib/api/model-policy.ts';
+  import { authStore } from '#lib/stores/auth.ts';
+  import { Switch } from '#lib/components/ui/switch/index.ts';
+  import { Label } from '#lib/components/ui/label/index.ts';
   let { engine }: { engine: Engine } = $props();
   const stableEngine = untrack(() => engine);
   const query = modelPolicyQuery(stableEngine);

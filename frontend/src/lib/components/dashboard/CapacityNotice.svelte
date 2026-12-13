@@ -5,9 +5,9 @@
    * the setup status OnboardingNotice already loads.
    */
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
-  import { base } from "$app/paths";
-  import { Button } from "$lib/components/ui/button";
-  import { setupStatusQuery } from "$lib/api/setup";
+  import { resolve } from "$app/paths";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { setupStatusQuery } from "#lib/api/setup.ts";
 
   const setup = setupStatusQuery();
   const capacity = $derived(setup.data?.checks?.find((check) => check.id === "capacity" && !check.ok) ?? null);
@@ -21,6 +21,6 @@
       <h2 id="capacity-title" class="text-h2">The server is running out of room for records</h2>
       <p class="text-body-sm text-warning-muted-foreground">{capacity.detail}.{#if cleanupOff}{" "}Automatic cleanup of server history is off.{/if}</p>
     </div>
-    <Button variant="outline" size="sm" href={`${base}/settings?group=retention`}>{cleanupOff ? "Turn on cleanup" : "Review retention"}</Button>
+    <Button variant="outline" size="sm" href={resolve("settings?group=retention")}>{cleanupOff ? "Turn on cleanup" : "Review retention"}</Button>
   </section>
 {/if}

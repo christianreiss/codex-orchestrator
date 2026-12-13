@@ -2,9 +2,9 @@
  * Text helpers of the Agents list rows. Display only: what a row says is
  * decided by the inbox model (agents/inbox.ts) and the shared vocabulary.
  */
-import type { AgentSessionRow } from "$lib/api/agentSessions";
-import type { ChatRoom } from "$lib/api/roomChats";
-import { isLiveRoomStatus, roomCountsText } from "$lib/agents/room-delivery";
+import type { AgentSessionRow } from "#lib/api/agentSessions.ts";
+import type { ChatRoom } from "#lib/api/roomChats.ts";
+import { isLiveRoomStatus, roomCountsText } from "#lib/agents/room-delivery.ts";
 
 /** The list filter: Current (online now) or Recent (URL `list=recent`). */
 export type ListFilter = "current" | "recent";

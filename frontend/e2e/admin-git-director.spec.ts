@@ -42,6 +42,8 @@ test('Merge requests first, linked views, search, details and operator decisions
  await page.keyboard.press('Escape');
  await search.fill('');
  await page.getByRole('button',{name:'Merge requests',exact:true}).click();
+ // SvelteKit 3 writes the address a few milliseconds after the click; reload what it wrote.
+ await expect(page).toHaveURL(/view=merges/);
  await page.reload();
  await expect(page.getByRole('button',{name:'Merge requests',exact:true})).toHaveAttribute('aria-pressed','true');
  await expect(page.getByRole('button',{name:'Force allow',exact:true})).toHaveCount(0);

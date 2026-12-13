@@ -7,13 +7,13 @@
  */
 import { fromStore } from "svelte/store";
 import { useQueryClient } from "@tanstack/svelte-query";
-import { agentSessionKeys, agentSessionsQuery, type AgentSessionRow } from "$lib/api/agentSessions";
-import { hostDaemonsQuery } from "$lib/api/hostDaemons";
-import { authStore } from "$lib/stores/auth";
-import { clientClock } from "$lib/agents/directory";
-import { watchClientEvents, type ClientFeedState } from "$lib/portal/client-events";
-import { joinDaemon, remoteForAgent, rowForRemote, type DaemonLink } from "$lib/agents/daemon";
-import { baseline, markSeen, readSeen, seenKey, unreadAgents, writeSeen, type SeenMap } from "$lib/agents/unread";
+import { agentSessionKeys, agentSessionsQuery, type AgentSessionRow } from "#lib/api/agentSessions.ts";
+import { hostDaemonsQuery } from "#lib/api/hostDaemons.ts";
+import { authStore } from "#lib/stores/auth.ts";
+import { clientClock } from "#lib/agents/directory.ts";
+import { watchClientEvents, type ClientFeedState } from "#lib/portal/client-events.ts";
+import { joinDaemon, remoteForAgent, rowForRemote, type DaemonLink } from "#lib/agents/daemon.ts";
+import { baseline, markSeen, readSeen, seenKey, unreadAgents, writeSeen, type SeenMap } from "#lib/agents/unread.ts";
 import { createConversationState } from "./conversation-state.svelte";
 import { conversationGate } from "./conversation-gate";
 import { agentName } from "./session-text";

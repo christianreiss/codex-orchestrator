@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { afterEach, describe, it } from "node:test";
 
-import type { PasskeyRegistrationOptionsJSON } from "$lib/api/types";
+import type { PasskeyRegistrationOptionsJSON } from "#lib/api/types.ts";
 import type { PublicKeyAuthenticationOptionsJSON } from "./webauthn";
 
 // The hand-rolled fallback only runs when `@simplewebauthn/browser` cannot be

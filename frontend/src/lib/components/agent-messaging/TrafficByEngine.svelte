@@ -1,8 +1,8 @@
 <script lang="ts">
   /** Recorded delivery counts per engine pair (the former "direction matrix"), collapsed by default. */
-  import type { AgentMessagingState } from "$lib/api/agentMessaging";
-  import { engineLabel, isEngine } from "$lib/constants/engines";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
+  import type { AgentMessagingState } from "#lib/api/agentMessaging.ts";
+  import { engineLabel, isEngine } from "#lib/constants/engines.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
 
   let { traffic }: { traffic: AgentMessagingState | undefined } = $props();
   const fleet = useFleetEngines();

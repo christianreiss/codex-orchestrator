@@ -1,7 +1,7 @@
 import type { Engine } from "../constants/engines";
 export type { Engine };
 import { api } from './client';
-import type { ChattyActionElement } from '$lib/components/chatty/actions';
+import type { ChattyActionElement } from '#lib/components/chatty/actions.ts';
 export interface Selection { engine: Engine | null; model: string | null }
 export interface ChattyStatus {
   visible: boolean; ready: boolean; enabled: boolean; knowledge_version: string;

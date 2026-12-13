@@ -1,6 +1,6 @@
 <script lang="ts">
   /** A single-line row of key numbers. Replaces rows of stat cards. */
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   export type Stat = {
     label: string;

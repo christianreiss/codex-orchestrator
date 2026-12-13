@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button } from "$lib/components/ui/button";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import { displayValue, factLabel } from "./helpers";
   import WorkflowValue from "./WorkflowValue.svelte";
   let { values, label = "Result facts", groupTitle }: { values: Record<string, unknown>; label?: string; groupTitle?: string } = $props();

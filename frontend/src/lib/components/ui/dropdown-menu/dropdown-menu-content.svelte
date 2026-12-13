@@ -1,6 +1,6 @@
 <script lang="ts">
   import { DropdownMenu as DropdownMenuPrimitive } from "bits-ui";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = DropdownMenuPrimitive.ContentProps & { sideOffset?: number };
   let { class: className, sideOffset = 4, ref = $bindable(null), ...rest }: Props = $props();

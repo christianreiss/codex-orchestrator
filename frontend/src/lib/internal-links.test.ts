@@ -56,9 +56,8 @@ describe("internal links", () => {
   }
 
   const LINK_PATTERNS = [
-    /href=\{`\$\{base\}([^`]*)`/g, // href={`${base}/hosts`}
-    /href="\{base\}([^"]*)"/g, // href="{base}/hosts"
-    /goto\(`\$\{base\}([^`]*)`/g, // goto(`${base}/hosts`, { … })
+    /\bresolve\("([^"]*)"\)/g, // href={resolve("hosts")}, goto(resolve("hosts"), { … })
+    /\bresolve\(`([^`]*)`\)/g, // href={resolve(`hosts/${id}`)}
   ];
 
   const links: { file: string; target: string; path: string }[] = [];
@@ -70,11 +69,12 @@ describe("internal links", () => {
     const source = readFileSync(file, "utf8");
     for (const pattern of LINK_PATTERNS) {
       for (const match of source.matchAll(pattern)) {
-        const target = match[1];
-        // `${base}${item.href}` forwards a registry entry rather than a path:
+        // `resolve()` takes the path without its leading slash.
+        const target = `/${match[1]}`;
+        // `resolve(item.route.slice(1))` forwards a registry entry rather than a path:
         // NAV's are resolved by `nav.test.ts`, and a layout's own tab list
         // carries no path text here. Only a literal path says anything.
-        if (!target.startsWith("/")) continue;
+        if (target.startsWith("/${")) continue;
         links.push({
           file: relative(srcDir, file),
           target,

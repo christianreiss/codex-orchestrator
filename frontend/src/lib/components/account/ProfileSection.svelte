@@ -1,6 +1,6 @@
 <script lang="ts">
   /** Who is signed in. Read-only: the API offers no self-service profile edit. */
-  import { authStore } from "$lib/stores/auth";
+  import { authStore } from "#lib/stores/auth.ts";
 
   const user = $derived($authStore.user);
   const roles = $derived($authStore.roles);

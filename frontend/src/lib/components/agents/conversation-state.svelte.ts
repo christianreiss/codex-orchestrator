@@ -8,11 +8,11 @@
  * target row, so a caller can answer a row that is not the open conversation.
  */
 import { toast } from "svelte-sonner";
-import { sendMutation, type AgentSessionRow } from "$lib/api/agentSessions";
-import { approvePlanMutation, daemonResumeMutation } from "$lib/api/hostDaemons";
-import type { DaemonLink } from "$lib/agents/daemon";
-import { sendability } from "$lib/agents/liveness";
-import type { UploadItem } from "$lib/portal/chat-files";
+import { sendMutation, type AgentSessionRow } from "#lib/api/agentSessions.ts";
+import { approvePlanMutation, daemonResumeMutation } from "#lib/api/hostDaemons.ts";
+import type { DaemonLink } from "#lib/agents/daemon.ts";
+import { sendability } from "#lib/agents/liveness.ts";
+import type { UploadItem } from "#lib/portal/chat-files.ts";
 import { refusal, refusedOnArrival } from "./conversation-gate";
 import { agentName } from "./session-text";
 

@@ -1,16 +1,16 @@
 <script lang="ts">
   import { onMount, onDestroy, untrack } from "svelte";
-  import { browser } from "$app/environment";
+  import { browser } from "$app/env";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import type { Readable } from "svelte/store";
-  import type { WsEvent } from "$lib/ws/client";
-  import { insecureApprovalsQuery } from "$lib/api/insecure";
-  import { ghostCount, resolutions } from "$lib/stores/insecure-resolutions";
+  import type { WsEvent } from "#lib/ws/client.ts";
+  import { insecureApprovalsQuery } from "#lib/api/insecure.ts";
+  import { ghostCount, resolutions } from "#lib/stores/insecure-resolutions.ts";
   import InsecureApprovalsDialog, {
     type InsecureDialogMode,
   } from "./InsecureApprovalsDialog.svelte";
-  import type { InsecureApprovalRequest } from "$lib/api/types";
+  import type { InsecureApprovalRequest } from "#lib/api/types.ts";
 
   /**
    * Global owner of the InsecureApprovalsDialog state.
@@ -159,9 +159,9 @@
     if (page.url.searchParams.get("insecure") !== "1") return;
     untrack(() => {
       openManage();
-      const url = new URL(page.url);
+      const url = new URL(page.url.href);
       url.searchParams.delete("insecure");
-      void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+      void goto(url, { replace: true, reset: false });
     });
   });
 

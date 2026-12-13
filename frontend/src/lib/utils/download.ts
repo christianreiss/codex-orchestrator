@@ -1,4 +1,4 @@
-import { ApiError } from "$lib/api/client";
+import { ApiError } from "#lib/api/client.ts";
 
 /**
  * Save a backend response to the viewer's disk.

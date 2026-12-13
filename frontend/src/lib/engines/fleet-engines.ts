@@ -16,7 +16,7 @@
  * current across tabs. Host counts and actors live on `engineStateQuery`.
  */
 import { toStore, type Readable } from "svelte/store";
-import { engineActiveQuery } from "$lib/api/settings";
+import { engineActiveQuery } from "#lib/api/settings.ts";
 import { fleetEngineView, type FleetEngineView } from "./fleet-state";
 
 export { FLEET_DISABLED_TAG, fleetDisabledTitle, type FleetEngineView } from "./fleet-state";

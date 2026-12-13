@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { engineLabel } from "$lib/constants/engines";
+  import { engineLabel } from "#lib/constants/engines.ts";
   /**
    * Provider auth for whichever engines the previous step selected.
    *
@@ -11,11 +11,11 @@
    * `submit()`, which uploads whatever has been pasted and holds position on a
    * failure so the operator sees it.
    */
-  import { Alert, AlertDescription, AlertTitle } from "$lib/components/ui/alert";
-  import { Badge } from "$lib/components/ui/badge";
+  import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
   import SeedAuthPanel from "./SeedAuthPanel.svelte";
-  import type { AuthEngine } from "$lib/api/auth";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
+  import type { AuthEngine } from "#lib/api/auth.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
 
   type Props = {
     engines: AuthEngine[];

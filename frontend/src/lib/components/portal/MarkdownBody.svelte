@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { renderMarkdown } from "$lib/portal/markdown";
-  import { attachCopyButtons } from "$lib/portal/browser";
+  import { renderMarkdown } from "#lib/portal/markdown.ts";
+  import { attachCopyButtons } from "#lib/portal/browser.ts";
 
   let { text }: { text: string } = $props();
 

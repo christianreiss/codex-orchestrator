@@ -1,21 +1,21 @@
 <script lang="ts">
-  import * as Dialog from "$lib/components/ui/dialog";
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
-  import * as Select from "$lib/components/ui/select";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { FormField } from "$lib/components/ui/form-field";
-  import { Switch } from "$lib/components/ui/switch";
-  import { cn } from "$lib/utils/cn";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
+  import * as Select from "#lib/components/ui/select/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import { cn } from "#lib/utils/cn.ts";
   import { z } from "zod";
   import {
     createUserSchema,
     editUserSchema,
     ROLE_OPTIONS,
   } from "./userSchema";
-  import { PASSWORD_POLICY_TEXT } from "$lib/constants/password";
-  import { USER_ROLES, type AdminUser, type AdminUserPayload, type UserRole } from "$lib/api/types";
+  import { PASSWORD_POLICY_TEXT } from "#lib/constants/password.ts";
+  import { USER_ROLES, type AdminUser, type AdminUserPayload, type UserRole } from "#lib/api/types.ts";
   import Eye from "@lucide/svelte/icons/eye";
   import EyeOff from "@lucide/svelte/icons/eye-off";
   import Check from "@lucide/svelte/icons/check";

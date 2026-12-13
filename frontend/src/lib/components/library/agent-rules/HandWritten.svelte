@@ -4,8 +4,8 @@
    * document is the textarea, served verbatim between the mandatory fleet
    * policy and the host capability guidance.
    */
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { cn } from "$lib/utils/cn";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { cn } from "#lib/utils/cn.ts";
   import type { RulesDocState } from "./rules-doc.svelte";
   import type { RulesPreviewState } from "./rules-preview.svelte";
 

@@ -7,11 +7,11 @@
    * changelog switch for agents' "what changed and why" entries.
    */
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
   import { toast } from "svelte-sonner";
-  import * as Sheet from "$lib/components/ui/sheet";
-  import { Switch } from "$lib/components/ui/switch";
-  import { ApiError } from "$lib/api/client";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import { ApiError } from "#lib/api/client.ts";
   import {
     fetchBoardState,
     fetchChangelogState,
@@ -20,7 +20,7 @@
     setBoardEnabled,
     setChangelogEnabled,
     setSlopEnabled,
-  } from "$lib/api/projects";
+  } from "#lib/api/projects.ts";
 
   let { open = $bindable() }: { open: boolean } = $props();
 

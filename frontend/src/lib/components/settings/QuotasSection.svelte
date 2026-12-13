@@ -1,19 +1,19 @@
 <script lang="ts">
   import QuotaPolicyEditor from "./QuotaPolicyEditor.svelte";
-  import { ENGINE_META, type Engine } from "$lib/constants/engines";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import * as Tabs from "$lib/components/ui/tabs";
-  import type { QuotaAdviceSettings } from "$lib/api/types";
-  import { Switch } from "$lib/components/ui/switch";
+  import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import * as Tabs from "#lib/components/ui/tabs/index.ts";
+  import type { QuotaAdviceSettings } from "#lib/api/types.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
   import { toast } from "svelte-sonner";
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
-  import * as Select from "$lib/components/ui/select";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { Button } from "$lib/components/ui/button";
-  import SectionCard from "$lib/components/engines/SettingGroup.svelte";
-  import { quotaModeMutation, quotaModeQuery } from "$lib/api/settings";
-  import { base } from "$app/paths";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
+  import * as Select from "#lib/components/ui/select/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import SectionCard from "#lib/components/engines/SettingGroup.svelte";
+  import { quotaModeMutation, quotaModeQuery } from "#lib/api/settings.ts";
+  import { resolve } from "$app/paths";
 
   type Props = { headingLevel?: 2 | 3 };
   let { headingLevel = 2 }: Props = $props();
@@ -197,6 +197,6 @@
       {/each}
     </Tabs.Root>
   {:else}
-    <p class="text-body-sm text-muted-foreground">No engine is switched on. Turn one on under <a class="text-primary underline-offset-2 hover:underline" href={`${base}/engines`}>Engines</a>.</p>
+    <p class="text-body-sm text-muted-foreground">No engine is switched on. Turn one on under <a class="text-primary underline-offset-2 hover:underline" href={resolve("engines")}>Engines</a>.</p>
   {/if}
 </SectionCard>

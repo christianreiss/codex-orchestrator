@@ -9,7 +9,6 @@ const configFiles = [
   "package.json",
   "package-lock.json",
   "scripts/build-version.mjs",
-  "svelte.config.js",
   "tsconfig.json",
   "vite.config.ts",
 ];
@@ -18,9 +17,11 @@ const configFiles = [
 // console build; the file must exist, or the build fails on the import anyway.
 const sharedFiles = ["../api/src/services/account-view.ts"];
 
+/** @param {string} root */
 export function buildVersion(root) {
   const hash = createHash("sha256");
   const files = [...configFiles, ...sharedFiles.filter((path) => existsSync(join(root, path)))];
+  /** @param {string} directory */
   function collect(directory) {
     for (const entry of readdirSync(join(root, directory), { withFileTypes: true })) {
       const path = directory + "/" + entry.name;

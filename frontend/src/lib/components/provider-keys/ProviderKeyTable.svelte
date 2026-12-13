@@ -12,7 +12,7 @@
    * Every row action is a separate labelled control (INT-1); without
    * `keys.manage` the table is read-only.
    */
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
@@ -26,16 +26,16 @@
   import Plus from "@lucide/svelte/icons/plus";
   import ShieldCheck from "@lucide/svelte/icons/shield-check";
   import Trash2 from "@lucide/svelte/icons/trash-2";
-  import * as Table from "$lib/components/ui/table";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import { DataTable, Section, Timestamp } from "$lib/components/page";
-  import RowActions from "$lib/components/data-table/RowActions.svelte";
-  import { cn } from "$lib/utils/cn";
-  import type { ProviderKey, ProviderKeyProvider } from "$lib/api/types";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { DataTable, Section, Timestamp } from "#lib/components/page/index.ts";
+  import RowActions from "#lib/components/data-table/RowActions.svelte";
+  import { cn } from "#lib/utils/cn.ts";
+  import type { ProviderKey, ProviderKeyProvider } from "#lib/api/types.ts";
   import CreditCell from "./CreditCell.svelte";
   import { displayOrder, formatCents, isUsable, ordinal, pinnedWhere, tryOrder, VERIFICATION } from "./provider-key-model";
-  import { answerOf, answeredByLabel } from "$lib/components/api-keys/gateway-model";
+  import { answerOf, answeredByLabel } from "#lib/components/api-keys/gateway-model.ts";
 
   type Props = {
     provider: ProviderKeyProvider;
@@ -99,7 +99,7 @@
     <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-body-sm text-muted-foreground">
       <span>{api} answered by:</span>
       <Badge variant={upstream ? "info" : "secondary"}>{answeredByLabel(provider.source, provider.fallback)}</Badge>
-      <a class="text-primary underline-offset-2 hover:underline" href={`${base}/api-keys?tab=routing#exposed-apis`}>Change under Routing</a>
+      <a class="text-primary underline-offset-2 hover:underline" href={resolve("api-keys?tab=routing#exposed-apis")}>Change under Routing</a>
     </p>
     {#if keys.length > 0}
       <p class="text-body-sm text-muted-foreground">

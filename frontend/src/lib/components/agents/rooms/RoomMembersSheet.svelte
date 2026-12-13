@@ -1,15 +1,15 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { base } from "$app/paths";
-  import { formatDateTime } from "$lib/utils/format";
-  import { Button } from "$lib/components/ui/button";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import * as Sheet from "$lib/components/ui/sheet";
-  import type { ChatRoom } from "$lib/api/roomChats";
-  import { engineLabel } from "$lib/constants/engines";
-  import type { AgentAddress } from "$lib/api/agentMessaging";
-  import { ROOM_MEMBER_LABELS, isRoomParticipant, roomPersonName, type RoomMemberState } from "$lib/agents/room-delivery";
+  import { resolve } from "$app/paths";
+  import { formatDateTime } from "#lib/utils/format.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
+  import type { ChatRoom } from "#lib/api/roomChats.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import type { AgentAddress } from "#lib/api/agentMessaging.ts";
+  import { ROOM_MEMBER_LABELS, isRoomParticipant, roomPersonName, type RoomMemberState } from "#lib/agents/room-delivery.ts";
 
   type ManageAction = "invite" | "remove" | "close";
   let {
@@ -117,7 +117,7 @@
       {#if room.workflow_run_id}<p class="mt-3 text-body-sm">
           Invitations, membership and closure are managed by the run. <a
             class="underline"
-            href={`${base}/workflows/runs/${encodeURIComponent(room.workflow_run_id)}`}>Open run controls</a
+            href={resolve(`workflows/runs/${encodeURIComponent(room.workflow_run_id)}`)}>Open run controls</a
           >
         </p>{/if}
       {#if retryAction && !busy && !runManaged}<p class="mt-3 text-caption">Operation not confirmed.</p>

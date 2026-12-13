@@ -1,13 +1,13 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { Button } from "$lib/components/ui/button";
-  import { Textarea } from "$lib/components/ui/textarea";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import LoaderIcon from "@lucide/svelte/icons/loader-circle";
   import CheckIcon from "@lucide/svelte/icons/circle-check";
   import AlertIcon from "@lucide/svelte/icons/triangle-alert";
 
-  import type { ActionPhase as Phase } from "$lib/topology/model";
+  import type { ActionPhase as Phase } from "#lib/topology/model.ts";
   type Props = {
     open: boolean;
     title: string;

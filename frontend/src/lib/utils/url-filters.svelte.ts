@@ -9,7 +9,7 @@
  * the parameters flows back into `values`.
  */
 import { untrack } from "svelte";
-import { beforeNavigate, goto, replaceState } from "$app/navigation";
+import { beforeNavigate, goto } from "$app/navigation";
 import { page } from "$app/state";
 import { filtersActive, filtersKey, readFilters, writeFilters, type FilterValues } from "./url-filters";
 
@@ -23,12 +23,13 @@ export class UrlFilters<T extends FilterValues> {
 
   constructor(defaults: T, debounceMs = 200) {
     this.#defaults = defaults;
-    this.values = readFilters(untrack(() => page.url.searchParams), defaults);
+    this.values = readFilters(new URLSearchParams(untrack(() => page.url.search)), defaults);
     this.#synced = filtersKey(this.values, defaults);
 
     beforeNavigate((navigation) => {
+      if (navigation.shallow && navigation.type === "goto") return;
       if (navigation.type === "popstate" || navigation.willUnload || !navigation.to) return;
-      const current = page.url;
+      const current = new URL(page.url.href);
       if (navigation.to.url.pathname === current.pathname) return;
       const next = writeFilters(current, this.values, defaults);
       if (next.search === current.search && !this.#needsCommit) return;
@@ -38,7 +39,7 @@ export class UrlFilters<T extends FilterValues> {
       navigation.cancel();
       clearTimeout(this.#timer);
       const destination = navigation.to.url;
-      void goto(next, { replaceState: true, keepFocus: true, noScroll: true })
+      void goto(next, { replace: true, reset: false })
         .then(() => { this.#needsCommit = false; return goto(destination); });
     });
 
@@ -51,22 +52,22 @@ export class UrlFilters<T extends FilterValues> {
       const snapshot = { ...this.values };
       const key = filtersKey(snapshot, defaults);
       untrack(() => {
-        const current = page.url;
+        const current = new URL(page.url.href);
         const next = writeFilters(current, snapshot, defaults);
         if (differs(current, key)) {
           // Reload and copying the address must see edits before the debounce.
           // This shallow update still needs a real router commit for Back.
           this.#needsCommit = true;
           this.#synced = key;
-          replaceState(next, page.state);
+          void goto(next, { shallow: true, replace: true, state: page.state });
         }
       });
       this.#timer = setTimeout(() => {
-        const current = untrack(() => page.url);
+        const current = untrack(() => new URL(page.url.href));
         this.#synced = filtersKey(snapshot, defaults);
         const next = writeFilters(current, snapshot, defaults);
         if (differs(current, key) || this.#needsCommit) {
-          void goto(next, { replaceState: true, keepFocus: true, noScroll: true }).then(() => {
+          void goto(next, { replace: true, reset: false }).then(() => {
             if (filtersKey(this.values, defaults) === key) this.#needsCommit = false;
           });
         }
@@ -75,7 +76,7 @@ export class UrlFilters<T extends FilterValues> {
     });
 
     $effect(() => {
-      const fromUrl = readFilters(page.url.searchParams, defaults);
+      const fromUrl = readFilters(new URLSearchParams(page.url.search), defaults);
       untrack(() => {
         const key = filtersKey(fromUrl, defaults);
         if (key === this.#synced) return;

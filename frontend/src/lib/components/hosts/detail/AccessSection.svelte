@@ -1,11 +1,11 @@
 <script lang="ts">
   /** Access: is this host trusted, and is temporary access open. */
   import { useQueryClient } from "@tanstack/svelte-query";
-  import { Section } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import { createSecureToggleMutation, isInsecureWindowActive } from "$lib/api/hosts";
-  import { createEnableInsecureMutation, createDisableInsecureMutation } from "$lib/api/insecure";
-  import type { HostDetail } from "$lib/api/types";
+  import { Section } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { createSecureToggleMutation, isInsecureWindowActive } from "#lib/api/hosts.ts";
+  import { createEnableInsecureMutation, createDisableInsecureMutation } from "#lib/api/insecure.ts";
+  import type { HostDetail } from "#lib/api/types.ts";
   import InsecureCountdown from "../InsecureCountdown.svelte";
   import InsecureWindowPopover from "../InsecureWindowPopover.svelte";
   import ToggleRow from "../ToggleRow.svelte";

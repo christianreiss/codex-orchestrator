@@ -5,7 +5,7 @@
  * key's route on it) is serving.
  *
  * Import-free at runtime (type imports are erased) so `node --test` loads it
- * without the `$lib` alias or svelte-query.
+ * without the `#lib` alias or svelte-query.
  */
 import type {
   AdminApiKey,

@@ -6,11 +6,11 @@
    * Irreversible for native credentials and history on the hosts.
    */
   import { toast } from "svelte-sonner";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import { engineDestroyMutation, engineDestroyQuery } from "$lib/api/settings";
-  import { ENGINE_META, type Engine } from "$lib/constants/engines";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { engineDestroyMutation, engineDestroyQuery } from "#lib/api/settings.ts";
+  import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
 
   type Props = { engine: Engine; suspended: boolean; canMutate: boolean };
   let { engine, suspended, canMutate }: Props = $props();

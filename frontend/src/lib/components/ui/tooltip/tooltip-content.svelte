@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Tooltip as TooltipPrimitive } from "bits-ui";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = TooltipPrimitive.ContentProps;
   let { class: className, sideOffset = 4, ...rest }: Props = $props();

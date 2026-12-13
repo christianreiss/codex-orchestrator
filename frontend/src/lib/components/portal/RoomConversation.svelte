@@ -1,23 +1,23 @@
 <script lang="ts">
-  import { formatDateTime } from "$lib/utils/format";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
-  import { base } from "$app/paths";
+  import { formatDateTime } from "#lib/utils/format.ts";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
+  import { resolve } from "$app/paths";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { tick, onDestroy } from "svelte";
   import PinIcon from "@lucide/svelte/icons/pin";
   import SmilePlus from "@lucide/svelte/icons/smile-plus";
-  import * as Popover from "$lib/components/ui/popover";
+  import * as Popover from "#lib/components/ui/popover/index.ts";
   import {
     MAX_ROOM_PINS,
     QUICK_REACTIONS,
     reactionLabel,
     type PinnedEntry,
     type ReactionSummary,
-  } from "$lib/portal/room-annotations";
-  import { Button } from "$lib/components/ui/button";
-  import * as Sheet from "$lib/components/ui/sheet";
-  import { authStore } from "$lib/stores/auth";
-  import { api } from "$lib/api/client";
+  } from "#lib/portal/room-annotations.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { api } from "#lib/api/client.ts";
   import {
     roomHistoryOptions,
     roomKeys,
@@ -27,9 +27,9 @@
     type RoomDraft,
     type RoomEvent,
     type RoomHistory,
-  } from "$lib/api/roomChats";
-  import type { AgentAddress } from "$lib/api/agentMessaging";
-  import { agentSessionsQueryOptions } from "$lib/api/agentSessions";
+  } from "#lib/api/roomChats.ts";
+  import type { AgentAddress } from "#lib/api/agentMessaging.ts";
+  import { agentSessionsQueryOptions } from "#lib/api/agentSessions.ts";
   import {
     isOwnRoomActor,
     listedRoomRow,
@@ -38,11 +38,11 @@
     roomMemberState,
     roomWorkingMembers,
     type RoomCountFields,
-  } from "$lib/agents/room-delivery";
-  import RoomHeader from "$lib/components/agents/rooms/RoomHeader.svelte";
-  import RoomMembersSheet from "$lib/components/agents/rooms/RoomMembersSheet.svelte";
-  import RoomDeliverySummary from "$lib/components/agents/rooms/RoomDeliverySummary.svelte";
-  import RoomComposer from "$lib/components/agents/rooms/RoomComposer.svelte";
+  } from "#lib/agents/room-delivery.ts";
+  import RoomHeader from "#lib/components/agents/rooms/RoomHeader.svelte";
+  import RoomMembersSheet from "#lib/components/agents/rooms/RoomMembersSheet.svelte";
+  import RoomDeliverySummary from "#lib/components/agents/rooms/RoomDeliverySummary.svelte";
+  import RoomComposer from "#lib/components/agents/rooms/RoomComposer.svelte";
   import MessageFrame from "./MessageFrame.svelte";
   import MessageContent from "./MessageContent.svelte";
   import MessageActions from "./MessageActions.svelte";
@@ -379,7 +379,7 @@
 
 <div class="flex h-full min-h-0 flex-col" aria-label="Shared conversation">
   <RoomHeader {room} {counts} membersOpen={details} onback={onclose} onmembers={() => (details = true)} />
-  {#if room?.workflow_run_id}<div class="flex flex-wrap items-center justify-between gap-2 border-b bg-muted px-4 py-2 text-body-sm"><p>{room.status === "closed" ? "Completed run group · retained history" : "Workflow run group · membership follows the run"}</p><a class="underline" href={`${base}/workflows/runs/${encodeURIComponent(room.workflow_run_id)}`}>Run report and controls</a></div>{/if}
+  {#if room?.workflow_run_id}<div class="flex flex-wrap items-center justify-between gap-2 border-b bg-muted px-4 py-2 text-body-sm"><p>{room.status === "closed" ? "Completed run group · retained history" : "Workflow run group · membership follows the run"}</p><a class="underline" href={resolve(`workflows/runs/${encodeURIComponent(room.workflow_run_id)}`)}>Run report and controls</a></div>{/if}
   {#if canRead && pinned.length}<div
       class="flex shrink-0 items-center gap-2 border-b px-4 py-1.5 text-body-sm"
     >

@@ -3,7 +3,7 @@
    * What the Messages switch does and the fixed limits. The switch itself is in
    * the page header; this is the "settings" area behind the gear button.
    */
-  import { Section } from "$lib/components/page";
+  import { Section } from "#lib/components/page/index.ts";
   let { enabled }: { enabled: boolean } = $props();
 </script>
 

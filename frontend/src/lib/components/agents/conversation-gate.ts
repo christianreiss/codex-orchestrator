@@ -1,18 +1,18 @@
 /**
  * What the operator can do in one direct conversation, in words (PLAN §1.1).
- * The rules are the shared agents domain (`$lib/agents/liveness`, `delivery`,
+ * The rules are the shared agents domain (`#lib/agents/liveness.ts`, `delivery`,
  * `vocabulary`); this module only puts them together for the header, the
  * composer and the decision bar, so no component decides them on its own.
  */
-import { ApiError } from "$lib/api/client";
-import { formatTime } from "$lib/utils/format";
-import { agentState, canAnswer, sendability, workingSince } from "$lib/agents/liveness";
-import { serverDelivery, type DeliveryStatus } from "$lib/agents/delivery";
-import { look, term } from "$lib/agents/vocabulary";
-import type { AgentState, Sendability } from "$lib/agents/types";
-import { resumeBlockReason, type DaemonLink } from "$lib/agents/daemon";
-import type { AgentSessionRow } from "$lib/api/agentSessions";
-import type { Presence } from "$lib/portal/types";
+import { ApiError } from "#lib/api/client.ts";
+import { formatTime } from "#lib/utils/format.ts";
+import { agentState, canAnswer, sendability, workingSince } from "#lib/agents/liveness.ts";
+import { serverDelivery, type DeliveryStatus } from "#lib/agents/delivery.ts";
+import { look, term } from "#lib/agents/vocabulary.ts";
+import type { AgentState, Sendability } from "#lib/agents/types.ts";
+import { resumeBlockReason, type DaemonLink } from "#lib/agents/daemon.ts";
+import type { AgentSessionRow } from "#lib/api/agentSessions.ts";
+import type { Presence } from "#lib/portal/types.ts";
 
 export type Tone = "muted" | "primary" | "success" | "warning" | "destructive";
 

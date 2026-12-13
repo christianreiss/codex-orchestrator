@@ -15,18 +15,18 @@
   import { untrack } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { FormField } from "$lib/components/ui/form-field";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
-  import { ApiError } from "$lib/api/client";
-  import { providerKeysApi, providerKeysQueryKey } from "$lib/api/provider-keys";
-  import { apiSurfacesQueryKey } from "$lib/api/settings";
-  import type { ProviderId, ProviderKey, ProviderKeyProvider, ProviderKeysValue, UpdateProviderKeyPayload } from "$lib/api/types";
-  import { engineLabel } from "$lib/constants/engines";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
+  import { ApiError } from "#lib/api/client.ts";
+  import { providerKeysApi, providerKeysQueryKey } from "#lib/api/provider-keys.ts";
+  import { apiSurfacesQueryKey } from "#lib/api/settings.ts";
+  import type { ProviderId, ProviderKey, ProviderKeyProvider, ProviderKeysValue, UpdateProviderKeyPayload } from "#lib/api/types.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
   import { errorField, keyErrorText, parseDollars, validateKeyValue, VERIFICATION, type KeyError, type KeyField } from "./provider-key-model";
 
   type Props = {

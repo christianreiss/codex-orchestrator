@@ -10,12 +10,12 @@
    */
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { Input } from "$lib/components/ui/input";
-  import { FormField } from "$lib/components/ui/form-field";
-  import { Alert, AlertDescription, AlertTitle } from "$lib/components/ui/alert";
-  import { fetchProjectsState, updateProjectsState, createProject } from "$lib/api/projects";
-  import { secretsApi } from "$lib/api/secrets";
-  import ModuleSwitchRow from "$lib/components/layout/ModuleSwitchRow.svelte";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
+  import { fetchProjectsState, updateProjectsState, createProject } from "#lib/api/projects.ts";
+  import { secretsApi } from "#lib/api/secrets.ts";
+  import ModuleSwitchRow from "#lib/components/layout/ModuleSwitchRow.svelte";
   import StepQueryState from "./StepQueryState.svelte";
 
   const qc = useQueryClient();

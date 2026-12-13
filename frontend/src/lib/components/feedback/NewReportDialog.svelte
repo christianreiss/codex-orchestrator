@@ -1,14 +1,14 @@
 <script lang="ts">
   /** "New report" as a dialog: the five essentials up front, the rest under "More detail". */
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import { Input } from "$lib/components/ui/input";
-  import { Textarea } from "$lib/components/ui/textarea";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import { toast } from "svelte-sonner";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { Button } from "$lib/components/ui/button";
-  import { FormField } from "$lib/components/ui/form-field";
-  import { feedbackApi, feedbackKeys, feedbackPriorities, feedbackTypes, type FeedbackPriority, type FeedbackType } from "$lib/api/feedback";
-  import { SimpleSelect } from "$lib/components/ui/select";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { feedbackApi, feedbackKeys, feedbackPriorities, feedbackTypes, type FeedbackPriority, type FeedbackType } from "#lib/api/feedback.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import { sentence } from "./report-model";
 
   type Props = { open: boolean; disabled?: boolean; onCreated: (id: string) => void };
@@ -45,7 +45,7 @@
   }));
 
   function submit() {
-    let retest: import('$lib/api/feedback').FeedbackProbe | undefined;
+    let retest: import('#lib/api/feedback.ts').FeedbackProbe | undefined;
     probeError = '';
     if (probeEndpoint) {
       try {

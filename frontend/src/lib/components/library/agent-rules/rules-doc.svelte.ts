@@ -5,15 +5,15 @@
  */
 import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
 import { toast } from "svelte-sonner";
-import { agentsApi } from "$lib/api/agents";
-import { ApiError } from "$lib/api/client";
+import { agentsApi } from "#lib/api/agents.ts";
+import { ApiError } from "#lib/api/client.ts";
 import type {
   AgentPolicyComposition,
   AgentPolicyModuleId,
   AgentPolicyProvenanceEntry,
   AgentsDocument,
   AgentsGenerationMode,
-} from "$lib/api/types";
+} from "#lib/api/types.ts";
 
 export const GENERATION_MODES: Array<{ id: AgentsGenerationMode; label: string; hint: string }> = [
   { id: "managed", label: "Generated", hint: "Modules and custom instructions are composed into the document." },

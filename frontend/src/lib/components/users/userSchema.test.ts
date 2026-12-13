@@ -1,18 +1,5 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import { describe, it } from "node:test";
-
-// `userSchema.ts` reaches its role list and password policy through SvelteKit's
-// `$lib` alias, which node cannot resolve; pointing those specifiers at the real
-// files keeps the module importable without a bundler.
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier.startsWith("$lib/")) {
-      return nextResolve(new URL(`../../${specifier.slice("$lib/".length)}.ts`, import.meta.url).href, context);
-    }
-    return nextResolve(specifier, context);
-  },
-});
 
 // `node --test` strips types but resolves specifiers verbatim, so the runtime
 // import needs the ".ts" extension that TypeScript rejects on a static import;

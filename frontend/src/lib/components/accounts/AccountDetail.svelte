@@ -8,11 +8,11 @@
    * Order: Login, Now (with where its sessions run), the exceptions, Banked resets (Claude), then the
    * plain facts Plan and Tokens.
    */
-  import { base } from "$app/paths";
-  import { InfoTip } from "$lib/components/ui/tooltip";
-  import type { ProviderAccount } from "$lib/api/accounts";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import { cn } from "$lib/utils/cn";
+  import { resolve } from "$app/paths";
+  import { InfoTip } from "#lib/components/ui/tooltip/index.ts";
+  import type { ProviderAccount } from "#lib/api/accounts.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import { cn } from "#lib/utils/cn.ts";
   import BankedResets from "./BankedResets.svelte";
   import { drainEndedNote, drainFacts, earlyResetFacts, proofLine, sessionsText, type DetailFact, type RowStatus } from "./account-state";
 
@@ -109,7 +109,7 @@
         {#if row.sessions > 0 && (hostIds.length || runner)}
           <span class="inline-flex flex-wrap gap-x-3" data-testid="account-sessions">
             <span class="text-muted-foreground"><span class="tabular-nums text-foreground">{row.sessions}</span>{row.sessions === 1 ? " session" : " sessions"} on</span>
-            {#each hostIds as id (id)}<a class="text-primary underline-offset-2 hover:underline" href={`${base}/hosts/${id}`}>{hostNames.get(id) ?? "Unknown host"}</a>{/each}
+            {#each hostIds as id (id)}<a class="text-primary underline-offset-2 hover:underline" href={resolve(`hosts/${id}`)}>{hostNames.get(id) ?? "Unknown host"}</a>{/each}
             {#if runner}<span>Runner task</span>{/if}
           </span>
         {/if}

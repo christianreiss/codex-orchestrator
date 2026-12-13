@@ -1,20 +1,20 @@
 <script lang="ts">
   import { toast } from "svelte-sonner";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
-  import { base } from "$app/paths";
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
-  import * as Select from "$lib/components/ui/select";
-  import { Label } from "$lib/components/ui/label";
-  import { Input } from "$lib/components/ui/input";
-  import { Button } from "$lib/components/ui/button";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
+  import { resolve } from "$app/paths";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
+  import * as Select from "#lib/components/ui/select/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import SectionCard from "$lib/components/engines/SettingGroup.svelte";
+  import SectionCard from "#lib/components/engines/SettingGroup.svelte";
   import {
     engineVersionMutation,
     versionsCheckMutation,
     versionsQuery,
     type VersionEngine,
-  } from "$lib/api/settings";
+  } from "#lib/api/settings.ts";
   import { ENGINE_VERSION_CONFIG } from "./engine-version-config";
 
   type Props = { engine: VersionEngine; headingLevel?: 2 | 3 };
@@ -174,7 +174,7 @@
     </div>
     <div>
       <dt class="text-muted-foreground">Host reports</dt>
-      <dd><a class="text-primary underline underline-offset-4" href={`${base}/dashboard?tab=engines#engines`}>View installed versions</a></dd>
+      <dd><a class="text-primary underline underline-offset-4" href={resolve("dashboard?tab=engines#engines")}>View installed versions</a></dd>
     </div>
     <div class="sm:col-span-3">
       <dt class="text-muted-foreground">Mode</dt>

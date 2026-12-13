@@ -1,7 +1,7 @@
 <script lang="ts">
   import { RadioGroup as RadioGroupPrimitive } from "bits-ui";
   import Circle from "@lucide/svelte/icons/circle";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = RadioGroupPrimitive.ItemProps;
   let { class: className, ...rest }: Props = $props();

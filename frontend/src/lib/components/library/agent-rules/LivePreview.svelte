@@ -4,9 +4,9 @@
    * (default), or only what this editor stores (canonical base). Updates as
    * any setting changes; hovering a block lights up the setting behind it.
    */
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import { cn } from "$lib/utils/cn";
-  import RenderedMarkdown from "$lib/components/authoring/RenderedMarkdown.svelte";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import RenderedMarkdown from "#lib/components/authoring/RenderedMarkdown.svelte";
   import type { RulesDocState } from "./rules-doc.svelte";
   import type { RulesPreviewState } from "./rules-preview.svelte";
 

@@ -14,7 +14,7 @@
   import Trigger from "./select-trigger.svelte";
   import Content from "./select-content.svelte";
   import Item from "./select-item.svelte";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   export type SimpleSelectOption = { value: string; label: string; disabled?: boolean };
   type Props = {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { UrlFilters } from "$lib/utils/url-filters.svelte";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
   import { toast } from "svelte-sonner";
   import Bot from "@lucide/svelte/icons/bot";
   import KeyRound from "@lucide/svelte/icons/key-round";
@@ -7,16 +7,16 @@
   import Power from "@lucide/svelte/icons/power";
   import Plus from "@lucide/svelte/icons/plus";
   import Trash2 from "@lucide/svelte/icons/trash-2";
-  import { authStore } from "$lib/stores/auth";
-  import { DataTable, PageShell, Toolbar } from "$lib/components/page";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import RowActions, { type RowAction } from "$lib/components/data-table/RowActions.svelte";
-  import ExternalClientDialog from "$lib/components/external-clients/ExternalClientDialog.svelte";
-  import KeyRevealDialog from "$lib/components/external-clients/KeyRevealDialog.svelte";
-  import * as Table from "$lib/components/ui/table";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { DataTable, PageShell, Toolbar } from "#lib/components/page/index.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import RowActions, { type RowAction } from "#lib/components/data-table/RowActions.svelte";
+  import ExternalClientDialog from "#lib/components/external-clients/ExternalClientDialog.svelte";
+  import KeyRevealDialog from "#lib/components/external-clients/KeyRevealDialog.svelte";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import {
     externalClientCreateMutation,
     externalClientDeleteMutation,
@@ -26,7 +26,7 @@
     type ExternalClient,
     type ExternalClientInput,
     type ExternalTrust,
-  } from "$lib/api/externalClients";
+  } from "#lib/api/externalClients.ts";
 
   const listQuery = externalClientsQuery();
   const canManage = $derived($authStore.can("external_clients.manage"));

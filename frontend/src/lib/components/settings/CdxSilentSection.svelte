@@ -1,6 +1,6 @@
 <script lang="ts">
   import SettingRow from "./SettingRow.svelte";
-  import { cdxSilentMutation, cdxSilentQuery } from "$lib/api/settings";
+  import { cdxSilentMutation, cdxSilentQuery } from "#lib/api/settings.ts";
 
   type Props = { bordered?: boolean };
   let { bordered = true }: Props = $props();

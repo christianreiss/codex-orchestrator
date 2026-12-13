@@ -1,13 +1,13 @@
 <script lang="ts">
   import ArrowDownIcon from "@lucide/svelte/icons/arrow-down";
   import MessageSquareDashedIcon from "@lucide/svelte/icons/message-square-dashed";
-  import { buildTimeline, visibleTimeline, eventText } from "$lib/portal/grouping";
-  import type { TimelineSource } from "$lib/portal/types";
-  import type { AgentSessionRow } from "$lib/api/agentSessions";
-  import { agentName } from "$lib/components/agents/session-text";
-  import { deliveryIndex, mergeDelivery, type DeliveryStatus } from "$lib/agents/delivery";
-  import type { MessageDelivery } from "$lib/agents/types";
-  import { prefersReducedMotion } from "$lib/portal/browser";
+  import { buildTimeline, visibleTimeline, eventText } from "#lib/portal/grouping.ts";
+  import type { TimelineSource } from "#lib/portal/types.ts";
+  import type { AgentSessionRow } from "#lib/api/agentSessions.ts";
+  import { agentName } from "#lib/components/agents/session-text.ts";
+  import { deliveryIndex, mergeDelivery, type DeliveryStatus } from "#lib/agents/delivery.ts";
+  import type { MessageDelivery } from "#lib/agents/types.ts";
+  import { prefersReducedMotion } from "#lib/portal/browser.ts";
   import DaySeparator from "./DaySeparator.svelte";
   import TimeSeparator from "./TimeSeparator.svelte";
   import LifecycleRule from "./LifecycleRule.svelte";

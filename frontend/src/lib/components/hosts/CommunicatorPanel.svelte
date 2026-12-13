@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { formatDateTime } from "$lib/utils/format";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
-  import { engineLabel } from "$lib/constants/engines";
+  import { formatDateTime } from "#lib/utils/format.ts";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
+  import { engineLabel } from "#lib/constants/engines.ts";
   import { createQuery } from '@tanstack/svelte-query';
-  import { api } from '$lib/api/client';
+  import { api } from '#lib/api/client.ts';
   let { id }: { id: string | number } = $props();
   interface Scope { scope: string; running: boolean; content_error: string; auth: {engine: string; account_id?: number; state: string; native_adoption: string; error?: string; updated_at?: string} }
   interface Connection { sync_scopes?: Scope[]; host_id: number; username: string; version: string; sessions: number; transport_leases?: number; managed_sessions?: number | null; requests: number; connected_at: string; synced_at: string | null }

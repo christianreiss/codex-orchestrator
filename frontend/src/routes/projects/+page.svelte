@@ -1,30 +1,30 @@
 <script lang="ts">
-  import { UrlFilters } from "$lib/utils/url-filters.svelte";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import Plus from "@lucide/svelte/icons/plus";
   import Settings from "@lucide/svelte/icons/settings";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import FolderKanban from "@lucide/svelte/icons/folder-kanban";
-  import { PageShell, Toolbar, DataTable, StateBlock } from "$lib/components/page";
+  import { PageShell, Toolbar, DataTable, StateBlock } from "#lib/components/page/index.ts";
   import ScrollText from "@lucide/svelte/icons/scroll-text";
-  import { Button } from "$lib/components/ui/button";
-  import { Checkbox } from "$lib/components/ui/checkbox";
-  import { Badge } from "$lib/components/ui/badge";
-  import * as Table from "$lib/components/ui/table";
-  import RowActions from "$lib/components/data-table/RowActions.svelte";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import NewProjectDialog from "$lib/components/projects/NewProjectDialog.svelte";
-  import ProjectSettingsSheet from "$lib/components/projects/ProjectSettingsSheet.svelte";
-  import { PROJECT_SORTS, visibleProjects, type ProjectSort } from "$lib/components/projects/project-list";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import { ApiError } from "$lib/api/client";
-  import { deleteProject, fetchProjects, fetchProjectsState, projectKeys, updateProjectsState } from "$lib/api/projects";
-  import type { ProjectSummary } from "$lib/api/types";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import RowActions from "#lib/components/data-table/RowActions.svelte";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import NewProjectDialog from "#lib/components/projects/NewProjectDialog.svelte";
+  import ProjectSettingsSheet from "#lib/components/projects/ProjectSettingsSheet.svelte";
+  import { PROJECT_SORTS, visibleProjects, type ProjectSort } from "#lib/components/projects/project-list.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import { ApiError } from "#lib/api/client.ts";
+  import { deleteProject, fetchProjects, fetchProjectsState, projectKeys, updateProjectsState } from "#lib/api/projects.ts";
+  import type { ProjectSummary } from "#lib/api/types.ts";
 
   const qc = useQueryClient();
   let dialogOpen = $state(false);
@@ -77,9 +77,9 @@
 
   function clearDialogParam(): void {
     if (page.url.searchParams.get("dialog") !== "new") return;
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     url.searchParams.delete("dialog");
-    void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+    void goto(url, { replace: true, reset: false });
   }
 
   // `?dialog=new` (from the command palette) opens the dialog once the module state is known.
@@ -108,7 +108,7 @@
   }}
 >
   {#snippet actions()}
-    <Button variant="outline" href={`${base}/project-changelog`}><ScrollText class="h-4 w-4" /> Changelog</Button>
+    <Button variant="outline" href={resolve("project-changelog")}><ScrollText class="h-4 w-4" /> Changelog</Button>
     <Button variant="outline" size="icon" aria-label="Project settings" onclick={() => (settingsOpen = true)}><Settings class="h-4 w-4" /></Button>
     <Button onclick={() => (dialogOpen = true)} disabled={!enabled || stateQuery.isError || !stateQuery.data}><Plus class="h-4 w-4" /> New project</Button>
   {/snippet}
@@ -152,7 +152,7 @@
       {#snippet row(project: ProjectSummary)}
         <Table.Row>
           <Table.Cell>
-            <a href={`${base}/projects/${encodeURIComponent(project.slug)}`} class="font-medium hover:text-primary hover:underline">{project.title || project.slug}</a>
+            <a href={resolve(`projects/${encodeURIComponent(project.slug)}`)} class="font-medium hover:text-primary hover:underline">{project.title || project.slug}</a>
             {#if project.archived_at}<Badge variant="outline" class="ml-2">Archived</Badge>{/if}
             {#if project.title && project.title !== project.slug}<code class="block truncate text-caption text-muted-foreground">{project.slug}</code>{/if}
             {#if project.description}<p class="max-w-prose truncate text-body-sm text-muted-foreground">{project.description}</p>{/if}

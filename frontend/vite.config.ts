@@ -1,3 +1,7 @@
+import adapter from "@sveltejs/adapter-static";
+import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
+import { fileURLToPath } from "node:url";
+import { buildVersion } from "./scripts/build-version.mjs";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, searchForWorkspaceRoot, type ProxyOptions } from "vite";
@@ -5,8 +9,8 @@ import type { IncomingMessage } from "node:http";
 
 // The backend registers its API directly under /admin/* (no /api prefix —
 // e.g. GET /admin/overview, POST /admin/prune-policy), the same base path
-// this SvelteKit app's own pages live under (svelte.config.js pins
-// paths.base to "/admin"). In production both are served by one Fastify
+// this SvelteKit app's own pages live under (the sveltekit() options below
+// pin paths.base to "/admin"). In production both are served by one Fastify
 // process that can resolve the collision internally; in dev they're two
 // servers, so path prefix alone can't tell "GET /admin/hosts, the page"
 // from "GET /admin/hosts, the JSON the page's own fetch() just asked for".
@@ -42,8 +46,33 @@ const adminProxy: ProxyOptions = {
   bypass: bypassNonApi,
 };
 
+// SvelteKit checks this on a failed lazy import. An older tab must recognize
+// a new release, including a build made before its delivery commit exists.
+const versionName = buildVersion(fileURLToPath(new URL(".", import.meta.url)));
+
 export default defineConfig({
-  plugins: [tailwindcss(), sveltekit()],
+  plugins: [
+    tailwindcss(),
+    sveltekit({
+      preprocess: vitePreprocess(),
+      adapter: adapter({
+        pages: "build",
+        assets: "build",
+        fallback: "index.html",
+        precompress: false,
+        strict: false,
+      }),
+      version: {
+        name: versionName,
+        // SvelteKit 3 polls for a new release every hour by default; the
+        // console does not poll (DESIGN.md, live views). A failed lazy import
+        // and a returning tab still check.
+        pollInterval: 0,
+      },
+      paths: { base: "/admin" },
+      appDir: "_app",
+    })
+  ],
   server: {
     port: 5173,
     strictPort: false,

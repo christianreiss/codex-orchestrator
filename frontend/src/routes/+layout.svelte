@@ -1,29 +1,30 @@
 <script lang="ts">
-  import "$lib/styles/tokens.css";
-  import "$lib/styles/md-prose.css";
+  import "#lib/styles/tokens.css";
+  import "#lib/styles/md-prose.css";
   import "../app.css";
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { base } from "$app/paths";
-  import { browser } from "$app/environment";
+  import { resolve } from "$app/paths";
+  import { base } from "#lib/utils/base-path.ts";
+  import { browser } from "$app/env";
   import { QueryClient, QueryClientProvider } from "@tanstack/svelte-query";
-  import { accessDenied } from "$lib/api/access-denied";
+  import { accessDenied } from "#lib/api/access-denied.ts";
   import { toast } from "svelte-sonner";
   import { ModeWatcher } from "mode-watcher";
   // Not from the page barrel, which would add every page component to the sign-in download.
-  import AuthShell from "$lib/components/page/AuthShell.svelte";
-  import { Button } from "$lib/components/ui/button";
-  import Toaster from "$lib/components/feedback/Toaster.svelte";
-  import { commandPalette } from "$lib/stores/command-palette";
-  import { searchModal } from "$lib/stores/search-modal";
-  import { bindGlobalShortcuts } from "$lib/utils/shortcuts";
-  import { authActions, authStore } from "$lib/stores/auth";
-  import { hydrateTheme } from "$lib/stores/theme";
-  import { createWsClient, type WsClientHandle } from "$lib/ws/client";
-  import { sessionMayHaveChanged, wireWsToQueryClient } from "$lib/ws/events";
-  import { setWsStatus } from "$lib/stores/ws-status";
-  import { setupStatusOptions } from "$lib/api/setup";
+  import AuthShell from "#lib/components/page/AuthShell.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import Toaster from "#lib/components/feedback/Toaster.svelte";
+  import { commandPalette } from "#lib/stores/command-palette.ts";
+  import { searchModal } from "#lib/stores/search-modal.ts";
+  import { bindGlobalShortcuts } from "#lib/utils/shortcuts.ts";
+  import { authActions, authStore } from "#lib/stores/auth.ts";
+  import { hydrateTheme } from "#lib/stores/theme.ts";
+  import { createWsClient, type WsClientHandle } from "#lib/ws/client.ts";
+  import { sessionMayHaveChanged, wireWsToQueryClient } from "#lib/ws/events.ts";
+  import { setWsStatus } from "#lib/stores/ws-status.ts";
+  import { setupStatusOptions } from "#lib/api/setup.ts";
 
   let { children } = $props();
 
@@ -39,12 +40,12 @@
   // The signed-in shell is its own chunk, so the sign-in screens stay small.
   // A console page starts loading it at once, beside the session check; a
   // standalone screen only once someone is signed in.
-  type SignedIn = typeof import("$lib/components/layout/signed-in");
+  type SignedIn = typeof import("#lib/components/layout/signed-in.ts");
   let shell = $state.raw<SignedIn | null>(null);
   let shellFailed = $state(false);
   let shellRequest: Promise<void> | null = null;
   function loadShell(): void {
-    shellRequest ??= import("$lib/components/layout/signed-in").then(
+    shellRequest ??= import("#lib/components/layout/signed-in.ts").then(
       (module) => { shell = module; shellFailed = false; },
       () => { shellRequest = null; shellFailed = true; },
     );
@@ -87,7 +88,7 @@
   }
 
   function openNewHostSheet(): void {
-    void goto(`${base}/hosts?dialog=new-host`);
+    void goto(resolve("hosts?dialog=new-host"));
     window.dispatchEvent(new CustomEvent("codex:open-new-host"));
   }
 
@@ -135,10 +136,10 @@
         setupError = null;
       }
       if (!state.enforced && currentPath !== "/setup") {
-        void goto(`${base}/setup`, { replaceState: true });
+        void goto(resolve("setup"), { replace: true });
       } else if (!state.loading && state.enforced && !state.authenticated && !isStandalone) {
         const connectorReturn = currentPath === "/connectors" && window.location.search ? `?next=${encodeURIComponent(currentPath + window.location.search)}` : "";
-        void goto(`${base}/login${connectorReturn}`, { replaceState: true });
+        void goto(resolve(`login${connectorReturn}`), { replace: true });
       } else if (!state.loading && state.authenticated && !isStandalone && actorId !== null && !checkingSetup && !setupRedirected(actorId)) {
         // Check first-run setup in the background: infrastructure probes must
         // not hold up authenticated pages. Remember successful checks once per
@@ -154,7 +155,7 @@
             const established = status.owner_created && status.hosts?.total > 0;
             markSetupRedirected(actorId);
             if (!wizard.completed_at && !wizard.dismissed_at && open && !established) {
-              void goto(`${base}/setup`, { replaceState: true });
+              void goto(resolve("setup"), { replace: true });
             }
           })
           .catch((err) => {

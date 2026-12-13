@@ -3,7 +3,7 @@
    * A one-level view switch: a few mutually exclusive ways to look at the same
    * page. Not tabs, so a page that has one never gets a second tab row.
    */
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Option = { value: T; label: string; hint?: string };
   type Props = {

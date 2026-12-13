@@ -1,25 +1,25 @@
 <script lang="ts">
-  import { UrlFilters } from "$lib/utils/url-filters.svelte";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
-  import FeedbackSettings from "$lib/components/feedback/FeedbackSettings.svelte";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
+  import FeedbackSettings from "#lib/components/feedback/FeedbackSettings.svelte";
   import type { Snapshot } from "./$types";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import Plus from "@lucide/svelte/icons/plus";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import { PageShell, ListDetail, Toolbar } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { authStore } from "$lib/stores/auth";
-  import FilterSelect from "$lib/components/feedback/FilterSelect.svelte";
-  import NewReportDialog from "$lib/components/feedback/NewReportDialog.svelte";
-  import ReportDetail from "$lib/components/feedback/ReportDetail.svelte";
-  import ReportInbox from "$lib/components/feedback/ReportInbox.svelte";
-  import { feedbackRow, type ReportRow } from "$lib/components/feedback/report-model";
+  import { PageShell, ListDetail, Toolbar } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import FilterSelect from "#lib/components/feedback/FilterSelect.svelte";
+  import NewReportDialog from "#lib/components/feedback/NewReportDialog.svelte";
+  import ReportDetail from "#lib/components/feedback/ReportDetail.svelte";
+  import ReportInbox from "#lib/components/feedback/ReportInbox.svelte";
+  import { feedbackRow, type ReportRow } from "#lib/components/feedback/report-model.ts";
   import {
     feedbackApi, feedbackKeys, feedbackPriorities, feedbackStatuses, feedbackTypes,
     type FeedbackFilters,
-  } from "$lib/api/feedback";
+  } from "#lib/api/feedback.ts";
 
   const PAGE = 25;
   const qc = useQueryClient();

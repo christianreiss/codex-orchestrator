@@ -1,16 +1,16 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import * as Command from "$lib/components/ui/command";
-  import { searchModal } from "$lib/stores/search-modal";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import * as Command from "#lib/components/ui/command/index.ts";
+  import { searchModal } from "#lib/stores/search-modal.ts";
   import {
     buildDynamicSources,
     groupOrder,
     type CommandGroup,
     type CommandSource,
     type PaletteCommand,
-  } from "$lib/components/command-palette/commands";
+  } from "#lib/components/command-palette/commands.ts";
 
   let sources: CommandSource[] = [];
   try {

@@ -66,7 +66,7 @@ export function createMessagingFilters() {
   });
 
   $effect(() => {
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     const setOrDelete = (key: string, value: string, fallback = "") => {
       if (value === fallback) url.searchParams.delete(key);
       else url.searchParams.set(key, value);
@@ -78,7 +78,7 @@ export function createMessagingFilters() {
     setOrDelete("participant", participant);
     setOrDelete("service", includeService ? "1" : "");
     setOrDelete("limit", String(limit), "100");
-    if (url.search !== page.url.search) void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+    if (url.search !== page.url.search) void goto(url, { replace: true, reset: false });
   });
 
   return {

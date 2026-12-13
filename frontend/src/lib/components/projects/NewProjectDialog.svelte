@@ -1,17 +1,17 @@
 <script lang="ts">
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
   import { z } from "zod";
   import { toast } from "svelte-sonner";
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { ApiError } from "$lib/api/client";
-  import { createProject, projectKeys } from "$lib/api/projects";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { createProject, projectKeys } from "#lib/api/projects.ts";
 
   type Props = {
     open: boolean;
@@ -80,7 +80,7 @@
       reset();
       open = false;
       onOpenChange?.(false);
-      void goto(`${base}/projects/${encodeURIComponent(createdSlug)}`);
+      void goto(resolve(`projects/${encodeURIComponent(createdSlug)}`));
     },
     onError: (err) => {
       if (err instanceof ApiError) toast.error(err.message);

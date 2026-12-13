@@ -3,10 +3,10 @@
    * One engine's block inside "Per-host exceptions": a badge, the override rows
    * (children, since they carry mutation wiring) and the binary digest.
    */
-  import { engineLabel } from "$lib/constants/engines";
+  import { engineLabel } from "#lib/constants/engines.ts";
   import EngineBadge from "./EngineBadge.svelte";
   import type { Snippet } from "svelte";
-  import type { HostEngine } from "$lib/api/types";
+  import type { HostEngine } from "#lib/api/types.ts";
 
   type Props = { engine: HostEngine; digest: string; children: Snippet };
   let { engine, digest, children }: Props = $props();

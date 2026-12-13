@@ -1,10 +1,10 @@
 <script lang="ts">
   /** Search, host, extra type-specific filters, time window and count for the Activity feed. */
   import type { Snippet } from "svelte";
-  import { Toolbar } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import type { HostFqdnSummary } from "$lib/api/types";
+  import { Toolbar } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import type { HostFqdnSummary } from "#lib/api/types.ts";
   import type { ActivityFilters } from "./activity-filters.svelte";
   import { TIME_WINDOWS, parseWindow } from "./event-model";
 

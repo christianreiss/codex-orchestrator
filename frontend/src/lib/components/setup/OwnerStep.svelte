@@ -9,11 +9,11 @@
    * strictly better than letting the server reject it.
    */
   import { z } from "zod";
-  import { Input } from "$lib/components/ui/input";
-  import { Alert, AlertDescription, AlertTitle } from "$lib/components/ui/alert";
-  import FormField from "$lib/components/ui/form-field/FormField.svelte";
-  import { api, ApiError } from "$lib/api/client";
-  import { authActions } from "$lib/stores/auth";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
+  import FormField from "#lib/components/ui/form-field/FormField.svelte";
+  import { api, ApiError } from "#lib/api/client.ts";
+  import { authActions } from "#lib/stores/auth.ts";
 
   type Props = {
     ownerCreated: boolean;

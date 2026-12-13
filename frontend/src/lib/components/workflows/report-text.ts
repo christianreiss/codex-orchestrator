@@ -1,4 +1,4 @@
-import type { WorkflowRun } from "$lib/api/workflows";
+import type { WorkflowRun } from "#lib/api/workflows.ts";
 import { factLabel, statusLabel } from "./helpers";
 
 /** Plain text for a handoff; diagnostics remain in the linked report. */

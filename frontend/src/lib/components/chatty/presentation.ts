@@ -5,7 +5,7 @@
  * may surface a tool name or raw JSON: an event without a human label renders
  * as "Working…".
  */
-import type { ChattyActive, ChattyEvent, ChattyOutcome, ChattyPhase, ChattyPreview } from "$lib/api/chatty";
+import type { ChattyActive, ChattyEvent, ChattyOutcome, ChattyPhase, ChattyPreview } from "#lib/api/chatty.ts";
 
 /** What a change card shows: waiting for the operator, a receipt, or no longer actionable. */
 export type CardState = "pending" | "approved" | "applied" | "refused" | "unknown" | "rejected" | "closed" | "checking";

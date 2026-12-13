@@ -1,13 +1,13 @@
 <script lang="ts">
   /** Search plus the sectioned article list, shared by the manual index and every article. */
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { MediaQuery } from "svelte/reactivity";
   import { createQuery } from "@tanstack/svelte-query";
-  import { StateBlock } from "$lib/components/page";
+  import { StateBlock } from "#lib/components/page/index.ts";
   import ArticleList from "./ArticleList.svelte";
   import SearchBox from "./SearchBox.svelte";
   import { filterArticles } from "./filter";
-  import { fetchManifest } from "$lib/api/manual";
+  import { fetchManifest } from "#lib/api/manual.ts";
   import ChevronLeft from "@lucide/svelte/icons/chevron-left";
 
   let { activeSlug }: { activeSlug?: string } = $props();
@@ -33,7 +33,7 @@
 
 {#snippet navigation()}
   {#if activeSlug}
-    <a href={`${base}/manual`} class="mb-3 inline-flex items-center gap-1 text-body-sm font-medium text-muted-foreground hover:text-foreground">
+    <a href={resolve("manual")} class="mb-3 inline-flex items-center gap-1 text-body-sm font-medium text-muted-foreground hover:text-foreground">
       <ChevronLeft class="h-3.5 w-3.5" /> Manual home
     </a>
   {/if}

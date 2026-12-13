@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { Badge } from "$lib/components/ui/badge";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
   import BoardCardTile from "./BoardCard.svelte";
-  import type { BoardCard, BoardColumn } from "$lib/api/types";
+  import type { BoardCard, BoardColumn } from "#lib/api/types.ts";
 
   type Props = {
     column: BoardColumn;

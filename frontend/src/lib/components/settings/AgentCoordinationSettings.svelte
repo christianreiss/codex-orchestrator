@@ -1,6 +1,6 @@
 <script lang="ts">
   import { useQueryClient } from "@tanstack/svelte-query";
-  import { coordinationStateKey, coordinationStateQuery, writeCoordinationState } from "$lib/api/coordination";
+  import { coordinationStateKey, coordinationStateQuery, writeCoordinationState } from "#lib/api/coordination.ts";
   import ConfirmedSwitchSetting from "./ConfirmedSwitchSetting.svelte";
 
   const client = useQueryClient();

@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { formatDateTime } from "$lib/utils/format";
- import { supervisorQuery, supervisorPause } from '$lib/api/supervisor';
- import { authStore } from '$lib/stores/auth';
- import { StateBlock, SaveState } from '$lib/components/page';
- import { Button } from '$lib/components/ui/button';
+  import { formatDateTime } from "#lib/utils/format.ts";
+ import { supervisorQuery, supervisorPause } from '#lib/api/supervisor.ts';
+ import { authStore } from '#lib/stores/auth.ts';
+ import { StateBlock, SaveState } from '#lib/components/page/index.ts';
+ import { Button } from '#lib/components/ui/button/index.ts';
  let {target,showTarget=false}:{target:string;showTarget?:boolean}=$props();
  const query=supervisorQuery();
  const pause=supervisorPause();

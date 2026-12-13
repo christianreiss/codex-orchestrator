@@ -10,10 +10,10 @@
   import Lock from "@lucide/svelte/icons/lock";
   import PowerOff from "@lucide/svelte/icons/power-off";
   import SearchX from "@lucide/svelte/icons/search-x";
-  import { Button } from "$lib/components/ui/button";
-  import { Skeleton } from "$lib/components/ui/skeleton";
-  import { EmptyState } from "$lib/components/ui/empty-state";
-  import { accessDenied, accessDeniedText } from "$lib/api/access-denied";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
+  import { EmptyState } from "#lib/components/ui/empty-state/index.ts";
+  import { accessDenied, accessDeniedText } from "#lib/api/access-denied.ts";
 
   type Props = {
     state: "loading" | "error" | "stale" | "denied" | "empty" | "no-match" | "disabled";

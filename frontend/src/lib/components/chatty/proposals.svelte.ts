@@ -4,7 +4,7 @@
  * the panel unmounts the cards but keeps whether they are open, what the
  * server check returned, the receipt and the typed name (INT-3).
  */
-import type { ChattyProposalCheck } from "$lib/api/chatty";
+import type { ChattyProposalCheck } from "#lib/api/chatty.ts";
 import type { CardState } from "./presentation";
 
 export type Verified = Extract<ChattyProposalCheck, { available: true }>;

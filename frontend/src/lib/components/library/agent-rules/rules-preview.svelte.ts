@@ -7,13 +7,13 @@
 import type { Engine } from "../../../constants/engines";
 import { fromStore } from "svelte/store";
 import { createQuery, keepPreviousData } from "@tanstack/svelte-query";
-import { agentsApi } from "$lib/api/agents";
-import { ApiError } from "$lib/api/client";
-import { hostEngines, hostsListQuery } from "$lib/api/hosts";
-import type { SecurityLevels } from "$lib/api/agentPolicyProfiles";
-import type { AgentPolicyComposition, AgentPolicyProvenanceEntry } from "$lib/api/types";
-import { useFleetEngines } from "$lib/engines/fleet-engines";
-import { isEngine } from "$lib/constants/engines";
+import { agentsApi } from "#lib/api/agents.ts";
+import { ApiError } from "#lib/api/client.ts";
+import { hostEngines, hostsListQuery } from "#lib/api/hosts.ts";
+import type { SecurityLevels } from "#lib/api/agentPolicyProfiles.ts";
+import type { AgentPolicyComposition, AgentPolicyProvenanceEntry } from "#lib/api/types.ts";
+import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+import { isEngine } from "#lib/constants/engines.ts";
 import type { RulesDocState } from "./rules-doc.svelte";
 import type { RulesPostureState } from "./rules-posture.svelte";
 

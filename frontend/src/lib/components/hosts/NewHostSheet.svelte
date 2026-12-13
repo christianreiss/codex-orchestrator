@@ -1,13 +1,13 @@
 <script lang="ts">
-  import * as Sheet from "$lib/components/ui/sheet";
-  import { Button } from "$lib/components/ui/button";
-  import { Badge } from "$lib/components/ui/badge";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { onMount, tick } from "svelte";
   import { toast } from "svelte-sonner";
-  import { createDeleteHostMutation } from "$lib/api/hosts";
-  import { defaultEnginesOf, setupStatusQuery } from "$lib/api/setup";
+  import { createDeleteHostMutation } from "#lib/api/hosts.ts";
+  import { defaultEnginesOf, setupStatusQuery } from "#lib/api/setup.ts";
   import { useQueryClient } from "@tanstack/svelte-query";
   import HostRegisterForm, {
     HOST_OPTIONS,
@@ -15,7 +15,7 @@
     type HostFormEngine,
   } from "./HostRegisterForm.svelte";
   import HostInstallProgress from "./HostInstallProgress.svelte";
-  import type { HostRegisterResponse } from "$lib/api/types";
+  import type { HostRegisterResponse } from "#lib/api/types.ts";
 
   type Props = {
     open: boolean;

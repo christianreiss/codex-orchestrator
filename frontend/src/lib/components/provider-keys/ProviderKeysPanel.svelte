@@ -9,23 +9,23 @@
    */
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import Plus from "@lucide/svelte/icons/plus";
-  import { StateBlock } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
+  import { StateBlock } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import ProviderKeyTable from "./ProviderKeyTable.svelte";
   import ProviderKeyDialog from "./ProviderKeyDialog.svelte";
   import CreditCorrectionDialog from "./CreditCorrectionDialog.svelte";
   import { displayOrder, failoverOrder, isUsable, keyErrorText, moveAmong, pinsClearedText, removalConsequence, VERIFICATION } from "./provider-key-model";
-  import { providerKeysApi, providerKeysQuery, providerKeysQueryKey } from "$lib/api/provider-keys";
-  import { apiSurfacesQueryKey } from "$lib/api/settings";
-  import { ApiError } from "$lib/api/client";
-  import { errorText } from "$lib/api/access-denied";
-  import type { ProviderId, ProviderKey, ProviderKeyProvider, ProviderKeysValue } from "$lib/api/types";
-  import { authStore } from "$lib/stores/auth";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import { engineLabel } from "$lib/constants/engines";
+  import { providerKeysApi, providerKeysQuery, providerKeysQueryKey } from "#lib/api/provider-keys.ts";
+  import { apiSurfacesQueryKey } from "#lib/api/settings.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { errorText } from "#lib/api/access-denied.ts";
+  import type { ProviderId, ProviderKey, ProviderKeyProvider, ProviderKeysValue } from "#lib/api/types.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
 
   type Props = { provider: ProviderId };
   let { provider: providerId }: Props = $props();
@@ -270,7 +270,7 @@
         message={`${engineLabel(row.engine)} is switched off`}
         description={`${row.label} keys belong to the ${engineLabel(row.engine)} engine, which is switched off fleet-wide, so none of them can be used.${storedHere ? ` ${storedHere} stored ${storedHere === 1 ? "key is" : "keys are"} kept.` : ""}`}
       >
-        {#snippet action()}<Button variant="outline" href={`${base}/engines`}>Open Engines</Button>{/snippet}
+        {#snippet action()}<Button variant="outline" href={resolve("engines")}>Open Engines</Button>{/snippet}
       </StateBlock>
     {:else}
       <ProviderKeyTable

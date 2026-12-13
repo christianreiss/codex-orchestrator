@@ -1,4 +1,4 @@
-import { tv } from "$lib/utils/cn";
+import { tv } from "#lib/utils/cn.ts";
 import { Dialog as SheetPrimitive } from "bits-ui";
 import type { VariantProps } from "tailwind-variants/lite";
 import Overlay from "./sheet-overlay.svelte";

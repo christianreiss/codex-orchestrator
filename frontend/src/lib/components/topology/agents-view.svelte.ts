@@ -7,11 +7,11 @@
 import type { Engine } from "../../constants/engines";
 import { onMount, untrack } from "svelte";
 import { get } from "svelte/store";
-import { authStore } from "$lib/stores/auth";
+import { authStore } from "#lib/stores/auth.ts";
 import { page } from "$app/state";
-import { goto, replaceState } from "$app/navigation";
-import { topologyQuery, type Topology } from "$lib/api/topology";
-import { emptyGhostState, filterGraph, graphModel, summarize, trackGhosts, type GhostState } from "$lib/topology/model";
+import { goto } from "$app/navigation";
+import { topologyQuery, type Topology } from "#lib/api/topology.ts";
+import { emptyGhostState, filterGraph, graphModel, summarize, trackGhosts, type GhostState } from "#lib/topology/model.ts";
 import type TopologyGraph from "./TopologyGraph.svelte";
 
 export type AgentsViewName = "live" | "graph";
@@ -119,22 +119,20 @@ class AgentsView {
   }
 
   setView(next: AgentsViewName) {
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     if (next === "graph") url.searchParams.set("view", "graph");
     else url.searchParams.delete("view");
-    void goto(url, { keepFocus: true, noScroll: true });
+    void goto(url, { reset: false });
   }
 
   select(id: string | null) {
     this.selectedId = id;
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     if (id) url.searchParams.set("node", id);
     else url.searchParams.delete("node");
-    try {
-      replaceState(url, {});
-    } catch {
+    goto(url, { shallow: true, replace: true, state: {} }).catch(() => {
       /* The router is not ready during the first paint; selection still works. */
-    }
+    });
   }
 
   openChat(id: string) {

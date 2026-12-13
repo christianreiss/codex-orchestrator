@@ -38,16 +38,16 @@
   import { z } from "zod";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { FormField } from "$lib/components/ui/form-field";
-  import { ChoiceCard } from "$lib/components/ui/choice-card";
-  import { createRegisterHostMutation } from "$lib/api/hosts";
-  import { invalidateSetup } from "$lib/api/setup";
-  import { autoCopyText } from "$lib/utils/clipboard";
-  import { useFleetEngines, fleetDisabledTitle } from "$lib/engines/fleet-engines";
-  import type { HostRegisterResponse } from "$lib/api/types";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { ChoiceCard } from "#lib/components/ui/choice-card/index.ts";
+  import { createRegisterHostMutation } from "#lib/api/hosts.ts";
+  import { invalidateSetup } from "#lib/api/setup.ts";
+  import { autoCopyText } from "#lib/utils/clipboard.ts";
+  import { useFleetEngines, fleetDisabledTitle } from "#lib/engines/fleet-engines.ts";
+  import type { HostRegisterResponse } from "#lib/api/types.ts";
 
   type Props = {
     defaultEngines: HostFormEngine[];

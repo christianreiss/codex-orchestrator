@@ -1,11 +1,11 @@
 <script lang="ts">
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import { cn } from "$lib/utils/cn";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import { cn } from "#lib/utils/cn.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
   import MoreHorizontal from "@lucide/svelte/icons/more-horizontal";
-  import type { BoardCard, BoardColumn } from "$lib/api/types";
+  import type { BoardCard, BoardColumn } from "#lib/api/types.ts";
 
   type Props = {
     card: BoardCard;

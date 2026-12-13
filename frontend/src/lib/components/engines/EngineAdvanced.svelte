@@ -1,7 +1,7 @@
 <script lang="ts">
   /** Collapsed "Advanced" disclosure inside an engine Section: the rarely-changed settings. */
   import type { Snippet } from "svelte";
-  import * as Collapsible from "$lib/components/ui/collapsible";
+  import * as Collapsible from "#lib/components/ui/collapsible/index.ts";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
 
   type Props = { id: string; open?: boolean; children?: Snippet };

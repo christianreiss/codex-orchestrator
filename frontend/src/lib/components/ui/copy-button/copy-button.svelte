@@ -3,7 +3,7 @@
   import { toast } from "svelte-sonner";
   import Copy from "@lucide/svelte/icons/copy";
   import Check from "@lucide/svelte/icons/check";
-  import { Button, type ButtonSize, type ButtonVariant } from "$lib/components/ui/button";
+  import { Button, type ButtonSize, type ButtonVariant } from "#lib/components/ui/button/index.ts";
 
   type Props = {
     /** Text copied to the clipboard when the button is clicked. */

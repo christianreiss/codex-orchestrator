@@ -3,7 +3,7 @@
    * Quota meter: horizontal bar showing live + cached fractions of a limit.
    * `inline` lays label, bar and value on one line for dense lists.
    */
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = {
     /** Total percent used (0-100+). Anything > 100 clamps and tints the bar red. */

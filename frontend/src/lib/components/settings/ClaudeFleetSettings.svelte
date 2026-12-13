@@ -1,29 +1,29 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
-  import { authStore } from "$lib/stores/auth";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
+  import { authStore } from "#lib/stores/auth.ts";
   import { mergeFormSettings, sameSettings, hasAdvancedHooks } from "./config-edit";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { claudeSettingsApi, claudeSettingsKeys } from "$lib/api/claudeSettings";
-  import type { ClaudeConfigResponse, ClaudeConfigSettings } from "$lib/api/types";
-  import { ApiError } from "$lib/api/client";
+  import { claudeSettingsApi, claudeSettingsKeys } from "#lib/api/claudeSettings.ts";
+  import type { ClaudeConfigResponse, ClaudeConfigSettings } from "#lib/api/types.ts";
+  import { ApiError } from "#lib/api/client.ts";
   import {
     ADVISOR_MODELS,
     ADVISOR_OFF,
     CLAUDE_PERMISSION_MODES,
     DEFAULT_CLAUDE_PERMISSION_MODE,
-  } from "$lib/constants/models";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Badge } from "$lib/components/ui/badge";
-  import { ModelSelect } from "$lib/components/ui/model-select";
-  import RepeatableList from "$lib/components/authoring/RepeatableList.svelte";
-  import KeyValueList from "$lib/components/authoring/KeyValueList.svelte";
-  import type { KeyValueRow } from "$lib/components/authoring/KeyValueList.svelte";
-  import HooksEditor from "$lib/components/authoring/HooksEditor.svelte";
-  import type { HooksMap } from "$lib/components/authoring/HooksEditor.svelte";
-  import MdPreview from "$lib/components/authoring/MdPreview.svelte";
+  } from "#lib/constants/models.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { ModelSelect } from "#lib/components/ui/model-select/index.ts";
+  import RepeatableList from "#lib/components/authoring/RepeatableList.svelte";
+  import KeyValueList from "#lib/components/authoring/KeyValueList.svelte";
+  import type { KeyValueRow } from "#lib/components/authoring/KeyValueList.svelte";
+  import HooksEditor from "#lib/components/authoring/HooksEditor.svelte";
+  import type { HooksMap } from "#lib/components/authoring/HooksEditor.svelte";
+  import MdPreview from "#lib/components/authoring/MdPreview.svelte";
   import SaveIndicator from "./SaveIndicator.svelte";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Save from "@lucide/svelte/icons/save";

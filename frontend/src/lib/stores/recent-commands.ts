@@ -3,7 +3,7 @@
  * palette can surface a "Recent" jump-back-in group on the empty-query
  * default view.
  */
-import { browser } from "$app/environment";
+import { browser } from "$app/env";
 
 const STORAGE_KEY = "codex:recent-commands";
 const MAX_ENTRIES = 5;

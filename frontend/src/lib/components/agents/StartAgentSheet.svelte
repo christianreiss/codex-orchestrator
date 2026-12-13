@@ -6,19 +6,19 @@
    * request id, so the host never starts the same work twice.
    */
   import { createMutation } from "@tanstack/svelte-query";
-  import { api } from "$lib/api/client";
-  import type { DaemonHost } from "$lib/api/hostDaemons";
-  import type { Engine } from "$lib/portal/types";
-  import { hostBlockReason } from "$lib/agents/daemon";
-  import { authStore } from "$lib/stores/auth";
-  import { engineLabel } from "$lib/constants/engines";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { Checkbox } from "$lib/components/ui/checkbox";
-  import * as Sheet from "$lib/components/ui/sheet";
+  import { api } from "#lib/api/client.ts";
+  import type { DaemonHost } from "#lib/api/hostDaemons.ts";
+  import type { Engine } from "#lib/portal/types.ts";
+  import { hostBlockReason } from "#lib/agents/daemon.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
 
   type Props = {
     open: boolean;

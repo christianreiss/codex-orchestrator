@@ -4,10 +4,10 @@
    * (read-only) and the optional operating modules (toggles). Hovering or
    * focusing a module lights up the text it produces in the live preview.
    */
-  import { Label } from "$lib/components/ui/label";
-  import { Switch } from "$lib/components/ui/switch";
-  import { cn } from "$lib/utils/cn";
-  import type { AgentPolicyModuleId } from "$lib/api/types";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import type { AgentPolicyModuleId } from "#lib/api/types.ts";
   import type { RulesDocState } from "./rules-doc.svelte";
   import type { RulesPreviewState } from "./rules-preview.svelte";
 

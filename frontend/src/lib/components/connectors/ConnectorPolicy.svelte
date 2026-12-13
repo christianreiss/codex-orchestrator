@@ -1,11 +1,11 @@
 <script lang="ts">
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { api } from "$lib/api/client";
-  import type { Config, Policy } from "$lib/api/connectors";
-  import { Section } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import { Checkbox } from "$lib/components/ui/checkbox";
+  import { api } from "#lib/api/client.ts";
+  import type { Config, Policy } from "#lib/api/connectors.ts";
+  import { Section } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
   import ScopeEditor from "./ScopeEditor.svelte";
   /** The administrator's connector policy: the ceiling every grant stays under. The page owns the draft for its DraftGuard. */
   let { c, draft = $bindable() }: { c: Config; draft: Policy | null } = $props();

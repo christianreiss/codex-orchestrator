@@ -13,7 +13,7 @@
    * composer's single live line. The draft belongs to the panel's state owner.
    */
   import { tick } from "svelte";
-  import type { ChattyStatus, Engine, Selection } from "$lib/api/chatty";
+  import type { ChattyStatus, Engine, Selection } from "#lib/api/chatty.ts";
   import { isLocalCommand, parseSlash, slashMatches, SLASH_COMMANDS, type SlashCommand } from "./slash";
   import { activeMentions, insertMention, mentionMatches, mentionToken, removeMention, MAX_MENTIONS, MENTION_KIND_LABEL, type MentionCandidate } from "./mentions";
   import ModelPicker from "./ModelPicker.svelte";

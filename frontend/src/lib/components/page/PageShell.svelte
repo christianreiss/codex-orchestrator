@@ -1,13 +1,13 @@
 <script lang="ts">
-  import MutationNotice from "$lib/components/feedback/MutationNotice.svelte";
+  import MutationNotice from "#lib/components/feedback/MutationNotice.svelte";
   /**
    * The one page frame. Title row (name, one-line purpose, actions), optional
    * module switch, then content. Order rule for everything below it:
    * data first, actions second, settings behind a gear, destructive last.
    */
   import type { Snippet } from "svelte";
-  import { cn } from "$lib/utils/cn";
-  import { Switch } from "$lib/components/ui/switch";
+  import { cn } from "#lib/utils/cn.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
 
   type Props = {
     title: string;

@@ -8,12 +8,12 @@
    * hover, the keyboard readout and the table (`pace-chart.ts`).
    */
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import * as Collapsible from "$lib/components/ui/collapsible";
-  import { Timestamp } from "$lib/components/page";
-  import * as Table from "$lib/components/ui/table";
-  import type { PaceChart } from "$lib/api/accounts";
-  import { accountSeriesColor } from "$lib/constants/graph-palette";
-  import { formatDateTime } from "$lib/utils/format";
+  import * as Collapsible from "#lib/components/ui/collapsible/index.ts";
+  import { Timestamp } from "#lib/components/page/index.ts";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import type { PaceChart } from "#lib/api/accounts.ts";
+  import { accountSeriesColor } from "#lib/constants/graph-palette.ts";
+  import { formatDateTime } from "#lib/utils/format.ts";
   import { EXCLUSION_WORDS } from "./pace";
   import {
     PERCENT_TICKS, chartFrame, chartHasLines, chartHasUnobserved, currentValue, dayStep, dayTicks, drySpans, endLabels, linePaths, readout, resetMarks, resetRows,

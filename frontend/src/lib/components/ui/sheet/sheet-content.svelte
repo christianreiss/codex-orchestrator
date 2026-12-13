@@ -1,9 +1,9 @@
 <script lang="ts">
-  import MutationNotice from "$lib/components/feedback/MutationNotice.svelte";
+  import MutationNotice from "#lib/components/feedback/MutationNotice.svelte";
   import { Dialog as SheetPrimitive } from "bits-ui";
   import X from "@lucide/svelte/icons/x";
   import type { Snippet } from "svelte";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
   import Overlay from "./sheet-overlay.svelte";
   import { sheetVariants, type SheetSide } from "./index";
 

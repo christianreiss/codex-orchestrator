@@ -2,11 +2,11 @@
   import Check from "@lucide/svelte/icons/check";
   import { tick, untrack } from "svelte";
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import { workflowsApi, workflowRunKeys, type WorkflowRun, type WorkflowDefinition } from "$lib/api/workflows";
-  import { Section, SaveState, Timestamp, DraftGuard } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { FormField } from "$lib/components/ui/form-field";
+  import { workflowsApi, workflowRunKeys, type WorkflowRun, type WorkflowDefinition } from "#lib/api/workflows.ts";
+  import { Section, SaveState, Timestamp, DraftGuard } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
   import WorkflowRunForm from "./WorkflowRunForm.svelte";
   import WorkflowMarkdown from "./WorkflowMarkdown.svelte";
   import { displayValue, preparationErrors } from "./helpers";

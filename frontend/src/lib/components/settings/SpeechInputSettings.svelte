@@ -1,12 +1,12 @@
 <script lang="ts">
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
-  import { api } from "$lib/api/client";
-  import { authStore } from "$lib/stores/auth";
-  import { Section } from "$lib/components/page";
-  import * as Select from "$lib/components/ui/select";
-  import { engineLabel } from "$lib/constants/engines";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
+  import { api } from "#lib/api/client.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { Section } from "#lib/components/page/index.ts";
+  import * as Select from "#lib/components/ui/select/index.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   type Policy = { enabled: boolean; override: boolean | null; global: boolean; supported: boolean; activation: string | null; control: string };
   type Policies = { engines: Record<string, Policy> };
   // The response keeps every engine; only engines switched on fleet-wide get a row.

@@ -6,7 +6,7 @@
  * fallback below exists so the feature still functions if the package is
  * unavailable at runtime — the backend speaks base64url either way.
  */
-import type { PasskeyRegistrationOptionsJSON } from "$lib/api/types";
+import type { PasskeyRegistrationOptionsJSON } from "#lib/api/types.ts";
 
 export type PublicKeyCredentialJSON = {
   id: string;

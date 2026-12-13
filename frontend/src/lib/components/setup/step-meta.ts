@@ -1,4 +1,4 @@
-import type { SetupStep } from "$lib/api/setup";
+import type { SetupStep } from "#lib/api/setup.ts";
 
 export const STEP_LABELS: Record<SetupStep, string> = {
   infrastructure: "Infrastructure",

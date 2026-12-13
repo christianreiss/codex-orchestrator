@@ -1,11 +1,11 @@
 <script lang="ts">
   /** The report list: one compact button per report, with loading, error and empty states. */
   import type { Snippet } from "svelte";
-  import { Button } from "$lib/components/ui/button";
-  import { Badge } from "$lib/components/ui/badge";
-  import { StateBlock } from "$lib/components/page";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import { cn } from "$lib/utils/cn";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { StateBlock } from "#lib/components/page/index.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import { cn } from "#lib/utils/cn.ts";
   import type { ReportRow } from "./report-model";
 
   type Props = {

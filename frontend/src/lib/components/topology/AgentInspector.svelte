@@ -7,7 +7,7 @@
    * drawer is one click away ("Chat").
    */
   import X from "@lucide/svelte/icons/x";
-  import { Button } from "$lib/components/ui/button";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import NodeDetail from "./NodeDetail.svelte";
   import type { AgentsView } from "./agents-view.svelte";
 

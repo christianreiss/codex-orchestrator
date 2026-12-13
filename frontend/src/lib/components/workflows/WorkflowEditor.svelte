@@ -1,17 +1,17 @@
 <script lang="ts">
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
-  import { workflowsApi, workflowKeys, type WorkflowDefinition, type WorkflowDocument } from "$lib/api/workflows";
+  import { resolve } from "$app/paths";
+  import { workflowsApi, workflowKeys, type WorkflowDefinition, type WorkflowDocument } from "#lib/api/workflows.ts";
   import WorkflowVersionDiff from "./WorkflowVersionDiff.svelte";
-  import { ApiError } from "$lib/api/client";
-  import { Section, SaveState, DraftGuard } from "$lib/components/page";
-  import { FormField } from "$lib/components/ui/form-field";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { Checkbox } from "$lib/components/ui/checkbox";
+  import { ApiError } from "#lib/api/client.ts";
+  import { Section, SaveState, DraftGuard } from "#lib/components/page/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
   import { newWorkflowDocument, moveTask, validateDraft } from "./helpers";
   let { definition, canManage = false, enabled = false, asNew = false }: { definition?: WorkflowDefinition; canManage?: boolean; enabled?: boolean; asNew?: boolean } = $props();
   let document = $state<WorkflowDocument>(newWorkflowDocument()), slug = $state(""), reason = $state(""), loaded = $state(false), baseline = $state(""), expected = $state(0);
@@ -39,7 +39,7 @@
     onSuccess: async (result) => {
       baseline = JSON.stringify({ document, slug }); expected = result.version; saved = true; request = null;
       await client.invalidateQueries({ queryKey: workflowKeys.all });
-      if (!definition || asNew) await goto(`${base}/workflows/definitions/${encodeURIComponent(result.slug)}`);
+      if (!definition || asNew) await goto(resolve(`workflows/definitions/${encodeURIComponent(result.slug)}`));
     },
   }));
   function submit(event: SubmitEvent) {
@@ -126,5 +126,5 @@
   {#if save.error instanceof ApiError && save.error.status === 409}
     <div class="space-y-3"><p class="text-body-sm">The current version changed. Your draft is kept. Load the head to compare it with your draft before publishing again.</p><Button type="button" variant="outline" onclick={async () => { if (definition) { try { conflictHead = await workflowsApi.get(definition.workflow_id); conflictError = null; } catch (error) { conflictError = error instanceof Error ? error.message : "Could not load current head."; } } }}>Load current head for comparison</Button>{#if conflictError}<p role="alert" class="text-body-sm text-destructive">{conflictError} Your draft is retained.</p>{/if}{#if conflictHead}<p class="text-body-sm">Current head: version {conflictHead.version}. Compare the server value with your unsaved draft.</p><WorkflowVersionDiff diff={conflictDiff} beforeLabel={`Current head · Version ${conflictHead.version}`} afterLabel="Your unsaved draft" /><Button type="button" variant="outline" onclick={() => { expected = conflictHead!.version; save.reset(); }}>I reviewed the comparison; use version {conflictHead.version} as base</Button>{/if}</div>
   {/if}
-  <div class="flex flex-wrap gap-2"><Button type="submit" disabled={!canManage || save.isPending}>{save.isPending ? "Publishing…" : frozenGoal ? "Publish new version" : "Create workflow"}</Button>{#if frozenGoal}<Button type="button" variant="outline" href={`${base}/workflows/new?from=${encodeURIComponent(definition!.slug)}`}>Create as new workflow</Button>{/if}</div>
+  <div class="flex flex-wrap gap-2"><Button type="submit" disabled={!canManage || save.isPending}>{save.isPending ? "Publishing…" : frozenGoal ? "Publish new version" : "Create workflow"}</Button>{#if frozenGoal}<Button type="button" variant="outline" href={resolve(`workflows/new?from=${encodeURIComponent(definition!.slug)}`)}>Create as new workflow</Button>{/if}</div>
 </form>

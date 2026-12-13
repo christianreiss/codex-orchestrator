@@ -1,25 +1,25 @@
 <script lang="ts">
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
-  import { engineLabel } from "$lib/constants/engines";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
+  import { engineLabel } from "#lib/constants/engines.ts";
   import { createQuery } from "@tanstack/svelte-query";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
       import { toast } from "svelte-sonner";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import { Input } from "$lib/components/ui/input";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { authStore } from "$lib/stores/auth";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
   import {
     agentGroupCreateMutation, agentGroupOptions, agentGroupsOptions,
     agentPublishMutation, agentSubscriptionsOptions, SERVER_TOPIC, MAX_PUBLICATION_CONTENT_BYTES,
     type AgentPublication, type AgentPublishInput,
-  } from "$lib/api/agentGroups";
-  import { agentMessagingAddressesQuery } from "$lib/api/agentMessaging";
+  } from "#lib/api/agentGroups.ts";
+  import { agentMessagingAddressesQuery } from "#lib/api/agentMessaging.ts";
 
   let { enabled = false }: { enabled?: boolean } = $props();
   const groups = createQuery(() => agentGroupsOptions());
@@ -56,9 +56,9 @@
   const composeUnavailable = $derived((recipientMode === "group" && managedGroup) || !enabled || !topic || (recipientMode === "group" && (!detail.data || detail.data.group.slug !== selectedSlug || detail.isError || groups.isError)));
 
   function selectGroup(value: string) {
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     url.searchParams.set("group", value);
-    void goto(url, { keepFocus: true, noScroll: true });
+    void goto(url, { reset: false });
   }
   function addressLabel(id: string): string {
     const peer = addresses.data?.addresses.find((item) => item.id === id);
@@ -147,7 +147,7 @@
     <section class="min-w-0" aria-label="Group subscribers">
       <h3 class="text-h2">{detail.data?.group.title ?? "Group"} subscribers</h3>
       <p class="text-body-sm text-muted-foreground">{managedGroup ? "Membership and closure are controlled by the workflow run. Generic subscription changes cannot change run participation." : "Membership belongs to each stable agent address. Reconnecting keeps the subscription."}</p>
-      {#if detail.data?.group.workflow_run_id}<a class="mt-2 inline-flex min-h-9 items-center text-body-sm underline" href={`${base}/workflows/runs/${encodeURIComponent(detail.data.group.workflow_run_id)}`}>Run report and membership</a><p class="text-caption text-muted-foreground">{detail.data.group.status === "closed" ? "Closed run group; history is retained." : "Open run group"}</p>{/if}
+      {#if detail.data?.group.workflow_run_id}<a class="mt-2 inline-flex min-h-9 items-center text-body-sm underline" href={resolve(`workflows/runs/${encodeURIComponent(detail.data.group.workflow_run_id)}`)}>Run report and membership</a><p class="text-caption text-muted-foreground">{detail.data.group.status === "closed" ? "Closed run group; history is retained." : "Open run group"}</p>{/if}
       {#if selectedSlug && detail.isError}
         <div class="mt-3"><StateBlock state="error" cause={detail.error} message={`Could not load subscribers: ${detail.error.message}`} onRetry={() => detail.refetch()} retryLabel="Retry subscribers" /></div>
       {:else if selectedSlug && detail.isPending}
@@ -189,7 +189,7 @@
           {/if}
           {#if !enabled}<p class="text-caption text-warning-muted-foreground">Messages are off. Sending resumes when the fleet switch is enabled.</p>{/if}
           <div class="flex flex-wrap items-center justify-end gap-2">
-            {#if canMessageAgent}<a class="mr-auto text-caption text-primary underline underline-offset-2" href={`${base}/agents`}>Message one agent in Agents</a>{/if}
+            {#if canMessageAgent}<a class="mr-auto text-caption text-primary underline underline-offset-2" href={resolve("agents")}>Message one agent in Agents</a>{/if}
             <Button type="submit" disabled={composeUnavailable || !content.trim() || contentTooLarge || publish.isPending}>{publish.isPending ? "Publishing…" : sendError && !draftChanged ? "Retry publication" : "Publish to subscribers"}</Button>
           </div>
         </form>

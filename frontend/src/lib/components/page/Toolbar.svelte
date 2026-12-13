@@ -2,9 +2,9 @@
   /** Search, filters, a result count and the one primary action. */
   import type { Snippet } from "svelte";
   import Search from "@lucide/svelte/icons/search";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { cn } from "$lib/utils/cn";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = {
     search?: string;

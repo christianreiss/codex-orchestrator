@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { Section } from "$lib/components/page";
-  import { authStore } from "$lib/stores/auth";
-  import SessionControls from "$lib/components/portal/SessionControls.svelte";
-  import TogglePolicy from "$lib/components/policies/TogglePolicy.svelte";
-  import AuthorizationPolicy from "$lib/components/policies/AuthorizationPolicy.svelte";
+  import { Section } from "#lib/components/page/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import SessionControls from "#lib/components/portal/SessionControls.svelte";
+  import TogglePolicy from "#lib/components/policies/TogglePolicy.svelte";
+  import AuthorizationPolicy from "#lib/components/policies/AuthorizationPolicy.svelte";
   import AgentCoordinationSettings from "../AgentCoordinationSettings.svelte";
   import AgentSupervisorSettings from "../AgentSupervisorSettings.svelte";
-  import ChattySettings from "$lib/components/chatty/ChattySettings.svelte";
+  import ChattySettings from "#lib/components/chatty/ChattySettings.svelte";
   import ModelTierBoard from "../ModelTierBoard.svelte";
 </script>
 

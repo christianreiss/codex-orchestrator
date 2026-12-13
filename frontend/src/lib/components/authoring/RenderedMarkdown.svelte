@@ -9,8 +9,8 @@
    */
   import { marked } from "marked";
   import DOMPurify from "dompurify";
-  import { demoteHeadings } from "$lib/demote-headings";
-  import { assignProvenance, type ProvenanceEntry } from "$lib/authoring/provenance";
+  import { demoteHeadings } from "#lib/demote-headings.ts";
+  import { assignProvenance, type ProvenanceEntry } from "#lib/authoring/provenance.ts";
 
   type Props = {
     source: string;

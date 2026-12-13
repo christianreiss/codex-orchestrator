@@ -5,28 +5,28 @@
    * block. Off engines stay editable; the notice says why they are not live.
    */
   import { createQuery } from "@tanstack/svelte-query";
-  import { authStore } from "$lib/stores/auth";
-  import { nativeSettingsApi, nativeSettingsKeys } from "$lib/api/nativeSettings";
-  import { Button } from "$lib/components/ui/button";
-  import { base } from "$app/paths";
-  import { Section } from "$lib/components/page";
-  import { Badge } from "$lib/components/ui/badge";
-  import { accountsQuery } from "$lib/api/accounts";
-  import { ENGINE_META, type Engine } from "$lib/constants/engines";
-  import { useFleetEngines, FLEET_DISABLED_TAG } from "$lib/engines/fleet-engines";
-  import { fleetEngineView } from "$lib/engines/fleet-state";
-  import { engineStateQuery } from "$lib/api/settings";
-  import type { EngineStateRow } from "$lib/api/types";
-  import { enginePools, nearQuotaCounted, needsAttention, NEAR_QUOTA_PERCENT } from "$lib/components/accounts/account-state";
-  import QuickModelDefaults from "$lib/components/settings/QuickModelDefaults.svelte";
-  import ModelPolicySection from "$lib/components/settings/ModelPolicySection.svelte";
-  import EngineVersionSection from "$lib/components/settings/EngineVersionSection.svelte";
-  import CdxSilentSection from "$lib/components/settings/CdxSilentSection.svelte";
-  import CodexCompactionSection from "$lib/components/settings/CodexCompactionSection.svelte";
-  import NativeSettingsEditor from "$lib/components/settings/NativeSettingsEditor.svelte";
-  import ClaudeFleetSettings from "$lib/components/settings/ClaudeFleetSettings.svelte";
-  import ClaudeAutoCompactSection from "$lib/components/settings/ClaudeAutoCompactSection.svelte";
-  import TogglePolicy from "$lib/components/policies/TogglePolicy.svelte";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { nativeSettingsApi, nativeSettingsKeys } from "#lib/api/nativeSettings.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { resolve } from "$app/paths";
+  import { Section } from "#lib/components/page/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { accountsQuery } from "#lib/api/accounts.ts";
+  import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
+  import { useFleetEngines, FLEET_DISABLED_TAG } from "#lib/engines/fleet-engines.ts";
+  import { fleetEngineView } from "#lib/engines/fleet-state.ts";
+  import { engineStateQuery } from "#lib/api/settings.ts";
+  import type { EngineStateRow } from "#lib/api/types.ts";
+  import { enginePools, nearQuotaCounted, needsAttention, NEAR_QUOTA_PERCENT } from "#lib/components/accounts/account-state.ts";
+  import QuickModelDefaults from "#lib/components/settings/QuickModelDefaults.svelte";
+  import ModelPolicySection from "#lib/components/settings/ModelPolicySection.svelte";
+  import EngineVersionSection from "#lib/components/settings/EngineVersionSection.svelte";
+  import CdxSilentSection from "#lib/components/settings/CdxSilentSection.svelte";
+  import CodexCompactionSection from "#lib/components/settings/CodexCompactionSection.svelte";
+  import NativeSettingsEditor from "#lib/components/settings/NativeSettingsEditor.svelte";
+  import ClaudeFleetSettings from "#lib/components/settings/ClaudeFleetSettings.svelte";
+  import ClaudeAutoCompactSection from "#lib/components/settings/ClaudeAutoCompactSection.svelte";
+  import TogglePolicy from "#lib/components/policies/TogglePolicy.svelte";
   import EngineAdvanced from "./EngineAdvanced.svelte";
 
   type Props = { engine: Engine; advancedOpen?: boolean };
@@ -63,7 +63,7 @@
       {#if near}<span class="text-warning-muted-foreground">{near} near quota</span>{/if}
       {#if coveredHigh}<span>{coveredHigh} at {NEAR_QUOTA_PERCENT}% or more, others have headroom</span>{/if}
       {#if broken}<span class="text-destructive">{broken} need attention</span>{/if}
-      <a class="text-primary underline-offset-2 hover:underline" href={`${base}/accounts`}>Accounts</a>
+      <a class="text-primary underline-offset-2 hover:underline" href={resolve("accounts")}>Accounts</a>
       {#if off}
         <span class="basis-full text-warning-muted-foreground" role="status">Off for the whole fleet. These settings stay editable and apply when it is turned back on.</span>
       {/if}
@@ -102,7 +102,7 @@
         {/if}
         <p class="border-t pt-2 text-body-sm text-muted-foreground">
           Settings for a single machine live on the host.
-          <a class="text-primary underline-offset-2 hover:underline" href={`${base}/hosts`}>Per-host exceptions</a>
+          <a class="text-primary underline-offset-2 hover:underline" href={resolve("hosts")}>Per-host exceptions</a>
         </p>
       </EngineAdvanced>
     </div>

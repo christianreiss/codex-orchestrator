@@ -8,7 +8,7 @@
    * unreadable block.
    */
   import Check from "@lucide/svelte/icons/check";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
   import type { StepperStep } from "./index";
 
   type Props = {

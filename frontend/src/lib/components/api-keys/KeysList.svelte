@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { UrlFilters } from "$lib/utils/url-filters.svelte";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
   /**
    * One list of every gateway key, with an API filter in place of four tabs.
    * Keys stay namespaced per API on the server (`/admin/{openai|claude|grok|kimi}/keys`),
@@ -12,20 +12,20 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import KeyRound from "@lucide/svelte/icons/key-round";
   import Route from "@lucide/svelte/icons/route";
-  import { Button } from "$lib/components/ui/button";
-  import { Switch } from "$lib/components/ui/switch";
-  import { Badge } from "$lib/components/ui/badge";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import * as Table from "$lib/components/ui/table";
-  import { Toolbar, DataTable } from "$lib/components/page";
-  import SortableHead from "$lib/components/data-table/SortableHead.svelte";
-  import RowActions from "$lib/components/data-table/RowActions.svelte";
-  import { keysApi, keyQueryKeys, engineLabel, isActive } from "$lib/api/keys";
-  import type { AdminApiKey, ApiBackendEngine, ApiFallback, ApiKeyEngine, ApiSurfaceRow, UpdateApiKeyPayload } from "$lib/api/types";
-  import { ApiError } from "$lib/api/client";
-  import { providerKeysQuery } from "$lib/api/provider-keys";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import { Toolbar, DataTable } from "#lib/components/page/index.ts";
+  import SortableHead from "#lib/components/data-table/SortableHead.svelte";
+  import RowActions from "#lib/components/data-table/RowActions.svelte";
+  import { keysApi, keyQueryKeys, engineLabel, isActive } from "#lib/api/keys.ts";
+  import type { AdminApiKey, ApiBackendEngine, ApiFallback, ApiKeyEngine, ApiSurfaceRow, UpdateApiKeyPayload } from "#lib/api/types.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { providerKeysQuery } from "#lib/api/provider-keys.ts";
   import BackendMenu from "./BackendMenu.svelte";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
   import { BACKEND_LABEL } from "./connection";
   import EndpointSummary from "./EndpointSummary.svelte";
   import KeyRoutingDialog from "./KeyRoutingDialog.svelte";
@@ -33,12 +33,12 @@
     GATEWAY_SURFACES, choiceLabel, effectiveRoute, keyApiLabel, keyChoice, keyChoicePatch, keyFallbackPatch, keySurface, menuProviderKeys,
     providerEngine, routeEngine, routingErrorText, startsBilling, surfaceChoice, usesSubscription, type BackendChoice,
   } from "./gateway-model";
-  import { authStore } from "$lib/stores/auth";
-  import { missingCapabilityReason } from "$lib/auth/capabilities";
-  import { loadFailure } from "$lib/api/access-denied";
-  import { apiSurfacesQuery, apiSurfacesQueryKey } from "$lib/api/settings";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import HiddenEngineNote from "$lib/components/engines/HiddenEngineNote.svelte";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { missingCapabilityReason } from "#lib/auth/capabilities.ts";
+  import { loadFailure } from "#lib/api/access-denied.ts";
+  import { apiSurfacesQuery, apiSurfacesQueryKey } from "#lib/api/settings.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import HiddenEngineNote from "#lib/components/engines/HiddenEngineNote.svelte";
 
   type Vendor = ApiKeyEngine | "all";
   type KeyRow = AdminApiKey & { format: ApiKeyEngine };

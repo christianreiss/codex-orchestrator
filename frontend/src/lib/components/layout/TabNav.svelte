@@ -2,12 +2,12 @@
   import type { Component } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
   import { page } from "$app/state";
-  import { base } from "$app/paths";
-  import { cn } from "$lib/utils/cn";
-  import { Badge } from "$lib/components/ui/badge";
+  import { base } from "#lib/utils/base-path.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
 
   export type TabNavItem = {
-    /** Must be base-inclusive (e.g. `${base}/settings`), same contract as Button's `href`. */
+    /** Must be base-inclusive (e.g. resolve("settings")), same contract as Button's `href`. */
     href: string;
     label: string;
     icon?: Component;

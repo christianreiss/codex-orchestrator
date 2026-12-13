@@ -6,9 +6,9 @@
   import Globe2 from "@lucide/svelte/icons/globe-2";
   import Server from "@lucide/svelte/icons/server";
   import Tag from "@lucide/svelte/icons/tag";
-  import { relativeTime } from "$lib/utils/format";
-  import { cn } from "$lib/utils/cn";
-  import { NODE_KIND_COLORS, SCOPE_COLORS, withAlpha } from "$lib/constants/graph-palette";
+  import { relativeTime } from "#lib/utils/format.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import { NODE_KIND_COLORS, SCOPE_COLORS, withAlpha } from "#lib/constants/graph-palette.ts";
   import { formatCharacters, type AtlasFlowNode } from "./atlas-types";
 
   let { data, selected }: NodeProps<AtlasFlowNode> = $props();

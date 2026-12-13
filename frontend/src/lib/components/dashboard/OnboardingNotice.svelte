@@ -12,11 +12,11 @@
    * Every item links to where it gets done; Resume opens the earliest wizard
    * step that still has something open.
    */
-  import { Button } from "$lib/components/ui/button";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import Circle from "@lucide/svelte/icons/circle";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { useQueryClient } from "@tanstack/svelte-query";
-  import { SETUP_STEPS, createSetupWizardMutation, setupStatusQuery, stepForAction } from "$lib/api/setup";
+  import { SETUP_STEPS, createSetupWizardMutation, setupStatusQuery, stepForAction } from "#lib/api/setup.ts";
 
   const qc = useQueryClient();
   const setup = setupStatusQuery();
@@ -36,7 +36,7 @@
   function toAppHref(href: string): string {
     if (/^https?:\/\//i.test(href)) return href;
     const relative = href.startsWith("/admin/") || href === "/admin" ? href.slice("/admin".length) : href;
-    return `${base}${relative.startsWith("/") ? relative : `/${relative}`}`;
+    return resolve(`${(relative.startsWith("/") ? relative : `/${relative}`).slice(1)}`);
   }
 
   const resumeStep = $derived.by(() => {
@@ -46,7 +46,7 @@
       .sort((a, b) => SETUP_STEPS.indexOf(a) - SETUP_STEPS.indexOf(b));
     return steps[0] ?? wizard?.last_step ?? null;
   });
-  const resumeHref = $derived(resumeStep ? `${base}/setup?step=${resumeStep}` : `${base}/setup`);
+  const resumeHref = $derived(resumeStep ? resolve(`setup?step=${resumeStep}`) : resolve("setup"));
 </script>
 
 {#if visible}

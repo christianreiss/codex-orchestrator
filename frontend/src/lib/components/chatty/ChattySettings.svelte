@@ -1,17 +1,17 @@
 <script lang="ts">
-  import { hasFocus, restoreFocus } from '$lib/utils/restore-focus';
+  import { hasFocus, restoreFocus } from '#lib/utils/restore-focus.ts';
   import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { authStore } from '$lib/stores/auth';
-  import { api } from '$lib/api/client';
-  import { Section, StateBlock } from '$lib/components/page';
-  import DraftGuard from '$lib/components/page/DraftGuard.svelte';
-  import { Switch } from '$lib/components/ui/switch';
-  import { Input } from '$lib/components/ui/input';
-  import { Button } from '$lib/components/ui/button';
-  import { FormField } from '$lib/components/ui/form-field';
-  import * as Select from '$lib/components/ui/select';
-  import { engineLabel } from '$lib/constants/engines';
-  import { useFleetEngines } from '$lib/engines/fleet-engines';
+  import { authStore } from '#lib/stores/auth.ts';
+  import { api } from '#lib/api/client.ts';
+  import { Section, StateBlock } from '#lib/components/page/index.ts';
+  import DraftGuard from '#lib/components/page/DraftGuard.svelte';
+  import { Switch } from '#lib/components/ui/switch/index.ts';
+  import { Input } from '#lib/components/ui/input/index.ts';
+  import { Button } from '#lib/components/ui/button/index.ts';
+  import { FormField } from '#lib/components/ui/form-field/index.ts';
+  import * as Select from '#lib/components/ui/select/index.ts';
+  import { engineLabel } from '#lib/constants/engines.ts';
+  import { useFleetEngines } from '#lib/engines/fleet-engines.ts';
 
   interface Settings { enabled: boolean; engine_order: string[]; concurrency: number; queue_limit: number; steps: number; timeout_seconds: number }
   // The server requires every engine once in the order. Only engines switched on

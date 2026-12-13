@@ -61,6 +61,19 @@ test("a console page whose shell does not load says so and loads it on retry", a
   await expect(page.getByRole("heading", { name: "Console unavailable" })).toHaveCount(0);
 });
 
+test("a console left open does not poll for a new release", async ({ page }) => {
+  await page.clock.install();
+  await installFixtures(page);
+  const checks: string[] = [];
+  page.on("request", (request) => { if (new URL(request.url()).pathname.endsWith("/_app/version.json")) checks.push(request.url()); });
+  await page.goto("/admin/dashboard");
+  await expect(page.getByRole("link", { name: "Skip to content" })).toBeAttached();
+  const before = checks.length;
+  // SvelteKit 3 checks every hour unless version.pollInterval is 0.
+  await page.clock.runFor("03:00:00");
+  expect(checks.length).toBe(before);
+});
+
 test("sign-in walks username, then password, with the reset path one click away", async ({ page }) => {
   await signedOut(page);
   await page.goto("/admin/login");

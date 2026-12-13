@@ -7,7 +7,7 @@
   import type { Snippet } from "svelte";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import * as Table from "$lib/components/ui/table";
+  import * as Table from "#lib/components/ui/table/index.ts";
 
   type Props = {
     expanded: boolean;

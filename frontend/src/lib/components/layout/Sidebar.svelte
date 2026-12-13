@@ -1,21 +1,22 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
+  import { base } from "#lib/utils/base-path.ts";
   import { goto } from "$app/navigation";
   import { tick } from "svelte";
-  import { NAV_FOOTER, NAV_SECTIONS, isActive } from "$lib/nav";
+  import { NAV_FOOTER, NAV_SECTIONS, isActive } from "#lib/nav.ts";
   import { ACCOUNT_LINKS } from "./account-links";
-  import { cn } from "$lib/utils/cn";
-  import { authStore } from "$lib/stores/auth";
-  import { signOut } from "$lib/auth/sign-out";
-  import { themeStore } from "$lib/stores/theme";
-  import BrandMark from "$lib/components/brand/BrandMark.svelte";
+  import { cn } from "#lib/utils/cn.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { signOut } from "#lib/auth/sign-out.ts";
+  import { themeStore } from "#lib/stores/theme.ts";
+  import BrandMark from "#lib/components/brand/BrandMark.svelte";
   import InsecureApprovalsNavAlert from "./InsecureApprovalsNavAlert.svelte";
   import AgentsNavBadge from "./AgentsNavBadge.svelte";
-  import { fleetDisabledTitle, useFleetEngines } from "$lib/engines/fleet-engines";
-  import { engineLabel } from "$lib/constants/engines";
-  import * as Tooltip from "$lib/components/ui/tooltip";
-  import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
+  import { fleetDisabledTitle, useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import * as Tooltip from "#lib/components/ui/tooltip/index.ts";
+  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
   import ChevronsUpDown from "@lucide/svelte/icons/chevrons-up-down";
   import Keyboard from "@lucide/svelte/icons/keyboard";
   import LogOut from "@lucide/svelte/icons/log-out";
@@ -68,7 +69,7 @@
 <Tooltip.Provider>
 <aside aria-label="Fleet workspace" class="sidebar-surface hidden h-full shrink-0 flex-col border-r md:flex md:w-14 lg:w-64">
   <!-- 48 px like the top bar, so both rules meet in one line. -->
-  <a href={`${base}/dashboard`} class="flex min-h-12 shrink-0 items-center gap-3 border-b px-3 outline-hidden md:max-lg:justify-center md:max-lg:px-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+  <a href={resolve("dashboard")} class="flex min-h-12 shrink-0 items-center gap-3 border-b px-3 outline-hidden md:max-lg:justify-center md:max-lg:px-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
     <BrandMark class="h-8 w-8 shrink-0 rounded-md" />
     <!-- The visible name is the link's name (WCAG 2.5.3); a collapsed rail keeps it for screen readers. The tagline is decoration. -->
     <span class="min-w-0 md:max-lg:sr-only">
@@ -95,7 +96,7 @@
                 <Tooltip.Trigger>
                 {#snippet child({ props })}<a
                   {...props}
-                  href={`${base}${hub.route}`}
+                  href={resolve(hub.route.slice(1))}
                   class={cn(
                     row,
                     "relative font-medium",
@@ -128,7 +129,7 @@
                         <Tooltip.Trigger>
                         {#snippet child({ props })}<a
                           {...props}
-                          href={`${base}${item.route}`}
+                          href={resolve(item.route.slice(1))}
                           class={cn(row, current ? "bg-primary/15 font-medium text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground")}
                           aria-current={current ? "page" : undefined}
                           title={item.description}
@@ -173,11 +174,11 @@
           <DropdownMenu.Separator />
           {#if accountPage}
             {@const AccountIcon = accountPage.icon}
-            <DropdownMenu.Item onSelect={() => goto(`${base}${accountPage.route}`)}><AccountIcon class="h-4 w-4 text-muted-foreground" aria-hidden="true" />{accountPage.label}</DropdownMenu.Item>
+            <DropdownMenu.Item onSelect={() => goto(resolve(accountPage.route.slice(1)))}><AccountIcon class="h-4 w-4 text-muted-foreground" aria-hidden="true" />{accountPage.label}</DropdownMenu.Item>
           {/if}
           {#each accountSections as link (link.hash)}
             {@const LinkIcon = link.icon}
-            <DropdownMenu.Item onSelect={() => goto(`${base}/account${link.hash}`)}><LinkIcon class="h-4 w-4 text-muted-foreground" aria-hidden="true" />{link.label}</DropdownMenu.Item>
+            <DropdownMenu.Item onSelect={() => goto(resolve(`account${link.hash}`))}><LinkIcon class="h-4 w-4 text-muted-foreground" aria-hidden="true" />{link.label}</DropdownMenu.Item>
           {/each}
           <DropdownMenu.Separator />
           <DropdownMenu.Group>
@@ -191,7 +192,7 @@
           <DropdownMenu.Separator />
           {#if manualPage}
             {@const ManualIcon = manualPage.icon}
-            <DropdownMenu.Item onSelect={() => goto(`${base}${manualPage.route}`)}><ManualIcon class="h-4 w-4 text-muted-foreground" aria-hidden="true" />{manualPage.label}</DropdownMenu.Item>
+            <DropdownMenu.Item onSelect={() => goto(resolve(manualPage.route.slice(1)))}><ManualIcon class="h-4 w-4 text-muted-foreground" aria-hidden="true" />{manualPage.label}</DropdownMenu.Item>
           {/if}
           <DropdownMenu.Item onSelect={openShortcuts} aria-keyshortcuts="?"><Keyboard class="h-4 w-4 text-muted-foreground" aria-hidden="true" />Keyboard shortcuts<kbd class="keyboard-key ml-auto" aria-hidden="true">?</kbd></DropdownMenu.Item>
           <DropdownMenu.Separator />

@@ -1,22 +1,22 @@
 <script lang="ts">
-  import { UrlFilters } from "$lib/utils/url-filters.svelte";
-  import ModuleOffNotice from "$lib/components/feedback/ModuleOffNotice.svelte";
-  import Timestamp from "$lib/components/page/Timestamp.svelte";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
+  import ModuleOffNotice from "#lib/components/feedback/ModuleOffNotice.svelte";
+  import Timestamp from "#lib/components/page/Timestamp.svelte";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import GitMerge from "@lucide/svelte/icons/git-merge";
-  import { DataTable, ListDetail, PageShell, StatStrip, Toolbar } from "$lib/components/page";
-  import SegmentedControl from "$lib/components/page/SegmentedControl.svelte";
-  import GitCommitSettingsSection from "$lib/components/settings/GitCommitSettingsSection.svelte";
-  import GitDetail from "$lib/components/git-director/GitDetail.svelte";
-  import { buildGitRows, parseGitView, repoName, selectionTitle, staleLabel, verdictVariant, type GitSelection, type GitView } from "$lib/components/git-director/git-rows";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import * as Table from "$lib/components/ui/table";
-  import { authStore } from "$lib/stores/auth";
+  import { DataTable, ListDetail, PageShell, StatStrip, Toolbar } from "#lib/components/page/index.ts";
+  import SegmentedControl from "#lib/components/page/SegmentedControl.svelte";
+  import GitCommitSettingsSection from "#lib/components/settings/GitCommitSettingsSection.svelte";
+  import GitDetail from "#lib/components/git-director/GitDetail.svelte";
+  import { buildGitRows, parseGitView, repoName, selectionTitle, staleLabel, verdictVariant, type GitSelection, type GitView } from "#lib/components/git-director/git-rows.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
   import {
     gitDirectorClonesQuery,
     gitDirectorDecideMutation,
@@ -24,7 +24,7 @@
     gitDirectorKeys,
     gitDirectorStateMutation,
     gitDirectorStateQuery,
-  } from "$lib/api/gitDirector";
+  } from "#lib/api/gitDirector.ts";
 
   const stateQuery = gitDirectorStateQuery();
   const clones = gitDirectorClonesQuery();
@@ -33,10 +33,10 @@
 
   const view = $derived<GitView>(parseGitView(page.url.searchParams.get("view"), page.url.searchParams.get("tab")));
   function setView(next: string) {
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     url.searchParams.delete("tab");
     url.searchParams.set("view", next);
-    void goto(url, { keepFocus: true, noScroll: true });
+    void goto(url, { reset: false });
   }
 
   const filterState = new UrlFilters({ q: "" });

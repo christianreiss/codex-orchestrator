@@ -1,18 +1,18 @@
 <script lang="ts">
   import { createMutation } from "@tanstack/svelte-query";
   import { page } from "$app/state";
-  import { Input } from "$lib/components/ui/input";
+  import { Input } from "#lib/components/ui/input/index.ts";
   import { toast } from "svelte-sonner";
-  import { api } from "$lib/api/client";
-  import { connectorConfig, type Policy } from "$lib/api/connectors";
-  import { PageShell, Section, StateBlock } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
-  import ConsentRequest from "$lib/components/connectors/ConsentRequest.svelte";
-  import ConnectionsList from "$lib/components/connectors/ConnectionsList.svelte";
-  import ConnectorPolicy from "$lib/components/connectors/ConnectorPolicy.svelte";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import HiddenEngineNote from "$lib/components/engines/HiddenEngineNote.svelte";
+  import { api } from "#lib/api/client.ts";
+  import { connectorConfig, type Policy } from "#lib/api/connectors.ts";
+  import { PageShell, Section, StateBlock } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
+  import ConsentRequest from "#lib/components/connectors/ConsentRequest.svelte";
+  import ConnectionsList from "#lib/components/connectors/ConnectionsList.svelte";
+  import ConnectorPolicy from "#lib/components/connectors/ConnectorPolicy.svelte";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import HiddenEngineNote from "#lib/components/engines/HiddenEngineNote.svelte";
   const config = connectorConfig();
   let draft = $state<Policy | null>(null),
     chosenApp = $state<"chatgpt" | "claude" | "grok" | "kimi">("chatgpt");

@@ -53,7 +53,7 @@ describe("Switchyard brand mark", () => {
   it("replaces every placeholder letter/tile with the shared component", () => {
     for (const path of SURFACES) {
       const contents = source(path);
-      assert.match(contents, /import BrandMark from "\$lib\/components\/brand\/BrandMark\.svelte";/, path);
+      assert.match(contents, /import BrandMark from "#lib\/components\/brand\/BrandMark\.svelte";/, path);
       assert.match(contents, /<BrandMark\b/, path);
     }
     for (const path of AUTH_PAGES) {

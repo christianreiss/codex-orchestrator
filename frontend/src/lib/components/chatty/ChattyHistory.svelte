@@ -7,10 +7,10 @@
    * show the directory or a conversation, never both.
    */
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { api } from "$lib/api/client";
+  import { api } from "#lib/api/client.ts";
   import {
     CHATTY_HISTORY,
     chattyKeys,
@@ -20,16 +20,16 @@
     fetchChattySession,
     type ChattyConversationSummary,
     type ChattyEvent,
-  } from "$lib/api/chatty";
-  import { formatDateTime, formatTime, toDate } from "$lib/utils/format";
-  import { Badge } from "$lib/components/ui/badge";
+  } from "#lib/api/chatty.ts";
+  import { formatDateTime, formatTime, toDate } from "#lib/utils/format.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
   import { tick, untrack } from "svelte";
-  import { Button } from "$lib/components/ui/button";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import { DELETE_KEPT as KEPT, DRAFT_STAYS, requestState } from "./presentation";
-  import { authStore } from "$lib/stores/auth";
-  import { ApiError } from "$lib/api/client";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import { StateBlock } from "$lib/components/page";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { StateBlock } from "#lib/components/page/index.ts";
   import { conversationFrames, focusFirstNew, isPlainClick } from "./elements";
   import { chattyDock as dock } from "./dock.svelte";
   import { ProposalCards } from "./proposals.svelte";
@@ -122,7 +122,7 @@
   function open(event: MouseEvent, generation: number | "current") {
     if (!isPlainClick(event)) return;
     event.preventDefault();
-    void goto(`${base}/assistant?c=${generation}`, { keepFocus: true, noScroll: true }).then(async () => {
+    void goto(resolve(`assistant?c=${generation}`), { reset: false }).then(async () => {
       // Below lg the directory hides once a conversation opens: focus moves to the way back.
       if (wide) return;
       await tick();
@@ -131,7 +131,7 @@
   }
   /** New chat goes through the panel, which asks once while a request still runs. */
   async function newChat() {
-    await goto(`${base}/assistant?c=current`, { keepFocus: true, noScroll: true });
+    await goto(resolve("assistant?c=current"), { reset: false });
     window.dispatchEvent(new CustomEvent("codex:chatty-reset", { detail: "new" }));
   }
 
@@ -151,7 +151,7 @@
       const was = deleting.generation;
       deleteOpen = false; deleting = null;
       await qc.invalidateQueries({ queryKey: ["chatty"] });
-      if (chosen === was) await goto(`${base}/assistant`, { keepFocus: true, noScroll: true });
+      if (chosen === was) await goto(resolve("assistant"), { reset: false });
       deleted = ""; await tick(); deleted = "Conversation deleted.";
       await tick(); directoryHeading?.focus();
     } catch (e) { failure = e instanceof Error ? e.message : "The conversation was not deleted."; }
@@ -163,7 +163,7 @@
       await api.delete("/admin/chatty/session");
       deleteAllOpen = false;
       await qc.invalidateQueries({ queryKey: ["chatty"] });
-      await goto(`${base}/assistant`, { keepFocus: true, noScroll: true });
+      await goto(resolve("assistant"), { reset: false });
       deleted = ""; await tick(); deleted = "All conversations deleted.";
       await tick(); directoryHeading?.focus();
     } catch (e) { failure = e instanceof Error ? e.message : "The history was not deleted."; }
@@ -172,7 +172,7 @@
   function navigate(event: MouseEvent, target: string) {
     if (!isPlainClick(event)) return;
     event.preventDefault();
-    void goto(`${base}${target}`);
+    void goto(resolve(target.slice(1)));
   }
 </script>
 
@@ -191,7 +191,7 @@
       {:else if list.isError && !list.data}
         <StateBlock state="error" message="Chatty couldn't load your conversations." cause={list.error} onRetry={() => void list.refetch()} />
         <!-- Below lg the conversation column is hidden beside the directory; the current conversation loads on its own. -->
-        <a href={`${base}/assistant?c=current`} class="chatty-element mt-2 inline-flex items-center px-2 py-2 text-body-sm text-primary underline-offset-4 hover:underline lg:hidden" onclick={(e) => open(e, "current")}>Open the current conversation</a>
+        <a href={resolve("assistant?c=current")} class="chatty-element mt-2 inline-flex items-center px-2 py-2 text-body-sm text-primary underline-offset-4 hover:underline lg:hidden" onclick={(e) => open(e, "current")}>Open the current conversation</a>
       {:else if !conversations.length}
         <p class="px-2 py-3 text-body-sm text-muted-foreground">No conversations yet. When you start a new chat, the one before it is kept here.</p>
       {:else}
@@ -209,7 +209,7 @@
               <!-- Below lg the directory stands alone: no row is "open" until one is chosen. -->
               {@const selected = viewing === item.generation && (conversationOpen || wide)}
               <li class="history-row group flex min-w-0 items-stretch rounded {selected ? 'bg-accent' : 'hover:bg-muted'}">
-                <a href={`${base}/assistant?c=${item.current ? "current" : item.generation}`} class="history-link min-w-0 flex-1 rounded px-2 py-1.5" aria-current={selected ? "page" : undefined}
+                <a href={resolve(`assistant?c=${item.current ? "current" : item.generation}`)} class="history-link min-w-0 flex-1 rounded px-2 py-1.5" aria-current={selected ? "page" : undefined}
                   onclick={(e) => open(e, item.current ? "current" : item.generation)}>
                   <span class="line-clamp-2 break-words text-body-sm {selected ? 'font-medium' : ''}">{item.title}</span>
                   <span class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted-foreground [&>*]:whitespace-nowrap">
@@ -237,8 +237,8 @@
   <section class="min-h-0 min-w-0 flex-col lg:flex {conversationOpen ? 'flex' : 'hidden'}" aria-label={showingCurrent ? "Current conversation" : "Archived conversation"}>
     {#if conversationOpen}
       <div class="border-b px-2 py-1 lg:hidden">
-        <a href={`${base}/assistant`} class="chatty-back chatty-element inline-flex items-center gap-1.5 rounded px-2 py-1.5 text-body-sm text-primary underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-          onclick={(e) => { if (!isPlainClick(e)) return; e.preventDefault(); void goto(`${base}/assistant`, { noScroll: true }).then(async () => { await tick(); directoryHeading?.focus(); }); }}><ArrowLeft size={16} aria-hidden="true" />All conversations</a>
+        <a href={resolve("assistant")} class="chatty-back chatty-element inline-flex items-center gap-1.5 rounded px-2 py-1.5 text-body-sm text-primary underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          onclick={(e) => { if (!isPlainClick(e)) return; e.preventDefault(); void goto(resolve("assistant"), { reset: false }).then(async () => { await tick(); directoryHeading?.focus(); }); }}><ArrowLeft size={16} aria-hidden="true" />All conversations</a>
       </div>
     {/if}
     {#if showingCurrent}
@@ -252,7 +252,7 @@
       <div class="history-measure px-3 py-4">
         <!-- A conversation known to be gone gets the way out as its action; Retry only where trying again can help. -->
         <StateBlock state="error" message={missing ? `Chatty couldn't find this conversation. It may have been deleted or be older than ${CHATTY_HISTORY.days} days.` : "Chatty couldn't open this conversation."} cause={archived.error} onRetry={missing ? undefined : () => void archived.refetch()} />
-        <Button href={`${base}/assistant?c=current`} variant="outline" class="chatty-element mt-3" onclick={(e: MouseEvent) => open(e, "current")}>Open the current conversation</Button>
+        <Button href={resolve("assistant?c=current")} variant="outline" class="chatty-element mt-3" onclick={(e: MouseEvent) => open(e, "current")}>Open the current conversation</Button>
       </div>
     {:else if archived.data}
       {@const data = archived.data}

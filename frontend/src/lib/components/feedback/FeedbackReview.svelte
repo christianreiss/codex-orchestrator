@@ -1,8 +1,8 @@
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { Button } from '$lib/components/ui/button';
-  import Timestamp from '$lib/components/page/Timestamp.svelte';
-  import { feedbackApi, feedbackKeys, type FeedbackItem } from '$lib/api/feedback';
+  import { Button } from '#lib/components/ui/button/index.ts';
+  import Timestamp from '#lib/components/page/Timestamp.svelte';
+  import { feedbackApi, feedbackKeys, type FeedbackItem } from '#lib/api/feedback.ts';
   import { humanize } from './report-model';
   let { item, canManage }: { item: FeedbackItem; canManage: boolean } = $props();
   const client = useQueryClient();

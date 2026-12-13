@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { HTMLAttributes } from "svelte/elements";
   import type { Snippet } from "svelte";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
   import { alertVariants, type AlertVariant } from "./index";
 
   type Props = HTMLAttributes<HTMLDivElement> & {

@@ -10,13 +10,13 @@
  */
 import { fromStore } from "svelte/store";
 import { toast } from "svelte-sonner";
-import { authStore } from "$lib/stores/auth";
-import { agentMessagingStateMutation, agentMessagingStateQuery } from "$lib/api/agentMessaging";
-import { hostsListQuery } from "$lib/api/hosts";
+import { authStore } from "#lib/stores/auth.ts";
+import { agentMessagingStateMutation, agentMessagingStateQuery } from "#lib/api/agentMessaging.ts";
+import { hostsListQuery } from "#lib/api/hosts.ts";
 import {
   agentMessagingConfirmCopy,
   type AgentMessagingBlastRadius,
-} from "$lib/components/settings/agent-messaging-consequences";
+} from "#lib/components/settings/agent-messaging-consequences.ts";
 
 export function createServiceToggle() {
   const query = agentMessagingStateQuery();

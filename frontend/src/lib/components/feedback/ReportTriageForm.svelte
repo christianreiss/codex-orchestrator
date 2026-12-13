@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { Input } from "$lib/components/ui/input";
-  import { Textarea } from "$lib/components/ui/textarea";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
   /**
    * Triage and outcome for one report: retitle, retype, change status, add
    * evidence, record the verified fix and (separately) its deployment.
@@ -10,14 +10,14 @@
    */
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { Button } from "$lib/components/ui/button";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import { FormField } from "$lib/components/ui/form-field";
-  import { Section } from "$lib/components/page";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { Section } from "#lib/components/page/index.ts";
   import {
     feedbackApi, feedbackKeys, feedbackPriorities, feedbackStatuses, feedbackTypes,
     type FeedbackItem, type FeedbackPriority, type FeedbackType,
-  } from "$lib/api/feedback";
+  } from "#lib/api/feedback.ts";
   import { sentence } from "./report-model";
 
   type Props = { item: FeedbackItem; onDeleted: () => void };

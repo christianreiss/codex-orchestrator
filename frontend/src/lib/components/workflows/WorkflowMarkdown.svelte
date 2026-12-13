@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { renderMarkdown } from "$lib/portal/markdown";
-  import { demoteHeadings } from "$lib/demote-headings";
+  import { renderMarkdown } from "#lib/portal/markdown.ts";
+  import { demoteHeadings } from "#lib/demote-headings.ts";
   import DOMPurify from "dompurify";
   let { text }: { text: string } = $props();
   const html = $derived(DOMPurify.sanitize(demoteHeadings(renderMarkdown(text), "h3"), { ALLOWED_URI_REGEXP: /^(?:https?:|\/admin(?:\/|\?|$)|#)/i }));

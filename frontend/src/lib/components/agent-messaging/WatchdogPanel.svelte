@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { formatDateTime } from "$lib/utils/format";
+  import { formatDateTime } from "#lib/utils/format.ts";
   /** Per-address watchdog: resume the same session after a crash, hang or capacity failure. */
   import { toast } from "svelte-sonner";
-  import { watchdogsQuery, watchdogMutation } from "$lib/api/watchdogs";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Textarea } from "$lib/components/ui/textarea";
+  import { watchdogsQuery, watchdogMutation } from "#lib/api/watchdogs.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
 
   let { target, canManage, eligible }: { target: string; canManage: boolean; eligible: boolean } = $props();
 

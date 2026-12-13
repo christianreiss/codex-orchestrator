@@ -21,7 +21,7 @@
  * `--background` and `--card` tokens. lib/styles/tokens.contrast.test.ts
  * reads this file and enforces that floor.
  */
-import type { MemoryGraphEdgeType, MemoryScope } from "$lib/api/memories";
+import type { MemoryGraphEdgeType, MemoryScope } from "#lib/api/memories.ts";
 
 // Base hues, named for the category that "owns" them. Several categories
 // intentionally share a hue (e.g. the "in_project" edge and the "project"

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Popover as PopoverPrimitive } from "bits-ui";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = PopoverPrimitive.ContentProps;
   let { class: className, sideOffset = 4, ...rest }: Props = $props();

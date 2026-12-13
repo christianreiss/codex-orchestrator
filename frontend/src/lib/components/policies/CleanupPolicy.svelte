@@ -1,12 +1,12 @@
 <script lang="ts">
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
   import { untrack } from "svelte";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import { api } from "$lib/api/client";
-  import { authStore } from "$lib/stores/auth";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
+  import { api } from "#lib/api/client.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
   import PolicyRow from "./PolicyRow.svelte";
 
   type Values = { inactivity_window_days?: number };

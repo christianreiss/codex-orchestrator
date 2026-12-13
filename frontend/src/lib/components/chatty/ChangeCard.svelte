@@ -7,12 +7,12 @@
    * server-built copy; raw request data sits only under "Technical details".
    */
   import { tick } from "svelte";
-  import { base } from "$app/paths";
-  import { formatDateTime, formatTime } from "$lib/utils/format";
-  import type { ChattyPreview } from "$lib/api/chatty";
+  import { resolve } from "$app/paths";
+  import { formatDateTime, formatTime } from "#lib/utils/format.ts";
+  import type { ChattyPreview } from "#lib/api/chatty.ts";
   import type { ProposalCardState } from "./proposals.svelte";
-  import { Button } from "$lib/components/ui/button";
-  import { ReadonlyCodeBlock } from "$lib/components/ui/code-block";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { ReadonlyCodeBlock } from "#lib/components/ui/code-block/index.ts";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import Check from "@lucide/svelte/icons/check";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
@@ -102,7 +102,7 @@
     if (!raw || !/^\/[A-Za-z0-9]/.test(raw)) return null;
     return raw.startsWith("/admin/") ? raw.slice("/admin".length) : raw;
   });
-  const href = $derived(path ? `${base}${path}` : null);
+  const href = $derived(path ? resolve(path.slice(1)) : null);
   function open(event: MouseEvent) { if (path) onNavigate?.(event, path); }
   /** Server receipt lines are self-describing ("Not carried out: <title>", reason); drop the one that repeats the heading. */
   function outcomeText(lead: string, fallback: string) {

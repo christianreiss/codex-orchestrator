@@ -1,6 +1,6 @@
 import { createQuery, createMutation, useQueryClient } from '@tanstack/svelte-query';
 import { api, apiFetch } from './client';
-import type { Engine } from '$lib/constants/engines';
+import type { Engine } from '#lib/constants/engines.ts';
 export interface ModelPolicy {
   engine: Engine;
   latest_only: boolean;

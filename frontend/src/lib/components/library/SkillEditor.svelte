@@ -6,31 +6,31 @@
    */
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { toast } from "svelte-sonner";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import Save from "@lucide/svelte/icons/save";
   import Sparkles from "@lucide/svelte/icons/sparkles";
   import Trash2 from "@lucide/svelte/icons/trash-2";
-  import { skillsApi } from "$lib/api/skills";
-  import { MATTPOCOCK_REPOSITORY } from "$lib/api/skillSources";
-  import { ApiError } from "$lib/api/client";
-  import type { SkillDetail } from "$lib/api/types";
-  import { DocumentEditor, PageShell, StateBlock } from "$lib/components/page";
-  import { Badge } from "$lib/components/ui/badge";
-  import { Button } from "$lib/components/ui/button";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import { FormField } from "$lib/components/ui/form-field";
-  import { Input } from "$lib/components/ui/input";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import RenderedMarkdown from "$lib/components/authoring/RenderedMarkdown.svelte";
+  import { skillsApi } from "#lib/api/skills.ts";
+  import { MATTPOCOCK_REPOSITORY } from "#lib/api/skillSources.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import type { SkillDetail } from "#lib/api/types.ts";
+  import { DocumentEditor, PageShell, StateBlock } from "#lib/components/page/index.ts";
+  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import RenderedMarkdown from "#lib/components/authoring/RenderedMarkdown.svelte";
   import AiAssistDialog from "./AiAssistDialog.svelte";
 
   let { slug }: { slug: string } = $props();
 
   const qc = useQueryClient();
-  const listHref = `${base}/library`;
+  const listHref = resolve("library");
 
   const query = createQuery<SkillDetail>(
     () => ({ queryKey: ["skills", slug] as readonly string[], queryFn: () => skillsApi.get(slug) }),

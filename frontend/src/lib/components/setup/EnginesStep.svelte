@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { ChoiceCard } from "$lib/components/ui/choice-card";
-  import { ENGINE_META, type Engine } from "$lib/constants/engines";
-  import { Button } from "$lib/components/ui/button";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
+  import { ChoiceCard } from "#lib/components/ui/choice-card/index.ts";
+  import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   let { engines = $bindable() }: { engines: Engine[] } = $props();
   // A fleet-disabled engine is not part of the fleet: it gets no card and
   // cannot be picked (the server refuses seeding or installing it anyway).

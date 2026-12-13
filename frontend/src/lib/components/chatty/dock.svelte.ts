@@ -14,7 +14,7 @@
  * The wide preference is a per-viewer convenience in localStorage; every read
  * and write tolerates a blocked or empty storage.
  */
-import { browser } from "$app/environment";
+import { browser } from "$app/env";
 
 const WIDE_KEY = "chatty:wide";
 export const PHONE_QUERY = "(max-width: 767px)";

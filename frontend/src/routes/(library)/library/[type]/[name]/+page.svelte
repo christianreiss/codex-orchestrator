@@ -1,11 +1,11 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { base } from "$app/paths";
-  import { PageShell, StateBlock } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import ArtifactEditor from "$lib/components/library/ArtifactEditor.svelte";
-  import SkillEditor from "$lib/components/library/SkillEditor.svelte";
-  import { isArtifactType } from "$lib/components/library/library-types";
+  import { resolve } from "$app/paths";
+  import { PageShell, StateBlock } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import ArtifactEditor from "#lib/components/library/ArtifactEditor.svelte";
+  import SkillEditor from "#lib/components/library/SkillEditor.svelte";
+  import { isArtifactType } from "#lib/components/library/library-types.ts";
 
   // Skills are addressed by slug, the Claude-native types by name: the same URL segment.
   const type = $derived(page.params.type ?? "");
@@ -21,7 +21,7 @@
   {:else}
     <PageShell title="Not found" description="This Library type does not have documents to edit.">
       <StateBlock state="empty" message={`No Library type called "${type}"`} />
-      <Button variant="outline" href={`${base}/library`} class="w-fit">Back to the Library</Button>
+      <Button variant="outline" href={resolve("library")} class="w-fit">Back to the Library</Button>
     </PageShell>
   {/if}
 {/key}

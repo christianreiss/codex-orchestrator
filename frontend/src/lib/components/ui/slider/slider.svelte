@@ -11,7 +11,7 @@
    * operator chose. Risk is communicated by the level's label and description.
    */
   import { Slider as SliderPrimitive } from "bits-ui";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = {
     value: number;

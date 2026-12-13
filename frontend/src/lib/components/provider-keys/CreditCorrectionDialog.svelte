@@ -8,14 +8,14 @@
   import { untrack } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { FormField } from "$lib/components/ui/form-field";
-  import { SimpleSelect } from "$lib/components/ui/select";
-  import { ApiError } from "$lib/api/client";
-  import { providerKeysApi, providerKeysQueryKey } from "$lib/api/provider-keys";
-  import type { ProviderKey, ProviderKeysValue } from "$lib/api/types";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { providerKeysApi, providerKeysQueryKey } from "#lib/api/provider-keys.ts";
+  import type { ProviderKey, ProviderKeysValue } from "#lib/api/types.ts";
   import { formatCents, keyErrorText, parseDollars, resetDay } from "./provider-key-model";
 
   type Props = { open: boolean; target: ProviderKey | null; providerLabel: string };

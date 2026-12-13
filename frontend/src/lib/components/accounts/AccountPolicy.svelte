@@ -8,16 +8,16 @@
   import { page } from "$app/state";
   import { untrack } from "svelte";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { accountsApi, accountsKeys, type AccountPolicy, type PolicySpread } from "$lib/api/accounts";
-  import { ENGINE_META, type Engine } from "$lib/constants/engines";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { FormField } from "$lib/components/ui/form-field";
-  import { ChoiceCard } from "$lib/components/ui/choice-card";
-  import { Switch } from "$lib/components/ui/switch";
-  import { RangeSlider } from "$lib/components/ui/slider";
-  import { Section, StateBlock, DraftGuard, SaveState } from "$lib/components/page";
-  import SegmentedControl from "$lib/components/page/SegmentedControl.svelte";
+  import { accountsApi, accountsKeys, type AccountPolicy, type PolicySpread } from "#lib/api/accounts.ts";
+  import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { ChoiceCard } from "#lib/components/ui/choice-card/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import { RangeSlider } from "#lib/components/ui/slider/index.ts";
+  import { Section, StateBlock, DraftGuard, SaveState } from "#lib/components/page/index.ts";
+  import SegmentedControl from "#lib/components/page/SegmentedControl.svelte";
   import { ceilingsFrom, policyFacts, policyIssues, usesCeilings, SPREAD_POINTS, STRATEGY_OPTIONS } from "./account-policy";
 
   const MODE_OPTIONS = [

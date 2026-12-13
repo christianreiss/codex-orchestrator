@@ -6,7 +6,7 @@
    * the control (a small form) under the text instead of beside it.
    */
   import type { Snippet } from "svelte";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
   import HostOverrideBadge from "./HostOverrideBadge.svelte";
   import { policyTerm } from "./policy-terms";
 

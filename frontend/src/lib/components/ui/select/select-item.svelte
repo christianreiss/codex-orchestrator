@@ -2,7 +2,7 @@
   import { Select as SelectPrimitive } from "bits-ui";
   import Check from "@lucide/svelte/icons/check";
   import type { Snippet } from "svelte";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = SelectPrimitive.ItemProps & { children?: Snippet };
   let { class: className, children, label, value, ...rest }: Props = $props();

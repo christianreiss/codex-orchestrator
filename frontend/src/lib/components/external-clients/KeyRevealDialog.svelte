@@ -1,8 +1,8 @@
 <script lang="ts">
   /** A client key is shown exactly once, here, right after it is minted. */
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { Button } from "$lib/components/ui/button";
-  import { CopyButton } from "$lib/components/ui/copy-button";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
 
   type Props = { reveal: { name: string; key: string; rotated: boolean } | null; onClose: () => void };
   let { reveal, onClose }: Props = $props();

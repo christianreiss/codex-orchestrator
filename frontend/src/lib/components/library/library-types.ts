@@ -11,12 +11,12 @@ import SquareTerminal from "@lucide/svelte/icons/square-terminal";
 import Palette from "@lucide/svelte/icons/palette";
 import Brain from "@lucide/svelte/icons/brain";
 import ScrollText from "@lucide/svelte/icons/scroll-text";
-import { skillsApi } from "$lib/api/skills";
-import { subagentsApi, subagentsKeys } from "$lib/api/subagents";
-import { commandsApi, commandsKeys } from "$lib/api/commands";
-import { outputStylesApi, outputStylesKeys } from "$lib/api/outputStyles";
-import type { ClaudeArtifactApi } from "$lib/api/claudeArtifacts";
-import type { ArtifactView, SkillRow } from "$lib/api/types";
+import { skillsApi } from "#lib/api/skills.ts";
+import { subagentsApi, subagentsKeys } from "#lib/api/subagents.ts";
+import { commandsApi, commandsKeys } from "#lib/api/commands.ts";
+import { outputStylesApi, outputStylesKeys } from "#lib/api/outputStyles.ts";
+import type { ClaudeArtifactApi } from "#lib/api/claudeArtifacts.ts";
+import type { ArtifactView, SkillRow } from "#lib/api/types.ts";
 
 export type DocTypeId = "skills" | "subagents" | "commands" | "output-styles";
 export type LibraryTypeId = DocTypeId | "agent-rules" | "memories";

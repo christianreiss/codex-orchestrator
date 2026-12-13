@@ -2,7 +2,7 @@
   import { onDestroy } from "svelte";
   import Search from "@lucide/svelte/icons/search";
   import X from "@lucide/svelte/icons/x";
-  import { Input } from "$lib/components/ui/input";
+  import { Input } from "#lib/components/ui/input/index.ts";
 
   type Props = {
     value: string;

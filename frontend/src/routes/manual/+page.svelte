@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import { createQuery } from "@tanstack/svelte-query";
-  import { PageShell, Section, StateBlock } from "$lib/components/page";
-  import ManualSidebar from "$lib/components/manual/ManualSidebar.svelte";
-  import { fetchManifest } from "$lib/api/manual";
+  import { PageShell, Section, StateBlock } from "#lib/components/page/index.ts";
+  import ManualSidebar from "#lib/components/manual/ManualSidebar.svelte";
+  import { fetchManifest } from "#lib/api/manual.ts";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
 
   const manifestQuery = createQuery(() => ({
@@ -47,7 +47,7 @@
           <ul class="divide-y rounded-md border">
             {#each featured as article (article.slug)}
               <li>
-                <a href={`${base}/manual/${article.slug}`} class="group flex items-start justify-between gap-3 px-3 py-2 hover:bg-accent">
+                <a href={resolve(`manual/${article.slug}`)} class="group flex items-start justify-between gap-3 px-3 py-2 hover:bg-accent">
                   <span class="min-w-0">
                     <span class="block truncate text-body font-medium">{article.title}</span>
                     {#if article.section}<span class="block text-caption text-muted-foreground">{article.section}</span>{/if}

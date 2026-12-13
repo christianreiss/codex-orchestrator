@@ -8,11 +8,11 @@
    * is a snapshot from when the answer was written: absolute times only
    * (when the state was reported, and "as of" the answer), never ticking.
    */
-  import { base } from "$app/paths";
-  import { Badge, type BadgeVariant } from "$lib/components/ui/badge";
-  import { formatDateTime, formatTime, toDate } from "$lib/utils/format";
-  import UsageMeter from "$lib/components/dashboard/UsageMeter.svelte";
-  import { NEAR_QUOTA_PERCENT } from "$lib/components/accounts/account-state";
+  import { resolve } from "$app/paths";
+  import { Badge, type BadgeVariant } from "#lib/components/ui/badge/index.ts";
+  import { formatDateTime, formatTime, toDate } from "#lib/utils/format.ts";
+  import UsageMeter from "#lib/components/dashboard/UsageMeter.svelte";
+  import { NEAR_QUOTA_PERCENT } from "#lib/components/accounts/account-state.ts";
   import type { CardTone, EntityCardData } from "./elements";
   import Server from "@lucide/svelte/icons/server";
   import UserRoundCog from "@lucide/svelte/icons/user-round-cog";
@@ -69,7 +69,7 @@
       {#if card.updated}<span class="whitespace-nowrap">{card.updated.label} {@render when(card.updated.at)}</span>{/if}<span class="whitespace-nowrap">As of {@render when(asOf)}</span>
     </p>
     <a class="chatty-element ml-auto inline-flex items-center rounded text-body-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-      href={`${base}${card.path}`} onclick={(e) => onNavigate(e, card.path)}>{card.link_label}</a>
+      href={resolve(card.path.slice(1))} onclick={(e) => onNavigate(e, card.path)}>{card.link_label}</a>
   </footer>
 </article>
 

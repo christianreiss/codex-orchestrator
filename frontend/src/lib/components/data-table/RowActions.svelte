@@ -5,7 +5,7 @@
    * sitting inline in the same button row.
    */
   import type { Component } from "svelte";
-  import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
+  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
 
   export type RowAction = {

@@ -1,22 +1,22 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { base } from "$app/paths";
-  import { PageShell, StateBlock, Timestamp } from "$lib/components/page";
-  import { CopyButton } from "$lib/components/ui/copy-button";
-  import { hostDetailQuery, hostLastSeen, hostStatusKind } from "$lib/api/hosts";
-  import StatusPill from "$lib/components/hosts/StatusPill.svelte";
-  import AccessSection from "$lib/components/hosts/detail/AccessSection.svelte";
-  import AdvancedSection from "$lib/components/hosts/detail/AdvancedSection.svelte";
-  import AgentInstructions from "$lib/components/hosts/detail/AgentInstructions.svelte";
-  import DeleteHost from "$lib/components/hosts/detail/DeleteHost.svelte";
-  import EnginesSection from "$lib/components/hosts/detail/EnginesSection.svelte";
-  import HostAttention from "$lib/components/hosts/detail/HostAttention.svelte";
-  import RtkSettings from "$lib/components/settings/RtkSettings.svelte";
-  import InstallCommand from "$lib/components/hosts/detail/InstallCommand.svelte";
-  import NetworkSection from "$lib/components/hosts/detail/NetworkSection.svelte";
-  import SecretScope from "$lib/components/hosts/detail/SecretScope.svelte";
-  import { hostEngines } from "$lib/api/hosts";
-  import { setPageLabel } from "$lib/stores/page-label";
+  import { resolve } from "$app/paths";
+  import { PageShell, StateBlock, Timestamp } from "#lib/components/page/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import { hostDetailQuery, hostLastSeen, hostStatusKind } from "#lib/api/hosts.ts";
+  import StatusPill from "#lib/components/hosts/StatusPill.svelte";
+  import AccessSection from "#lib/components/hosts/detail/AccessSection.svelte";
+  import AdvancedSection from "#lib/components/hosts/detail/AdvancedSection.svelte";
+  import AgentInstructions from "#lib/components/hosts/detail/AgentInstructions.svelte";
+  import DeleteHost from "#lib/components/hosts/detail/DeleteHost.svelte";
+  import EnginesSection from "#lib/components/hosts/detail/EnginesSection.svelte";
+  import HostAttention from "#lib/components/hosts/detail/HostAttention.svelte";
+  import RtkSettings from "#lib/components/settings/RtkSettings.svelte";
+  import InstallCommand from "#lib/components/hosts/detail/InstallCommand.svelte";
+  import NetworkSection from "#lib/components/hosts/detail/NetworkSection.svelte";
+  import SecretScope from "#lib/components/hosts/detail/SecretScope.svelte";
+  import { hostEngines } from "#lib/api/hosts.ts";
+  import { setPageLabel } from "#lib/stores/page-label.ts";
 
   const id = $derived(page.params.id ?? "");
   const detail = $derived(hostDetailQuery(id));
@@ -44,7 +44,7 @@
 {:else if detail.isError || !host || !detail.data}
   <PageShell title="Host" width="narrow">
     <StateBlock state="error" cause={detail.error} message={`Could not load this host: ${detail.error?.message ?? "not found"}`} onRetry={() => void detail.refetch()} />
-    <a href={`${base}/hosts`} class="text-body-sm underline">Back to all hosts</a>
+    <a href={resolve("hosts")} class="text-body-sm underline">Back to all hosts</a>
   </PageShell>
 {:else}
   {@const status = STATUS[hostStatusKind(host, now)]}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { formatDateTime, formatTime } from "$lib/utils/format";
-  import { cn } from "$lib/utils/cn";
+  import { formatDateTime, formatTime } from "#lib/utils/format.ts";
+  import { cn } from "#lib/utils/cn.ts";
   /**
    * `lead` sits before the name (an avatar), `meta` after it (who answered);
    * `muted` gives the operator background without the "Operator" tag (Chatty's

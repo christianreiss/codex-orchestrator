@@ -1,11 +1,11 @@
 <script lang="ts">
   /** Security level and response verbosity: each saved on its own, apart from the document. */
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
-  import { Button } from "$lib/components/ui/button";
-  import AddressFormPanel from "$lib/components/settings/AddressFormPanel.svelte";
-  import ResponseVerbosityPanel from "$lib/components/settings/ResponseVerbosityPanel.svelte";
-  import SecurityLevelsPanel from "$lib/components/settings/SecurityLevelsPanel.svelte";
-  import type { SecurityLevels } from "$lib/api/agentPolicyProfiles";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import AddressFormPanel from "#lib/components/settings/AddressFormPanel.svelte";
+  import ResponseVerbosityPanel from "#lib/components/settings/ResponseVerbosityPanel.svelte";
+  import SecurityLevelsPanel from "#lib/components/settings/SecurityLevelsPanel.svelte";
+  import type { SecurityLevels } from "#lib/api/agentPolicyProfiles.ts";
   import type { RulesPostureState } from "./rules-posture.svelte";
   import type { RulesPreviewState } from "./rules-preview.svelte";
 

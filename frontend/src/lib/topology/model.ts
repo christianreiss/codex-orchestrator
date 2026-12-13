@@ -5,7 +5,7 @@
  * No Svelte, no DOM, no clock reads — callers pass `now` — so the rules are
  * testable and the page stays a thin shell.
  */
-import type { Topology, TopologyAgent, TopologyCommunicator, TopologyDisconnect } from "$lib/api/topology";
+import type { Topology, TopologyAgent, TopologyCommunicator, TopologyDisconnect } from "#lib/api/topology.ts";
 
 /** How long a node that has left stays on screen, faded, before it is dropped. */
 export const GHOST_TTL_MS = 12_000;

@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { engineLabel as labelForEngine, ENGINE_META } from "$lib/constants/engines";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
+  import { engineLabel as labelForEngine, ENGINE_META } from "#lib/constants/engines.ts";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
   import { tick, untrack } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
   import Check from "@lucide/svelte/icons/check";
-  import { CODEX_MODELS, CLAUDE_MODEL_OPTIONS, GROK_MODEL_OPTIONS, KIMI_MODEL_OPTIONS, REASONING_EFFORT_OPTIONS } from "$lib/constants/models";
-  import { modelDefaultsMutation, modelDefaultsQuery, modelDefaultsQueryKey } from "$lib/api/settings";
-  import type { ModelDefaultsEngine, ModelDefaultsUpdate, ModelDefaultsValue } from "$lib/api/types";
+  import { CODEX_MODELS, CLAUDE_MODEL_OPTIONS, GROK_MODEL_OPTIONS, KIMI_MODEL_OPTIONS, REASONING_EFFORT_OPTIONS } from "#lib/constants/models.ts";
+  import { modelDefaultsMutation, modelDefaultsQuery, modelDefaultsQueryKey } from "#lib/api/settings.ts";
+  import type { ModelDefaultsEngine, ModelDefaultsUpdate, ModelDefaultsValue } from "#lib/api/types.ts";
 
   let { engine }: { engine: ModelDefaultsEngine } = $props();
   const stableEngine = untrack(() => engine);

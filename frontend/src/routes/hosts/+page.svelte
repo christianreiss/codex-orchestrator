@@ -2,17 +2,17 @@
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
-  import { PageShell, StatStrip, Toolbar, type Stat } from "$lib/components/page";
-  import { hostsListQuery } from "$lib/api/hosts";
-  import { insecureApprovalsQuery } from "$lib/api/insecure";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import { HostsListState } from "$lib/components/hosts/hostsListState.svelte";
-  import HostsTable from "$lib/components/hosts/HostsTable.svelte";
-  import HostsFilters from "$lib/components/hosts/HostsFilters.svelte";
-  import HostsActions from "$lib/components/hosts/HostsActions.svelte";
-  import NewHostSheet from "$lib/components/hosts/NewHostSheet.svelte";
-  import QuickVmDialog from "$lib/components/hosts/QuickVmDialog.svelte";
-  import { loadFailure } from "$lib/api/access-denied";
+  import { PageShell, StatStrip, Toolbar, type Stat } from "#lib/components/page/index.ts";
+  import { hostsListQuery } from "#lib/api/hosts.ts";
+  import { insecureApprovalsQuery } from "#lib/api/insecure.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { HostsListState } from "#lib/components/hosts/hostsListState.svelte.ts";
+  import HostsTable from "#lib/components/hosts/HostsTable.svelte";
+  import HostsFilters from "#lib/components/hosts/HostsFilters.svelte";
+  import HostsActions from "#lib/components/hosts/HostsActions.svelte";
+  import NewHostSheet from "#lib/components/hosts/NewHostSheet.svelte";
+  import QuickVmDialog from "#lib/components/hosts/QuickVmDialog.svelte";
+  import { loadFailure } from "#lib/api/access-denied.ts";
 
   const hosts = hostsListQuery();
   const approvals = insecureApprovalsQuery();
@@ -50,10 +50,10 @@
   }
 
   function dropParams(...keys: string[]): void {
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     if (!keys.some((key) => url.searchParams.has(key))) return;
     keys.forEach((key) => url.searchParams.delete(key));
-    void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+    void goto(url, { replace: true, reset: false });
   }
 
   // Deep links: ?add=1 (and the older ?dialog=new-host), ?dialog=quick-vm.

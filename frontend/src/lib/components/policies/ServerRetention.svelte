@@ -1,13 +1,13 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import { api } from "$lib/api/client";
-  import { authStore } from "$lib/stores/auth";
-  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import * as Dialog from "$lib/components/ui/dialog";
+  import { api } from "#lib/api/client.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
   type Policy = { audit_days: number; history_hours: number; quota_days: number; armed: boolean };
   type Run = { id?: string; status?: string; started_at?: string; completed_at?: string; counts?: Record<string, number>; families?: Record<string, { at: string; changed: number }> };
   type Status = { policy: Policy; revision: string; observed_at: string; run: Run | null; limits: Record<string, [number, number]>; fixed: { receipt_result_days: number; receipt_record_days: number; internal_receipt_days: number; transfer_days: number; git_days: number; docker_max_files: number; docker_file_mb: number; docker_age_limit: boolean }; obligations: { family: string; due: boolean; due_at: string | null }[] };

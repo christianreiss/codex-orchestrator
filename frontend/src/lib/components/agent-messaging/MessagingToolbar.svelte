@@ -1,12 +1,12 @@
 <script lang="ts">
   /** The one control row of Messages: a view switch, the delivery log, and the filters of the current view. */
-  import SegmentedControl from "$lib/components/page/SegmentedControl.svelte";
-  import { Toolbar } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { Select, SelectContent, SelectItem, SelectTrigger } from "$lib/components/ui/select";
-  import { Switch } from "$lib/components/ui/switch";
+  import SegmentedControl from "#lib/components/page/SegmentedControl.svelte";
+  import { Toolbar } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Select, SelectContent, SelectItem, SelectTrigger } from "#lib/components/ui/select/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
   import {
     CONVERSATION_STATUSES,
     LIMITS,

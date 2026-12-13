@@ -8,8 +8,8 @@
   import ArrowRightIcon from "@lucide/svelte/icons/arrow-right";
   import AlertIcon from "@lucide/svelte/icons/circle-alert";
   import CircleDotIcon from "@lucide/svelte/icons/circle-dot";
-  import { alwaysLabelled, withdrawable, type DeliveryStatus } from "$lib/agents/delivery";
-  import { look } from "$lib/agents/vocabulary";
+  import { alwaysLabelled, withdrawable, type DeliveryStatus } from "#lib/agents/delivery.ts";
+  import { look } from "#lib/agents/vocabulary.ts";
   import { deliveryWord, toneOf, TONE_CLASS } from "./conversation-gate";
 
   /**

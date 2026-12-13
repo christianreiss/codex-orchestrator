@@ -10,7 +10,7 @@
    * thumbs keep a 36 px hit area inside a 20 px dot (ACC-3).
    */
   import { Slider as SliderPrimitive } from "bits-ui";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = {
     value: [number, number];

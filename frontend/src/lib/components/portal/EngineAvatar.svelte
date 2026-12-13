@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { ENGINE_META } from "$lib/constants/engines";
-  import type { Engine, Presence } from "$lib/portal/types";
-  import codexLogo from "$lib/assets/engines/codex.svg?no-inline";
-  import claudeLogo from "$lib/assets/engines/claude.svg?no-inline";
-  import grokLogo from "$lib/assets/engines/grok.svg?no-inline";
-  import kimiLogo from "$lib/assets/engines/kimi.svg?no-inline";
+  import { ENGINE_META } from "#lib/constants/engines.ts";
+  import type { Engine, Presence } from "#lib/portal/types.ts";
+  import codexLogo from "#lib/assets/engines/codex.svg?no-inline";
+  import claudeLogo from "#lib/assets/engines/claude.svg?no-inline";
+  import grokLogo from "#lib/assets/engines/grok.svg?no-inline";
+  import kimiLogo from "#lib/assets/engines/kimi.svg?no-inline";
   const logos = { codex: codexLogo, claude: claudeLogo, grok: grokLogo, kimi: kimiLogo };
 
   let {

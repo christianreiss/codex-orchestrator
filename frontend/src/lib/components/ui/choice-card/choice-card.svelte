@@ -8,7 +8,7 @@
    * the state; arrow keys select radio choices within their group.
    */
   import type { Snippet } from "svelte";
-  import { cn } from "$lib/utils/cn";
+  import { cn } from "#lib/utils/cn.ts";
 
   type Props = {
     title: string;

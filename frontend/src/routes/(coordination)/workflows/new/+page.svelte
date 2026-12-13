@@ -1,12 +1,12 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
-  import { page } from "$app/stores";
-  import { authStore } from "$lib/stores/auth";
-  import { workflowKeys, workflowsApi } from "$lib/api/workflows";
-  import { PageShell, StateBlock } from "$lib/components/page";
-  import WorkflowEditor from "$lib/components/workflows/WorkflowEditor.svelte";
+  import { page } from "$app/state";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { workflowKeys, workflowsApi } from "#lib/api/workflows.ts";
+  import { PageShell, StateBlock } from "#lib/components/page/index.ts";
+  import WorkflowEditor from "#lib/components/workflows/WorkflowEditor.svelte";
   const canRead = $derived($authStore.can("workflows.read")), canManage = $derived($authStore.can("workflows.manage"));
-  const from = $derived($page.url.searchParams.get("from") ?? "");
+  const from = $derived(page.url.searchParams.get("from") ?? "");
   const moduleQuery = createQuery(() => ({ queryKey: workflowKeys.state, queryFn: workflowsApi.state, enabled: canRead }));
   const source = createQuery(() => ({ queryKey: workflowKeys.definition(from), queryFn: () => workflowsApi.get(from), enabled: canRead && !!from }));
 </script>

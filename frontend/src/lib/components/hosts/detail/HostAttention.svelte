@@ -1,16 +1,16 @@
 <script lang="ts">
   /** "Needs attention": what is wrong with this host, each with an inline Fix. Always the first block. */
   import { goto } from "$app/navigation";
-  import { base } from "$app/paths";
+  import { resolve } from "$app/paths";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Info from "@lucide/svelte/icons/info";
   import { useQueryClient } from "@tanstack/svelte-query";
-  import { Section } from "$lib/components/page";
-  import { Button } from "$lib/components/ui/button";
-  import { insecureApprovalsQuery, createDisableInsecureMutation } from "$lib/api/insecure";
-  import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import type { HostDetailResponse } from "$lib/api/types";
+  import { Section } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { insecureApprovalsQuery, createDisableInsecureMutation } from "#lib/api/insecure.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import type { HostDetailResponse } from "#lib/api/types.ts";
   import { hostAttention, type AttentionItem } from "../hostAttention";
   import { run } from "./actions";
 
@@ -43,7 +43,7 @@
     if (item.fix === "install") onInstall();
     else if (item.fix === "review-access") window.dispatchEvent(new CustomEvent("codex:open-insecure-approvals"));
     else if (item.fix === "close-window") { if (!disableAccess.isPending) void run("Temporary access closed", disableAccess.mutateAsync({ id })); }
-    else if (item.fix === "engines-page") void goto(`${base}/engines`);
+    else if (item.fix === "engines-page") void goto(resolve("engines"));
   }
   const fixLabel: Record<NonNullable<AttentionItem["fix"]>, string> = {
     install: "Fix", "review-access": "Review", "close-window": "Close", "engines-page": "Open Engines",

@@ -3,12 +3,12 @@
   import { toast } from "svelte-sonner";
   import Trash from "@lucide/svelte/icons/trash";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import { Button } from "$lib/components/ui/button";
-  import * as Collapsible from "$lib/components/ui/collapsible";
-  import { Section } from "$lib/components/page";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import * as Collapsible from "#lib/components/ui/collapsible/index.ts";
+  import { Section } from "#lib/components/page/index.ts";
   import WipeUsersDialog from "./WipeUsersDialog.svelte";
-  import { createUsersQuery, createWipeUsersMutation } from "$lib/api/users";
-  import { authStore } from "$lib/stores/auth";
+  import { createUsersQuery, createWipeUsersMutation } from "#lib/api/users.ts";
+  import { authStore } from "#lib/stores/auth.ts";
 
   const canManage = $derived($authStore.can("users.manage"));
   const usersQuery = createUsersQuery();

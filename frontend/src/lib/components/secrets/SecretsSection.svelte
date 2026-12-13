@@ -1,16 +1,16 @@
 <script lang="ts">
-  import ModuleOffNotice from "$lib/components/feedback/ModuleOffNotice.svelte";
-  import StateBlock from "$lib/components/page/StateBlock.svelte";
+  import ModuleOffNotice from "#lib/components/feedback/ModuleOffNotice.svelte";
+  import StateBlock from "#lib/components/page/StateBlock.svelte";
   /** Secrets: the list first; the module switch lives in the section header. */
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { Switch } from "$lib/components/ui/switch";
-  import { Section } from "$lib/components/page";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import { Section } from "#lib/components/page/index.ts";
   import SecretsList from "./SecretsList.svelte";
   import NewSecretDialog from "./NewSecretDialog.svelte";
-  import { secretsApi, secretQueryKeys } from "$lib/api/secrets";
-  import type { AdminSecret, AdminSecretsModuleState } from "$lib/api/types";
-  import { authStore } from "$lib/stores/auth";
+  import { secretsApi, secretQueryKeys } from "#lib/api/secrets.ts";
+  import type { AdminSecret, AdminSecretsModuleState } from "#lib/api/types.ts";
+  import { authStore } from "#lib/stores/auth.ts";
 
   const canManage = $derived($authStore.can("secrets.manage"));
 

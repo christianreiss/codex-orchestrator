@@ -6,10 +6,10 @@
    * is active, as the server requires.
    */
   import { reasonText } from "./presentation";
-  import * as Popover from "$lib/components/ui/popover";
-  import { engineLabel, isEngine } from "$lib/constants/engines";
-  import EngineAvatar from "$lib/components/portal/EngineAvatar.svelte";
-  import type { ChattyStatus, Engine, Selection } from "$lib/api/chatty";
+  import * as Popover from "#lib/components/ui/popover/index.ts";
+  import { engineLabel, isEngine } from "#lib/constants/engines.ts";
+  import EngineAvatar from "#lib/components/portal/EngineAvatar.svelte";
+  import type { ChattyStatus, Engine, Selection } from "#lib/api/chatty.ts";
   import Check from "@lucide/svelte/icons/check";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import Route from "@lucide/svelte/icons/route";

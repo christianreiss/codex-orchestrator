@@ -56,7 +56,7 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === "@tanstack/svelte-query") return { url: QUERY_STUB, shortCircuit: true };
     if (specifier === "./client") return { url: CLIENT_STUB, shortCircuit: true };
-    if (specifier === "$lib/utils/download") return { url: DOWNLOAD_STUB, shortCircuit: true };
+    if (specifier === "#lib/utils/download.ts") return { url: DOWNLOAD_STUB, shortCircuit: true };
     return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {

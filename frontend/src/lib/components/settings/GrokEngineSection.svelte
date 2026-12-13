@@ -1,15 +1,15 @@
 <script lang="ts">
   /** `3` when shown inside a titled section (API keys → Routing). */
   let { headingLevel = 2 }: { headingLevel?: 2 | 3 } = $props();
-  import { StateBlock } from "$lib/components/page";
+  import { StateBlock } from "#lib/components/page/index.ts";
   import { toast } from "svelte-sonner";
-  import { Button } from "$lib/components/ui/button";
-  import { Label } from "$lib/components/ui/label";
-  import { ModelSelect } from "$lib/components/ui/model-select";
-  import { DEFAULT_MODELS, GROK_MODEL_OPTIONS } from "$lib/constants/models";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { ModelSelect } from "#lib/components/ui/model-select/index.ts";
+  import { DEFAULT_MODELS, GROK_MODEL_OPTIONS } from "#lib/constants/models.ts";
   import SectionCard from "./SectionCard.svelte";
   import SwitchRow from "./SwitchRow.svelte";
-  import { grokSettingsQuery, grokSettingsMutation, grokModelsQuery, grokModelToggleMutation } from "$lib/api/settings";
+  import { grokSettingsQuery, grokSettingsMutation, grokModelsQuery, grokModelToggleMutation } from "#lib/api/settings.ts";
   const settings = grokSettingsQuery();
   const save = grokSettingsMutation({ onSuccess: () => toast.success("Grok gateway defaults saved"), onError: (error) => toast.error(error.message) });
   let model = $state("");

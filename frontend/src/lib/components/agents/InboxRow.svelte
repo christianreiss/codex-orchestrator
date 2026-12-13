@@ -8,12 +8,12 @@
   import HashIcon from "@lucide/svelte/icons/hash";
   import UsersIcon from "@lucide/svelte/icons/users";
   import MessagesSquareIcon from "@lucide/svelte/icons/messages-square";
-  import EngineAvatar from "$lib/components/portal/EngineAvatar.svelte";
-  import { listTime } from "$lib/portal/grouping";
+  import EngineAvatar from "#lib/components/portal/EngineAvatar.svelte";
+  import { listTime } from "#lib/portal/grouping.ts";
   import { agentName } from "./session-text";
   import { elapsed, hostShort, lastMessage, roomLastEvent, roomSummary } from "./inbox-text";
-  import type { AgentNeed, AgentRow, InlineChoice, RoomRow } from "$lib/agents/inbox";
-  import { term } from "$lib/agents/vocabulary";
+  import type { AgentNeed, AgentRow, InlineChoice, RoomRow } from "#lib/agents/inbox.ts";
+  import { term } from "#lib/agents/vocabulary.ts";
 
   type Answer = { state: "sending" } | { state: "failed"; message: string } | null;
   type Props = {
