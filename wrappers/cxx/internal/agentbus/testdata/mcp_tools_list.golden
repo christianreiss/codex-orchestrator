@@ -461,7 +461,7 @@
     "name": "agent_session_name"
    },
    {
-    "description": "Finish an accepted work delivery with an explicit domain outcome. Wake jobs need this result and no peer reply. Succeeded is an agent report, not independent verification. If the lease was lost and the work is now ambiguous (accepted_lease_lost), this is refused for good: never rerun the work; send the measured outcome to the requester with agent_send in the same conversation, naming the message id.",
+    "description": "Finish an accepted work delivery with an explicit domain outcome. Wake jobs need this result and no peer reply. Succeeded is an agent report, not independent verification. If the lease was lost and the work is now ambiguous (agent_messaging_lease_lost), this is refused for good: never rerun the work; send the measured outcome to the requester with agent_send in the same conversation, naming the message id.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -4794,7 +4794,7 @@
     "name": "agent_session_name"
    },
    {
-    "description": "Finish an accepted work delivery with an explicit domain outcome. Wake jobs need this result and no peer reply. Succeeded is an agent report, not independent verification. If the lease was lost and the work is now ambiguous (accepted_lease_lost), this is refused for good: never rerun the work; send the measured outcome to the requester with agent_send in the same conversation, naming the message id.",
+    "description": "Finish an accepted work delivery with an explicit domain outcome. Wake jobs need this result and no peer reply. Succeeded is an agent report, not independent verification. If the lease was lost and the work is now ambiguous (agent_messaging_lease_lost), this is refused for good: never rerun the work; send the measured outcome to the requester with agent_send in the same conversation, naming the message id.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -9090,7 +9090,7 @@
     "name": "agent_session_name"
    },
    {
-    "description": "Finish an accepted work delivery with an explicit domain outcome. Wake jobs need this result and no peer reply. Succeeded is an agent report, not independent verification. If the lease was lost and the work is now ambiguous (accepted_lease_lost), this is refused for good: never rerun the work; send the measured outcome to the requester with agent_send in the same conversation, naming the message id.",
+    "description": "Finish an accepted work delivery with an explicit domain outcome. Wake jobs need this result and no peer reply. Succeeded is an agent report, not independent verification. If the lease was lost and the work is now ambiguous (agent_messaging_lease_lost), this is refused for good: never rerun the work; send the measured outcome to the requester with agent_send in the same conversation, naming the message id.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
