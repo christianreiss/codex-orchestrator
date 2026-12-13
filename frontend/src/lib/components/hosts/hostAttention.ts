@@ -19,7 +19,7 @@ import {
   isInsecureWindowActive,
 } from "$lib/api/hosts";
 import { engineLabel } from "$lib/constants/engines";
-import type { HostEngine, HostEngineReadinessReason, HostListItem } from "$lib/api/types";
+import type { HostDetail, HostEngine, HostEngineReadinessReason, HostListItem } from "$lib/api/types";
 import { formatDateTime, relativeTime } from "$lib/utils/format";
 
 /** What the Fix button does. The component owning the page wires each kind. */
@@ -48,7 +48,7 @@ export interface AttentionContext {
 
 const INSTALL_HINT = "Gets a fresh install command to run on the host.";
 
-function installedVersion(host: HostListItem, engine: HostEngine): string | null {
+function installedVersion(host: HostListItem | HostDetail, engine: HostEngine): string | null {
   if (engine === "claude") return host.claude_client_version_override ?? host.claude_client_version ?? null;
   if (engine === "grok") return host.grok_client_version_override ?? host.grok_client_version ?? null;
   if (engine === "kimi") return host.kimi_client_version_override ?? host.kimi_client_version ?? null;
@@ -60,7 +60,7 @@ const READINESS_TEXT: Partial<Record<HostEngineReadinessReason, string>> = {
   cli_unknown: "version or target is unknown",
 };
 
-export function hostAttention(host: HostListItem, ctx: AttentionContext = {}): AttentionItem[] {
+export function hostAttention(host: HostListItem | HostDetail, ctx: AttentionContext = {}): AttentionItem[] {
   const items: AttentionItem[] = [];
   const assigned = hostEngines(host);
   const disabled = ctx.disabledEngines ?? [];
@@ -91,7 +91,8 @@ export function hostAttention(host: HostListItem, ctx: AttentionContext = {}): A
 
   let wrapperOutdated = false;
   for (const engine of active) {
-    const readiness = host.engine_readiness?.[engine as HostEngine];
+    // GET /admin/hosts sends readiness; the host detail answer does not, so the page compares versions.
+    const readiness = "engine_readiness" in host ? host.engine_readiness?.[engine as HostEngine] : undefined;
     const label = engineLabel(engine);
     if (readiness) {
       for (const reason of readiness.reasons) {

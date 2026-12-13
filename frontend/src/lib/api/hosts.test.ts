@@ -86,6 +86,7 @@ const iso = (ms: number): string => new Date(ms).toISOString();
 
 /** A healthy codex-only host, seen just now. Tests override what they exercise. */
 function makeHost(overrides: Partial<HostListItem> = {}): HostListItem {
+  const readiness = { state: "inactive", reasons: ["not_assigned"], cli_version: null, cli_target: null, wrapper_version: null, wrapper_target: null } as const;
   return {
     id: 1,
     fqdn: "host.example.com",
@@ -93,18 +94,26 @@ function makeHost(overrides: Partial<HostListItem> = {}): HostListItem {
     presence: "online",
     presence_heartbeat_at: new Date().toISOString(),
     last_contact_at: new Date().toISOString(),
+    engine_readiness: { codex: { ...readiness, state: "ready", reasons: [] }, claude: { ...readiness, reasons: [...readiness.reasons] }, grok: { ...readiness, reasons: [...readiness.reasons] }, kimi: { ...readiness, reasons: [...readiness.reasons] } },
     last_refresh: null,
     claude_last_refresh: null,
+    grok_last_refresh: null,
+    kimi_last_refresh: null,
     updated_at: new Date().toISOString(),
-    created_at: null,
+    created_at: "2026-07-01T00:00:00.000Z",
     client_version: null,
     claude_client_version: null,
+    grok_client_version: null,
+    kimi_client_version: null,
     client_version_override: null,
     claude_client_version_override: null,
-    agents_document_id_override: null,
+    grok_client_version_override: null,
+    kimi_client_version_override: null,
     wrapper_version: null,
     claude_wrapper_version: null,
-    api_calls: null,
+    grok_wrapper_version: null,
+    kimi_wrapper_version: null,
+    api_calls: 0,
     ip4: null,
     ip6: null,
     allow_roaming_ips: false,
@@ -115,6 +124,7 @@ function makeHost(overrides: Partial<HostListItem> = {}): HostListItem {
     insecure_window_minutes: null,
     curl_insecure: false,
     browseros_mcp_enabled: false,
+    wrapper_canary: false,
     last_cron_check: null,
     reverse_dns_mode: null,
     lane_preference: null,
@@ -122,18 +132,26 @@ function makeHost(overrides: Partial<HostListItem> = {}): HostListItem {
     reasoning_effort_override: null,
     claude_model_override: null,
     claude_reasoning_effort_override: null,
+    grok_model_override: null,
+    kimi_model_override: null,
+    grok_reasoning_effort_override: null,
+    kimi_reasoning_effort_override: null,
     engines: "codex",
     engines_list: ["codex"],
     auto_update_override: null,
-    effective_auto_update_enabled: false,
-    auto_update_label: null,
     canonical_digest: "sha256:codex",
     claude_canonical_digest: null,
+    grok_canonical_digest: null,
+    kimi_canonical_digest: null,
     recent_digests: [],
     claude_recent_digests: [],
+    grok_recent_digests: [],
+    kimi_recent_digests: [],
     authed: true,
     auth_outdated: false,
-    users: [],
+    config_version: 0,
+    installer_used_at: null,
+    installer_expires_at: null,
     ...overrides,
   };
 }
@@ -282,11 +300,14 @@ describe("hostLastSeenMs", () => {
 });
 
 describe("hostHasRequiredAuth", () => {
+  // Codex and Claude hosts: the Grok and Kimi digests are null, as the API sends them.
+  const auth = (host: Omit<Parameters<typeof hostHasRequiredAuth>[0], "grok_canonical_digest" | "kimi_canonical_digest">) =>
+    hostHasRequiredAuth({ grok_canonical_digest: null, kimi_canonical_digest: null, ...host });
   const digests = { canonical_digest: "sha256:codex", claude_canonical_digest: "sha256:claude" };
 
   it("is false whenever the backend already says unauthed", () => {
     assert.equal(
-      hostHasRequiredAuth({
+      auth({
         engines_list: ["codex"],
         engines: "codex",
         authed: false,
@@ -298,7 +319,7 @@ describe("hostHasRequiredAuth", () => {
 
   it("treats an engine-less host as codex-only", () => {
     assert.equal(
-      hostHasRequiredAuth({
+      auth({
         engines_list: [],
         engines: "",
         authed: true,
@@ -308,7 +329,7 @@ describe("hostHasRequiredAuth", () => {
       true,
     );
     assert.equal(
-      hostHasRequiredAuth({
+      auth({
         engines_list: [],
         engines: "",
         authed: true,
@@ -322,7 +343,7 @@ describe("hostHasRequiredAuth", () => {
   it("checks only the codex digest for a codex-only host", () => {
     const codexOnly = { engines_list: ["codex"] as string[], engines: "codex", authed: true };
     assert.equal(
-      hostHasRequiredAuth({
+      auth({
         ...codexOnly,
         canonical_digest: "sha256:codex",
         claude_canonical_digest: null,
@@ -330,7 +351,7 @@ describe("hostHasRequiredAuth", () => {
       true,
     );
     assert.equal(
-      hostHasRequiredAuth({
+      auth({
         ...codexOnly,
         canonical_digest: null,
         claude_canonical_digest: "sha256:claude",
@@ -342,7 +363,7 @@ describe("hostHasRequiredAuth", () => {
   it("checks only the claude digest for a claude-only host", () => {
     const claudeOnly = { engines_list: ["claude"] as string[], engines: "claude", authed: true };
     assert.equal(
-      hostHasRequiredAuth({
+      auth({
         ...claudeOnly,
         canonical_digest: null,
         claude_canonical_digest: "sha256:claude",
@@ -350,7 +371,7 @@ describe("hostHasRequiredAuth", () => {
       true,
     );
     assert.equal(
-      hostHasRequiredAuth({
+      auth({
         ...claudeOnly,
         canonical_digest: "sha256:codex",
         claude_canonical_digest: null,
@@ -366,24 +387,24 @@ describe("hostHasRequiredAuth", () => {
       engines: "codex,claude",
       authed: true,
     };
-    assert.equal(hostHasRequiredAuth({ ...dual, ...digests }), true);
+    assert.equal(auth({ ...dual, ...digests }), true);
     assert.equal(
-      hostHasRequiredAuth({ ...dual, canonical_digest: "sha256:codex", claude_canonical_digest: null }),
+      auth({ ...dual, canonical_digest: "sha256:codex", claude_canonical_digest: null }),
       false,
     );
     assert.equal(
-      hostHasRequiredAuth({ ...dual, canonical_digest: null, claude_canonical_digest: "sha256:claude" }),
+      auth({ ...dual, canonical_digest: null, claude_canonical_digest: "sha256:claude" }),
       false,
     );
     assert.equal(
-      hostHasRequiredAuth({ ...dual, canonical_digest: null, claude_canonical_digest: null }),
+      auth({ ...dual, canonical_digest: null, claude_canonical_digest: null }),
       false,
     );
   });
 
   it("has no digest to demand for an engine it does not know", () => {
     assert.equal(
-      hostHasRequiredAuth({
+      auth({
         engines_list: ["gemini"],
         engines: "gemini",
         authed: true,

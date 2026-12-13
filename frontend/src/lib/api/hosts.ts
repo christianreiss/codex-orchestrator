@@ -48,7 +48,7 @@ export const hostsKeys = {
 
 // --- queries --------------------------------------------------------------
 
-export function withPresenceReceipt<T extends HostListItem>(host: T, previous?: HostListItem, received = Date.now()): T {
+export function withPresenceReceipt<T extends HostListItem | HostDetail>(host: T, previous?: HostListItem | HostDetail, received = Date.now()): T {
   const observed = Date.parse(host.presence_observed_at ?? "");
   const prior = Date.parse(previous?.presence_observed_at ?? "");
   const repeated = Number.isFinite(observed) && Number.isFinite(prior) && observed <= prior;
@@ -314,7 +314,6 @@ export function createAutoUpdateToggleMutation(qc: QueryClient) {
           ...previous,
           host: {
             ...previous.host,
-            auto_update_override: value,
             effective_auto_update_enabled: value,
           },
         });
@@ -521,9 +520,12 @@ export function parseSecretScopeDraft(text: string): string[] {
 // Pure, so the Overview's "Needs you" signals can share it (dashboard/needs-you-signals.ts).
 export { isInsecureWindowActive };
 
+/** A host's engines: older answers carried only the comma string, and an unknown name is kept as text. */
+type HostEngineFields = Pick<HostListItem, "engines"> & { engines_list?: readonly string[] };
+
 /** Engine list as canonical lowercase strings. */
 export function hostEngines(
-  h: Pick<HostListItem, "engines_list" | "engines">,
+  h: HostEngineFields,
 ): string[] {
   const list = Array.isArray(h.engines_list) ? h.engines_list : [];
   if (list.length > 0) return list as string[];
@@ -543,7 +545,7 @@ export interface HostCxxWrapperState {
 
 /** A shared cxx binary is reported through the engine telemetry fields. */
 export function hostCxxWrapperState(
-  host: Pick<HostListItem, "engines_list" | "engines" | "wrapper_version" | "claude_wrapper_version" | "grok_wrapper_version" | "kimi_wrapper_version">,
+  host: HostEngineFields & Pick<HostListItem, "wrapper_version" | "claude_wrapper_version" | "grok_wrapper_version" | "kimi_wrapper_version">,
 ): HostCxxWrapperState {
   const versions = { codex: host.wrapper_version, claude: host.claude_wrapper_version, grok: host.grok_wrapper_version, kimi: host.kimi_wrapper_version };
   const enabled = hostEngines(host).filter((engine): engine is HostEngine => engine in versions);
@@ -572,7 +574,7 @@ export function hostLastSeen(host: Partial<HostListItem>): string | null {
 }
 
 export function hostHasRequiredAuth(
-  host: Pick<HostListItem, "engines_list" | "engines" | "canonical_digest" | "claude_canonical_digest" | "grok_canonical_digest" | "kimi_canonical_digest" | "authed">,
+  host: HostEngineFields & Pick<HostListItem, "canonical_digest" | "claude_canonical_digest" | "grok_canonical_digest" | "kimi_canonical_digest" | "authed">,
 ): boolean {
   if (host.authed === false) return false;
   const engines = hostEngines(host);
@@ -585,7 +587,7 @@ export function hostHasRequiredAuth(
   });
 }
 
-export function hostStatusKind(host: HostListItem, nowMs = Date.now()): HostStatusKind {
+export function hostStatusKind(host: HostListItem | HostDetail, nowMs = Date.now()): HostStatusKind {
   const raw = (host.status ?? "").toLowerCase();
   if (raw === "offline" || raw === "stale" || raw === "disabled") return "offline";
   if (host.presence !== "online") return "offline";

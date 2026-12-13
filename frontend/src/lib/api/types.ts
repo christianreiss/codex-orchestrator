@@ -3,6 +3,7 @@
  * extend these (or add their own per-resource files).
  */
 import type { Engine } from "../constants/engines";
+import type * as HostWire from "../../../../api/src/contracts/hosts.ts";
 
 export type Role = "admin" | "fleet_operator" | "trusted_user" | "user";
 
@@ -738,103 +739,27 @@ export interface ClaudeConfigStoreResult {
 
 export type HostEngine = Engine;
 
-export type HostEngineReadinessReason = "not_assigned" | "fleet_disabled" | "auth_missing" | "cli_unknown" | "cli_outdated" | "wrapper_unknown" | "wrapper_outdated";
-export interface HostEngineReadiness {
-  state: "ready" | "attention" | "inactive";
-  reasons: HostEngineReadinessReason[];
-  cli_version: string | null;
-  cli_target: string | null;
-  wrapper_version: string | null;
-  wrapper_target: string | null;
-}
+export type { HostEngineReadiness, HostEngineReadinessReason } from "../../../../api/src/contracts/hosts.ts";
 
-/** Row shape returned by GET /admin/hosts. */
-export interface HostListItem {
-  presence?: "online" | "offline";
-  /** Connection-owned presence changes only on owner events, never heartbeat age. */
-  presence_source?: "connection";
-  presence_heartbeat_at?: string | null;
-  presence_observed_at?: string;
-  presence_fresh_seconds?: number;
-  last_contact_at?: string | null;
-  /** Browser receipt time, used only to age server evidence despite clock skew. */
+/**
+ * What the console adds to a host row. `presence_received_at` is the browser's receipt time, used
+ * only to age server evidence despite clock skew. The current server sends connection-owned
+ * presence with no heartbeat; an older one sent the heartbeat time, which `hostStatusKind` still
+ * ages, so that field is wider here than in the contract.
+ */
+interface HostRowInConsole {
   presence_received_at?: number;
-  /** Optional for compatibility with cached/older host-list responses. */
-  engine_readiness?: Record<HostEngine, HostEngineReadiness>;
-  id: number;
-  fqdn: string;
-  status: string;
-  last_refresh: string | null;
-  claude_last_refresh: string | null;
-  updated_at: string | null;
-  created_at: string | null;
-  client_version: string | null;
-  claude_client_version: string | null;
-  client_version_override: string | null;
-  claude_client_version_override: string | null;
-  agents_document_id_override: number | null;
-  wrapper_version: string | null;
-  claude_wrapper_version: string | null;
-  api_calls: number | null;
-  ip4: string | null;
-  ip6: string | null;
-  allow_roaming_ips: boolean;
-  secure: boolean;
-  vip: boolean;
-  insecure_enabled_until: string | null;
-  insecure_grace_until: string | null;
-  insecure_window_minutes: number | null;
-  curl_insecure: boolean;
-  browseros_mcp_enabled: boolean;
-  /** Receives staged cxx rollouts before every wave. Absent from older APIs. */
-  wrapper_canary?: boolean;
-  last_cron_check: string | null;
-  /** When the one-time installer token was fetched by `/install/:token`. */
-  installer_used_at?: string | null;
-  /** When the most recently minted installer token expires. */
-  installer_expires_at?: string | null;
-  reverse_dns_mode: string | null;
-  lane_preference: string | null;
-  model_override: string | null;
-  reasoning_effort_override: string | null;
-  claude_model_override: string | null;
-  claude_reasoning_effort_override: string | null;
-  engines: string;
-  /** Structured on current servers; optional while an older host-list payload is cached or served. */
-  engines_list?: HostEngine[] | string[];
-  auto_update_override: boolean | null;
-  effective_auto_update_enabled: boolean;
-  auto_update_label: string | null;
-  canonical_digest: string | null;
-  claude_canonical_digest: string | null;
-  recent_digests: string[];
-  claude_recent_digests: string[];
-  authed: boolean;
-  auth_outdated: boolean;
-  users: Array<{
-    user_id?: number | string;
-    username?: string;
-    [key: string]: unknown;
-  }>;
-  grok_last_refresh?: string | null;
-  kimi_last_refresh?: string | null;
-  grok_client_version?: string | null;
-  kimi_client_version?: string | null;
-  grok_client_version_override?: string | null;
-  kimi_client_version_override?: string | null;
-  grok_wrapper_version?: string | null;
-  kimi_wrapper_version?: string | null;
-  grok_model_override?: string | null;
-  kimi_model_override?: string | null;
-  grok_reasoning_effort_override?: string | null;
-  kimi_reasoning_effort_override?: string | null;
-  grok_canonical_digest?: string | null;
-  kimi_canonical_digest?: string | null;
-  grok_recent_digests?: string[];
-  kimi_recent_digests?: string[];
+  presence_heartbeat_at?: string | null;
 }
 
-export interface HostDetail extends HostListItem {}
+/**
+ * Row of GET /admin/hosts, from the API's import-free contract (`api/src/contracts/hosts.ts`;
+ * `import type`, erased from the bundle), so a renamed or removed server field fails svelte-check.
+ */
+export interface HostListItem extends Omit<HostWire.HostListRow, "presence_heartbeat_at">, HostRowInConsole {}
+
+/** `host` of GET /admin/hosts/:id/detail. */
+export interface HostDetail extends Omit<HostWire.HostDetailRow, "presence_heartbeat_at">, HostRowInConsole {}
 
 export interface HostsListResponse {
   hosts: HostListItem[];
@@ -860,19 +785,7 @@ export interface HostAgentsExtra {
 
 export interface HostDetailResponse {
   host: HostDetail;
-  overview: {
-    versions: {
-      client_version: string | null;
-      wrapper_version: string | null;
-      client_version_checked_at: string | null;
-      claude_version: string | null;
-    grok_version?: string | null;
-    kimi_version?: string | null;
-    };
-    reverse_dns_enabled: boolean;
-    auto_update_enabled: boolean;
-    inactivity_window_days: number;
-  };
+  overview: HostWire.HostDetailOverview;
 }
 
 export interface HostInsecureWindowItem {
