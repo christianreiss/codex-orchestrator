@@ -316,10 +316,6 @@ func syncMeasuredManagedWith(ctx context.Context, cfg *config.Config, client *or
 	return accessonly.SyncMeasuredManagedWith(ctx, core, cfg, client, unlocked)
 }
 
-func warn(client *orchestrator.Client, message string, err error) {
-	accessonly.Warn(client, message, err)
-}
-
 func documentDigest(path string) string { return accessonly.DocumentDigest(path) }
 
 // Wait only at a cancellable boundary; NotifyContext must still be able to
