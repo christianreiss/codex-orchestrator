@@ -106,7 +106,7 @@ func Maintenance(ctx context.Context, core MaintenanceCore, cfg *config.Config, 
 				if len(concurrent) > 0 && concurrent[0] {
 					args = append(args, "--allow-concurrent-sync")
 				}
-				return syscall.Exec(installed, layout.ReexecArgv(installed, engine, args), append(os.Environ(), core.RestartedEnv()+"=1"))
+				return syscall.Exec(installed, layout.ReexecArgv(installed, engine, args), restartEnv(os.Environ(), core.RestartedEnv()))
 			},
 		}).Run(ctx); !force && errors.As(err, new(*coreupdate.RefusedError)) {
 			// The installed version keeps maintaining the host. The refusal
@@ -192,4 +192,11 @@ func Maintenance(ctx context.Context, core MaintenanceCore, cfg *config.Config, 
 		reportErr = fmt.Errorf("/cron/report failed after retry: %w", reportErr)
 	}
 	return errors.Join(syncErr, reportErr)
+}
+
+// restartEnv marks the continuation of a wrapper update. An inherited
+// marker is replaced, not shadowed: the new binary keeps the first of
+// duplicate keys, so an appended marker would be ignored.
+func restartEnv(environ []string, marker string) []string {
+	return nativeengine.SetEnv(environ, marker, "1")
 }
