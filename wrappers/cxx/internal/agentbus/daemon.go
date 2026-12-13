@@ -252,6 +252,9 @@ func runDaemonReconcileCommand(args []string, stdout, stderr io.Writer) int {
 	default:
 		err = installHostDaemon(daemonModeUpdate, expect, stdout, stderr)
 	}
+	if errors.Is(err, errDaemonRestartDeferred) {
+		return daemonDeferredExit // staged; the output says why the restart waits
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, "cxx daemon:", err)
 		return 1

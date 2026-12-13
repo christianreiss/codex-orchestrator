@@ -37,7 +37,16 @@ type fakeDaemonHost struct {
 	sudoArgs [][]string
 	sudoOut  string
 	sudoErr  error
+	started  time.Time // when the running daemon process started
+	onFreeze func()
 }
+
+// exitStatus stands in for the *exec.ExitError sudo returns with the
+// escalated command's status.
+type exitStatus int
+
+func (e exitStatus) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
+func (e exitStatus) ExitCode() int { return int(e) }
 
 func newFakeDaemonHost(t *testing.T) *fakeDaemonHost {
 	t.Helper()
@@ -120,6 +129,23 @@ func newFakeDaemonHost(t *testing.T) *fakeDaemonHost {
 		defer h.mu.Unlock()
 		h.sudoArgs = append(h.sudoArgs, args)
 		return []byte(h.sudoOut), h.sudoErr
+	}
+	oldStarted, oldFreeze := daemonProcessStarted, daemonFreeze
+	restore(func() { daemonProcessStarted, daemonFreeze = oldStarted, oldFreeze })
+	h.started = time.Now().Add(-time.Hour)
+	daemonProcessStarted = func(int) (time.Time, error) { return h.started, nil }
+	daemonFreeze = func(pid int) (func(), error) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.calls = append(h.calls, fmt.Sprintf("freeze %d", pid))
+		if h.onFreeze != nil {
+			h.onFreeze()
+		}
+		return func() {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.calls = append(h.calls, fmt.Sprintf("thaw %d", pid))
+		}, nil
 	}
 	t.Cleanup(func() {
 		for i := len(saved) - 1; i >= 0; i-- {
@@ -349,7 +375,7 @@ func TestDaemonReconcilesSerialize(t *testing.T) {
 
 func TestDaemonStateBusyCountsUnfinishedWork(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "daemon")
-	if busy, err := daemonStateBusy(dir); busy != 0 || err != nil {
+	if busy, err := daemonStateBusy(dir, time.Time{}); busy != 0 || err != nil {
 		t.Fatal("a daemon that never ran is idle", busy, err)
 	}
 	files := map[string]string{
@@ -371,7 +397,7 @@ func TestDaemonStateBusyCountsUnfinishedWork(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if busy, err := daemonStateBusy(dir); busy != 2 || err != nil {
+	if busy, err := daemonStateBusy(dir, time.Time{}); busy != 2 || err != nil {
 		t.Fatalf("busy=%d err=%v", busy, err)
 	}
 }
@@ -565,13 +591,10 @@ func TestDaemonRestartsItselfOnceWhenIdle(t *testing.T) {
 	if late.Err() == nil {
 		t.Fatal("a delivery after the drain decision got a live context")
 	}
-	// Should systemd bring back the same image, the daemon must not loop.
-	if _, due := u.due(); due {
-		t.Fatal("restarted a second time for the same staged update")
+	if guard, ok := u.readGuard(); !ok || guard.Target != "deployment-2" || guard.Attempts != 1 {
+		t.Fatalf("exit not recorded: %+v", guard)
 	}
-	if !strings.Contains(log.String(), "did not reach the staged update") {
-		t.Fatalf("log %q", log.String())
-	}
+	_ = log
 }
 
 func TestDaemonRestartsItselfForAStagedUnit(t *testing.T) {
@@ -656,7 +679,7 @@ func TestDaemonStateBusyNeverFollowsALink(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(dir, "op.json")); err != nil {
 		t.Skip("symlinks unavailable:", err)
 	}
-	if busy, err := daemonStateBusy(dir); busy != 1 || err != nil {
+	if busy, err := daemonStateBusy(dir, time.Time{}); busy != 1 || err != nil {
 		t.Fatalf("a linked journal was read as finished: busy=%d err=%v", busy, err)
 	}
 }
@@ -713,5 +736,258 @@ func TestIdleDaemonExitsForAStagedUpdate(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("an idle daemon kept running after an update was staged")
+	}
+}
+
+func installedUnitFor(t *testing.T, user string) {
+	t.Helper()
+	if err := os.WriteFile(daemonUnitPath, []byte("[Service]\nUser="+user+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A busy 0.9.251 daemon must not make every launch pay for sudo, a root
+// config fetch and daemon-reload: the root side reports the deferral and the
+// user side waits daemonDeferredRetry before it asks again.
+func TestEscalatedUpdateReportsADeferredRestart(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux service")
+	}
+	h := newFakeDaemonHost(t)
+	installedUnitFor(t, "svc")
+	h.writeState("op.json", `{"operation":{"operation_id":"op"}}`)
+	var out bytes.Buffer
+	code := RunDaemonCommand([]string{"reconcile", "--update-only", "--sha256", sha256Hex("new build")}, &out, io.Discard, "test")
+	if code != daemonDeferredExit || !strings.Contains(out.String(), "update staged") {
+		t.Fatalf("exit %d output %q", code, out.String())
+	}
+}
+
+func TestADeferredEscalationIsThrottled(t *testing.T) {
+	h := newFakeDaemonHost(t)
+	daemonEUID = func() int { return 1000 }
+	installedUnitFor(t, "svc")
+	if err := os.WriteFile(daemonInstalledBinary(), []byte("old build"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.sudoOut = "host daemon: cxx-daemon.service enabled · update staged; restart waits until the daemon is idle (operations running: 1)\n"
+	h.sudoErr = exitStatus(daemonDeferredExit)
+	var out bytes.Buffer
+	if err := ReconcileHostDaemon(&out, io.Discard); err != nil {
+		t.Fatal("a deferred restart is not a failure:", err)
+	}
+	if !strings.Contains(out.String(), "update staged") {
+		t.Fatalf("output %q", out.String())
+	}
+	// The root side staged the binary and left restart-pending behind.
+	if err := os.WriteFile(daemonInstalledBinary(), []byte("new build"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePublicFile(daemonRestartPendingPath(), []byte("4242\n")); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if err := ReconcileHostDaemon(io.Discard, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(h.sudoArgs) != 1 {
+		t.Fatalf("every launch escalated while the daemon was busy: %d", len(h.sudoArgs))
+	}
+	old := daemonDeferredRetry
+	daemonDeferredRetry = 0
+	t.Cleanup(func() { daemonDeferredRetry = old })
+	if err := ReconcileHostDaemon(io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.sudoArgs) != 2 {
+		t.Fatal("a deferred restart was never asked for again", len(h.sudoArgs))
+	}
+}
+
+// A journal without a result written before the running daemon started was
+// left by an earlier process: nothing runs it, and 0.9.251 resolves it only
+// once it reaches the server. It must not hold the restart for ever.
+func TestAnEarlierProcessJournalDoesNotBlockTheRestart(t *testing.T) {
+	h := newFakeDaemonHost(t)
+	h.writeState("op.json", `{"operation":{"operation_id":"op"}}`)
+	old := h.started.Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(h.stateDir(), "op.json"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := installHostDaemon(daemonModeReconcile, "", io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if calls := h.takeCalls(); !hasCall(calls, "restart cxx-daemon.service") {
+		t.Fatalf("a stale journal blocked the restart: %v", calls)
+	}
+	// Without a known start time every unfinished journal still counts.
+	daemonProcessStarted = func(int) (time.Time, error) { return time.Time{}, errors.New("no /proc") }
+	if err := os.WriteFile(daemonInstalledBinary(), []byte("other"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := installHostDaemon(daemonModeReconcile, "", io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if calls := h.takeCalls(); hasCall(calls, "restart cxx-daemon.service") {
+		t.Fatalf("restarted without knowing the journal was stale: %v", calls)
+	}
+}
+
+func TestEscalatedUpdateNeverStartsOrEnablesTheService(t *testing.T) {
+	h := newFakeDaemonHost(t)
+	installedUnitFor(t, "svc")
+	h.pid = 0 // stopped by the operator
+	var out bytes.Buffer
+	if err := installHostDaemon(daemonModeUpdate, sha256Hex("new build"), &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	calls := h.takeCalls()
+	for _, call := range calls {
+		if strings.HasPrefix(call, "start") || strings.HasPrefix(call, "enable") || strings.HasPrefix(call, "restart") {
+			t.Fatalf("an update acted on a stopped service: %v", calls)
+		}
+	}
+	if h.installed() != "new build" || !hasCall(calls, "daemon-reload") {
+		t.Fatalf("not staged: %v", calls)
+	}
+	if _, err := os.Stat(daemonRestartPendingPath()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a stopped service left a pending restart that makes every launch escalate")
+	}
+	if !strings.Contains(out.String(), "stopped") {
+		t.Fatalf("output %q", out.String())
+	}
+	// Running and current: an update starts nothing either.
+	h.pid = 4242
+	link := filepath.Join(daemonProcRoot, "4242", "exe")
+	_ = os.Remove(link)
+	if err := os.Symlink(daemonInstalledBinary(), link); err != nil {
+		t.Fatal(err)
+	}
+	if err := installHostDaemon(daemonModeUpdate, sha256Hex("new build"), io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range h.takeCalls() {
+		if strings.HasPrefix(call, "start") || strings.HasPrefix(call, "enable") {
+			t.Fatalf("an update started or enabled the service: %s", call)
+		}
+	}
+}
+
+// The old daemon's main process is frozen for the final check, so it cannot
+// accept work between that check and the restart.
+func TestAnOldDaemonIsCheckedAgainWhileFrozen(t *testing.T) {
+	h := newFakeDaemonHost(t)
+	h.onFreeze = func() { h.writeState("late.json", `{"operation":{"operation_id":"late"}}`) }
+	if err := installHostDaemon(daemonModeReconcile, "", io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	calls := h.takeCalls()
+	if hasCall(calls, "restart cxx-daemon.service") || !hasCall(calls, "thaw 4242") {
+		t.Fatalf("work accepted during the check was killed or the daemon stayed frozen: %v", calls)
+	}
+	_ = os.Remove(filepath.Join(h.stateDir(), "late.json"))
+	h.onFreeze = nil
+	if err := installHostDaemon(daemonModeReconcile, "", io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	calls = h.takeCalls()
+	freeze, restart := -1, -1
+	for i, call := range calls {
+		switch call {
+		case "freeze 4242":
+			freeze = i
+		case "restart cxx-daemon.service":
+			restart = i
+		}
+	}
+	if freeze < 0 || restart < freeze {
+		t.Fatalf("restart without the frozen check: %v", calls)
+	}
+}
+
+func TestProcessStartFromProc(t *testing.T) {
+	// comm may contain spaces and parentheses; starttime is field 22.
+	stat := []byte("4242 (cxx (x) y) S 1 4242 4242 0 -1 4194560 1 0 0 0 0 0 0 0 20 0 16 0 123456 0 0")
+	got, err := parseProcessStart(stat, []byte("cpu 1 2 3\nbtime 1765600000\nprocesses 9\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := time.Unix(1765600000, 0).Add(1234560 * time.Millisecond); !got.Equal(want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+	if _, err := parseProcessStart([]byte("garbage"), []byte("btime 1")); err == nil {
+		t.Fatal("garbage parsed")
+	}
+}
+
+// The guard against a restart loop belongs to one staged marker and to the
+// image the process started with, so restaging A, B, A, B still restarts.
+func TestSelfRestartGuardIsPerStagedMarker(t *testing.T) {
+	state := selfUpdateFixture(t) // marker deployment-1
+	t.Setenv("INVOCATION_ID", "unit-test")
+	var mu sync.Mutex
+	drain := func(u *daemonSelfUpdate) bool {
+		_, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		return drainForUpdate(u, &mu, map[string]context.CancelFunc{}, cancel)
+	}
+	stage := func(marker string) {
+		if err := writePublicFile(daemonDeploymentMarker(), []byte(marker+"\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A -> B: the process exits; the restarted one starts at B.
+	u := newDaemonSelfUpdate(state, io.Discard)
+	stage("deployment-2")
+	if !drain(u) {
+		t.Fatal("A->B did not restart")
+	}
+	u = newDaemonSelfUpdate(state, io.Discard) // started at B
+	// B -> A -> B: each staged marker restarts once more.
+	stage("deployment-1")
+	if !drain(u) {
+		t.Fatal("B->A did not restart")
+	}
+	u = newDaemonSelfUpdate(state, io.Discard) // started at A
+	stage("deployment-2")
+	if !drain(u) {
+		t.Fatal("A->B a second time was refused")
+	}
+	// The marker went back to A before the restarted process read it, then
+	// B is staged again: one such flip is not a loop and still restarts.
+	u = newDaemonSelfUpdate(state, io.Discard) // started at B
+	stage("deployment-1")
+	if !drain(u) {
+		t.Fatal("B->A did not restart")
+	}
+	stage("deployment-2")
+	if !drain(newDaemonSelfUpdate(state, io.Discard)) { // started at B: nothing to do
+		t.Log("current at B")
+	}
+	stage("deployment-1")
+	u = newDaemonSelfUpdate(state, io.Discard) // started at A
+	stage("deployment-2")
+	if !drain(u) {
+		t.Fatal("A->B was refused after the marker flipped back once")
+	}
+	stage("deployment-1")
+	u = newDaemonSelfUpdate(state, io.Discard) // came back at A again
+	stage("deployment-2")
+	if !drain(u) {
+		t.Fatal("restaging B after a flip back to A was refused")
+	}
+	// A restart that keeps coming back at A is a loop: it stops.
+	var log bytes.Buffer
+	for i := 0; i < 5; i++ {
+		stage("deployment-1")
+		u = newDaemonSelfUpdate(state, &log) // came back at A
+		stage("deployment-2")
+		if !drain(u) {
+			break
+		}
+	}
+	if !strings.Contains(log.String(), "did not reach the staged update") {
+		t.Fatal("a restart loop was not bounded")
 	}
 }
