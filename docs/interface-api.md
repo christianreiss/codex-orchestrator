@@ -4319,7 +4319,9 @@ share one probe.
 `pickLaunchAccount` in `control-plane/streams/provider-pool.ts`, from the owner snapshot), the switch and
 advice pool (`AccountSwitchService.pool` / `poolView`, from the account list, also behind `quota_pool` and
 `GET /auth/accounts`) and the quota recovery (`poolQuotaState`). They share usable, proven and the quota
-reserve. Deltas kept on purpose:
+reserve. An account whose head pointer is empty is usable in none of them, since neither a launch nor a
+switch commit can serve it; `GET /admin/accounts` still shows its newest credential's verdict. Deltas kept on
+purpose:
 - Credential metadata: the launch pick runs inside an owner command and reads only the head's metadata
   columns, so a head stored without credential kind or access expiry is judged by its check alone (see
   *Proof* above). The account list reads the expiry from the encrypted body when the column is empty, so its

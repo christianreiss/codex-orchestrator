@@ -464,6 +464,7 @@ export class AccountSwitchService {
   async pool(engine: Engine, includeLoginEmail = true): Promise<PoolAccount[]> {
     const listed = await this.accounts.list(engine, { includeLoginEmail });
     const drains = await readStoredDrains(this.db, engine);
+    const owned = ownerRuntimeFor(this.db).state.snapshot();
     const now = Date.now();
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
     const str = (v: unknown) => (typeof v === 'string' ? v : null);
@@ -472,8 +473,12 @@ export class AccountSwitchService {
       .filter((a) => a.state !== 'removed')
       .map((a) => {
         const usage = a.usage as Record<string, unknown>;
+        // The listed verdict is the newest credential's when the head pointer
+        // is empty; a launch or a switch commit can serve only the head
+        // (`ownedAccountUsable`), so without one the account is not usable here either.
+        const verification = owned.accounts.get(a.id)?.payloadId ? a.verification_state : 'pending';
         // An active overdrive drain suspends the reserve for scoring and limits.
-        const position = poolPosition({ ...a, reserve_percent: effectiveReserve(a.reserve_percent, drains.find((d) => d.account_id === a.id)) }, now);
+        const position = poolPosition({ ...a, verification_state: verification, reserve_percent: effectiveReserve(a.reserve_percent, drains.find((d) => d.account_id === a.id)) }, now);
         const billing = a.engine === 'grok' ? grokPoolWindow(usage.current_window as GrokUsageWindow | null | undefined, now) : null;
         return {
           id: a.id,
@@ -482,7 +487,7 @@ export class AccountSwitchService {
           state: a.state,
           // The head's verdict, whatever the account state (a paused account
           // keeps reading verified); `state` and `proven` say the rest.
-          verified: a.verification_state === 'verified' && a.refresh_state !== 'login_required',
+          verified: verification === 'verified' && a.refresh_state !== 'login_required',
           proven: position.usable && a.proven === true,
           proof_gap: position.usable ? (a.proven === true ? null : (a.proof_gap ?? 'never_checked')) : (a.proof_gap ?? 'account_unusable'),
           short_used_percent: num(usage.short_used_percent),
