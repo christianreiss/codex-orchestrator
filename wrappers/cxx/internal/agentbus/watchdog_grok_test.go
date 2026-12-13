@@ -118,3 +118,32 @@ func TestGrokLeaderIdleReadsTheWholeRoster(t *testing.T) {
 		t.Fatal("missing leader reads as idle")
 	}
 }
+
+// A team administrator's refusal (headless runs or always-approve switched off,
+// Grok 1.0.108+) is a policy matter of the account's team: nothing a refresh or
+// an account switch repairs, even when the hook labels it an authentication
+// failure. Other engines never read Grok's wording.
+func TestGrokTeamPolicyRefusalIsBlockedNotAuth(t *testing.T) {
+	t.Setenv("CXX_AGENT_PORTAL_ENGINE", "grok")
+	headless := "Error: Your team administrator has disabled headless mode. Run grok without -p to use it interactively, or ask your administrator to enable it."
+	approve := "Error: Your team administrator has disabled always-approve. Ask your administrator to enable it."
+	for _, tc := range []struct {
+		name string
+		v    map[string]any
+		want string
+	}{
+		{"headless, labelled auth", map[string]any{"hookEventName": "StopFailure", "error": "authentication_failed", "errorDetails": headless}, "blocked"},
+		{"always-approve, labelled auth", map[string]any{"hook_event_name": "StopFailure", "error": "authentication_failed", "error_details": approve}, "blocked"},
+		{"always-approve, unlabelled", map[string]any{"hookEventName": "StopFailure", "error": "unknown", "lastAssistantMessage": approve}, "blocked"},
+		{"real auth failure stays auth", map[string]any{"hookEventName": "StopFailure", "error": "authentication_failed", "errorDetails": "OAuth token has expired"}, "auth"},
+		{"subagent is not reported", map[string]any{"hookEventName": "StopFailure", "error": "authentication_failed", "subagentType": "explore", "errorDetails": headless}, ""},
+	} {
+		if got := watchdogHookFailure(tc.v); got != tc.want {
+			t.Errorf("%s: failure %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	t.Setenv("CXX_AGENT_PORTAL_ENGINE", "claude")
+	if got := watchdogHookFailure(map[string]any{"hookEventName": "StopFailure", "error": "authentication_failed", "errorDetails": headless}); got != "auth" {
+		t.Errorf("claude reads Grok wording: %q", got)
+	}
+}
