@@ -627,6 +627,8 @@ func (s *server) syncLoop(ctx context.Context) {
 		events, watchErrors = watcher.Events, watcher.Errors
 	}
 	watched := map[string]bool{}
+	// settle collects a burst of relevant file events into one wake.
+	var settle <-chan time.Time
 	var work sync.WaitGroup
 	defer work.Wait()
 	for {
@@ -647,18 +649,31 @@ func (s *server) syncLoop(ctx context.Context) {
 		} else {
 			poll.Stop()
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-poll.C:
-		case <-s.dirty:
-			force = true
-		case <-s.authDirty:
-		case event := <-events:
-			forgetReplacedWatch(watcher, watched, event)
-			s.notifyLocal()
-		case <-watchErrors:
-			s.recoverWatchCoverage(watcher, watched)
+		// File events that start no pass keep waiting here, so they never
+		// re-arm the poll above and cannot postpone a due coverage repair.
+		for waiting := true; waiting; {
+			waiting = false
+			select {
+			case <-ctx.Done():
+				return
+			case <-poll.C:
+			case <-s.dirty:
+				force = true
+			case <-s.authDirty:
+			case event := <-events:
+				// Directory events carry the directory's own name, so coverage
+				// is repaired before the filter looks at the name.
+				forgetReplacedWatch(watcher, watched, event)
+				if settle == nil && s.watchedSyncFile(event.Name) {
+					settle = time.After(watchSettle)
+				}
+				waiting = true
+			case <-settle:
+				settle = nil
+				s.notifyLocal()
+			case <-watchErrors:
+				s.recoverWatchCoverage(watcher, watched)
+			}
 		}
 		if s.draining.Load() {
 			continue
@@ -1020,6 +1035,32 @@ func (s *server) nextSyncWake(watching bool) (time.Duration, bool) {
 		delay = 0
 	}
 	return delay, true
+}
+
+// watchSettle is how long the owner lets a burst of writes to a watched file
+// settle before it wakes once. Explicit wakes (dirty, authDirty) do not wait.
+const watchSettle = 100 * time.Millisecond
+
+// watchedSyncFile reports whether a watch event concerns what a pass reads:
+// a job's signed config or its signature, its auth file, or a watched
+// directory itself. The directories also hold native histories, sessions and
+// settings, whose writes would otherwise each cost a pass.
+func (s *server) watchedSyncFile(name string) bool {
+	name = filepath.Clean(name)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, job := range s.jobs {
+		for _, path := range []string{job.Config, job.AuthPath} {
+			if path == "" {
+				continue
+			}
+			path = filepath.Clean(path)
+			if name == path || name == filepath.Dir(path) || (path == filepath.Clean(job.Config) && name == path+".sig") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Directory watches follow inodes, not recreated pathnames. Forget coverage on

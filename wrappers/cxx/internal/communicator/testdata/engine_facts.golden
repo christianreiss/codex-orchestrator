@@ -1,0 +1,15 @@
+"codex": known=true matrix=codex
+"claude": known=true matrix=claude
+"grok": known=true matrix=grok
+"kimi": known=true matrix=kimi
+"shared": known=false matrix=shared
+"unknown": known=false matrix=unknown
+"": known=false matrix=unknown
+"Codex": known=false matrix=unknown
+"other": known=false matrix=unknown
+row codex lease=0 auth=1
+row claude lease=1 auth=0
+row grok lease=0 auth=1
+row kimi lease=1 auth=0
+row shared lease=1 auth=0
+row unknown lease=2 auth=0

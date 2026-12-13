@@ -9,6 +9,7 @@ import (
 	"runtime"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	engines "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 )
 
@@ -33,9 +34,9 @@ func Command(args []string, engine string, in io.Reader, out, stderr io.Writer) 
 			return 2
 		}
 	}
-	engines := []string{engine}
+	selected := []string{engine}
 	if engine == "" {
-		engines = []string{"codex", "claude", "grok", "kimi"}
+		selected = engines.Names()
 	}
 	key, e := signing.PublicKey()
 	if e != nil {
@@ -43,14 +44,11 @@ func Command(args []string, engine string, in io.Reader, out, stderr io.Writer) 
 		return 1
 	}
 	var result []map[string]any
-	for _, engine := range engines {
-		if engine != "codex" && engine != "claude" && engine != "grok" && engine != "kimi" {
+	for _, engine := range selected {
+		if _, ok := engines.Lookup(engine); !ok {
 			return 2
 		}
 		r := map[string]any{"engine": engine, "requested": false, "available": false, "rtk_version": Version, "mode": "instructions"}
-		if engine == "codex" {
-			r["mode"] = "instructions"
-		}
 		p, e := config.DefaultPathForEngine(engine)
 		if e == nil {
 			var cfg *config.Config

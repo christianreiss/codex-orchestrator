@@ -28,21 +28,76 @@ const (
 	EngineGrok   = "grok"
 	EngineKimi   = "kimi"
 	lockPrefix   = "cxx-layout-"
+	// lockDirEnv replaces the fixed lock directory. Only tests set it, so
+	// that their lock files stay in their own temporary directory.
+	lockDirEnv = "CXX_LAYOUT_LOCK_DIR"
 )
 
 // Lock serializes cross-engine artifact, alias, and cron layout mutations.
 // Per-engine run/auth locks remain separate and intentionally do not use it.
 type Lock struct {
-	f *os.File
+	files []*os.File
 }
 
 // AcquireForTarget keys coordination to the canonical cxx destination. Root
 // cron and unprivileged interactive updates therefore share a lock without
 // unnecessarily serializing unrelated custom BIN_DIR installations.
+//
+// The lock lives in one fixed directory (lockDir), so processes that differ
+// only in TMPDIR (cron, communicator sync workers, a login shell) exclude each
+// other. Releases up to 0.9.251 locked the same file name in os.TempDir()
+// instead, and a waiting process of such a release keeps the file it opened.
+// While those may still run, the legacy file in this process's os.TempDir()
+// is locked as well, after the fixed one; neither file is ever removed.
 func AcquireForTarget(ctx context.Context, target string) (*Lock, error) {
-	path := lockPathForTarget(target)
+	lock := &Lock{}
+	primary := lockPathForTarget(target)
+	f, err := acquireLockFile(ctx, primary, nil)
+	switch {
+	case err == nil:
+		lock.files = append(lock.files, f)
+	case errors.Is(err, errLockDirUnavailable):
+		// No usable fixed directory (no /tmp, a read-only one, or one this
+		// process may not create in): fall back to the legacy location alone,
+		// which is what such a process used before.
+	default:
+		return nil, err
+	}
+	legacy := legacyLockPathForTarget(target)
+	if legacy != primary || len(lock.files) == 0 {
+		f, err := acquireLockFile(ctx, legacy, lock.files)
+		if err != nil {
+			_ = lock.Release()
+			return nil, err
+		}
+		if f != nil {
+			lock.files = append(lock.files, f)
+		}
+	}
+	if len(lock.files) == 0 {
+		return nil, fmt.Errorf("open cxx layout lock: no usable lock directory for %s", primary)
+	}
+	return lock, nil
+}
+
+var errLockDirUnavailable = errors.New("cxx layout lock directory unavailable")
+
+// lockFileAbsent separates a directory that refuses creation from an existing
+// lock file this process may not open; only the first is a fallback case.
+func lockFileAbsent(path string) bool {
+	_, err := os.Lstat(path)
+	return errors.Is(err, os.ErrNotExist)
+}
+
+// acquireLockFile opens and flocks one lock file. It returns nil, nil when the
+// file is one already held (TMPDIR naming the fixed directory, perhaps through
+// a symlink): a second flock on it would wait for this process itself.
+func acquireLockFile(ctx context.Context, path string, held []*os.File) (*os.File, error) {
 	f, created, err := openSharedLock(path)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.EROFS) || (errors.Is(err, os.ErrPermission) && lockFileAbsent(path)) {
+			return nil, fmt.Errorf("%w: %v", errLockDirUnavailable, err)
+		}
 		return nil, fmt.Errorf("open cxx layout lock: %w", err)
 	}
 	if created {
@@ -59,10 +114,16 @@ func AcquireForTarget(ctx context.Context, target string) (*Lock, error) {
 		_ = f.Close()
 		return nil, fmt.Errorf("unsafe cxx layout lock %s", path)
 	}
+	for _, other := range held {
+		if otherInfo, err := other.Stat(); err == nil && os.SameFile(info, otherInfo) {
+			_ = f.Close()
+			return nil, nil
+		}
+	}
 	for {
 		err = posix.Flock(int(f.Fd()), posix.LOCK_EX|posix.LOCK_NB)
 		if err == nil {
-			return &Lock{f: f}, nil
+			return f, nil
 		}
 		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
 			_ = f.Close()
@@ -89,22 +150,49 @@ func openSharedLock(path string) (*os.File, bool, error) {
 	return f, false, err
 }
 
-func lockPathForTarget(target string) string {
+// lockDir is the one directory every process of every user takes layout
+// locks in. /tmp exists on every supported Unix and is shared across UIDs;
+// Windows keeps its per-user temporary directory.
+func lockDir() string {
+	if dir := os.Getenv(lockDirEnv); dir != "" {
+		return dir
+	}
+	if runtime.GOOS == "windows" {
+		return os.TempDir()
+	}
+	return "/tmp"
+}
+
+func lockName(target string) string {
 	abs, err := filepath.Abs(target)
 	if err == nil {
 		target = filepath.Clean(abs)
 	}
 	sum := sha256.Sum256([]byte(target))
-	return filepath.Join(os.TempDir(), lockPrefix+hex.EncodeToString(sum[:12])+".lock")
+	return lockPrefix + hex.EncodeToString(sum[:12]) + ".lock"
 }
 
+func lockPathForTarget(target string) string {
+	return filepath.Join(lockDir(), lockName(target))
+}
+
+// legacyLockPathForTarget is where 0.9.251 and earlier lock target: the
+// process's os.TempDir(), which follows TMPDIR.
+func legacyLockPathForTarget(target string) string {
+	return filepath.Join(os.TempDir(), lockName(target))
+}
+
+// Release unlocks in the reverse order of acquisition.
 func (l *Lock) Release() error {
-	if l == nil || l.f == nil {
+	if l == nil {
 		return nil
 	}
-	err := posix.Flock(int(l.f.Fd()), posix.LOCK_UN)
-	err = errors.Join(err, l.f.Close())
-	l.f = nil
+	var err error
+	for i := len(l.files) - 1; i >= 0; i-- {
+		f := l.files[i]
+		err = errors.Join(err, posix.Flock(int(f.Fd()), posix.LOCK_UN), f.Close())
+	}
+	l.files = nil
 	return err
 }
 

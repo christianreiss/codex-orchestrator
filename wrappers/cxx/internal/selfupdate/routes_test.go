@@ -199,7 +199,7 @@ func TestUpdateCommandsInstallOnlyTheSignedRelease(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 				defer cancel()
 				cmd := exec.CommandContext(ctx, filepath.Join(bin, command[0]), command[1:]...)
-				cmd.Env = []string{"HOME=" + home, "PATH=" + bin, "TMPDIR=" + os.TempDir(), "XDG_RUNTIME_DIR=" + home, "NO_COLOR=1", "CXX_CRON_COORDINATED=1",
+				cmd.Env = []string{"HOME=" + home, "PATH=" + bin, "TMPDIR=" + os.TempDir(), "CXX_LAYOUT_LOCK_DIR=" + os.Getenv("CXX_LAYOUT_LOCK_DIR"), "XDG_RUNTIME_DIR=" + home, "NO_COLOR=1", "CXX_CRON_COORDINATED=1",
 					"CDX_CODEX_BIN=" + native, "CLX_CLAUDE_BIN=" + native, "CGX_GROK_BIN=" + native, "CKX_KIMI_BIN=" + native}
 				out, runErr := cmd.CombinedOutput()
 				if ctx.Err() != nil {

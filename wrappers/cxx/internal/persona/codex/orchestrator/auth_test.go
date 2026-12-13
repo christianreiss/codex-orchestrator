@@ -244,7 +244,9 @@ func TestAuthCandidateRejectionClassifiers(t *testing.T) {
 		{name: "503 rotated writeback", err: &HTTPError{StatusCode: http.StatusServiceUnavailable, Code: "runner_updated_auth_invalid"}, wantUnsafeRunner: true},
 		{name: "503 rotated writeback mixed case", err: &HTTPError{StatusCode: http.StatusServiceUnavailable, Code: " Runner_Updated_Auth_Invalid "}, wantUnsafeRunner: true},
 		{name: "503 ordinary outage", err: &HTTPError{StatusCode: http.StatusServiceUnavailable, Code: "runner_unreachable"}},
-		{name: "422 code on wrong status", err: &HTTPError{StatusCode: http.StatusOK, Code: "runner_updated_auth_invalid"}},
+		// The server sends this code only with 503; the code alone decides,
+		// as for Claude.
+		{name: "code on another status", err: &HTTPError{StatusCode: http.StatusBadGateway, Code: "runner_updated_auth_invalid"}, wantUnsafeRunner: true},
 		{name: "plain error", err: errors.New("dial tcp: connection refused")},
 		{name: "nil error"},
 	} {

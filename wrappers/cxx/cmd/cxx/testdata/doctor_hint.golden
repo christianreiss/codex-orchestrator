@@ -1,0 +1,1 @@
+This check does not contact the API. For API reachability, TLS trust and sync, run `cdx doctor`, `clx doctor`, `cgx doctor`, `ckx doctor`.

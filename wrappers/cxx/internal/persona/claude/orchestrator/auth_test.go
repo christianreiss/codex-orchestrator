@@ -37,9 +37,11 @@ func TestAuthCandidateAcceptedGates(t *testing.T) {
 		{name: "nil receiver"},
 		{name: "valid verified", resp: &AuthRetrieveResponse{Status: "valid", VerificationState: "verified"}, want: true},
 		{name: "updated verified", resp: &AuthRetrieveResponse{Status: "updated", VerificationState: "verified"}, want: true},
-		{name: "current verified", resp: &AuthRetrieveResponse{Status: "current", VerificationState: "verified"}, want: true},
-		{name: "ok verified", resp: &AuthRetrieveResponse{Status: "ok", VerificationState: "verified"}, want: true},
-		{name: "unchanged verified", resp: &AuthRetrieveResponse{Status: "unchanged", VerificationState: "verified"}, want: true},
+		// The server answers a store with updated, valid or outdated only;
+		// other words are not an acknowledgement (same rule as Codex).
+		{name: "current verified", resp: &AuthRetrieveResponse{Status: "current", VerificationState: "verified"}},
+		{name: "ok verified", resp: &AuthRetrieveResponse{Status: "ok", VerificationState: "verified"}},
+		{name: "unchanged verified", resp: &AuthRetrieveResponse{Status: "unchanged", VerificationState: "verified"}},
 		{name: "case and padding tolerated", resp: &AuthRetrieveResponse{Status: " Valid ", VerificationState: " VERIFIED "}, want: true},
 		{name: "definitive rejection", resp: &AuthRetrieveResponse{Status: "valid", VerificationState: "verified", CandidateRejectedDefinitive: true}},
 		{name: "credential rejection", resp: &AuthRetrieveResponse{Status: "valid", VerificationState: "verified", CandidateCredentialRejected: true}},

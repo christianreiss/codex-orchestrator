@@ -1,0 +1,16 @@
+== default
+"codex": $HOME/.codex <nil>
+"claude": $HOME/.claude <nil>
+"grok": $HOME/.grok <nil>
+"kimi": $HOME/.kimi-code <nil>
+"":  unknown housekeeping engine
+"Codex":  unknown housekeeping engine
+"other":  unknown housekeeping engine
+== env
+"codex": $HOME/env/CODEX_HOME <nil>
+"claude": $HOME/.claude <nil>
+"grok": $HOME/env/GROK_HOME <nil>
+"kimi": $HOME/env/KIMI_CODE_HOME <nil>
+"":  unknown housekeeping engine
+"Codex":  unknown housekeeping engine
+"other":  unknown housekeeping engine

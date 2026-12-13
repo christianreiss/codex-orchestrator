@@ -24,6 +24,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	engines "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/grok"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	"golang.org/x/net/websocket"
@@ -311,17 +312,16 @@ func daemonService(action string, stdout, stderr io.Writer) error {
 		old, _ := os.ReadFile(installed)
 		changed := string(old) != string(body)
 		var env strings.Builder
-		for _, engine := range []string{"codex", "claude", "grok", "kimi"} {
-			cfg := configs[engine]
+		for _, d := range engines.All() {
+			cfg := configs[d.Name]
 			if cfg == nil {
 				continue
 			}
-			key := map[string]string{"codex": "CDX_CONFIG_PATH", "claude": "CLX_CONFIG_PATH", "grok": "CGX_CONFIG_PATH", "kimi": "CKX_CONFIG_PATH"}[engine]
-			path, ok := daemonAccountConfigPath(cfg.SourcePath(), engine, account.HomeDir)
+			path, ok := daemonAccountConfigPath(cfg.SourcePath(), d.Name, account.HomeDir)
 			if !ok {
 				continue
 			}
-			fmt.Fprintf(&env, "Environment=%s\n", systemdQuote(key+"="+path))
+			fmt.Fprintf(&env, "Environment=%s\n", systemdQuote(d.ConfigEnv+"="+path))
 		}
 		if env.Len() == 0 {
 			return fmt.Errorf("daemon user %s has no enrolled engine config under %s", settings.Username, account.HomeDir)
@@ -892,11 +892,11 @@ func daemonAccountConfigPath(loaded, engine, home string) (string, bool) {
 	if home != "" && strings.HasPrefix(filepath.Clean(loaded), filepath.Clean(home)+string(filepath.Separator)) {
 		return loaded, true
 	}
-	name := map[string]string{"codex": "cdx.json", "claude": "clx.json", "grok": "cgx.json", "kimi": "ckx.json"}[engine]
-	if name == "" || home == "" {
+	d, ok := engines.Lookup(engine)
+	if !ok || home == "" {
 		return "", false
 	}
-	candidate := filepath.Join(home, ".config", "codex-orchestrator", name)
+	candidate := filepath.Join(home, ".config", "codex-orchestrator", d.ConfigFile)
 	if _, err := os.Stat(candidate); err != nil {
 		return "", false
 	}

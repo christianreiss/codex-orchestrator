@@ -19,6 +19,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/buildinfo"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	engines "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/fleetconfig"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/maintenance"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
@@ -219,13 +220,10 @@ func verifyTarget(cfg *config.Config, check *orchestrator.CronCheckResponse, run
 
 func launchArgv(installed, engine string, original []string) []string {
 	argv := []string{installed}
-	switch filepath.Base(original[0]) {
-	case "cdx", "clx", "cgx", "ckx":
+	if _, alias := engines.ForWrapper(filepath.Base(original[0])); alias {
 		argv = append(argv, engine)
-	default:
-		if len(original) == 1 {
-			argv = append(argv, engine) // cxx launchpad already selected it.
-		}
+	} else if len(original) == 1 {
+		argv = append(argv, engine) // cxx launchpad already selected it.
 	}
 	return append(argv, original[1:]...)
 }

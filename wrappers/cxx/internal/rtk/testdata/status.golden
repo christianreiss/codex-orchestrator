@@ -1,0 +1,31 @@
+$ cxx rtk status
+exit 0
+codex: requested=false installed=false mode=instructions RTK 1.2.0
+claude: requested=false installed=false mode=instructions RTK 1.2.0
+grok: requested=false installed=false mode=instructions RTK 1.2.0
+kimi: requested=false installed=false mode=instructions RTK 1.2.0
+$ cxx rtk status --json
+exit 0
+[{"available":false,"engine":"codex","error_code":"unavailable","mode":"instructions","requested":false,"rtk_version":"1.2.0"},{"available":false,"engine":"claude","error_code":"unavailable","mode":"instructions","requested":false,"rtk_version":"1.2.0"},{"available":false,"engine":"grok","error_code":"unavailable","mode":"instructions","requested":false,"rtk_version":"1.2.0"},{"available":false,"engine":"kimi","error_code":"unavailable","mode":"instructions","requested":false,"rtk_version":"1.2.0"}]
+$ cxx rtk status --engine codex
+exit 0
+codex: requested=false installed=false mode=instructions RTK 1.2.0
+$ cxx rtk status --engine claude --json
+exit 0
+[{"available":false,"engine":"claude","error_code":"unavailable","mode":"instructions","requested":false,"rtk_version":"1.2.0"}]
+$ cxx rtk status --engine grok
+exit 0
+grok: requested=false installed=false mode=instructions RTK 1.2.0
+$ cxx rtk status --engine kimi --json
+exit 0
+[{"available":false,"engine":"kimi","error_code":"unavailable","mode":"instructions","requested":false,"rtk_version":"1.2.0"}]
+$ cxx rtk status --engine other
+exit 2
+$ cxx rtk status --engine
+exit 2
+$ cxx rtk bogus
+exit 2
+usage: cxx rtk status [--engine codex|claude|grok|kimi] [--json]
+$ cgx rtk status
+exit 0
+grok: requested=false installed=false mode=instructions RTK 1.2.0

@@ -3,11 +3,14 @@ package rtk
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/buildinfo"
+	engines "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/posix"
 	"io"
 	"net/http"
@@ -18,6 +21,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
@@ -50,7 +54,7 @@ func Prepare(ctx context.Context, cfg *config.Config, args, env []string, home s
 	}
 	defer func() {
 		if retErr != nil {
-			report(ctx, cfg, false, errorCode(retErr), "", nativeVersion)
+			reportInBackground(ctx, cfg, false, errorCode(retErr), nativeVersion)
 		}
 	}()
 	disabled := false
@@ -64,7 +68,7 @@ func Prepare(ctx context.Context, cfg *config.Config, args, env []string, home s
 	}
 	s.Args = clean
 	if cfg == nil || cfg.RTK == nil || !cfg.RTK.Enabled || cfg.EngineSuspended(cfg.Engine) || disabled || envValue(env, "RTK_DISABLED") == "1" {
-		report(ctx, cfg, false, "disabled", "", nativeVersion)
+		reportInBackground(ctx, cfg, false, "disabled", nativeVersion)
 		return s, nil
 	}
 	if hookConflict(cfg.Engine, home) {
@@ -158,7 +162,7 @@ func Prepare(ctx context.Context, cfg *config.Config, args, env []string, home s
 		return s, errors.New("unsupported_native")
 	}
 	s.Mode = "instructions"
-	report(ctx, cfg, true, "", s.Mode, nativeVersion)
+	reportInBackground(ctx, cfg, true, "", nativeVersion)
 	failed = false
 	return s, nil
 }
@@ -240,20 +244,48 @@ func errorCode(err error) string {
 	}
 	return "install_failed"
 }
-func report(ctx context.Context, cfg *config.Config, ready bool, code, mode string, nativeVersion string) {
+
+// reportRefreshAfter re-sends an unchanged report before the console, which
+// treats a report older than a day as unknown, stops trusting it.
+const reportRefreshAfter = 12 * time.Hour
+
+// pendingReports lets tests wait for background reports.
+var pendingReports sync.WaitGroup
+
+// reportInBackground sends the readiness report without holding up the
+// launch. A report lost because the process ends first is not acknowledged,
+// so the next launch sends it again.
+func reportInBackground(ctx context.Context, cfg *config.Config, ready bool, code, nativeVersion string) {
+	pendingReports.Add(1)
+	go func() {
+		defer pendingReports.Done()
+		report(context.WithoutCancel(ctx), cfg, ready, code, nativeVersion)
+	}()
+}
+
+// report sends the readiness report unless the server already acknowledged
+// the same one, for the same server and host key, within reportRefreshAfter.
+func report(ctx context.Context, cfg *config.Config, ready bool, code string, nativeVersion string) {
 	if cfg == nil || cfg.RTK == nil {
 		return
 	}
-	b, _ := json.Marshal(map[string]any{"engine": cfg.Engine, "wrapper_version": buildinfo.Version, "native_version": safeVersion(nativeVersion), "rtk_version": Version, "policy_revision": cfg.RTK.PolicyRevision, "ready": ready, "error_code": code, "adapter_mode": actualMode(cfg, mode)})
+	b, _ := json.Marshal(map[string]any{"engine": cfg.Engine, "wrapper_version": buildinfo.Version, "native_version": safeVersion(nativeVersion), "rtk_version": Version, "policy_revision": cfg.RTK.PolicyRevision, "ready": ready, "error_code": code, "adapter_mode": "instructions"})
 	var payload map[string]any
 	_ = json.Unmarshal(b, &payload)
 	if code == "" {
 		delete(payload, "error_code")
 	}
 	b, _ = json.Marshal(payload)
+	base := strings.TrimRight(cfg.Orchestrator.BaseURL, "/")
+	sum := sha256.Sum256([]byte(base + "\x00" + cfg.Orchestrator.APIKey + "\x00" + string(b)))
+	fingerprint := hex.EncodeToString(sum[:])
+	state, stateErr := reportStatePath(cfg.Engine)
+	if stateErr == nil && reportAcknowledged(state, fingerprint) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	req, e := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(cfg.Orchestrator.BaseURL, "/")+"/host/rtk/report", bytes.NewReader(b))
+	req, e := http.NewRequestWithContext(ctx, "POST", base+"/host/rtk/report", bytes.NewReader(b))
 	if e != nil {
 		return
 	}
@@ -266,9 +298,53 @@ func report(ctx context.Context, cfg *config.Config, ready bool, code, mode stri
 	}
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	r, e := c.Do(req)
-	if e == nil {
-		r.Body.Close()
+	if e != nil {
+		return
 	}
+	r.Body.Close()
+	if stateErr == nil && r.StatusCode >= 200 && r.StatusCode < 300 {
+		_ = recordReport(state, fingerprint)
+	}
+}
+
+// reportStatePath is the per-engine record of the last acknowledged report.
+func reportStatePath(engine string) (string, error) {
+	if _, ok := engines.Lookup(engine); !ok {
+		return "", errors.New("unknown engine")
+	}
+	r, err := root()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(r, "reported-"+engine), nil
+}
+
+func reportAcknowledged(path, fingerprint string) bool {
+	info, err := os.Stat(path)
+	if err != nil || time.Since(info.ModTime()) >= reportRefreshAfter {
+		return false
+	}
+	raw, err := os.ReadFile(path)
+	return err == nil && strings.TrimSpace(string(raw)) == fingerprint
+}
+
+func recordReport(path, fingerprint string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".reported-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.WriteString(fingerprint + "\n")
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // pruneRecall bounds RTK's pinned SQLite schema without touching user stores.
@@ -434,8 +510,6 @@ func hookConflict(engine, home string) bool {
 	}
 	return false
 }
-
-func actualMode(cfg *config.Config, mode string) string { return "instructions" }
 
 // appendInstructionFlag preserves an operator's existing additive prompt flag.
 func appendInstructionFlag(args []string, flag, instruction string) []string {

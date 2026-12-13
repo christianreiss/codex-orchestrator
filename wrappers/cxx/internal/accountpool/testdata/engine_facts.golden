@@ -1,0 +1,7 @@
+"codex": desired=true switch=at the next idle point, by restarting the backend
+"claude": desired=true switch=within seconds, at the next request, also inside a running turn
+"grok": desired=true switch=live, once its Grok sessions are idle
+"kimi": desired=true switch=at the next idle point, by restarting the backend
+"": desired=false switch=live
+"Codex": desired=false switch=live
+"other": desired=false switch=live

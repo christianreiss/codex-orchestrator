@@ -200,7 +200,7 @@ func Sync(ctx context.Context, cfg *config.Config) error {
 	}
 	_, err := Install(ctx, cfg)
 	if err != nil {
-		report(ctx, cfg, false, errorCode(err), "", "")
+		report(ctx, cfg, false, errorCode(err), "")
 	}
 	return err
 }

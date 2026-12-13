@@ -6,7 +6,7 @@ cxx manages an optional external RTK OSS binary for Codex, Claude, Grok and Kimi
 
 Settings → Command output filtering owns fleet defaults independently for each engine. Host detail offers Inherit, Enabled and Disabled for each assigned engine. Missing policy is disabled. A host override takes precedence over the fleet default; a session disable takes precedence over both. Engine suspension still prevents launch.
 
-After a host sync receives the signed policy, it applies to new launches. Existing sessions retain their launch policy. A configured enabled switch is not proof that a host has installed RTK or prepared its adapter. Host status distinguishes policy source, observed version, readiness, errors and observation time; old or absent reports remain unknown.
+After a host sync receives the signed policy, it applies to new launches. Existing sessions retain their launch policy. A configured enabled switch is not proof that a host has installed RTK or prepared its adapter. Host status distinguishes policy source, observed version, readiness, errors and observation time; old or absent reports remain unknown. A launch sends its readiness report in the background, and only when it differs from the last one the server acknowledged for that engine or when that one is 12 hours old; the observation time is therefore the last change or refresh, not the last launch.
 
 ## Engine integration
 

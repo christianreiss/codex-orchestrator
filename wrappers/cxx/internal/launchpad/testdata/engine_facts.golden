@@ -1,0 +1,7 @@
+"codex": prefix=cdx
+"claude": prefix=clx
+"grok": prefix=cgx
+"kimi": prefix=ckx
+"": prefix=cdx
+"Codex": prefix=cdx
+"other": prefix=cdx

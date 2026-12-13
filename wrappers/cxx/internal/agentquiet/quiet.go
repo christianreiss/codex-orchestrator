@@ -13,11 +13,12 @@ import (
 	"errors"
 	"os"
 
+	engines "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/sessionguard"
 )
 
 // Engines lists the engines checked by Busy.
-var Engines = []string{"codex", "claude", "grok", "kimi"}
+var Engines = engines.Names()
 
 // Busy returns the engines with a running native session. An engine whose
 // native home does not exist has none. Any probe failure other than a held

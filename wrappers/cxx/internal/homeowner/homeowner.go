@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/posix"
 )
 
@@ -130,8 +131,8 @@ func RepairRoots(home, configPath string) []string {
 	if configPath != "" {
 		candidates = append([]string{filepath.Dir(configPath)}, candidates...)
 	}
-	for _, env := range []string{"CODEX_HOME", "CLAUDE_CONFIG_DIR", "GROK_HOME", "KIMI_CODE_HOME"} {
-		if value := strings.TrimSpace(os.Getenv(env)); value != "" {
+	for _, d := range engine.All() {
+		if value := strings.TrimSpace(os.Getenv(d.HomeEnv)); value != "" {
 			candidates = append(candidates, value)
 		}
 	}

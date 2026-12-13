@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/layout"
 )
 
@@ -28,7 +29,7 @@ type Options struct {
 
 func BinDir(home string) string { return filepath.Join(home, ".cxx", "native-bin") }
 func quote(s string) string     { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
-func validEngine(e string) bool { return e == "codex" || e == "claude" || e == "grok" || e == "kimi" }
+func validEngine(e string) bool { _, ok := engine.Lookup(e); return ok }
 
 // AssignedEngines requires an explicit signed assignment; absent lists never
 // create a Codex fallback. Suspension keeps the shim and is enforced at launch.
@@ -110,7 +111,7 @@ func Install(opts Options) error {
 	if info, err := os.Lstat(dir); err == nil && (info.Mode()&os.ModeSymlink != 0 || !info.IsDir()) {
 		return fmt.Errorf("native entry directory is not a real directory: %s", dir)
 	}
-	for _, e := range []string{"codex", "claude", "grok", "kimi"} {
+	for _, e := range engine.Names() {
 		path := filepath.Join(dir, e)
 		if info, err := os.Lstat(path); err == nil {
 			if info.Mode()&os.ModeSymlink != 0 || !IsManagedShim(path) {
@@ -125,7 +126,7 @@ func Install(opts Options) error {
 			return err
 		}
 	}
-	for _, e := range []string{"codex", "claude", "grok", "kimi"} {
+	for _, e := range engine.Names() {
 		path := filepath.Join(dir, e)
 		if info, err := os.Lstat(path); err == nil && (info.Mode()&os.ModeSymlink != 0 || !IsManagedShim(path)) {
 			return fmt.Errorf("refusing to overwrite unmanaged native entry %s", path)
@@ -161,7 +162,7 @@ func Remove(opts Options) error {
 	}
 	engines := opts.Engines
 	if len(engines) == 0 {
-		engines = []string{"codex", "claude", "grok", "kimi"}
+		engines = engine.Names()
 	}
 	for _, e := range engines {
 		if !validEngine(e) {
@@ -180,7 +181,7 @@ func Remove(opts Options) error {
 }
 
 func hasInstalled(home string) bool {
-	for _, e := range []string{"codex", "claude", "grok", "kimi"} {
+	for _, e := range engine.Names() {
 		if IsManagedShim(filepath.Join(BinDir(home), e)) {
 			return true
 		}
@@ -220,7 +221,7 @@ type Status struct {
 // refreshed separately by the owning shell and are not visible to this process.
 func Diagnose(home string) Status {
 	status := Status{}
-	for _, e := range []string{"codex", "claude", "grok", "kimi"} {
+	for _, e := range engine.Names() {
 		if IsManagedShim(filepath.Join(BinDir(home), e)) {
 			status.Installed = append(status.Installed, e)
 		}

@@ -3,7 +3,11 @@
 // schemas/host-config-v1.json.
 package config
 
-import "strings"
+import (
+	"strings"
+
+	engines "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
+)
 
 const SchemaVersion = 1
 
@@ -165,15 +169,8 @@ func SuspensionDrift(local, remote []string) bool {
 
 // EngineLabel is the human product name used in operator-facing refusals.
 func EngineLabel(engine string) string {
-	switch strings.ToLower(strings.TrimSpace(engine)) {
-	case EngineCodex:
-		return "Codex"
-	case EngineClaude:
-		return "Claude"
-	case EngineGrok:
-		return "Grok"
-	case EngineKimi:
-		return "Kimi Code"
+	if d, ok := engines.Lookup(strings.ToLower(strings.TrimSpace(engine))); ok {
+		return d.Label
 	}
 	return "Engine"
 }

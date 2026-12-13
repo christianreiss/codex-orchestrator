@@ -14,6 +14,7 @@ import (
 	grokapp "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/grok"
 	kimiapp "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/kimi"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/layout"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeentry"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
@@ -101,18 +102,18 @@ func reconcileNativeEntries(requireAssignment ...bool) error {
 		return err
 	}
 	var assigned []string
-	for _, engine := range []string{"codex", "claude", "grok", "kimi"} {
-		path, err := configPathFor(engine)
+	for _, name := range engine.Names() {
+		path, err := configPathFor(name)
 		if err != nil {
 			continue
 		}
-		cfg, err := config.LoadForEngine(path, key, false, engine)
+		cfg, err := config.LoadForEngine(path, key, false, name)
 		if err != nil {
 			continue
 		}
 		for _, candidate := range nativeentry.AssignedEngines(cfg) {
-			if candidate == engine {
-				assigned = append(assigned, engine)
+			if candidate == name {
+				assigned = append(assigned, name)
 			}
 		}
 	}

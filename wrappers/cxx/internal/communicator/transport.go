@@ -189,12 +189,12 @@ func Configure(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	for _, engine := range []string{"codex", "claude", "grok", "kimi"} {
-		path, err := config.DefaultPathForEngine(engine)
+	for _, name := range engine.Names() {
+		path, err := config.DefaultPathForEngine(name)
 		if err != nil {
 			continue
 		}
-		cfg, err := config.LoadForEngine(path, key, false, engine)
+		cfg, err := config.LoadForEngine(path, key, false, name)
 		if err != nil || cfg.Orchestrator.CommunicatorProtocol != Protocol {
 			continue
 		}
