@@ -3,6 +3,9 @@ package housekeeping
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,6 +27,9 @@ import (
 // settle wait, identification and a server answer fit well inside it.
 var resumeWaitLimit = 2 * time.Minute
 
+// resumeWarn receives the one line of a launch that goes ahead unfenced.
+var resumeWarn io.Writer = os.Stderr
+
 func resumeLockPath(root, id string) string {
 	return filepath.Join(root, ".cxx-housekeeping", "resume", id+".lock")
 }
@@ -34,37 +40,47 @@ func resumeLockPath(root, id string) string {
 // together end at resumeWaitLimit or with ctx. --continue names no session
 // and is not fenced. The returned release ends the hold; call it
 // when the native process has ended. A launch that names no session returns
-// at once.
+// at once. Only ctx ends it with an error: a fence that cannot be taken (its
+// directory is a symlink or not writable) lets the launch go ahead without
+// one, as a wait past its bound does, with one line on resumeWarn.
 func HoldClaudeResume(ctx context.Context, root string, args []string) (func(), error) {
 	ids := argvSessions(append([]string{"claude"}, args...))
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
-	var held []*ipc.Lock
+	held := map[string]*ipc.Lock{}
 	release := func() {
-		for _, lock := range held {
-			_ = lock.Release()
+		for id, lock := range held {
+			releaseFence(resumeLockPath(root, id), lock)
 		}
+		clear(held)
 	}
 	if len(ids) == 0 {
 		return release, nil
-	}
-	if err := ensureRealDir(root, filepath.Dir(resumeLockPath(root, ids[0]))); err != nil {
-		return release, err
 	}
 	// Both waits share one bound: a run that never finishes (a frozen
 	// process) must not hang the launch. Past it the launch goes ahead
 	// without the fence it could not get, as it did before fences existed.
 	deadline := time.Now().Add(resumeWaitLimit)
-	for _, id := range ids {
+	unfenced := func(err error) {
+		release()
+		fmt.Fprintf(resumeWarn, "cxx: resuming without the housekeeping fence: %v\n", err)
+	}
+	fence := ids
+	if err := ensureRealDir(root, filepath.Dir(resumeLockPath(root, ids[0]))); err != nil {
+		unfenced(err)
+		fence = nil
+	}
+fences:
+	for _, id := range fence {
 		for {
 			lock, err := ipc.TryAcquireSharedPath(resumeLockPath(root, id))
 			if err == nil {
-				held = append(held, lock)
+				held[id] = lock
 				break
 			}
 			if !errors.Is(err, ipc.ErrHeld) {
-				release()
-				return func() {}, err
+				unfenced(err)
+				break fences
 			}
 			if !time.Now().Before(deadline) {
 				break
@@ -82,6 +98,24 @@ func HoldClaudeResume(ctx context.Context, root string, args []string) (func(), 
 		}
 	}
 	return release, nil
+}
+
+// releaseFence lets go of a launch's fence and removes its file when no one
+// else holds it, so fences of sessions resumed once do not pile up. The file
+// goes only under the exclusive lock: whoever opened it before then finds the
+// path gone or replaced and opens it again (ipc), so nobody is left holding a
+// fence a run cannot see.
+func releaseFence(path string, lock *ipc.Lock) {
+	_ = lock.Release()
+	if _, err := os.Lstat(path); err != nil {
+		return
+	}
+	last, err := ipc.TryAcquireExclusivePath(path)
+	if err != nil {
+		return // held by another launch or a run; the last one removes it
+	}
+	_ = os.Remove(path) // a system that cannot remove an open file keeps it
+	_ = last.Release()
 }
 
 // setAside reports whether a run holds one of the sessions in quarantine and
