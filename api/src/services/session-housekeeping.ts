@@ -35,7 +35,7 @@ export { DEFAULT_HOUSEKEEPING, validateHousekeeping, type HousekeepingPolicy };
 function ownedProtection(snapshot: OwnerStateSnapshot, hostId: number, engine: Engine, presence: ConnectionPresence, now = Date.now()): string[] {
   const seenSince = new Date(now - ownedPolicy(snapshot, engine, hostId).retention_days * 86_400_000).toISOString();
   // protectedAddresses: the live holds plus both addresses of a settled-uncertain message.
-  const held = new Set(retentionFacts(snapshot, new Date(now).toISOString(), presence).protectedAddresses);
+  const held = new Set(retentionFacts(snapshot, new Date(now).toISOString(), presence, new Date(now).toISOString()).protectedAddresses);
   const addresses = snapshot.addresses.by('hostId', hostId).filter(row => row.engine === engine);
   const ids = new Set(addresses.map(row => row.id));
   for (const daemon of snapshot.table('hostDaemonSessions').by('hostId', hostId))

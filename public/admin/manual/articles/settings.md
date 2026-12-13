@@ -429,7 +429,12 @@ Save changes before previewing. The preview distinguishes eligible and retained
 records; retained includes younger data and protected work. Deletion rechecks the
 current state in bounded batches. Active native sessions, paused wakes, pending
 work, claims and unresolved outcomes stay protected even when older than the
-chosen interval. A completed cleanup means the guarded pass finished.
+chosen interval. Ended operator sessions leave after the interval even when
+their last instruction was accepted. A session the server closed as abandoned
+while it held an accepted instruction (for example a laptop asleep mid-turn)
+can still come back and answer it, so it stays until the session
+housekeeping retention period of its host and engine has passed since it
+ended. A completed cleanup means the guarded pass finished.
 
 External command results expire after 14 days. Their request IDs and checksums
 remain for 180 days to prevent duplicate execution: a repeat in that time returns

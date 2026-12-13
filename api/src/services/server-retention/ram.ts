@@ -5,6 +5,9 @@ import { RETENTION_CLOCKS } from './deadlines.js';
 import { CHATTY_HISTORY_MS } from '../chatty/contracts.js';
 import { OWNED_TABLE_NAMES, stateTableName, type OwnedTableName } from '../../control-plane/state/catalog.js';
 import { RETENTION_SERVER_ADDRESS_ID } from './guards.js';
+import { abandonedSessionRevivable } from '../../control-plane/state/owner-liveness.js';
+import { ownedHousekeepingPolicy } from '../session-housekeeping-policy.js';
+import type { Engine } from '../../util/engine.js';
 
 // Bus work that can still move. `ambiguous` and an `unknown` task result are
 // settled: nothing can complete them, only a redrive or a fresh-start grant
@@ -15,8 +18,9 @@ const settledUncertain = (m: { status: string; taskResultStatus: string | null }
 const heldBusMessage = (m: { status: string; taskResultStatus: string | null }) =>
   liveBusPending.has(m.status) || settledUncertain(m);
 // Operator (portal) messages that can still move. `accepted` is final: the
-// bridge took the instruction, and once its session ended nothing completes
-// it, so it must not keep that session and its history for ever.
+// bridge took the instruction, and once its session ended for good nothing
+// completes it, so it must not keep that session and its history for ever.
+// A session that was only abandoned is the exception (`abandonedHolds`).
 const portalPending = new Set(['queued', 'leased', 'reboot_hold', 'ambiguous']);
 const liveWatchdogs = new Set(['watching', 'recovering', 'capacity_wait']);
 const liveReboots = new Set(['prepared', 'armed', 'resuming']);
@@ -43,8 +47,40 @@ function take<T>(rows: readonly T[], match: (row: T) => boolean, limit: number):
 }
 const tablesBySqlName = new Map(OWNED_TABLE_NAMES.map((name) => [stateTableName(name), name]));
 
+/**
+ * Ended operator sessions that may still come back, with the time (ms) until
+ * which they are kept. The server closed them as abandoned while they held an
+ * accepted instruction (a laptop asleep mid-turn); their own process can
+ * re-register and answer it, which needs the session and that message. A
+ * `replied_at` does not end this: the first interim line of a turn stamps it. They
+ * are kept until the host's session housekeeping `retention_days` for the
+ * session's engine after they ended, the horizon of their native transcript,
+ * instead of `history_hours`. A rule that cannot be read keeps them.
+ */
+export function abandonedHolds(state: OwnerStateSnapshot): Map<string, number> {
+  const holds = new Map<string, number>();
+  for (const message of state.table('agentMessages').all()) {
+    if (message.status !== 'accepted' || holds.has(message.sessionId)) continue;
+    const session = state.sessions.get(message.sessionId);
+    if (!session?.endedAt || !abandonedSessionRevivable(state, session)) continue;
+    let days = Infinity;
+    try {
+      days = ownedHousekeepingPolicy(state, session.engine as Engine, session.hostId).retention_days;
+    } catch {
+      /* an unreadable rule keeps the session */
+    }
+    holds.set(session.id, Date.parse(session.endedAt) + days * 86_400_000);
+  }
+  return holds;
+}
+
 /** A derived decision from current owner facts, not a second source of truth. */
-export function retentionFacts(state: OwnerStateSnapshot, cutoff: string, presence: ConnectionPresence) {
+export function retentionFacts(
+  state: OwnerStateSnapshot,
+  cutoff: string,
+  presence: ConnectionPresence,
+  now = new Date().toISOString(),
+) {
   // protectedAddresses keeps an address and its conversations; only a live
   // hold (sessionPinningAddresses) also keeps every session on that address.
   const protectedAddresses = new Set<string>(),
@@ -94,6 +130,7 @@ export function retentionFacts(state: OwnerStateSnapshot, cutoff: string, presen
   }
   for (const row of state.table('agentMessages').all())
     if (portalPending.has(row.status)) protectedSessions.add(row.sessionId);
+  for (const [id, until] of abandonedHolds(state)) if (until > Date.parse(now)) protectedSessions.add(id);
   for (const row of state.claims.all())
     if (['active', 'waiting', 'uncertain'].includes(row.state)) protectedSessions.add(row.sessionId);
   const protectedScopes = new Set<string>();
@@ -164,7 +201,7 @@ export function ownerHistoryCandidates(
   batch = true,
 ) {
   const limit = batch ? 100 : Infinity;
-  const facts = retentionFacts(state, cutoff, presence);
+  const facts = retentionFacts(state, cutoff, presence, now);
   const portal = () =>
     state.sessions
       .all()
@@ -414,6 +451,10 @@ export function readOwnerRetentionClock(
       else if (Number.isFinite(due)) next = next === null ? due : Math.min(next, due);
     }
   }
+  // An abandoned session's hold ends without any row changing.
+  if (family === 'portal')
+    for (const until of abandonedHolds(state).values())
+      if (until > now) next = next === null ? until : Math.min(next, until);
   if (past) {
     for (const due of [
       ...state.sessions.all().map((s) => Date.parse(s.heartbeatAt) + hours * 3600000),

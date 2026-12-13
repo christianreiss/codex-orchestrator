@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConnectionPresence } from '../../../src/control-plane/presence.js';
 import { EntityView, OwnerStateSnapshot } from '../../../src/control-plane/state/store.js';
 import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
-import { hasOwnerHistoryWork, ownerHistoryCandidates } from '../../../src/services/server-retention/ram.js';
+import { hasOwnerHistoryWork, ownerHistoryCandidates, readOwnerRetentionClock } from '../../../src/services/server-retention/ram.js';
 
 const old = '2026-01-01T00:00:00.000Z',
   cutoff = '2026-06-01T00:00:00.000Z',
@@ -162,6 +162,68 @@ describe('owner history candidates', () => {
       expect(candidates.portal()).toEqual([]);
       expect(candidates.facts.protectedSessions.has(ended)).toBe(true);
       expect(candidates.facts.protectedScopes.has(scope)).toBe(true);
+    });
+  });
+
+  // An abandoned session (the server lost its connection, e.g. a laptop asleep mid-turn) can
+  // come back: its own process re-registers and answers the instruction it accepted.
+  describe('abandoned operator sessions with an accepted instruction', () => {
+    const day = 86_400_000,
+      ended = '2026-11-29T00:00:00.000Z',
+      at = (days: number) => new Date(Date.parse(ended) + days * day).toISOString();
+    const fixture = (session: Record<string, unknown> = {}, message: Record<string, unknown> = {}, versions: unknown[] = []) => {
+      const id = randomUUID();
+      const state = snapshot({
+        versions,
+        agentSessions: [{
+          id, hostId: 1, engine: 'claude', status: 'failed', closeRequestedAt: null, invocationKind: 'interactive',
+          // history_hours (24 h) after it was last seen
+          endedAt: ended, expiresAt: at(1), heartbeatAt: ended, agentBusAddressId: null, bindingGeneration: 1, ...session,
+        }],
+        agentMessages: [{ id: 1, messageId: randomUUID(), sessionId: id, status: 'accepted', repliedAt: null, ...message }],
+      });
+      return { state, id };
+    };
+    const portal = (state: OwnerStateSnapshot, now: string) =>
+      ownerHistoryCandidates(state, cutoff, now, presence, false).portal().map((s) => s.id);
+
+    it('keeps it until the host housekeeping retention_days after it ended, then offers it', () => {
+      const { state, id } = fixture();
+      expect(portal(state, at(2))).toEqual([]);
+      expect(ownerHistoryCandidates(state, cutoff, at(2), presence, false).facts.protectedSessions.has(id)).toBe(true);
+      expect(portal(state, at(29))).toEqual([]);
+      // The fleet default is 30 days.
+      expect(portal(state, at(30))).toEqual([id]);
+    });
+
+    it('follows the effective housekeeping rule of the session\'s host and engine', () => {
+      const rule = (days: number) => JSON.stringify({ enabled: true, retention_days: days, max_bytes: 1024 ** 3, min_age_days: 1 });
+      const { state, id } = fixture({}, {}, [
+        { name: 'session_housekeeping_claude', version: rule(5) },
+        { name: 'session_housekeeping_claude_host_1', version: rule(60) },
+      ]);
+      expect(portal(state, at(45))).toEqual([]);
+      expect(portal(state, at(60))).toEqual([id]);
+    });
+
+    it('wakes the portal clock when the hold ends', () => {
+      const { state } = fixture();
+      expect(readOwnerRetentionClock(state, 'portal', Date.parse(at(2)), 24)).toEqual({ past: true, next: Date.parse(at(30)) });
+    });
+
+    it.each([
+      ['ended for good by its wrapper', { status: 'completed' }, {}],
+      ['closed by an operator', { closeRequestedAt: at(0) }, {}],
+      ['a headless delivery turn', { invocationKind: 'headless' }, {}],
+    ])('keeps the 24 h rule for a session %s', (_, session, message) => {
+      const { state, id } = fixture(session, message);
+      expect(portal(state, at(2))).toEqual([id]);
+    });
+
+    // replied_at is stamped by the first interim line of a turn, so it does not end the hold.
+    it('keeps it after a first reply line as well', () => {
+      const { state } = fixture({}, { repliedAt: at(0) });
+      expect(portal(state, at(2))).toEqual([]);
     });
   });
 

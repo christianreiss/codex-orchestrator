@@ -7285,6 +7285,18 @@ server conversation (6,657 of 13,455 stale ones on 2026-12-09). A settled
 ambiguous message likewise keeps its own conversation and both addresses, but
 no longer every other conversation of those addresses.
 
+Ended operator sessions (since 0.9.253): an ended session is deleted once its
+`expires_at` (`history_hours` after it was last seen) has passed, together with
+its messages, prompts, events, notices, claims and memberships, even when its
+last instruction was `accepted`; queued, leased, reboot-held and ambiguous
+instructions still keep it. One exception: a session the server closed as
+abandoned (`status: failed`, no close request, `interactive` or `execute`, not
+the old session of a reboot handoff) while it holds an `accepted` instruction
+may still be resumed by its own process, which then answers that instruction
+(a `replied_at` does not end this; the first interim line of a turn sets it). It is kept until the session housekeeping `retention_days` of its
+host and engine (default 30) have passed since `ended_at`; a rule that cannot
+be read keeps it. A session that ended for good keeps the `history_hours` rule.
+
 External/legacy command results become compact fences after 14 days unless an
 open effect/work binding needs them. A repeated matching command returns
 `410 command_result_expired`; it is never prepared or executed again. A different
