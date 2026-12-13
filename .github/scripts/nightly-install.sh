@@ -99,6 +99,19 @@ phase_host() {
   installer_url="$(jq -r '(.installer // .data.installer).url' <<<"$response")"
   [[ "$installer_url" == "$API/install/"* ]] || fail "unexpected installer URL in the register response"
 
+  # A host as a server has it: cron for the maintenance line, and a lingering
+  # systemd user manager for the background worker unit `cxx cron run` sets up.
+  # A CI runner's user has neither until asked.
+  log "cron and a systemd user manager for $(id -un)"
+  command -v crontab >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends cron; }
+  sudo loginctl enable-linger "$(id -un)"
+  local bus waited=0
+  bus="/run/user/$(id -u)/bus"
+  until [[ -S "$bus" ]]; do
+    (( waited++ < 30 )) || fail "no systemd user bus at $bus after enabling linger"
+    sleep 1
+  done
+
   log "run the host installer (BIN_DIR=$BIN_DIR)"
   mkdir -p "$BIN_DIR"
   curl -fsSL "$installer_url" | env BIN_DIR="$BIN_DIR" sh || fail "the host installer failed"
