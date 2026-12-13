@@ -1,7 +1,7 @@
 """Deliberate, single-shot OAuth refresh for Claude and Codex logins.
 
 Every other runner path is refresh-incapable by design (see
-``_claude_probe_credentials`` / ``_codex_probe_auth`` in app.py): the canonical
+``claude.probe_credentials`` / ``codex.probe_auth``): the canonical
 grant is shared with every host's own CLI, both providers rotate the refresh
 token per use, and a replayed spent token gets the whole family revoked
 (Anthropic) or locked out (OpenAI). This module is the one exception, and only

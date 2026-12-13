@@ -57,7 +57,7 @@ def test_runtime_and_legacy_modes_cannot_be_canonical_runner_auth(mode):
 
 
 def test_static_probe_never_executes_or_returns_refresh_credentials():
-    response = app.httpx.Response(200, json={"userId": "u", "subscriptionTier": "premium", "secret": "hidden"})
+    response = grok.httpx.Response(200, json={"userId": "u", "subscriptionTier": "premium", "secret": "hidden"})
     with patch("grok.httpx.get", return_value=response) as request, patch("grok.version", return_value="1.0.46"):
         result = grok.verify(auth(), 5)
     assert request.call_args.args[0] == grok.USER_URL
