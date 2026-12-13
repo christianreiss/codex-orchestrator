@@ -7,7 +7,11 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.After
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.io.IOException
@@ -68,5 +72,36 @@ class UserCaTrustTest {
         val url = serve().replace("localhost", "127.0.0.1")
         val trusting = UserCaTrust.clientWithUserCas(OkHttpClient()) { listOf(authority.certificate) }
         assertThrows(IOException::class.java) { trusting.newCall(Request.Builder().url(url).build()).execute() }
+    }
+
+    private val acceptsEverything = object : X509TrustManager {
+        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = Unit
+        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) = Unit
+        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+    }
+
+    @Test fun inspectingAServerNamesTheIssuerAndWhoVouchesWithoutSendingARequest() = runBlocking {
+        val url = serve()
+        val installed = UserCaTrust.inspect(OkHttpClient(), url, refusesEverything) { listOf(authority.certificate) }!!
+        assertTrue(installed.issuer, installed.issuer.contains("Private test CA"))
+        assertFalse(installed.systemTrusted)
+        assertTrue(installed.userTrusted)
+        assertTrue("confirming would let the app connect", installed.confirmable)
+
+        val notInstalled = UserCaTrust.inspect(OkHttpClient(), url, refusesEverything) { listOf(other.certificate) }!!
+        assertFalse(notInstalled.userTrusted)
+        assertFalse("an authority the phone does not have: confirming cannot help", notInstalled.confirmable)
+
+        val publicCa = UserCaTrust.inspect(OkHttpClient(), url, acceptsEverything) { emptyList() }!!
+        assertTrue(publicCa.systemTrusted)
+        assertFalse(publicCa.confirmable)
+
+        assertEquals("the handshake is always ended before a request", 0, server.requestCount)
+    }
+
+    @Test fun inspectingAServerThatCannotBeReachedSaysNothing() = runBlocking {
+        val port = java.net.ServerSocket(0).use { it.localPort }
+        assertNull(UserCaTrust.inspect(OkHttpClient(), "https://localhost:$port", refusesEverything) { listOf(authority.certificate) })
+        assertNull("no https address, nothing to inspect", UserCaTrust.inspect(OkHttpClient(), "not a url", refusesEverything) { emptyList() })
     }
 }

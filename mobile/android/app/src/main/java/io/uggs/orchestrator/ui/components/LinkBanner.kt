@@ -52,6 +52,8 @@ sealed interface LinkBannerState {
     data object ServiceDisabled : LinkBannerState
     data object ServerUpdateNeeded : LinkBannerState
     data object Revoked : LinkBannerState
+    /** The server's certificate is vouched for only by an authority installed on the phone that this pairing never confirmed. */
+    data class Untrusted(val issuer: String) : LinkBannerState
 }
 
 private data class BannerLook(val icon: ImageVector?, val tone: StatusTone, val text: String, val action: Boolean, val progress: Boolean = false, val actionLabel: Int = R.string.action_retry)
@@ -67,6 +69,8 @@ private fun LinkBannerState.look(): BannerLook = when (this) {
     // The same verb as the server-update screen: nothing is retried, the server's version is checked again.
     LinkBannerState.ServerUpdateNeeded -> BannerLook(AppIcons.ServerUpdate, StatusTone.Attention, stringResource(R.string.server_update_title), action = true, actionLabel = R.string.server_update_retry)
     LinkBannerState.Revoked -> BannerLook(AppIcons.Lock, StatusTone.Error, stringResource(R.string.link_revoked), action = false)
+    // The action opens the pairing's confirmation (the shell routes it), not a retry.
+    is LinkBannerState.Untrusted -> BannerLook(AppIcons.Lock, StatusTone.Error, stringResource(R.string.link_untrusted), action = true, actionLabel = R.string.link_untrusted_review)
 }
 
 /** Clock time in the device's short format ("14:02"). */

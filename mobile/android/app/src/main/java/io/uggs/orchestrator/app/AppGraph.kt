@@ -4,6 +4,7 @@ import android.content.Context
 import io.uggs.orchestrator.core.live.ConnectivityNetworkMonitor
 import io.uggs.orchestrator.core.live.NetworkMonitor
 import io.uggs.orchestrator.core.network.HttpClientFactory
+import io.uggs.orchestrator.core.network.ServerTrust
 import io.uggs.orchestrator.core.network.UserCaTrust
 import io.uggs.orchestrator.core.store.Connection
 import io.uggs.orchestrator.core.store.ConnectionStore
@@ -91,6 +92,8 @@ class AppGraph(
     }
     /** The client for [connection]: the shared one, or that plus the user's own CAs when the pairing confirmed them. */
     fun httpFor(connection: Connection): OkHttpClient = if (connection.trustUserCa) UserCaTrust.clientWithUserCas(http) else http
+    /** The certificate [server] presents, inspected without sending a request ([UserCaTrust.inspect]). */
+    suspend fun inspectTrust(server: String): ServerTrust? = UserCaTrust.inspect(http, server)
     /** A new microphone recorder for one dictation clip. */
     fun recorder(): AudioRecorder = recorderFactory?.invoke(app) ?: MediaAudioRecorder(app)
     /** The process-wide unread ledger (pushes and the agents read share it), in the 0.10.2 `unread-replies` file. */
@@ -137,9 +140,27 @@ class AppGraph(
             onFirebaseChanged = { firebase -> runCatching { connectionStore.save(connection.copy(firebase = firebase)) } },
             reads = unread.asReadCursorSync(),
             outboxScheduler = outboxScheduler,
+            inspectTrust = { server -> UserCaTrust.inspect(http, server) },
         ))
         sessionState.value = graph
         return graph
+    }
+
+    /**
+     * The user confirmed on a paired device what pairing asks: certificates installed on the phone may vouch for this
+     * server. Offered only while [SessionGraph.untrusted] says that would help. The choice is saved with the pairing
+     * first; the session is then reopened with that pairing's client (the old one's writers reach the disk before the
+     * new one reads the same files). False when nothing was changed.
+     */
+    suspend fun trustInstalledCertificates(): Boolean {
+        val graph = sessionState.value?.takeIf { it.untrusted.value != null && !it.connection.trustUserCa } ?: return false
+        val confirmed = graph.connection.copy(trustUserCa = true)
+        // Under the graph's lock, so a sign-out in between cannot be undone by this save.
+        val saved = synchronized(this) { sessionState.value === graph && runCatching { connectionStore.save(confirmed) }.isSuccess }
+        if (!saved) return false
+        graph.flush()
+        synchronized(this) { if (sessionState.value === graph) open(confirmed) }
+        return true
     }
 
     /**

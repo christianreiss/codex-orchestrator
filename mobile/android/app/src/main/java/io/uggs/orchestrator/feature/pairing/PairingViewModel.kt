@@ -29,6 +29,8 @@ data class PairingUiState(
     val error: PairError? = null,
     /** The user confirmed that certificates installed on the phone may vouch for this server (one pairing only). */
     val trustUserCa: Boolean = false,
+    /** The authority at the top of the server's chain, once inspected after an untrusted-certificate failure. */
+    val issuer: String? = null,
     /** The pairing went through: the flow continues with the notification step, then the app. */
     val paired: Boolean = false,
 )
@@ -40,7 +42,7 @@ class PairingViewModel(private val graph: AppGraph, defaultDeviceName: String) :
     /** A scanned QR text: straight to Confirm, or back to Welcome with the reason. */
     fun scanned(raw: String) {
         val code = PairingCode.parseOrNull(raw)
-        if (code != null) state.update { it.copy(step = PairingStep.Confirm, code = code, codeError = null, error = null, trustUserCa = false) }
+        if (code != null) state.update { it.copy(step = PairingStep.Confirm, code = code, codeError = null, error = null, trustUserCa = false, issuer = null) }
         else state.update { it.copy(codeError = reason(raw)) }
     }
 
@@ -50,7 +52,7 @@ class PairingViewModel(private val graph: AppGraph, defaultDeviceName: String) :
     fun submitPasted() {
         val raw = state.value.pastedText
         val code = PairingCode.parseOrNull(raw)
-        if (code != null) state.update { it.copy(step = PairingStep.Confirm, code = code, codeError = null, error = null, trustUserCa = false) }
+        if (code != null) state.update { it.copy(step = PairingStep.Confirm, code = code, codeError = null, error = null, trustUserCa = false, issuer = null) }
         else state.update { it.copy(codeError = reason(raw)) }
     }
 
@@ -59,7 +61,7 @@ class PairingViewModel(private val graph: AppGraph, defaultDeviceName: String) :
     fun back() = state.update {
         when (it.step) {
             PairingStep.EnterCode -> it.copy(step = PairingStep.Welcome, codeError = null)
-            PairingStep.Confirm -> if (it.connecting) it else it.copy(step = if (it.pastedText.isNotBlank()) PairingStep.EnterCode else PairingStep.Welcome, error = null, trustUserCa = false)
+            PairingStep.Confirm -> if (it.connecting) it else it.copy(step = if (it.pastedText.isNotBlank()) PairingStep.EnterCode else PairingStep.Welcome, error = null, trustUserCa = false, issuer = null)
             else -> it
         }
     }
@@ -89,7 +91,14 @@ class PairingViewModel(private val graph: AppGraph, defaultDeviceName: String) :
                     state.update { it.copy(connecting = false, paired = true, step = PairingStep.Notifications) }
                     graph.open(result.value)
                 }
-                is ApiResult.Err -> state.update { it.copy(connecting = false, error = classify(result.error)) }
+                is ApiResult.Err -> {
+                    val error = classify(result.error)
+                    state.update { it.copy(connecting = false, error = error, issuer = null) }
+                    // Name the authority next to the offer; the inspection never sends a request.
+                    if (error == PairError.Untrusted) graph.inspectTrust(code.server)?.issuer?.takeIf { it.isNotBlank() }?.let { issuer ->
+                        state.update { if (it.code == code && it.error == PairError.Untrusted) it.copy(issuer = issuer) else it }
+                    }
+                }
             }
         }
     }

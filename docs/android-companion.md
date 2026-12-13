@@ -288,7 +288,15 @@ private authority, or `--tls selfsigned`), Confirm explains that and offers "Tru
 this device". Only after the user taps it does the pairing connect again with the authorities installed in the
 device's user store counted as trusted for that server, and the pairing keeps that choice
 (`trust_user_ca` in the sealed connection). Nothing else trusts user-installed authorities, and the choice is
-never taken silently.
+never taken silently. Confirm names the authority that issued the server's certificate; the app learns it from a
+handshake it ends before any request is sent.
+
+A paired device whose pairing has no such choice can still meet a server that only an installed authority vouches
+for (a pairing made before the app asked). When `/me` then fails on the certificate, the system store refuses it
+and an installed authority vouches for it, the app shows "This server's certificate is not trusted · Review" (a
+full screen while nothing has loaded yet). Review opens the same confirmation with the issuer; confirming saves the
+choice with the pairing and reconnects without signing out. When no installed authority vouches, nothing is
+offered: confirming could not help.
 
 Earlier releases trusted user-installed authorities for two fixed host names in the network security config.
 On the first start after the update, a pairing (and a queued sign-out revoke) to exactly one of those hosts

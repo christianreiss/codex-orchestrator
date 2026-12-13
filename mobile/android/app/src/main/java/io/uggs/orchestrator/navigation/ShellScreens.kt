@@ -18,6 +18,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -27,6 +31,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.uggs.orchestrator.R
+import io.uggs.orchestrator.feature.pairing.TrustIssuer
+import io.uggs.orchestrator.ui.components.ConfirmDialog
 import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.AppScaffold
 import io.uggs.orchestrator.ui.components.EmptyState
@@ -49,6 +55,19 @@ fun StartupScreen(server: String, banner: LinkBannerState?, onRetry: () -> Unit,
         LinkBannerState.Unverified -> R.string.startup_unverified_title to R.string.startup_unverified_body
         LinkBannerState.ServiceDisabled -> R.string.link_service_disabled to R.string.startup_disabled_body
         else -> null
+    }
+    if (banner is LinkBannerState.Untrusted) {
+        // Nothing gets through until the user confirms the authority (or signs out): one state, no spinner.
+        Surface(modifier.fillMaxSize().testTag("screen-startup"), color = MaterialTheme.colorScheme.surface) {
+            EmptyState(
+                stringResource(R.string.startup_untrusted_title), Modifier.safeDrawingPadding().testTag("startup-untrusted"), icon = AppIcons.Lock,
+                body = stringResource(R.string.pair_error_untrusted, server) + "\n" + stringResource(R.string.pair_trust_issuer, banner.issuer),
+                tone = StatusTone.Error,
+                primary = StateAction(stringResource(R.string.link_untrusted_review), onRetry),
+                secondary = StateAction(stringResource(R.string.startup_sign_out), onSignOut),
+            )
+        }
+        return
     }
     if (failed != null) {
         Surface(modifier.fillMaxSize().testTag("screen-startup"), color = MaterialTheme.colorScheme.surface) {
@@ -74,6 +93,29 @@ fun StartupScreen(server: String, banner: LinkBannerState?, onRetry: () -> Unit,
             }
         }
     }
+}
+
+/**
+ * The pairing's confirmation, on a paired device whose server only an authority installed on the phone vouches for
+ * (a pairing made before the app asked). Same words and action as pairing, plus the authority's name.
+ */
+@Composable
+fun TrustReviewDialog(server: String, issuer: String, onTrust: (onResult: (Boolean) -> Unit) -> Unit, onDismiss: () -> Unit) {
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    ConfirmDialog(
+        title = stringResource(R.string.pair_trust_review_title),
+        body = stringResource(R.string.pair_trust_body, server),
+        confirmLabel = stringResource(R.string.pair_trust_action),
+        onConfirm = {
+            busy = true; failed = false
+            onTrust { saved -> busy = false; if (saved) onDismiss() else failed = true }
+        },
+        onDismiss = onDismiss,
+        busy = busy,
+        error = if (failed) stringResource(R.string.pair_trust_save_failed) else null,
+        extra = { TrustIssuer(issuer, Modifier.padding(top = Space.s3)) },
+    )
 }
 
 /** `/me.companion_api` < 2: the whole app is replaced by this screen. */

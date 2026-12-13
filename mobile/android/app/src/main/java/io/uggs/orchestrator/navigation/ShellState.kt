@@ -23,11 +23,13 @@ sealed interface ShellPhase {
 /**
  * The banner under the app bars from the live link and the session health. A 401 that is not
  * a confirmed revoke wins ("Can't verify this device"); Live and Idle (background) show nothing.
- * [dataAt] is when the data on screen was loaded, for "showing data from 14:02".
+ * [dataAt] is when the data on screen was loaded, for "showing data from 14:02". [untrustedIssuer] is set while the
+ * server is reachable only by trusting an installed authority this pairing never confirmed (`SessionGraph.untrusted`).
  */
-fun linkBanner(link: LinkState, health: SessionHealth, dataAt: Long?): LinkBannerState? = when {
+fun linkBanner(link: LinkState, health: SessionHealth, dataAt: Long?, untrustedIssuer: String? = null): LinkBannerState? = when {
     health == SessionHealth.Unverified -> LinkBannerState.Unverified
     health == SessionHealth.ServiceDisabled -> LinkBannerState.ServiceDisabled
+    untrustedIssuer != null -> LinkBannerState.Untrusted(untrustedIssuer)
     else -> when (link) {
         LinkState.Idle, is LinkState.Live -> null
         LinkState.Connecting -> LinkBannerState.Connecting
@@ -40,11 +42,11 @@ fun linkBanner(link: LinkState, health: SessionHealth, dataAt: Long?): LinkBanne
 }
 
 /** The shell's phase from the pairing, the last good `/me` and the session health. */
-fun shellPhase(paired: Boolean, server: String, me: Me?, health: SessionHealth, link: LinkState, dataAt: Long?, notice: SessionEnd?): ShellPhase = when {
+fun shellPhase(paired: Boolean, server: String, me: Me?, health: SessionHealth, link: LinkState, dataAt: Long?, notice: SessionEnd?, untrustedIssuer: String? = null): ShellPhase = when {
     !paired -> ShellPhase.Unpaired(notice)
     health == SessionHealth.ServerTooOld || link == LinkState.ServerTooOld || me?.supported == false -> ShellPhase.ServerTooOld(server)
-    me == null -> ShellPhase.Starting(server, linkBanner(link, health, dataAt) ?: LinkBannerState.Connecting)
-    else -> ShellPhase.Ready(me, Destination.allowed(me), linkBanner(link, health, dataAt))
+    me == null -> ShellPhase.Starting(server, linkBanner(link, health, dataAt, untrustedIssuer) ?: LinkBannerState.Connecting)
+    else -> ShellPhase.Ready(me, Destination.allowed(me), linkBanner(link, health, dataAt, untrustedIssuer))
 }
 
 /** The server's host name for display ("orchestrator.example.org"), never the full URL. */
