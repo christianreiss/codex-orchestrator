@@ -1,0 +1,535 @@
+{
+  "authCanonicalHeads": [
+    {
+      "engine": "grok",
+      "generation": 1,
+      "id": 1,
+      "payloadId": 1,
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "engine": "grok",
+      "generation": 2,
+      "id": 2,
+      "payloadId": 2,
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "engine": "grok",
+      "generation": 3,
+      "id": 3,
+      "payloadId": 3,
+      "updatedAt": "2026-12-01T12:00:00Z"
+    }
+  ],
+  "authEntries": [],
+  "authPayloads": [
+    {
+      "accessExpiresAt": "2026-12-01T14:00:00.000Z",
+      "accessFingerprint": "261ef564a78e3a8cbaeb64ae8573d168e1a518965febd5628b49973e4638a114",
+      "accountId": 3,
+      "body": {
+        "last_refresh": "2026-12-01T11:59:59Z",
+        "auths": {
+          "cli-chat-proxy.grok.com": {
+            "token": "fixture-grok-a-access-token",
+            "token_type": "bearer"
+          }
+        },
+        "grok_scope": "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828",
+        "grok_auth": {
+          "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828": {
+            "auth_mode": "oidc",
+            "key": "fixture-grok-a-access-token",
+            "refresh_token": "fixture-grok-a-refresh-token",
+            "create_time": "2026-12-01T11:59:59.000Z",
+            "expires_at": "2026-12-01T14:00:00.000Z",
+            "oidc_issuer": "https://auth.x.ai",
+            "oidc_client_id": "b1a00492-073a-47ea-816f-4c329264a828",
+            "user_id": "fixture-user"
+          }
+        }
+      },
+      "createdAt": "2026-12-01T12:00:00Z",
+      "credentialIssuedAt": "2026-12-01T11:59:59.000Z",
+      "credentialKind": "grok_oauth",
+      "engine": "grok",
+      "fingerprintKid": "legacy",
+      "generation": 1,
+      "id": 1,
+      "lastRefresh": "2026-12-01T11:59:59Z",
+      "pairFingerprint": "9be17827f8f410661d2abfaf30fa8ba1a6b4e1177c588966b14d0ac3fa5215f1",
+      "parentPayloadId": null,
+      "purgeAfter": "2027-05-30T12:00:00.000Z",
+      "refreshExpiresAt": null,
+      "refreshFingerprint": "2eaea590ada3f9122ad77b74698b2e6c8d995e746d8aa756ad498f326ce51c80",
+      "sha256": "98a999fa00f7ed4990a05574f742e710c80e8a7f9fab48f8592867e8746d8518",
+      "sourceHostId": null,
+      "sourceKind": "legacy",
+      "supersededAt": "2026-12-01T12:00:00Z",
+      "verificationCheckedAt": "2026-12-01T12:00:00Z",
+      "verificationReason": null,
+      "verificationState": "verified"
+    },
+    {
+      "accessExpiresAt": "2026-12-01T14:00:00.000Z",
+      "accessFingerprint": "5fc214ea639c6374b9abd48f21beea263b2f319f169ee743dcd34176b86f907e",
+      "accountId": 3,
+      "body": {
+        "last_refresh": "2026-12-01T12:00:00Z",
+        "auths": {
+          "cli-chat-proxy.grok.com": {
+            "token": "fixture-grok-c-access-token",
+            "token_type": "bearer"
+          }
+        },
+        "grok_scope": "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828",
+        "grok_auth": {
+          "last_refresh": "2026-11-30T12:00:00.000Z",
+          "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828": {
+            "auth_mode": "oidc",
+            "key": "fixture-grok-c-access-token",
+            "refresh_token": "fixture-grok-c-refresh-token",
+            "create_time": "2026-12-01T11:59:59.000Z",
+            "expires_at": "2026-12-01T14:00:00.000Z",
+            "oidc_issuer": "https://auth.x.ai",
+            "oidc_client_id": "b1a00492-073a-47ea-816f-4c329264a828",
+            "user_id": "fixture-user"
+          }
+        }
+      },
+      "createdAt": "2026-12-01T12:00:00Z",
+      "credentialIssuedAt": "2026-12-01T11:59:59.000Z",
+      "credentialKind": "grok_oauth",
+      "engine": "grok",
+      "fingerprintKid": "legacy",
+      "generation": 2,
+      "id": 2,
+      "lastRefresh": "2026-12-01T12:00:00Z",
+      "pairFingerprint": "11a36f9037f60a315745f5b84565772e78e3504723927baf4c20eeef5d848e19",
+      "parentPayloadId": 1,
+      "purgeAfter": "2027-05-30T12:00:00.000Z",
+      "refreshExpiresAt": null,
+      "refreshFingerprint": "d3119f1b4520d4f4d12b060392d2ed8e60de804a934e9566be7c1b2b625ab332",
+      "sha256": "76167e7966b13819544f46855eef5fc16ed8d29a7cf6ceacf01323125b7d3741",
+      "sourceHostId": null,
+      "sourceKind": "legacy",
+      "supersededAt": "2026-12-01T12:00:00Z",
+      "verificationCheckedAt": "2026-12-01T12:00:00Z",
+      "verificationReason": null,
+      "verificationState": "verified"
+    },
+    {
+      "accessExpiresAt": "2026-12-01T14:00:00.000Z",
+      "accessFingerprint": "2940b97515d5041f7269ee1b1687b50b3936f3d1efcec1dcf5a35ab13dd4262d",
+      "accountId": 3,
+      "body": {
+        "last_refresh": "2026-12-01T11:59:59.500Z",
+        "auths": {
+          "cli-chat-proxy.grok.com": {
+            "token": "fixture-grok-d-access-token",
+            "token_type": "bearer"
+          }
+        },
+        "grok_scope": "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828",
+        "grok_auth": {
+          "last_refresh": "2026-12-01T11:59:59.500Z",
+          "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828": {
+            "auth_mode": "oidc",
+            "key": "fixture-grok-d-access-token",
+            "refresh_token": "fixture-grok-d-refresh-token",
+            "create_time": "2026-12-01T11:59:59.000Z",
+            "expires_at": "2026-12-01T14:00:00.000Z",
+            "oidc_issuer": "https://auth.x.ai",
+            "oidc_client_id": "b1a00492-073a-47ea-816f-4c329264a828",
+            "user_id": "fixture-user"
+          }
+        }
+      },
+      "createdAt": "2026-12-01T12:00:00Z",
+      "credentialIssuedAt": "2026-12-01T11:59:59.000Z",
+      "credentialKind": "grok_oauth",
+      "engine": "grok",
+      "fingerprintKid": "legacy",
+      "generation": 3,
+      "id": 3,
+      "lastRefresh": "2026-12-01T11:59:59.500Z",
+      "pairFingerprint": "1e54c4413d0b5d85ea924aa84a0b82e087d6e974ff5afa57d766183ba7508c59",
+      "parentPayloadId": 2,
+      "purgeAfter": null,
+      "refreshExpiresAt": null,
+      "refreshFingerprint": "c8cea78d636f6939bf8124c3de0d2973dd560a3d526602a7a5db95de863bc1c3",
+      "sha256": "11d54fa9ee4567dfe8480ce3c60bac89b45bde862001e52e84200162d5edf4a8",
+      "sourceHostId": null,
+      "sourceKind": "grok_refresh",
+      "supersededAt": null,
+      "verificationCheckedAt": "2026-12-01T12:00:00Z",
+      "verificationReason": null,
+      "verificationState": "verified"
+    }
+  ],
+  "events": [
+    {
+      "payload": {
+        "account_id": 3,
+        "engine": "grok",
+        "generation": 1
+      },
+      "type": "auth.canonical"
+    },
+    {
+      "payload": {
+        "account_id": 3,
+        "engine": "grok",
+        "generation": 2
+      },
+      "type": "auth.canonical"
+    },
+    {
+      "payload": {
+        "account_id": 3,
+        "engine": "grok",
+        "generation": 3
+      },
+      "type": "auth.canonical"
+    }
+  ],
+  "grokAuthRefreshState": [
+    {
+      "accountId": 3,
+      "attemptId": null,
+      "baseGeneration": null,
+      "basePayloadId": null,
+      "errorCode": null,
+      "id": 1,
+      "nextAttemptAt": null,
+      "pendingPayloadId": null,
+      "responseEnc": null,
+      "startedAt": null,
+      "state": "idle",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    }
+  ],
+  "hostAuthDigests": [],
+  "hostAuthStates": [],
+  "hosts": [
+    {
+      "engines": "codex,claude,grok,kimi",
+      "fqdn": "upload-7.test",
+      "id": 7,
+      "status": "active"
+    }
+  ],
+  "kimiAuthRefreshState": [],
+  "logs": [
+    {
+      "action": "golden.store",
+      "createdAt": "2026-12-01T12:00:00Z",
+      "details": {
+        "account_id": 3,
+        "candidate_result": "accepted",
+        "digest": "98a999fa00f7ed4990a05574f742e710c80e8a7f9fab48f8592867e8746d8518",
+        "engine": "grok",
+        "runner_applied": false,
+        "source_kind": "legacy",
+        "status": "updated"
+      },
+      "hostId": null,
+      "id": 1
+    },
+    {
+      "action": "golden.store",
+      "createdAt": "2026-12-01T12:00:00Z",
+      "details": {
+        "account_id": 3,
+        "candidate_result": "accepted",
+        "digest": "76167e7966b13819544f46855eef5fc16ed8d29a7cf6ceacf01323125b7d3741",
+        "engine": "grok",
+        "runner_applied": false,
+        "source_kind": "legacy",
+        "status": "updated"
+      },
+      "hostId": null,
+      "id": 2
+    },
+    {
+      "action": "grok.auth.refresh.candidate",
+      "createdAt": "2026-12-01T12:00:00Z",
+      "details": {
+        "account_id": 3,
+        "base_generation": 2,
+        "generation": 3,
+        "payload_id": 3
+      },
+      "engine": "grok",
+      "id": 3
+    }
+  ],
+  "outcomes": [
+    {
+      "outcome": {
+        "result": {
+          "account_id": 3,
+          "auth": {
+            "auths": {
+              "cli-chat-proxy.grok.com": {
+                "token": "fixture-grok-a-access-token",
+                "token_type": "bearer"
+              }
+            },
+            "grok_auth": {
+              "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828": {
+                "auth_mode": "external",
+                "create_time": "2026-12-01T11:59:59.000Z",
+                "expires_at": "2026-12-01T14:00:00.000Z",
+                "key": "fixture-grok-a-access-token",
+                "oidc_client_id": "b1a00492-073a-47ea-816f-4c329264a828",
+                "oidc_issuer": "https://auth.x.ai",
+                "user_id": "fixture-user"
+              }
+            },
+            "grok_scope": "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828",
+            "last_refresh": "2026-12-01T11:59:59Z"
+          },
+          "candidate_result": "accepted",
+          "canonical_digest": "98a999fa00f7ed4990a05574f742e710c80e8a7f9fab48f8592867e8746d8518",
+          "canonical_generation": 1,
+          "canonical_last_refresh": "2026-12-01T11:59:59Z",
+          "engine": "grok",
+          "pending_payload_id": 1,
+          "runner_applied": false,
+          "status": "updated",
+          "verification_state": "verified"
+        }
+      },
+      "step": "first login"
+    },
+    {
+      "outcome": {
+        "result": [
+          {
+            "accountId": 3,
+            "attemptId": null,
+            "baseGeneration": null,
+            "basePayloadId": null,
+            "errorCode": null,
+            "id": 1,
+            "nextAttemptAt": null,
+            "pendingPayloadId": null,
+            "responseEnc": null,
+            "startedAt": null,
+            "state": "idle",
+            "updatedAt": "2026-12-01T12:00:00Z"
+          }
+        ]
+      },
+      "step": "ledger after the first login"
+    },
+    {
+      "outcome": {
+        "error": {
+          "code": "grok_owner_required",
+          "details": "<undefined>",
+          "message": "Grok canonical store requires its account owner",
+          "name": "ConflictError",
+          "status": 409
+        }
+      },
+      "step": "foreign owner"
+    },
+    {
+      "outcome": {
+        "error": {
+          "code": "grok_generation_conflict",
+          "details": "<undefined>",
+          "message": "Grok canonical generation changed; retrieve before retrying the login upload",
+          "name": "ConflictError",
+          "status": 409
+        }
+      },
+      "step": "host upload on an old generation"
+    },
+    {
+      "outcome": {
+        "error": {
+          "code": "grok_login_required",
+          "details": "<undefined>",
+          "message": "This Grok refresh credential is fenced; a distinct subscription login is required",
+          "name": "ConflictError",
+          "status": 409
+        }
+      },
+      "step": "fenced refresh token again"
+    },
+    {
+      "outcome": {
+        "result": {
+          "account_id": 3,
+          "auth": {
+            "auths": {
+              "cli-chat-proxy.grok.com": {
+                "token": "fixture-grok-c-access-token",
+                "token_type": "bearer"
+              }
+            },
+            "grok_auth": {
+              "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828": {
+                "auth_mode": "external",
+                "create_time": "2026-12-01T11:59:59.000Z",
+                "expires_at": "2026-12-01T14:00:00.000Z",
+                "key": "fixture-grok-c-access-token",
+                "oidc_client_id": "b1a00492-073a-47ea-816f-4c329264a828",
+                "oidc_issuer": "https://auth.x.ai",
+                "user_id": "fixture-user"
+              },
+              "last_refresh": "2026-11-30T12:00:00.000Z"
+            },
+            "grok_scope": "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828",
+            "last_refresh": "2026-12-01T12:00:00Z"
+          },
+          "candidate_result": "accepted",
+          "canonical_digest": "76167e7966b13819544f46855eef5fc16ed8d29a7cf6ceacf01323125b7d3741",
+          "canonical_generation": 2,
+          "canonical_last_refresh": "2026-12-01T12:00:00Z",
+          "engine": "grok",
+          "pending_payload_id": 2,
+          "runner_applied": false,
+          "status": "updated",
+          "verification_state": "verified"
+        }
+      },
+      "step": "distinct login with an older stamp"
+    },
+    {
+      "outcome": {
+        "error": {
+          "code": "grok_owner_required",
+          "details": "<undefined>",
+          "message": "Grok refresh requires its account owner",
+          "name": "ConflictError",
+          "status": 409
+        }
+      },
+      "step": "refresh candidate from a foreign owner"
+    },
+    {
+      "outcome": {
+        "error": {
+          "code": "grok_generation_conflict",
+          "details": "<undefined>",
+          "message": "Grok generation changed during refresh",
+          "name": "ConflictError",
+          "status": 409
+        }
+      },
+      "step": "refresh candidate on a stale base"
+    },
+    {
+      "outcome": {
+        "result": {
+          "accessExpiresAt": "2026-12-01T14:00:00.000Z",
+          "accessFingerprint": "2940b97515d5041f7269ee1b1687b50b3936f3d1efcec1dcf5a35ab13dd4262d",
+          "accountId": 3,
+          "body": {
+            "last_refresh": "2026-12-01T11:59:59.500Z",
+            "auths": {
+              "cli-chat-proxy.grok.com": {
+                "token": "fixture-grok-d-access-token",
+                "token_type": "bearer"
+              }
+            },
+            "grok_scope": "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828",
+            "grok_auth": {
+              "last_refresh": "2026-12-01T11:59:59.500Z",
+              "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828": {
+                "auth_mode": "oidc",
+                "key": "fixture-grok-d-access-token",
+                "refresh_token": "fixture-grok-d-refresh-token",
+                "create_time": "2026-12-01T11:59:59.000Z",
+                "expires_at": "2026-12-01T14:00:00.000Z",
+                "oidc_issuer": "https://auth.x.ai",
+                "oidc_client_id": "b1a00492-073a-47ea-816f-4c329264a828",
+                "user_id": "fixture-user"
+              }
+            }
+          },
+          "createdAt": "2026-12-01T12:00:00Z",
+          "credentialIssuedAt": "2026-12-01T11:59:59.000Z",
+          "credentialKind": "grok_oauth",
+          "engine": "grok",
+          "fingerprintKid": "legacy",
+          "generation": 3,
+          "id": 3,
+          "lastRefresh": "2026-12-01T11:59:59.500Z",
+          "pairFingerprint": "1e54c4413d0b5d85ea924aa84a0b82e087d6e974ff5afa57d766183ba7508c59",
+          "parentPayloadId": 2,
+          "purgeAfter": null,
+          "refreshExpiresAt": null,
+          "refreshFingerprint": "c8cea78d636f6939bf8124c3de0d2973dd560a3d526602a7a5db95de863bc1c3",
+          "sha256": "11d54fa9ee4567dfe8480ce3c60bac89b45bde862001e52e84200162d5edf4a8",
+          "sourceHostId": null,
+          "sourceKind": "grok_refresh",
+          "supersededAt": null,
+          "verificationCheckedAt": "2026-12-01T12:00:00Z",
+          "verificationReason": null,
+          "verificationState": "verified"
+        }
+      },
+      "step": "refresh candidate"
+    },
+    {
+      "outcome": {
+        "error": {
+          "code": "grok_owner_required",
+          "details": "<undefined>",
+          "message": "Grok refresh requires its account owner",
+          "name": "ConflictError",
+          "status": 409
+        }
+      },
+      "step": "promote from a foreign owner"
+    },
+    {
+      "outcome": {
+        "result": true
+      },
+      "step": "promote"
+    },
+    {
+      "outcome": {
+        "result": false
+      },
+      "step": "promote again on the old base"
+    }
+  ],
+  "providerAccounts": [
+    {
+      "engine": "claude",
+      "generation": 0,
+      "id": 1,
+      "payloadId": null,
+      "updatedAt": "2026-11-30T12:00:00.000Z"
+    },
+    {
+      "engine": "codex",
+      "generation": 0,
+      "id": 2,
+      "payloadId": null,
+      "updatedAt": "2026-11-30T12:00:00.000Z"
+    },
+    {
+      "engine": "grok",
+      "generation": 3,
+      "id": 3,
+      "payloadId": 3,
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "engine": "kimi",
+      "generation": 0,
+      "id": 4,
+      "payloadId": null,
+      "updatedAt": "2026-11-30T12:00:00.000Z"
+    }
+  ]
+}

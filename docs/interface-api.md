@@ -4620,6 +4620,12 @@ Audits: `provider_account.refresh_spend` `{engine, account_id, actor, trigger, p
 `login_rejected` and `rotated_elsewhere`. Both publish `accounts.updated`; a failed head also publishes
 `auth.invalidated`.
 
+`auth.invalidated` always carries `{engine, account_id}` (`account_id` null for the accountless
+lineage) and means a head lost its verdict. Launch verification (`ensureServedVerification`, the
+verification worker and the runner buttons) publishes it only when it fails the head; failing or
+retiring a quarantined candidate it was retrying publishes nothing, because no host was served that
+candidate.
+
 Residual risk, by design of the checks: a host that fetched the head long ago and whose wrapper later
 falls back to its local copy during an API outage would replay the spent token.
 

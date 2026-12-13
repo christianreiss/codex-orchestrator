@@ -1,0 +1,467 @@
+{
+  "authCanonicalHeads": [
+    {
+      "engine": "claude",
+      "generation": 1,
+      "id": 1,
+      "payloadId": 1,
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "engine": "claude",
+      "generation": 2,
+      "id": 2,
+      "payloadId": 2,
+      "updatedAt": "2026-12-01T12:00:00Z"
+    }
+  ],
+  "authEntries": [],
+  "authPayloads": [
+    {
+      "accessExpiresAt": "2026-12-01T20:00:00.000Z",
+      "accessFingerprint": "dc8c7d002d4bebb81a3fec6b348ac1cdcfe1e882d7692c58d73e8a4f6d547773",
+      "accountId": 1,
+      "body": {
+        "last_refresh": "2026-12-01T11:00:00Z",
+        "auths": {
+          "api.anthropic.com": {
+            "token": "sk-ant-oat01-a-access",
+            "token_type": "bearer"
+          }
+        },
+        "claudeAiOauth": {
+          "accessToken": "sk-ant-oat01-a-access",
+          "refreshToken": "a-refresh",
+          "expiresAt": 1796155200000,
+          "refreshTokenExpiresAt": 1798718400000
+        }
+      },
+      "createdAt": "2026-12-01T12:00:00Z",
+      "credentialIssuedAt": null,
+      "credentialKind": "claude_oauth",
+      "engine": "claude",
+      "fingerprintKid": "legacy",
+      "generation": 1,
+      "id": 1,
+      "lastRefresh": "2026-12-01T11:00:00Z",
+      "pairFingerprint": "de348d0d37694b69b59cfce90b7a78434279b68eb2365c19d89994a8dfc58e28",
+      "parentPayloadId": null,
+      "purgeAfter": "2027-05-30T12:00:00.000Z",
+      "refreshExpiresAt": "2026-12-31T12:00:00.000Z",
+      "refreshFingerprint": "9e1b9a653492e25733d401b65abb5cf31a0a9f2b53f5b1cc6af53eeb49610057",
+      "sha256": "29e4a88acf8065b80d63f3d0c70fe9dee3c4a86b8c00e8801ff69554ee66c6fe",
+      "sourceHostId": null,
+      "sourceKind": "legacy",
+      "supersededAt": "2026-12-01T12:00:00Z",
+      "verificationCheckedAt": "2026-12-01T12:00:00Z",
+      "verificationReason": "golden failure",
+      "verificationState": "failed"
+    },
+    {
+      "accessExpiresAt": "2026-12-01T20:00:00.000Z",
+      "accessFingerprint": "dc8c7d002d4bebb81a3fec6b348ac1cdcfe1e882d7692c58d73e8a4f6d547773",
+      "accountId": 1,
+      "body": {
+        "last_refresh": "2026-12-01T11:00:00.001Z",
+        "auths": {
+          "api.anthropic.com": {
+            "token": "sk-ant-oat01-a-access",
+            "token_type": "bearer"
+          }
+        },
+        "claudeAiOauth": {
+          "accessToken": "sk-ant-oat01-a-access",
+          "refreshToken": "a-refresh",
+          "expiresAt": 1796155200000,
+          "refreshTokenExpiresAt": 1798718400000
+        }
+      },
+      "createdAt": "2026-12-01T12:00:00Z",
+      "credentialIssuedAt": null,
+      "credentialKind": "claude_oauth",
+      "engine": "claude",
+      "fingerprintKid": "legacy",
+      "generation": 2,
+      "id": 2,
+      "lastRefresh": "2026-12-01T11:00:00.001Z",
+      "pairFingerprint": "de348d0d37694b69b59cfce90b7a78434279b68eb2365c19d89994a8dfc58e28",
+      "parentPayloadId": 1,
+      "purgeAfter": null,
+      "refreshExpiresAt": "2026-12-31T12:00:00.000Z",
+      "refreshFingerprint": "9e1b9a653492e25733d401b65abb5cf31a0a9f2b53f5b1cc6af53eeb49610057",
+      "sha256": "da01ced5dec35a166010c08cf57f2361b5c52b752699c76ace1a458e7e808e9d",
+      "sourceHostId": null,
+      "sourceKind": "legacy",
+      "supersededAt": null,
+      "verificationCheckedAt": "2026-12-01T12:00:00Z",
+      "verificationReason": null,
+      "verificationState": "verified"
+    }
+  ],
+  "events": [
+    {
+      "payload": {
+        "account_id": 1,
+        "engine": "claude",
+        "generation": 1
+      },
+      "type": "auth.canonical"
+    },
+    {
+      "payload": {
+        "account_id": 1,
+        "engine": "claude"
+      },
+      "type": "auth.invalidated"
+    },
+    {
+      "payload": {
+        "account_id": 1
+      },
+      "type": "accounts.updated"
+    },
+    {
+      "payload": {
+        "account_id": 1,
+        "engine": "claude",
+        "generation": 2
+      },
+      "type": "auth.canonical"
+    }
+  ],
+  "grokAuthRefreshState": [],
+  "hostAuthDigests": [],
+  "hostAuthStates": [],
+  "hosts": [
+    {
+      "engines": "codex,claude,grok,kimi",
+      "fqdn": "upload-7.test",
+      "id": 7,
+      "status": "active"
+    }
+  ],
+  "kimiAuthRefreshState": [],
+  "logs": [
+    {
+      "action": "golden.store",
+      "createdAt": "2026-12-01T12:00:00Z",
+      "details": {
+        "account_id": 1,
+        "candidate_result": "accepted",
+        "digest": "29e4a88acf8065b80d63f3d0c70fe9dee3c4a86b8c00e8801ff69554ee66c6fe",
+        "engine": "claude",
+        "runner_applied": false,
+        "source_kind": "legacy",
+        "status": "updated"
+      },
+      "hostId": null,
+      "id": 1
+    },
+    {
+      "action": "golden.store",
+      "createdAt": "2026-12-01T12:00:00Z",
+      "details": {
+        "account_id": 1,
+        "digest": "29e4a88acf8065b80d63f3d0c70fe9dee3c4a86b8c00e8801ff69554ee66c6fe",
+        "engine": "claude",
+        "runner_applied": false,
+        "source_kind": "runner",
+        "status": "outdated"
+      },
+      "hostId": null,
+      "id": 2
+    },
+    {
+      "action": "golden.store",
+      "createdAt": "2026-12-01T12:00:00Z",
+      "details": {
+        "account_id": 1,
+        "candidate_result": "accepted",
+        "digest": "da01ced5dec35a166010c08cf57f2361b5c52b752699c76ace1a458e7e808e9d",
+        "engine": "claude",
+        "runner_applied": false,
+        "source_kind": "legacy",
+        "status": "updated"
+      },
+      "hostId": null,
+      "id": 3
+    }
+  ],
+  "outcomes": [
+    {
+      "outcome": {
+        "error": {
+          "code": "validation_failed",
+          "details": "<undefined>",
+          "message": "last_refresh is required",
+          "name": "ValidationError",
+          "status": 422
+        }
+      },
+      "step": "missing last_refresh"
+    },
+    {
+      "outcome": {
+        "error": {
+          "code": "validation_failed",
+          "details": "<undefined>",
+          "message": "auth.last_refresh is in the future",
+          "name": "ValidationError",
+          "status": 422
+        }
+      },
+      "step": "future last_refresh"
+    },
+    {
+      "outcome": {
+        "error": {
+          "code": "validation_failed",
+          "details": "<undefined>",
+          "message": "payload contains no usable auth tokens",
+          "name": "ValidationError",
+          "status": 422
+        }
+      },
+      "step": "no usable token"
+    },
+    {
+      "outcome": {
+        "error": {
+          "code": "validation_failed",
+          "details": "<undefined>",
+          "message": "credential refresh token is expired",
+          "name": "ValidationError",
+          "status": 422
+        }
+      },
+      "step": "refresh expired without head"
+    },
+    {
+      "outcome": {
+        "error": {
+          "code": "candidate_unverifiable_expired",
+          "details": "<undefined>",
+          "message": "Access token expired; live verification would spend the refresh token. Awaiting native host refresh.",
+          "name": "ServiceUnavailableError",
+          "status": 503
+        }
+      },
+      "step": "expired access without head"
+    },
+    {
+      "outcome": {
+        "error": {
+          "code": "runner_unreachable",
+          "details": "<undefined>",
+          "message": "Auth runner unavailable; canonical store requires live verification",
+          "name": "ServiceUnavailableError",
+          "status": 503
+        }
+      },
+      "step": "runner not configured"
+    },
+    {
+      "outcome": {
+        "error": {
+          "code": "validation_failed",
+          "details": "<undefined>",
+          "message": "auth candidate failed live verification: invalid_grant",
+          "name": "ValidationError",
+          "status": 422
+        }
+      },
+      "step": "runner rejects definitively"
+    },
+    {
+      "outcome": {
+        "error": {
+          "code": "runner_unreachable",
+          "details": "<undefined>",
+          "message": "Auth runner verification was inconclusive; canonical store is gated: probe timed out",
+          "name": "ServiceUnavailableError",
+          "status": 503
+        }
+      },
+      "step": "runner inconclusive"
+    },
+    {
+      "outcome": {
+        "error": {
+          "code": "runner_unreachable",
+          "details": "<undefined>",
+          "message": "Auth runner unavailable; canonical store is gated",
+          "name": "ServiceUnavailableError",
+          "status": 503
+        }
+      },
+      "step": "runner unreachable"
+    },
+    {
+      "outcome": {
+        "error": {
+          "code": "runner_updated_auth_invalid",
+          "details": "<undefined>",
+          "message": "Auth runner could not safely read refreshed credentials: file vanished",
+          "name": "ServiceUnavailableError",
+          "status": 503
+        }
+      },
+      "step": "runner readback error"
+    },
+    {
+      "outcome": {
+        "error": {
+          "code": "runner_updated_auth_invalid",
+          "details": "<undefined>",
+          "message": "Auth runner returned unusable refreshed credentials: updated_auth_refresh_token_lost",
+          "name": "ServiceUnavailableError",
+          "status": 503
+        }
+      },
+      "step": "runner returns unusable credentials"
+    },
+    {
+      "outcome": {
+        "result": {
+          "account_id": 1,
+          "auth": {
+            "auths": {
+              "api.anthropic.com": {
+                "token": "sk-ant-oat01-a-access",
+                "token_type": "bearer"
+              }
+            },
+            "claudeAiOauth": {
+              "accessToken": "sk-ant-oat01-a-access",
+              "expiresAt": 1796155200000,
+              "refreshToken": "a-refresh",
+              "refreshTokenExpiresAt": 1798718400000
+            },
+            "last_refresh": "2026-12-01T11:00:00Z"
+          },
+          "candidate_result": "accepted",
+          "canonical_digest": "29e4a88acf8065b80d63f3d0c70fe9dee3c4a86b8c00e8801ff69554ee66c6fe",
+          "canonical_generation": 1,
+          "canonical_last_refresh": "2026-12-01T11:00:00Z",
+          "engine": "claude",
+          "pending_payload_id": 1,
+          "runner_applied": false,
+          "status": "updated",
+          "verification_state": "verified"
+        }
+      },
+      "step": "first head"
+    },
+    {
+      "outcome": {
+        "result": {
+          "account_id": 1,
+          "auth": {
+            "auths": {
+              "api.anthropic.com": {
+                "token": "sk-ant-oat01-a-access",
+                "token_type": "bearer"
+              }
+            },
+            "claudeAiOauth": {
+              "accessToken": "sk-ant-oat01-a-access",
+              "expiresAt": 1796155200000,
+              "refreshToken": "a-refresh",
+              "refreshTokenExpiresAt": 1798718400000
+            },
+            "last_refresh": "2026-12-01T11:00:00Z"
+          },
+          "canonical_digest": "29e4a88acf8065b80d63f3d0c70fe9dee3c4a86b8c00e8801ff69554ee66c6fe",
+          "canonical_generation": 1,
+          "canonical_last_refresh": "2026-12-01T11:00:00Z",
+          "engine": "claude",
+          "pending_payload_id": 1,
+          "runner_applied": false,
+          "status": "outdated",
+          "verification_state": "verified"
+        }
+      },
+      "step": "runner verdict for another digest"
+    },
+    {
+      "outcome": {
+        "result": true
+      },
+      "step": "fail the head"
+    },
+    {
+      "outcome": {
+        "error": {
+          "code": "runner_unreachable",
+          "details": "<undefined>",
+          "message": "Auth runner unavailable; failed canonical cannot be replaced without live verification",
+          "name": "ServiceUnavailableError",
+          "status": 503
+        }
+      },
+      "step": "failed head without runner"
+    },
+    {
+      "outcome": {
+        "result": {
+          "account_id": 1,
+          "auth": {
+            "auths": {
+              "api.anthropic.com": {
+                "token": "sk-ant-oat01-a-access",
+                "token_type": "bearer"
+              }
+            },
+            "claudeAiOauth": {
+              "accessToken": "sk-ant-oat01-a-access",
+              "expiresAt": 1796155200000,
+              "refreshToken": "a-refresh",
+              "refreshTokenExpiresAt": 1798718400000
+            },
+            "last_refresh": "2026-12-01T11:00:00.001Z"
+          },
+          "candidate_result": "accepted",
+          "canonical_digest": "da01ced5dec35a166010c08cf57f2361b5c52b752699c76ace1a458e7e808e9d",
+          "canonical_generation": 2,
+          "canonical_last_refresh": "2026-12-01T11:00:00.001Z",
+          "engine": "claude",
+          "pending_payload_id": 2,
+          "runner_applied": false,
+          "status": "updated",
+          "verification_state": "verified"
+        }
+      },
+      "step": "failed head repaired by the same credential"
+    }
+  ],
+  "providerAccounts": [
+    {
+      "engine": "claude",
+      "generation": 2,
+      "id": 1,
+      "payloadId": 2,
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "engine": "codex",
+      "generation": 0,
+      "id": 2,
+      "payloadId": null,
+      "updatedAt": "2026-11-30T12:00:00.000Z"
+    },
+    {
+      "engine": "grok",
+      "generation": 0,
+      "id": 3,
+      "payloadId": null,
+      "updatedAt": "2026-11-30T12:00:00.000Z"
+    },
+    {
+      "engine": "kimi",
+      "generation": 0,
+      "id": 4,
+      "payloadId": null,
+      "updatedAt": "2026-11-30T12:00:00.000Z"
+    }
+  ]
+}

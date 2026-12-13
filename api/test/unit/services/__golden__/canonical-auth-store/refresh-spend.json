@@ -1,0 +1,285 @@
+{
+  "authCanonicalHeads": [
+    {
+      "engine": "codex",
+      "generation": 1,
+      "id": 1,
+      "payloadId": 1,
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "engine": "codex",
+      "generation": 2,
+      "id": 2,
+      "payloadId": 2,
+      "updatedAt": "2026-12-01T12:00:00Z"
+    }
+  ],
+  "authEntries": [],
+  "authPayloads": [
+    {
+      "accessExpiresAt": null,
+      "accessFingerprint": "47df1c3c225876927d41eefc0747b7640bb6e6c13d29ca70c2d52b460d430136",
+      "accountId": 2,
+      "body": {
+        "last_refresh": "2026-12-01T10:00:00Z",
+        "auths": {
+          "api.openai.com": {
+            "token": "sk-openai-a-api-key-0123456789",
+            "token_type": "bearer"
+          }
+        },
+        "auth_mode": "apikey",
+        "OPENAI_API_KEY": "sk-openai-a-api-key-0123456789"
+      },
+      "createdAt": "2026-12-01T12:00:00Z",
+      "credentialIssuedAt": null,
+      "credentialKind": "api_key",
+      "engine": "codex",
+      "fingerprintKid": "legacy",
+      "generation": 1,
+      "id": 1,
+      "lastRefresh": "2026-12-01T10:00:00Z",
+      "pairFingerprint": "6ab3cc054701bb5705a4fab64b8d7fac3c99f716348e9ce6777e139dfb07298a",
+      "parentPayloadId": null,
+      "purgeAfter": "2027-05-30T12:00:00.000Z",
+      "refreshExpiresAt": null,
+      "refreshFingerprint": null,
+      "sha256": "760023a8fc6a26829f2e77b7ce4e733856efe41c521906fb2ae704d4c8f3ebdf",
+      "sourceHostId": null,
+      "sourceKind": "legacy",
+      "supersededAt": "2026-12-01T12:00:00Z",
+      "verificationCheckedAt": "2026-12-01T12:00:00Z",
+      "verificationReason": null,
+      "verificationState": "verified"
+    },
+    {
+      "accessExpiresAt": null,
+      "accessFingerprint": "6515955c812ae405788e8a325bb069a2627357978d969c0290249e71fc348fe2",
+      "accountId": 2,
+      "body": {
+        "last_refresh": "2026-12-01T11:00:00Z",
+        "auths": {
+          "api.openai.com": {
+            "token": "sk-openai-b-api-key-0123456789",
+            "token_type": "bearer"
+          }
+        },
+        "auth_mode": "apikey",
+        "OPENAI_API_KEY": "sk-openai-b-api-key-0123456789"
+      },
+      "createdAt": "2026-12-01T12:00:00Z",
+      "credentialIssuedAt": null,
+      "credentialKind": "api_key",
+      "engine": "codex",
+      "fingerprintKid": "legacy",
+      "generation": 2,
+      "id": 2,
+      "lastRefresh": "2026-12-01T11:00:00Z",
+      "pairFingerprint": "83ee5b2eac7156861efe1c972dc62213a6670f4ccc3b46af1618bd222845a84f",
+      "parentPayloadId": 1,
+      "purgeAfter": null,
+      "refreshExpiresAt": null,
+      "refreshFingerprint": null,
+      "sha256": "8c03c8e25a1354d8fc1854ce371adc0c968ed759bdee2140f1bbee9020ffadbd",
+      "sourceHostId": null,
+      "sourceKind": "runner",
+      "supersededAt": null,
+      "verificationCheckedAt": "2026-12-01T12:00:00Z",
+      "verificationReason": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "verificationState": "failed"
+    }
+  ],
+  "events": [
+    {
+      "payload": {
+        "account_id": 2,
+        "engine": "codex",
+        "generation": 1
+      },
+      "type": "auth.canonical"
+    },
+    {
+      "payload": {
+        "account_id": 2,
+        "engine": "codex",
+        "generation": 2
+      },
+      "type": "auth.canonical"
+    },
+    {
+      "payload": {
+        "account_id": 2,
+        "engine": "codex"
+      },
+      "type": "auth.invalidated"
+    },
+    {
+      "payload": {
+        "account_id": 2
+      },
+      "type": "accounts.updated"
+    }
+  ],
+  "grokAuthRefreshState": [],
+  "hostAuthDigests": [],
+  "hostAuthStates": [],
+  "hosts": [
+    {
+      "engines": "codex,claude,grok,kimi",
+      "fqdn": "upload-7.test",
+      "id": 7,
+      "status": "active"
+    }
+  ],
+  "kimiAuthRefreshState": [],
+  "logs": [
+    {
+      "action": "golden.store",
+      "createdAt": "2026-12-01T12:00:00Z",
+      "details": {
+        "account_id": 2,
+        "candidate_result": "accepted",
+        "digest": "760023a8fc6a26829f2e77b7ce4e733856efe41c521906fb2ae704d4c8f3ebdf",
+        "engine": "codex",
+        "runner_applied": false,
+        "source_kind": "legacy",
+        "status": "updated"
+      },
+      "hostId": null,
+      "id": 1
+    },
+    {
+      "action": "golden.store",
+      "createdAt": "2026-12-01T12:00:00Z",
+      "details": {
+        "account_id": 2,
+        "digest": "8c03c8e25a1354d8fc1854ce371adc0c968ed759bdee2140f1bbee9020ffadbd",
+        "engine": "codex",
+        "runner_applied": false,
+        "source_kind": "runner",
+        "status": "outdated"
+      },
+      "hostId": null,
+      "id": 2
+    }
+  ],
+  "outcomes": [
+    {
+      "outcome": {
+        "result": {
+          "account_id": 2,
+          "auth": {
+            "OPENAI_API_KEY": "sk-openai-a-api-key-0123456789",
+            "auth_mode": "apikey",
+            "auths": {
+              "api.openai.com": {
+                "token": "sk-openai-a-api-key-0123456789",
+                "token_type": "bearer"
+              }
+            },
+            "last_refresh": "2026-12-01T10:00:00Z"
+          },
+          "candidate_result": "accepted",
+          "canonical_digest": "760023a8fc6a26829f2e77b7ce4e733856efe41c521906fb2ae704d4c8f3ebdf",
+          "canonical_generation": 1,
+          "canonical_last_refresh": "2026-12-01T10:00:00Z",
+          "engine": "codex",
+          "pending_payload_id": 1,
+          "runner_applied": false,
+          "status": "updated",
+          "verification_state": "verified"
+        }
+      },
+      "step": "first head"
+    },
+    {
+      "outcome": {
+        "result": {
+          "account_id": 2,
+          "canonical_digest": "8c03c8e25a1354d8fc1854ce371adc0c968ed759bdee2140f1bbee9020ffadbd",
+          "canonical_generation": 2,
+          "canonical_last_refresh": "2026-12-01T11:00:00Z",
+          "engine": "codex",
+          "pending_payload_id": 2,
+          "runner_applied": false,
+          "status": "outdated",
+          "verification_state": "pending"
+        }
+      },
+      "step": "pending runner refresh"
+    },
+    {
+      "outcome": {
+        "error": {
+          "code": "refresh_spend_invalid",
+          "details": "<undefined>",
+          "message": "Refresh spend promotes only account-scoped Claude/Codex heads",
+          "name": "ConflictError",
+          "status": 409
+        }
+      },
+      "step": "grok is refused"
+    },
+    {
+      "outcome": {
+        "result": false
+      },
+      "step": "stale base"
+    },
+    {
+      "outcome": {
+        "result": true
+      },
+      "step": "promote"
+    },
+    {
+      "outcome": {
+        "result": false
+      },
+      "step": "fail with a stale digest"
+    },
+    {
+      "outcome": {
+        "result": true
+      },
+      "step": "fail the head"
+    },
+    {
+      "outcome": {
+        "result": false
+      },
+      "step": "fail it again"
+    }
+  ],
+  "providerAccounts": [
+    {
+      "engine": "claude",
+      "generation": 0,
+      "id": 1,
+      "payloadId": null,
+      "updatedAt": "2026-11-30T12:00:00.000Z"
+    },
+    {
+      "engine": "codex",
+      "generation": 2,
+      "id": 2,
+      "payloadId": 2,
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "engine": "grok",
+      "generation": 0,
+      "id": 3,
+      "payloadId": null,
+      "updatedAt": "2026-11-30T12:00:00.000Z"
+    },
+    {
+      "engine": "kimi",
+      "generation": 0,
+      "id": 4,
+      "payloadId": null,
+      "updatedAt": "2026-11-30T12:00:00.000Z"
+    }
+  ]
+}
