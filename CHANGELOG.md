@@ -3,7 +3,7 @@
 **Later the same day: server and cxx 0.9.253**
 
 - **Retention, announced with 0.9.252:**
-  - Session housekeeping no longer keeps an agent's last session for ever. It keeps it only while pending work, a wake, a watchdog or an open quota stop still needs it, for a standing agent, or while the agent was active within `retention_days` (30 days by default). A later message to such an agent fails with `native_transcript_missing`.
+  - Session housekeeping no longer keeps an agent's last session for ever. It keeps it only while pending work, a message whose outcome is unclear (ambiguous or an unknown task result), a wake, a watchdog or an open quota stop still needs it, for a standing agent, or while the agent was active within `retention_days` (30 days by default). A later message to such an agent fails with `native_transcript_missing`.
   - Ended operator sessions are deleted 24 hours (`history_hours`) after they end, even when their last message was accepted, together with their messages, prompts, events, notices, claims and memberships.
 - **Faster server start:**
   - Each agent scope's retention head is read in one grouped query instead of one subquery per scope. In production that subquery used the wrong index and took about 12 s at boot.

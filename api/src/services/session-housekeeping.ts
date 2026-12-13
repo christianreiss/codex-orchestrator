@@ -21,8 +21,10 @@ import { daemonSessionDeliverable } from './host-daemon/standing.js';
  * Native sessions the host must keep. A running session, a live watchdog's and
  * an open quota stop's session always stay. An address's last native session
  * stays only while work can still resume it (a retention live hold: wake,
- * watchdog, open work or dependency, reboot, unsettled message; or a daemon
- * session the relay may still deliver to, which every standing agent is) or
+ * watchdog, open work or dependency, reboot, unsettled message; a message
+ * settled `ambiguous` or with an `unknown` task result, which a redrive or a
+ * fresh-start grant resumes there; or a daemon session the relay may still
+ * deliver to, which every standing agent is) or
  * while the address was seen within the host's own housekeeping
  * `retention_days`; after that it is an idle session like any other. A message
  * sent later to such an address is settled dead `native_transcript_missing`
@@ -30,7 +32,8 @@ import { daemonSessionDeliverable } from './host-daemon/standing.js';
  */
 function ownedProtection(snapshot: OwnerStateSnapshot, hostId: number, engine: Engine, presence: ConnectionPresence, now = Date.now()): string[] {
   const seenSince = new Date(now - ownedPolicy(snapshot, engine, hostId).retention_days * 86_400_000).toISOString();
-  const held = new Set(retentionFacts(snapshot, new Date(now).toISOString(), presence).sessionPinningAddresses);
+  // protectedAddresses: the live holds plus both addresses of a settled-uncertain message.
+  const held = new Set(retentionFacts(snapshot, new Date(now).toISOString(), presence).protectedAddresses);
   const addresses = snapshot.addresses.by('hostId', hostId).filter(row => row.engine === engine);
   const ids = new Set(addresses.map(row => row.id));
   for (const daemon of snapshot.table('hostDaemonSessions').by('hostId', hostId))

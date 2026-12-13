@@ -90,6 +90,8 @@ describe('session housekeeping', () => {
       address('helper', ago(400)),
       address('messaged', ago(400)),
       address('stopped', ago(400)),
+      address('ambiguous', ago(400)),
+      address('unknown-result', ago(400)),
       address('other-engine', ago(1), { engine: 'codex' }),
     ]);
     db.tables.set(agentSchedules, [
@@ -107,6 +109,9 @@ describe('session housekeeping', () => {
     db.tables.set(agentBusMessages, [
       { id: 'queued', status: 'queued', taskResultStatus: null, senderAddressId: 'peer', targetAddressId: 'messaged', conversationId: null },
       { id: 'done', status: 'completed', taskResultStatus: 'succeeded', senderAddressId: 'peer', targetAddressId: 'idle', conversationId: null },
+      // Settled but unresolved: a redrive or fresh-start grant resumes the address's last session.
+      { id: 'unclear', status: 'ambiguous', taskResultStatus: null, senderAddressId: 'peer', targetAddressId: 'ambiguous', conversationId: null },
+      { id: 'unsure', status: 'completed', taskResultStatus: 'unknown', senderAddressId: 'peer', targetAddressId: 'unknown-result', conversationId: null },
     ]);
     db.tables.set(agentQuotaStops, [
       { id: 'stop-open', state: 'open', addressId: 'stopped', hostId: 32, engine: 'claude', nativeSessionId: 'quota-stopped-native', stoppedAt: ago(1) },
@@ -114,11 +119,11 @@ describe('session housekeeping', () => {
     ]);
     const token = '22222222-2222-4222-8222-222222222222';
     const result = await reserveHousekeeping(db as unknown as RouteContext['db'], 32, 'claude', token);
-    expect([...result.protected_ids].sort()).toEqual(['messaged-native', 'paused-native', 'quota-stopped-native', 'recent-native', 'standing-native', 'woken-native']);
+    expect([...result.protected_ids].sort()).toEqual(['ambiguous-native', 'messaged-native', 'paused-native', 'quota-stopped-native', 'recent-native', 'standing-native', 'unknown-result-native', 'woken-native']);
     // The window follows the host's effective policy.
     await app.inject({ method: 'POST', url: '/admin/hosts/32/session-housekeeping/claude', payload: { ...rule, retention_days: 60 } });
     const wider = await reserveHousekeeping(db as unknown as RouteContext['db'], 32, 'claude', token);
-    expect([...wider.protected_ids].sort()).toEqual(['idle-native', 'messaged-native', 'paused-native', 'quota-stopped-native', 'recent-native', 'standing-native', 'woken-native']);
+    expect([...wider.protected_ids].sort()).toEqual(['ambiguous-native', 'idle-native', 'messaged-native', 'paused-native', 'quota-stopped-native', 'recent-native', 'standing-native', 'unknown-result-native', 'woken-native']);
     await app.close();
   });
   it('keeps one report per engine and lists hosts without a completed run for a week', async () => {
