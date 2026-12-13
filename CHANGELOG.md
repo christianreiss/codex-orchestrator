@@ -1,11 +1,33 @@
 # 2026-12-13
 
-**Documentation**
+**Later the same day: server and cxx 0.9.254**
 
-- `DESIGN.md` holds only the current rules. The dated delivery notes of earlier design slices moved unchanged to `docs/design-history.md`; the rules that lived only in them (Agents AGT-1 to AGT-11, conversations, Chatty, quota wording, the API keys backend menu) now sit in the standard. It also states that menus, popovers and select lists end at the available window height and scroll inside, and lists the Kimi persona colour.
-- The engine delta log moved from `AGENTS.md` to `docs/engine-parity.md`; `AGENTS.md` keeps the rule and an index of every delta.
-- `docs/INSTALL.md` matches the installer again: the `secrets` step also creates the console sign-in secret, the wrapper step hands over to `scripts/deploy.sh` once an API runs, the base images are listed in full, and the manual Compose commands say what they leave out.
-- Public files use example names instead of private hosts, domains and people.
+- **Retention and housekeeping:**
+  - An operator session that ended for good no longer stays because an instruction was offered or still queued; only an instruction held for a reboot handoff keeps it.
+  - Claude housekeeping removes a session's `file-history`, `session-env`, `tasks`, debug log and todos together with the session. A clx resume of a named session waits for a running deletion of that session instead of racing it.
+  - Codex housekeeping keeps the threads that desktop-app automations run into.
+- **Speed:** provider accounts that are being removed are retired by a background worker, so account listings no longer write. Owner-state key encoding, workflow knowledge selection and room unread counts at start are much faster (room unread: 217 s to under 1 s on 150,000 events).
+- **Console:**
+  - A section whose server answer is incomplete shows its own error state instead of taking the page down.
+  - Chatty's command pills use the monospace face.
+  - The agent picker of the wake-up form fits short windows.
+- **cxx:**
+  - The Codex doctor suggests `cdx accounts add` when no pool account is usable.
+  - The `agent_task_result` tool text names the real `agent_messaging_lease_lost` code.
+  - Tests no longer leave layout lock files in `/tmp`.
+- **Runner image:** the Kimi binary is pinned by SHA-256, and pytest is no longer shipped in the image.
+- **Documentation:**
+  - `DESIGN.md` holds only the current rules. The dated delivery notes of earlier design slices moved unchanged to `docs/design-history.md`; the rules that lived only in them (Agents AGT-1 to AGT-11, conversations, Chatty, quota wording, the API keys backend menu) now sit in the standard. It also states that menus, popovers and select lists end at the available window height and scroll inside, and lists the Kimi persona colour.
+  - The engine delta log moved from `AGENTS.md` to `docs/engine-parity.md`; `AGENTS.md` keeps the rule and an index of every delta.
+  - `docs/INSTALL.md` matches the installer again: the `secrets` step also creates the console sign-in secret, the wrapper step hands over to `scripts/deploy.sh` once an API runs, the base images are listed in full, and the manual Compose commands say what they leave out.
+  - Public files use example names instead of private hosts, domains and people.
+  - The interface documents were checked against the code, and history was moved out of them. Corrections include:
+    - server-side runs (emulated gateways, Chatty, AI assist drafts, the Claude judge) stop at the hosts' quota limits, by default a hard stop at 95 %;
+    - there is no `host-status.txt` export;
+    - Kimi is named wherever the engines are listed;
+    - the control plane serialises commands in memory instead of taking row locks.
+  - `docs/interface-ckx.md` describes Kimi session housekeeping.
+  - Code comments describe what the code does instead of referring to the former PHP server.
 
 **Later the same day: server and cxx 0.9.253**
 
