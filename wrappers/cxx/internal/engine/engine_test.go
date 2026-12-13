@@ -43,6 +43,9 @@ func TestEveryDescriptorFieldIsSet(t *testing.T) {
 		if got, ok := engine.ForWrapper(d.Wrapper); !ok || got != d {
 			t.Errorf("ForWrapper(%q) = %+v %t", d.Wrapper, got, ok)
 		}
+		if !engine.IsHandOffMarker(d.RestartedEnv) {
+			t.Errorf("%s: %s is not a hand-off marker", d.Name, d.RestartedEnv)
+		}
 	}
 	for _, name := range []string{"", "Codex", "other", "cxx"} {
 		if _, ok := engine.Lookup(name); ok {
@@ -73,7 +76,8 @@ func TestDescriptorsMatchTheConfigLoader(t *testing.T) {
 // Callers cannot change the shared tables.
 func TestAccessorsReturnCopies(t *testing.T) {
 	engine.All()[0].Name = "changed"
-	if engine.All()[0].Name != config.EngineCodex {
+	engine.HandOffMarkers()[0] = "changed"
+	if engine.All()[0].Name != config.EngineCodex || engine.HandOffMarkers()[0] != "CXX_UPDATE_WRAPPER_DONE" {
 		t.Fatal("shared table changed through an accessor")
 	}
 }
