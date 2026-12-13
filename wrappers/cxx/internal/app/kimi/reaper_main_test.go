@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	native "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/kimi"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 func TestMain(m *testing.M) {
@@ -24,5 +25,5 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == native.PrivateReaperCommand {
 		os.Exit(native.RunPrivateReaper(os.Args[2:]))
 	}
-	os.Exit(m.Run())
+	os.Exit(testhome.Run(m))
 }

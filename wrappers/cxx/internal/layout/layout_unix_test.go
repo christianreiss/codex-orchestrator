@@ -22,11 +22,11 @@ func TestLayoutLockWidensRestrictiveUmaskForOtherUIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	info, err := os.Stat(path)
-	if err != nil {
+	if err := lock.Release(); err != nil {
 		t.Fatal(err)
 	}
-	if err := lock.Release(); err != nil {
+	info, err := os.Stat(path)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if got := info.Mode().Perm(); got != 0o666 {

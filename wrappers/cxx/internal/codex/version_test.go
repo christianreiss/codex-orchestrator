@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 func TestMain(m *testing.M) {
@@ -28,7 +29,7 @@ func TestMain(m *testing.M) {
 		_, _ = os.Stdout.WriteString("codex-cli 0.166.0\n")
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	os.Exit(testhome.Run(m))
 }
 
 func nativeVersionFixture(t *testing.T) (string, string) {

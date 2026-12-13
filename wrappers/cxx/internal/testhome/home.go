@@ -3,8 +3,10 @@
 package testhome
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -40,4 +42,35 @@ func Isolate(t testing.TB) {
 	} {
 		t.Setenv(key, "")
 	}
+}
+
+const runPrefix = "cxx-test-run."
+
+// Run runs a package's tests with a temporary directory of their own and
+// removes it afterwards; a TestMain returns through it. Code under test keeps
+// some files in os.TempDir on purpose: a layout lock file stays after release,
+// because a waiting older release does not notice that it was replaced. Without
+// a directory per run those files pile up in the system temporary directory.
+//
+// A test binary that re-executes itself as a helper inherits the directory of
+// its parent run and creates none of its own, so a helper that exits from
+// inside a test leaves nothing behind.
+func Run(m *testing.M) int {
+	if strings.HasPrefix(filepath.Base(os.Getenv("TMPDIR")), runPrefix) {
+		return m.Run()
+	}
+	dir, err := os.MkdirTemp("", runPrefix)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "testhome:", err)
+		return 1
+	}
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+		if err := os.Setenv(key, dir); err != nil {
+			fmt.Fprintln(os.Stderr, "testhome:", err)
+			return 1
+		}
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	return code
 }

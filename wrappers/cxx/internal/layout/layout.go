@@ -33,29 +33,14 @@ const (
 // Lock serializes cross-engine artifact, alias, and cron layout mutations.
 // Per-engine run/auth locks remain separate and intentionally do not use it.
 type Lock struct {
-	f    *os.File
-	path string
+	f *os.File
 }
 
 // AcquireForTarget keys coordination to the canonical cxx destination. Root
 // cron and unprivileged interactive updates therefore share a lock without
 // unnecessarily serializing unrelated custom BIN_DIR installations.
-//
-// Release removes the lock file, so a holder must make sure the file it locked
-// is still the one at path: a waiter that opened it before the previous holder
-// removed it locks an orphaned inode and retries on the current file.
 func AcquireForTarget(ctx context.Context, target string) (*Lock, error) {
 	path := lockPathForTarget(target)
-	for {
-		lock, err := acquireOnce(ctx, path)
-		if lock != nil || err != nil {
-			return lock, err
-		}
-	}
-}
-
-// acquireOnce returns nil, nil when the locked file was removed meanwhile.
-func acquireOnce(ctx context.Context, path string) (*Lock, error) {
 	f, created, err := openSharedLock(path)
 	if err != nil {
 		return nil, fmt.Errorf("open cxx layout lock: %w", err)
@@ -77,11 +62,7 @@ func acquireOnce(ctx context.Context, path string) (*Lock, error) {
 	for {
 		err = posix.Flock(int(f.Fd()), posix.LOCK_EX|posix.LOCK_NB)
 		if err == nil {
-			if !sameFile(f, path) {
-				_ = f.Close()
-				return nil, nil
-			}
-			return &Lock{f: f, path: path}, nil
+			return &Lock{f: f}, nil
 		}
 		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
 			_ = f.Close()
@@ -97,20 +78,15 @@ func acquireOnce(ctx context.Context, path string) (*Lock, error) {
 }
 
 func openSharedLock(path string) (*os.File, bool, error) {
-	for {
-		f, err := posix.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDONLY|posix.O_NOFOLLOW|syscall.O_NONBLOCK, 0o666)
-		if err == nil {
-			return f, true, nil
-		}
-		if !errors.Is(err, os.ErrExist) {
-			return nil, false, err
-		}
-		f, err = posix.OpenFile(path, os.O_RDONLY|posix.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-		// A holder released and removed it in between: create it again.
-		if !errors.Is(err, os.ErrNotExist) {
-			return f, false, err
-		}
+	f, err := posix.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDONLY|posix.O_NOFOLLOW|syscall.O_NONBLOCK, 0o666)
+	if err == nil {
+		return f, true, nil
 	}
+	if !errors.Is(err, os.ErrExist) {
+		return nil, false, err
+	}
+	f, err = posix.OpenFile(path, os.O_RDONLY|posix.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	return f, false, err
 }
 
 func lockPathForTarget(target string) string {
@@ -122,25 +98,9 @@ func lockPathForTarget(target string) string {
 	return filepath.Join(os.TempDir(), lockPrefix+hex.EncodeToString(sum[:12])+".lock")
 }
 
-func sameFile(f *os.File, path string) bool {
-	held, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	current, err := os.Lstat(path)
-	return err == nil && os.SameFile(held, current)
-}
-
-// Release removes the lock file while still holding it, so released locks do
-// not accumulate in the temporary directory, then unlocks. A file another
-// user created in a sticky directory may not be removable; it stays, as
-// before.
 func (l *Lock) Release() error {
 	if l == nil || l.f == nil {
 		return nil
-	}
-	if sameFile(l.f, l.path) {
-		_ = os.Remove(l.path)
 	}
 	err := posix.Flock(int(l.f.Fd()), posix.LOCK_UN)
 	err = errors.Join(err, l.f.Close())

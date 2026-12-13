@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 // sharedBuild is the release key and the multicall binary that the process tests
@@ -25,7 +27,7 @@ var sharedBuild struct {
 }
 
 func TestMain(m *testing.M) {
-	code := m.Run()
+	code := testhome.Run(m)
 	if sharedBuild.dir != "" {
 		_ = os.RemoveAll(sharedBuild.dir)
 	}
