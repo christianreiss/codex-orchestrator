@@ -13,9 +13,9 @@
 - The external host is read from memory instead of scanning `hosts`, and the slop job housekeeping runs at most every 10 minutes while runs are open.
 - **Host daemon updates.** After a cxx update, the host daemon updates itself with passwordless `sudo -n` on hosts where the wrapper is root-owned. It restarts only once no remote start or delivery is running.
 
-  Where sudo needs a password, the pending update is shown once per version, with the reason, instead of at every launch. Root cron, root launches and `sudo cxx daemon install` no longer restart a busy daemon.
+  Where sudo needs a password, the pending update is shown once per version, with the reason, instead of at every launch. Root cron, root launches and `sudo cxx daemon install` no longer restart a busy daemon. While an older daemon is busy, a launch asks sudo again only every 15 minutes, and an automatic update never starts or enables a daemon the operator stopped.
 - **Wrapper.**
-  - Layout locks no longer depend on TMPDIR, so cron, background sync and shells exclude each other.
+  - Layout locks no longer depend on TMPDIR, so cron, background sync and shells exclude each other. Lock files owned by another account are ignored and each user keeps a private lock, so a stray file in /tmp no longer blocks updates.
   - The RTK readiness report is sent in the background and only when it changes (at least every 12 hours), so launches no longer wait for it.
   - The background sync owner ignores unrelated file writes in native home directories.
   - Claude: Claude Code's own session cleanup is switched off only while cxx housekeeping really runs, and it can no longer delete a session that housekeeping protects.
@@ -41,6 +41,8 @@
   - The companion's `/me` names the dictation service (`COMPANION_DICTATION_URL`), so the app no longer has a built-in address.
   - The app trusts a private certificate authority only after you confirm it while pairing; pairings that rely on one must pair again.
   - A message that was not delivered says so instead of "unknown error".
+  - Pairings to the servers the app used to trust a private certificate authority for keep that trust after the update. A paired device whose server needs a private certificate authority can confirm it from a banner instead of signing out.
+  - Signing out no longer retries the server revoke forever when the server's certificate can't be verified; the app says the device may still be listed in the console.
 - **Images.** The API image and the auth runner ship Node.js 22.24.0; the auth runner runs Python 3.12.16 with updated FastAPI, uvicorn and pydantic. The API's development tools have no open advisories.
 - **Coming in the next release:** two retention changes that delete data.
   - Session housekeeping will stop keeping an agent's last session for ever. It will keep it only while work, a wake, a watchdog or an open quota stop still needs it, for a standing agent, or while the agent was active within `retention_days` (30 days by default). A later message to such an agent fails with `native_transcript_missing`.
