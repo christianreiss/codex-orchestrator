@@ -12,6 +12,8 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings && npm run test && npm run slop",
     "slop": "bash ../scripts/slop-grep.sh src",
     "shots:readme": "node scripts/readme-shots/capture.ts",
+    "shots": "node scripts/shots/capture.ts",
+    "shots:website": "node scripts/shots/website.ts",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "test:e2e:cross-browser": "playwright test --config playwright.cross.config.ts"
   },
