@@ -5,6 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
+import { ownedPoolPosition } from '../../../src/control-plane/streams/provider-leases.js';
 import { AccountSwitchService } from '../../../src/services/account-switch.js';
 import { memoryOwner } from '../../helpers/memory-owner.js';
 import { storedRow } from '../../helpers/owner-rows.js';
@@ -47,5 +48,22 @@ describe('pool rules shared by the console and the launch pick', () => {
     expect(headless.proven).toBe(false);
     expect(headless.proof_gap).toBe('account_unusable');
     expect(pool.find((a) => a.id === 1)!.verified).toBe(true);
+  });
+
+  it('scores a Kimi reading kept after a failed fetch at launch as the console does', async () => {
+    // A failed fetch keeps the last reading and sets errorCode (kimi-usage.ts).
+    const reading = (id: number, weekly: number, errorCode: string | null) =>
+      storedRow(schema.kimiUsageSnapshots, { accountId: id, fiveHourUsedPercent: 10, fiveHourResetsAt: at(120), weeklyUsedPercent: weekly, weeklyResetsAt: at(3000), fetchedAt: at(-30), checkedAt: at(-1), errorCode });
+    const h = owner({
+      providerAccounts: [account('kimi', 1, true), account('kimi', 2, true)],
+      authPayloads: [payload('kimi', 1), payload('kimi', 2)],
+      kimiUsageSnapshots: [reading(1, 97, 'usage_failed'), reading(2, 20, null)],
+    });
+    const pool = await new AccountSwitchService(h.db, testKeyring()).pool('kimi');
+    const launch = ownedPoolPosition(h.state.snapshot(), 'kimi', 1);
+    expect(pool.find((a) => a.id === 1)!.score).toBe(97);
+    expect(launch.score).toBe(97);
+    expect(launch.weeklyResetsAt).toBe(at(3000));
+    expect(launch.fiveHour).toBe(true);
   });
 });

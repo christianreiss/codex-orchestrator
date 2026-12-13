@@ -8,8 +8,7 @@
  * Two other pool readers stay separate on purpose, because their rules
  * differ from the pick's (docs/interface-api.md -> Pool readers):
  * `AccountSwitchService.pool` reads the console's account list (credential
- * metadata from the body, readings with a provider error, an emulated block
- * as full), and
+ * metadata from the body, an emulated block as full), and
  * `poolQuotaState` scores the windows of `quotaSnapshot`.
  */
 import type { OwnerStateSnapshot } from '../state/store.js';
@@ -114,10 +113,12 @@ export function ownedPoolPosition(s: OwnerStateSnapshot, engine: Engine, id: num
     grokWeekly = billing.weekly;
     weeklyResetsAt = billing.weekly_resets_at;
   } else if (engine === 'kimi') {
+    // A failed fetch keeps the last reading and only sets `errorCode`
+    // (kimi-usage.ts): it is scored like the last good reading of the other engines.
     const r = s.table('kimiUsageSnapshots').get(id);
-    values = r?.errorCode ? [] : [quotaWindowScore(r?.fiveHourUsedPercent ?? null, r?.fiveHourResetsAt ?? null, now), quotaWindowScore(r?.weeklyUsedPercent ?? null, r?.weeklyResetsAt ?? null, now)];
-    fiveHour = !r?.errorCode && r?.fiveHourUsedPercent != null;
-    weeklyResetsAt = r?.errorCode ? null : (r?.weeklyResetsAt ?? null);
+    values = [quotaWindowScore(r?.fiveHourUsedPercent ?? null, r?.fiveHourResetsAt ?? null, now), quotaWindowScore(r?.weeklyUsedPercent ?? null, r?.weeklyResetsAt ?? null, now)];
+    fiveHour = r?.fiveHourUsedPercent != null;
+    weeklyResetsAt = r?.weeklyResetsAt ?? null;
   } else if (engine === 'claude') {
     const r = [...s.table('claudeUsageSnapshots').by('accountId', id)].sort((a, b) => b.id - a.id)[0];
     values = [
