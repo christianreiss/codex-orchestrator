@@ -2,16 +2,13 @@
 
 The auth runner is a FastAPI sidecar (`auth-runner` in `docker-compose.yml`) that sanity-checks auth payloads, generates short skill/memory summaries, drafts new skill manifests, revises skill and project drafts from a conversation, and executes one-shot prompts by running `/usr/local/bin/codex` (or the selected Claude, Grok or Kimi CLI) in an isolated temp `$HOME`.
 
-The runner also pins Claude Code 2.1.337 (npm `latest`, verified on
-2026-12-09) and Grok Build
-1.0.106 (npm `latest` and the `x.ai/cli/stable` pointer, verified on 2026-12-09) and Kimi Code 2.9.1. These image pins do not change host minimum-version policy.
-
-The bundled Codex CLI is pinned to 0.177.3 (verified 2026-12-12. The `codex exec --json` shapes were last replayed against a mock provider at 0.174.0; the 0.175.0 → 0.177.3 source diff adds an optional `phase` to `agent_message`, renames the web search item's `id` to `call_id` and reports spawned subagents as a start/completed pair, none of which the runner reads, and a real `codex exec --json` turn on 0.177.3 ended in the same `agent_message` and `turn.completed` events. The refresh request is unchanged, and the recorded `--device-auth` prompt is identical apart from the banner version; the runner pins `-c approval_policy="never"`, see the probe step), matching the fleet catalog. Older
-0.154.0 runners reject `gpt-6.1-sol` with ChatGPT credentials even while
-`/health` and the gateway's `/v1/models` return success. A runner update requires
-rebuilding and recreating the `auth-runner` service; restarting the API alone
-does not update its CLI. The same applies to `gpt-6.3-astra`, which 0.175.0 and
-0.177.0 cannot serve (2026-12-12). Failed `/exec` calls retain the last 500 characters of
+The runner image pins Codex CLI 0.177.3, Claude Code 2.1.337, Grok Build 1.0.106
+and Kimi Code 2.9.1 (`runner/Dockerfile`), matching the fleet catalog. These image
+pins do not change host minimum-version policy. The runner pins
+`-c approval_policy="never"` for Codex (see the probe step). A model the pinned CLI
+cannot serve fails even while `/health` and the gateway's `/v1/models` succeed, so
+a CLI update requires rebuilding and recreating the `auth-runner` service;
+restarting the API alone does not update its CLI. Failed `/exec` calls retain the last 500 characters of
 the native diagnostic so the provider error survives a long CLI banner.
 
 ## HTTP surface (runner container)
@@ -42,7 +39,7 @@ new route has to be documented here before it can ship.
 
   Finite native CLI runs (inference, auth probes, version checks and drafting) read stdout and stderr incrementally under one 8 MiB byte budget. Valid UTF-8 output at this limit is accepted. Excess output or malformed UTF-8 ends the owned process group. Generation and drafting reply with HTTP 502 and `native_output_limit_exceeded` or `native_output_invalid_utf8`. Partial provider text is discarded. These failures give no evidence of an invalid credential. Chatty keeps its separate 256 KiB bound.
 
-  Every caller-controlled field is bounded: `prompt` ≤ 1,000,000 characters, `system` ≤ 1,000,000 (raised from 100,000 on 2026-12-06: a gateway tool turn carries the client's tool catalog in it), `model` ≤ 200, `stop_sequences` ≤ 16 entries, `timeout_seconds` in `[1, 600]`, and `temperature`/`top_p`/`top_k`/`max_tokens` to their valid ranges. Image handling is bounded by `RUNNER_MAX_IMAGES`, `RUNNER_MAX_IMAGE_BYTES` and `RUNNER_MAX_IMAGE_TOTAL_BYTES` (see `runner/README.md`), the content must actually be a PNG/JPEG/GIF/WebP by magic bytes rather than by its declared MIME type, and remote downloads go through `runner/network_policy.py`: one DNS resolution, a socket opened to that exact approved address with the original `Host` header and TLS SNI, the connected peer re-verified before any bytes are written, only globally routable addresses permitted, no redirects, and `Accept-Encoding: identity` so the byte cap bounds real bytes rather than compressed ones.
+  Every caller-controlled field is bounded: `prompt` ≤ 1,000,000 characters, `system` ≤ 1,000,000 (a gateway tool turn carries the client's tool catalog in it), `model` ≤ 200, `stop_sequences` ≤ 16 entries, `timeout_seconds` in `[1, 600]`, and `temperature`/`top_p`/`top_k`/`max_tokens` to their valid ranges. Image handling is bounded by `RUNNER_MAX_IMAGES`, `RUNNER_MAX_IMAGE_BYTES` and `RUNNER_MAX_IMAGE_TOTAL_BYTES` (see `runner/README.md`), the content must actually be a PNG/JPEG/GIF/WebP by magic bytes rather than by its declared MIME type, and remote downloads go through `runner/network_policy.py`: one DNS resolution, a socket opened to that exact approved address with the original `Host` header and TLS SNI, the connected peer re-verified before any bytes are written, only globally routable addresses permitted, no redirects, and `Accept-Encoding: identity` so the byte cap bounds real bytes rather than compressed ones.
 - `RUNNER_SHARED_SECRET` is mandatory. Every POST — `/verify`, `/verify-claude`,
   `/refresh-claude`, `/refresh-codex`, `/skills/generate`,
   `/skills/assist`, `/projects/assist`, and `/exec` — requires
@@ -185,7 +182,7 @@ as-is and heals when a host refreshes natively and re-uploads. Managed clx
 sessions retain their 30-second foreground watcher, while on a persistent host the
 per-user `cxx-agent` worker watches the same native digest every two seconds even
 after a detached Claude daemon outlives its spawning wrapper. Other hosts run no
-worker (cxx 0.9.82, [host runtime policy](host-runtime-policy.md)); such a
+worker ([host runtime policy](host-runtime-policy.md)); such a
 change is uploaded at the next wrapper run. It submits changes through
 the normal guarded `clx auth-upload` path; no runner receives the refresh token.
 Genuine API keys are checked by listing `/v1/models`: a valid key always may list
@@ -233,7 +230,7 @@ aliases, nested `tokens` API-key aliases, then the derived `auths` entry.
 - Runner is enabled only when `AUTH_RUNNER_URL` is a non-empty string; otherwise the runner client is not created.
 - API boot checks probe the runner's derived `/health` endpoint once for per-engine telemetry. Credential verification itself sends one `POST` directly to `/verify` or `/verify-claude`; transport/parse/HTTP failures are non-definitive and report `reachable=false` only for an actual transport/provider-unreachable signal.
 - Runner request payload includes only `auth_json` and `timeout_seconds`. When `AUTH_RUNNER_SHARED_SECRET` is set, the client also sends `X-Runner-Auth`. The API HTTP transport allows an additional bounded six-second response/readback grace beyond the native probe deadline; this lets a timed-out CLI return any rotated credential bytes safely instead of losing them at the transport boundary.
-- Large payloads (2026-12-06): Linux caps one command-line argument at 128 KiB, which a long conversation or a tool catalog passes easily. Above 96 KiB (`ARGV_SAFE_BYTES`) Claude gets its system prompt through `--system-prompt-file` and the transcript on stdin (no trailing prompt argument), and Codex reads the transcript from stdin (`codex exec … -- -`); both files are `0600` in the private exec HOME and go with it. Grok reads prompt (`--prompt-file`) and system prompt (`--system-prompt-file`) from such files at any size, and a Claude web search turn does the same through stdin and `--system-prompt-file`. Kimi's gateway cap is 100,000 bytes for prompt plus system (below).
+- Large payloads: Linux caps one command-line argument at 128 KiB, which a long conversation or a tool catalog passes easily. Above 96 KiB (`ARGV_SAFE_BYTES`) Claude gets its system prompt through `--system-prompt-file` and the transcript on stdin (no trailing prompt argument), and Codex reads the transcript from stdin (`codex exec … -- -`); both files are `0600` in the private exec HOME and go with it. Grok reads prompt (`--prompt-file`) and system prompt (`--system-prompt-file`) from such files at any size, and a Claude web search turn does the same through stdin and `--system-prompt-file`. Kimi's gateway cap is 100,000 bytes for prompt plus system (below).
 - OpenAI-compatible `/exec` request payload includes `auth_json`, `prompt`, `images[]`, `model`, `engine`, `timeout_seconds`, and whichever of `max_tokens`, `temperature`, `top_p`, `system`, and `stop_sequences` the caller supplied; the Anthropic-compatible adapter can additionally send `top_k`. When `model` is present the runner invokes `codex exec --model <id> ...`, and each image is materialized to a temp file then passed through as `--image <file>`.
 - Project assist request payload includes `auth_json`, `slug`, `project`, and `timeout_seconds`. The API uses it for the admin-only project roster draft flow (`api/src/services/project-drafts.ts`).
 - Skill draft request payload includes `auth_json`, `prompt`, optional `slug_hint`, and `timeout_seconds`. The API uses it only for the admin-only `POST /admin/skills/generate` draft flow; generated drafts are not persisted until the admin later calls `POST /admin/skills/store`.
@@ -335,8 +332,7 @@ aliases, nested `tokens` API-key aliases, then the derived `auths` entry.
   worker and the `/auth` store path (`forceLive`, TTL 0), so a token the runner
   refreshes during the check is normalized, structurally validated, promoted
   under a compare-and-swap against the canonical head, and encrypted — or
-  quarantined when it cannot be used. The trigger used to probe the runner
-  directly and discard `updated_auth`.
+  quarantined when it cannot be used.
   The response carries `engine`, `verdict` (`verified` / `failed` / `unknown`),
   `applied` (canonical head replaced), `probed`, `canonical_digest_before`,
   `canonical_digest`, `canonical_last_refresh`, `payload_id`, `detail`, and —
@@ -501,7 +497,7 @@ in that order. The runner retains `credentials/kimi-code.json` and writes an
 identical access-only scoped alias; config references that slot and OAuth host.
 Neither file contains a spendable refresh token.
 
-The runner image pins Kimi 2.9.1, verified on 2026-12-09: the vendor `latest` endpoint reports 2.9.1 and its CDN manifest (SHA-256 `6326200748288a5107c4ef2a09e239511205ed0e6f270b81665b08bbbc459054`) lists the linux-x64 binary SHA-256 `238682d3febac908feba6777c2fc393fdbba7d7df173c532d2acc8e4d6d87aee` and linux-arm64 `844819ccea479e5dfa4e96be4cba77c958fc94b109fa6bd40cd8838376567236`. Against a mock provider with the runner's argv (`-p`, `--output-format stream-json`, `-m`, `--agent-file` with `tools: []`), 2.8.1 and 2.9.0 emitted the same event sequence (`system.version`, assistant, `session.resume_hint`) and sent no tools; `-p` with `--auto` is still rejected and the scoped OAuth slot derivation is unchanged. 2.9.1 (verified 2026-12-09) is three bug fixes on top of 2.9.0 with byte-identical help text for all 29 scopes; the mock-provider comparison above was not repeated for it. None of this was proven against a real account. Host discovery and global recovery minimums are separate policies.
+The runner image pins Kimi 2.9.1. Its CDN manifest (SHA-256 `6326200748288a5107c4ef2a09e239511205ed0e6f270b81665b08bbbc459054`) lists the linux-x64 binary SHA-256 `238682d3febac908feba6777c2fc393fdbba7d7df173c532d2acc8e4d6d87aee` and linux-arm64 `844819ccea479e5dfa4e96be4cba77c958fc94b109fa6bd40cd8838376567236`. With the runner's argv (`-p`, `--output-format stream-json`, `-m`, `--agent-file` with `tools: []`) Kimi emits `system.version`, the assistant message and `session.resume_hint` and sends no tools; `-p` with `--auto` is rejected. This was checked against a mock provider, not a real account. Host discovery and global recovery minimums are separate policies.
 
 ## Auth-login sidecar
 
@@ -538,7 +534,7 @@ Commands (CLI pins from `runner/Dockerfile`):
   login. <reason>, then log in again.` (or `Couldn't confirm that your login
   was saved. …`) on stderr: the sidecar reports `save_failed` with the
   sanitized reason, and the API passes it on as a non-retryable
-  `save_failed` failure (2026-11-29). The
+  `save_failed` failure. The
   credential is `.credentials.json`'s `claudeAiOauth`; the email, when
   present, comes from its `tokenAccount.emailAddress`.
 - Codex 0.177.3: `codex login --device-auth -c
