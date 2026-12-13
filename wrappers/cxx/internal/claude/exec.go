@@ -204,6 +204,15 @@ func runCaptureWithHeldAuthLeaseUsing(
 		return 1, nil, guardErr
 	}
 	defer guard.Release()
+	// A resumed session is fenced against a housekeeping run deleting it: wait
+	// while it is set aside, and hold the fence for the native process's life.
+	if root, rootErr := sessionguard.Root(config.EngineClaude); rootErr == nil {
+		releaseResume, resumeErr := housekeeping.HoldClaudeResume(ctx, root, args)
+		if resumeErr != nil {
+			return 1, nil, resumeErr
+		}
+		defer releaseResume()
+	}
 	cli, err := FindCLI()
 	if err != nil {
 		return 127, nil, err
