@@ -166,8 +166,10 @@ digests and license are recorded in `api/test/fixtures/kimi-native-2.6/`.
 ```
 
 - Both official regions are supported: `auth.kimi.com` + `api.kimi.com/coding/v1`
-  (default) and `auth.kimi.ai` + `api.kimi.ai/coding/v1` (global). Any other
-  endpoint pair is rejected with `kimi_endpoint_unsupported`. kimi-code derives
+  (default) and `auth.kimi.ai` + `api.kimi.ai/coding/v1` (global). The server
+  and the runner refuse any other OAuth host or base URL; the wrapper also
+  refuses a mixed pair and any pair other than these two with
+  `kimi_endpoint_unsupported` (`kimi/runtime.go` `runtimeAuth`). kimi-code derives
   a scoped credential key for every endpoint except the default one
   (`resolveKimiCodeRuntimeAuth`: `oauth/kimi-code-env-<sha256(JSON.stringify({oauthHost,baseUrl}))[:16]>`),
   so for the global region the wrapper and runner write the identical
@@ -375,8 +377,9 @@ Prompt mode already runs in Never Ask mode: 2.5.3 rejects `-p` combined with
 `--auto` (`Cannot combine --prompt with --auto.`), so headless starts never pass
 `--auto`/`--yolo`. The prompt travels as argv (no prompt-file option). Its ceiling is **100000
 UTF-8 bytes**, not characters: the server (`assertHeadlessPrompt`, daemon/Wake
-admission), wrapper worker/daemon (`validateKimiPrompt`) and gateway adapter
-(`assertRunnerPrompt`) reject over-limit content before native execution.
+admission), wrapper worker/daemon (`checkKimiPrompt`) and gateway adapter
+(`assertRunnerPrompt`, which counts the system text too and answers 413
+`prompt_too_large`) reject over-limit content before native execution.
 A 25000-emoji prompt is exactly 100000 bytes; 25001 is rejected. Kimi 2.5.3 also rejects `-p` with `--plan`. The server returns
 `422 permission_mode_engine_unsupported` for daemon plan starts; wrappers reject
 stored Kimi plan operations before execution, never dropping the constraint.
@@ -481,8 +484,9 @@ have separate protocol steps.
 From cxx 0.9.200 a connection-owned receiver attaches its own `receiver` state
 stream for the registered generation before reporting ready. The separate
 session stream authenticates the launch. Losing the receiver stream ends its
-readiness and triggers registration for a new generation. Older servers that
-only support heartbeat leases retain the 15-second renewal path. Kimi advertises
+readiness and triggers registration for a new generation. A server that does
+not offer the receiver state stream (`control_state_protocol` 1) is refused;
+there is no heartbeat-lease fallback. Kimi advertises
 a waiting native turn with no idle delivery capacity. Queued messages stay in
 the mailbox until the model listens, even across receiver state updates.
 
@@ -599,7 +603,7 @@ is still the way to verify it.
   OAuth host and base URL (`kimiSwitchInPlace`, the server side of
   `LiveCompatible`; decided at commit, before the write).
 - **Adoption report (cxx 0.9.222).** Neither the write nor the request to
-  restart is adoption. The wrapper reports it with the proposed
+  restart is adoption. The wrapper reports it with
   `POST /auth/sessions/adopted {engine: "kimi", session_id, account_id,
   binding_generation, evidence}` once the hooks show the first root turn
   that started after the switch: in the kimi-code resumed with `-S` on the
@@ -724,8 +728,8 @@ and reject controls requiring exact telemetry instead of inventing values.
 
 ### Admin API and dashboard shapes
 
-- `/admin/kimi/*` mirrors `/admin/grok/*` (keys, state, settings, models,
-  config, version and lock) with `kimi` substituted; `/admin/hosts/:id/kimi-version`
+- `/admin/kimi/*` mirrors `/admin/grok/*` (keys, settings, models, config and
+  the version lock `POST /admin/kimi/version`) with `kimi` substituted; `/admin/hosts/:id/kimi-version`
   mirrors the Grok route.
 - Account usage for `engine = "kimi"` (Accounts, Dashboard, `/quota`):
   `{"plan_name": string|null, "windows": [{"kind": "five_hour"|"weekly"|"month_total"|"month_code", "used_percent": number, "resets_at": string|null}], "fetched_at": string|null, "checked_at": string, "error_code": string|null}`.
@@ -767,7 +771,7 @@ and reject controls requiring exact telemetry instead of inventing values.
 | `cron` | Shared host maintenance schedule. |
 | `uninstall` | Remove managed Kimi content (skills, owned config keys, the memory reminder, an unedited `AGENTS.md`; [what stays](USAGE.md#uninstall--decommission-a-host)) and the installation with session fencing. A missing private installation counts as removed. An active private executable, held installer lock, redirected store path or filesystem error is reported. |
 | `login` | Dedicated throwaway device login and canonical server seed. |
-| `logout` | End the managed auth binding. |
+| `login retry` / `logout` | Retry an unaccepted protected login within 24 hours, or erase the pending login material. |
 | `accounts [list\|add\|use]` | Kimi account pool (2026-11-28): `list [--json]`, `add` (isolated device login with a fresh device id, enrolled with `enroll: true`), `use <id\|auto>` (next launch). See [Account pool commands](interface-cdx.md#account-pool-commands-cdx-cgx-ckx-2026-11-28). |
 | `auth-upload-auto` | Accepted no-op; hosts own no canonical refresh token. |
 | `auth-reconcile` | Explicitly refused: the server owns canonical refresh. |
