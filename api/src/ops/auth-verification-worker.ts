@@ -9,6 +9,7 @@ import {
 } from '../services/canonical-auth-store.js';
 import { inspectCredential } from '../services/auth-generation.js';
 import { ENGINES, type Engine } from '../util/engine.js';
+import { engineDisabled } from '../services/engine-switch/flags.js';
 import { nowIso } from '../util/timestamp.js';
 import { type RunnerTelemetryState } from '../services/runner-telemetry.js';
 import type { RunnerValidationService } from '../services/runner-validation.js';
@@ -74,7 +75,7 @@ export function startAuthVerificationWorker(app: FastifyInstance, env: Env, db: 
           : [{key:engine,engine,payloadId:snapshot.table('authCanonicalHeads').by('engine',engine)[0]?.payloadId??null,accountId:null}];
       });
       return scopes.flatMap(scope => {
-        if (['1', 'true', 'yes', 'on'].includes(snapshot.setting(`${scope.engine}_engine_disabled`)?.toLowerCase() ?? '')) return [];
+        if (engineDisabled(snapshot, scope.engine)) return [];
         const row = scope.payloadId ? snapshot.table('authPayloads').get(scope.payloadId) : undefined;
         // Telemetry and unrelated settings writes must not retrigger their own
         // verification input. Only the credential generation/verdict matters.
