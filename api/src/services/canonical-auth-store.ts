@@ -618,12 +618,12 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
         // temporary file. Mark the selected head failed with the real reason;
         // an empty/unreadable file is not a rotated credential generation.
         const reason = (verdict.reason ?? 'runner verification failed').slice(0, 500);
-        await markPayloadFailed(db, row.id, now, reason);
+        await markPayloadFailed(db, row.id, now, reason, engine, accountId);
         return { ...unchanged, state: 'failed', reason };
       }
       if (unsafeReason) {
         const reason = unsafeReason;
-        await markPayloadFailed(db, row.id, now, reason);
+        await markPayloadFailed(db, row.id, now, reason, engine, accountId);
         return { ...unchanged, state: 'failed', reason };
       }
 
@@ -657,13 +657,13 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
               verdict.reason ? `: ${verdict.reason}` : ''
             }`
           ).slice(0, 500);
-          await markPayloadFailed(db, row.id, now, reason);
+          await markPayloadFailed(db, row.id, now, reason, engine, accountId);
           return { ...unchanged, state: 'failed', reason };
         } catch {
           const reason = definitive
             ? 'runner refreshed auth before definitive rejection but failed replacement persistence'
             : 'runner refreshed auth after an inconclusive probe but canonical persistence failed';
-          await markPayloadFailed(db, row.id, now, reason);
+          await markPayloadFailed(db, row.id, now, reason, engine, accountId);
           return { ...unchanged, state: 'failed', reason };
         }
       }
@@ -713,6 +713,8 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
               row.id,
               now,
               'runner refreshed credential; verified replacement promoted',
+              engine,
+              accountId,
             );
           }
           return {
@@ -727,7 +729,7 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
           // cannot be made canonical, the pre-refresh blob must not be stamped
           // verified and served as though the rotation never happened.
           const reason = 'runner refreshed auth but canonical persistence failed';
-          await patchCanonicalPayload(db, row.id, { verificationState: 'failed', verificationCheckedAt: now, verificationReason: reason });
+          await markPayloadFailed(db, row.id, now, reason, engine, accountId);
           return { ...unchanged, state: 'failed', reason };
         }
       }
@@ -762,6 +764,8 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
               row.id,
               now,
               'runner verified normalized credential; replacement promoted',
+              engine,
+              accountId,
             );
           }
           return {
@@ -773,7 +777,7 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
           };
         } catch {
           const reason = 'runner verified normalized auth but canonical persistence failed';
-          await markPayloadFailed(db, row.id, now, reason);
+          await markPayloadFailed(db, row.id, now, reason, engine, accountId);
           return { ...unchanged, state: 'failed', reason };
         }
       }
@@ -963,13 +967,15 @@ async function markPayloadFailed(
   payloadId: number,
   checkedAt: string,
   reason: string,
+  engine: Engine,
+  accountId: number | undefined,
 ): Promise<void> {
   await patchCanonicalPayload(db, payloadId, {
       verificationState: 'failed',
       verificationCheckedAt: checkedAt,
       verificationReason: reason.slice(0, 500),
     });
-  wsPublisher.publish('auth.invalidated', {});
+  wsPublisher.publish('auth.invalidated', { engine, account_id: accountId ?? null });
 }
 
 function normalizeVerificationState(value: string): 'pending' | 'verified' | 'failed' {
