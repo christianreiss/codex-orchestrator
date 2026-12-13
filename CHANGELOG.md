@@ -12,6 +12,7 @@
   - A Grok team administrator's refusal of headless or always-approve runs is reported as blocked, not as a rejected login.
 - **Agents and schedules:**
   - A plain chat message sent while an agent's question is open answers that question. The console quotes the question above the answer, and withdrawing a queued answer reopens the question. The agent still sees it at the end of its current turn.
+  - A queued answer like that follows the rules of a queued message: it expires after 24 hours (the question reopens), counts toward the 20-message limit and gets the undelivered notice. Answers given with the buttons that end undelivered get that notice too.
   - A quota stop whose resume run ended without a result (ambiguous, expired and similar) returns to open with the reason instead of staying "recovering".
   - A persistent schedule whose daemon helper was closed (operator stop or idle timeout) blocks that run with `daemon_session_closed` instead of waiting silently and holding every later run.
   - Resource claim status, release and acquire no longer hang until the tool timeout while the native attachment is down. They answer a typed not-sent error within 20 seconds, and at once with the server's reason when the host is no longer eligible.
