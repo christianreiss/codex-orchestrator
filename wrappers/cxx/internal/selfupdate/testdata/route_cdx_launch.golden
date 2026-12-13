@@ -62,24 +62,27 @@ cdx execute: Operation could not finish
   launch refused: API offline and cached auth.json older than allowed window.
   After fixing the reported cause, retry this command.
 === pending login refused
-exit 0
-binary signed release
+exit 1
+binary unchanged
 request GET /wrapper/v2/config engine=codex
 request POST /cron/check engine=codex wrapper_version=0.9.900 probe
-request GET /signed/cxx
---- continued
-argv codex --execute hello
-CODEX_WRAPPER_RESTARTED=<unset>
-CODEX_WRAPPER_RESTART_DEPTH=<unset>
-CLAUDE_WRAPPER_RESTARTED=<unset>
-CLAUDE_WRAPPER_RESTART_DEPTH=<unset>
-CGX_WRAPPER_RESTARTED=<unset>
-CKX_WRAPPER_RESTARTED=<unset>
-CXX_UPDATE_WRAPPER_DONE=<unset>
-CXX_LAUNCH_UPDATED=<pid>
+request POST /auth command=store engine=codex
+request POST /auth command=store engine=codex
+request POST /auth command=store engine=codex
+request POST /auth command=store engine=codex
+request POST /auth command=store engine=codex
+request POST /auth command=store engine=codex
+--- stdout
+native 9.9.9
 --- stderr
 Updating cxx from 0.9.900 to 0.9.901 before startup…
-cxx 0.9.900 → 0.9.901 installed. Continuing startup.
+cxx startup update: The Orchestrator is temporarily unavailable (HTTP 503)
+  Run the affected wrapper's doctor, for example `cdx doctor`.
+cxx startup update: Operation could not finish
+  candidate arbitration is not verified for Codex
+  After fixing the reported cause, retry this command.
+cdx execute: The Orchestrator is temporarily unavailable (HTTP 503)
+  Run `cdx doctor` to check the connection.
 === restart marker
 exit 0
 binary signed release

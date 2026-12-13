@@ -62,24 +62,25 @@ clx execute: Operation could not finish
   launch refused: Claude authentication required; run `clx auth login` interactively.
   After fixing the reported cause, retry this command.
 === pending login refused
-exit 0
-binary signed release
+exit 1
+binary unchanged
 request GET /wrapper/v2/config engine=claude
 request POST /cron/check engine=claude wrapper_version=0.9.900 probe
-request GET /signed/cxx
---- continued
-argv claude --execute hello
-CODEX_WRAPPER_RESTARTED=<unset>
-CODEX_WRAPPER_RESTART_DEPTH=<unset>
-CLAUDE_WRAPPER_RESTARTED=<unset>
-CLAUDE_WRAPPER_RESTART_DEPTH=<unset>
-CGX_WRAPPER_RESTARTED=<unset>
-CKX_WRAPPER_RESTARTED=<unset>
-CXX_UPDATE_WRAPPER_DONE=<unset>
-CXX_LAUNCH_UPDATED=<pid>
+request POST /auth command=store engine=claude
+request POST /auth command=store engine=claude
+request POST /auth command=store engine=claude
+request POST /auth command=store engine=claude
+request POST /auth command=store engine=claude
+request POST /auth command=store engine=claude
+--- stdout
+native 9.9.9
 --- stderr
 Updating cxx from 0.9.900 to 0.9.901 before startup…
-cxx 0.9.900 → 0.9.901 installed. Continuing startup.
+cxx startup update: The Orchestrator is temporarily unavailable (HTTP 503)
+  Run the affected wrapper's doctor, for example `cdx doctor`.
+clx execute: Operation could not finish
+  Claude auth finalization failed: upload failed
+  After fixing the reported cause, retry this command.
 === restart marker
 exit 0
 binary signed release

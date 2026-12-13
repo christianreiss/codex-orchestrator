@@ -560,7 +560,7 @@ func runMode(args []string, stdout, stderr io.Writer, native bool, choices ...*q
 	utility := sub == "run" && !conversationArgs(append(append([]string{}, subArgs...), passthrough...))
 	if handoffSession == nil && ((sessionCommand && !utility) || sub == "exec" || sub == "resume" || sub == "execute" || profileLaunch) {
 		var retry func()
-		ctx, retry = launchupdate.Prepare(ctx, cfg, codex.GuardFQDN, stderr)
+		ctx, retry = launchupdate.Prepare(ctx, cfg, codex.GuardFQDN, func(ctx context.Context) error { return protectUpdateAuth(ctx, cfg, logger) }, stderr)
 		defer retry()
 	}
 	if sessionCommand || sub == "exec" || sub == "resume" || sub == "execute" || profileLaunch {

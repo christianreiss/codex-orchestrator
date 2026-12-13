@@ -209,7 +209,7 @@ func runOptions(o options, stdout, stderr io.Writer) int {
 	}
 	if o.command == "run" || o.command == "execute" {
 		var retry func()
-		ctx, retry = launchupdate.Prepare(ctx, cfg, native.GuardFQDN, stderr)
+		ctx, retry = launchupdate.Prepare(ctx, cfg, native.GuardFQDN, nil, stderr)
 		defer retry()
 	}
 	ctx = communicator.WithSyncConfig(ctx, cfg)

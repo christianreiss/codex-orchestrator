@@ -44,7 +44,12 @@ type launchAttempt struct {
 // Prepare checks an inactive host before admission, or checks after a current
 // launch fails on a known communicator error. Defer the returned callback
 // before taking auth and content leases so they close before any re-exec.
-func Prepare(ctx context.Context, cfg *config.Config, guard func(*config.Config) error, stderr io.Writer) (context.Context, func()) {
+//
+// protect uploads an unsent native login before and after the swap, as every
+// update route does; nil for an engine without one (Grok, Kimi). While it
+// fails, the wrapper is not replaced, or the new one is not started, and the
+// launch continues with the running binary.
+func Prepare(ctx context.Context, cfg *config.Config, guard func(*config.Config) error, protect func(context.Context) error, stderr io.Writer) (context.Context, func()) {
 	if os.Getenv(restartedEnv) == strconv.Itoa(os.Getpid()) {
 		waitForOldOwner(ctx, cfg.Orchestrator.BaseURL)
 		return ctx, func() {}
@@ -53,13 +58,13 @@ func Prepare(ctx context.Context, cfg *config.Config, guard func(*config.Config)
 		return ctx, func() {}
 	}
 	if due(cfg, buildinfo.Version, time.Now()) {
-		attemptRepair(ctx, cfg, stderr)
+		attemptRepair(ctx, cfg, protect, stderr)
 		return ctx, func() {}
 	}
 	attempt := &launchAttempt{}
 	return context.WithValue(ctx, launchKey{}, attempt), func() {
 		if attempt.cacheFailure {
-			attemptRepair(ctx, cfg, stderr)
+			attemptRepair(ctx, cfg, protect, stderr)
 		}
 	}
 }
@@ -86,8 +91,8 @@ func recoverable(err error) bool {
 	}
 }
 
-func attemptRepair(ctx context.Context, cfg *config.Config, stderr io.Writer) {
-	installed, version, err := repair(ctx, cfg, buildinfo.Version, stderr)
+func attemptRepair(ctx context.Context, cfg *config.Config, protect func(context.Context) error, stderr io.Writer) {
+	installed, version, err := repair(ctx, cfg, buildinfo.Version, protect, stderr)
 	if installed != "" {
 		fmt.Fprintf(stderr, "cxx %s → %s installed. Continuing startup.\n", buildinfo.Version, version)
 		argv := launchArgv(installed, cfg.Engine, os.Args)
@@ -127,7 +132,7 @@ func due(cfg *config.Config, running string, now time.Time) bool {
 	return err == nil && cmp > 0 || dateErr != nil || now.Sub(issuedAt) >= staleAfter
 }
 
-func repair(ctx context.Context, seed *config.Config, running string, stderr io.Writer) (string, string, error) {
+func repair(ctx context.Context, seed *config.Config, running string, protect func(context.Context) error, stderr io.Writer) (string, string, error) {
 	lock, err := maintenance.LockForLaunch()
 	if err != nil {
 		return "", "", err
@@ -163,13 +168,17 @@ func repair(ctx context.Context, seed *config.Config, running string, stderr io.
 	defer stop()
 	fmt.Fprintf(stderr, "Updating cxx from %s to %s before startup…\n", running, target.TargetVersion)
 	// verifyTarget judged the offer against the configuration fetched above.
-	// No Protect: this route has never uploaded an unsent login before the
-	// swap; the new binary continues the same launch. Reexec happens in
-	// attemptRepair, once the maintenance lock is released.
+	// Reexec happens in attemptRepair, once the maintenance lock is released.
 	exe, err := update.Transaction{
 		Resolve: update.Resolved(cfg.WithSourcePath(seed.SourcePath())),
+		Protect: protect,
 		Logger:  slog.New(slog.DiscardHandler),
 	}.Run(installCtx)
+	if err != nil && exe != "" {
+		// Installed, but the login written meanwhile was not stored: like
+		// `cdx|clx update`, do not start the new binary until it is.
+		return "", target.TargetVersion, fmt.Errorf("cxx %s is installed; restart deferred until pending credentials can be synchronized: %w", target.TargetVersion, err)
+	}
 	return exe, target.TargetVersion, err
 }
 

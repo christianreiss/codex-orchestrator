@@ -298,6 +298,11 @@ func runRoute(t *testing.T, key configtest.Key, original []byte, hostname, engin
 		s = strings.ReplaceAll(s, hostname, "<hostname>")
 		s = regexp.MustCompile(`CXX_LAUNCH_UPDATED=[0-9]+`).ReplaceAllString(s, "CXX_LAUNCH_UPDATED=<pid>")
 		s = regexp.MustCompile(`(?m)^time=\S+ `).ReplaceAllString(s, "time=<time> ")
+		if slices.Contains(command, "--execute") {
+			// A launch that goes on logs its session's background sync,
+			// which races the session's end; it is not part of the route.
+			s = regexp.MustCompile(`(?m)^time=<time> .*\n`).ReplaceAllString(s, "")
+		}
 		s = regexp.MustCompile(`\b[0-9a-f]{64}\b`).ReplaceAllStringFunc(s, func(sha string) string {
 			switch sha {
 			case digest(signed):
@@ -320,12 +325,14 @@ func runRoute(t *testing.T, key configtest.Key, original []byte, hostname, engin
 	mu.Lock()
 	log := requests
 	if slices.Contains(command, "--execute") {
-		// A launch's update path ends with its probe and the download; the
-		// launch and the maintenance it may start in the background follow.
+		// A launch's update path ends with its probe, the login upload and
+		// the download; the launch and the maintenance it may start in the
+		// background follow.
 		for i, r := range log {
 			if strings.HasSuffix(r, " probe") {
 				end := i + 1
-				for end < len(log) && (strings.Fields(log[end])[1] == signedPath || strings.Fields(log[end])[1] == unsignedPath) {
+				for end < len(log) && (strings.Fields(log[end])[1] == signedPath || strings.Fields(log[end])[1] == unsignedPath ||
+					strings.Contains(log[end], "/auth command=store")) {
 					end++
 				}
 				log = log[:end]

@@ -461,7 +461,7 @@ func runMode(args []string, stdout, stderr io.Writer, native bool, choices ...*q
 	}
 	if sub == "run" || sub == "resume" || sub == "execute" || sub == "exec" {
 		var retry func()
-		ctx, retry = launchupdate.Prepare(ctx, cfg, claude.GuardFQDN, stderr)
+		ctx, retry = launchupdate.Prepare(ctx, cfg, claude.GuardFQDN, func(ctx context.Context) error { return protectUpdateAuth(ctx, cfg, logger) }, stderr)
 		defer retry()
 		if exit := ensureCLIForLaunch(ctx, cfg, f, logger, stderr); exit != 0 {
 			return exit
