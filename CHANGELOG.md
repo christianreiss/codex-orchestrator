@@ -1,5 +1,25 @@
 # 2026-12-13
 
+**Later the same day: server and cxx 0.9.253**
+
+- **Retention, announced with 0.9.252:**
+  - Session housekeeping no longer keeps an agent's last session for ever. It keeps it only while pending work, a wake, a watchdog or an open quota stop still needs it, for a standing agent, or while the agent was active within `retention_days` (30 days by default). A later message to such an agent fails with `native_transcript_missing`.
+  - Ended operator sessions are deleted 24 hours (`history_hours`) after they end, even when their last message was accepted, together with their messages, prompts, events, notices, claims and memberships.
+- **Faster server start:**
+  - Each agent scope's retention head is read in one grouped query instead of one subquery per scope. In production that subquery used the wrong index and took about 12 s at boot.
+  - Room deliveries to keep are found in one pass instead of scanning bus messages per delivery.
+- **Fewer reads and wake-ups for external clients:**
+  - Each 30 s re-registration reads the client once.
+  - Attach and detach edges that leave a session connected no longer trigger coordination ticks.
+  - Poll times still held in memory are saved on shutdown.
+- **Database:** the unused Chatty summary column is removed (migration 0198).
+- **Console:**
+  - It is built with Tailwind CSS 4 and needs a current browser (Safari 16.4, Chrome 111, Firefox 128 or newer).
+  - The sign-in page downloads about half as much, and the signed-in console loads after sign-in.
+  - It runs on SvelteKit 3: a section that fails to render shows the error page instead of a partly broken page, and the console still never polls for a new release.
+  - Markdown is rendered with marked 18.
+  - A provider key's credit meter tells screen readers that the figure is this server's estimate, and long topology labels keep their visible text in the accessible name.
+
 **Later the same day: server and cxx 0.9.252**
 
 - **Quieter server.** Writes that change nothing are skipped:
