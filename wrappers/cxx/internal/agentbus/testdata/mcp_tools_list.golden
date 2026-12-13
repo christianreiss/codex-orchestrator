@@ -1102,6 +1102,7 @@
        "type": "string"
       },
       "reason": {
+       "maxLength": 255,
        "type": "string"
       }
      },
@@ -5435,6 +5436,7 @@
        "type": "string"
       },
       "reason": {
+       "maxLength": 255,
        "type": "string"
       }
      },
@@ -9731,6 +9733,7 @@
        "type": "string"
       },
       "reason": {
+       "maxLength": 255,
        "type": "string"
       }
      },

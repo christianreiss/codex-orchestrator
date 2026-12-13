@@ -1,10 +1,22 @@
 import { conversationMetadata } from './views.js';
-import { NotFoundError } from '../../http/errors.js';
+import { NotFoundError, ValidationError } from '../../http/errors.js';
 import type { OwnerMutationContext, OwnerRuntime } from '../../control-plane/state/runtime.js';
 import { mutateOwnerState } from '../../control-plane/state/runtime.js';
 import { stageUpdate } from '../../control-plane/state/rows.js';
 import { ownedBridge } from '../../control-plane/state/messaging.js';
-import { normalizeUuid, normalizeOptionalText } from './normalize.js';
+import { normalizeUuid } from './normalize.js';
+
+/** agent_bus_conversations.cancel_reason is VARCHAR(255), which counts characters. */
+export const CANCEL_REASON_MAX_CHARS = 255;
+
+/** Trim a cancel reason, default an empty one, and refuse one that the column cannot hold. */
+export function normalizeCancelReason(reason: unknown, fallback: string): string {
+  const text = typeof reason === 'string' ? reason.trim() : '';
+  if (!text) return fallback;
+  if ([...text].length > CANCEL_REASON_MAX_CHARS)
+    throw new ValidationError(`reason must be at most ${CANCEL_REASON_MAX_CHARS} characters`, { param: 'reason' });
+  return text;
+}
 
 /** Revoke delivery without erasing the identity of work that may have started. */
 export function stageCancelOwnedConversation(
@@ -59,7 +71,7 @@ export async function cancelOwnedConversation(
   participant?: { sessionId: string; token: string },
 ) {
   const conversationId = normalizeUuid(id, 'conversation_id'),
-    note = normalizeOptionalText(reason, 1000) ?? 'Canceled';
+    note = normalizeCancelReason(reason, 'Canceled');
   return mutateOwnerState(runtime, {
     kind: 'messaging.conversation.cancel',
     payload: { id: conversationId, by, reason: note },

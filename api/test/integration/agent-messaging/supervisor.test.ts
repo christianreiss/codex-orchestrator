@@ -166,6 +166,33 @@ describe.skipIf(!handle)('durable supervisor on isolated MySQL', () => {
     expect(await handle!.db.select().from(schema.agentBusMessages).where(eq(schema.agentBusMessages.id, messageId))).toEqual(before);
     expect((await handle!.db.select().from(schema.agentBusConversations).where(eq(schema.agentBusConversations.id, id)))[0]).toEqual(canceled);
   });
+  // Feedback 4863abe3: a reason the tool accepted (up to 1000 bytes) did not fit the
+  // 255-character column and ended the cancel as a generic server error.
+  it('refuses an over-long cancel reason by name and keeps the conversation unchanged', async () => {
+    const [source, target] = f.agents, id = randomUUID();
+    const conversation = {
+      id, addressAId: source!.addressId, addressBId: target!.addressId,
+      createdByAddressId: source!.addressId, nextSequence: 1, status: 'open',
+      lastActivityAt: f.now, canceledBy: null, cancelReason: null, canceledAt: null,
+      createdAt: f.now, updatedAt: f.now,
+    };
+    await mutateOwnerState(f.owner, {
+      kind: 'test.open-conversation', payload: { id }, prepare(ctx) {
+        ctx.draft.upsert('agentBusConversations', conversation);
+        ctx.write(async tx => { await tx.insert(schema.agentBusConversations).values(conversation); });
+        return null;
+      },
+    });
+    const cancel = (reason: string) => cancelOwnedConversation(f.owner, id, `agent:${source!.addressId}`,
+      reason, { sessionId: source!.id, token: f.token });
+    await expect(cancel('x'.repeat(300))).rejects.toMatchObject({ status: 422, code: 'validation_failed', param: 'reason' });
+    expect((await handle!.db.select().from(schema.agentBusConversations).where(eq(schema.agentBusConversations.id, id)))[0])
+      .toMatchObject({ status: 'open', cancelReason: null });
+    // The column counts characters: 255 multi-byte characters fit.
+    expect(await cancel('ü'.repeat(255))).toMatchObject({ status: 'canceled' });
+    expect((await handle!.db.select().from(schema.agentBusConversations).where(eq(schema.agentBusConversations.id, id)))[0]!.cancelReason)
+      .toBe('ü'.repeat(255));
+  });
   // Feedback ec11d65f: a session without a native session id passed the bridge check, and
   // its report wrote NULL into the NOT NULL native_session_id, a generic server error.
   it('refuses a work-state report by name while the session has no native session id', async () => {

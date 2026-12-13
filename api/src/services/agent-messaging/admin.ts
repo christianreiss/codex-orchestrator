@@ -12,6 +12,7 @@ import type { SettingsService } from '../settings.js';
 import { SERVER_ADDRESS_ID } from './groups.js';
 import { addressMatchesParticipant, type AdminListFilters } from './participant-filter.js';
 import { normalizeUuid } from './normalize.js';
+import { normalizeCancelReason } from './owned-cancel.js';
 import { messageMetadata } from './views.js';
 
 /**
@@ -119,7 +120,11 @@ export class AgentMessagingAdmin {
 
   async adminCancelConversation(conversationId: string, reason?: string | null): Promise<Record<string, unknown>> {
     const id = normalizeUuid(conversationId, 'conversation_id');
-    const result = await this.core.cancelConversationInternal(id, 'admin', reason ?? 'Canceled by administrator');
+    const result = await this.core.cancelConversationInternal(
+      id,
+      'admin',
+      normalizeCancelReason(reason, 'Canceled by administrator'),
+    );
     wsPublisher.publish('agent_messaging.conversation.changed', { conversation_id: id, status: 'canceled' });
     return result;
   }
